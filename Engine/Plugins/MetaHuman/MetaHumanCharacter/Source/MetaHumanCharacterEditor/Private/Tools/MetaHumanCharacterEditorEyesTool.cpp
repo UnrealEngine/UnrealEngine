@@ -171,7 +171,7 @@ void UMetaHumanCharacterEditorEyesTool::Shutdown(EToolShutdownType InShutdownTyp
 	EyesProperties->SaveProperties(this);
 
 	// Add the undo command
-	const FText CommandChangeDescription = FText::Format(LOCTEXT("EyesToolCommandChangeTransaction", "{0} Eyes Eyes Tool"), UEnum::GetDisplayValueAsText(InShutdownType));
+	const FText CommandChangeDescription = FText::Format(LOCTEXT("EyesToolCommandChangeTransaction", "{0} Eyes Tool"), UEnum::GetDisplayValueAsText(InShutdownType));
 
 	TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(GetToolManager());
 	GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), CommandChangeDescription);

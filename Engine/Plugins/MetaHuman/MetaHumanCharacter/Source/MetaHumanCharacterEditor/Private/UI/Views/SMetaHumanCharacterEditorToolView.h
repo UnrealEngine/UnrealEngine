@@ -107,6 +107,15 @@ protected:
 
 	/** Creates a color picker widget for the given Color Property, if valid. */
 	TSharedRef<SWidget> CreatePropertyColorPickerWidget(const FString Label, FProperty* Property, void* PropertyContainerPtr);
+	
+	/** Creates a color picker widget using the two properties that represent the UV values to sample a texture */
+	TSharedRef<SWidget> CreatePropertyUVColorPickerWidget(FProperty* InPropertyU,
+														  FProperty* InPropertyV,
+														  void* InPropertyContainerPtr,
+														  const FText& InColorPickerLabel,
+														  TNotNull<UTexture2D*> InColorPickerTexture,
+														  const FText& InULabelOverride = FText::GetEmpty(),
+														  const FText& InVLabelOverride = FText::GetEmpty());
 
 	/** Gets the check box state according to the given Bool Property, if valid. */
 	ECheckBoxState IsPropertyCheckBoxChecked(FProperty* Property, void* PropertyContainerPtr) const;

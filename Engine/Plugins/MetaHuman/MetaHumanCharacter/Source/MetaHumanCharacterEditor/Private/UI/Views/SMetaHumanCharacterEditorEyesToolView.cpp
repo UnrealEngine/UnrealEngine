@@ -8,6 +8,7 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorEyesToolView"
 
@@ -166,6 +167,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 	FProperty* GlobalTintProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeIrisProperties, GlobalTint));
 	FProperty* IrisPatternProperty = Struct->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyeIrisProperties, IrisPattern));
 
+	UTexture2D* IrisColorPicker = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/MetaHumanCharacter/Lookdev_UHM/Eye/Textures/T_iris_color_picker.T_iris_color_picker'"));
+	check(IrisColorPicker);
+
 	const TSharedRef<SWidget> IrisSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("IrisSectionLabel", "Iris"))
@@ -197,38 +201,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 
 			// TODO: Replace with a UV color picker
 
-			// Primary color picker section
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
+			.MinHeight(24.0f)
+			.Padding(2.0f, 0.0f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(PrimaryColorUProperty->GetDisplayNameText().ToString(), PrimaryColorUProperty, IrisProperties)
-			]
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(PrimaryColorVProperty->GetDisplayNameText().ToString(), PrimaryColorVProperty, IrisProperties)
+				CreatePropertyUVColorPickerWidget(PrimaryColorUProperty, PrimaryColorVProperty, IrisProperties, LOCTEXT("IrisPrimaryColor", "Primary Color"), IrisColorPicker)
 			]
 
-			// TODO: Replace with a UV color picker
-
-			// Secondary color picker section
 			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
+			.MinHeight(24.0f)
+			.Padding(2.0f, 0.0f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(SecondaryColorUProperty->GetDisplayNameText().ToString(), SecondaryColorUProperty, IrisProperties)
-			]
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(SecondaryColorVProperty->GetDisplayNameText().ToString(), SecondaryColorVProperty, IrisProperties)
+				CreatePropertyUVColorPickerWidget(SecondaryColorUProperty, SecondaryColorVProperty, IrisProperties, LOCTEXT("IrisSecondaryColor", "Secondary Color"), IrisColorPicker)
 			]
 
 			// Color Blend

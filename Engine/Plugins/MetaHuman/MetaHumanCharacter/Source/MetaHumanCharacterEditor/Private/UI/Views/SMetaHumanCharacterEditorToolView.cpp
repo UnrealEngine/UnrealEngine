@@ -2,12 +2,14 @@
 
 #include "SMetaHumanCharacterEditorToolView.h"
 
+#include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h" 
 #include "InteractiveTool.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
+#include "UI/Widgets/SUVColorPicker.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -330,6 +332,67 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 			SNew(SSeparator)
 			.Thickness(1.f)
 		];
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPickerWidget(FProperty* InPropertyU,
+																						 FProperty* InPropertyV,
+																						 void* InPropertyContainerPtr,
+																						 const FText& InColorPickerLabel,
+																						 TNotNull<UTexture2D*> InColorPickerTexture,
+																						 const FText& InULabelOverride /*= FText::GetEmpty()*/,
+																						 const FText& InVLabelOverride /*= FText::GetEmpty()*/)
+{
+	if (!InPropertyU || !InPropertyV || !InPropertyContainerPtr)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return SNew(SVerticalBox)
+
+	+ SVerticalBox::Slot()
+	.AutoHeight()
+	[
+		SNew(SHorizontalBox)
+
+		// Color Picker Label
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.FillWidth(.3f)
+		.Padding(10.f, 0.f)
+		[
+			SNew(STextBlock)
+			.Text(InColorPickerLabel)
+			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+		]
+
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Fill)
+		.FillWidth(0.7f)
+		.Padding(8.0f, 4.0f, 80.0f, 4.0f)
+		[
+			SNew(SUVColorPicker)
+			.UV_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr]
+			{
+				return FVector2f
+				(
+					GetFloatPropertyValue(InPropertyU, InPropertyContainerPtr).GetValue(),
+					GetFloatPropertyValue(InPropertyV, InPropertyContainerPtr).GetValue()
+				);
+			})
+			.OnUVChanged_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr](const FVector2f& InUV, bool bIsDragging)
+			{
+				OnPreEditChangeProperty(InPropertyU);
+				OnPreEditChangeProperty(InPropertyV);
+				OnFloatPropertyValueChanged(InUV.X, bIsDragging, InPropertyU, InPropertyContainerPtr);
+				OnFloatPropertyValueChanged(InUV.Y, bIsDragging, InPropertyV, InPropertyContainerPtr);
+			})
+			.ColorPickerLabel(InColorPickerLabel)
+			.ULabelOverride(InULabelOverride)
+			.VLabelOverride(InVLabelOverride)
+			.ColorPickerTexture(InColorPickerTexture)
+		]
+	];
 }
 
 ECheckBoxState SMetaHumanCharacterEditorToolView::IsPropertyCheckBoxChecked(FProperty* Property, void* PropertyContainerPtr) const
