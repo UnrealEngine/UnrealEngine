@@ -40,6 +40,10 @@ struct FThreeBandSHVector
 	half4 V0;
 	half4 V1;
 	half V2;
+#if defined(NEED_SH_VECTOR_PADDING) && NEED_SH_VECTOR_PADDING==1
+	// Add padding to workaround a bug with some shader compilers when storing structs in LDS
+	half3 Pad;
+#endif
 };
 
 struct FThreeBandSHVectorRGB
