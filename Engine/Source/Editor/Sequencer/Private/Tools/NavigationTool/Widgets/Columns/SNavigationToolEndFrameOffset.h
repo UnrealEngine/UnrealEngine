@@ -25,8 +25,6 @@ public:
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 private:
-	virtual FName GetStyleName() const override;
-
 	virtual double GetFrameTimeValue() const override;
 
 	virtual void OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType) override;

@@ -39,7 +39,7 @@ IInTimeExtension* SNavigationToolInTime::GetInTimeExtension() const
 
 FName SNavigationToolInTime::GetStyleName() const
 {
-	return TEXT("Sequencer.NavigationTool.InTime.SpinBox");
+	return TEXT("SpinBox.InTime");
 }
 
 double SNavigationToolInTime::GetFrameTimeValue() const

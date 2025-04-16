@@ -39,7 +39,7 @@ IOutTimeExtension* SNavigationToolOutTime::GetOutTimeExtension() const
 
 FName SNavigationToolOutTime::GetStyleName() const
 {
-	return TEXT("Sequencer.NavigationTool.OutTime.SpinBox");
+	return TEXT("SpinBox.OutTime");
 }
 
 double SNavigationToolOutTime::GetFrameTimeValue() const

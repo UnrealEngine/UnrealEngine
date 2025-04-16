@@ -25,13 +25,11 @@ public:
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 private:
-	virtual FName GetStyleName() const override;
-
 	virtual double GetFrameTimeValue() const override;
 
 	virtual FText GetTransactionText() const override;
 
-	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface() const;
+	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface() const override;
 };
 
 }

@@ -3,6 +3,7 @@
 #include "SNavigationToolTime.h"
 #include "Sequencer.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
+#include "Tools/NavigationTool/NavigationToolStyle.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -32,7 +33,7 @@ void SNavigationToolTime::Construct(const FArguments& InArgs
 	[
 		SNew(SSpinBox<double>)
 		.Justification(ETextJustify::Center)
-		.Style(&FAppStyle::GetWidgetStyle<FSpinBoxStyle>(GetStyleName()))
+		.Style(&FNavigationToolStyle::Get().GetWidgetStyle<FSpinBoxStyle>(GetStyleName()))
 		.TypeInterface(GetNumericTypeInterface())
 		.Value(this, &SNavigationToolTime::GetFrameTimeValue)
 		.OnValueChanged(this, &SNavigationToolTime::OnFrameTimeValueChanged)
@@ -55,7 +56,7 @@ void SNavigationToolTime::SetIsReadOnly(const bool bInIsReadOnly)
 
 FName SNavigationToolTime::GetStyleName() const
 {
-	return TEXT("Sequencer.NavigationTool.SpinBox");
+	return TEXT("SpinBox");
 }
 
 void SNavigationToolTime::OnFrameTimeValueChanged(const double InNewValue)

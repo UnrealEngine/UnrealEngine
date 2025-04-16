@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Framework/Commands/Commands.h"
-#include "Styling/AppStyle.h"
 
 namespace UE::Sequencer::NavigationTool
 {

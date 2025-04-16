@@ -7,6 +7,7 @@
 #include "Toolkits/IToolkitHost.h"
 #include "Tools/NavigationTool/INavigationTool.h"
 #include "Tools/NavigationTool/INavigationToolView.h"
+#include "Tools/NavigationTool/NavigationToolStyle.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
@@ -154,7 +155,7 @@ void FNavigationToolTab::RegisterToolTab()
 	TabManager->RegisterTabSpawner(NavigationToolTabId, FOnSpawnTab::CreateSP(this, &FNavigationToolTab::SpawnToolTab))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory())
 		.SetDisplayName(LOCTEXT("NavigationToolTab", "Sequence Nav"))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.NavigationTool.TabIcon")));
+		.SetIcon(FSlateIcon(FNavigationToolStyle::Get().GetStyleSetName(), TEXT("Icon.Tab")));
 }
 
 void FNavigationToolTab::UnregisterToolTab()

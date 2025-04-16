@@ -2511,36 +2511,6 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.Indicator.Condition", new IMAGE_BRUSH_SVG("Sequencer/Column_Widgets/SequencerCondition", Icon12x12));
 		Set("Sequencer.Indicator.TimeWarp", new IMAGE_BRUSH_SVG("Sequencer/Column_Widgets/SequencerTimeWarp", Icon12x12));
 	}
-
-	// Navigation Tool Styling
-	{
-		Set("Sequencer.NavigationTool", new IMAGE_BRUSH_SVG("Sequencer/SequenceNavigator/SequenceNavigator_20", Icon20x20));
-		Set("Sequencer.NavigationTool.TabIcon", new IMAGE_BRUSH_SVG("Sequencer/SequenceNavigator/SequenceNavigator_16", Icon16x16));
-
-		const FTableRowStyle& AlternatingTableRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>(TEXT("TableView.AlternatingRow"));
-		Set("Sequencer.NavigationTool.TableViewRow", FTableRowStyle(AlternatingTableRowStyle));
-
-		FSpinBoxStyle FrameTimeSpinStyle = GetWidgetStyle<FSpinBoxStyle>(TEXT("SpinBox"));
-		FrameTimeSpinStyle.ForegroundColor = FStyleColors::Foreground;
-		Set("Sequencer.NavigationTool.SpinBox", FrameTimeSpinStyle);
-
-		FSpinBoxStyle StartTimeSpinStyle = FrameTimeSpinStyle;
-		StartTimeSpinStyle.SetForegroundColor(FStyleColors::AccentGreen);
-		Set("Sequencer.NavigationTool.InTime.SpinBox", StartTimeSpinStyle);
-
-		FSpinBoxStyle EndTimeSpinStyle = FrameTimeSpinStyle;
-		EndTimeSpinStyle.SetForegroundColor(FStyleColors::AccentRed);
-		Set("Sequencer.NavigationTool.OutTime.SpinBox", EndTimeSpinStyle);
-
-		FEditableTextBoxStyle NonEditableTextBoxStyle = FEditableTextBoxStyle()
-			.SetPadding(FMargin(4.f))
-			.SetForegroundColor(FSlateColor::UseSubduedForeground())
-			.SetBackgroundImageNormal(BOX_BRUSH("Graph/CommonWidgets/TextBox", FMargin(4.0f/16.0f)))
-			.SetBackgroundImageHovered(BOX_BRUSH("Graph/CommonWidgets/TextBox_Hovered", FMargin(4.0f/16.0f)))
-			.SetBackgroundImageFocused(BOX_BRUSH("Graph/CommonWidgets/TextBox_Hovered", FMargin(4.0f/16.0f)))
-			.SetBackgroundImageReadOnly(FSlateRoundedBoxBrush(FStyleColors::Background, 4.0f, FStyleColors::InputOutline, 1.0f));
-		Set("Sequencer.NavigationTool.NonEditableTextBox", NonEditableTextBoxStyle);
-	}
 }
 
 void FStarshipEditorStyle::FStyle::SetupViewportStyles()

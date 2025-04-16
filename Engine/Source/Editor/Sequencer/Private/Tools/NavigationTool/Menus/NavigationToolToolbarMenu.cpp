@@ -257,11 +257,12 @@ void FNavigationToolToolbarMenu::CreateItemViewOptionsMenu(UToolMenu* const InMe
 	for (const TSharedPtr<FNavigationToolBuiltInFilter>& Filter : Tool->GlobalFilters)
 	{
 		const TSharedRef<FNavigationToolBuiltInFilter> FilterRef = Filter.ToSharedRef();
+		const FText DisplayName = FilterRef->GetDisplayName();
 
-		FToolMenuEntry& NewMenuEntry = GlobalFiltersSection.AddMenuEntry(NAME_None,
-			Filter->GetDisplayName(),
-			Filter->GetToolTipText(),
-			Filter->GetIcon(),
+		FToolMenuEntry& NewMenuEntry = GlobalFiltersSection.AddMenuEntry(*DisplayName.ToString(),
+			DisplayName,
+			FilterRef->GetToolTipText(),
+			FilterRef->GetIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &FNavigationToolToolbarMenu::OnToggleGlobalFilter, FilterRef, ToolRef),
 				FCanExecuteAction(),

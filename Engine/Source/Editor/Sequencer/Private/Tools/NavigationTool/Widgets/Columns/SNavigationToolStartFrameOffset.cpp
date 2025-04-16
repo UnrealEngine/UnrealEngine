@@ -37,11 +37,6 @@ void SNavigationToolStartFrameOffset::Construct(const FArguments& InArgs
 	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
 }
 
-FName SNavigationToolStartFrameOffset::GetStyleName() const
-{
-	return TEXT("Sequencer.NavigationTool.SpinBox");
-}
-
 double SNavigationToolStartFrameOffset::GetFrameTimeValue() const
 {
 	const UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));

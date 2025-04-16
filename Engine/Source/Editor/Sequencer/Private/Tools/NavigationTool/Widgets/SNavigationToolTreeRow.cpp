@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
-#include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/Columns/INavigationToolColumn.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
+#include "Tools/NavigationTool/NavigationToolStyle.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeView.h"
 
@@ -25,7 +25,7 @@ void SNavigationToolTreeRow::Construct(const FArguments& InArgs
 	SetColorAndOpacity(TAttribute<FLinearColor>::CreateSP(&*InToolView, &FNavigationToolView::GetItemBrushColor, Item));
 
 	SMultiColumnTableRow::Construct(FSuperRowType::FArguments()
-			.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>(TEXT("Sequencer.NavigationTool.TableViewRow")))
+			.Style(&FNavigationToolStyle::Get().GetWidgetStyle<FTableRowStyle>(TEXT("TableViewRow")))
 			.OnCanAcceptDrop(InToolView, &FNavigationToolView::OnCanDrop)
 			.OnDragDetected(InToolView, &FNavigationToolView::OnDragDetected, Item)
 			.OnDragEnter(InToolView, &FNavigationToolView::OnDragEnter, Item)

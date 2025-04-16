@@ -4,7 +4,7 @@
 #include "ScopedTransaction.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
-#include "Tools/NavigationTool/NavigationTool.h"
+#include "Tools/NavigationTool/NavigationToolStyle.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
 #include "TrackEditors/SubTrackEditorBase.h"
@@ -56,7 +56,7 @@ void SNavigationToolHBias::Construct(const FArguments& InArgs
 		[
 			SNew(SSpinBox<int32>)
 			.Justification(ETextJustify::Center)
-			.Style(&FAppStyle::Get(), TEXT("Sequencer.NavigationTool.SpinBox"))
+			.Style(&FNavigationToolStyle::Get(), TEXT("SpinBox"))
 			.Value(this, &SNavigationToolHBias::GetValue)
 			.OnValueChanged(this, &SNavigationToolHBias::OnValueChanged)
 			.OnValueCommitted(this, &SNavigationToolHBias::OnValueCommitted)
