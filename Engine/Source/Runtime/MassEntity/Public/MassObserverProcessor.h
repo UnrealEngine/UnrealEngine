@@ -29,7 +29,7 @@ protected:
 
 	/** Determines which Fragment or Tag type this given UMassObserverProcessor will be observing */
 	UPROPERTY()
-	TObjectPtr<const UScriptStruct> ObservedType = nullptr;
+	TObjectPtr<UScriptStruct> ObservedType = nullptr;
 
 	EMassObservedOperation Operation = EMassObservedOperation::MAX;
 };

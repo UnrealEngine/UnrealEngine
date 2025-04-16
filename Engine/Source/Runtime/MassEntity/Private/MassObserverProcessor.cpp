@@ -25,11 +25,11 @@ void UMassObserverProcessor::PostInitProperties()
 
 	if (HasAnyFlags(RF_ClassDefaultObject) && MyClass->HasAnyClassFlags(CLASS_Abstract) == false)
 	{
-		if (ObservedType != nullptr && Operation != EMassObservedOperation::MAX)
+		if (ensure(ObservedType != nullptr && Operation != EMassObservedOperation::MAX))
 		{
 			Register();
 		}
-		else if (bAutoRegisterWithObserverRegistry)
+		else
 		{
 			UE_LOG(LogMass, Error, TEXT("%s attempting to register %s while it\'s misconfigured, Type: %s, Operation: %s")
 				, ANSI_TO_TCHAR(__FUNCTION__), *MyClass->GetName(), *GetNameSafe(ObservedType), *UEnum::GetValueAsString(Operation));

@@ -6,7 +6,6 @@
 #include "MassEntityTypes.h"
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
-#include "MassObserverNotificationTypes.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -357,11 +356,11 @@ struct FEntityCreation_Batched : FTagBaseOperation
 		{
 			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(IntsArchetype, EntitiesToSpawnCount, EntitiesInt);
 
-			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
+			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(), FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
 			AITEST_TRUE(TEXT("The tag observer is not expected to run yet"), AffectedEntities.Num() == 0);
 			AITEST_FALSE(TEXT("CreationContext's entity collection should be invalidated at this moment"), CreationContext->DebugAreEntityCollectionsUpToDate());
 
-			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
+			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(), FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
 			AITEST_TRUE(TEXT("The tag observer is still not expected to run"), AffectedEntities.Num() == 0);
 		}
 		AITEST_TRUE(TEXT("The tag observer is expected to run just after FEntityCreationContext's destruction"), AffectedEntities.Num() > 0);
@@ -396,7 +395,7 @@ struct FFragmentTestBase : FEntityTestBase
 		if (FEntityTestBase::SetUp())
 		{
 			ObserverProcessor = NewTestProcessor<UMassTestProcessorBase>(EntityManager);
-			ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadWrite);
+			ObserverProcessor->EntityQuery.AddRequirement(FFragmentStruct::StaticStruct(), EMassFragmentAccess::ReadOnly);
 			ObserverProcessor->ForEachEntityChunkExecutionFunction = [bCommandsFlushedPtr = &bCommandsFlushed, AffectedEntitiesPtr = &AffectedEntities](FMassExecutionContext& Context)
 				{
 					AffectedEntitiesPtr->Append(Context.GetEntities().GetData(), Context.GetEntities().Num());
@@ -725,17 +724,18 @@ struct FModificationsWhileCreationContextActive : FTagBaseOperation
 		ObserverManager.AddObserverInstance(*FTagStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
 
 		{
-			TSharedRef<FMassObserverManager::FObserverLock> ObserversLock = EntityManager->GetOrMakeObserversLock();
-			{
-				TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(IntsArchetype, EntitiesToSpawnInSecondBatch, EntitiesInt);
-				ensure(EntitiesInt.Num() == EntitiesToSpawnInFirstBatch + EntitiesToSpawnInSecondBatch);
-				// note that the observers' behavior regarding the entities just created gets tested by FEntityCreation_Batched test above
-				// we're testing only the behavior related to the previously created entities here
-			}
+			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(IntsArchetype, EntitiesToSpawnInSecondBatch, EntitiesInt);
+			ensure(EntitiesInt.Num() == EntitiesToSpawnInFirstBatch + EntitiesToSpawnInSecondBatch);
+			// note that the observers' behavior regarding the entities just created gets tested by FEntityCreation_Batched test above
+			// we're testing only the behavior related to the previously created entities here
+
 			EntityManager->BatchChangeTagsForEntities(MakeArrayView(&InitialEntitiesCollection, 1)
 				, FMassTagBitSet(*FTagStruct::StaticStruct()), FMassTagBitSet());
 
 			AITEST_TRUE(TEXT("The tag observer is not expected to run yet"), AffectedEntities.Num() == 0);
+			
+			// should it, though?
+			//AITEST_FALSE(TEXT("CreationContext's entity collection should be invalidated at this moment"), CreationContext->DebugAreEntityCollectionsUpToDate());
 		}
 		AITEST_TRUE(TEXT("The tag observer is expected to run just after FEntityCreationContext's destruction"), AffectedEntities.Num() > 0);
 		AITEST_EQUAL(TEXT("The tag observer is expected to process only the original entities, that had a tag added to them"), AffectedEntities.Num(), EntitiesToSpawnInFirstBatch);
@@ -743,113 +743,7 @@ struct FModificationsWhileCreationContextActive : FTagBaseOperation
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FModificationsWhileCreationContextActive, "System.Mass.Observer.Create.ModificationsToOtherEntities");
-
-struct FCreationOperationOrder : FFragmentTestBase
-{
-	int32 Counter = 0;
-
-	FCreationOperationOrder()
-	{
-		OperationObserved = EMassObservedOperation::Add;
-	}
-
-	virtual void BuildScenario(TArray<FMassEntityHandle>& PreExistingEntities, TArray<FMassEntityHandle>& NewEntities) = 0;
-
-	virtual bool InstantTest() override
-	{
-		TArray<FMassEntityHandle> PreExistingEntities;
-		TArray<FMassEntityHandle> NewEntities;
-
-		ObserverProcessor->ForEachEntityChunkExecutionFunction = [Counter = &this->Counter](FMassExecutionContext& Context)
-			{
-				for (auto EntityId : Context.CreateEntityIterator())
-				{
-					Context.GetMutableFragmentView<FFragmentStruct>()[EntityId].Value = static_cast<float>(++(*Counter));
-				}
-			};
-
-		EntityManager->BatchCreateEntities(IntsArchetype, 2, PreExistingEntities);
-
-		FMassObserverManager& ObserverManager = EntityManager->GetObserverManager();
-		ObserverManager.AddObserverInstance(*FFragmentStruct::StaticStruct(), OperationObserved, *ObserverProcessor);
-
-		BuildScenario(PreExistingEntities, NewEntities);
-
-		// the specific order of entities handled within a single creation context doesn't
-		// need to match the assumed order
-		float FirstBatchValues[] = {
-			EntityManager->GetFragmentDataChecked<FTestFragment_Float>(NewEntities[0]).Value
-			, EntityManager->GetFragmentDataChecked<FTestFragment_Float>(NewEntities[1]).Value
-		};
-		AITEST_TRUE("First batch's values match", (FirstBatchValues[0] == 1.f && FirstBatchValues[1] == 2.f) || (FirstBatchValues[1] == 1.f && FirstBatchValues[0] == 2.f));
-
-		float PreExistingEntitiesValues[] = {
-			EntityManager->GetFragmentDataChecked<FTestFragment_Float>(PreExistingEntities[0]).Value
-			, EntityManager->GetFragmentDataChecked<FTestFragment_Float>(PreExistingEntities[1]).Value
-		};
-		AITEST_EQUAL("First preexisting entity's value", PreExistingEntitiesValues[0], 3.f);
-		AITEST_EQUAL("Second preexisting entity's value", PreExistingEntitiesValues[1], 6.f);
-
-		float SecondBatchBatchValues[] = {
-			EntityManager->GetFragmentDataChecked<FTestFragment_Float>(NewEntities[2]).Value
-			, EntityManager->GetFragmentDataChecked<FTestFragment_Float>(NewEntities[3]).Value
-		};
-		AITEST_TRUE("First batch's values match", (SecondBatchBatchValues[0] == 4.f && SecondBatchBatchValues[1] == 5.f) || (SecondBatchBatchValues[1] == 4.f && SecondBatchBatchValues[0] == 5.f));
-
-		return true;
-	}
-};
-
-struct FCreationOperationOrder_Batch : FCreationOperationOrder
-{
-	virtual void BuildScenario(TArray<FMassEntityHandle>& PreExistingEntities, TArray<FMassEntityHandle>& NewEntities) override
-	{
-		TSharedRef<FMassObserverManager::FObserverLock> ObserversLock = EntityManager->GetOrMakeObserversLock();
-		{
-			// creating two separate entities, that should end up in the same creation context
-			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(FloatsArchetype, 1, NewEntities);
-			EntityManager->BatchCreateEntities(FloatsArchetype, 1, NewEntities);
-		}
-		{
-			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&PreExistingEntities[0], 1), FMassArchetypeEntityCollection::NoDuplicates);
-			EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&Collection, 1), FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()), {});
-		}
-		{
-			// creating two separate entities, that should end up in the same creation context
-			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(FloatsArchetype, 1, NewEntities);
-			EntityManager->BatchCreateEntities(FloatsArchetype, 1, NewEntities);
-		}
-		{
-			FMassArchetypeEntityCollection Collection(IntsArchetype, MakeArrayView(&PreExistingEntities[1], 1), FMassArchetypeEntityCollection::NoDuplicates);
-			EntityManager->BatchChangeFragmentCompositionForEntities(MakeArrayView(&Collection, 1), FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()), {});
-		}
-	}
-};
-IMPLEMENT_AI_INSTANT_TEST(FCreationOperationOrder_Batch, "System.Mass.Observer.Create.CreationOperationOrder.Batch");
-
-struct FCreationOperationOrder_Individual : FCreationOperationOrder
-{
-	virtual void BuildScenario(TArray<FMassEntityHandle>& PreExistingEntities, TArray<FMassEntityHandle>& NewEntities) override
-	{
-		TSharedRef<FMassObserverManager::FObserverLock> ObserversLock = EntityManager->GetOrMakeObserversLock();
-		{
-			// creating two separate entities, that should end up in the same creation context
-			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->GetOrMakeCreationContext();
-			NewEntities.Add(EntityManager->CreateEntity(FloatsArchetype));
-			NewEntities.Add(EntityManager->CreateEntity(FloatsArchetype));
-		}
-		EntityManager->AddFragmentToEntity(PreExistingEntities[0], FTestFragment_Float::StaticStruct());
-		{
-			// creating two separate entities, that should end up in the same creation context
-			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->GetOrMakeCreationContext();
-			NewEntities.Add(EntityManager->CreateEntity(FloatsArchetype));
-			NewEntities.Add(EntityManager->CreateEntity(FloatsArchetype));
-		}
-		EntityManager->AddFragmentToEntity(PreExistingEntities[1], FTestFragment_Float::StaticStruct());
-	}
-};
-IMPLEMENT_AI_INSTANT_TEST(FCreationOperationOrder_Individual, "System.Mass.Observer.Create.CreationOperationOrder.Individual");
+//IMPLEMENT_AI_INSTANT_TEST(FModificationsWhileCreationContextActive, "System.Mass.Observer.Create.ModificationsToOtherEntities");
 
 // The scenario being tested:
 // 1. Create entities with Float fragment
@@ -869,7 +763,7 @@ struct FCreatedEntitiesUnobservedCompositionChange : FFragmentTestBase
 			TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesToSpawnCount, EntitiesFloats);
 
 			// add unobserved tag
-			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(*EntityManager.Get()), FMassTagBitSet(*FTestTag_A::StaticStruct()), FMassTagBitSet());
+			EntityManager->BatchChangeTagsForEntities(CreationContext->GetEntityCollections(), FMassTagBitSet(*FTestTag_A::StaticStruct()), FMassTagBitSet());
 
 			AITEST_EQUAL(TEXT("The fragment observer is not expected to run yet"), AffectedEntities.Num(), 0);
 		}

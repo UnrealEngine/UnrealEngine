@@ -15,7 +15,6 @@
 #include "MassProcessor.h"
 #include "MassEntityUtils.h"
 #include "MassProcessingContext.h"
-#include "MassObserverNotificationTypes.h"
 
 //----------------------------------------------------------------------//
 //  UMassSpawnerSubsystem
@@ -136,7 +135,7 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> UMassSpawnerSubsystem::Do
 	// 2. Copy data from FMassEntityTemplate.Fragments.
 	//		a. @todo, could be done as part of creation?
 	TConstArrayView<FInstancedStruct> FragmentInstances = EntityTemplate.GetInitialFragmentValues();
-	EntityManager->BatchSetEntityFragmentValues(CreationContext->GetEntityCollections(*EntityManager.Get()), FragmentInstances);
+	EntityManager->BatchSetEntityFragmentValues(CreationContext->GetEntityCollections(), FragmentInstances);
 	
 	// 3. Run SpawnDataInitializer, if set. This is a special type of processor that operates on the entities to initialize them.
 	// e.g., will run UInstancedActorsInitializerProcessor for Mass InstancedActors
@@ -148,7 +147,7 @@ TSharedPtr<FMassEntityManager::FEntityCreationContext> UMassSpawnerSubsystem::Do
 	{
 		FMassProcessingContext ProcessingContext(EntityManager, /*TimeDelta=*/0.0f);
 		ProcessingContext.AuxData = SpawnData;
-		UE::Mass::Executor::RunProcessorsView(MakeArrayView(&SpawnDataInitializer, 1), ProcessingContext, CreationContext->GetEntityCollections(*EntityManager.Get()));
+		UE::Mass::Executor::RunProcessorsView(MakeArrayView(&SpawnDataInitializer, 1), ProcessingContext, CreationContext->GetEntityCollections());
 	}
 
 	OutEntities.Append(MoveTemp(SpawnedEntities));
