@@ -268,36 +268,36 @@ void FD3D11DynamicRHI::Shutdown()
 		UE::RHICore::Nvidia::Aftermath::D3D11::BeginBreadcrumb(AftermathHandle, Breadcrumb);
 	#endif
 
-		if (ShouldEmitBreadcrumbs())
-		{
-		#if RHI_NEW_GPU_PROFILER
-			FlushProfilerStats();
+	#if RHI_NEW_GPU_PROFILER
+		FlushProfilerStats();
 
-			auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
-			InsertProfilerTimestamp(&Event.GPUTimestampTOP);
-		#else
+		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
+		InsertProfilerTimestamp(&Event.GPUTimestampTOP);
+	#else
+		if (GPUProfilingData.IsProfilingGPU())
+		{
 			// @todo dev-pr avoid TCHAR -> ANSI conversion
 			FRHIBreadcrumb::FBuffer Buffer;
 			TCHAR const* Name = Breadcrumb->GetTCHAR(Buffer);
 
 			GPUProfilingData.PushEvent(Name, FColor::White);
-		#endif
 		}
+	#endif
 	}
 
 	void FD3D11DynamicRHI::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 	{
-		if (ShouldEmitBreadcrumbs())
-		{
-		#if RHI_NEW_GPU_PROFILER
-			FlushProfilerStats();
+	#if RHI_NEW_GPU_PROFILER
+		FlushProfilerStats();
 
-			auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
-			InsertProfilerTimestamp(&Event.GPUTimestampBOP);
-		#else
+		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
+		InsertProfilerTimestamp(&Event.GPUTimestampBOP);
+	#else
+		if (GPUProfilingData.IsProfilingGPU())
+		{
 			GPUProfilingData.PopEvent();
-		#endif
 		}
+	#endif
 
 	#if NV_AFTERMATH
 		UE::RHICore::Nvidia::Aftermath::D3D11::EndBreadcrumb(AftermathHandle, Breadcrumb);

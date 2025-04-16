@@ -1648,7 +1648,11 @@ protected:
 //
 inline bool IRHIComputeContext::ShouldEmitBreadcrumbs() const
 {
+#if WITH_RHI_BREADCRUMBS_FULL
 	return GetExecutingCommandList().CPUBreadcrumbState.bEmitBreadcrumbs;
+#else
+	return false;
+#endif
 }
 #endif
 

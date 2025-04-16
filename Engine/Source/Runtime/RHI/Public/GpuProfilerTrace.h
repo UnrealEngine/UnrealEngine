@@ -8,6 +8,10 @@
 #include "Trace/Config.h"
 #include "UObject/NameTypes.h"
 
+#ifndef RHI_NEW_GPU_PROFILER
+#define RHI_NEW_GPU_PROFILER 0
+#endif
+
 #if !defined(GPUPROFILERTRACE_ENABLED)
 #if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
 // The trace implementation for the old GPU Profiler (FGpuProfilerTrace API) is deprecated in UE 5.6.

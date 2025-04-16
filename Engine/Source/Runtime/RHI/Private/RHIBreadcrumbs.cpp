@@ -11,8 +11,6 @@
 // Constructor for the sentinel node
 FRHIBreadcrumbNode::FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data)
 	: Data(Data)
-	, CPUTraceMarkerID(0)
-	, ID(0)
 {}
 
 RHI_API FRHIBreadcrumbNode* const FRHIBreadcrumbNode::Sentinel = []()
