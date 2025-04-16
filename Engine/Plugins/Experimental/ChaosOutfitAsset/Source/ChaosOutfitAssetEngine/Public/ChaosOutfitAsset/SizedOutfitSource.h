@@ -39,4 +39,12 @@ struct FChaosSizedOutfitSource final
 	UPROPERTY(EditAnywhere, Category = "OutfitBodySize", Meta = (NoElementDuplicate))
 	TArray<TObjectPtr<const USkeletalMesh>> SourceBodyParts = { nullptr };
 
+	/**
+	 * Get a usable name for the body size.
+	 * Return SizeName unless empty, in which case return the name of the first valid body part.
+	 * If both SizeName and the SourceBodyParts are empty, but a valid SourceAsset is provided,
+	 * it will return "Default" as the body size name.
+	 * Otherwise if none of these are valid, an empty string is returned.
+	 */
+	CHAOSOUTFITASSETENGINE_API FString GetBodySizeName() const;
 };

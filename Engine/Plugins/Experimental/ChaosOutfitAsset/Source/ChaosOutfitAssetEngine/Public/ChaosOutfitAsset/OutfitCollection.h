@@ -50,4 +50,7 @@ namespace UE::Chaos::OutfitAsset
 			}
 		}
 	}  // namespace OutfitCollection
+
+	/** Default body size name, when an outfit is created without any specific body size. */
+	CHAOSOUTFITASSETENGINE_API extern const FName DefaultBodySize;
 }  // namespace UE::Chaos::OutfitAsset

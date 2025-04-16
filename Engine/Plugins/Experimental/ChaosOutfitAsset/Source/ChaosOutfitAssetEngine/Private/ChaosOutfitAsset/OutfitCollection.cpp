@@ -55,4 +55,6 @@ namespace UE::Chaos::OutfitAsset
 			}
 		}
 	}  // namespace OutfitCollection
+
+	const FName DefaultBodySize(TEXT("Default"));
 }  // namespace UE::Chaos::OutfitAsset

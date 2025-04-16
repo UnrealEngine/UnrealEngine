@@ -10,11 +10,12 @@
 
 #include "Outfit.generated.h"
 
-class UChaosClothAssetBase;
 class FSkeletalMeshRenderData;
+class UChaosClothAssetBase;
 class UPhysicsAsset;
 class USkeletalMesh;
 struct FChaosClothSimulationModel;
+struct FChaosSizedOutfitSource;
 struct FManagedArrayCollection;
 struct FSkeletalMaterial;
 
@@ -46,6 +47,7 @@ struct CHAOSOUTFITASSETENGINE_API FChaosOutfitPiece final
 		const TArray<TSharedRef<const FManagedArrayCollection>>& InCollections);
 
 	FChaosOutfitPiece(const UChaosClothAssetBase& ClothAssetBase, int32 ModelIndex);
+	FChaosOutfitPiece(const TArray<FChaosOutfitPiece>& Pieces, int32 ModelIndex) : FChaosOutfitPiece(Pieces[ModelIndex]) {}
 
 	FChaosOutfitPiece(const FChaosOutfitPiece& Other);
 
@@ -86,8 +88,10 @@ public:
 	UChaosOutfit(FVTableHelper& Helper);  // This is declared so we can use TUniquePtr<FClothSimulationModel> with just a forward declare of that class
 	virtual ~UChaosOutfit() override;
 
-	void Append(const UChaosOutfit& Other);
+	void Append(const UChaosOutfit& Other, const FString& BodySizeNameFilter = {});
+
 	void Add(const UChaosClothAssetBase& ClothAssetBase);
+	void Add(const FChaosSizedOutfitSource& SizedOutfitSource, const FGuid& OutfitGuid = FGuid::NewGuid());
 
 	void CopyTo(
 		TArray<FChaosOutfitPiece>& OutPieces,
@@ -115,6 +119,8 @@ public:
 		return ReferenceSkeleton;
 	}
 
+	bool HasBodySize(const FString& SizeName) const;
+
 	//~ Begin UObject interface
 	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject interface
@@ -139,14 +145,15 @@ private:
 		const TArray<int32>& BoneMap,
 		OutLODRenderDataType& OutLODRenderData);
 
-	template<typename InRenderDataType, typename OutRenderDataType>
+	template<typename InRenderDataType, typename OutRenderDataType, typename PiecesType>
 	static void Merge(
 		const FReferenceSkeleton& InReferenceSkeleton,
 		const InRenderDataType* const InRenderData,
 		const TArray<FSkeletalMaterial>& InMaterials,
 		const FManagedArrayCollection& InOutfitCollection,
+		const PiecesType& Pieces,
 		const int32 NumPieces,
-		TFunction<FChaosOutfitPiece(int32)>&& MakePiece,
+		const FString& BodySizeNameFilter,
 		TArray<FChaosOutfitPiece>& OutPieces,
 		FReferenceSkeleton& OutReferenceSkeleton,
 		OutRenderDataType* const OutRenderData,

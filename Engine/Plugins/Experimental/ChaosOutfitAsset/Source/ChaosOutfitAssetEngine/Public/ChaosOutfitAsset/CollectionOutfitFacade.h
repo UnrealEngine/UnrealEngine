@@ -6,6 +6,8 @@
 #include "Templates/UniquePtr.h"
 
 template<typename T> class TManagedArray;
+class UChaosClothAssetBase;
+class USkeletalMesh;
 struct FManagedArrayCollection;
 
 namespace UE::Chaos::OutfitAsset
@@ -47,6 +49,9 @@ namespace UE::Chaos::OutfitAsset
 		/** Return the name of the original asset making up the specified outfit body size. */
 		CHAOSOUTFITASSETENGINE_API const FString& GetOutfitName(const FGuid& Guid, const int32 BodySize) const;
 
+		/** Return all outfit pieces asset GUIDs. */
+		CHAOSOUTFITASSETENGINE_API TConstArrayView<FGuid> GetOutfitPiecesGuids() const;
+
 		/** Return the outfit pieces making up the specified outfit body size. */
 		CHAOSOUTFITASSETENGINE_API TMap<FGuid, FString> GetOutfitPieces(const FGuid& Guid, const int32 BodySize) const;
 
@@ -54,7 +59,19 @@ namespace UE::Chaos::OutfitAsset
 		CHAOSOUTFITASSETENGINE_API int32 GetNumBodySizes() const;
 
 		/** Return whether this body size already exist. */
-		CHAOSOUTFITASSETENGINE_API bool HasBodySize(const FString& Name) const;
+		bool HasBodySize(const FString& Name) const
+		{
+			return FindBodySize(Name) != INDEX_NONE;
+		}
+
+		/** Return the body size index for the specified name, or INDEX_NONE if it doesn't exist in this outfit. */
+		CHAOSOUTFITASSETENGINE_API int32 FindBodySize(const FString& Name) const;
+
+		/** Return the closest size to the specified measurements, or INDEX_NONE if this outfit has no sizes or the measurements are incomplete. */
+		CHAOSOUTFITASSETENGINE_API int32 FindClosestBodySize(const TMap<FString, float>& Measurements) const;
+
+		/** Return the closest size to the specified body, or INDEX_NONE if this outfit has no sizes or the body has no measurement data. */
+		CHAOSOUTFITASSETENGINE_API int32 FindClosestBodySize(const USkeletalMesh& BodyPart) const;
 
 		/** Return the specified body size name which is unique. */
 		CHAOSOUTFITASSETENGINE_API const FString& GetBodySizeName(const int32 BodySize) const;
@@ -93,6 +110,9 @@ namespace UE::Chaos::OutfitAsset
 		/** Add the Selection attributes to the underlying collection. */
 		CHAOSOUTFITASSETENGINE_API void DefineSchema();
 
+		/** Remove all outfit and size information from this collection. */
+		CHAOSOUTFITASSETENGINE_API void Reset();
+
 		/**
 		 * Add a new body size and returns its index.
 		 * Any pre-existing sizes data will be replaced.
@@ -102,6 +122,13 @@ namespace UE::Chaos::OutfitAsset
 			const TConstArrayView<FString> BodyPartsSkeletalMeshes,
 			const TMap<FString, float>& Measurements);
 
+		/** Find or add a new body size and returns its index. */
+		int32 FindOrAddBodySize(const FString& Name)
+		{
+			const int32 BodySize = FindBodySize(Name);
+			return BodySize != INDEX_NONE ? BodySize : AddBodySize(Name, {}, {});
+		}
+
 		/**
 		 * Add a new sized outfit under the specified outfit GUID.
 		 * Any pre-existing sizes data will be replaced.
@@ -109,14 +136,15 @@ namespace UE::Chaos::OutfitAsset
 		CHAOSOUTFITASSETENGINE_API void AddOutfit(
 			const FGuid& Guid,
 			const int32 BodySize,
-			const FString& Name,
-			const TMap<FGuid, FString>& Pieces);
+			const UChaosClothAssetBase& ClothAssetBase);
 
 		/**
 		 * Append an existing outfit facade to this collection.
 		 * Any pre-existing sizes data will be replaced.
+		 * @param Other The source outfit collection to get the data from.
+		 * @param SelectedBodySize The body size of the source outfit to append, or INDEX_NONE to append all sizes.
 		 */
-		CHAOSOUTFITASSETENGINE_API void Append(const FCollectionOutfitConstFacade& Other);
+		CHAOSOUTFITASSETENGINE_API void Append(const FCollectionOutfitConstFacade& Other, int32 SelectedBodySize = INDEX_NONE);
 
 		/**
 		 * Append an existing outfit facade to this collection.
@@ -129,6 +157,12 @@ namespace UE::Chaos::OutfitAsset
 		}
 
 	private:
+		void AddOutfit(
+			const FGuid& Guid,
+			const int32 BodySize,
+			const FString& Name,
+			const TMap<FGuid, FString>& Pieces);
+
 		Private::FOutfitCollection* GetOutfitCollection() { return const_cast<Private::FOutfitCollection*>(OutfitCollection.Get()); }
 	};
 }

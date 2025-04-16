@@ -4,9 +4,13 @@
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
+#include "ChaosOutfitAsset/BodyUserData.h"
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetPrivate.h"
+#include "ChaosOutfitAsset/OutfitCollection.h"
+#include "ChaosOutfitAsset/SizedOutfitSource.h"
+#include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -374,23 +378,31 @@ namespace UE::Chaos::OutfitAsset::Private
 		return VertexColors;
 	}
 
-	static TArray<FMeshToMeshVertData> GetClothMappingData(const TArray<FSkelMeshRenderSection>& RenderSections)
+	static TArray<FMeshToMeshVertData> GetClothMappingData(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<FGuid>* AssetGuids = nullptr)
 	{
 		TArray<FMeshToMeshVertData> MappingData;
 		int32 NumMappingData = 0;
 		for (const FSkelMeshRenderSection& RenderSection : RenderSections)
 		{
-			for (const TArray<FMeshToMeshVertData>& ClothMappingDataLOD : RenderSection.ClothMappingDataLODs)
+			// TODO: Fix ClothMappings
+			//if (!AssetGuids || AssetGuids->Find(RenderSection.ClothingData.AssetGuid) != INDEX_NONE)
 			{
-				NumMappingData += ClothMappingDataLOD.Num();
+				for (const TArray<FMeshToMeshVertData>& ClothMappingDataLOD : RenderSection.ClothMappingDataLODs)
+				{
+					NumMappingData += ClothMappingDataLOD.Num();
+				}
 			}
 		}
 		MappingData.Reserve(NumMappingData);
 		for (const FSkelMeshRenderSection& RenderSection : RenderSections)
 		{
-			for (const TArray<FMeshToMeshVertData>& ClothMappingDataLOD : RenderSection.ClothMappingDataLODs)
+			// TODO: Fix ClothMappings
+			//if (!AssetGuids || AssetGuids->Find(RenderSection.ClothingData.AssetGuid) != INDEX_NONE)
 			{
-				MappingData.Append(ClothMappingDataLOD);
+				for (const TArray<FMeshToMeshVertData>& ClothMappingDataLOD : RenderSection.ClothMappingDataLODs)
+				{
+					MappingData.Append(ClothMappingDataLOD);
+				}
 			}
 		}
 		return MappingData;
@@ -399,22 +411,37 @@ namespace UE::Chaos::OutfitAsset::Private
 	static TArray<FClothBufferIndexMapping> GetClothBufferIndexMappings(
 		const FSkeletalMeshVertexClothBuffer& ClothVertexBuffer,
 		const TArray<FSkelMeshRenderSection>& RenderSections,
-		const int32 VertexOffset = 0)
+		const int32 VertexOffset = 0,
+		const TArray<FGuid>* AssetGuids = nullptr)
 	{
-		TArray<FClothBufferIndexMapping> ClothBufferIndexMappings = ClothVertexBuffer.GetClothIndexMapping();
-		if (!ClothBufferIndexMappings.Num())
+		int32 NumRenderSections = 0;
+		for (const FSkelMeshRenderSection& RenderSection : RenderSections)
+		{
+			if (!AssetGuids || AssetGuids->Find(RenderSection.ClothingData.AssetGuid) != INDEX_NONE)
+			{
+				++NumRenderSections;
+			}
+		}
+
+		TArray<FClothBufferIndexMapping> ClothBufferIndexMappings;
+		if (!ClothVertexBuffer.GetClothIndexMapping().Num())
 		{
 			// Add empty mapping as some of the LOD sections have clothing
-			ClothBufferIndexMappings.SetNumZeroed(RenderSections.Num());  // FClothBufferIndexMapping has no default constructor
+			ClothBufferIndexMappings.SetNumZeroed(NumRenderSections);  // FClothBufferIndexMapping has no default constructor
 		}
 		else
 		{
 			// Update the mappings index/offset
-			for (FClothBufferIndexMapping& ClothBufferIndexMapping : ClothBufferIndexMappings)
+			for (int32 SectionIndex = 0; SectionIndex < RenderSections.Num(); ++SectionIndex)
 			{
-				ClothBufferIndexMapping.BaseVertexIndex += VertexOffset;
-				ClothBufferIndexMapping.MappingOffset += VertexOffset;
-				// LODBiasStride stays the same since the number of mapping for this section hasn't changed
+				const FSkelMeshRenderSection& RenderSection = RenderSections[SectionIndex];
+				if (!AssetGuids || AssetGuids->Find(RenderSection.ClothingData.AssetGuid) != INDEX_NONE)
+				{
+					FClothBufferIndexMapping& ClothBufferIndexMapping = ClothBufferIndexMappings.Add_GetRef(ClothVertexBuffer.GetClothIndexMapping()[SectionIndex]);
+					ClothBufferIndexMapping.BaseVertexIndex += VertexOffset;
+					ClothBufferIndexMapping.MappingOffset += VertexOffset;
+					// LODBiasStride stays the same since the number of mapping for this section hasn't changed
+				}
 			}
 		}
 		return ClothBufferIndexMappings;
@@ -429,6 +456,27 @@ namespace UE::Chaos::OutfitAsset::Private
 		}
 		ReferenceSkeleton.EnsureParentsExistAndSort(OutBoneIndices);
 		OutBoneIndices.Shrink();
+	}
+
+	template<typename T UE_REQUIRES(std::is_same_v<T, UChaosClothAssetBase> || std::is_same_v<T, TArray<FChaosOutfitPiece>>)>
+	FChaosOutfitPiece Clone(const T& Pieces, int32 ModelIndex)
+	{
+		return FChaosOutfitPiece(Pieces, ModelIndex);
+	}
+
+	template<typename T UE_REQUIRES(std::is_same_v<T, UChaosClothAssetBase> || std::is_same_v<T, TArray<FChaosOutfitPiece>>)>
+	FGuid GetAssetGuid(const T& Pieces, int32 ModelIndex);
+
+	template<>
+	FGuid GetAssetGuid<UChaosClothAssetBase>(const UChaosClothAssetBase& Pieces, int32 ModelIndex)
+	{
+		return Pieces.GetAssetGuid(ModelIndex);
+	}
+
+	template<>
+	FGuid GetAssetGuid<TArray<FChaosOutfitPiece>>(const TArray<FChaosOutfitPiece>& Pieces, int32 ModelIndex)
+	{
+		return Pieces[ModelIndex].AssetGuid;
 	}
 }  // namespace UE::Chaos::OutfitAsset::Private
 
@@ -572,18 +620,16 @@ UChaosOutfit::UChaosOutfit(FVTableHelper& Helper)
 
 UChaosOutfit::~UChaosOutfit() = default;
 
-void UChaosOutfit::Append(const UChaosOutfit& Other)
+void UChaosOutfit::Append(const UChaosOutfit& Other, const FString& BodySizeNameFilter)
 {
 	Merge(
 		Other.GetReferenceSkeleton(),
 		Other.RenderData.Get(),
 		Other.Materials,
 		Other.OutfitCollection,
+		Other.Pieces,
 		Other.Pieces.Num(),
-		[this, &Other](int32 Index) -> FChaosOutfitPiece
-		{
-			return FChaosOutfitPiece(Other.Pieces[Index]);
-		},
+		BodySizeNameFilter,
 		Pieces,
 		ReferenceSkeleton,
 		RenderData.Get(),
@@ -593,26 +639,116 @@ void UChaosOutfit::Append(const UChaosOutfit& Other)
 
 void UChaosOutfit::Add(const UChaosClothAssetBase& ClothAssetBase)
 {
-	const FManagedArrayCollection EmptyOutfitCollection;
-	const FManagedArrayCollection* const InOutfitCollection = ExactCast<const UChaosOutfitAsset>(&ClothAssetBase) ?
-		&ExactCast<const UChaosOutfitAsset>(&ClothAssetBase)->GetOutfitCollection() :
-		&EmptyOutfitCollection;
+	using namespace UE::Chaos::OutfitAsset;
 
+	// Retrieve the input outfit collection
+	TOptional<FManagedArrayCollection> InOutfitCollection;
+	const FManagedArrayCollection* InOutfitCollectionPtr = nullptr;
+
+	if (const UChaosClothAsset* ClothAsset = ExactCast<const UChaosClothAsset>(&ClothAssetBase))
+	{
+		// Build some outfit metadata for this cloth asset
+		FCollectionOutfitFacade InOutfitFacade(InOutfitCollection.Emplace());
+		InOutfitFacade.DefineSchema();
+
+		const FGuid OutfitGuid = FGuid::NewGuid();
+		const int32 BodySize = InOutfitFacade.FindOrAddBodySize(DefaultBodySize.ToString());  // TODO: Should the default body size be part of the schema?
+		InOutfitFacade.AddOutfit(OutfitGuid, BodySize, ClothAssetBase);
+
+		InOutfitCollectionPtr = &InOutfitCollection.GetValue();
+	}
+	else if(const UChaosOutfitAsset* const OutfitAsset = ExactCast<const UChaosOutfitAsset>(&ClothAssetBase))
+	{
+		InOutfitCollectionPtr = &OutfitAsset->GetOutfitCollection();
+	}
+	check(InOutfitCollectionPtr);
+
+	// Add cloth/outfit asset
 	Merge(
 		ClothAssetBase.GetRefSkeleton(),
 		ClothAssetBase.GetResourceForRendering(),
 		ClothAssetBase.GetMaterials(),
-		*InOutfitCollection,
+		*InOutfitCollectionPtr,
+		ClothAssetBase,
 		ClothAssetBase.GetNumClothSimulationModels(),
-		[this, &ClothAssetBase](int32 Index) -> FChaosOutfitPiece
-		{
-			return FChaosOutfitPiece(ClothAssetBase, Index);
-		},
+		{},
 		Pieces,
 		ReferenceSkeleton,
 		RenderData.Get(),
 		Materials,
 		OutfitCollection);
+}
+
+void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const FGuid& OutfitGuid)
+{
+	using namespace UE::Chaos::OutfitAsset;
+
+	// Add body size
+	FManagedArrayCollection InOutfitCollection;
+	FCollectionOutfitFacade InOutfitFacade(InOutfitCollection);
+	InOutfitFacade.DefineSchema();
+
+	int32 BodySize = INDEX_NONE;
+
+	const FString BodySizeName = SizedOutfitSource.GetBodySizeName();
+	if (!BodySizeName.IsEmpty())
+	{
+		TArray<FString> BodyPartsSkeletalMeshes;
+		BodyPartsSkeletalMeshes.Reserve(SizedOutfitSource.SourceBodyParts.Num());
+		TMap<FString, float> Measurements;
+		for (const TObjectPtr<const USkeletalMesh>& SourceBodyPart : SizedOutfitSource.SourceBodyParts)
+		{
+			if (SourceBodyPart)
+			{
+				if (SourceBodyPart->GetAssetUserDataArray())
+				{
+					for (const UAssetUserData* const AssetUserData : *SourceBodyPart->GetAssetUserDataArray())  // Not using the simpler GetAssetUserDataOfClass here because it is not const
+					{
+						if (const UChaosOutfitAssetBodyUserData* const BodyAssetUserData =
+							Cast<const UChaosOutfitAssetBodyUserData>(AssetUserData))
+						{
+							Measurements.Append(BodyAssetUserData->Measurements);
+							break;
+						}
+					}
+				}
+				BodyPartsSkeletalMeshes.Emplace(SourceBodyPart->GetPathName());
+			}
+		}
+		BodySize = InOutfitFacade.AddBodySize(BodySizeName, BodyPartsSkeletalMeshes, Measurements);
+	}
+	else
+	{
+		BodySize = InOutfitFacade.FindOrAddBodySize(DefaultBodySize.ToString());
+	}
+
+	// Add source asset pieces
+	if (const UChaosClothAssetBase* const ClothAssetBase = SizedOutfitSource.SourceAsset)
+	{
+		// Move the entire set of outfit pieces under the new size/GUID
+		InOutfitFacade.AddOutfit(OutfitGuid, BodySize, *ClothAssetBase);
+
+		// Add cloth/outfit asset
+		Merge(
+			ClothAssetBase->GetRefSkeleton(),
+			ClothAssetBase->GetResourceForRendering(),
+			ClothAssetBase->GetMaterials(),
+			InOutfitCollection,
+			*ClothAssetBase,
+			ClothAssetBase->GetNumClothSimulationModels(),
+			{},
+			Pieces,
+			ReferenceSkeleton,
+			RenderData.Get(),
+			Materials,
+			OutfitCollection);
+	}
+	else
+	{
+		// Only add the size
+		FCollectionOutfitFacade OutfitFacade(OutfitCollection);
+		OutfitFacade.Append(InOutfitFacade);
+	}
 }
 
 void UChaosOutfit::CopyTo(
@@ -634,16 +770,20 @@ void UChaosOutfit::CopyTo(
 		RenderData.Get(),
 		Materials,
 		OutfitCollection,
+		Pieces,
 		Pieces.Num(),
-		[this](int32 Index) -> FChaosOutfitPiece
-		{
-			return FChaosOutfitPiece(Pieces[Index]);
-		},
+		{},
 		OutPieces,
 		OutReferenceSkeleton,
 		OutSkeletalMeshRenderData.Get(),
 		OutMaterials,
 		OutOutfitCollection);
+}
+
+bool UChaosOutfit::HasBodySize(const FString& SizeName) const
+{
+	UE::Chaos::OutfitAsset::FCollectionOutfitConstFacade OutfitFacade(OutfitCollection);
+	return OutfitFacade.IsValid() && OutfitFacade.HasBodySize(SizeName);
 }
 
 void UChaosOutfit::Serialize(FArchive& Ar)
@@ -835,12 +975,12 @@ void UChaosOutfit::MergeLODRenderDatas(
 	if (bHasClothingData)
 	{
 		TArray<FMeshToMeshVertData> ClothMappingData = GetClothMappingData(OutLODRenderData.RenderSections);
-		ClothMappingData.Append(GetClothMappingData(LODRenderData.RenderSections));
+		ClothMappingData.Append(GetClothMappingData(LODRenderData.RenderSections, &AssetGuids));
 
 		TArray<FClothBufferIndexMapping> ClothIndexMappings =
 			GetClothBufferIndexMappings(OutLODRenderData.ClothVertexBuffer, OutLODRenderData.RenderSections);
 		ClothIndexMappings.Append(
-			GetClothBufferIndexMappings(LODRenderData.ClothVertexBuffer, LODRenderData.RenderSections, VertexOffset));
+			GetClothBufferIndexMappings(LODRenderData.ClothVertexBuffer, LODRenderData.RenderSections, VertexOffset, &AssetGuids));
 
 		OutLODRenderData.ClothVertexBuffer.Init(ClothMappingData, ClothIndexMappings);
 	}
@@ -853,29 +993,31 @@ void UChaosOutfit::MergeLODRenderDatas(
 	for (const FSkelMeshRenderSection& RenderSection : LODRenderData.RenderSections)
 	{
 		const int32 PieceIndex = AssetGuids.Find(RenderSection.ClothingData.AssetGuid);
-
-		FSkelMeshRenderSection& OutRenderSection = OutLODRenderData.RenderSections.AddDefaulted_GetRef();
-
-		OutRenderSection.MaterialIndex = RenderSection.MaterialIndex + MaterialOffset;
-		OutRenderSection.BaseIndex = RenderSection.BaseIndex + IndexOffset;
-		OutRenderSection.NumTriangles = RenderSection.NumTriangles;
-		OutRenderSection.bRecomputeTangent = RenderSection.bRecomputeTangent;
-		OutRenderSection.bCastShadow = RenderSection.bCastShadow;
-		OutRenderSection.bVisibleInRayTracing = RenderSection.bVisibleInRayTracing;
-		OutRenderSection.RecomputeTangentsVertexMaskChannel = RenderSection.RecomputeTangentsVertexMaskChannel;
-		OutRenderSection.BaseVertexIndex = RenderSection.BaseVertexIndex + VertexOffset;
-		OutRenderSection.ClothMappingDataLODs = RenderSection.ClothMappingDataLODs;
-		OutRenderSection.BoneMap = RenderSection.BoneMap;
-		OutRenderSection.NumVertices = RenderSection.NumVertices;
-		OutRenderSection.MaxBoneInfluences = RenderSection.MaxBoneInfluences;
-		OutRenderSection.CorrespondClothAssetIndex = PieceIndex;
-		OutRenderSection.ClothingData = RenderSection.ClothingData;
-		OutRenderSection.DuplicatedVerticesBuffer.Init(0, TMap<int32, TArray<int32>>());
-		OutRenderSection.bDisabled = RenderSection.bDisabled;
-
-		for (FBoneIndexType& BoneIndex : OutRenderSection.BoneMap)
+		if (PieceIndex != INDEX_NONE)
 		{
-			BoneIndex = BoneMap[BoneIndex];
+			FSkelMeshRenderSection& OutRenderSection = OutLODRenderData.RenderSections.AddDefaulted_GetRef();
+
+			OutRenderSection.MaterialIndex = RenderSection.MaterialIndex + MaterialOffset;
+			OutRenderSection.BaseIndex = RenderSection.BaseIndex + IndexOffset;
+			OutRenderSection.NumTriangles = RenderSection.NumTriangles;
+			OutRenderSection.bRecomputeTangent = RenderSection.bRecomputeTangent;
+			OutRenderSection.bCastShadow = RenderSection.bCastShadow;
+			OutRenderSection.bVisibleInRayTracing = RenderSection.bVisibleInRayTracing;
+			OutRenderSection.RecomputeTangentsVertexMaskChannel = RenderSection.RecomputeTangentsVertexMaskChannel;
+			OutRenderSection.BaseVertexIndex = RenderSection.BaseVertexIndex + VertexOffset;
+			OutRenderSection.ClothMappingDataLODs = RenderSection.ClothMappingDataLODs;
+			OutRenderSection.BoneMap = RenderSection.BoneMap;
+			OutRenderSection.NumVertices = RenderSection.NumVertices;
+			OutRenderSection.MaxBoneInfluences = RenderSection.MaxBoneInfluences;
+			OutRenderSection.CorrespondClothAssetIndex = PieceIndex;
+			OutRenderSection.ClothingData = RenderSection.ClothingData;
+			OutRenderSection.DuplicatedVerticesBuffer.Init(0, TMap<int32, TArray<int32>>());
+			OutRenderSection.bDisabled = RenderSection.bDisabled;
+
+			for (FBoneIndexType& BoneIndex : OutRenderSection.BoneMap)
+			{
+				BoneIndex = BoneMap[BoneIndex];
+			}
 		}
 	}
 
@@ -884,27 +1026,66 @@ void UChaosOutfit::MergeLODRenderDatas(
 	MergeBones(ReferenceSkeleton, BoneMap, LODRenderData.RequiredBones, OutLODRenderData.RequiredBones);
 }
 
-template<typename InRenderDataType, typename OutRenderDataType>
+template<typename InRenderDataType, typename OutRenderDataType, typename PiecesType>
 void UChaosOutfit::Merge(
 	const FReferenceSkeleton& InReferenceSkeleton,
 	const InRenderDataType* const InSkeletalMeshRenderData,
 	const TArray<FSkeletalMaterial>& InMaterials,
 	const FManagedArrayCollection& InOutfitCollection,
+	const PiecesType& Pieces,
 	const int32 NumPieces,
-	TFunction<FChaosOutfitPiece(int32)>&& MakePiece,
+	const FString& BodySizeNameFilter,
 	TArray<FChaosOutfitPiece>& OutPieces,
 	FReferenceSkeleton& OutReferenceSkeleton,
 	OutRenderDataType* const OutSkeletalMeshRenderData,
 	TArray<FSkeletalMaterial>& OutMaterials,
 	FManagedArrayCollection& OutOutfitCollection)
 {
-	using namespace UE::Chaos::OutfitAsset::Private;
+	using namespace UE::Chaos::OutfitAsset;
 
 	check(InSkeletalMeshRenderData);
 
+	// Filter the body size pieces to merge, or select all pieces
+	TArray<FGuid> AssetGuidsFilter;
+
+	const FCollectionOutfitConstFacade InOutfitFacade(InOutfitCollection);
+	FCollectionOutfitFacade OutOutfitFacade(OutOutfitCollection);
+	check(InOutfitFacade.IsValid());
+	check(OutOutfitFacade.IsValid());
+	
+	if (!BodySizeNameFilter.IsEmpty())
+	{
+		// Filter to the requested body size
+		const int32 BodySize = InOutfitFacade.FindBodySize(BodySizeNameFilter);
+		if (BodySize == INDEX_NONE)
+		{
+			UE_LOG(LogChaosOutfitAsset, Display, TEXT("The requested body size [%s] isn't available to merge."), *BodySizeNameFilter);
+			return;
+		}
+
+		// Find all pieces assigned to this body size
+		TMap<FGuid, FString> OutfitPieces;
+		for (const FGuid& Guid : InOutfitFacade.GetOutfitGuids())
+		{
+			OutfitPieces.Append(InOutfitFacade.GetOutfitPieces(Guid, BodySize));
+		}
+		OutfitPieces.GetKeys(AssetGuidsFilter);
+
+		// Merge collection, but only the requested body size
+		OutOutfitFacade.Append(InOutfitFacade, BodySize);
+	}
+	else
+	{
+		// Add all pieces to the merge
+		AssetGuidsFilter = InOutfitFacade.GetOutfitPiecesGuids();
+
+		// Merge the entire collection
+		OutOutfitFacade.Append(InOutfitFacade);
+	}
+
 	// Merge skeletons
 	TArray<int32> BoneMap;
-	MergeSkeletons(InReferenceSkeleton, OutReferenceSkeleton, BoneMap);
+	Private::MergeSkeletons(InReferenceSkeleton, OutReferenceSkeleton, BoneMap);
 
 	// Merge pieces
 	TArray<FGuid> AssetGuids;
@@ -913,9 +1094,14 @@ void UChaosOutfit::Merge(
 
 	for (int32 PieceIndex = 0; PieceIndex < NumPieces; ++PieceIndex)
 	{
-		FChaosOutfitPiece& Piece = OutPieces.Add_GetRef(MakePiece(PieceIndex));
-		Piece.RemapBoneIndices(BoneMap);
-		AssetGuids.AddUnique(Piece.AssetGuid);
+		if (AssetGuidsFilter.Contains(Private::GetAssetGuid(Pieces, PieceIndex)))
+		{
+			FChaosOutfitPiece& Piece = OutPieces.Add_GetRef(Private::Clone(Pieces, PieceIndex));
+			Piece.RemapBoneIndices(BoneMap);
+			// TODO: Fix case where a piece already exists in the outfit as to not mess up the LODRenderData piece indices
+			UE_CLOG(AssetGuids.Contains(Piece.AssetGuid), LogChaosOutfitAsset, Warning, TEXT("Piece [%s] already exists in this Outfit!."), *Piece.Name.ToString());
+			AssetGuids.Add(Piece.AssetGuid);
+		}
 	}
 
 	// Merge materials
@@ -956,8 +1142,4 @@ void UChaosOutfit::Merge(
 		OutSkeletalMeshRenderData->NumNonOptionalLODs = NumLODs;
 		OutSkeletalMeshRenderData->bSupportRayTracing = OutSkeletalMeshRenderData->bSupportRayTracing || InSkeletalMeshRenderData->bSupportRayTracing;
 	}
-
-	// Merge outfit collection
-	UE::Chaos::OutfitAsset::FCollectionOutfitFacade OutfitFacade(OutOutfitCollection);
-	OutfitFacade.Append(InOutfitCollection);
 }

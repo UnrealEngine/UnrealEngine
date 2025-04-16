@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
+#include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
 #include "ChaosOutfitAsset/OutfitAssetPrivate.h"
 #include "ChaosOutfitAsset/OutfitCollection.h"
+#include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #define LOCTEXT_NAMESPACE "CollectionOutfitFacade"
@@ -132,20 +134,211 @@ namespace UE::Chaos::OutfitAsset
 
 			void DefineSchema()
 			{
-				using namespace OutfitCollection;
-				Outfits.Guid = &ManagedArrayCollection.AddAttribute<FGuid>(Attribute::Outfits::Guid, Group::Outfits);
-				Outfits.BodySize = &ManagedArrayCollection.AddAttribute<int32>(Attribute::Outfits::BodySize, Group::Outfits, Group::BodySizes);
-				Outfits.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::Outfits::Name, Group::Outfits);
-				Outfits.PiecesStart = &ManagedArrayCollection.AddAttribute<int32>(Attribute::Outfits::PiecesStart, Group::Outfits, Group::Pieces);
-				Outfits.PiecesCount = &ManagedArrayCollection.AddAttribute<int32>(Attribute::Outfits::PiecesCount, Group::Outfits);
-				Pieces.Guid = &ManagedArrayCollection.AddAttribute<FGuid>(Attribute::Pieces::Guid, Group::Pieces);
-				Pieces.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::Pieces::Name, Group::Pieces);
-				BodySizes.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::BodySizes::Name, Group::BodySizes);
-				BodySizes.BodyPartsStart = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsStart, Group::BodySizes, Group::BodyParts);
-				BodySizes.BodyPartsCount = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsCount, Group::BodySizes);
-				BodyParts.SkeletalMesh = &ManagedArrayCollection.AddAttribute<FString>(Attribute::BodyParts::SkeletalMesh, Group::BodyParts);
-				Measurements.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::Measurements::Name, Group::Measurements);
+				if (!IsValid())
+				{
+					using namespace OutfitCollection;
+					Outfits.Guid = &ManagedArrayCollection.AddAttribute<FGuid>(Attribute::Outfits::Guid, Group::Outfits);
+					Outfits.BodySize = &ManagedArrayCollection.AddAttribute<int32>(Attribute::Outfits::BodySize, Group::Outfits, Group::BodySizes);
+					Outfits.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::Outfits::Name, Group::Outfits);
+					Outfits.PiecesStart = &ManagedArrayCollection.AddAttribute<int32>(Attribute::Outfits::PiecesStart, Group::Outfits, Group::Pieces);
+					Outfits.PiecesCount = &ManagedArrayCollection.AddAttribute<int32>(Attribute::Outfits::PiecesCount, Group::Outfits);
+					Pieces.Guid = &ManagedArrayCollection.AddAttribute<FGuid>(Attribute::Pieces::Guid, Group::Pieces);
+					Pieces.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::Pieces::Name, Group::Pieces);
+					BodySizes.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::BodySizes::Name, Group::BodySizes);
+					BodySizes.BodyPartsStart = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsStart, Group::BodySizes, Group::BodyParts);
+					BodySizes.BodyPartsCount = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsCount, Group::BodySizes);
+					BodyParts.SkeletalMesh = &ManagedArrayCollection.AddAttribute<FString>(Attribute::BodyParts::SkeletalMesh, Group::BodyParts);
+					Measurements.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::Measurements::Name, Group::Measurements);
+				}
 			}
+
+			void Reset()
+			{
+				using namespace OutfitCollection;
+				ManagedArrayCollection.EmptyGroup(Group::Outfits);
+				ManagedArrayCollection.EmptyGroup(Group::Pieces);
+				ManagedArrayCollection.EmptyGroup(Group::BodySizes);
+				ManagedArrayCollection.EmptyGroup(Group::BodyParts);
+				ManagedArrayCollection.EmptyGroup(Group::Measurements);
+			}
+		};
+
+		class FBodyMatchParameters
+		{
+		public:
+			enum class EBodyPlacement : uint8 { Top, Bottom, Full };
+
+			explicit FBodyMatchParameters(const TMap<FString, float>& Measurements)
+			{
+				Hip = Measurements.FindRef(TEXT("Hip"), InvalidMeasurement);
+				const float Bust = Measurements.FindRef(TEXT("Bust"), InvalidMeasurement);
+				const float Underbust = Measurements.FindRef(TEXT("Underbust"), InvalidMeasurement);
+				const float Waist = Measurements.FindRef(TEXT("Waist"), InvalidMeasurement);
+				const float NeckToWaist = Measurements.FindRef(TEXT("Neck to Waist"), InvalidMeasurement);
+				const float Rise = Measurements.FindRef(TEXT("Rise"), InvalidMeasurement);
+				const float Inseam = Measurements.FindRef(TEXT("Inseam"), InvalidMeasurement);
+
+				if (Hip != InvalidMeasurement &&
+					Bust != InvalidMeasurement &&
+					Underbust != InvalidMeasurement &&
+					Waist != InvalidMeasurement &&
+					NeckToWaist != InvalidMeasurement &&
+					Rise != InvalidMeasurement &&
+					Inseam != InvalidMeasurement &&
+					true)
+				{
+					// Protruding
+					bIsProtruding = Underbust > 5.f;
+
+					// Torso shape
+					const float HipBust = Hip / Bust;
+					const float WaistRatio = ((Bust + Hip) / 2.f) / Waist;
+
+					if (HipBust > 1.1f)
+					{
+						BodyShape = EBodyShape::Triangle;
+					}
+					else if (HipBust < 0.9f)
+					{
+						BodyShape = EBodyShape::InvertedTriangle;
+					}
+					else  // if (HipBust >= 0.9f && HipBust <= 1.1f)
+					{
+						if (WaistRatio > 1.3f)
+						{
+							BodyShape = EBodyShape::Circle;
+						}
+						else if (WaistRatio < 0.92f)
+						{
+							BodyShape = EBodyShape::Hourglass;
+						}
+						else  // if (WaistRatio >= 0.92f && WaistRatio <= 1.3f)
+						{
+							BodyShape = EBodyShape::Rectangle;
+						}
+					}
+
+					// Width
+					Width = FMath::Max(Hip, Waist, Bust) / 2.f;
+
+					// Proportions
+					ProportionTop = (NeckToWaist + (Rise / 2.f)) / Width;
+					ProportionBottom = Inseam / (Hip / 2.f);
+					ProportionFull = (NeckToWaist + (Rise / 2.f) + Inseam) / Width;
+				}
+			}
+
+			static int32 Score(const FBodyMatchParameters& Garment, const FBodyMatchParameters& Body, const EBodyPlacement BodyPlacement = EBodyPlacement::Full)
+			{
+				if (Garment.BodyShape == EBodyShape::Invalid || Body.BodyShape == EBodyShape::Invalid)
+				{
+					return 0;
+				}
+				int32 Score = 0;
+
+				// Protruding
+				if (Garment.bIsProtruding == Body.bIsProtruding)
+				{
+					Score += 1000;
+				}
+
+				// Body shape
+				switch (Garment.BodyShape)
+				{
+				case EBodyShape::Invalid: break;
+				case EBodyShape::Rectangle:  // Hourglass > Inverted Tri > Tri > Circle
+					switch (Body.BodyShape)
+					{
+					case EBodyShape::Invalid: break;
+					case EBodyShape::Rectangle: Score += 500; break;
+					case EBodyShape::Hourglass: Score += 400; break;
+					case EBodyShape::InvertedTriangle: Score += 300; break;
+					case EBodyShape::Triangle: Score += 200; break;
+					case EBodyShape::Circle: Score += 100; break;
+					}
+					break;
+				case EBodyShape::Circle:  // Rectangle > Triangle > InvertedTriangle > Hourglass
+					switch (Body.BodyShape)
+					{
+					case EBodyShape::Invalid: break;
+					case EBodyShape::Circle: Score += 500; break;
+					case EBodyShape::Rectangle: Score += 400; break;
+					case EBodyShape::Triangle: Score += 300; break;
+					case EBodyShape::InvertedTriangle: Score += 200; break;
+					case EBodyShape::Hourglass: Score += 100; break;
+					}
+					break;
+				case EBodyShape::Hourglass:  // Triangle > Rectangle > InvertedTriangle > Circle
+					switch (Body.BodyShape)
+					{
+					case EBodyShape::Invalid: break;
+					case EBodyShape::Hourglass: Score += 500; break;
+					case EBodyShape::Triangle: Score += 400; break;
+					case EBodyShape::Rectangle: Score += 300; break;
+					case EBodyShape::InvertedTriangle: Score += 200; break;
+					case EBodyShape::Circle: Score += 100; break;
+					}
+					break;
+				case EBodyShape::Triangle:  // Hourglass > Circle > Rectangle > InvertedTriangle
+					switch (Body.BodyShape)
+					{
+					case EBodyShape::Invalid: break;
+					case EBodyShape::Triangle: Score += 500; break;
+					case EBodyShape::Hourglass: Score += 400; break;
+					case EBodyShape::Circle: Score += 300; break;
+					case EBodyShape::Rectangle: Score += 200; break;
+					case EBodyShape::InvertedTriangle: Score += 100; break;
+					}
+					break;
+				case EBodyShape::InvertedTriangle:  // Rectangle > Circle > Hourglass > Triangle
+					switch (Body.BodyShape)
+					{
+					case EBodyShape::Invalid: break;
+					case EBodyShape::InvertedTriangle: Score += 500; break;
+					case EBodyShape::Rectangle: Score += 400; break;
+					case EBodyShape::Circle: Score += 300; break;
+					case EBodyShape::Hourglass: Score += 200; break;
+					case EBodyShape::Triangle: Score += 100; break;
+					}
+					break;
+				}
+
+				// Proportion
+				float ProportionDelta;
+				switch (BodyPlacement)
+				{
+				default:
+				case EBodyPlacement::Full: ProportionDelta = FMath::Abs(Garment.ProportionFull - Body.ProportionFull); break;
+				case EBodyPlacement::Top: ProportionDelta = FMath::Abs(Garment.ProportionTop - Body.ProportionTop); break;
+				case EBodyPlacement::Bottom: ProportionDelta = FMath::Abs(Garment.ProportionBottom - Body.ProportionBottom); break;
+				}
+				if (ProportionDelta <= 0.1f)
+				{
+					Score += 50;
+				}
+				else if (ProportionDelta <= 0.5f)
+				{
+					Score += (int32)(5.f / ProportionDelta);  // 50 to 10
+				}
+				// else Score += 0
+
+				// Hip comparison
+				Score -= (int32)(5.f * FMath::Abs(Garment.Hip - Body.Hip));  // 5 points per cm penalty
+
+				return Score;
+			}
+
+		private:
+			enum class EBodyShape : uint8 { Invalid, Rectangle, Circle, Hourglass, Triangle, InvertedTriangle };
+			static inline const float InvalidMeasurement = UChaosOutfitAssetBodyUserData::InvalidMeasurement;
+
+			float Hip = 0.f;
+			float Width = 0.f;
+			float ProportionTop = 0.f;
+			float ProportionBottom = 0.f;
+			float ProportionFull = 0.f;
+			EBodyShape BodyShape = EBodyShape::Invalid;
+			bool bIsProtruding = false;
 		};
 	}  // namespace Private
 
@@ -219,6 +412,11 @@ namespace UE::Chaos::OutfitAsset
 		return EmptyString;
 	}
 
+	TConstArrayView<FGuid> FCollectionOutfitConstFacade::GetOutfitPiecesGuids() const
+	{
+		return TConstArrayView<FGuid>(GetOutfitCollection()->Pieces.Guid->GetData(), GetOutfitCollection()->Pieces.Guid->Num());
+	}
+
 	TMap<FGuid, FString> FCollectionOutfitConstFacade::GetOutfitPieces(const FGuid& Guid, const int32 BodySize) const
 	{
 		check(IsValid());
@@ -270,10 +468,57 @@ namespace UE::Chaos::OutfitAsset
 		return GetOutfitCollection()->BodySizes.Name->Num();
 	}
 
-	bool FCollectionOutfitConstFacade::HasBodySize(const FString& Name) const
+	int32 FCollectionOutfitConstFacade::FindBodySize(const FString& Name) const
+	{
+		return GetOutfitCollection()->BodySizes.Name->Find(Name);
+	}
+
+	int32 FCollectionOutfitConstFacade::FindClosestBodySize(const TMap<FString, float>& Measurements) const
 	{
 		check(IsValid());
-		return GetOutfitCollection()->BodySizes.Name->Find(Name) != INDEX_NONE;
+		const int32 NumBodySizes = GetNumBodySizes();
+
+		switch (NumBodySizes)
+		{
+		case 0: return INDEX_NONE;
+		case 1: return 0;
+		default: break;
+		}
+
+		const Private::FBodyMatchParameters BodyMatchParameters(Measurements);
+
+		int32 ClosestBodySize = INDEX_NONE;
+		int32 BestScore = TNumericLimits<int32>::Min();
+
+		for (int32 BodySize = 0; BodySize < NumBodySizes; ++BodySize)
+		{
+			const Private::FBodyMatchParameters GarmentMatchParameters(GetBodySizeMeasurements(BodySize));
+
+			const int32 Score = Private::FBodyMatchParameters::Score(GarmentMatchParameters, BodyMatchParameters);
+			if (Score > BestScore)
+			{
+				ClosestBodySize = BodySize;
+				BestScore = Score;
+			}
+		}
+
+		return ClosestBodySize;
+	}
+
+	int32 FCollectionOutfitConstFacade::FindClosestBodySize(const USkeletalMesh& BodyPart) const
+	{
+		if (BodyPart.GetAssetUserDataArray())
+		{
+			for (const UAssetUserData* const AssetUserData : *BodyPart.GetAssetUserDataArray())
+			{
+				if (const UChaosOutfitAssetBodyUserData* const BodyAssetUserData =
+					Cast<const UChaosOutfitAssetBodyUserData>(AssetUserData))
+				{
+					return FindClosestBodySize(BodyAssetUserData->Measurements);
+				}
+			}
+		}
+		return INDEX_NONE;
 	}
 
 	const FString& FCollectionOutfitConstFacade::GetBodySizeName(int32 BodySize) const
@@ -337,6 +582,12 @@ namespace UE::Chaos::OutfitAsset
 	void FCollectionOutfitFacade::DefineSchema()
 	{
 		GetOutfitCollection()->DefineSchema();
+		check(IsValid());
+	}
+
+	void FCollectionOutfitFacade::Reset()
+	{
+		GetOutfitCollection()->Reset();
 		check(IsValid());
 	}
 
@@ -431,7 +682,7 @@ namespace UE::Chaos::OutfitAsset
 		// Add or replace pieces
 		int32& PiecesCount = (*GetOutfitCollection()->Outfits.PiecesCount)[OutfitIndex];
 		int32& PiecesStart = (*GetOutfitCollection()->Outfits.PiecesStart)[OutfitIndex];
-		if (PiecesStart && PiecesCount != INDEX_NONE)
+		if (PiecesStart != INDEX_NONE && PiecesCount)
 		{
 			GetOutfitCollection()->ManagedArrayCollection.RemoveElements(OutfitCollection::Group::Pieces, PiecesCount, PiecesStart);
 		}
@@ -453,7 +704,26 @@ namespace UE::Chaos::OutfitAsset
 		}
 	}
 
-	void FCollectionOutfitFacade::Append(const FCollectionOutfitConstFacade& Other)
+	void FCollectionOutfitFacade::AddOutfit(const FGuid& Guid, const int32 BodySize, const UChaosClothAssetBase& ClothAssetBase)
+	{
+		TMap<FGuid, FString> PieceInfos;
+		const int32 NumPieces = ClothAssetBase.GetNumClothSimulationModels();
+		PieceInfos.Reserve(NumPieces);
+		for (int32 Index = 0; Index < NumPieces; ++Index)
+		{
+			PieceInfos.Emplace(
+				ClothAssetBase.GetAssetGuid(Index),
+				ClothAssetBase.GetClothSimulationModelName(Index).ToString());
+		}
+
+		AddOutfit(
+			Guid,
+			BodySize,
+			ClothAssetBase.GetName(),
+			PieceInfos);
+	}
+
+	void FCollectionOutfitFacade::Append(const FCollectionOutfitConstFacade& Other, int32 SelectedBodySize)
 	{
 		check(IsValid());
 		if (!Other.IsValid())
@@ -462,16 +732,29 @@ namespace UE::Chaos::OutfitAsset
 		}
 
 		// Merge body sizes
-		const int32 NumBodySizes = Other.GetNumBodySizes();
+		int32 NumBodySizes;
+		if (SelectedBodySize == INDEX_NONE)
+		{
+			// Merge all the sizes
+			NumBodySizes = Other.GetNumBodySizes();
+			SelectedBodySize = 0;
+		}
+		else
+		{
+			// Merge the selected size
+			NumBodySizes = 1;
+			check(SelectedBodySize >= 0 && SelectedBodySize < Other.GetNumBodySizes());
+		}
+
 		TArray<int32> RemappedBodySize;
 		RemappedBodySize.SetNumUninitialized(NumBodySizes);
-		for (int32 BodySize = 0; BodySize < NumBodySizes; ++BodySize)
+		for (int32 BodySize = SelectedBodySize; BodySize < SelectedBodySize + NumBodySizes; ++BodySize)
 		{
 			UE_CLOG(HasBodySize(Other.GetBodySizeName(BodySize)), LogChaosOutfitAsset, Display,
 				TEXT("Outfit Collection Append operation caused body size [%s] to be replaced."), *Other.GetBodySizeName(BodySize));
 
 			// Add or replace the named body size
-			RemappedBodySize[BodySize] = AddBodySize(
+			RemappedBodySize[BodySize - SelectedBodySize] = AddBodySize(
 				Other.GetBodySizeName(BodySize),
 				Other.GetBodySizeBodyPartsSkeletalMeshes(BodySize),
 				Other.GetBodySizeMeasurements(BodySize));
@@ -482,11 +765,14 @@ namespace UE::Chaos::OutfitAsset
 		{
 			for (const int32 BodySize : Other.GetOutfitBodySizes(Guid))
 			{
-				AddOutfit(
-					Guid,
-					RemappedBodySize[BodySize],
-					Other.GetOutfitName(Guid, RemappedBodySize[BodySize]),
-					Other.GetOutfitPieces(Guid, RemappedBodySize[BodySize]));
+				if (NumBodySizes > 1 || BodySize == SelectedBodySize)
+				{
+					AddOutfit(
+						Guid,
+						RemappedBodySize[BodySize - SelectedBodySize],
+						Other.GetOutfitName(Guid, BodySize),
+						Other.GetOutfitPieces(Guid, BodySize));
+				}
 			}
 		}
 	}
