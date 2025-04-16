@@ -747,15 +747,12 @@ namespace Audio
 			{
 			}
 
-			// Bounds check the timeout for our audio render event.
-			OverrunTimeoutCVar = FMath::Clamp(OverrunTimeoutCVar, 500, 5000);
-
-			// If we're debugging, make the timeout the maximum to avoid needless swaps.
-			OverrunTimeoutCVar = FPlatformMisc::IsDebuggerPresent() ? TNumericLimits<uint32>::Max() : OverrunTimeoutCVar;
+			// Bounds check the timeout for our audio render event, waiting indefinitely if a debugger is attached
+			const uint32 CurrentWaitTimeout = FPlatformMisc::IsDebuggerPresent() ? MAX_uint32 : FMath::Clamp<uint32>(OverrunTimeoutCVar, 500, 5000);
 
 			// Now wait for a buffer to be consumed, which will bump up the read index.
 			const double WaitStartTime = FPlatformTime::Seconds();
-			if (AudioRenderEvent && !AudioRenderEvent->Wait(static_cast<uint32>(OverrunTimeoutCVar)))
+			if (AudioRenderEvent && !AudioRenderEvent->Wait(CurrentWaitTimeout))
 			{
 				// if we reached this block, we timed out, and should attempt to
 				// bail on our current device.
