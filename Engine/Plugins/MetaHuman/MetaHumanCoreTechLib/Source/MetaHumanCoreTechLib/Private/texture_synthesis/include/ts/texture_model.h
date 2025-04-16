@@ -26,7 +26,7 @@ public:
     bool Load(const std::string& ts_params_path, IModel_Data_Provider& modelDataProvider);
 
     bool IsValid() const;
-    std::string LocalModelVersion() const { return m_params.ts_model_version; }
+    std::string LocalModelVersion() const { return m_params.ts_version; }
     std::string RequiredModelVersion() const { return m_requiredTsModelVersion; }
     const TextureModelParams& Parameters() { return m_params; }
     Vector2 ApplyAxisTransform(const Vector2& vui, int vuiAxisTransform) const;
@@ -77,14 +77,15 @@ public:
     Vector3 BodyAlbedoGain(const Vector2& vui) const;
 
 private:
+    bool VersionCheck();
     void GradeHF(ImageType& HF,
-                 const float alpha_h_redness,
-                 const float alpha_s_satu,
+                 const float redness_HF,
+                 const float saturation_HF,
                  TITAN_NAMESPACE::TaskThreadPool* taskThreadPool = nullptr) const;
 
-    const std::string m_requiredTsModelVersion{"1.2-C"};
+    const std::string m_requiredTsModelVersion{"1.3"};
     TextureModelParams m_params;
-    std::vector<CalibrationParams> m_calibration;
+    std::vector<CharacterParams> m_characterParams;
     SLModel m_slModel{};
     MatrixType m_v1Ranges{};
 };

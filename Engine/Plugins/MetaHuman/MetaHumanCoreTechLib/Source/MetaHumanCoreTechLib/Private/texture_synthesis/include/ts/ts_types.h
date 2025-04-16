@@ -7,6 +7,7 @@
 #include <map>
 #include <vector>
 #include <array>
+#include <Eigen/Eigen>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 
@@ -36,7 +37,7 @@ enum Frequency : uint8_t
 
 struct TextureModelParams
 {
-    std::string ts_model_version;
+    std::string ts_version;
     int resolution_LF;
     int n_HF_index;
     std::map<TextureType, int> n_textures_of_type_per_chr;
@@ -53,15 +54,18 @@ struct TextureModelParams
     static TextureType TextureStrToTextureType(const std::string& texture_str);
 };
 
-struct CalibrationParams
+struct CharacterParams
 {
-    std::array<float, 2> alpha_L;
-    std::array<float, 2> alpha_H;
-    std::array<float, 2> alpha_h_redness;
-    std::array<float, 2> alpha_s_satu;
-    std::array<float, 2> LF_yellow_offset;
+    std::array<float, 2> gain_LF;
+    std::array<float, 2> gain_HF;
+    std::array<float, 2> redness_HF;
+    std::array<float, 2> saturation_HF;
+    std::array<float, 2> yellowness_LF;
+    float v_ui_chr_0;
+    std::array<std::array<Eigen::Vector3f, 2>, 8> colour_ranges;
 
-    CalibrationParams(const JsonElement& j);
+    CharacterParams(const JsonElement& j);
+    std::pair<Eigen::Vector3f, Eigen::Vector3f> GetColourRange(const int map_i, const Frequency frequency) const;
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::ts)

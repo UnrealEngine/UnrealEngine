@@ -41,7 +41,7 @@ namespace detail {
     };
 
     template <typename T>
-    Eigen::Map<const Eigen::Matrix<T, -1, -1, Eigen::RowMajor>> ModelDataToEigenMap(const Model_Data& model_data)
+    Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> ModelDataToEigenMap(const Model_Data& model_data)
     {
         const T* data = model_data.data<T>();
         size_t n_rows = model_data.rows();
@@ -50,18 +50,62 @@ namespace detail {
         return data_map;
     }
 
+    template <typename T>
+    Eigen::Map<const Eigen::Matrix<Eigen::Vector3<T>, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> ReshapeSquare(Eigen::Ref<const Eigen::VectorX<T>> src)
+    {
+        const int n_pixels = int(src.size() / 3);
+        const int size = (int)sqrt(n_pixels);
+        CARBON_ASSERT(src.size() == size * size * 3, "Input vector does not contain 3 channels.");
+        return Eigen::Map<const Eigen::Matrix<Eigen::Vector3<T>, -1, -1, Eigen::RowMajor>>((const Eigen::Vector3<T>*)src.data(), size, size);
+    }
+
+    template <typename T>
+    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> UintToFp(const uint8_t* imageData,
+                                                                                             const int resolution,
+                                                                                             const std::pair<Eigen::Vector3f, Eigen::Vector3f>& range,
+                                                                                             TITAN_NAMESPACE::TaskThreadPool* task_thread_pool)
+    {
+        static_assert(std::is_same<T, uint8_t>::value || std::is_same<T, uint16_t>::value, "Only uint8_t or uint16_t are supported.");
+        const T* typed_data = reinterpret_cast<const T*>(imageData);
+        Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> in_map(typed_data, resolution, resolution * 3);
+        Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> imageFP = in_map.template cast<float>();
+
+        const Eigen::Vector3f& minima = range.first;
+        const Eigen::Vector3f& maxima = range.second;
+        const Eigen::Vector3f interval = maxima - minima;
+        constexpr float scale = std::is_same<T, uint8_t>::value ? (1.0f / 255.0f) : (1.0f / 65535.0f);
+
+        Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> out(resolution, resolution);
+        auto convert = [&](int start, int end) {
+            for (int i = start; i < end; ++i){
+                for (int j = 0; j < resolution; ++j) {
+                    const Eigen::Vector3f px = Eigen::Vector3f(imageFP(i, j * 3),
+                                                               imageFP(i, j * 3 + 1),
+                                                               imageFP(i, j * 3 + 2));
+                    out(i, j) = minima + scale * px.cwiseProduct(interval);
+                }
+            }
+        };
+        if (task_thread_pool) task_thread_pool->AddTaskRangeAndWait(resolution, convert);
+        else convert(0, resolution);   
+        return out;
+    }
+
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> ResizeImage(const Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& image, const int new_size, const Eigen::Vector3f& offset = Eigen::Vector3f::Zero(), TaskThreadPool* threadPool = nullptr);
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> ModelDataToImageType(const Model_Data& model_data);
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint8_to_fp(const uint8_t* imageData, int resolution);
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint16_to_fp(const uint8_t* imageData, int resolution);
-    Eigen::Map<const Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorXf> src);
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint16_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint16_t>> in, TaskThreadPool* threadPool = nullptr);
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> uint8_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint8_t>> in, TaskThreadPool* threadPool = nullptr);
-    void uint16_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint16_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool = nullptr);
-    void uint8_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint8_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool = nullptr);
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> normalize_normal_map(const Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& normal_map);
-    bool LoadTSParams(const std::string& ts_params_path, TextureModelParams& model_params, std::vector<CalibrationParams>& calibration_params);
+    
+    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> ModelDataToImageType(const Model_Data& model_data,
+                                                                                                         const std::pair<Eigen::Vector3f, Eigen::Vector3f>& range,
+                                                                                                         TITAN_NAMESPACE::TaskThreadPool* task_thread_pool);
+    
+    bool LoadTSParams(const std::string& ts_params_path, TextureModelParams& model_params, std::vector<CharacterParams>& character_params);
+    
     float Interpolate(const std::array<float, 2>& extremes, const float x);
+    
+    float InterpolatePiecewise(const std::array<float, 2>& extremes, const float x, const float v_ui_chr_0, const float param_baseline);
+    
+    std::string zfill(const std::string& input, size_t width);
+
+    bool AreFloatsEqual(const float a, const float b);
 }
 
 //

@@ -23,149 +23,20 @@ ImageType ResizeImage(const ImageType& image, const int new_size, const Eigen::V
     return ResizeImageCubic3f(image, new_size, new_size, offset, threadPool);
 }
 
-ImageType uint8_to_fp(const uint8_t* imageData, int resolution) {
-    Eigen::Map<const Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> in_map(imageData, resolution, resolution * 3);
-
-    Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> float_in = in_map.cast<float>();
-
-    float_in = float_in * (2.0f / 255.0f);
-    float_in.array() -= 1.0f;
-
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> out(resolution, resolution);
-    for (int i = 0; i < resolution; ++i) {
-        for (int j = 0; j < resolution; ++j) {
-            out(i, j) = Eigen::Vector3f(float_in(i, j * 3), float_in(i, j * 3 + 1), float_in(i, j * 3 + 2));
-        }
-    }
-
-    return out;
-}
-
-ImageType uint16_to_fp(const uint8_t* imageData, int resolution) {
-    Eigen::Map<const Eigen::Matrix<uint16_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>> in_map(reinterpret_cast<const uint16_t*>(imageData), resolution, resolution * 3);
-
-    Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> float_in = in_map.cast<float>();
-
-    float_in = float_in * (2.0f / 65535.0f);
-    float_in.array() -= 1.0f;
-
-    Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> out(resolution, resolution);
-    for (int i = 0; i < resolution; ++i) {
-        for (int j = 0; j < resolution; ++j) {
-            out(i, j) = Eigen::Vector3f(float_in(i, j * 3), float_in(i, j * 3 + 1), float_in(i, j * 3 + 2));
-        }
-    }
-
-    return out;
-}
-
-ImageType ModelDataToImageType(const Model_Data& model_data)
+ImageType ModelDataToImageType(const Model_Data& model_data,
+                               const std::pair<Eigen::Vector3f, Eigen::Vector3f>& range,
+                               TITAN_NAMESPACE::TaskThreadPool* task_thread_pool)
 {
     CARBON_ASSERT(model_data.word_size() == 1 || model_data.word_size() == 2, "Incorrect word size");
     if (model_data.word_size() == 1)
-        return detail::uint8_to_fp(model_data.data<uint8_t>(), model_data.cols());
+        return detail::UintToFp<uint8_t>(model_data.data<uint8_t>(), model_data.cols(), range, task_thread_pool);
     else
-        return detail::uint16_to_fp(model_data.data<uint8_t>(), model_data.cols());
-}
-
-Eigen::Map<const ImageType> reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorXf> src)
-{
-    CARBON_ASSERT(src.size() % 3 == 0, "Input vector does not contain 3 channels.");
-    const int n_pixels = int(src.size() / 3);
-    const int size = (int)sqrt(n_pixels);
-
-    return Eigen::Map<const Eigen::Matrix<Eigen::Vector3f, -1, -1, Eigen::RowMajor>>((const Eigen::Vector3f*)src.data(), size, size);
-}
-
-ImageType uint16_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint16_t>> in, TaskThreadPool* threadPool)
-{
-    ImageType result;
-    uint16_to_fp_reshape_square_hwc2hwc(in, result, threadPool);
-    return result;
-}
-
-ImageType uint8_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint8_t>> in, TaskThreadPool* threadPool)
-{
-    ImageType result;
-    uint8_to_fp_reshape_square_hwc2hwc(in, result, threadPool);
-    return result;
-}
-
-void uint16_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint16_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool)
-{
-    CARBON_ASSERT(in.size() % 3 == 0, "Input vector does not contain 3 channels.");
-    const int n_pixels = int(in.size() / 3);
-    const int size = (int)sqrt(n_pixels);
-
-    out.resize(size, size);
-
-    auto inMatrix = Eigen::Map<const Eigen::Matrix<std::uint16_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(in.data(), size, size * 3);
-    auto outMatrix = Eigen::Map<Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>((float*)out.data(), size, size * 3);
-    if (threadPool)
-    {
-        auto convertData = [&](int start, int end) {
-            outMatrix.array()(Eigen::seq(start, end -1), Eigen::all) = inMatrix.array()(Eigen::seq(start, end -1), Eigen::all).template cast<float>() * (2.0f / 65535.0f) - 1.0f;
-        };
-        threadPool->AddTaskRangeAndWait((int)outMatrix.rows(), convertData);
-    }
-    else
-    {
-        outMatrix = (inMatrix.template cast<float>() * (2.0f / 65535.0f)).array() - 1.0f;
-    }
-}
-
-void uint8_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint8_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool)
-{
-    CARBON_ASSERT(in.size() % 3 == 0, "Input vector does not contain 3 channels.");
-    const int n_pixels = int(in.size() / 3);
-    const int size = (int)sqrt(n_pixels);
-
-    out.resize(size, size);
-
-    auto inMatrix = Eigen::Map<const Eigen::Matrix<std::uint8_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(in.data(), size, size * 3);
-    auto outMatrix = Eigen::Map<Eigen::Matrix<float, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>((float*)out.data(), size, size * 3);
-    if (threadPool)
-    {
-        auto convertData = [&](int start, int end) {
-            outMatrix.array()(Eigen::seq(start, end -1), Eigen::all) = inMatrix.array()(Eigen::seq(start, end -1), Eigen::all).template cast<float>() * (2.0f / 255.0f) - 1.0f;
-        };
-        threadPool->AddTaskRangeAndWait((int)outMatrix.rows(), convertData);
-    }
-    else
-    {
-        outMatrix = (inMatrix.template cast<float>() * (2.0f / 65535.0f)).array() - 1.0f;
-    }
-}
-
-ImageType normalize_normal_map(const ImageType& normal_map)
-{
-    const float eps = 1e-12f;
-    ImageType normal_map_normalized = normal_map;
-
-    for (int i = 0; i < normal_map_normalized.rows(); i++) {
-        for (int j = 0; j < normal_map_normalized.cols(); j++) {
-            Eigen::Vector3f& vec = normal_map_normalized(i, j);
-
-            // Transform x and y axis to get vector representation
-            vec.x() = vec.x() * 2.0f - 1.0f;
-            vec.y() = vec.y() * 2.0f - 1.0f;
-
-            // Normalize vector
-            const float length = vec.norm();
-            vec /= (length + eps);
-
-            // Back to image representation
-            vec.x() = 0.5f * (vec.x() + 1.0f);
-            vec.y() = 0.5f * (vec.y() + 1.0f);
-        }
-    }
-
-    return normal_map_normalized;
+        return detail::UintToFp<uint16_t>(model_data.data<uint8_t>(), model_data.cols(), range, task_thread_pool);
 }
 
 bool LoadTSParams(const std::string& ts_params_path, 
                   TextureModelParams& model_params,
-                  std::vector<CalibrationParams>& calibration_params)
+                  std::vector<CharacterParams>& characters_params)
 {   
     if (!std::filesystem::exists(ts_params_path)) {
         return false;
@@ -177,22 +48,62 @@ bool LoadTSParams(const std::string& ts_params_path,
     model_params = TextureModelParams(model_json);
     const int n_characters = model_params.n_HF_index;
 
-    // Calibration Parameters
-    const JsonElement& calibration_json = ts_params_json["calibration"];
-    calibration_params.clear();
-    calibration_params.reserve(n_characters);
+    // Characters parameters
+    const JsonElement& characters_json = ts_params_json["characters"];
+    characters_params.clear();
+    characters_params.reserve(n_characters);
     for (int chr_i = 0; chr_i < n_characters; ++chr_i)
     {
-        const JsonElement& chr_json = calibration_json[chr_i];
-        calibration_params.push_back(CalibrationParams(chr_json));
+        const std::string chr_str = "chr_" + zfill(std::to_string(chr_i + 1), 4);
+        const JsonElement& chr_json = characters_json[chr_str];
+        characters_params.push_back(CharacterParams(chr_json));
     }
-
     return true;
 }
 
 float Interpolate(const std::array<float, 2>& extremes, const float x)
 {
     return (1.0f - x) * extremes[0] + x * extremes[1];
+}
+
+float InterpolatePiecewise(const std::array<float, 2>& extremes, const float x, const float v_ui_chr_0, const float param_baseline)
+{
+    if (AreFloatsEqual(x, v_ui_chr_0))
+    {
+        return param_baseline;
+    }
+    else if (AreFloatsEqual(x, 0.0f))
+    {
+        return extremes[0];
+    }
+    else if (AreFloatsEqual(x, 1.0f))
+    {
+        return extremes[1];
+    }
+    else if (x < v_ui_chr_0)
+    {
+        const std::array<float, 2> _extremes {extremes[0], param_baseline};
+        const float _x = x / v_ui_chr_0;
+        return Interpolate(_extremes, _x);
+    }
+    else
+    {
+        const std::array<float, 2> _extremes {param_baseline, extremes[1]};
+        const float _x = (x - v_ui_chr_0) / (1.0f - v_ui_chr_0);
+        return Interpolate(_extremes, _x);
+    }
+}
+
+std::string zfill(const std::string& input, size_t width)
+{
+    if (input.length() >= width) {
+        return input;
+    }
+    return std::string(width - input.length(), '0') + input;
+}
+
+bool AreFloatsEqual(const float a, const float b) { 
+    return std::fabs(a - b) < std::numeric_limits<float>::epsilon();
 }
 
 } // namespace detail

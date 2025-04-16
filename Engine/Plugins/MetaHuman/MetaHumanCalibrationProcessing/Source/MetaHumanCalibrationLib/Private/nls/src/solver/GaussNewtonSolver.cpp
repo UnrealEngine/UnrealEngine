@@ -84,12 +84,13 @@ bool GaussNewtonSolver<T>::Solve(const std::function<DiffData<T>(Context<T>*)>& 
         Eigen::SparseMatrix<T, Eigen::RowMajor> JtJ;
         if (settings.optimizeForRectangularDenseJacobian)
         {
-            Eigen::Matrix<T, -1, -1> J(*diffData.Jacobian().AsSparseMatrix());
-            Eigen::Matrix<T, -1, -1> JtJDense;
+            Eigen::Matrix<T, -1, -1, Eigen::RowMajor> J(*diffData.Jacobian().AsSparseMatrix());
+            Eigen::Matrix<T, -1, -1> JtJDense = Eigen::Matrix<T, -1, -1>::Zero(J.cols(), J.cols());
 
             ParallelAtALowerAdd<T>(JtJDense, J, TaskThreadPool::GlobalInstance(true).get());
 
-            JtJ = JtJDense.sparseView();  
+            Eigen::Matrix<T, -1, -1, Eigen::RowMajor> temp = JtJDense.template selfadjointView<Eigen::Lower>();
+            JtJ = Eigen::SparseMatrix<T, Eigen::RowMajor>(temp.sparseView());  
         }
         else
         {

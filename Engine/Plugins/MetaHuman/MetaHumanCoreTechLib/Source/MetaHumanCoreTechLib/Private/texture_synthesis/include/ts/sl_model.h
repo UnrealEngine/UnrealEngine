@@ -20,8 +20,8 @@ public:
     using Vector3 = Eigen::Vector3<Scalar>;
     using VectorX = Eigen::VectorX<Scalar>;
     using RowVectorX = Eigen::RowVectorX<Scalar>;
-    using MatrixType = Eigen::Matrix<Scalar, -1, -1, Eigen::RowMajor>;
-    using ImageType = Eigen::Matrix<Vector3, -1, -1, Eigen::RowMajor>;
+    using MatrixType = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+    using ImageType = Eigen::Matrix<Vector3, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
 public:
     SLModel() {}

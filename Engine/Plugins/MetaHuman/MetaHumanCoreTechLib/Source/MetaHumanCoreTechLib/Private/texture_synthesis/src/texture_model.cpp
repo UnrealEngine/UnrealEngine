@@ -11,16 +11,30 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 
+bool TextureModel::VersionCheck()
+{
+    const size_t dash_pos = m_params.ts_version.find('-');
+    if (dash_pos == std::string::npos) 
+    {
+        return false;
+    }
+    if (m_params.ts_version.substr(0, dash_pos) != m_requiredTsModelVersion)
+    {
+        return false;
+    }
+    return true;
+}
+
 bool TextureModel::Load(const std::string& ts_params_path, IModel_Data_Provider& modelDataProvider)
 {
     // TS parameters
-    if (!ts::detail::LoadTSParams(ts_params_path, m_params, m_calibration))
+    if (!ts::detail::LoadTSParams(ts_params_path, m_params, m_characterParams))
     {
         return false;
     };
 
     // If the local model has an incorrect version, fail initalization
-    if (m_params.ts_model_version != m_requiredTsModelVersion)
+    if (!VersionCheck())
     {
         return false;
     }
@@ -55,6 +69,9 @@ bool TextureModel::DirectSelection(Eigen::Vector4<uint8_t>* const out_data,
     if (params.texture_type == TextureType::ALBEDO)
         return false;
 
+    const std::pair<Eigen::Vector3f, Eigen::Vector3f> noop_range{Eigen::Vector3f::Zero(), Eigen::Vector3f::Ones()};
+    const std::pair<Eigen::Vector3f, Eigen::Vector3f> full_range{-Eigen::Vector3f::Ones(), Eigen::Vector3f::Ones()};
+
     Model_Data data = modelDataProvider.load(params.texture_type, Frequency::HF, params.map_id, params.HF_index);
 
     const int resolution_HF = data.cols();
@@ -63,13 +80,14 @@ bool TextureModel::DirectSelection(Eigen::Vector4<uint8_t>* const out_data,
     ImageType texture;
     if (params.map_id == 0)
     {
-        // data contains the full neutral normal/cavity, which is what we want
-        texture = detail::ModelDataToImageType(data);
+        // data contains the full neutral normal/cavity, which is what we want. The range is already correct.
+        texture = detail::ModelDataToImageType(data, noop_range, task_thread_pool);
     }
     else 
     {
         // We want an animated normal, either delta or full texture
-        ImageType delta = detail::ModelDataToImageType(data);
+        // The deltas are stored in the 0-1 range, so we need to restore them to -1, 1
+        ImageType delta = detail::ModelDataToImageType(data, full_range, task_thread_pool);
         texture.resize(resolution_HF, resolution_HF);
         if (params.animated_delta)
         {
@@ -89,7 +107,7 @@ bool TextureModel::DirectSelection(Eigen::Vector4<uint8_t>* const out_data,
         else
         {
             Model_Data neutralData = modelDataProvider.load(params.texture_type, Frequency::HF, /*map_i=*/0, params.HF_index);
-            ImageType neutral = detail::ModelDataToImageType(neutralData);
+            ImageType neutral = detail::ModelDataToImageType(neutralData, noop_range, task_thread_pool);
             
             // Add neutral and delta to obtain a full animated map
             auto add_neutral_and_delta = [&](int start, int end) {
@@ -136,8 +154,9 @@ bool TextureModel::SynthesizeAlbedoAnimatedDelta(Eigen::Vector4<uint8_t>* const 
 
     // Parameters
     const float v_ui_0 = params.v_ui[0];
-    const float alpha_L = detail::Interpolate(m_calibration[HF_i].alpha_L, v_ui_0);
-    const float alpha_H = detail::Interpolate(m_calibration[HF_i].alpha_H, v_ui_0);
+    const float v_ui_chr_0 = m_characterParams[HF_i].v_ui_chr_0;
+    const float gain_LF = detail::InterpolatePiecewise(m_characterParams[HF_i].gain_LF, v_ui_0, v_ui_chr_0, 1.0f);
+    const float gain_HF = detail::InterpolatePiecewise(m_characterParams[HF_i].gain_HF, v_ui_0, v_ui_chr_0, 1.0f);
 
     // Load data
     Model_Data deltaDataLF = modelDataProvider.load(params.texture_type, Frequency::LF, params.map_id, HF_i);
@@ -148,8 +167,10 @@ bool TextureModel::SynthesizeAlbedoAnimatedDelta(Eigen::Vector4<uint8_t>* const 
     CARBON_ASSERT(resolution_HF == params.resolution, "Incorrect model resolution");
 
     // Convert to ImageType
-    ImageType deltaLF = detail::ModelDataToImageType(deltaDataLF);
-    ImageType deltaHF = detail::ModelDataToImageType(deltaDataHF);
+    const auto range_LF = m_characterParams[HF_i].GetColourRange(params.map_id, Frequency::LF);
+    const auto range_HF = m_characterParams[HF_i].GetColourRange(params.map_id, Frequency::HF);
+    ImageType deltaLF = detail::ModelDataToImageType(deltaDataLF, range_LF, task_thread_pool);
+    ImageType deltaHF = detail::ModelDataToImageType(deltaDataHF, range_HF, task_thread_pool);
     
     // Synthesis
     ImageType texture;
@@ -158,7 +179,7 @@ bool TextureModel::SynthesizeAlbedoAnimatedDelta(Eigen::Vector4<uint8_t>* const 
     auto animated_synthesis = [&](int start, int end) {
         for (int r = start; r < end; ++r) {
             for (int c = 0; c < resolution_HF; ++c) {
-                texture(r, c) = alpha_L * deltaLF(r, c) + alpha_H * deltaHF(r, c);
+                texture(r, c) = gain_LF * deltaLF(r, c) + gain_HF * deltaHF(r, c);
             }
         }
     };
@@ -195,13 +216,13 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
 
     const float v_ui_0 = params.v_ui[0];
     const int HF_i = params.HF_index;
-
-    // Calibrated parameters
-    const float alpha_L = detail::Interpolate(m_calibration[HF_i].alpha_L, v_ui_0);
-    const float alpha_H = detail::Interpolate(m_calibration[HF_i].alpha_H, v_ui_0);
-    const float alpha_h_redness = detail::Interpolate(m_calibration[HF_i].alpha_h_redness, v_ui_0);
-    const float alpha_s_satu = detail::Interpolate(m_calibration[HF_i].alpha_s_satu, v_ui_0);
-    const float LF_yellow_offset = detail::Interpolate(m_calibration[HF_i].LF_yellow_offset, v_ui_0);
+    
+    const float v_ui_chr_0 = m_characterParams[HF_i].v_ui_chr_0;
+    const float gain_LF = detail::InterpolatePiecewise(m_characterParams[HF_i].gain_LF, v_ui_0, v_ui_chr_0, 1.0f);
+    const float gain_HF = detail::InterpolatePiecewise(m_characterParams[HF_i].gain_HF, v_ui_0, v_ui_chr_0, 1.0f);
+    const float redness_HF = detail::InterpolatePiecewise(m_characterParams[HF_i].redness_HF, v_ui_0, v_ui_chr_0, 0.0f);
+    const float saturation_HF = detail::InterpolatePiecewise(m_characterParams[HF_i].saturation_HF, v_ui_0, v_ui_chr_0, 1.0f);
+    const float yellowness_LF = detail::InterpolatePiecewise(m_characterParams[HF_i].yellowness_LF, v_ui_0, v_ui_chr_0, 0.0f);
 
     // load data
     Model_Data modelData = modelDataProvider.load(params.texture_type, Frequency::HF, params.map_id, HF_i);
@@ -231,14 +252,16 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
 
     CARBON_ASSERT(resolution_HF == params.resolution, "Incorrect model resolution");
 
-    // LF synthesis
-    LF = m_slModel.synthesize_neutral_LF(v, LF_yellow_offset);
-    LF_complement = detail::ModelDataToImageType(neutralModelDataLF);
+    // LF images
+    LF = m_slModel.synthesize_neutral_LF(v, yellowness_LF);
+    const auto range_LF_complement = m_characterParams.at(params.HF_index).GetColourRange(/*map_id=*/0, Frequency::LF);
+    LF_complement = detail::ModelDataToImageType(neutralModelDataLF, range_LF_complement, task_thread_pool);
+    
     LF_texture.resize(resolution_LF, resolution_LF);
     auto LF_synthesis = [&](int start, int end) {
         for (int r = start; r < end; ++r) {
             for (int c = 0; c < resolution_LF; ++c) {
-                LF_texture(r, c) = LF(r, c) + alpha_L * LF_complement(r, c);
+                LF_texture(r, c) = LF(r, c) + gain_LF * LF_complement(r, c);
             }
         }
     };
@@ -256,17 +279,18 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
     texture = detail::ResizeImage(LF_texture, resolution_HF, offset, task_thread_pool);
     
     // HF neutral
-    HF_neutral = detail::ModelDataToImageType(neutralModelData);
+    const auto range_HF_neutral = m_characterParams.at(params.HF_index).GetColourRange(/*map_id=*/0, Frequency::HF);
+    HF_neutral = detail::ModelDataToImageType(neutralModelData, range_HF_neutral, task_thread_pool);
 
     // Grade HF neutral
-    GradeHF(HF_neutral, alpha_h_redness, alpha_s_satu, task_thread_pool);
+    GradeHF(HF_neutral, redness_HF, saturation_HF, task_thread_pool);
 
     // Complete NEUTRAL: Add LF and HF
     auto neutral_synthesis = [&](int start, int end) {
         const int size = 3 * (int)texture.cols();
         Eigen::Map<Eigen::VectorXf> texture_flattened((float*)texture.data(), texture.size() * 3);
         Eigen::Map<const Eigen::VectorXf> HF_neutral_flattened((const float*)HF_neutral.data(), HF_neutral.size() * 3);
-        texture_flattened.segment(start * size, (end - start) * size) += alpha_H * HF_neutral_flattened.segment(start * size, (end - start) * size);
+        texture_flattened.segment(start * size, (end - start) * size) += gain_HF * HF_neutral_flattened.segment(start * size, (end - start) * size);
     };
     if (task_thread_pool) task_thread_pool->AddTaskRangeAndWait(resolution_HF, neutral_synthesis, 8); // TODO: use better hint based on number of cores?
     else neutral_synthesis(0, resolution_HF);
@@ -275,17 +299,19 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
     if (params.map_id > 0)
     {
         // LF animated delta
-        LF_delta = detail::ModelDataToImageType(modelDataLF);
+        const auto range_LF_delta = m_characterParams.at(params.HF_index).GetColourRange(params.map_id, Frequency::LF);
+        LF_delta = detail::ModelDataToImageType(modelDataLF, range_LF_delta, task_thread_pool);
         LF_delta = detail::ResizeImage(LF_delta, resolution_HF, Vector3::Zero(), task_thread_pool);
 
         // HF animated delta
-        HF_delta = detail::ModelDataToImageType(modelData);
+        const auto range_HF_delta = m_characterParams.at(params.HF_index).GetColourRange(params.map_id, Frequency::HF);
+        HF_delta = detail::ModelDataToImageType(modelData, range_HF_delta, task_thread_pool);
 
         // Complete ANIMATED: Add deltas
         auto animated_synthesis = [&](int start, int end) {
             for (int r = start; r < end; ++r) {
                 for (int c = 0; c < resolution_HF; ++c) {
-                    texture(r, c) += alpha_L * LF_delta(r, c) + alpha_H * HF_delta(r, c);
+                    texture(r, c) += gain_LF * LF_delta(r, c) + gain_HF * HF_delta(r, c);
                 }
             }
         };
@@ -441,28 +467,13 @@ TextureModel::Vector2 TextureModel::ProjectSkinTone(const Vector3& skin_tone) co
 TextureModel::Vector3 TextureModel::BodyAlbedoGain(const Vector2& vui) const
 {
     const float x = vui(0);
-
-	// For color map V1
-	const float curve1_r = 111.976f * x * x - 141.994f * x + 57.0f;
-	const float curve1_g = 55.9888f * x * x - 69.9972f * x + 28.0f;
-	const float curve1_b = 39.992f * x * x - 49.998f * x + 20.0f;
-	Vector3 gain1 = Vector3(curve1_r, curve1_g, curve1_b);
-
-	// For color map V2
-	const float curve2_r = 56.0f * x * x - 130.0f * x + 81.0f;;
-	const float curve2_g = 16.0f * x * x - 40.0f * x + 26.0f;
-	const float curve2_b = -8.0f * x * x + 6.0f * x + 4.0f;
-	Vector3 gain2= Vector3(curve2_r, curve2_g, curve2_b);
-
-	Vector3 result;
-	result = x < 0.5 ? gain1 : gain2;
-
-    return result;
+    const float curve = 2 * x * x - 5 * x + 4;
+    return Vector3(3.0f, 2.0f, 5.0f) * curve;
 }
 
 void TextureModel::GradeHF(ImageType& HF,
-                           const float alpha_h_redness,
-                           const float alpha_s_satu,
+                           const float redness_HF,
+                           const float saturation_HF,
                            TITAN_NAMESPACE::TaskThreadPool* task_thread_pool) const
 {
     const int resolution = int(HF.cols());
@@ -474,10 +485,10 @@ void TextureModel::GradeHF(ImageType& HF,
                 const Eigen::Vector3<Scalar> lum = Eigen::Vector3<Scalar>::Constant(HF(r, c).sum() * div3);
                 
                 // Saturation
-                HF(r, c) = lum + (HF(r, c) - lum) * alpha_s_satu;
+                HF(r, c) = lum + (HF(r, c) - lum) * saturation_HF;
                 
                 // Redness
-                HF(r, c)[0] *= (1.0f - alpha_h_redness);
+                HF(r, c)[0] *= (1.0f - redness_HF);
             }
         }
     };

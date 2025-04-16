@@ -59,6 +59,11 @@ const SLModel::MatrixType& SLModel::LF_model() const
 
 SLModel::MatrixType SLModel::yellow_graded_LF_model(const float yellow_offset) const
 {
+    if (yellow_offset == 0.0f)
+    {
+        return m_LF_model;
+    }
+
     const Scalar gain_R = 1.0f + 1.2f * yellow_offset;
     const Scalar gain_G = 1.0f + 0.25f * yellow_offset;
     const Scalar gain_B = 1.0f - 2.0f * yellow_offset;
@@ -79,16 +84,16 @@ SLModel::MatrixType SLModel::yellow_graded_LF_model(const float yellow_offset) c
     // Masked yellow grading
     const RowVectorX one = VectorX::Ones(3 * n_pixels).transpose();
     LF_1 = LF_1.cwiseProduct(one - m_yellow_mask) + LF_1_graded.cwiseProduct(m_yellow_mask);
-    
     graded.row(1) = LF_1;
+    
     return graded;
 }
 
 SLModel::ImageType SLModel::synthesize_neutral_LF(const Vector2& v, const float yellow_offset) const
 {
-    const auto graded_model = yellow_graded_LF_model(yellow_offset);
-    const VectorX texture_LF_c1 = graded_model.transpose() * Vector3(Scalar(1), v[0], v[1]);
-    const auto texture_LF = detail::reshape_square_hwc2hwc(texture_LF_c1);
+    const MatrixType graded_LF_model = yellow_graded_LF_model(yellow_offset);
+    const VectorX texture_LF_c1 = graded_LF_model.transpose() * Vector3(Scalar(1), v[0], v[1]);
+    const auto texture_LF = detail::ReshapeSquare<Scalar>(texture_LF_c1);
     return texture_LF;
 }
 

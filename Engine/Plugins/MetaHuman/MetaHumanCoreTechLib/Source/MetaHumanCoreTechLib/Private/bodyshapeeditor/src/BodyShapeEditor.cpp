@@ -865,6 +865,9 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
     m->helperJointMap = helperJointMap;
     m->combinedLodGenerationData = combinedLodGenerationData;
     m->partWeights = partWeights;
+    if(!m->threadPool){
+        m->threadPool = TaskThreadPool::GlobalInstance(true);
+    }
 
     m->rigGeometry->SetThreadPool(m->threadPool);
 
@@ -1139,6 +1142,9 @@ void BodyShapeEditor::Init(const dna::Reader* reader,
                            const std::vector<int>& maxSkinWeightsPerVertexForEachLod,
                            std::shared_ptr<const LodGeneration<float>> combinedLodGenerationData)
 {
+    if(!m->threadPool){
+        m->threadPool = TaskThreadPool::GlobalInstance(true);
+    }
     auto rigLogic = std::make_shared<BodyLogic<float>>();
     auto rigGeometry = std::make_shared<BodyGeometry<float>>(m->threadPool);
     std::shared_ptr<BodyGeometry<float>> combinedArchetypeRigGeometry = nullptr;
