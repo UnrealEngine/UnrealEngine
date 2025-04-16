@@ -446,13 +446,13 @@ TextureModel::Vector3 TextureModel::BodyAlbedoGain(const Vector2& vui) const
 	const float curve1_r = 111.976f * x * x - 141.994f * x + 57.0f;
 	const float curve1_g = 55.9888f * x * x - 69.9972f * x + 28.0f;
 	const float curve1_b = 39.992f * x * x - 49.998f * x + 20.0f;
-	Vector3 gain1(curve1_r, curve1_g, curve1_b);
+	Vector3 gain1 = Vector3(curve1_r, curve1_g, curve1_b);
 
 	// For color map V2
-	const float curve2_r = 80.0f * x * x - 168.0f * x + 92.0f;
-	const float curve2_g = 48.0f * x * x - 96.0f * x + 50.0f;
-	const float curve2_b = 27.2f * x * x - 58.0f * x + 32.2f;
-	Vector3 gain2(curve2_r, curve2_g, curve2_b);
+	const float curve2_r = 56.0f * x * x - 130.0f * x + 81.0f;;
+	const float curve2_g = 16.0f * x * x - 40.0f * x + 26.0f;
+	const float curve2_b = -8.0f * x * x + 6.0f * x + 4.0f;
+	Vector3 gain2= Vector3(curve2_r, curve2_g, curve2_b);
 
 	Vector3 result;
 	result = x < 0.5 ? gain1 : gain2;
