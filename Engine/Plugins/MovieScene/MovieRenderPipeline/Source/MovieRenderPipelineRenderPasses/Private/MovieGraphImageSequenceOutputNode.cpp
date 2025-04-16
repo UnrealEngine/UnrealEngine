@@ -306,8 +306,10 @@ TUniquePtr<FEXRImageWriteTask> UMovieGraphImageSequenceOutputNode_EXR::CreateIma
 
 void UMovieGraphImageSequenceOutputNode_EXR::PrepareTaskGlobalMetadata(FEXRImageWriteTask& InOutImageTask, UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, TMap<FString, FString>& InMetadata) const
 {
-	// Add in hardware usage metadata
+	// Add in hardware usage & diagnostic metadata
+	constexpr bool bIsGraph = true;
 	UE::MoviePipeline::GetHardwareUsageMetadata(InMetadata, FPaths::GetPath(InOutImageTask.Filename));
+	UE::MoviePipeline::GetDiagnosticMetadata(InMetadata, bIsGraph);
 
 	// Add passed in resolved metadata
 	for (const TPair<FString, FString>& Metadata : InMetadata)

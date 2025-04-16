@@ -26,6 +26,7 @@
 #include "LevelSequence.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Math/Halton.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
 #include "Misc/FrameRate.h"
 #include "MoviePipelineQueue.h"
@@ -1083,6 +1084,12 @@ namespace UE
 			InFileMetadata.Add(TEXT("unreal/jobName"), JobName);
 			InFileMetadata.Add(TEXT("unreal/jobAuthor"), JobAuthor);
 			InFileMetadata.Add(TEXT("unreal/jobComment"), JobComment);
+		}
+
+		void GetDiagnosticMetadata(TMap<FString, FString>& InFileMetadata, const bool bIsGraph)
+		{
+			InFileMetadata.Add(TEXT("unreal/build"), FEngineVersion::Current().ToString());
+			InFileMetadata.Add(TEXT("unreal/usesGraph"), LexToString(bIsGraph));
 		}
 
 		void GetCachedGPUDriverInfo(TMap<FString, FString>& InFileMetadata)

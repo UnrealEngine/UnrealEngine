@@ -266,6 +266,9 @@ void UMoviePipeline::RenderFrame()
 
 		UE::MoviePipeline::GetHardwareUsageMetadata(CachedOutputState.FileMetadata, ResolvedOutputDirectory);
 
+		// Add in additional diagnostic information (engine version, etc)
+		constexpr bool bIsGraph = false;
+		UE::MoviePipeline::GetDiagnosticMetadata(CachedOutputState.FileMetadata, bIsGraph);
 
 		// We'll leave these in for legacy, when this tracks the 'Main' camera (of the player), render passes that support
 		// multiple cameras will have to write each camera name into their metadata.
