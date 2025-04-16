@@ -529,6 +529,8 @@ void FMetalViewport::Present(FMetalCommandQueue& CommandQueue, bool bLockToVsync
 							Drawable->release();
 							Drawable = nullptr;
 						}
+
+						METAL_GPUPROFILE(Stats->End(CurrentCommandBuffer->GetMTLCmdBuffer()));
 						
 						// This is a bit different than the usual pattern.
 						// This command buffer here is committed directly, instead of going through
