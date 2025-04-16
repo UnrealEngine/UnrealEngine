@@ -2468,7 +2468,15 @@ namespace UnrealBuildTool
 				bool bSuccess = false;
 				try
 				{
+					if (FileReference.Exists(Manifest!))
+					{
+						FileReference.SetAttributes(Manifest!, FileAttributes.Normal);
+						FileReference.Delete(Manifest!);
+					}
+
 					FileReference.Copy(Template!, Manifest!, true);
+					FileReference.SetAttributes(Manifest!, FileAttributes.Normal);
+
 					bSuccess = WindowsExports.UpdateSxSManifest(Manifest!);
 				}
 				catch(Exception e)
