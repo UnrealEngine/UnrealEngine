@@ -281,6 +281,12 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 		}
 
 		UPoseAsset* PoseAsset = NewObject<UPoseAsset>(GeneratedAssetOuter);
+		if (!IsValid(PoseAsset))
+		{
+			UE_LOG(LogTemp, Error, TEXT("Unable to create PoseAsset for solver: %s"), *SolverName);
+			continue;
+		}
+		
 		PoseAsset->SetSkeleton(SkeletalMesh->GetSkeleton());
 		PoseAsset->SetRetargetSourceAsset(SkeletalMesh);
 		GeneratedAsset.PoseAsset = PoseAsset;
