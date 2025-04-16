@@ -27,14 +27,25 @@ struct MOVER_API FTrajectorySampleInfo
 {
 	GENERATED_BODY()
 
-	FTransform Transform;					// Position and orientation (world space)
+	// Position and orientation (world space)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
+	FTransform Transform;
 
-	FVector LinearVelocity;					// Velocity at the time of this sample (world space, units/sec)
-	FVector InstantaneousAcceleration;		// Acceleration at the time of this sample (world space, units/sec^2)
+	// Velocity at the time of this sample (world space, units/sec)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
+	FVector LinearVelocity;
 
-	FRotator AngularVelocity;				// Rotational velocity (world space, degrees/sec)
+	// Acceleration at the time of this sample (world space, units/sec^2)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
+	FVector InstantaneousAcceleration;
 
-	float SimTimeMs;						// Time stamp of this sample, in server simulation time
+	// Rotational velocity (world space, degrees/sec)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
+	FRotator AngularVelocity;
+
+	// Time stamp of this sample, in server simulation time
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
+	float SimTimeMs;
 };
 
 // Input parameters for compute velocity function
