@@ -37,6 +37,14 @@ struct FChaosSolverDestructionSettings
 	/** Maximum number of active geometry collection to reach before all released clustering disable all released particle instantly */
 	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Destruction", meta = (ClampMin = "-1"))
 	int32 ClusteringParticleReleaseThrottlingMaxCount = INDEX_NONE;
+
+	/** 
+	* When enabled, this will avoid creating non-necessary geometry collection physics data until the root breaks 
+	* This will save runtime memory for unbroken geometry collection at the cost of allocating those particle when the first break happens
+	* It is false by default 
+	*/
+	UPROPERTY(EditAnywhere, Category = "SolverConfiguration|Destruction", meta = (ClampMin = "-1"))
+	bool bOptimizeForRuntimeMemory = false;
 };
 
 USTRUCT()

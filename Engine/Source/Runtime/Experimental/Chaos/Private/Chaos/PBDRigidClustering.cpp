@@ -26,7 +26,10 @@
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "CoreMinimal.h"
 
-extern CHAOS_API bool bBuildGeometryForChildrenOnPT;
+namespace GeometryCollectionPhysicsProxy::Private
+{
+	extern CHAOS_API bool BuildGeometryForChildrenOnPT(const FSimulationParameters& Params);
+}
 
 namespace Chaos
 {
@@ -1135,7 +1138,7 @@ namespace Chaos
 			BreakDamagePropagationFactor = SimParams.BreakDamagePropagationFactor;
 			ShockDamagePropagationFactor = SimParams.ShockDamagePropagationFactor;
 			
-			if (bBuildGeometryForChildrenOnPT == false)
+			if (GeometryCollectionPhysicsProxy::Private::BuildGeometryForChildrenOnPT(SimParams) == false)
 			{
 				ConcreteGCProxy->CreateChildrenGeometry_Internal();
 			}

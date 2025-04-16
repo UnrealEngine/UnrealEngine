@@ -217,6 +217,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bOptimizeConvexes(true)
 		, bUseSimplicialsWhenAvailable(false)
 		, bUseDamagePropagation(false)
+		, bOptimizeForRuntimeMemory(false)
 		, PositionSolverIterations(8)
 		, VelocitySolverIterations(1)
 		, ProjectionSolverIterations(1)
@@ -294,6 +295,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, bOptimizeConvexes(Other.bOptimizeConvexes)
 		, bUseSimplicialsWhenAvailable(Other.bUseSimplicialsWhenAvailable)
 		, bUseDamagePropagation(Other.bUseDamagePropagation)
+		, bOptimizeForRuntimeMemory(Other.bOptimizeForRuntimeMemory)
 		, PositionSolverIterations(Other.PositionSolverIterations)
 		, VelocitySolverIterations(Other.VelocitySolverIterations)
 		, ProjectionSolverIterations(Other.ProjectionSolverIterations)
@@ -406,6 +408,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bUseSimplicialsWhenAvailable : 1;
 
 	bool bUseDamagePropagation : 1;
+	bool bOptimizeForRuntimeMemory : 1;
 
 	uint8 PositionSolverIterations;
 	uint8 VelocitySolverIterations;
