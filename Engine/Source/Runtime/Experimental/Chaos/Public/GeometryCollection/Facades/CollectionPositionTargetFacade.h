@@ -20,9 +20,10 @@ namespace GeometryCollection::Facades
 		FString TargetName;
 		UE_DEPRECATED(5.6, "SourceName will be removed and is no longer populated.")
 		FString SourceName;
-		float Stiffness;
-		float Damping;
-
+		float Stiffness = 0.f;
+		float Damping = 0.f;
+		bool bIsAnisotropic = false;
+		bool bIsZeroRestLength = false;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FPositionTargetsData() = default;
 		FPositionTargetsData(const FPositionTargetsData&) = default;
@@ -53,7 +54,9 @@ namespace GeometryCollection::Facades
 		static CHAOS_API const FName TargetName;
 		static CHAOS_API const FName TargetWeights;
 		static CHAOS_API const FName SourceWeights;
-
+		static CHAOS_API const FName IsAnisotropic;
+		static CHAOS_API const FName IsZeroRestLength;
+		
 		CHAOS_API FPositionTargetFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
 		CHAOS_API FPositionTargetFacade(const FManagedArrayCollection& InCollection, const FName& InVerticesGroup = FGeometryCollection::VerticesGroup);
 
@@ -80,7 +83,7 @@ namespace GeometryCollection::Facades
 		/** Remove position targets with invalid indices*/
 		CHAOS_API int32 RemoveInvalidPositionTarget();
 		/** Remove position targets between two groups of vertices*/
-		CHAOS_API int32 RemovePositionTarget(TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup1, TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup2);
+		CHAOS_API int32 RemovePositionTargetBetween(TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup1, TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup2);
 
 	protected:
 		const FManagedArrayCollection& ConstCollection;
@@ -93,5 +96,7 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<float> DampingAttribute;
 		TManagedArrayAccessor<TArray<float>> TargetWeightsAttribute;
 		TManagedArrayAccessor<TArray<float>> SourceWeightsAttribute;
+		TManagedArrayAccessor<bool> IsAnisotropicAttribute;
+		TManagedArrayAccessor<bool> IsZeroRestLengthAttribute;
 	};
 }

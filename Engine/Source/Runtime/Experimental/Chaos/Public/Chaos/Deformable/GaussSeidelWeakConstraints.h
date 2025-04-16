@@ -30,6 +30,8 @@ namespace Chaos::Softs
 		TArray<T> SingleSecondWeights = {};
 		bool bIsAnisotropic = false;
 		TVec3<T> SingleNormal = TVec3<T>((T)0.);
+		bool bIsZeroRestLength = false;
+		T RestLength = (T)0.;
 	};
 
 	template<class T>
@@ -45,6 +47,8 @@ namespace Chaos::Softs
 			AddArray(&MStiffness);
 			AddArray(&MIsAnisotropic);
 			AddArray(&MNormals);
+			AddArray(&MIsZeroRestLength);
+			AddArray(&MRestLength);
 		}
 		TGaussSeidelWeakConstraintData(const TGaussSeidelWeakConstraintData<T>& Other) = delete;
 		TGaussSeidelWeakConstraintData(TGaussSeidelWeakConstraintData<T>&& Other)
@@ -63,6 +67,8 @@ namespace Chaos::Softs
 			AddArray(&MStiffness);
 			AddArray(&MIsAnisotropic);
 			AddArray(&MNormals);
+			AddArray(&MIsZeroRestLength);
+			AddArray(&MRestLength);
 			Other.MSize = 0;
 		}
 
@@ -88,6 +94,7 @@ namespace Chaos::Softs
 			MSecondWeights[ConstraintIndex] = SingleData.SingleSecondWeights;
 			MNormals[ConstraintIndex] = SingleData.SingleNormal;
 			MIsAnisotropic[ConstraintIndex] = SingleData.bIsAnisotropic;
+			MIsZeroRestLength[ConstraintIndex] = SingleData.bIsZeroRestLength;
 		}
 
 		void AddSingleConstraint(const FGaussSeidelWeakConstraintSingleData<T>& SingleData)
@@ -115,6 +122,7 @@ namespace Chaos::Softs
 			MStiffness = MoveTemp(Other.MStiffness);
 			MIsAnisotropic = MoveTemp(Other.MIsAnisotropic);
 			MNormals = MoveTemp(Other.MNormals);
+			MIsZeroRestLength = MoveTemp(Other.MIsZeroRestLength);
 			ResizeHelper(Other.Size());
 			Other.MSize = 0;
 			return *this;
@@ -180,11 +188,6 @@ namespace Chaos::Softs
 			MSecondWeights[Index] = InWeights;
 		}
 
-		inline const TArrayCollectionArray<bool>& IsAnisotropic() const
-		{
-			return MIsAnisotropic;
-		}
-
 		const bool GetIsAnisotropic(const int32 Index) const
 		{
 			return MIsAnisotropic[Index];
@@ -225,6 +228,21 @@ namespace Chaos::Softs
 			MStiffness[Index] = InStiffness;
 		}
 
+		const bool GetIsZeroRestLength(const int32 Index) const
+		{
+			return MIsZeroRestLength[Index];
+		}
+
+		void SetIsZeroRestLength(const int32 Index, const bool InIsZeroRestLength)
+		{
+			MIsZeroRestLength[Index] = InIsZeroRestLength;
+		}
+
+		void SetRestLength(const int32 Index, const T InRestLength)
+		{
+			MRestLength[Index] = InRestLength;
+		}
+
 		const FGaussSeidelWeakConstraintSingleData<T> GetSingleConstraintData(const int32 ConstraintIndex) const 
 		{
 			FGaussSeidelWeakConstraintSingleData<T> SingleConstraintData;
@@ -238,7 +256,8 @@ namespace Chaos::Softs
 				SingleConstraintData.SingleSecondWeights = MSecondWeights[ConstraintIndex];
 				SingleConstraintData.bIsAnisotropic = MIsAnisotropic[ConstraintIndex];
 				SingleConstraintData.SingleNormal = MNormals[ConstraintIndex];
-
+				SingleConstraintData.bIsZeroRestLength = MIsZeroRestLength[ConstraintIndex];
+				SingleConstraintData.RestLength = MRestLength[ConstraintIndex];
 			}
 			return SingleConstraintData;
 		}
@@ -251,6 +270,8 @@ namespace Chaos::Softs
 		TArrayCollectionArray<T> MStiffness;
 		TArrayCollectionArray<bool> MIsAnisotropic;
 		TArrayCollectionArray<TVector<T, 3>> MNormals;
+		TArrayCollectionArray<bool> MIsZeroRestLength;
+		TArrayCollectionArray<T> MRestLength;
 	};
 
 
@@ -307,130 +328,102 @@ namespace Chaos::Softs
 		{
 			TArray<TArray<int32>> ExtraConstraints;
 			ExtraConstraints.Init(TArray<int32>(), ConstraintsData.Size());
-			for (int32 i = 0; i < ExtraConstraints.Num(); i++)
+			for (int32 ConstraintIdx = 0; ConstraintIdx < ExtraConstraints.Num(); ++ConstraintIdx)
 			{
-				ExtraConstraints[i].SetNum(ConstraintsData.GetIndices(i).Num() + ConstraintsData.GetSecondIndices(i).Num());
-				for (int32 j = 0; j < ConstraintsData.GetIndices(i).Num(); j++)
+				ExtraConstraints[ConstraintIdx].SetNum(ConstraintsData.GetIndices(ConstraintIdx).Num() + ConstraintsData.GetSecondIndices(ConstraintIdx).Num());
+				for (int32 LocalIdx = 0; LocalIdx < ConstraintsData.GetIndices(ConstraintIdx).Num(); ++LocalIdx)
 				{
-					ExtraConstraints[i][j] = ConstraintsData.GetIndices(i)[j];
+					ExtraConstraints[ConstraintIdx][LocalIdx] = ConstraintsData.GetIndices(ConstraintIdx)[LocalIdx];
 				}
-				for (int32 j = 0; j < ConstraintsData.GetSecondIndices(i).Num(); j++)
+				for (int32 LocalSecondIdx = 0; LocalSecondIdx < ConstraintsData.GetSecondIndices(ConstraintIdx).Num(); ++LocalSecondIdx)
 				{
-					ExtraConstraints[i][j+ConstraintsData.GetIndices(i).Num()] = ConstraintsData.GetSecondIndices(i)[j];
+					ExtraConstraints[ConstraintIdx][LocalSecondIdx+ConstraintsData.GetIndices(ConstraintIdx).Num()] = ConstraintsData.GetSecondIndices(ConstraintIdx)[LocalSecondIdx];
 				}
 			}
 			WCIncidentElements = Chaos::Utilities::ComputeIncidentElements(ExtraConstraints, &WCIncidentElementsLocal);
 
-			NodalWeights.Init({}, InParticles.Size());
-
-			for (int32 i = 0; i < WCIncidentElements.Num(); i++) 
-			{
-				if (WCIncidentElements[i].Num() > 0)
-				{
-					int32 p = ExtraConstraints[WCIncidentElements[i][0]][WCIncidentElementsLocal[i][0]];
-					NodalWeights[p].Init(T(0), 6);
-					for (int32 j = 0; j < WCIncidentElements[i].Num(); j++)
-					{
-						int32 ConstraintIndex = WCIncidentElements[i][j];
-						int32 LocalIndex = WCIncidentElementsLocal[i][j];
-
-						T Weight = T(0);
-						if (LocalIndex >= ConstraintsData.GetIndices(ConstraintIndex).Num())
-						{
-							Weight = ConstraintsData.GetSecondWeights(ConstraintIndex)[LocalIndex - ConstraintsData.GetIndices(ConstraintIndex).Num()];
-						}
-						else
-						{
-							Weight = ConstraintsData.GetWeights(ConstraintIndex)[LocalIndex];
-						}
-
-						if (ConstraintsData.GetIsAnisotropic(ConstraintIndex))
-						{
-							for (int32 alpha = 0; alpha < 3; alpha++) 
-							{
-								NodalWeights[p][alpha] += ConstraintsData.GetNormal(ConstraintIndex)[alpha] * ConstraintsData.GetNormal(ConstraintIndex)[alpha] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
-							}
-
-							NodalWeights[p][3] += ConstraintsData.GetNormal(ConstraintIndex)[0] * ConstraintsData.GetNormal(ConstraintIndex)[1] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
-							NodalWeights[p][4] += ConstraintsData.GetNormal(ConstraintIndex)[0] * ConstraintsData.GetNormal(ConstraintIndex)[2] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
-							NodalWeights[p][5] += ConstraintsData.GetNormal(ConstraintIndex)[1] * ConstraintsData.GetNormal(ConstraintIndex)[2] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
-						}
-						else
-						{
-							for (int32 alpha = 0; alpha < 3; alpha++)
-							{
-								NodalWeights[p][alpha] += Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
-							}
-						}
-					}
-				}
-			}
+			//Update rest state normal and nodal weights
+			UpdateTriangleNormalAndNodalWeight(InParticles, /*bUseParticleX = */true);
+			
 			NoCollisionNodalWeights = NodalWeights;
 			NoCollisionConstraints = ExtraConstraints;
 			InitialWCSize = ConstraintsData.Size();
 
 			NoCollisionWCIncidentElements = WCIncidentElements;
 			NoCollisionWCIncidentElementsLocal = WCIncidentElementsLocal;
-		}
 
-		void AddWCResidual(const ParticleType& InParticles, const int32 p, const T Dt, TVec3<T>& res)
-		{
-			int32 WCIndex = Particle2WCIndices[p];
-			if (WCIndex != INDEX_NONE)
+			// Compute rest length
+			for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsData.Size(); ++ConstraintIdx)
 			{
-				for (int32 j = 0; j < WCIncidentElements[WCIndex].Num(); j++)
+				if (ConstraintsData.GetIsZeroRestLength(ConstraintIdx))
 				{
-					int32 ConstraintIndex = WCIncidentElements[WCIndex][j];
-					int32 LocalIndex = WCIncidentElementsLocal[WCIndex][j];
-					TVec3<T> SpringEdge((T)0.);
-					const TArray<T>& Weight = ConstraintsData.GetWeights(ConstraintIndex);
-					const TArray<T>& SecondWeight = ConstraintsData.GetSecondWeights(ConstraintIndex);
-					const TArray<int32>& LocalIndices = ConstraintsData.GetIndices(ConstraintIndex);
-					const TArray<int32>& LocalSecondIndices = ConstraintsData.GetSecondIndices(ConstraintIndex);
-					for (int32 l = 0; l < Weight.Num(); l++)
+					ConstraintsData.SetRestLength(ConstraintIdx, 0);
+				}
+				else
+				{
+					const TArray<int32>& Indices = ConstraintsData.GetIndices(ConstraintIdx);
+					const TArray<int32>& SecondIndices = ConstraintsData.GetSecondIndices(ConstraintIdx);
+					const TArray<T>& Weights = ConstraintsData.GetWeights(ConstraintIdx);
+					const TArray<T>& SecondWeights = ConstraintsData.GetSecondWeights(ConstraintIdx);
+					const TVec3<T> RestSpringEdge = ComputeSpringEdge(InParticles, Indices, SecondIndices, Weights, SecondWeights, /*bUseParticleX =*/true);
+					if (ConstraintsData.GetIsAnisotropic(ConstraintIdx))
 					{
-						for (int32 beta = 0; beta < 3; beta++)
-						{
-							SpringEdge[beta] += Weight[l] * InParticles.P(LocalIndices[l])[beta];
-						}
-					}
-					for (int32 l = 0; l < LocalSecondIndices.Num(); l++)
-					{
-						for (int32 beta = 0; beta < 3; beta++)
-						{
-							SpringEdge[beta] -= SecondWeight[l] * InParticles.P(LocalSecondIndices[l])[beta];
-						}
-					}
-					T weight = T(0);
-					if (LocalIndex >= LocalIndices.Num())
-					{
-						weight = -SecondWeight[LocalIndex - LocalIndices.Num()];
+						//if the spring is anisotropic, rest length could be negative depending on the normal direction
+						ConstraintsData.SetRestLength(ConstraintIdx, TVec3<T>::DotProduct(ConstraintsData.GetNormal(ConstraintIdx), RestSpringEdge));
 					}
 					else
 					{
-						weight = Weight[LocalIndex];
-					}
-					if (ConstraintsData.GetIsAnisotropic(ConstraintIndex))
-					{
-						T comp = TVec3<T>::DotProduct(SpringEdge, ConstraintsData.GetNormal(ConstraintIndex));
-						TVec3<T> proj = ConstraintsData.GetNormal(ConstraintIndex) * comp;
-						for (int32 alpha = 0; alpha < 3; alpha++)
-						{
-							res[alpha] += Dt * Dt * ConstraintsData.GetStiffness(ConstraintIndex) * proj[alpha] * weight;
-						}
-					}
-					else
-					{
-						for (int32 alpha = 0; alpha < 3; alpha++)
-						{
-							res[alpha] += Dt * Dt * ConstraintsData.GetStiffness(ConstraintIndex) * SpringEdge[alpha] * weight;
-						}
+						ConstraintsData.SetRestLength(ConstraintIdx, RestSpringEdge.Size());
 					}
 				}
 			}
 		}
 
-		void AddWCHessian(const int32 p, const T Dt, Chaos::PMatrix<T, 3, 3>& ParticleHessian)
+		TVec3<T> ComputeSpringEdge(const ParticleType& InParticles, const TArray<int32>& LocalIndices,
+			const TArray<int32>& LocalSecondIndices, const TArray<T>& Weight, const TArray<T>& SecondWeight, bool bUseParticleX) const
+		{
+			TVec3<T> SpringEdge((T)0.);
+			if (ensure(LocalIndices.Num() == Weight.Num() && LocalSecondIndices.Num() == SecondWeight.Num()))
+			{
+				if (bUseParticleX)
+				{
+					for (int32 Idx = 0; Idx < LocalIndices.Num(); ++Idx)
+					{
+						for (int32 beta = 0; beta < 3; beta++)
+						{
+							SpringEdge[beta] += Weight[Idx] * InParticles.X(LocalIndices[Idx])[beta];
+						}
+					}
+					for (int32 SecondIdx = 0; SecondIdx < LocalSecondIndices.Num(); ++SecondIdx)
+					{
+						for (int32 beta = 0; beta < 3; beta++)
+						{
+							SpringEdge[beta] -= SecondWeight[SecondIdx] * InParticles.X(LocalSecondIndices[SecondIdx])[beta];
+						}
+					}
+				}
+				else
+				{
+					for (int32 Idx = 0; Idx < LocalIndices.Num(); ++Idx)
+					{
+						for (int32 beta = 0; beta < 3; beta++)
+						{
+							SpringEdge[beta] += Weight[Idx] * InParticles.P(LocalIndices[Idx])[beta];
+						}
+					}
+					for (int32 SecondIdx = 0; SecondIdx < LocalSecondIndices.Num(); ++SecondIdx)
+					{
+						for (int32 beta = 0; beta < 3; beta++)
+						{
+							SpringEdge[beta] -= SecondWeight[SecondIdx] * InParticles.P(LocalSecondIndices[SecondIdx])[beta];
+						}
+					}
+				}
+			}
+			return SpringEdge;
+		}
+
+		void AddWCHessian(const int32 p, const T Dt, Chaos::PMatrix<T, 3, 3>& ParticleHessian) const
 		{
 			if (NodalWeights[p].Num() > 0)
 			{
@@ -458,7 +451,9 @@ namespace Chaos::Softs
 								const TArray<TArray<T>>& InWeights,
 								const TArray<T>& InStiffness,
 								const TArray<TArray<int32>>& InSecondIndices,
-								const TArray<TArray<T>>& InSecondWeights)
+								const TArray<TArray<T>>& InSecondWeights,
+								const TArray<bool>& InIsAnisotrpic,
+								const TArray<bool>& InIsZeroRestLength)
 		{
 			const int32 Offset = ConstraintsData.Size();
 
@@ -472,6 +467,8 @@ namespace Chaos::Softs
 				SingleConstraintData.SingleWeights = InWeights[i];
 				SingleConstraintData.SingleSecondWeights = InSecondWeights[i];
 				SingleConstraintData.SingleStiffness = InStiffness[i];
+				SingleConstraintData.bIsAnisotropic = InIsAnisotrpic[i];
+				SingleConstraintData.bIsZeroRestLength = InIsZeroRestLength[i];
 				ConstraintsData.SetSingleConstraint(SingleConstraintData, i + Offset);
 			}
 		}
@@ -494,7 +491,7 @@ namespace Chaos::Softs
 				ensureMsgf(OriginalConstraintsData.GetIndices(i).Num() == 3, TEXT("Collision format is not point-triangle"));
 				ensureMsgf(OriginalConstraintsData.GetSecondIndices(i).Num() == 1, TEXT("Collision format is not point-triangle"));
 				Chaos::TVector<float, 3> TriPos0(Particles.P(IndicesTemp[0])), TriPos1(Particles.P(IndicesTemp[1])), TriPos2(Particles.P(IndicesTemp[2])), ParticlePos(Particles.P(SecondIndicesTemp[0]));
-				Chaos::TVector<T, 3> Normal = FVector3f::CrossProduct(TriPos1 - TriPos0, TriPos2 - TriPos0);
+				Chaos::TVector<T, 3> Normal = FVector3f::CrossProduct(TriPos2 - TriPos0, TriPos1 - TriPos0); //triangle normal convention (see FTriangleMesh::GetFaceNormals())
 				if (FVector3f::DotProduct(ParticlePos - TriPos0, Normal) < 0.f) //not resolved, keep the spring
 				{
 					ConstraintsData.AddConstraints(OriginalConstraintsData.GetSingleConstraintData(i));
@@ -548,13 +545,82 @@ namespace Chaos::Softs
 #endif
 		}
 
-		void Init(const FSolverParticles& InParticles, const T Dt) const
+		void Init(const FSolverParticles& InParticles, const T Dt)
 		{
+			UpdateTriangleNormalAndNodalWeight(InParticles, /*bUseParticleX =*/ false);
 			if (DebugDrawParams.bVisualizeBindings)
 			{
 				VisualizeAllBindings(InParticles, Dt);
 			}
+		}
 
+		void UpdateTriangleNormalAndNodalWeight(const FSolverParticles& InParticles, bool bUseParticleX)
+		{
+			for (int32 i = 0; i < ConstraintsData.Size(); i++)
+			{
+				if (ConstraintsData.GetIsAnisotropic(i))
+				{
+					const TArray<int32>& IndicesTemp = ConstraintsData.GetIndices(i);
+					const TArray<int32>& SecondIndicesTemp = ConstraintsData.GetSecondIndices(i);
+					ensureMsgf(ConstraintsData.GetIndices(i).Num() == 3, TEXT("Collision format is not point-triangle"));
+					ensureMsgf(ConstraintsData.GetSecondIndices(i).Num() == 1, TEXT("Collision format is not point-triangle"));
+					Chaos::TVector<T, 3> Normal;
+					if (bUseParticleX)
+					{
+						Chaos::TVector<float, 3> TriPos0(InParticles.X(IndicesTemp[0])), TriPos1(InParticles.X(IndicesTemp[1])), TriPos2(InParticles.X(IndicesTemp[2]));
+						Normal = FVector3f::CrossProduct(TriPos2 - TriPos0, TriPos1 - TriPos0).GetSafeNormal(); //triangle normal convention (see FTriangleMesh::GetFaceNormals())
+					}
+					else
+					{
+						Chaos::TVector<float, 3> TriPos0(InParticles.P(IndicesTemp[0])), TriPos1(InParticles.P(IndicesTemp[1])), TriPos2(InParticles.P(IndicesTemp[2]));
+						Normal = FVector3f::CrossProduct(TriPos2 - TriPos0, TriPos1 - TriPos0).GetSafeNormal(); //triangle normal convention (see FTriangleMesh::GetFaceNormals())
+					}
+					ConstraintsData.SetNormal(i, Normal);
+				}
+			}
+
+			NodalWeights.Init({}, InParticles.Size());
+			for (int32 p = 0; p < WCIncidentElements.Num(); ++p)
+			{
+				if (WCIncidentElements[p].Num() > 0)
+				{
+					NodalWeights[p].Init(T(0), 6);
+					for (int32 j = 0; j < WCIncidentElements[p].Num(); j++)
+					{
+						int32 ConstraintIndex = WCIncidentElements[p][j];
+						int32 LocalIndex = WCIncidentElementsLocal[p][j];
+
+						T Weight = T(0);
+						if (LocalIndex >= ConstraintsData.GetIndices(ConstraintIndex).Num())
+						{
+							Weight = ConstraintsData.GetSecondWeights(ConstraintIndex)[LocalIndex - ConstraintsData.GetIndices(ConstraintIndex).Num()];
+						}
+						else
+						{
+							Weight = ConstraintsData.GetWeights(ConstraintIndex)[LocalIndex];
+						}
+
+						if (ConstraintsData.GetIsAnisotropic(ConstraintIndex))
+						{
+							for (int32 alpha = 0; alpha < 3; alpha++)
+							{
+								NodalWeights[p][alpha] += ConstraintsData.GetNormal(ConstraintIndex)[alpha] * ConstraintsData.GetNormal(ConstraintIndex)[alpha] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
+							}
+
+							NodalWeights[p][3] += ConstraintsData.GetNormal(ConstraintIndex)[0] * ConstraintsData.GetNormal(ConstraintIndex)[1] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
+							NodalWeights[p][4] += ConstraintsData.GetNormal(ConstraintIndex)[0] * ConstraintsData.GetNormal(ConstraintIndex)[2] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
+							NodalWeights[p][5] += ConstraintsData.GetNormal(ConstraintIndex)[1] * ConstraintsData.GetNormal(ConstraintIndex)[2] * Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
+						}
+						else
+						{
+							for (int32 alpha = 0; alpha < 3; alpha++)
+							{
+								NodalWeights[p][alpha] += Weight * Weight * ConstraintsData.GetStiffness(ConstraintIndex);
+							}
+						}
+					}
+				}
+			}
 		}
 
 		//CollisionDetectionSpatialHash should be faster than CollisionDetectionBVH
@@ -681,7 +747,8 @@ namespace Chaos::Softs
 					SingleConstraintData.SecondWeights = {T(1.f)};
 					SingleConstraintData.bIsAnisotropic = UseAnisotropicSpring;
 					SingleConstraintData.SingleNormal = FaceNormal;
-					
+					SingleConstraintData.bIsZeroRestLength = true; //Push-out type collision springs should be zero rest length
+
 					float SpringStiffness = 0.f;
 					for (int32 k = 0; k < 3; k++)
 					{
@@ -730,6 +797,7 @@ namespace Chaos::Softs
 								SingleConstraintData.SingleSecondWeights = {T(1.f)};
 								SingleConstraintData.bIsAnisotropic = UseAnisotropicSpring;
 								SingleConstraintData.SingleNormal = CollisionPoint.Normal;
+								SingleConstraintData.bIsZeroRestLength = true; //Push-out type collision springs should be zero rest length
 
 								float SpringStiffness = 0.f;
 								for (int32 k = 0; k < 3; k++)
@@ -785,6 +853,7 @@ namespace Chaos::Softs
 								SingleConstraintData.SingleSecondWeights = {T(1.f)};
 								SingleConstraintData.bIsAnisotropic = UseAnisotropicSpring;
 								SingleConstraintData.SingleNormal = CollisionPoint.Normal;
+								SingleConstraintData.bIsZeroRestLength = true; //Push-out type collision springs should be zero rest length
 
 								float SpringStiffness = 0.f;
 								for (int32 k = 0; k < 3; k++)
@@ -878,14 +947,14 @@ namespace Chaos::Softs
 		}
 
 
-		TArray<TArray<int32>> GetStaticConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal)
+		const TArray<TArray<int32>>& GetStaticConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal) const
 		{
 			IncidentElements = NoCollisionWCIncidentElements;
 			IncidentElementsLocal = NoCollisionWCIncidentElementsLocal;
 			return NoCollisionConstraints;
 		}
 
-		TArray<TArray<int32>> GetDynamicConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal)
+		TArray<TArray<int32>> GetDynamicConstraintArrays(TArray<TArray<int32>>& IncidentElements, TArray<TArray<int32>>& IncidentElementsLocal) const
 		{
 			TArray<TArray<int32>> ExtraConstraints;
 			ExtraConstraints.Init(TArray<int32>(), ConstraintsData.Size());
@@ -909,25 +978,13 @@ namespace Chaos::Softs
 			return ExtraConstraints;
 		}
 
-		void AddWCResidualAndHessian(const ParticleType& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const T Dt, TVec3<T>& ParticleResidual, Chaos::PMatrix<T, 3, 3>& ParticleHessian)
+		// Deprecated, now replaced with AddWCResidual for more general cases
+		void AddZeroRestLengthWCResidualAndHessian(const ParticleType& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const T Dt, TVec3<T>& ParticleResidual, Chaos::PMatrix<T, 3, 3>& ParticleHessian) const
 		{
 			const FGaussSeidelWeakConstraintSingleData<T>& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
 
-			TVec3<T> SpringEdge((T)0.);
-			for (int32 l = 0; l < SingleData.SingleWeights.Num(); l++)
-			{
-				for (int32 beta = 0; beta < 3; beta++)
-				{
-					SpringEdge[beta] += SingleData.SingleWeights[l] * InParticles.P(SingleData.SingleIndices[l])[beta];
-				}
-			}
-			for (int32 l = 0; l < SingleData.SingleSecondWeights.Num(); l++)
-			{
-				for (int32 beta = 0; beta < 3; beta++)
-				{
-					SpringEdge[beta] -= SingleData.SingleSecondWeights[l] * InParticles.P(SingleData.SingleSecondIndices[l])[beta];
-				}
-			}
+			const TVec3<T> SpringEdge = ComputeSpringEdge(InParticles, SingleData.SingleIndices, SingleData.SingleSecondIndices,
+				SingleData.SingleWeights, SingleData.SingleSecondWeights, /*bUseParticleX =*/false);
 			T weight = T(0);
 			if (LocalIndex >= SingleData.SingleIndices.Num())
 			{
@@ -953,13 +1010,46 @@ namespace Chaos::Softs
 					ParticleResidual[alpha] += Dt * Dt * SingleData.SingleStiffness * SpringEdge[alpha] * weight;
 				}
 			}
+		}
 
+		void AddWCResidual(const ParticleType& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const T Dt, TVec3<T>& ParticleResidual, Chaos::PMatrix<T, 3, 3>& ParticleHessian) const
+		{
+			const FGaussSeidelWeakConstraintSingleData<T>& SingleData = ConstraintsData.GetSingleConstraintData(ConstraintIndex);
+
+			const TVec3<T> SpringEdge = ComputeSpringEdge(InParticles, SingleData.SingleIndices, SingleData.SingleSecondIndices,
+				SingleData.SingleWeights, SingleData.SingleSecondWeights, /*bUseParticleX =*/false);
+			T weight = T(0);
+			if (LocalIndex >= SingleData.SingleIndices.Num())
+			{
+				weight = -SingleData.SingleSecondWeights[LocalIndex - SingleData.SingleIndices.Num()];
+			}
+			else
+			{
+				weight = SingleData.SingleWeights[LocalIndex];
+			}
+			TVec3<T> Projection;
+			if (SingleData.bIsAnisotropic)
+			{
+				T LengthDiff = TVec3<T>::DotProduct(SpringEdge, SingleData.SingleNormal) - SingleData.RestLength;
+				Projection = SingleData.SingleNormal * LengthDiff;
+			}
+			else
+			{
+				Projection = SpringEdge;
+				if (!SingleData.bIsZeroRestLength) // if not zero rest-length, apply repulsion force
+				{
+					Projection -= SingleData.RestLength * SpringEdge.GetSafeNormal();
+				}	
+			}
+			for (int32 alpha = 0; alpha < 3; ++alpha)
+			{
+				ParticleResidual[alpha] += Dt * Dt * SingleData.SingleStiffness * Projection[alpha] * weight;
+			}
 		}
 
 		TGaussSeidelWeakConstraintData<T> ConstraintsData;
 
 		TArray<TArray<T>> NodalWeights;
-		TArray<int32> Particle2WCIndices;
 
 		TArray<TArray<int32>> WCIncidentElements;
 		TArray<TArray<int32>> WCIncidentElementsLocal;

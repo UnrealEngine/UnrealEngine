@@ -2,21 +2,72 @@
 
 #include "Dataflow/ChaosFleshSetVertexTrianglePositionTargetBindingNode.h"
 
-#include "Chaos/Utilities.h"
 #include "Chaos/HierarchicalSpatialHash.h"
 #include "Chaos/TriangleCollisionPoint.h"
+#include "Chaos/Utilities.h"
 #include "ChaosFlesh/ChaosFlesh.h"
 #include "ChaosFlesh/ChaosFleshCollectionFacade.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
-#include "GeometryCollection/Facades/CollectionMeshFacade.h"
-#include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
-#include "GeometryCollection/Facades/CollectionCollisionFacade.h"
-#include "UDynamicMesh.h"
+#include "Dataflow/ChaosFleshNodesUtility.h"
 #include "DynamicMesh/InfoTypes.h"
 #include "DynamicMesh/MeshNormals.h"
-#include "Dataflow/ChaosFleshNodesUtility.h"
+#include "GeometryCollection/Facades/CollectionCollisionFacade.h"
+#include "GeometryCollection/Facades/CollectionMeshFacade.h"
+#include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
+#include "GeometryCollection/Facades/CollectionVolumeConstraintFacade.h"
+
+#include "UDynamicMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosFleshSetVertexTrianglePositionTargetBindingNode)
+
+static TArray<Chaos::TVector<int32, 3>> RemoveInvalidIndices(const TManagedArray<FIntVector>* Indices)
+{
+	TArray<Chaos::TVector<int32, 3>> IndicesArray;
+	for (int32 FaceIdx = 0; FaceIdx < Indices->Num(); ++FaceIdx)
+	{
+		Chaos::TVector<int32, 3> CurrentIndices(0);
+		for (int32 LocalIdx = 0; LocalIdx < 3; ++LocalIdx)
+		{
+			CurrentIndices[LocalIdx] = (*Indices)[FaceIdx][LocalIdx];
+		}
+		if (CurrentIndices[0] != INDEX_NONE
+			&& CurrentIndices[1] != INDEX_NONE
+			&& CurrentIndices[2] != INDEX_NONE)
+		{
+			IndicesArray.Add(CurrentIndices);
+		}
+	}
+	return IndicesArray;
+}
+
+static TArray<int32> ComputeBoundaryVertices(const TArray<Chaos::TVector<int32, 3>>& IndicesArray)
+{
+	TArray<TArray<int32>> LocalIndex;
+	TArray<TArray<int32>>* LocalIndexPtr = &LocalIndex;
+	TArray<TArray<int>> IncidentElements = Chaos::Utilities::ComputeIncidentElements(IndicesArray, LocalIndexPtr);
+	TArray<int32> BoundaryVertices;
+	for (int32 VertIdx = 0; VertIdx < IncidentElements.Num(); ++VertIdx)
+	{
+		if (IncidentElements[VertIdx].Num() > 0)
+		{
+			BoundaryVertices.Add(VertIdx);
+		}
+	}
+	return BoundaryVertices;
+}
+
+static void FilterBoundaryVertices(TArray<int32>& OutBoundaryVertices, const FDataflowVertexSelection& InDataflowVertexSelection)
+{
+	TArray<int32> BoundaryVerticesNew;
+	for (int32 VertIdx : OutBoundaryVertices)
+	{
+		if (InDataflowVertexSelection.IsSelected(VertIdx))
+		{
+			BoundaryVerticesNew.Add(VertIdx);
+		}
+	}
+	OutBoundaryVertices = BoundaryVerticesNew;
+}
 
 void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -36,74 +87,22 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 					TArray<FVector3f> Vertex = TetCollection.Vertex.Get().GetConstArray();
 					TetCollection.ComponentSpaceVertices(Vertex);
 					GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(InCollection);
-					TArray<int32> ComponentIndex = MeshFacade.GetGeometryGroupIndexArray();
-					TArray<Chaos::TVector<float, 3>> IndicesPositions; 
-					TArray<Chaos::TVector<int32, 3>> IndicesArray;
-					for (int32 i = 0; i < Indices->Num(); i++)
-					{
-						Chaos::TVector<int32, 3> CurrentIndices(0);
-						for (int32 j = 0; j < 3; j++) 
-						{
-							CurrentIndices[j] = (*Indices)[i][j];
-						}
-						if (CurrentIndices[0] != INDEX_NONE
-							&& CurrentIndices[1] != INDEX_NONE
-							&& CurrentIndices[2] != INDEX_NONE)
-						{
-							IndicesArray.Emplace(CurrentIndices);
-						}
-					}
-					TArray<TArray<int32>> LocalIndex;
-					TArray<TArray<int32>>* LocalIndexPtr = &LocalIndex;
-					TArray<TArray<int>> GlobalIndex = Chaos::Utilities::ComputeIncidentElements(IndicesArray, LocalIndexPtr);
-					int32 ActualParticleCount = 0;
-					for (int32 l = 0; l < GlobalIndex.Num(); l++)
-					{
-						if (GlobalIndex[l].Num() > 0)
-						{
-							ActualParticleCount += 1;
-						}
-					}
-					
-					IndicesPositions.SetNum(ActualParticleCount);
-					TArray<int32> IndicesMap;
-					IndicesMap.SetNum(ActualParticleCount);
-					int32 CurrentParticleIndex = 0;
-					for (int32 i = 0; i < GlobalIndex.Num(); i++)
-					{
-						if (GlobalIndex[i].Num() > 0)
-						{
-							IndicesPositions[CurrentParticleIndex] = (*Vertices)[(*Indices)[GlobalIndex[i][0]][LocalIndex[i][0]]];
-							IndicesMap[CurrentParticleIndex] = (*Indices)[GlobalIndex[i][0]][LocalIndex[i][0]];
-							CurrentParticleIndex += 1;
-						}
-					}
-
-					//Compute max bound and determine detection radius
-					Chaos::TVec3<float> CoordMaxs(-FLT_MAX);
-					Chaos::TVec3<float> CoordMins(FLT_MAX);
-					for (int32 i = 0; i < Vertex.Num(); i++)
-					{
-						for (int32 j = 0; j < 3; j++)
-						{
-							if (Vertex[i][j] > CoordMaxs[j])
-							{
-								CoordMaxs[j] = Vertex[i][j];
-							}
-							if (Vertex[i][j] < CoordMins[j])
-							{
-								CoordMins[j] = Vertex[i][j];
-							}
-						}
-					}
-					Chaos::TVec3<float> CoordDiff = (CoordMaxs - CoordMins) * VertexRadiusRatio;
-					Chaos::FReal SphereRadius = Chaos::FReal(FGenericPlatformMath::Max(CoordDiff[0], FGenericPlatformMath::Max(CoordDiff[1], CoordDiff[2])));
-					
+					const TArray<int32> ComponentIndex = MeshFacade.GetGeometryGroupIndexArray();
+					const TArray<Chaos::TVector<int32, 3>> IndicesArray = RemoveInvalidIndices(Indices);
+					TArray<int32> BoundaryVertices = ComputeBoundaryVertices(IndicesArray);		
+					// Only keep boundary vertices within VertexSelection
 					if (IsConnected(&VertexSelection))
 					{
 						FDataflowVertexSelection InDataflowVertexSelection = GetValue<FDataflowVertexSelection>(Context, &VertexSelection);
-						IndicesMap = InDataflowVertexSelection.AsArray();
-
+						if (InDataflowVertexSelection.Num() != Vertices->Num())
+						{
+							Context.Error(FString::Printf(
+								TEXT("VertexSelection size [%d] is not equal to the collection's vertex count [%d]"),
+								InDataflowVertexSelection.Num(), Vertices->Num()),
+								this, Out);
+							return;
+						}
+						FilterBoundaryVertices(BoundaryVertices, InDataflowVertexSelection);
 					}
 
 					GeometryCollection::Facades::FPositionTargetFacade PositionTargets(InCollection);
@@ -121,12 +120,12 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 					TriangleMesh.Init(IndicesArray);
 					Chaos::FTriangleMesh::TSpatialHashType<Chaos::FReal> SpatialHash;
 					TConstArrayView<Chaos::TVec3<Chaos::FReal>> ConstArrayViewVertex(VertexTVec3);
-					TriangleMesh.BuildSpatialHash(ConstArrayViewVertex, SpatialHash, SphereRadius);
-					for (int32 PointIndex: IndicesMap)
+					TriangleMesh.BuildSpatialHash(ConstArrayViewVertex, SpatialHash, Chaos::FReal(SearchRadius));
+					for (int32 PointIndex: BoundaryVertices)
 					{
 						TArray<Chaos::TTriangleCollisionPoint<Chaos::FReal>> Result;
 						if (TriangleMesh.PointClosestTriangleQuery(SpatialHash, ConstArrayViewVertex,
-							PointIndex, VertexTVec3[PointIndex], SphereRadius / 2.f, SphereRadius / 2.f,
+							PointIndex, VertexTVec3[PointIndex], Chaos::FReal(SearchRadius) / 2.f, Chaos::FReal(SearchRadius) / 2.f,
 							[this, &ComponentIndex, &IndicesArray](const int32 PointIndex, const int32 TriangleIndex)->bool
 							{
 								return ComponentIndex[PointIndex] != ComponentIndex[IndicesArray[TriangleIndex][0]];
@@ -166,6 +165,8 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 								{
 									DataPackage.Stiffness = PositionTargetStiffness;
 								}
+								DataPackage.bIsAnisotropic = bAllowSliding;
+								DataPackage.bIsZeroRestLength = bUseZeroRestLengthSprings;
 								PositionTargets.AddPositionTarget(DataPackage);
 							}
 						}
@@ -174,7 +175,7 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 					MassRatioArray.Sort();
 					if (MassRatioArray.Num())
 					{
-						UE_LOG(LogChaosFlesh, Warning, TEXT("SetVertexTrianglePositionTargetBinding: Max mass ratio = %f, median mass ratio = %f")
+						UE_LOG(LogChaosFlesh, Display, TEXT("SetVertexTrianglePositionTargetBinding: Max mass ratio = %f, median mass ratio = %f")
 							, MassRatioArray[MassRatioArray.Num()-1], MassRatioArray[MassRatioArray.Num()/2]);
 					}
 #endif
@@ -201,6 +202,7 @@ void FDeleteVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Datafl
 					TEXT("VertexSelection1 size (%d) is not equal to the collection's vertex count (%d)"),
 					InVertexSelection1.Num(), VertexCount),
 					this, Out);
+				return;
 			}
 			if (InVertexSelection2.Num() != VertexCount)
 			{
@@ -208,9 +210,10 @@ void FDeleteVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Datafl
 					TEXT("VertexSelection2 size (%d) is not equal to the collection's vertex count (%d)"),
 					InVertexSelection2.Num(), VertexCount),
 					this, Out);
+				return;
 			}
 			GeometryCollection::Facades::FPositionTargetFacade PositionTargets(InCollection);
-			const int32 NumRemoved = PositionTargets.RemovePositionTarget(
+			const int32 NumRemoved = PositionTargets.RemovePositionTargetBetween(
 				[&InVertexSelection1](const int32 VertexIdx) { return InVertexSelection1.IsSelected(VertexIdx); },
 				[&InVertexSelection2](const int32 VertexIdx) { return InVertexSelection2.IsSelected(VertexIdx); });
 			Context.Info(FString::Printf(
@@ -252,52 +255,22 @@ void FCreateAirTetrahedralConstraintDataflowNode::Evaluate(UE::Dataflow::FContex
 				TArray<FVector3f> Vertex = Vertices->GetConstArray();
 				TetCollection.ComponentSpaceVertices(Vertex);
 				GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(*InFleshCollection);
-				TArray<int32> ComponentIndex = MeshFacade.GetGeometryGroupIndexArray();
-				TArray<Chaos::TVector<int32, 3>> IndicesArray;
-				for (int32 i = 0; i < Indices->Num(); i++)
-				{
-					Chaos::TVector<int32, 3> CurrentIndices(0);
-					for (int32 j = 0; j < 3; j++)
-					{
-						CurrentIndices[j] = (*Indices)[i][j];
-					}
-					if (CurrentIndices[0] != INDEX_NONE
-						&& CurrentIndices[1] != INDEX_NONE
-						&& CurrentIndices[2] != INDEX_NONE)
-					{
-						IndicesArray.Emplace(CurrentIndices);
-					}
-				}
-
-				TArray<int32> IndicesMap;
+				const TArray<int32> ComponentIndex = MeshFacade.GetGeometryGroupIndexArray();
+				const TArray<Chaos::TVector<int32, 3>> IndicesArray = RemoveInvalidIndices(Indices);
+				TArray<int32> BoundaryVertices = ComputeBoundaryVertices(IndicesArray);
+				// Only keep boundary vertices within VertexSelection
 				if (IsConnected(&VertexSelection))
 				{
 					FDataflowVertexSelection InDataflowVertexSelection = GetValue<FDataflowVertexSelection>(Context, &VertexSelection);
-					IndicesMap = InDataflowVertexSelection.AsArray();
-				}
-				else
-				{
-					TArray<TArray<int32>> LocalIndex;
-					TArray<TArray<int32>>* LocalIndexPtr = &LocalIndex;
-					TArray<TArray<int>> GlobalIndex = Chaos::Utilities::ComputeIncidentElements(IndicesArray, LocalIndexPtr);
-					int32 ActualParticleCount = 0;
-					for (int32 l = 0; l < GlobalIndex.Num(); l++)
+					if (InDataflowVertexSelection.Num() != Vertices->Num())
 					{
-						if (GlobalIndex[l].Num() > 0)
-						{
-							ActualParticleCount += 1;
-						}
+						Context.Error(FString::Printf(
+							TEXT("VertexSelection size [%d] is not equal to the collection's vertex count [%d]"),
+							InDataflowVertexSelection.Num(), Vertices->Num()),
+							this, Out);
+						return;
 					}
-					IndicesMap.SetNum(ActualParticleCount);
-					int32 CurrentParticleIndex = 0;
-					for (int32 i = 0; i < GlobalIndex.Num(); i++)
-					{
-						if (GlobalIndex[i].Num() > 0)
-						{
-							IndicesMap[CurrentParticleIndex] = (*Indices)[GlobalIndex[i][0]][LocalIndex[i][0]];
-							CurrentParticleIndex += 1;
-						}
-					}
+					FilterBoundaryVertices(BoundaryVertices, InDataflowVertexSelection);
 				}
 
 				TArray<Chaos::TVec3<Chaos::FReal>> VertexTVec3;
@@ -325,7 +298,7 @@ void FCreateAirTetrahedralConstraintDataflowNode::Evaluate(UE::Dataflow::FContex
 						return (D - A).Dot(FVector3f::CrossProduct(B - A, C - A)) < 0;
 					};
 				int32 NumSkippedDihedral = 0;
-				for (int32 PointIndex : IndicesMap)
+				for (int32 PointIndex : BoundaryVertices)
 				{
 					TArray<Chaos::TTriangleCollisionPoint<Chaos::FReal>> Result;
 					if (TriangleMesh.PointClosestTriangleQuery(SpatialHash, ConstArrayViewVertex,
@@ -365,9 +338,9 @@ void FCreateAirTetrahedralConstraintDataflowNode::Evaluate(UE::Dataflow::FContex
 					Tetrahedron[StartSize + Idx] = NewTetrahedra[Idx];
 				}
 				InFleshCollection->InitIncidentElements(); //recompute incident elements after appending new tet constraints
-				UE_LOG(LogChaosFlesh, Warning, TEXT("CreateAirTetrahedralConstraint: Added %d volumetric constraints.")
+				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirTetrahedralConstraint: Added %d volumetric constraints.")
 					, NewTetrahedra.Num());
-				UE_LOG(LogChaosFlesh, Warning, TEXT("CreateAirTetrahedralConstraint: Skipped %d volumetric constraints due to extreme dihedral angles.")
+				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirTetrahedralConstraint: Skipped %d volumetric constraints due to extreme dihedral angles.")
 					, NumSkippedDihedral);
 				//Draw dynamic mesh of new tet boundary
 				auto FloatVert = [](FVector3d V) { return FVector3f(V.X, V.Y, V.Z); };
@@ -377,7 +350,7 @@ void FCreateAirTetrahedralConstraintDataflowNode::Evaluate(UE::Dataflow::FContex
 				OutDynamicMesh3.EnableAttributes();
 
 				// Compute boundary triangle mesh
-				TArray<FIntVector3> SurfaceElements = UE::Dataflow::GetSurfaceTriangles(NewTetrahedra, /*bKeepInterior = */ false);
+				const TArray<FIntVector3> SurfaceElements = UE::Dataflow::GetSurfaceTriangles(NewTetrahedra, /*bKeepInterior = */ false);
 				for (int32 TriangleIndex = 0; TriangleIndex < SurfaceElements.Num(); ++TriangleIndex)
 				{
 					int v0 = OutDynamicMesh3.AppendVertex(DoubleVert(Vertex[SurfaceElements[TriangleIndex][0]]));
@@ -386,6 +359,141 @@ void FCreateAirTetrahedralConstraintDataflowNode::Evaluate(UE::Dataflow::FContex
 					OutDynamicMesh3.AppendTriangle(FIndex3i(v0, v1, v2));
 				}
 				
+				// Compute normals
+				OutDynamicMesh3.EnableVertexNormals(FVector3f(1, 0, 0));
+				FMeshNormals MeshNormals(&OutDynamicMesh3);
+				MeshNormals.ComputeVertexNormals();
+				for (int32 VertexIndex = 0; VertexIndex < OutDynamicMesh3.VertexCount(); ++VertexIndex)
+				{
+					OutDynamicMesh3.SetVertexNormal(VertexIndex, FloatVert(MeshNormals[VertexIndex]));
+				}
+			} // if Indices
+		} // if Vertices
+		SetValue(Context, MoveTemp(static_cast<FManagedArrayCollection&>(*InFleshCollection.Release())), &Collection);
+		SetValue(Context, OutDynamicMesh, &DynamicMesh);
+	}
+}
+
+void FCreateAirVolumeConstraintDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Geometry;
+	if (Out->IsA(&Collection))
+	{
+		TUniquePtr<FFleshCollection> InFleshCollection(GetValue(Context, &Collection).NewCopy<FFleshCollection>());
+		Chaos::FFleshCollectionFacade TetCollection(*InFleshCollection);
+		TObjectPtr<UDynamicMesh> OutDynamicMesh = NewObject<UDynamicMesh>();
+		if (const TManagedArray<FVector3f>* Vertices = InFleshCollection->FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
+		{
+			if (const TManagedArray<FIntVector>* Indices = InFleshCollection->FindAttribute<FIntVector>("Indices", FGeometryCollection::FacesGroup))
+			{
+				TArray<FVector3f> Vertex = Vertices->GetConstArray();
+				TetCollection.ComponentSpaceVertices(Vertex);
+				GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(*InFleshCollection);
+				const TArray<int32> ComponentIndex = MeshFacade.GetGeometryGroupIndexArray();
+				const TArray<Chaos::TVector<int32, 3>> IndicesArray = RemoveInvalidIndices(Indices);
+				TArray<int32> BoundaryVertices = ComputeBoundaryVertices(IndicesArray);
+				// Only keep boundary vertices within VertexSelection
+				if (IsConnected(&VertexSelection))
+				{
+					FDataflowVertexSelection InDataflowVertexSelection = GetValue<FDataflowVertexSelection>(Context, &VertexSelection);
+					if (InDataflowVertexSelection.Num() != Vertices->Num())
+					{
+						Context.Error(FString::Printf(
+							TEXT("VertexSelection size [%d] is not equal to the collection's vertex count [%d]"),
+							InDataflowVertexSelection.Num(), Vertices->Num()),
+							this, Out);
+						return;
+					}
+					FilterBoundaryVertices(BoundaryVertices, InDataflowVertexSelection);
+				}
+
+				TArray<Chaos::TVec3<Chaos::FReal>> VertexTVec3;
+				VertexTVec3.SetNum(Vertex.Num());
+				for (int32 VertexIdx = 0; VertexIdx < Vertex.Num(); VertexIdx++)
+				{
+					VertexTVec3[VertexIdx] = Chaos::TVec3<Chaos::FReal>(Vertex[VertexIdx]);
+				}
+				Chaos::FTriangleMesh TriangleMesh;
+				TriangleMesh.Init(IndicesArray);
+				Chaos::FTriangleMesh::TSpatialHashType<Chaos::FReal> SpatialHash;
+				TConstArrayView<Chaos::TVec3<Chaos::FReal>> ConstArrayViewVertex(VertexTVec3);
+				TriangleMesh.BuildSpatialHash(ConstArrayViewVertex, SpatialHash, Chaos::FReal(SearchRadius));
+				TArray<FIntVector4> NewTetrahedra;
+				auto ComputeDihedralAngle = [](const FVector3f& A, const FVector3f& B, const FVector3f& C, const FVector3f& D)
+					{
+						FVector3f Normal1 = FVector3f::CrossProduct(B - A, C - A).GetSafeNormal();
+						FVector3f Normal2 = FVector3f::CrossProduct(B - A, D - A).GetSafeNormal();
+
+						float CosTheta = FVector3f::DotProduct(Normal1, Normal2);
+						return FMath::RadiansToDegrees(FMath::Acos(CosTheta));
+					};
+				auto IfTetInverted = [](const FVector3f& A, const FVector3f& B, const FVector3f& C, const FVector3f& D)
+					{
+						return (D - A).Dot(FVector3f::CrossProduct(B - A, C - A)) < 0;
+					};
+				int32 NumSkippedDihedral = 0;
+				for (int32 PointIndex : BoundaryVertices)
+				{
+					TArray<Chaos::TTriangleCollisionPoint<Chaos::FReal>> Result;
+					if (TriangleMesh.PointClosestTriangleQuery(SpatialHash, ConstArrayViewVertex,
+						PointIndex, VertexTVec3[PointIndex], Chaos::FReal(SearchRadius) / 2.f, Chaos::FReal(SearchRadius) / 2.f,
+						[this, &ComponentIndex, &IndicesArray](const int32 PointIndex, const int32 TriangleIndex)->bool
+						{
+							return ComponentIndex[PointIndex] != ComponentIndex[IndicesArray[TriangleIndex][0]];
+						},
+						Result))
+					{
+						for (const Chaos::TTriangleCollisionPoint<Chaos::FReal>& CollisionPoint : Result)
+						{
+							int32 Tri0 = IndicesArray[CollisionPoint.Indices[1]][0];
+							int32 Tri1 = IndicesArray[CollisionPoint.Indices[1]][1];
+							int32 Tri2 = IndicesArray[CollisionPoint.Indices[1]][2];
+							float DihedralAngle = ComputeDihedralAngle(Vertex[PointIndex], Vertex[Tri0], Vertex[Tri1], Vertex[Tri2]);
+							if (DihedralAngle < 10 || DihedralAngle > 170)
+							{
+								NumSkippedDihedral++;
+								continue;
+							}
+							if (IfTetInverted(Vertex[PointIndex], Vertex[Tri0], Vertex[Tri1], Vertex[Tri2]))
+							{
+								Swap(Tri0, Tri1);
+							}
+							NewTetrahedra.Add(FIntVector4(PointIndex,
+								Tri0,
+								Tri1,
+								Tri2));
+							break;
+						}
+					}
+				}
+				// Add volume constraints
+				GeometryCollection::Facades::FVolumeConstraintFacade VolumeConstraint(*InFleshCollection);
+				for (const FIntVector4& NewTetrahedron : NewTetrahedra)
+				{
+					VolumeConstraint.AddVolumeConstraint(NewTetrahedron, Stiffness);
+				}
+
+				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirVolumeConstraint: Added %d volumetric constraints.")
+					, NewTetrahedra.Num());
+				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirVolumeConstraint: Skipped %d volumetric constraints due to extreme dihedral angles.")
+					, NumSkippedDihedral);
+				//Draw dynamic mesh of new tet boundary
+				auto FloatVert = [](FVector3d V) { return FVector3f(V.X, V.Y, V.Z); };
+				auto DoubleVert = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
+				OutDynamicMesh->Reset();
+				FDynamicMesh3& OutDynamicMesh3 = OutDynamicMesh->GetMeshRef();
+				OutDynamicMesh3.EnableAttributes();
+
+				// Compute boundary triangle mesh
+				const TArray<FIntVector3> SurfaceElements = UE::Dataflow::GetSurfaceTriangles(NewTetrahedra, /*bKeepInterior = */ false);
+				for (int32 TriangleIndex = 0; TriangleIndex < SurfaceElements.Num(); ++TriangleIndex)
+				{
+					int v0 = OutDynamicMesh3.AppendVertex(DoubleVert(Vertex[SurfaceElements[TriangleIndex][0]]));
+					int v1 = OutDynamicMesh3.AppendVertex(DoubleVert(Vertex[SurfaceElements[TriangleIndex][1]]));
+					int v2 = OutDynamicMesh3.AppendVertex(DoubleVert(Vertex[SurfaceElements[TriangleIndex][2]]));
+					OutDynamicMesh3.AppendTriangle(FIndex3i(v0, v1, v2));
+				}
+
 				// Compute normals
 				OutDynamicMesh3.EnableVertexNormals(FVector3f(1, 0, 0));
 				FMeshNormals MeshNormals(&OutDynamicMesh3);

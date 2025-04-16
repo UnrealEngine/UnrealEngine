@@ -2,6 +2,7 @@
 #include "ChaosFlesh/TetrahedralCollection.h"
 #include "GeometryCollection/Facades/CollectionPositionTargetFacade.h"
 #include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
+#include "GeometryCollection/Facades/CollectionVolumeConstraintFacade.h"
 
 DEFINE_LOG_CATEGORY_STATIC(FTetrahedralCollectionLogging, Log, All);
 
@@ -371,6 +372,10 @@ void FTetrahedralCollection::RemoveVertices(const TArray<int32>& SortedVertexInd
 	// --- Position Targets (Vertex group dependency)--
 	GeometryCollection::Facades::FPositionTargetFacade PositionTargetFacade(*this);
 	PositionTargetFacade.RemoveInvalidPositionTarget();
+
+	// --- Air Tetrahedral Constraints (vertex group dependency)--
+	GeometryCollection::Facades::FVolumeConstraintFacade VolumeConstraintFacade(*this);
+	VolumeConstraintFacade.RemoveInvalidVolumeConstraint();
 
 	// --- Muscle Activation (Geometry group dependency)--
 	GeometryCollection::Facades::FMuscleActivationFacade MuscleActivationFacade(*this);

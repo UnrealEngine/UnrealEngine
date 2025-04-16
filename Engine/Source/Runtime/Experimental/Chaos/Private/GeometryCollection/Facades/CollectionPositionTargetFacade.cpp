@@ -18,6 +18,8 @@ namespace GeometryCollection::Facades
 	const FName FPositionTargetFacade::TargetName("TargetName");
 	const FName FPositionTargetFacade::TargetWeights("TargetWeights");
 	const FName FPositionTargetFacade::SourceWeights("SourceWeights");
+	const FName FPositionTargetFacade::IsAnisotropic("IsAnisotropic");
+	const FName FPositionTargetFacade::IsZeroRestLength("IsZeroRestLength");
 
 	FPositionTargetFacade::FPositionTargetFacade(FManagedArrayCollection& InCollection, const FName& InVerticesGroup)
 		: ConstCollection(InCollection)
@@ -29,6 +31,8 @@ namespace GeometryCollection::Facades
 		, DampingAttribute(InCollection, Damping, GroupName)
 		, TargetWeightsAttribute(InCollection, TargetWeights, GroupName)
 		, SourceWeightsAttribute(InCollection, SourceWeights, GroupName)
+		, IsAnisotropicAttribute(InCollection, IsAnisotropic, GroupName)
+		, IsZeroRestLengthAttribute(InCollection, IsZeroRestLength, GroupName)
 	{
 		DefineSchema();
 	}
@@ -43,12 +47,15 @@ namespace GeometryCollection::Facades
 		, DampingAttribute(InCollection, Damping, GroupName)
 		, TargetWeightsAttribute(InCollection, TargetWeights, GroupName)
 		, SourceWeightsAttribute(InCollection, SourceWeights, GroupName)
+		, IsAnisotropicAttribute(InCollection, IsAnisotropic, GroupName)
+		, IsZeroRestLengthAttribute(InCollection, IsZeroRestLength, GroupName)
 	{
 		//DefineSchema();
 	}
 
 	bool FPositionTargetFacade::IsValid() const
 	{
+		// Not checking IsAnisotropicAttribute/IsZeroRestLengthAttribute for backward compatibility in 5.5 and before
 		return TargetIndexAttribute.IsValid() && TargetIndexAttribute.GetGroupDependency() ==  VerticesGroup 
 			&& SourceIndexAttribute.IsValid() && SourceIndexAttribute.GetGroupDependency() == VerticesGroup 
 			&& StiffnessAttribute.IsValid() && DampingAttribute.IsValid() && TargetWeightsAttribute.IsValid() && SourceWeightsAttribute.IsValid();
@@ -63,6 +70,8 @@ namespace GeometryCollection::Facades
 		DampingAttribute.Add();
 		TargetWeightsAttribute.Add();
 		SourceWeightsAttribute.Add();
+		IsAnisotropicAttribute.Add();
+		IsZeroRestLengthAttribute.Add();
 	}
 
 
@@ -78,7 +87,8 @@ namespace GeometryCollection::Facades
 			DampingAttribute.Modify()[NewIndex] = InputData.Damping;
 			TargetWeightsAttribute.Modify()[NewIndex] = InputData.TargetWeights;
 			SourceWeightsAttribute.Modify()[NewIndex] = InputData.SourceWeights;
-
+			IsAnisotropicAttribute.Modify()[NewIndex] = InputData.bIsAnisotropic;
+			IsZeroRestLengthAttribute.Modify()[NewIndex] = InputData.bIsZeroRestLength;
 			return NewIndex;
 		}
 		return INDEX_NONE;
@@ -89,36 +99,53 @@ namespace GeometryCollection::Facades
 		FPositionTargetsData ReturnData;
 		if (IsValid())
 		{
-			if (StiffnessAttribute.Num() > DataIndex && DataIndex > -1) 
+			if (StiffnessAttribute.IsValidIndex(DataIndex))
 			{
 				ReturnData.Stiffness = StiffnessAttribute.Get()[DataIndex];
 			}
 
-			if (DampingAttribute.Num() > DataIndex && DataIndex > -1)
+			if (DampingAttribute.IsValidIndex(DataIndex))
 			{
 				ReturnData.Damping = DampingAttribute.Get()[DataIndex];
 			}
 
-			if (SourceIndexAttribute.Num() > DataIndex && DataIndex > -1)
+			if (SourceIndexAttribute.IsValidIndex(DataIndex))
 			{
 				ReturnData.SourceIndex = SourceIndexAttribute[DataIndex];
 			}
 
-			if (TargetIndexAttribute.Num() > DataIndex && DataIndex > -1)
+			if (TargetIndexAttribute.IsValidIndex(DataIndex))
 			{
 				ReturnData.TargetIndex = TargetIndexAttribute[DataIndex];
 			}
 
-			if (SourceWeightsAttribute.Num() > DataIndex && DataIndex > -1)
+			if (SourceWeightsAttribute.IsValidIndex(DataIndex))
 			{
 				ReturnData.SourceWeights = SourceWeightsAttribute.Get()[DataIndex];
 			}
 
-			if (TargetWeightsAttribute.Num() > DataIndex && DataIndex > -1)
+			if (TargetWeightsAttribute.IsValidIndex(DataIndex))
 			{
 				ReturnData.TargetWeights = TargetWeightsAttribute.Get()[DataIndex];
 			}
 
+			if (IsAnisotropicAttribute.IsValid() && IsAnisotropicAttribute.IsValidIndex(DataIndex))
+			{
+				ReturnData.bIsAnisotropic = IsAnisotropicAttribute.Get()[DataIndex];
+			}
+			else
+			{
+				ReturnData.bIsAnisotropic = false; //backward compatible for 5.5 and before
+			}
+
+			if (IsZeroRestLengthAttribute.IsValid() && IsZeroRestLengthAttribute.IsValidIndex(DataIndex))
+			{
+				ReturnData.bIsZeroRestLength = IsZeroRestLengthAttribute.Get()[DataIndex];
+			}
+			else
+			{
+				ReturnData.bIsZeroRestLength = true; //backward compatible for 5.5 and before
+			}
 		}
 		return ReturnData;
 	
@@ -159,10 +186,10 @@ namespace GeometryCollection::Facades
 		return InvalidConstraintIndices.Num();
 	}
 
-	int32 FPositionTargetFacade::RemovePositionTarget(TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup1, TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup2)
+	int32 FPositionTargetFacade::RemovePositionTargetBetween(TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup1, TFunctionRef<bool(const int32 VertexIdx)> IsVertexGroup2)
 	{
 		check(!IsConst());
-		TArray<int32> InvalidConstraintIndices;
+		TArray<int32> ConstraintIndicesToRemove;
 		if (IsValid())
 		{
 			for (int32 Index = 0; Index < Collection->NumElements(GroupName); ++Index)
@@ -183,11 +210,11 @@ namespace GeometryCollection::Facades
 				}
 				if ((IsTargetGroup1 && IsSourceGroup2) || (IsTargetGroup2 && IsSourceGroup1))
 				{
-					InvalidConstraintIndices.Add(Index);
+					ConstraintIndicesToRemove.Add(Index);
 				}
 			}
-			Collection->RemoveElements(GroupName, InvalidConstraintIndices);
+			Collection->RemoveElements(GroupName, ConstraintIndicesToRemove);
 		}
-		return InvalidConstraintIndices.Num();
+		return ConstraintIndicesToRemove.Num();
 	}
 }
