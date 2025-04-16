@@ -53,6 +53,9 @@ float EyeAdaptationLookup()
 
 float InverseExposureLerp(float Exposure, float Alpha)
 {
+#if EYE_ADAPTATION_DISABLED
+	return 1.0f;
+#else
 	// When Alpha=0.0, we want to multiply by 1.0. when Alpha = 1.0, we want to multiply by 1/Exposure.
 	// So the lerped value is:
 	//     LerpLogScale = Lerp(log(1),log(1/Exposure),T)
@@ -63,6 +66,7 @@ float InverseExposureLerp(float Exposure, float Alpha)
 	float LerpLogScale = -Alpha * log(Exposure);
 	float Scale = exp(LerpLogScale);
 	return Scale;
+#endif
 }
 
 float EyeAdaptationInverseLookup(float Alpha)
