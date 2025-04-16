@@ -19,6 +19,7 @@
 #pragma comment (lib, "Dbghelp.lib")
 #elif PLATFORM_LINUX
 #include <sys/prctl.h>
+#include <sys/statvfs.h>
 #endif
 
 namespace uba
@@ -500,8 +501,24 @@ namespace uba
 			while (!ShouldExit() && !cacheServer.ShouldShutdown())
 			{
 				Sleep(1000);
+
+				bool force = false;
+
+				#if PLATFORM_LINUX
+				struct statvfs stat;
+				if (statvfs(g_rootDir.data, &stat) != 0)
+				{
+					u64 available = stat.f_bsize * stat.f_bavail;
+					if (available < 1024ull * 1024 * 1024)
+					{
+						logger.Warning(TC("Running low on disk space. Only %s available. Will force maintenance"), BytesToText(available).str);
+						force = true;
+					}
+				}
+				#endif
+
 				if (maintenanceEnabled)
-					if (!cacheServer.RunMaintenance(false, allowSave, ShouldExit))
+					if (!cacheServer.RunMaintenance(force, allowSave, ShouldExit))
 						break;
 			}
 		}

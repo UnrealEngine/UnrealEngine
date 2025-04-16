@@ -606,16 +606,28 @@ namespace uba
 		do
 		{
 			SCOPED_FUTEX(m_connectionsLock, lock2);
-			if (!m_connections.empty())
+			if (!force && !m_connections.empty())
 				return true;
 			m_isRunningMaintenance = true;
+
+			bool firstLoop = true;
+			while (!m_connections.empty())
+			{
+				if (firstLoop)
+					m_logger.Info(TC("Waiting for %llu client(s) to disconnect before starting maintenance"), m_connections.size());
+				firstLoop = false;
+				lock2.Leave();
+				Sleep(200);
+				lock2.Enter();
+			}
+
 			lock2.Leave();
 
 			PrintContentionSummary(m_logger);
 
 			auto g = MakeGuard([&]()
 				{
-					SCOPED_FUTEX(m_connectionsLock, lock2);
+					SCOPED_FUTEX(m_connectionsLock, lock3);
 					m_isRunningMaintenance = false;
 				});
 
@@ -1437,7 +1449,7 @@ namespace uba
 	UBA_NOINLINE bool CacheServer::HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
 	{
 		if (messageType != CacheMessageType_Connect && m_isRunningMaintenance)
-			return m_logger.Error(TC("Can't handle network message %s while running maintenance mode"), ToString(CacheMessageType(messageType)));
+			return m_logger.Debug(TC("Can't handle network message %s while running maintenance mode"), ToString(CacheMessageType(messageType))).ToFalse();
 
 		switch (messageType)
 		{
