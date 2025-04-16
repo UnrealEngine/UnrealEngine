@@ -97,7 +97,7 @@ namespace PCGGraphExecutor
 		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
 
 	TAutoConsoleVariable<bool> CVarEnableDynamicDependencies(
-		TEXT("pcg.Experimental.EnableDynamicDependencies"),
+		TEXT("pcg.EnableDynamicDependencies"),
 		true,
 		TEXT("Support re-scheduling of paused tasks through dynamic dependencies"));
 

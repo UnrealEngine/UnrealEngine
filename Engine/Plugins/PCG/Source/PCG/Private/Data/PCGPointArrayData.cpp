@@ -7,7 +7,7 @@
 #include "Data/PCGPointData.h"
 
 TAutoConsoleVariable<bool> CVarPCGEnablePointArrayDataParenting(
-	TEXT("pcg.Experimental.EnablePointArrayDataParenting"),
+	TEXT("pcg.EnablePointArrayDataParenting"),
 	true,
 	TEXT("Whether to enable inheritance of data on PointArrayData (memory savings)"));
 

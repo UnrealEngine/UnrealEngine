@@ -29,8 +29,8 @@
 #define LOCTEXT_NAMESPACE "PCGContext"
 
 TAutoConsoleVariable<bool> CVarPCGEnablePointArrayData(
-	TEXT("pcg.Experimental.EnablePointArrayData"),
-	false,
+	TEXT("pcg.EnablePointArrayData"),
+	true,
 	TEXT("Whether to use the new UPCGPointArrayData when calling FPCGContext::CreatePointData_AnyThread"));
 
 namespace PCGContextHelpers

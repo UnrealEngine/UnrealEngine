@@ -18,7 +18,7 @@
 namespace PCGSpatialData
 {
 	TAutoConsoleVariable<bool> CVarEnablePrepareForSpatialQuery(
-		TEXT("pcg.Experimental.SpatialData.EnablePrepareForSpatialQuery"),
+		TEXT("pcg.SpatialData.EnablePrepareForSpatialQuery"),
 		true,
 		TEXT("Enable UPCGSpatialData subclass PrepareForSpatialQuery task scheduling"));
 }
