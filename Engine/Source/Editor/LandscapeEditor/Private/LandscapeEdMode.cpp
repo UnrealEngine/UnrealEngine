@@ -223,7 +223,6 @@ void FEdModeLandscape::UpdateToolModes()
 	{
 		ToolMode_Manage->ValidTools.Add(TEXT("BlueprintBrush"));
 	}
-
 	
 	// Restore
 	FName* PreviousToolName = PreviousTools.Find(ToolMode_Manage->ToolModeName);
@@ -641,6 +640,9 @@ void FEdModeLandscape::Enter()
 	{
 		GLandscapeViewMode = CurrentLandscapeViewMode;
 	}
+
+	// Set the inspected object to empty when entering edit mode
+	SetInspectedObjects({});
 }
 
 /** FEdMode: Called when the mode is exited */
@@ -651,6 +653,9 @@ void FEdModeLandscape::Exit()
 	// Reset mouse tracking info : 
 	GIsGizmoDragging = false;
 	GIsAdjustingBrush  = false;
+
+	// Set the inspected object to empty when exiting edit mode
+	SetInspectedObjects({});
 
 	UWorld* World = GetWorld();
 

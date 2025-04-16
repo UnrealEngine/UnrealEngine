@@ -534,14 +534,10 @@ void FLandscapeToolKit::RequestModeUITabs()
 void FLandscapeToolKit::InvokeUI()
 {
 	FModeToolkit::InvokeUI();
-
-	RefreshInspectedObjectsDetailPanel();
 }
 
 TSharedRef<SDockTab> FLandscapeToolKit::CreateInspectedObjectsDetailsViewTab(const FSpawnTabArgs& Args)
 {
-	FMargin MorePadding = FMargin(10.0f, 2.0f);
-
 	TSharedPtr<SDockTab> CreatedTab = SNew(SDockTab)
 		.Label(LOCTEXT("LandscapeDetailsTab", "Landscape Details"))
 		.ToolTipText(LOCTEXT("LandscapeDetailsTabToolTip", "Landscape Details"))
@@ -813,6 +809,7 @@ void SLandscapeEditorInspectedDetailsView::Construct(const FArguments& InArgs)
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::ObjectsUseNameArea;
 	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bShowScrollBar = true;
 	DetailsViewArgs.bCustomNameAreaLocation = true;
 	// Minimum size to allow the ResetToDefault button to be hit testable.
 	DetailsViewArgs.RightColumnMinWidth = 35;
@@ -829,11 +826,15 @@ void SLandscapeEditorInspectedDetailsView::Construct(const FArguments& InArgs)
 					DetailsView->GetNameAreaWidget().ToSharedRef()
 				]
 				+ SVerticalBox::Slot()
-				.AutoHeight()
+				.FillHeight(1.0f)
 				[
 					DetailsView.ToSharedRef()
 				]
 		];
+
+	// Ensure that the details view calls SetObjects on construction
+	// If its not called the panel will not show the "Select an object" message
+	RefreshDetailPanel();
 }
 
 FEdModeLandscape* SLandscapeEditorInspectedDetailsView::GetEditorMode() const
