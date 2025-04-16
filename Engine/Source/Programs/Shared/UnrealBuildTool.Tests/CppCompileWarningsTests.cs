@@ -511,7 +511,7 @@ namespace UnrealBuildTool.Tests
 				// AndroidNDKR28ToolChainVersionExclusion
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
-					baseWarnings.CastFunctionTypeMistmatchWarningLevel = WarningLevel.Off;
+					baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Off;
 
 					VersionNumber newVersionNumber = new VersionNumber(19, 0, 0);
 					CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
@@ -530,7 +530,7 @@ namespace UnrealBuildTool.Tests
 					Assert.IsTrue(args.Count() == 1);
 					Assert.IsTrue(args.Contains("-Wno-cast-function-type-mismatch"));
 
-					baseWarnings.CastFunctionTypeMistmatchWarningLevel = WarningLevel.Default;
+					baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Default;
 				}
 
 				// AndroidNDKR26ToolChainVersionExclusion

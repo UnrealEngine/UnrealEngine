@@ -51,6 +51,11 @@ namespace UnrealBuildTool
 		Version19Min,
 
 		/// <summary>
+		/// Filter ID for <see cref="ToolChainVersionConstrainedFilterAttribute"/>, specifically for <see cref="VersionNumber"/> 12.0 as a min, with no upper bound.
+		/// </summary>
+		Version20Min,
+
+		/// <summary>
 		/// Filter ID for <see cref="CppStandardConstrainedFilterAttribute"/>, specifically for <see cref="CppStandardVersion.Cpp20"/> as a minimum, with no upper bound.
 		/// </summary>
 		Cpp20Min

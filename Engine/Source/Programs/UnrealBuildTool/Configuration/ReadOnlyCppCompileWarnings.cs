@@ -66,13 +66,14 @@ namespace UnrealBuildTool
 		public WarningLevel DeprecatedCopyWarningLevel => _inner.DeprecatedCopyWarningLevel;
 		public WarningLevel InvalidUnevaluatedStringWarningLevel => _inner.InvalidUnevaluatedStringWarningLevel;
 		public WarningLevel NaNInfinityDisabledWarningLevel => _inner.NaNInfinityDisabledWarningLevel;
-		public WarningLevel CastFunctionTypeMistmatchWarningLevel => _inner.CastFunctionTypeMistmatchWarningLevel;
+		public WarningLevel CastFunctionTypeMismatchWarningLevel => _inner.CastFunctionTypeMismatchWarningLevel;
 		public WarningLevel MissingTemplateArgListAfterTemplateWarningLevel => _inner.MissingTemplateArgListAfterTemplateWarningLevel;
 		public WarningLevel LevelExtraQualificationWarningLevel => _inner.LevelExtraQualificationWarningLevel;
 		public WarningLevel ProfileInstructWarningLevel => _inner.ProfileInstructWarningLevel;
 		public WarningLevel BackendPluginWarningLevel => _inner.BackendPluginWarningLevel;
 		public WarningLevel Shorten64To32WarningLevel => _inner.Shorten64To32WarningLevel;
 		public WarningLevel DllExportExplicitInstantiationDeclWarningLevel => _inner.DllExportExplicitInstantiationDeclWarningLevel;
+		public WarningLevel NonTrivialMemAccessWarningLevel => _inner.NonTrivialMemAccessWarningLevel;
 		public WarningLevel DeprecationWarningLevel => _inner.DeprecationWarningLevel;
 		public WarningLevel DeterministicWarningLevel => _inner.DeterministicWarningLevel;
 

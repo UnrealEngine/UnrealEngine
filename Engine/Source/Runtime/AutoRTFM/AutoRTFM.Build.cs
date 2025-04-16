@@ -33,7 +33,7 @@ namespace UnrealBuildTool.Rules
 			CppCompileWarningSettings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.NaNInfinityDisabledWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.LevelExtraQualificationWarningLevel = WarningLevel.Error;
-			CppCompileWarningSettings.CastFunctionTypeMistmatchWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.MissingTemplateArgListAfterTemplateWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.GNUStringLiteralOperatorTemplateWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.InconsistentMissingOverrideWarningLevel = WarningLevel.Error;
