@@ -976,84 +976,113 @@ void SPackagesDialog::RequestSort()
 
 void SPackagesDialog::SortTree()
 {
-	TFunction<int32(const TSharedPtr<FPackageItem>&, const TSharedPtr<FPackageItem>&)> CompareColumn;
+	int32 Sign;
+	if (SortMode == EColumnSortMode::Ascending)
+	{
+		Sign = 1;
+	}
+	else if (SortMode == EColumnSortMode::Descending)
+	{
+		Sign = -1;
+	}
+	else
+	{
+		return;
+	}
+
+	constexpr int32 MaxComparers = 3;
+	TArray<TFunction<int32(const TSharedPtr<FPackageItem>&, const TSharedPtr<FPackageItem>&)>, TInlineAllocator<MaxComparers>> CompareColumns;
+	CompareColumns.Reserve(MaxComparers);
+
+	auto CompareAssetColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+	{
+		return A->GetAssetDisplayName().Compare(B->GetAssetDisplayName());
+	};
+
+	// Prefer the Verse path if valid.  It will be invalid if we are not showing Verse paths.
+	auto ComparePackageColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+	{
+		if (A->GetVersePath().IsValid() && B->GetVersePath().IsValid())
+		{
+			return A->GetVersePath().Compare(B->GetVersePath());
+		}
+		else if (A->GetVersePath().IsValid())
+		{
+			return A->GetVersePath().ToString().Compare(B->GetPackageName());
+		}
+		else if (B->GetVersePath().IsValid())
+		{
+			return A->GetPackageName().Compare(B->GetVersePath().ToString());
+		}
+		else
+		{
+			return A->GetPackageName().Compare(B->GetPackageName());
+		}
+	};
 
 	if (SortByColumn == SPackagesDialogDefs::ColumnID_AssetLabel)
 	{
-		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
-		{
-			return A->GetAssetDisplayName().Compare(B->GetAssetDisplayName());
-		};
-	}
-	else if (SortByColumn == SPackagesDialogDefs::ColumnID_OwnerLabel)
-	{
-		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
-		{
-			return A->GetOwnerName().Compare(B->GetOwnerName());
-		};
+		CompareColumns.Emplace(MoveTemp(CompareAssetColumn));
+
+		// Use package path as tie breaker.
+		CompareColumns.Emplace(MoveTemp(ComparePackageColumn));
 	}
 	else if (SortByColumn == SPackagesDialogDefs::ColumnID_PackageLabel)
 	{
-		// Prefer the Verse path if valid.  It will be invalid if we are not showing Verse paths.
-		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
-		{
-			if (A->GetVersePath().IsValid() && B->GetVersePath().IsValid())
-			{
-				return A->GetVersePath().Compare(B->GetVersePath());
-			}
-			else if (A->GetVersePath().IsValid())
-			{
-				return A->GetVersePath().ToString().Compare(B->GetPackageName());
-			}
-			else if (B->GetVersePath().IsValid())
-			{
-				return A->GetPackageName().Compare(B->GetVersePath().ToString());
-			}
-			else
-			{
-				return A->GetPackageName().Compare(B->GetPackageName());
-			}
-		};
+		CompareColumns.Emplace(MoveTemp(ComparePackageColumn));
 	}
-	else if (SortByColumn == SPackagesDialogDefs::ColumnID_TypeLabel)
+	else
 	{
-		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+		if (SortByColumn == SPackagesDialogDefs::ColumnID_IconLabel)
 		{
-			return A->GetTypeName().CompareTo(B->GetTypeName());
-		};
-	}
-	else if (SortByColumn == SPackagesDialogDefs::ColumnID_IconLabel)
-	{
-		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			CompareColumns.Emplace([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			{
+				return A->GetIconName().Compare(B->GetIconName());
+			});
+		}
+		else if (SortByColumn == SPackagesDialogDefs::ColumnID_OwnerLabel)
 		{
-			return A->GetIconName().Compare(B->GetIconName());
-		};
-	}
-	else if (SortByColumn == SPackagesDialogDefs::ColumnID_CheckedOutByLabel)
-	{
-		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			CompareColumns.Emplace([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			{
+				return A->GetOwnerName().Compare(B->GetOwnerName());
+			});
+		}
+		else if (SortByColumn == SPackagesDialogDefs::ColumnID_TypeLabel)
 		{
-			return A->GetCheckedOutByString().Compare(B->GetCheckedOutByString());
-		};
+			CompareColumns.Emplace([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			{
+				return A->GetTypeName().CompareTo(B->GetTypeName());
+			});
+		}
+		else if (SortByColumn == SPackagesDialogDefs::ColumnID_CheckedOutByLabel)
+		{
+			CompareColumns.Emplace([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			{
+				return A->GetCheckedOutByString().Compare(B->GetCheckedOutByString());
+			});
+		}
+		else
+		{
+			return;
+		}
+
+		// Use asset name and package path as tie breakers.
+		CompareColumns.Emplace(MoveTemp(CompareAssetColumn));
+		CompareColumns.Emplace(MoveTemp(ComparePackageColumn));
 	}
 
-	if (CompareColumn)
+	Items.Sort([&CompareColumns, Sign](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
+		for (const TFunction<int32(const TSharedPtr<FPackageItem>&, const TSharedPtr<FPackageItem>&)>& CompareColumn : CompareColumns)
 		{
-			Items.Sort([&CompareColumn](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			const int32 Result = CompareColumn(A, B);
+			if (Result != 0)
 			{
-				return CompareColumn(A, B) < 0;
-			});
+				return Sign * Result < 0;
+			}
 		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			Items.Sort([&CompareColumn](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
-			{
-				return CompareColumn(A, B) > 0;
-			});
-		}
-	}
+		return false;
+	});
 }
 
 void SPackageItemsListRow::Construct( const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView )
