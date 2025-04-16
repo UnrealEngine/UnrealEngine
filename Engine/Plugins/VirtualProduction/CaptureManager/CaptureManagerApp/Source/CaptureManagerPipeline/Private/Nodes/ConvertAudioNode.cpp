@@ -26,6 +26,8 @@ FConvertAudioNode::FConvertAudioNode(const FTakeMetadata::FAudio& InAudio,
 	OutputDirectory = InOutputDirectory / AudioDirectory;
 }
 
+FConvertAudioNode::~FConvertAudioNode() = default;
+
 FConvertAudioNode::FResult FConvertAudioNode::Prepare()
 {
 	IFileManager& FileManager = IFileManager::Get();

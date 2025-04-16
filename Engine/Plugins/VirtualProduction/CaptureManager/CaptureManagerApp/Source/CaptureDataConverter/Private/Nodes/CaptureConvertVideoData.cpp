@@ -21,10 +21,11 @@ FCaptureConvertVideoData::FCaptureConvertVideoData(const FTakeMetadata::FVideo& 
 	: FConvertVideoNode(InVideo, InOutputDirectory)
 	, Params(InParams)
 	, VideoParams(InVideoParams)
-	, WritingQueue(UE::CaptureManager::TQueueRunner<FWritingContext>::FOnProcess::CreateRaw(this, &FCaptureConvertVideoData::OnWrite))
 {
 	checkf(!VideoParams.Format.IsEmpty(), TEXT("Output image format must be specified"));
 }
+
+FCaptureConvertVideoData::~FCaptureConvertVideoData() = default;
 
 FCaptureConvertVideoData::FResult FCaptureConvertVideoData::Run()
 {
@@ -87,25 +88,41 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::ConvertData()
 
 	const double TotalDuration = VideoReader->GetDuration().GetTotalSeconds();
 
-	TPromise<FResult> Promise;
-	TFuture<FResult> Future = Promise.GetFuture();
-	bShouldRun = true;
+	FResult Result = MakeValue();
 
+	bool bShouldRun = true;
 	while (bShouldRun)
 	{
 		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> VideoSampleResult = VideoReader->Next();
 
+		if (VideoSampleResult.HasError())
+		{
+			return MakeError(VideoSampleResult.StealError());
+		}
+
+		TUniquePtr<UE::CaptureManager::FMediaTextureSample> VideoSample = VideoSampleResult.StealValue();
+
+		// End of stream
+		if (!VideoSample.IsValid())
+		{
+			break;
+		}
+
 		FWritingContext Context;
-		Context.ReadResult = MoveTemp(VideoSampleResult);
+		Context.ReadSample = MoveTemp(VideoSample);
 		Context.Writer = ImageWriter.Get();
 		Context.TotalDuration = TotalDuration;
 		Context.Task = &Task;
-		Context.DonePromise = &Promise;
 
-		WritingQueue.Add(MoveTemp(Context));
+		FWriteResult WriteResult = OnWrite(MoveTemp(Context));
+
+		if (WriteResult.HasError())
+		{
+			return MakeError(WriteResult.StealError());
+		}
 	}
 
-	return Future.Get();
+	return Result;
 }
 
 FCaptureConvertVideoData::FResult FCaptureConvertVideoData::CopyData()
@@ -186,35 +203,11 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::CopyData()
 	return MakeValue();
 }
 
-void FCaptureConvertVideoData::OnWrite(FWritingContext InContext)
+FCaptureConvertVideoData::FWriteResult FCaptureConvertVideoData::OnWrite(FWritingContext InContext)
 {
-	if (!bShouldRun)
-	{
-		return;
-	}
-	
-	TPromise<FResult>* DonePromise = InContext.DonePromise;
-
-	if (InContext.ReadResult.HasError())
-	{
-		bShouldRun = false;
-
-		DonePromise->SetValue(MakeError(InContext.ReadResult.StealError()));
-		return;
-	}
-
-	TUniquePtr<UE::CaptureManager::FMediaTextureSample> VideoSample = InContext.ReadResult.StealValue();
-
-	// End of stream
-	if (!VideoSample.IsValid())
-	{
-		bShouldRun = false;
-		
-		DonePromise->SetValue(MakeValue());
-		return;
-	}
-
 	IImageWriter* Writer = InContext.Writer;
+
+	TUniquePtr<UE::CaptureManager::FMediaTextureSample>& VideoSample = InContext.ReadSample;
 
 	EMediaOrientation Orientation = ConvertOrientation(Video.Orientation.Get(FTakeMetadata::FVideo::EOrientation::Original));
 	VideoSample->Orientation = Orientation;
@@ -225,11 +218,7 @@ void FCaptureConvertVideoData::OnWrite(FWritingContext InContext)
 
 	if (WriterResult.IsSet())
 	{
-		bShouldRun = false;
-
-		DonePromise->SetValue(MakeError(MoveTemp(WriterResult.GetValue())));
-
-		return;
+		return MakeError(MoveTemp(WriterResult.GetValue()));
 	}
 
 	const double Time = VideoSample->Time.GetTotalSeconds();
@@ -240,11 +229,11 @@ void FCaptureConvertVideoData::OnWrite(FWritingContext InContext)
 
 	if (Params.StopToken.IsStopRequested())
 	{
-		bShouldRun = false;
-
 		FText Message = LOCTEXT("CaptureConvertVideo_AbortedByUser", "Video conversion aborted by user");
-		DonePromise->SetValue(MakeError(MoveTemp(Message)));
+		return MakeError(MoveTemp(Message));
 	}
+
+	return MakeValue();
 }
 
 EMediaOrientation FCaptureConvertVideoData::ConvertOrientation(FTakeMetadata::FVideo::EOrientation InOrientation) const

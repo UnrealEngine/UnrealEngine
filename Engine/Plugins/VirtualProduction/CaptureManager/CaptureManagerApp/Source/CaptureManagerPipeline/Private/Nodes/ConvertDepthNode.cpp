@@ -23,6 +23,8 @@ FConvertDepthNode::FConvertDepthNode(const FTakeMetadata::FVideo& InDepth,
 	OutputDirectory = InOutputDirectory / DepthDirectory;
 }
 
+FConvertDepthNode::~FConvertDepthNode() = default;
+
 FConvertDepthNode::FResult FConvertDepthNode::Prepare()
 {
 	IFileManager& FileManager = IFileManager::Get();

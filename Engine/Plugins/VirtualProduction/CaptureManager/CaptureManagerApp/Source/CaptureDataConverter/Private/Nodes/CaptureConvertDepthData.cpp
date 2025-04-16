@@ -26,6 +26,11 @@ FCaptureConvertDepthData::FCaptureConvertDepthData(const FTakeMetadata::FVideo& 
 {
 }
 
+FCaptureConvertDepthData::~FCaptureConvertDepthData()
+{
+	WritingQueue.Empty();
+}
+
 FCaptureConvertDepthData::FResult FCaptureConvertDepthData::Run()
 {
 	using namespace UE::CaptureManager;
@@ -98,11 +103,19 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::ConvertData()
 
 	TPromise<FResult> Promise;
 	TFuture<FResult> Future = Promise.GetFuture();
-	bShouldRun = true;
+	bIsDone = false;
+	bool bShouldRun = true;
 
 	while (bShouldRun)
 	{
 		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> DepthSampleResult = DepthReader->Next();
+
+		// Stream ended
+		if (DepthSampleResult.HasValue() && !DepthSampleResult.GetValue().IsValid())
+		{
+			// Break when we set the nullptr value to the writer so it is aware of the ending
+			bShouldRun = false;
+		}
 
 		FWritingContext Context;
 		Context.ReadResult = MoveTemp(DepthSampleResult);
@@ -119,7 +132,10 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::ConvertData()
 		WritingQueue.Add(MoveTemp(Context));
 	}
 
-	return Future.Get();
+	FResult Result = Future.Get();
+	check(bIsDone); // Check that writing thread finished
+
+	return Result;
 }
 
 FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
@@ -198,7 +214,7 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 
 void FCaptureConvertDepthData::OnWrite(FWritingContext InContext)
 {
-	if (!bShouldRun)
+	if (bIsDone)
 	{
 		return;
 	}
@@ -207,7 +223,7 @@ void FCaptureConvertDepthData::OnWrite(FWritingContext InContext)
 
 	if (InContext.ReadResult.HasError())
 	{
-		bShouldRun = false;
+		bIsDone = true;
 
 		DonePromise->SetValue(MakeError(InContext.ReadResult.StealError()));
 		return;
@@ -218,7 +234,7 @@ void FCaptureConvertDepthData::OnWrite(FWritingContext InContext)
 	// End of stream
 	if (!DepthSample.IsValid())
 	{
-		bShouldRun = false;
+		bIsDone = true;
 
 		DonePromise->SetValue(MakeValue());
 		return;
@@ -232,7 +248,7 @@ void FCaptureConvertDepthData::OnWrite(FWritingContext InContext)
 
 	if (WriterResult.IsSet())
 	{
-		bShouldRun = false;
+		bIsDone = true;
 
 		DonePromise->SetValue(MakeError(MoveTemp(WriterResult.GetValue())));
 
@@ -249,7 +265,7 @@ void FCaptureConvertDepthData::OnWrite(FWritingContext InContext)
 
 	if (Params.StopToken.IsStopRequested())
 	{
-		bShouldRun = false;
+		bIsDone = true;
 
 		FText Message = LOCTEXT("LiveLinkConvertDepthNode_AbortedByUser", "Aborted by user");
 		DonePromise->SetValue(MakeError(MoveTemp(Message)));

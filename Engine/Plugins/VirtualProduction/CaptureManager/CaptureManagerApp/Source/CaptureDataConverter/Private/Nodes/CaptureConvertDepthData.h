@@ -20,6 +20,8 @@ public:
 							 const FCaptureConvertDataNodeParams& InParams,
 							 const FCaptureConvertDepthOutputParams& InDepthParams);
 
+	virtual ~FCaptureConvertDepthData() override;
+
 private:
 
 	virtual FResult Run() override;
@@ -53,6 +55,6 @@ private:
 	void OnWrite(FWritingContext InContext);
 
 	UE::CaptureManager::TQueueRunner<FWritingContext> WritingQueue;
-	std::atomic_bool bShouldRun = false;
+	std::atomic_bool bIsDone = false;
 	int32 CurrentFrame = 0;
 };

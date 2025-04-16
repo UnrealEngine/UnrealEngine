@@ -63,32 +63,25 @@ TOptional<FText> FWindowsJpegDecoder::Decode(uint8* InData, uint32 InSize, TArra
 	Result = Decoder->GetFrame(FrameIndex, &DecodedFrame);
 	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedToDecode", "Failed to decode the jpeg frame"));
 
-	TComPtr<IWICBitmap> Bitmap;
-	Result = WindowsImagingFactory->CreateBitmapFromSource(DecodedFrame, WICBitmapCacheOnDemand, &Bitmap);
-	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedCreateBitmap", "Failed to create the bitmap frame"));
-
 	uint32 Width = 0;
 	uint32 Height = 0;
 
 	DecodedFrame->GetSize(&Width, &Height);
 	WICRect Lock = { 0, 0, Width, Height };
-	TComPtr<IWICBitmapLock> BitmapLock;
-	Result = Bitmap->Lock(&Lock, WICBitmapLockWrite, &BitmapLock);
-	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedCreateLock", "Failed to create the bitmap lock to obtain the raw data"));
-
-	uint32 Size;
-	uint8* Buffer;
-	Result = BitmapLock->GetDataPointer(&Size, &Buffer);
-	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedObtainData", "Failed to obtain raw data"));
-
-	OutImage.SetNum(Size);
-	FMemory::Memcpy(OutImage.GetData(), Buffer, Size);
 
 	WICPixelFormatGUID PixelFormat;
-	Result = Bitmap->GetPixelFormat(&PixelFormat);
+	Result = DecodedFrame->GetPixelFormat(&PixelFormat);
 	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedObtainPixelFormat", "Failed to obtain the pixel format"));
 
 	OutPixelFormat = ConvertPixelFormat(PixelFormat);
+
+	uint32 BytesPerPixel = GetNumberOfChannels(OutPixelFormat);
+	uint32 Stride = (Width * BytesPerPixel);
+
+	OutImage.SetNum(Stride * Height);
+
+	Result = DecodedFrame->CopyPixels(&Lock, Stride, OutImage.Num(), OutImage.GetData());
+	WINJD_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Decode_FailedCopyPixels", "Failed to obtain the pixels from the decoded image"));
 
 	return {};
 }

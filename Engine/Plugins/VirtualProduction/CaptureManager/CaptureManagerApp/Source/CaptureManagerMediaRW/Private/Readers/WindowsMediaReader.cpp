@@ -109,6 +109,8 @@ TOptional<FText> FWindowsAudioReader::Open(const FString& InFileName)
 
 TOptional<FText> FWindowsAudioReader::Close()
 {
+	AudioReader->Flush(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+
 	AudioReader.Reset();
 
 	return {};
@@ -300,6 +302,8 @@ TOptional<FText> FWindowsVideoReader::Open(const FString& InFileName)
 
 TOptional<FText> FWindowsVideoReader::Close()
 {
+	VideoReader->Flush(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
+
 	VideoReader.Reset();
 
 	return {};

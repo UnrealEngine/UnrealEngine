@@ -37,7 +37,7 @@ private:
 	FWindowsJpegDecoder();
 	TOptional<FText> Initialize();
 
-	UE::CaptureManager::EMediaTexturePixelFormat ConvertPixelFormat(WICPixelFormatGUID InPixelFormat);
+	static UE::CaptureManager::EMediaTexturePixelFormat ConvertPixelFormat(WICPixelFormatGUID InPixelFormat);
 
 	TComPtr<IWICImagingFactory> WindowsImagingFactory;
 };

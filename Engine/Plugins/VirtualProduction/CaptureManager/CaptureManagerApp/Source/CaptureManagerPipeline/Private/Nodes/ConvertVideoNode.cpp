@@ -23,6 +23,8 @@ FConvertVideoNode::FConvertVideoNode(const FTakeMetadata::FVideo& InVideo,
 	OutputDirectory = InOutputDirectory / VideoDirectory;
 }
 
+FConvertVideoNode::~FConvertVideoNode() = default;
+
 FConvertVideoNode::FResult FConvertVideoNode::Prepare()
 {
 	IFileManager& FileManager = IFileManager::Get();

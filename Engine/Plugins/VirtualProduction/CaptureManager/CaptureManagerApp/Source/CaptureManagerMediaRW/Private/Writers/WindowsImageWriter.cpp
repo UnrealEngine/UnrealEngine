@@ -330,6 +330,8 @@ TOptional<FText> FWindowsImageWriter::Append(UE::CaptureManager::FMediaTextureSa
 																   &Bitmap);
 	WINIW_CHECK_AND_RETURN_ERROR_MESSAGE(Result, LOCTEXT("Append_FailedToCreateBitmap", "Failed to create bitmap from memory"));
 
+	InSample->Buffer.Empty();
+
 	Private::FConverter Converter = Private::FConverter::Create(WindowsImagingFactory, Bitmap, InSample->CurrentFormat, InSample->DesiredFormat);
 
 	TComPtr<IWICBitmapSource> Source = Converter.GetSource();

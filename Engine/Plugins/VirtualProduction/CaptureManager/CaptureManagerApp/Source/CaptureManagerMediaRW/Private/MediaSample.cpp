@@ -64,6 +64,7 @@ uint32 GetNumberOfChannels(EMediaTexturePixelFormat InPixelFormat)
 	{
 		case UE::CaptureManager::EMediaTexturePixelFormat::U8_RGBA:
 		case UE::CaptureManager::EMediaTexturePixelFormat::U8_BGRA:
+		case UE::CaptureManager::EMediaTexturePixelFormat::F_Mono:
 			return 4;
 		case UE::CaptureManager::EMediaTexturePixelFormat::U8_RGB:
 		case UE::CaptureManager::EMediaTexturePixelFormat::U8_BGR:
@@ -71,6 +72,8 @@ uint32 GetNumberOfChannels(EMediaTexturePixelFormat InPixelFormat)
 		case UE::CaptureManager::EMediaTexturePixelFormat::U8_I420:
 		case UE::CaptureManager::EMediaTexturePixelFormat::U8_NV12:
 			return 3;
+		case UE::CaptureManager::EMediaTexturePixelFormat::U16_Mono:
+			return 2;
 		case UE::CaptureManager::EMediaTexturePixelFormat::U8_Mono:
 		default:
 			return 1;

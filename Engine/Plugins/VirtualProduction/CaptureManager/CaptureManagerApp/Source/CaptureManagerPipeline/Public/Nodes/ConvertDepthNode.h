@@ -12,6 +12,9 @@ public:
 
 	FConvertDepthNode(const FTakeMetadata::FVideo& InDepth,
 					  const FString& InOutputDirectory);
+
+	virtual ~FConvertDepthNode() override;
+
 protected:
 
 	FTakeMetadata::FVideo Depth;

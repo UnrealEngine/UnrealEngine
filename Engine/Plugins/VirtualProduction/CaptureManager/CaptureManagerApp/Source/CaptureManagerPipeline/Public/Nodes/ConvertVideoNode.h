@@ -13,6 +13,8 @@ public:
 	FConvertVideoNode(const FTakeMetadata::FVideo& InVideo, 
 					  const FString& InOutputDirectory);
 
+	virtual ~FConvertVideoNode() override;
+
 protected:
 
 	FTakeMetadata::FVideo Video;

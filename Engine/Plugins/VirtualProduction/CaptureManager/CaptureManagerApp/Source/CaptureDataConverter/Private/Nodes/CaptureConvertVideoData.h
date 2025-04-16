@@ -21,6 +21,8 @@ public:
 							 const FCaptureConvertDataNodeParams& InParams,
 							 const FCaptureConvertVideoOutputParams& InVideoParams);
 
+	virtual ~FCaptureConvertVideoData() override;
+
 private:
 
 	virtual FResult Run() override;
@@ -36,25 +38,20 @@ private:
 	struct FWritingContext
 	{
 		FWritingContext() 
-			: ReadResult(MakeValue())
+			: ReadSample(nullptr)
 			, Writer(nullptr)
 			, Task(nullptr)
 			, TotalDuration(0.0f)
-			, DonePromise(nullptr)
 		{
 		}
 
-		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> ReadResult;
+		TUniquePtr<UE::CaptureManager::FMediaTextureSample> ReadSample;
 		class IImageWriter* Writer;
 		UE::CaptureManager::FTaskProgress::FTask* Task;
 
 		double TotalDuration;
-
-		TPromise<FResult>* DonePromise;
 	};
 
-	void OnWrite(FWritingContext InContext);
-
-	UE::CaptureManager::TQueueRunner<FWritingContext> WritingQueue;
-	std::atomic_bool bShouldRun = false;
+	using FWriteResult = TValueOrError<void, FText>;
+	FWriteResult OnWrite(FWritingContext InContext);
 };

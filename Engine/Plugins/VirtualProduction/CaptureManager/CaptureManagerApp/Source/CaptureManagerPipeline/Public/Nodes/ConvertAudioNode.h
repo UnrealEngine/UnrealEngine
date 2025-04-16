@@ -13,6 +13,8 @@ public:
 	FConvertAudioNode(const FTakeMetadata::FAudio& InAudio,
 					  const FString& InOutputDirectory);
 
+	virtual ~FConvertAudioNode() override;
+
 protected:
 
 	FTakeMetadata::FAudio Audio;
