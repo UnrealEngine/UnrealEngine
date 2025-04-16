@@ -174,7 +174,7 @@ bool FBeginModifyLandscapeCommand::Update()
 }
 
 /**
-*  Latent command stop using the sculpting tool
+*  Latent command to stop using the sculpting tool
 */
 DEFINE_LATENT_AUTOMATION_COMMAND(FEndModifyLandscapeCommand);
 bool FEndModifyLandscapeCommand::Update()
@@ -185,6 +185,7 @@ bool FEndModifyLandscapeCommand::Update()
 	//End using the sculpting tool
 	FLevelEditorViewportClient* SelectedViewport = LandscapeTestUtils::FindSelectedViewport();
 	LandscapeEdMode->CurrentTool->EndTool(SelectedViewport);
+
 	return true;
 }
 
@@ -215,6 +216,17 @@ bool FCheckHeight::Update()
 }
 
 /**
+*  Latent command resetting to Editor Mode defaults
+*/
+DEFINE_LATENT_AUTOMATION_COMMAND(FResetToDefaultModeCommand);
+bool FResetToDefaultModeCommand::Update()
+{
+	// Reset to the default editing mode
+	GLevelEditorModeTools().ActivateDefaultMode();
+	return true;
+}
+
+/**
 * Landscape creation / edit test
 */
 const FString LandscapeEditorTestName = TEXT("Editor.Landscape.Create and Modify New Landscape");
@@ -230,6 +242,7 @@ bool FLandscapeEditorTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FBeginModifyLandscapeCommand());
 	ADD_LATENT_AUTOMATION_COMMAND(FEndModifyLandscapeCommand());
+	ADD_LATENT_AUTOMATION_COMMAND(FResetToDefaultModeCommand());
 
 	return true;
 }
@@ -255,6 +268,9 @@ bool FLandscapeEditorImportTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FAddDirectionalLight());
 
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckHeight());
+
+	// Importing the landscape switches to the landscape mode
+	ADD_LATENT_AUTOMATION_COMMAND(FResetToDefaultModeCommand());
 
 	return true;
 }
@@ -283,6 +299,8 @@ bool FLandscapeEditorCreateNewLayer::RunTest(const FString& Parameters)
 	CurrentLandscape->CreateLayer(LayerName);
 	TestEqual("The landscape should now have a new edit layer", LandscapeEditMode->GetLayerCount(), 2);
 	TestNotNull("There should be a new layer with the specified name", CurrentLandscape->GetLayerConst(LayerName));
+
+	ADD_LATENT_AUTOMATION_COMMAND(FResetToDefaultModeCommand());
 
 	return true;
 }
