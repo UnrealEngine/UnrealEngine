@@ -1157,6 +1157,11 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			// End of code above copied from FMetaHumanFaceTracker::GetTrackingState
 
 			AnimOut.AnimationData = GuiToRawControlsUtils::ConvertGuiToRawControls(SolverControlMap);
+
+			// noseWrinkle is not output by the model, but it should be one.
+			AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperL"] = 1;
+			AnimOut.AnimationData["CTRL_expressions_noseWrinkleUpperR"] = 1;
+
 			AnimOut.AnimationQuality = EFrameAnimationQuality::PostFiltered;
 			check(AnimOut.AnimationData.Num() == 269);
 
