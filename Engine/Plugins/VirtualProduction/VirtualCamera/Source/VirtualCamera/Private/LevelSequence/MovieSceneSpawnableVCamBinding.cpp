@@ -43,6 +43,11 @@ bool UMovieSceneSpawnableVCamBinding::CanRecordComponent(const UE::TakeRecorderS
 
 bool UMovieSceneSpawnableVCamBinding::SupportsBindingCreationFromObject(const UObject* SourceObject) const
 {
+	if (!SourceObject)
+	{
+		return false;
+	}
+
 	return UE::VirtualCamera::FVCamInfo(SourceObject).ShouldRecordAsCineCamera();
 }
 
