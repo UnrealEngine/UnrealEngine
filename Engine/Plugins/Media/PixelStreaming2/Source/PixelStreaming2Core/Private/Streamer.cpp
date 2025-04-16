@@ -40,10 +40,10 @@ namespace UE::PixelStreaming2
 		virtual void										 KickPlayer(FString PlayerId) override {}
 		virtual TArray<FString>								 GetConnectedPlayers() override { return {}; }
 		virtual TWeakPtr<class IPixelStreaming2InputHandler> GetInputHandler() override { return nullptr; }
-		virtual IPixelStreaming2AudioSink*					 GetPeerAudioSink(FString PlayerId) override { return nullptr; }
-		virtual IPixelStreaming2AudioSink*					 GetUnlistenedAudioSink() override { return nullptr; }
-		virtual IPixelStreaming2VideoSink*					 GetPeerVideoSink(FString PlayerId) override { return nullptr; }
-		virtual IPixelStreaming2VideoSink*					 GetUnwatchedVideoSink() override { return nullptr; }
+		virtual TWeakPtr<IPixelStreaming2AudioSink>			 GetPeerAudioSink(FString PlayerId) override { return nullptr; }
+		virtual TWeakPtr<IPixelStreaming2AudioSink>			 GetUnlistenedAudioSink() override { return nullptr; }
+		virtual TWeakPtr<IPixelStreaming2VideoSink>			 GetPeerVideoSink(FString PlayerId) override { return nullptr; }
+		virtual TWeakPtr<IPixelStreaming2VideoSink>			 GetUnwatchedVideoSink() override { return nullptr; }
 		virtual void										 SetConfigOption(const FName& OptionName, const FString& Value) override {}
 		virtual bool										 GetConfigOption(const FName& OptionName, FString& OutValue) override { return false; }
 		virtual void										 PlayerRequestsBitrate(FString PlayerId, int MinBitrate, int MaxBitrate) override {}

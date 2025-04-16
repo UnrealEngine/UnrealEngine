@@ -13,33 +13,40 @@ namespace UE::PixelStreaming2
 		FScopeLock Lock(&AudioConsumersCS);
 		for (auto Iter = AudioConsumers.CreateIterator(); Iter; ++Iter)
 		{
-			IPixelStreaming2AudioConsumer* AudioConsumer = Iter.ElementIt->Value;
+			TWeakPtrVariant<IPixelStreaming2AudioConsumer> AudioConsumer = *Iter;
 			Iter.RemoveCurrent();
-			if (AudioConsumer != nullptr)
+			if (TStrongPtrVariant<IPixelStreaming2AudioConsumer> PinnedAudioConsumer = AudioConsumer.Pin(); PinnedAudioConsumer.IsValid())
 			{
-				AudioConsumer->OnConsumerRemoved();
+				PinnedAudioConsumer.Get()->OnConsumerRemoved();
 			}
 		}
 	}
 
-	void FAudioSink::AddAudioConsumer(IPixelStreaming2AudioConsumer* AudioConsumer)
+	void FAudioSink::AddAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer)
 	{
 		FScopeLock Lock(&AudioConsumersCS);
-		bool	   bAlreadyInSet = false;
-		AudioConsumers.Add(AudioConsumer, &bAlreadyInSet);
-		if (!bAlreadyInSet)
+
+		if (!AudioConsumers.Contains(AudioConsumer))
 		{
-			AudioConsumer->OnConsumerAdded();
+			AudioConsumers.Add(AudioConsumer);
+			if (TStrongPtrVariant<IPixelStreaming2AudioConsumer> PinnedAudioConsumer = AudioConsumer.Pin(); PinnedAudioConsumer.IsValid())
+			{
+				PinnedAudioConsumer.Get()->OnConsumerAdded();
+			}
 		}
 	}
 
-	void FAudioSink::RemoveAudioConsumer(IPixelStreaming2AudioConsumer* AudioConsumer)
+	void FAudioSink::RemoveAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer)
 	{
 		FScopeLock Lock(&AudioConsumersCS);
 		if (AudioConsumers.Contains(AudioConsumer))
 		{
 			AudioConsumers.Remove(AudioConsumer);
-			AudioConsumer->OnConsumerRemoved();
+
+			if (TStrongPtrVariant<IPixelStreaming2AudioConsumer> PinnedAudioConsumer = AudioConsumer.Pin(); PinnedAudioConsumer.IsValid())
+			{
+				PinnedAudioConsumer.Get()->OnConsumerAdded();
+			}
 		}
 	}
 
@@ -59,12 +66,15 @@ namespace UE::PixelStreaming2
 		{
 			return;
 		}
-		
+
 		// Iterate audio consumers and pass this data to their buffers
 		FScopeLock Lock(&AudioConsumersCS);
-		for (IPixelStreaming2AudioConsumer* AudioConsumer : AudioConsumers)
+		for (TWeakPtrVariant<IPixelStreaming2AudioConsumer> AudioConsumer : AudioConsumers)
 		{
-			AudioConsumer->ConsumeRawPCM(AudioData, SampleRate, NumChannels, NumFrames);
+			if (TStrongPtrVariant<IPixelStreaming2AudioConsumer> PinnedAudioConsumer = AudioConsumer.Pin(); PinnedAudioConsumer.IsValid())
+			{
+				PinnedAudioConsumer.Get()->ConsumeRawPCM(AudioData, SampleRate, NumChannels, NumFrames);
+			}
 		}
 	}
 

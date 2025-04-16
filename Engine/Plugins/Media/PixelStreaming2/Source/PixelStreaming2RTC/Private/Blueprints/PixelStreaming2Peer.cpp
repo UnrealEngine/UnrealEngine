@@ -28,13 +28,15 @@ UPixelStreaming2Peer::UPixelStreaming2Peer(const FObjectInitializer& ObjectIniti
 void UPixelStreaming2Peer::BeginPlay()
 {
 	Super::BeginPlay();
-	
+
 	SessionObserver = MakeRefCount<UE::PixelStreaming2::FEpicRtcSessionObserver>(UE::PixelStreaming2::TObserver<IPixelStreaming2SessionObserver>(this));
 	RoomObserver = MakeRefCount<UE::PixelStreaming2::FEpicRtcRoomObserver>(UE::PixelStreaming2::TObserver<IPixelStreaming2RoomObserver>(this));
 
 	AudioTrackObserverFactory = MakeRefCount<UE::PixelStreaming2::FEpicRtcAudioTrackObserverFactory>(UE::PixelStreaming2::TObserver<IPixelStreaming2AudioTrackObserver>(this));
 	VideoTrackObserverFactory = MakeRefCount<UE::PixelStreaming2::FEpicRtcVideoTrackObserverFactory>(UE::PixelStreaming2::TObserver<IPixelStreaming2VideoTrackObserver>(this));
 	DataTrackObserverFactory = MakeRefCount<UE::PixelStreaming2::FEpicRtcDataTrackObserverFactory>(UE::PixelStreaming2::TObserver<IPixelStreaming2DataTrackObserver>(this));
+
+	EpicRtcConference = UE::PixelStreaming2::FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference();
 
 	UE::PixelStreaming2::FPixelStreaming2RTCModule::GetModule()->GetStatsCollector()->OnStatsReady.AddUObject(this, &UPixelStreaming2Peer::OnStatsReady);
 }
@@ -64,15 +66,13 @@ bool UPixelStreaming2Peer::Connect(const FString& Url)
 		._observer = SessionObserver.GetReference()
 	};
 
-	EpicRtcErrorCode Result = UE::PixelStreaming2::FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference()->CreateSession(SessionConfig, EpicRtcSession.GetInitReference());
-	if (Result != EpicRtcErrorCode::Ok)
+	if (const EpicRtcErrorCode Result = EpicRtcConference->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 	{
 		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session, CreateSession returned: {0}", UE::PixelStreaming2::ToString(Result));
 		return false;
 	}
 
-	Result = EpicRtcSession->Connect();
-	if (Result != EpicRtcErrorCode::Ok)
+	if (const EpicRtcErrorCode Result = EpicRtcSession->Connect(); Result != EpicRtcErrorCode::Ok)
 	{
 		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to connect EpicRtcSession. Connect returned: {0}", UE::PixelStreaming2::ToString(Result));
 		return false;
@@ -91,6 +91,26 @@ bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 	{
 		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect, EpicRtcSession does not exist");
 		return false;
+	}
+
+	if (AudioSink)
+	{
+		AudioSink->RemoveAudioConsumer(this);
+		AudioSink = nullptr;
+		RemoteAudioTrack = 0;
+	}
+
+	// NOTE: It is imperative we null out the video sink before we remove room and session. If the sink is still alive
+	// during session destruction, webrtc will flush incoming frames (leading to OnVideoTrackFrame) and the engine will
+	// lock inside AVCodecs on a RHI fence. With the sink nulled, OnVideoTrackFrame will early exit
+	if (VideoSink)
+	{
+		if (VideoConsumer)
+		{
+			VideoSink->RemoveVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
+		}
+		VideoSink = nullptr;
+		RemoteVideoTrack = 0;
 	}
 
 	if (EpicRtcRoom)
@@ -116,17 +136,7 @@ bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 		return false;
 	}
 
-	if (AudioSink)
-	{
-		AudioSink->RemoveAudioConsumer(this);
-	}
-
-	if (VideoSink && VideoConsumer)
-	{
-		VideoSink->RemoveVideoConsumer(VideoConsumer);
-	}
-
-	UE::PixelStreaming2::FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference()->RemoveSession({ ._ptr = reinterpret_cast<const char*>(*PlayerName), ._length = static_cast<uint64_t>(PlayerName.Len()) });
+	EpicRtcConference->RemoveSession({ ._ptr = reinterpret_cast<const char*>(*PlayerName), ._length = static_cast<uint64_t>(PlayerName.Len()) });
 
 	return true;
 }
@@ -291,6 +301,7 @@ void UPixelStreaming2Peer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Parti
 	{
 		// We received a remote track. We should now generate audio from it
 		AudioSink = UE::PixelStreaming2::FEpicRtcAudioSink::Create(AudioTrack);
+		RemoteAudioTrack = reinterpret_cast<uintptr_t>(AudioTrack); // Keep track of which remote track we're receiving audio from as we only support one track
 		AudioSink->AddAudioConsumer(this);
 	}
 }
@@ -305,9 +316,10 @@ void UPixelStreaming2Peer::OnVideoTrackUpdate(EpicRtcParticipantInterface* Parti
 	{
 		// We received a remote track. We should now generate video from it
 		VideoSink = UE::PixelStreaming2::FEpicRtcVideoSink::Create(VideoTrack);
+		RemoteVideoTrack = reinterpret_cast<uintptr_t>(VideoTrack); // Keep track of which remote track we're receiving video from as we only support display one track
 		if (VideoConsumer)
 		{
-			VideoSink->AddVideoConsumer(VideoConsumer);
+			VideoSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
 		}
 	}
 }
@@ -332,7 +344,7 @@ void UPixelStreaming2Peer::OnRoomErrorUpdate(const EpicRtcErrorCode Error)
 
 void UPixelStreaming2Peer::OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted)
 {
-	if (!AudioSink)
+	if (!AudioSink || RemoteAudioTrack != reinterpret_cast<uintptr_t>(AudioTrack))
 	{
 		return;
 	}
@@ -342,7 +354,7 @@ void UPixelStreaming2Peer::OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTr
 
 void UPixelStreaming2Peer::OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame)
 {
-	if (!AudioSink)
+	if (!AudioSink || RemoteAudioTrack != reinterpret_cast<uintptr_t>(AudioTrack))
 	{
 		return;
 	}
@@ -360,7 +372,7 @@ void UPixelStreaming2Peer::OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTr
 
 void UPixelStreaming2Peer::OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted)
 {
-	if (!VideoSink)
+	if (!VideoSink || RemoteVideoTrack != reinterpret_cast<uintptr_t>(VideoTrack))
 	{
 		return;
 	}
@@ -370,7 +382,7 @@ void UPixelStreaming2Peer::OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTr
 
 void UPixelStreaming2Peer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame)
 {
-	if (!VideoSink)
+	if (!VideoSink || RemoteVideoTrack != reinterpret_cast<uintptr_t>(VideoTrack))
 	{
 		return;
 	}

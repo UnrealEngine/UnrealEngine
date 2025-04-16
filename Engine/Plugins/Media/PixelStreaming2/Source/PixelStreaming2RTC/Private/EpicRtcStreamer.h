@@ -80,10 +80,10 @@ namespace UE::PixelStreaming2
 
 		virtual TWeakPtr<IPixelStreaming2InputHandler> GetInputHandler() override { return InputHandler; }
 
-		virtual IPixelStreaming2AudioSink* GetPeerAudioSink(FString PlayerId) override;
-		virtual IPixelStreaming2AudioSink* GetUnlistenedAudioSink() override;
-		virtual IPixelStreaming2VideoSink* GetPeerVideoSink(FString PlayerId) override;
-		virtual IPixelStreaming2VideoSink* GetUnwatchedVideoSink() override;
+		virtual TWeakPtr<IPixelStreaming2AudioSink> GetPeerAudioSink(FString PlayerId) override;
+		virtual TWeakPtr<IPixelStreaming2AudioSink> GetUnlistenedAudioSink() override;
+		virtual TWeakPtr<IPixelStreaming2VideoSink> GetPeerVideoSink(FString PlayerId) override;
+		virtual TWeakPtr<IPixelStreaming2VideoSink> GetUnwatchedVideoSink() override;
 
 		virtual void SetConfigOption(const FName& OptionName, const FString& Value) override;
 		virtual bool GetConfigOption(const FName& OptionName, FString& OutValue) override;

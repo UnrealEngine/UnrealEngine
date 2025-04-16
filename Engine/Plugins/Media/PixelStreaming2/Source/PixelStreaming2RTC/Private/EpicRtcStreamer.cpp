@@ -499,26 +499,26 @@ namespace UE::PixelStreaming2
 		return ConnectedParticipantIds.Array();
 	}
 
-	IPixelStreaming2AudioSink* FEpicRtcStreamer::GetPeerAudioSink(FString PlayerId)
+	TWeakPtr<IPixelStreaming2AudioSink> FEpicRtcStreamer::GetPeerAudioSink(FString PlayerId)
 	{
-		IPixelStreaming2AudioSink* Result = nullptr;
+		TWeakPtr<IPixelStreaming2AudioSink> Result = nullptr;
 		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
 		{
-			Result = Participant->AudioSink ? Participant->AudioSink.Get() : nullptr;
+			Result = Participant->AudioSink ? Participant->AudioSink : nullptr;
 		}
 
 		return Result;
 	}
 
-	IPixelStreaming2AudioSink* FEpicRtcStreamer::GetUnlistenedAudioSink()
+	TWeakPtr<IPixelStreaming2AudioSink> FEpicRtcStreamer::GetUnlistenedAudioSink()
 	{
-		IPixelStreaming2AudioSink* Result = nullptr;
+		TWeakPtr<IPixelStreaming2AudioSink> Result = nullptr;
 		Participants->ApplyUntil([&Result](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
 			if (Participant->AudioSink)
 			{
 				if (!Participant->AudioSink->HasAudioConsumers())
 				{
-					Result = Participant->AudioSink.Get();
+					Result = Participant->AudioSink;
 					return true;
 				}
 			}
@@ -527,26 +527,26 @@ namespace UE::PixelStreaming2
 		return Result;
 	}
 
-	IPixelStreaming2VideoSink* FEpicRtcStreamer::GetPeerVideoSink(FString PlayerId)
+	TWeakPtr<IPixelStreaming2VideoSink> FEpicRtcStreamer::GetPeerVideoSink(FString PlayerId)
 	{
-		IPixelStreaming2VideoSink* Result = nullptr;
+		TWeakPtr<IPixelStreaming2VideoSink> Result = nullptr;
 		if (TSharedPtr<FPlayerContext> Participant = Participants->FindRef(PlayerId); Participant.IsValid())
 		{
-			Result = Participant->VideoSink ? Participant->VideoSink.Get() : nullptr;
+			Result = Participant->VideoSink ? Participant->VideoSink : nullptr;
 		}
 
 		return Result;
 	}
 
-	IPixelStreaming2VideoSink* FEpicRtcStreamer::GetUnwatchedVideoSink()
+	TWeakPtr<IPixelStreaming2VideoSink> FEpicRtcStreamer::GetUnwatchedVideoSink()
 	{
-		IPixelStreaming2VideoSink* Result = nullptr;
+		TWeakPtr<IPixelStreaming2VideoSink> Result = nullptr;
 		Participants->ApplyUntil([&Result](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
 			if (Participant->VideoSink)
 			{
 				if (!Participant->VideoSink->HasVideoConsumers())
 				{
-					Result = Participant->VideoSink.Get();
+					Result = Participant->VideoSink;
 					return true;
 				}
 			}
@@ -640,10 +640,10 @@ namespace UE::PixelStreaming2
 	{
 		// We need to keep a copy of the participant to delete as when destroying the ParticipantInterface,
 		// webrtc will finish tasks in the other threads which can execute FindRef and end up deadlocking
-		// the map. 
+		// the map.
 		// TL:DR Participant deletion needs to happen outside the TThreadSafeMap scope lock
 		TSharedPtr<FPlayerContext> ParticipantToDelete;
-		if(!Participants->RemoveAndCopyValue(PlayerId, ParticipantToDelete) || !ParticipantToDelete.IsValid())
+		if (!Participants->RemoveAndCopyValue(PlayerId, ParticipantToDelete) || !ParticipantToDelete.IsValid())
 		{
 			return;
 		}
@@ -1641,7 +1641,7 @@ namespace UE::PixelStreaming2
 
 		if (!bFoundPlayer)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("FEpicRtcStreamer::OnAudioTrackFrame(Failed to find a player for audio track [%s])"), *AudioTrackId);
+			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnAudioTrackFrame(Failed to find a player for audio track [%s])"), *AudioTrackId);
 			return;
 		}
 
@@ -1734,7 +1734,7 @@ namespace UE::PixelStreaming2
 
 		if (!bFoundPlayer)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("FEpicRtcStreamer::OnVideoTrackFrame(Failed to find a player for video track [%s])"), *VideoTrackId);
+			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnVideoTrackFrame(Failed to find a player for video track [%s])"), *VideoTrackId);
 			return;
 		}
 

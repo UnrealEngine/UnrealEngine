@@ -14,8 +14,8 @@ namespace UE::PixelStreaming2
 	public:
 		virtual ~FVideoSink();
 
-		virtual void AddVideoConsumer(IPixelStreaming2VideoConsumer* VideoConsumer) override;
-		virtual void RemoveVideoConsumer(IPixelStreaming2VideoConsumer* VideoConsumer) override;
+		virtual void AddVideoConsumer(const TWeakPtrVariant<IPixelStreaming2VideoConsumer>& VideoConsumer) override;
+		virtual void RemoveVideoConsumer(const TWeakPtrVariant<IPixelStreaming2VideoConsumer>& VideoConsumer) override;
 
 		bool HasVideoConsumers();
 
@@ -24,8 +24,8 @@ namespace UE::PixelStreaming2
 		void OnVideoData(FTextureRHIRef Frame);
 
 	protected:
-		FCriticalSection					 VideoConsumersCS;
-		TSet<IPixelStreaming2VideoConsumer*> VideoConsumers;
+		FCriticalSection									   VideoConsumersCS;
+		TArray<TWeakPtrVariant<IPixelStreaming2VideoConsumer>> VideoConsumers;
 
 		bool bIsMuted = false;
 	};

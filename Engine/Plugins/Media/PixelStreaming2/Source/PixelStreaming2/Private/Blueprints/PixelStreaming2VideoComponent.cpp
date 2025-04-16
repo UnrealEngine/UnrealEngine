@@ -77,18 +77,18 @@ bool UPixelStreaming2VideoComponent::StreamerWatch(FString StreamerId, FString P
 		return false;
 	}
 
-	IPixelStreaming2VideoSink* CandidateSink = WillWatchAnyPlayer() ? Streamer->GetUnwatchedVideoSink() : Streamer->GetPeerVideoSink(FString(PlayerToWatch));
+	TWeakPtr<IPixelStreaming2VideoSink> CandidateSink = WillWatchAnyPlayer() ? Streamer->GetUnwatchedVideoSink() : Streamer->GetPeerVideoSink(FString(PlayerToWatch));
 
-	if (CandidateSink == nullptr)
+	if (!CandidateSink.IsValid())
 	{
 		return false;
 	}
 
 	VideoSink = CandidateSink;
 
-	if (VideoConsumer)
+	if (TSharedPtr<IPixelStreaming2VideoSink> PinnedSink = VideoSink.Pin(); PinnedSink && VideoConsumer)
 	{
-		VideoSink->AddVideoConsumer(VideoConsumer);
+		PinnedSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
 		bIsWatchingPlayer = true;
 	}
 
@@ -99,11 +99,13 @@ void UPixelStreaming2VideoComponent::Reset()
 {
 	PlayerToWatch = FString();
 	StreamerToWatch = FString();
-	if (VideoSink && VideoConsumer)
+
+	if (TSharedPtr<IPixelStreaming2VideoSink> PinnedSink = VideoSink.Pin(); PinnedSink && VideoConsumer)
 	{
-		VideoSink->RemoveVideoConsumer(VideoConsumer);
+		PinnedSink->RemoveVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
 		bIsWatchingPlayer = false;
 	}
+
 	VideoSink = nullptr;
 }
 

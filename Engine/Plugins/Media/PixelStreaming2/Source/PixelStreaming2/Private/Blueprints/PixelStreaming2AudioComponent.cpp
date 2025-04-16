@@ -98,15 +98,20 @@ bool UPixelStreaming2AudioComponent::StreamerListenTo(FString StreamerId, FStrin
 	{
 		return false;
 	}
-	IPixelStreaming2AudioSink* CandidateSink = WillListenToAnyPlayer() ? Streamer->GetUnlistenedAudioSink() : Streamer->GetPeerAudioSink(FString(PlayerToHear));
 
-	if (CandidateSink == nullptr)
+	TWeakPtr<IPixelStreaming2AudioSink> CandidateSink = WillListenToAnyPlayer() ? Streamer->GetUnlistenedAudioSink() : Streamer->GetPeerAudioSink(FString(PlayerToHear));
+
+	if (!CandidateSink.IsValid())
 	{
 		return false;
 	}
 
 	AudioSink = CandidateSink;
-	AudioSink->AddAudioConsumer(this);
+
+	if (TSharedPtr<IPixelStreaming2AudioSink> PinnedSink = AudioSink.Pin())
+	{
+		PinnedSink->AddAudioConsumer(TWeakPtrVariant<IPixelStreaming2AudioConsumer>(this));
+	}
 
 	return true;
 }
@@ -120,10 +125,12 @@ void UPixelStreaming2AudioComponent::Reset()
 		SoundGenerator->bShouldGenerateAudio = false;
 		SoundGenerator->EmptyBuffers();
 	}
-	if (AudioSink)
+
+	if (TSharedPtr<IPixelStreaming2AudioSink> PinnedSink = AudioSink.Pin())
 	{
-		AudioSink->RemoveAudioConsumer(this);
+		PinnedSink->RemoveAudioConsumer(TWeakPtrVariant<IPixelStreaming2AudioConsumer>(this));
 	}
+
 	AudioSink = nullptr;
 }
 

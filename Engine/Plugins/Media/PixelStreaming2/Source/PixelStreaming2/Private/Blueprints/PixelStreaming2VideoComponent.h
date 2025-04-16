@@ -59,7 +59,7 @@ public:
 	TObjectPtr<UPixelStreaming2MediaTexture> VideoConsumer = nullptr;
 
 private:
-	IPixelStreaming2VideoSink* VideoSink;
+	TWeakPtr<IPixelStreaming2VideoSink> VideoSink;
 
 	bool bIsWatchingPlayer;
 

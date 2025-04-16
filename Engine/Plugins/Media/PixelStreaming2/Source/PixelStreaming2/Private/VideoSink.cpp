@@ -15,33 +15,40 @@ namespace UE::PixelStreaming2
 		FScopeLock Lock(&VideoConsumersCS);
 		for (auto Iter = VideoConsumers.CreateIterator(); Iter; ++Iter)
 		{
-			IPixelStreaming2VideoConsumer* VideoConsumer = Iter.ElementIt->Value;
+			TWeakPtrVariant<IPixelStreaming2VideoConsumer> VideoConsumer = *Iter;
 			Iter.RemoveCurrent();
-			if (VideoConsumer != nullptr)
+			if (TStrongPtrVariant<IPixelStreaming2VideoConsumer> PinnedVideoConsumer = VideoConsumer.Pin(); PinnedVideoConsumer.IsValid())
 			{
-				VideoConsumer->OnConsumerRemoved();
+				PinnedVideoConsumer.Get()->OnConsumerRemoved();
 			}
 		}
 	}
 
-	void FVideoSink::AddVideoConsumer(IPixelStreaming2VideoConsumer* VideoConsumer)
+	void FVideoSink::AddVideoConsumer(const TWeakPtrVariant<IPixelStreaming2VideoConsumer>& VideoConsumer)
 	{
 		FScopeLock Lock(&VideoConsumersCS);
-		bool	   bAlreadyInSet = false;
-		VideoConsumers.Add(VideoConsumer, &bAlreadyInSet);
-		if (!bAlreadyInSet)
+
+		if (!VideoConsumers.Contains(VideoConsumer))
 		{
-			VideoConsumer->OnConsumerAdded();
+			VideoConsumers.Add(VideoConsumer);
+			if (TStrongPtrVariant<IPixelStreaming2VideoConsumer> PinnedVideoConsumer = VideoConsumer.Pin(); PinnedVideoConsumer.IsValid())
+			{	
+				PinnedVideoConsumer.Get()->OnConsumerAdded();
+			}
 		}
 	}
 
-	void FVideoSink::RemoveVideoConsumer(IPixelStreaming2VideoConsumer* VideoConsumer)
+	void FVideoSink::RemoveVideoConsumer(const TWeakPtrVariant<IPixelStreaming2VideoConsumer>& VideoConsumer)
 	{
 		FScopeLock Lock(&VideoConsumersCS);
 		if (VideoConsumers.Contains(VideoConsumer))
 		{
 			VideoConsumers.Remove(VideoConsumer);
-			VideoConsumer->OnConsumerRemoved();
+
+			if (TStrongPtrVariant<IPixelStreaming2VideoConsumer> PinnedVideoConsumer = VideoConsumer.Pin(); PinnedVideoConsumer.IsValid())
+			{	
+				PinnedVideoConsumer.Get()->OnConsumerRemoved();
+			}
 		}
 	}
 
@@ -61,9 +68,12 @@ namespace UE::PixelStreaming2
 
 		// Iterate video consumers and pass this data to their buffers
 		FScopeLock Lock(&VideoConsumersCS);
-		for (IPixelStreaming2VideoConsumer* VideoConsumer : VideoConsumers)
+		for (TWeakPtrVariant<IPixelStreaming2VideoConsumer> VideoConsumer : VideoConsumers)
 		{
-			VideoConsumer->ConsumeFrame(Frame);
+			if (TStrongPtrVariant<IPixelStreaming2VideoConsumer> PinnedVideoConsumer = VideoConsumer.Pin(); PinnedVideoConsumer.IsValid())
+			{
+				PinnedVideoConsumer.Get()->ConsumeFrame(Frame);
+			}
 		}
 	}
 

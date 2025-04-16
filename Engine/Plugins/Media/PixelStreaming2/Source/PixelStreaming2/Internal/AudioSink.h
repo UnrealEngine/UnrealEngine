@@ -12,8 +12,8 @@ namespace UE::PixelStreaming2
 		// Note: destructor will call destroy on any attached audio consumers
 		virtual ~FAudioSink();
 
-		virtual void AddAudioConsumer(IPixelStreaming2AudioConsumer* AudioConsumer) override;
-		virtual void RemoveAudioConsumer(IPixelStreaming2AudioConsumer* AudioConsumer) override;
+		virtual void AddAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer) override;
+		virtual void RemoveAudioConsumer(const TWeakPtrVariant<IPixelStreaming2AudioConsumer>& AudioConsumer) override;
 
 		bool HasAudioConsumers();
 
@@ -22,7 +22,7 @@ namespace UE::PixelStreaming2
 		void OnAudioData(int16_t* AudioData, uint32 NumFrames, uint32 NumChannels, uint32 SampleRate);
 
 	protected:
-		TSet<IPixelStreaming2AudioConsumer*> AudioConsumers;
+		TArray<TWeakPtrVariant<IPixelStreaming2AudioConsumer>> AudioConsumers;
 
 	private:
 		FCriticalSection AudioConsumersCS;

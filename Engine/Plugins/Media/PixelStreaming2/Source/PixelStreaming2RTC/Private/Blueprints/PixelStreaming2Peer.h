@@ -99,10 +99,13 @@ private:
 	FUtf8String		PlayerName;
 	static uint32_t PlayerId;
 
-	TSharedPtr<UE::PixelStreaming2::FEpicRtcAudioSink>					  AudioSink;
+	TSharedPtr<UE::PixelStreaming2::FEpicRtcAudioSink> AudioSink;
+	uintptr_t										   RemoteAudioTrack;
+
 	TSharedPtr<UE::PixelStreaming2::FSoundGenerator, ESPMode::ThreadSafe> SoundGenerator;
 
 	TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> VideoSink;
+	uintptr_t										   RemoteVideoTrack;
 
 	TSharedPtr<UE::PixelStreaming2::FRTCStatsCollector> StatsCollector;
 
@@ -161,8 +164,9 @@ private:
 	EpicRtcSessionState SessionState = EpicRtcSessionState::Disconnected;
 
 	// Begin EpicRtc Classes
-	TRefCountPtr<EpicRtcSessionInterface> EpicRtcSession;
-	TRefCountPtr<EpicRtcRoomInterface>	  EpicRtcRoom;
+	TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference;
+	TRefCountPtr<EpicRtcSessionInterface>	 EpicRtcSession;
+	TRefCountPtr<EpicRtcRoomInterface>		 EpicRtcRoom;
 	// End EpicRtc Classes
 
 	// Begin EpicRtc Observers

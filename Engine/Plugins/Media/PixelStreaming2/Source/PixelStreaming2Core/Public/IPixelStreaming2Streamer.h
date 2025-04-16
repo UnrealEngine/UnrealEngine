@@ -219,25 +219,25 @@ public:
 	 * @param PlayerId The player id of the audio sink to retrieve.
 	 * @return The PeerAudioSink.
 	 */
-	virtual IPixelStreaming2AudioSink* GetPeerAudioSink(FString PlayerId) = 0;
+	virtual TWeakPtr<IPixelStreaming2AudioSink> GetPeerAudioSink(FString PlayerId) = 0;
 
 	/**
 	 * @brief Get an audio sink that has no peers/players listening to it.
 	 * @return The unlistened PeerAudioSink.
 	 */
-	virtual IPixelStreaming2AudioSink* GetUnlistenedAudioSink() = 0;
+	virtual TWeakPtr<IPixelStreaming2AudioSink> GetUnlistenedAudioSink() = 0;
 
 	/**
 	 * @brief Get the video sink associated with a specific peer/player.
 	 * @return The PeerVideoSink.
 	 */
-	virtual IPixelStreaming2VideoSink* GetPeerVideoSink(FString PlayerId) = 0;
+	virtual TWeakPtr<IPixelStreaming2VideoSink> GetPeerVideoSink(FString PlayerId) = 0;
 
 	/**
 	 * @brief Get a video sink that has no peers/players watching it.
 	 * @return The unwatched PeerVideoSink.
 	 */
-	virtual IPixelStreaming2VideoSink* GetUnwatchedVideoSink() = 0;
+	virtual TWeakPtr<IPixelStreaming2VideoSink> GetUnwatchedVideoSink() = 0;
 
 	/**
 	 * @brief Allows sending arbitrary configuration options during initial connection.
