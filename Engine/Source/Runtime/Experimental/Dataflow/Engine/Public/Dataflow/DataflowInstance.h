@@ -47,6 +47,18 @@ struct FDataflowVariableOverrides
 
 	DATAFLOWENGINE_API static FName GetVariablePropertyName();
 
+	/** override dataflow boolean variables for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableBool(FName VariableName, bool Value);
+
+	/** override dataflow integer variables for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableInt(FName VariableName, int64 Value);
+
+	/** override dataflow float variables for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableFloat(FName VariableName, float Value);
+
+	/** override dataflow UObject variables for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableObject(FName VariableName, const UObject* Value);
+
 #if WITH_EDITOR
 
 	void OnOwnerPostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);

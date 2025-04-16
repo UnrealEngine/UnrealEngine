@@ -140,6 +140,58 @@ FDataflowVariableOverrides& FDataflowVariableOverrides::operator=(const FDataflo
 	return *this;
 }
 
+bool FDataflowVariableOverrides::OverrideVariableBool(FName VariableName, bool Value)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (Variables.SetValueBool(*Desc, Value) == EPropertyBagResult::Success)
+		{
+			OverriddenVariableGuids.AddUnique(Desc->ID);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableInt(FName VariableName, int64 Value)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (Variables.SetValueInt64(*Desc, Value) == EPropertyBagResult::Success)
+		{
+			OverriddenVariableGuids.AddUnique(Desc->ID);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableFloat(FName VariableName, float Value)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (Variables.SetValueFloat(*Desc, Value) == EPropertyBagResult::Success)
+		{
+			OverriddenVariableGuids.AddUnique(Desc->ID);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableObject(FName VariableName, const UObject* Value)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (Variables.SetValueObject(*Desc, Value) == EPropertyBagResult::Success)
+		{
+			OverriddenVariableGuids.AddUnique(Desc->ID);
+			return true;
+		}
+	}
+	return false;
+}
+
 const FInstancedPropertyBag* FDataflowVariableOverrides::GetDefaultVariablesFromAsset() const 
 {
 	if (Owner)
