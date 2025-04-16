@@ -71,24 +71,42 @@ PP_DBGVIS_VERIFY_MEMBER(FEnumSchema, Width);
 PP_DBGVIS_VERIFY_MEMBER(FEnumSchema, Num);
 PP_DBGVIS_VERIFY_MEMBER(FEnumSchema, Footer);
 
+// Verify layouts for duplicated debug types for Load.cpp
+
+// PP_DBGVIS_VERIFY_TYPE(FLoadStructPlan);
+// PP_DBGVIS_VERIFY_MEMBER(FLoadStructPlan, Handle);
+//
+// PP_DBGVIS_VERIFY_TYPE(FLoadBatch);
+// PP_DBGVIS_VERIFY_MEMBER(FLoadBatch, BatchId);
+// PP_DBGVIS_VERIFY_MEMBER(FLoadBatch, NumReadSchemas);
+// PP_DBGVIS_VERIFY_MEMBER(FLoadBatch, NumPlans);
+// PP_DBGVIS_VERIFY_MEMBER(FLoadBatch, Plans);
+
 ////////////////////////////////////////////////////////////////////////////////
 
 namespace DbgVis
 {
 
-// D4B455B7-7BAB-4F1D-A944-98EC086FB4AB
-static constexpr FGuid GVisualizerGuid = FGuid(0xD4B455B7, 0x7BAB4F1D, 0xA94498EC, 0x086FB4AB);
+// D4B455B7-7BAB-4F1D-A944-98EC086FB4AB => d4b455b77bab4f1da94498ec086fb4ab
+static constexpr FGuid GIdVisualizerGuid = FGuid(0xD4B455B7, 0x7BAB4F1D, 0xA94498EC, 0x086FB4AB);
+// 0A05D5A9-DE4E-492D-989E-7F936CC1C843 => 0a05d5a9de4e492d989e7f936cc1c843
+static constexpr FGuid GBatchVisualizerGuid = FGuid(0x0A05D5A9, 0xDE4E492D, 0x989E7F93, 0x6CC1C843);
 
 void FIdScope::AssignDebuggingState()
 {
 	FIdScope::Global = &Current;
-	(void)::UE::Core::FVisualizerDebuggingState::Assign(GVisualizerGuid, Global);
+	(void)::UE::Core::FVisualizerDebuggingState::Assign(GIdVisualizerGuid, Global);
 }
 
 FIdScope::~FIdScope()
 {
 	FIdScope::Global = Previous;
-	(void)::UE::Core::FVisualizerDebuggingState::Assign(GVisualizerGuid, Global);
+	(void)::UE::Core::FVisualizerDebuggingState::Assign(GIdVisualizerGuid, Global);
+}
+
+void AssignReadSchemasDebuggingState(FSchemaBatch** Slots)
+{
+	(void)::UE::Core::FVisualizerDebuggingState::Assign(GBatchVisualizerGuid, Slots);
 }
 
 } // namespace DbgVis

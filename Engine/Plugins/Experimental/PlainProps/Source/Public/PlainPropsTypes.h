@@ -195,9 +195,11 @@ struct FSchemaId
 
 // Serialized struct id of a runtime FStructId
 struct FStructSchemaId : FSchemaId {};
+static void KeepDebugInfo(FStructSchemaId*) {};
 
 // Serialized enum id of a runtime FEnumId
 struct FEnumSchemaId : FSchemaId {};
+static void KeepDebugInfo(FEnumSchemaId*) {};
 
 //////////////////////////////////////////////////////////////////////////
 

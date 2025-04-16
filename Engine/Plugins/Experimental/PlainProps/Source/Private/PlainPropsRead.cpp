@@ -2,6 +2,7 @@
 
 #include "PlainPropsRead.h"
 #include "PlainPropsInternalRead.h"
+#include "PlainPropsVisualize.h"
 #include "Misc/Optional.h"
 
 #include <atomic>
@@ -46,6 +47,11 @@ class FReadSchemaRegistry
 	std::atomic<uint32> Counter{};
 
 public:
+	FReadSchemaRegistry()
+	{
+		DbgVis::AssignReadSchemasDebuggingState(reinterpret_cast<DbgVis::FSchemaBatch**>(Slots));
+	}
+
 	FSchemaBatchId Mount(const FSchemaBatch* Batch)
 	{
 		const uint32 Count = Counter.fetch_add(1, std::memory_order_relaxed);

@@ -4,6 +4,7 @@
 
 #include "PlainPropsBuild.h"
 #include "PlainPropsIndex.h"
+#include "PlainPropsRead.h"
 #include "Containers/Set.h"
 
 namespace PlainProps
@@ -64,6 +65,22 @@ struct FEnumSchema
 	FNameId Footer[0];
 };
 
+
+// Load.cpp
+
+struct FLoadStructPlan
+{
+	uint64					Handle;
+};
+
+struct FLoadBatch
+{
+	FSchemaBatchId			BatchId;
+	uint32					NumReadSchemas;
+	uint32					NumPlans;
+	FLoadStructPlan			Plans[0];
+};
+
 ////////////////////////////////////////////////////////////////////////////////
 
 struct FIdVisualizer
@@ -77,6 +94,8 @@ struct FIdVisualizer
 	static void KeepDebugInfo(DbgVis::FSchemaBatch*) {};
 	static void KeepDebugInfo(DbgVis::FStructSchema*) {};
 	static void KeepDebugInfo(DbgVis::FEnumSchema*) {};
+	static void KeepDebugInfo(DbgVis::FLoadStructPlan*) {};
+	static void KeepDebugInfo(DbgVis::FLoadBatch*) {};
 };
 
 class FIdScope
@@ -101,6 +120,8 @@ private:
 	FIdVisualizer					Current;
 	FIdVisualizer*					Previous;
 };
+
+void AssignReadSchemasDebuggingState(FSchemaBatch** Slots);
 
 } // namespace DbgVis
 
