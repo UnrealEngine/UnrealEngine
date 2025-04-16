@@ -4,6 +4,7 @@
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
+#include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
 #include "ChaosOutfitAsset/CollectionOutfitFacade.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
@@ -778,6 +779,49 @@ void UChaosOutfit::CopyTo(
 		OutSkeletalMeshRenderData.Get(),
 		OutMaterials,
 		OutOutfitCollection);
+}
+
+int32 UChaosOutfit::GetNumLods() const
+{
+	int32 NumLods = 0;
+	for (const FChaosOutfitPiece& Piece : Pieces)
+	{
+		NumLods = FMath::Max(Piece.Collections.Num(), NumLods);
+	}
+	return NumLods;
+}
+
+TArray<TSharedRef<const FManagedArrayCollection>> UChaosOutfit::GetClothCollections(int32 StartLodIndex) const
+{
+	int32 NumLods;
+	if (StartLodIndex == INDEX_NONE)
+	{
+		// Get all LODs
+		NumLods = GetNumLods();
+		StartLodIndex = 0;
+	}
+	else
+	{
+		NumLods = 1;
+	}
+
+	TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections;
+	ClothCollections.Reserve(NumLods * Pieces.Num());
+
+	TSharedRef<FManagedArrayCollection> EmptyClothCollection = MakeShared<FManagedArrayCollection>();
+	UE::Chaos::ClothAsset::FCollectionClothFacade ClothFacade(EmptyClothCollection);
+	ClothFacade.DefineSchema();
+
+	for (const FChaosOutfitPiece& Piece : Pieces)
+	{
+		for (int32 LodIndex = StartLodIndex; LodIndex < StartLodIndex + NumLods; ++LodIndex)
+		{
+			ClothCollections.Emplace(Piece.Collections.IsValidIndex(LodIndex) ?
+				Piece.Collections[LodIndex] :
+				EmptyClothCollection);
+		}
+	}
+	return ClothCollections;
 }
 
 bool UChaosOutfit::HasBodySize(const FString& SizeName) const

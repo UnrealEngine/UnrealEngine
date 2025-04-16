@@ -114,6 +114,12 @@ public:
 		return OutfitCollection;
 	}
 
+	/** Return the number of LODs (max LOD contained in any piece). */
+	int32 GetNumLods() const;
+
+	/** Return the outfit pieces cloth collections for all LODs. */
+	TArray<TSharedRef<const FManagedArrayCollection>> GetClothCollections(int32 LodIndex) const;
+
 	const FReferenceSkeleton& GetReferenceSkeleton() const
 	{
 		return ReferenceSkeleton;
