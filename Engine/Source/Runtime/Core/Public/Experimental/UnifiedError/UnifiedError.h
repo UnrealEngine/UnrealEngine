@@ -24,11 +24,13 @@ public:
 	static const FAnsiStringView GetErrorDetailsTypeNameAsString()
 	{
 		static_assert(deferred_false<T>::value, "All types are required to define DECLARE_ERRORSTRUCT_FEATURES to be used as a error context type");
+		return ANSITEXTVIEW("");
 	}
 
 	static const FAnsiStringView GetErrorContextTypeNameAsString()
 	{
 		static_assert(deferred_false<T>::value, "All types are required to define DECLARE_ERRORSTRUCT_FEATURES to be used as a error context type");
+		return ANSITEXTVIEW("");
 	}
 };
 
@@ -408,8 +410,8 @@ namespace UE::UnifiedError
 		CORE_API int32 GetErrorCode() const;
 		CORE_API int32 GetModuleId() const;
 
-		CORE_API const FAnsiStringView& GetErrorCodeString() const;
-		CORE_API const FAnsiStringView& GetModuleIdString() const;
+		CORE_API const FUtf8String GetErrorCodeString() const;
+		CORE_API const FUtf8String GetModuleIdString() const;
 
 		CORE_API void PushErrorDetails(TRefCountPtr<IErrorDetails> InErrorDetails);
 		template<typename DetailType>
@@ -452,8 +454,6 @@ namespace UE::UnifiedError
 		}
 
 		CORE_API void SerializeDetailsForLog(FCbWriter& Writer) const;
-
-		CORE_API TRefCountPtr<const FStaticErrorDetails> GetStaticErrorDetails() const;
 
 		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, FString& Result) const;
 		CORE_API bool GetDetailByKey(const FUtf8StringView& KeyName, FUtf8String& Result) const;

@@ -196,24 +196,18 @@ void FError::GetErrorProperties(IErrorPropertyExtractor& Visitor) const
 	ErrorDetails->GetErrorProperties(*this, Visitor);
 }
 
-TRefCountPtr<const FStaticErrorDetails> FError::GetStaticErrorDetails() const
+const FUtf8String FError::GetErrorCodeString() const
 {
-	TRefCountPtr<const IErrorDetails> InnerMostError = GetInnerMostErrorDetails();
-	check(InnerMostError.IsValid() && (InnerMostError->GetErrorDetailsTypeId() == FStaticErrorDetails::StaticGetErrorDetailsTypeId())); // innermost error should always be something static
-	TRefCountPtr<const FStaticErrorDetails> StaticErrorDetails((const FStaticErrorDetails*)InnerMostError.GetReference());
-	return StaticErrorDetails;
+	FUtf8String Result;
+	GetDetailByKey(UTF8TEXTVIEW("ErrorCodeString"), Result);
+	return Result;
 }
 
-const FAnsiStringView& FError::GetErrorCodeString() const
+const FUtf8String FError::GetModuleIdString() const
 {
-	TRefCountPtr<const FStaticErrorDetails> StaticErrorDetails = GetStaticErrorDetails();
-	return StaticErrorDetails->GetErrorCodeString();
-}
-
-const FAnsiStringView& FError::GetModuleIdString() const
-{
-	TRefCountPtr<const FStaticErrorDetails> StaticErrorDetails = GetStaticErrorDetails();
-	return StaticErrorDetails->GetModuleIdString();
+	FUtf8String Result;
+	GetDetailByKey(UTF8TEXTVIEW("ModuleIdString"), Result);
+	return Result;
 }
 
 // Structured logging FError integration
@@ -375,8 +369,10 @@ uint32 FErrorDetailsRegistry::RegisterDetails(const FAnsiStringView& ErrorDetail
 
 FString LexToString(const UE::UnifiedError::FError& Error)
 {
-	return FString::Printf(TEXT("%.*hs:%.*hs - %s"), 
-		Error.GetModuleIdString().Len(), Error.GetModuleIdString().GetData(),
-		Error.GetErrorCodeString().Len(), Error.GetErrorCodeString().GetData(),
+	
+	// TODO: daniel, switch to using structured logging output in the future instead of this
+	return FString::Printf(TEXT("%s:%s - %s"), 
+		UTF8_TO_TCHAR(*Error.GetModuleIdString()),
+		UTF8_TO_TCHAR(*Error.GetErrorCodeString()),
 		*Error.GetErrorMessage().ToString());
 }
