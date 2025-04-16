@@ -90,8 +90,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::ConvertData()
 
 	FResult Result = MakeValue();
 
-	bool bShouldRun = true;
-	while (bShouldRun)
+	while (true)
 	{
 		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> VideoSampleResult = VideoReader->Next();
 
