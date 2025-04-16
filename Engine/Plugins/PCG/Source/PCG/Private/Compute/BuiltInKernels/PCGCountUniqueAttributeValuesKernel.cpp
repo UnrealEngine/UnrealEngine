@@ -80,7 +80,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 			return false;
 		}
 
-		if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey)
+		if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey)
 		{
 			// Attribute value counting only currently supported for attributes of type StringKey.
 			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(

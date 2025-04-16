@@ -193,6 +193,22 @@ struct FPCGAttributeIdentifier
 		return OutMap;
 	}
 
+	FString ToString() const
+	{
+		if (!MetadataDomain.IsValid())
+		{
+			return TEXT("INVALID");
+		}
+		else if (MetadataDomain.IsDefault())
+		{
+			return Name.ToString();
+		}
+		else
+		{
+			return FString::Printf(TEXT("%s.%s"), *MetadataDomain.DebugName.ToString(), *Name.ToString());
+		}
+	}
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	FName Name = NAME_None;
 

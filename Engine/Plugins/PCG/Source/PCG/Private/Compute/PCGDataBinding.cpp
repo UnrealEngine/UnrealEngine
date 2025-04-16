@@ -11,7 +11,9 @@
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
+#include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
 void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGContext* InContext)
 {
@@ -299,14 +301,14 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 				for (FPCGKernelAttributeDesc& SourceAttrDesc : SourceDesc.AttributeDescs)
 				{
 					// Convert from absolute ID to index into metadata attributes.
-					const int32 SourceAttributeTableIndex = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(SourceAttrDesc.Index);
+					const int32 SourceAttributeTableIndex = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(SourceAttrDesc.AttributeId);
 					if (SourceAttributeTableIndex == INDEX_NONE)
 					{
 						// Invalid index means the attribute is a property rather than metadata.
 						continue;
 					}
 
-					const int32 ExistingAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.Name, SourceAttrDesc.Type);
+					const int32 ExistingAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.AttributeKey.Identifier, SourceAttrDesc.AttributeKey.Type);
 
 					if (ExistingAttributeIndex != SourceAttributeTableIndex)
 					{
@@ -317,16 +319,27 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 		}
 		else if (const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr)
 		{
-			TArray<FName> AttributeNames;
+			const FPCGMetadataDomainID DefaultDomain = Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
+			
+			TArray<FPCGAttributeIdentifier> AttributeIdentifiers;
 			TArray<EPCGMetadataTypes> AttributeTypes;
-			Metadata->GetAttributes(AttributeNames, AttributeTypes);
+			Metadata->GetAllAttributes(AttributeIdentifiers, AttributeTypes);
 
-			for (int Index = 0; Index < AttributeNames.Num(); ++Index)
+			// @todo_pcg: Attributes on other domains than the default are ignored at the moment, until we have a better way of representing
+			// different domains in the GPU header.
+			// It means those are lost.
+
+			for (int Index = 0; Index < AttributeIdentifiers.Num(); ++Index)
 			{
-				const FName AttributeName = AttributeNames[Index];
+				const FPCGAttributeIdentifier AttributeIdentifier = AttributeIdentifiers[Index];
+				if (!AttributeIdentifier.MetadataDomain.IsDefault() && AttributeIdentifier.MetadataDomain != DefaultDomain)
+				{
+					continue;
+				}
+					
 				const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
 
-				AttributeTable.AddAttribute(AttributeName, AttributeType);
+				AttributeTable.AddAttribute(AttributeIdentifier, AttributeType);
 			}
 		}
 	}
@@ -382,66 +395,50 @@ void UPCGDataBinding::AddInputDataStringsToTable()
 			{
 				continue;
 			}
+			
+			const FPCGMetadataDomainID DefaultDomain = Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
 
-			TArray<FName> AttributeNames;
+			TArray<FPCGAttributeIdentifier> AttributeIdentifiers;
 			TArray<EPCGMetadataTypes> AttributeTypes;
-			Metadata->GetAttributes(AttributeNames, AttributeTypes);
+			Metadata->GetAllAttributes(AttributeIdentifiers, AttributeTypes);
 
-			for (int AttributeIndex = 0; AttributeIndex < AttributeNames.Num(); ++AttributeIndex)
+			// Cache the keys to a given domain, so we don't recreate them
+			TMap<FPCGMetadataDomainID, TUniquePtr<const IPCGAttributeAccessorKeys>> AllKeys;
+
+			for (int AttributeIndex = 0; AttributeIndex < AttributeIdentifiers.Num(); ++AttributeIndex)
 			{
-				const FName AttributeName = AttributeNames[AttributeIndex];
+				// @todo_pcg: Attributes on other domains than the default are ignored at the moment, until we have a better way of representing
+				// different domains in the GPU header.
+				// It means those are lost.
+				const FPCGAttributeIdentifier AttributeIdentifier = AttributeIdentifiers[AttributeIndex];
+				if (!AttributeIdentifier.MetadataDomain.IsDefault() && AttributeIdentifier.MetadataDomain != DefaultDomain)
+				{
+					continue;
+				}
+				
 				const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[AttributeIndex]);
 
 				if (AttributeType == EPCGKernelAttributeType::StringKey || AttributeType == EPCGKernelAttributeType::Name)
 				{
-					const FPCGMetadataAttributeBase* AttributeBase = Metadata->GetConstAttribute(AttributeName);
-					if (!AttributeBase)
+					const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(AttributeIdentifier.MetadataDomain);
+					const FPCGMetadataAttributeBase* AttributeBase = MetadataDomain->GetConstAttribute(AttributeIdentifier.Name);
+					check(MetadataDomain && AttributeBase);
+
+					const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(AttributeBase, MetadataDomain);
+					TUniquePtr<const IPCGAttributeAccessorKeys>& Keys = AllKeys.FindOrAdd(AttributeIdentifier.MetadataDomain);
+					if (!Keys.IsValid())
 					{
-						UE_LOG(LogPCG, Warning, TEXT("Attribute '%s' not found."), *AttributeName.ToString());
-						continue;
+						FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(AttributeIdentifier.Name);
+						Data.Data->SetDomainFromDomainID(AttributeIdentifier.MetadataDomain, Selector);
+						Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Data.Data, Selector);
 					}
 
-					auto AddEntryToStringTable = [AttributeBase, &StringTable=StringTable](int64 InValueKey)
-					{
-						if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftObjectPath>::Id)
-						{
-							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(AttributeBase)->GetValue(InValueKey).ToString());
-						}
-						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id)
-						{
-							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FString>*>(AttributeBase)->GetValue(InValueKey));
-						}
-						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftClassPath>::Id)
-						{
-							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(AttributeBase)->GetValue(InValueKey).ToString());
-						}
-						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FName>::Id)
-						{
-							StringTable.AddUnique(static_cast<const FPCGMetadataAttribute<FName>*>(AttributeBase)->GetValue(InValueKey).ToString());
-						}
-						else
-						{
-							checkNoEntry();
-						}
-					};
+					check(Accessor && Keys);
 
-					if (const UPCGPointData* PointData = Cast<UPCGPointData>(Data.Data))
+					PCGMetadataElementCommon::ApplyOnAccessor<FString>(*Keys, *Accessor, [&StringTable = StringTable](FString&& InValue, int32)
 					{
-						for (const FPCGPoint& Point : PointData->GetPoints())
-						{
-							AddEntryToStringTable(AttributeBase->GetValueKey(Point.MetadataEntry));
-						}
-					}
-					else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(Data.Data))
-					{
-						const int32 NumElements = Metadata->GetItemCountForChild();
-
-						for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
-						{
-							AddEntryToStringTable(AttributeBase->GetValueKey(MetadataKey));
-						}
-					}
-					else { /** TODO: More attribute types! */ }
+						StringTable.AddUnique(std::move(InValue));
+					});
 				}
 			}
 		}

@@ -53,20 +53,35 @@ struct FPCGKernelAttributeKey
 
 	FPCGKernelAttributeKey() = default;
 
-	explicit FPCGKernelAttributeKey(FName InName, EPCGKernelAttributeType InType)
-		: Name(InName)
+	explicit FPCGKernelAttributeKey(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType)
+		: Identifier(InIdentifier)
 		, Type(InType)
 	{}
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	FName Name = NAME_None;
+	explicit FPCGKernelAttributeKey(const FPCGAttributePropertySelector& InSelector, EPCGKernelAttributeType InType);
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	/** To be called everytime the Selector changes, to update the Identifier. Return true if it has changed. */
+	bool UpdateIdentifierFromSelector();
+	
+	void SetSelector(const FPCGAttributePropertySelector& InSelector);
+
+	/** Cached identifier. Need to be updated if the Selector ever change. */
+	UPROPERTY()
+	FPCGAttributeIdentifier Identifier;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayAfter = "Attribute"))
 	EPCGKernelAttributeType Type = EPCGKernelAttributeType::Float;
+
+	bool IsValid() const;
 
 	bool operator==(const FPCGKernelAttributeKey& Other) const;
 
 	friend uint32 GetTypeHash(const FPCGKernelAttributeKey& In);
+
+protected:
+	/** Selector to specify which attribute to create and on which domain. At the moment, only support `@Data` domains or no domain (default one). */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
+	FPCGAttributePropertyOutputNoSourceSelector Name;
 };
 
 /** Table of attributes used in compute graph with helpers to get unique attribute ID used to read/write attribute in data collection buffers. */
@@ -79,10 +94,10 @@ struct FPCGKernelAttributeTable
 
 	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const;
 
-	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const;
+	int32 GetAttributeId(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType) const;
 
 	/** Adds an attribute of given name and type. Returns added attribute ID. */
-	int32 AddAttribute(FName InName, EPCGKernelAttributeType InType);
+	int32 AddAttribute(FPCGAttributeIdentifier InIdentifier, EPCGKernelAttributeType InType);
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	void DebugLog() const;
@@ -101,17 +116,15 @@ struct FPCGKernelAttributeDesc
 public:
 	FPCGKernelAttributeDesc() = default;
 
-	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FName InName)
-		: Index(InIndex)
-		, Type(InType)
-		, Name(InName)
+	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FPCGAttributeIdentifier InIdentifier)
+		: AttributeId(InIndex)
+		, AttributeKey(InIdentifier, InType)
 	{
 	}
 
-	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FName InName, const TArray<int32>* InUniqueStringKeys)
-		: Index(InIndex)
-		, Type(InType)
-		, Name(InName)
+	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FPCGAttributeIdentifier InIdentifier, const TArray<int32>* InUniqueStringKeys)
+		: AttributeId(InIndex)
+		, AttributeKey(InIdentifier, InType)
 	{
 		if (InUniqueStringKeys)
 		{
@@ -128,13 +141,9 @@ public:
 	bool operator==(const FPCGKernelAttributeDesc& Other) const;
 
 public:
-	// Attribute Id
-	// TODO: Rename to Id to disambiguate absolute attribute Id from index into metadata attribute table.
-	int32 Index = INDEX_NONE;
+	int32 AttributeId = INDEX_NONE;
 
-	EPCGKernelAttributeType Type = EPCGKernelAttributeType::Float;
-
-	FName Name = NAME_None;
+	FPCGKernelAttributeKey AttributeKey{};
 
 private:
 	/* All possible string keys arriving on this attribute (string keys are indices into the string table in the data binding). */
@@ -151,13 +160,15 @@ public:
 
 	uint64 ComputePackedSize() const;
 
-	bool HasMetadataAttributes() const;
+	bool HasElementsMetadataDomainAttributes() const;
 
-	bool ContainsAttribute(FName InAttributeName) const;
+	bool ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifier) const;
 
-	bool ContainsAttribute(FName InAttributeName, EPCGKernelAttributeType InAttributeType) const;
+	bool ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifier, EPCGKernelAttributeType InAttributeType) const;
 
 	void AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
+
+	int32 GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const;
 
 public:
 	EPCGDataType Type = EPCGDataType::Point;
@@ -196,11 +207,11 @@ struct FPCGDataCollectionDesc
 	/** Aggregate another data description. */
 	void Combine(const FPCGDataCollectionDesc& Other);
 
-	/** Get description of first attribute with matching name in input data. Returns true if such an attribute found and also signals whether multiple matching attributes
+	/** Get description of first attribute with matching identifier in input data. Returns true if such an attribute found and also signals whether multiple matching attributes
 	* with conflicting names are present. */
-	bool GetAttributeDesc(FName InAttributeName, FPCGKernelAttributeDesc& OutAttributeDesc, bool &bOutConflictingTypesFound) const;
+	bool GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool &bOutConflictingTypesFound) const;
 
-	bool ContainsAttributeOnAnyData(FName InAttributeName) const;
+	bool ContainsAttributeOnAnyData(FPCGAttributeIdentifier InAttributeIdentifier) const;
 
 	/** Makes attribute present on all data. If data has existing attribute with same name then the given type will be applied. */
 	void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);

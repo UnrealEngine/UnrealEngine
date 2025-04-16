@@ -880,6 +880,23 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 
 void UPCGCustomHLSLSettings::UpdateAttributeKeys()
 {
+	// Make sure all the output attributes are up-to-date on their identifiers.
+	// Need to modify it if it ever changes for undo/redo support.
+	
+	Modify(/*bAlwaysMarkDirty=*/false);
+	bool bMarkedDirty = false;
+	for (FPCGPinPropertiesGPU& OutputPin : OutputPins)
+	{
+		for (FPCGKernelAttributeKey& AttributeKey : OutputPin.PropertiesGPU.CreatedKernelAttributeKeys)
+		{
+			if (AttributeKey.UpdateIdentifierFromSelector() && !bMarkedDirty)
+			{
+				bMarkedDirty = true;
+				MarkPackageDirty();
+			}
+		}
+	}
+	
 	KernelAttributeKeys.Reset();
 	PinToAttributeKeys.Reset();
 
@@ -923,12 +940,16 @@ void UPCGCustomHLSLSettings::UpdateAttributeKeys()
 		// Add the attribute if it hasn't already been referenced.
 		FPCGKernelAttributeKey Key;
 		Key.Type = static_cast<EPCGKernelAttributeType>(AttributeType);
-		Key.Name = FName(*NameStr);
-		KernelAttributeKeys.AddUnique(Key);
+		Key.SetSelector(FPCGAttributePropertySelector::CreateSelectorFromString(NameStr));
+		
+		if (Key.IsValid())
+		{
+			KernelAttributeKeys.AddUnique(Key);
 
-		// Add an entry mapping this pin to the referenced attribute, if the entry doesn't already exist.
-		TArray<TTuple<FPCGKernelAttributeKey, bool>>& Keys = PinToAttributeKeys.FindOrAdd(FName(*PinStr));
-		Keys.AddUnique(MakeTuple(Key, false));
+			// Add an entry mapping this pin to the referenced attribute, if the entry doesn't already exist.
+			TArray<TTuple<FPCGKernelAttributeKey, bool>>& Keys = PinToAttributeKeys.FindOrAdd(FName(*PinStr));
+			Keys.AddUnique(MakeTuple(Key, false));
+		}
 	}
 
 	// Process each output pin for any new attributes they want to create.

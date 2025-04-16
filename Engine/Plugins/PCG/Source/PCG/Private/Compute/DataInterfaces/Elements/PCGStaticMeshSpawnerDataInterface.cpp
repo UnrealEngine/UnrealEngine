@@ -336,9 +336,9 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 			for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
 			{
-				if (AttributeDesc.Name == SelectorName && AttributeDesc.Type == EPCGKernelAttributeType::StringKey)
+				if (AttributeDesc.AttributeKey.Identifier.Name == SelectorName && AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey)
 				{
-					SelectorAttributeId = AttributeDesc.Index;
+					SelectorAttributeId = AttributeDesc.AttributeId;
 					break;
 				}
 			}
@@ -542,15 +542,15 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 				for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
 				{
-					if (AttributeDesc.Name == SelectorName)
+					if (AttributeDesc.AttributeKey.Identifier.Name == SelectorName)
 					{
-						if (AttributeDesc.Type == EPCGKernelAttributeType::StringKey)
+						if (AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey)
 						{
 							for (int32 AttributeStringKeyValue : AttributeDesc.GetUniqueStringKeys())
 							{
 								if (AttributeStringKeyValue > 0)
 								{
-									StringKeyToInstanceCount.FindOrAdd(AttributeStringKeyValue, 0) += Desc.ElementCount;
+									StringKeyToInstanceCount.FindOrAdd(AttributeStringKeyValue, 0) += Desc.GetElementCountForAttribute(AttributeDesc);
 								}
 							}
 

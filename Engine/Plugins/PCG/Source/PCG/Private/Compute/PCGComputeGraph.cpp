@@ -223,9 +223,9 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 				}
 
 				UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tUniqueStringKeys%s"),
-					AttributeDesc.Index,
-					*AttributeDesc.Name.ToString(),
-					*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.Type)).ToString(),
+					AttributeDesc.AttributeId,
+					*AttributeDesc.AttributeKey.Identifier.ToString(),
+					*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.AttributeKey.Type)).ToString(),
 					UniqueStringKeys.IsEmpty() ? TEXT(": ") : *UniqueStringKeys);
 			}
 
@@ -314,7 +314,7 @@ bool UPCGComputeGraph::ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedDa
 		{
 			for (FPCGKernelAttributeDesc& AttrDesc : OutDescription.AttributeDescs)
 			{
-				const int32 Index = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.Index);
+				const int32 Index = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.AttributeId);
 				if (Index == INDEX_NONE)
 				{
 					continue;
@@ -324,7 +324,7 @@ bool UPCGComputeGraph::ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedDa
 				{
 					const int32 NewId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(*AttributeIndex);
 					//UE_LOG(LogPCG, Warning, TEXT("Remapped attribute '%s' ID: %d -> %d"), *AttrDesc.Name.ToString(), AttrDesc.Index, NewId);
-					AttrDesc.Index = NewId;
+					AttrDesc.AttributeId = NewId;
 				}
 			}
 		}

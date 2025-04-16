@@ -70,7 +70,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 			return false;
 		}
 
-		if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey)
+		if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey)
 		{
 			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
 				LOCTEXT("PartitionAttributeTypeInvalid", "Attribute '{0}' not usable for partitioning, only attributes of type String Key are currently supported."),
@@ -119,7 +119,7 @@ bool UPCGMetadataPartitionKernel::ComputeOutputBindingDataDesc(const UPCGCompute
 				// Set the unique string keys to reflect the partition operation.
 				for (FPCGKernelAttributeDesc& AttrDesc : Desc.AttributeDescs)
 				{
-					if (AttrDesc.Index == PartitionAttributeId)
+					if (AttrDesc.AttributeId == PartitionAttributeId)
 					{
 						AttrDesc.SetStringKeys(MakeArrayView(&StringKeyValue, 1));
 						break;

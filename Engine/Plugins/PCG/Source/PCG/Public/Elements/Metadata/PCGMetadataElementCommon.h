@@ -130,7 +130,7 @@ namespace PCGMetadataElementCommon
 	/**
 	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values get from the accessor.
 	* ChunkSize influence the max number of values to get in one go with GetRange.
-	* Callback should have a signature: void(const T& Value, int32 Index)
+	* Callback should have a signature: void(const T& Value, int32 Index) / void(T Value, int32 Index)
 	* Return false if it process nothing.
 	*/
 	template <typename T, typename Func>
@@ -140,7 +140,8 @@ namespace PCGMetadataElementCommon
 		{
 			for (int32 j = 0; j < Range; ++j)
 			{
-				Callback(View[j], Start + j);
+				// We can move the value since we don't use it afterward. If the callback is taking a const ref, it's fine.
+				Callback(std::move(View[j]), Start + j);
 			}
 		};
 
@@ -252,7 +253,7 @@ namespace PCGMetadataElementCommon
 	/**
 	* Iterate over the full range of the keys (if Count is negative, otherwise, as many times as Count), calling the callback with values get from multiple accessor.
 	* ChunkSize influence the max number of values to get in one go with GetRange.
-	* Callback should have a signature: void(const T&... Values, int32 Index)
+	* Callback should have a signature: void(const T&... Values, int32 Index) / void(T... Values, int32 Index)
 	* Return false if it process nothing.
 	*/
 	template <typename ...T, typename Func = TFunction<void(const T&..., int32 Index)>>
@@ -262,7 +263,8 @@ namespace PCGMetadataElementCommon
 		{
 			for (int32 j = 0; j < Range; ++j)
 			{
-				Callback(Views[j]..., Start + j);
+				// We can move the value since we don't use it afterward. If the callback is taking a const ref, it's fine.
+				Callback(std::move(Views[j])..., Start + j);
 			}
 		};
 

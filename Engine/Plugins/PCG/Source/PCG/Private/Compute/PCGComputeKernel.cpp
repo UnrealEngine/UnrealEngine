@@ -118,12 +118,12 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		{
 			for (const FPCGKernelAttributeDesc& InAttrDesc : InDataDesc.AttributeDescs)
 			{
-				if (InAttrDesc.Index >= PCGComputeConstants::NUM_RESERVED_ATTRS
+				if (InAttrDesc.AttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS
 					&& !OutDataDesc.AttributeDescs.ContainsByPredicate([InAttrDesc](const FPCGKernelAttributeDesc& OutAttrDesc)
 						{
 							// Note: We shouldn't need to check for uniqueness of attr Index, since attributes should all have unique index via
 							// the GlobalAttributeLookupTable
-							return InAttrDesc.Name == OutAttrDesc.Name;
+							return InAttrDesc.AttributeKey.Identifier == OutAttrDesc.AttributeKey.Identifier;
 						}))
 				{
 					OutDataDesc.AttributeDescs.Emplace(InAttrDesc);

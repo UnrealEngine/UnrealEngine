@@ -170,7 +170,7 @@ void FPCGObjectSingleOverride::GatherAllOverridesToLoad(TArray<FSoftObjectPath>&
 		return;
 	}
 
-	PCGMetadataElementCommon::ApplyOnAccessor<FSoftObjectPath>(*InputKeys, *ObjectOverrideInputAccessor, [&OutObjectsToLoad](FSoftObjectPath& Value, int32 Index)
+	PCGMetadataElementCommon::ApplyOnAccessor<FSoftObjectPath>(*InputKeys, *ObjectOverrideInputAccessor, [&OutObjectsToLoad](FSoftObjectPath&& Value, int32 Index)
 	{
 		// Only keep valid paths
 		if (!Value.IsNull())

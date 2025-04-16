@@ -22,11 +22,6 @@ namespace PCGCustomHLSLKernel
 	constexpr TCHAR AttributeFunctionGet[] = { TEXT("Get") };
 	constexpr TCHAR AttributeFunctionSet[] = { TEXT("Set") };
 
-	FString GetKernelAttributeKeyAsString(const FPCGKernelAttributeKey& Key)
-	{
-		return FString::Format(TEXT("'{0}'"), { Key.Name.ToString() });
-	}
-
 	FString GetDataTypeString(EPCGDataType Type)
 	{
 		const UEnum* DataTypeEnum = StaticEnum<EPCGDataType>();
@@ -191,7 +186,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 
 				if (AttributeId != INDEX_NONE)
 				{
-					const FPCGKernelAttributeDesc AttributeDesc(AttributeId, AttributeKey.Type, AttributeKey.Name);
+					const FPCGKernelAttributeDesc AttributeDesc(AttributeId, AttributeKey.Type, AttributeKey.Identifier);
 					DataDesc.AttributeDescs.AddUnique(AttributeDesc);
 				}
 			}
@@ -207,7 +202,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 	{
 		auto HasStringKey = [](const FPCGKernelAttributeDesc& InAttributeDesc)
 			{
-				return InAttributeDesc.Type == EPCGKernelAttributeType::StringKey || InAttributeDesc.Type == EPCGKernelAttributeType::Name;
+				return InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name;
 			};
 
 		if (DataDesc.AttributeDescs.FindByPredicate(HasStringKey))
@@ -234,7 +229,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 			{
 				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 				{
-					bFoundStringKeyAttribute |= (AttributeDesc.Type == EPCGKernelAttributeType::StringKey || AttributeDesc.Type == EPCGKernelAttributeType::Name);
+					bFoundStringKeyAttribute |= (AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name);
 				}
 			}
 
@@ -250,7 +245,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 			{
 				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
 				{
-					if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey && AttributeDesc.Type != EPCGKernelAttributeType::Name)
+					if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey && AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::Name)
 					{
 						continue;
 					}
@@ -265,8 +260,8 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 						{
 							for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.AttributeDescs)
 							{
-								const bool bIsString = InputAttributeDesc.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.Type == EPCGKernelAttributeType::Name;
-								if (bIsString && InputAttributeDesc.Name == AttributeDesc.Name)
+								const bool bIsString = InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name;
+								if (bIsString && InputAttributeDesc.AttributeKey.Identifier == AttributeDesc.AttributeKey.Identifier)
 								{
 									AttributeDesc.AddUniqueStringKeys(InputAttributeDesc.GetUniqueStringKeys());
 									bFoundMatchingAttribute = true;
@@ -288,7 +283,7 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 							{
 								for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.AttributeDescs)
 								{
-									if (InputAttributeDesc.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.Type == EPCGKernelAttributeType::Name)
+									if (InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name)
 									{
 										AttributeDesc.AddUniqueStringKeys(InputAttributeDesc.GetUniqueStringKeys());
 									}
@@ -879,7 +874,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 #if PCG_KERNEL_LOGGING_ENABLED
 			StaticLogEntries.Emplace(FText::Format(
 				LOCTEXT("InvalidAttributeTypeNone", "Attribute '{0}' has invalid GPU attribute type '{1}', check the 'Attributes to Create' array on your pins."),
-				FText::FromName(AttributeKey.Name),
+				FText::FromName(AttributeKey.Identifier.Name),
 				FText::FromString(AttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeKey.Type)))),
 				EPCGKernelLogVerbosity::Error);
 #endif
@@ -975,8 +970,8 @@ void UPCGCustomHLSLKernel::ProcessShaderSource(const UPCGComputeGraph* InCompute
 				break;
 			}
 
-			const FPCGKernelAttributeKey AttributeKey(FName(*ParsedFunction.AttributeName), static_cast<EPCGKernelAttributeType>(AttrType));
-			const FString SourceDefinition = PCGCustomHLSLKernel::GetKernelAttributeKeyAsString(AttributeKey);
+			const FPCGKernelAttributeKey AttributeKey(FPCGAttributePropertySelector::CreateSelectorFromString(*ParsedFunction.AttributeName), static_cast<EPCGKernelAttributeType>(AttrType));
+			const FString SourceDefinition = FString::Format(TEXT("'{0}'"), { ParsedFunction.AttributeName });
 
 			const int32 AttributeIndex = InComputeGraph->GetStaticAttributeTable().GetAttributeId(AttributeKey);
 			const int32 ReplaceStartIndex = InOutSource.Find(SourceDefinition, ESearchCase::CaseSensitive, ESearchDir::FromStart, ParsedFunction.MatchBeginning);
@@ -1248,18 +1243,18 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 				}
 
 				const FPCGKernelAttributeDesc* AttrDesc = nullptr;
-				const FName AttrName = FName(*AttributeName);
+				const FPCGKernelAttributeKey AttrKey(FPCGAttributePropertySelector::CreateSelectorFromString(AttributeName), static_cast<EPCGKernelAttributeType>(AttrType));
 				bool bFoundMatchingAttributeName = false;
 
 				// Verify that the attribute exists on at least one data in pin data collection.
 				for (const FPCGDataDesc& DataDesc : PinDesc->DataDescs)
 				{
-					AttrDesc = DataDesc.AttributeDescs.FindByPredicate([AttrName, AttrType, &bFoundMatchingAttributeName](const FPCGKernelAttributeDesc& Desc)
+					AttrDesc = DataDesc.AttributeDescs.FindByPredicate([&AttrKey, &bFoundMatchingAttributeName](const FPCGKernelAttributeDesc& Desc)
 					{
-						const bool bAttributeNameMatches = Desc.Name == AttrName;
+						const bool bAttributeNameMatches = Desc.AttributeKey.Identifier == AttrKey.Identifier;
 						bFoundMatchingAttributeName |= bAttributeNameMatches;
 
-						return bAttributeNameMatches && Desc.Type == static_cast<EPCGKernelAttributeType>(AttrType);
+						return bAttributeNameMatches && Desc.AttributeKey.Type == AttrKey.Type;
 					});
 
 					if (AttrDesc)
@@ -1278,7 +1273,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 							*OutErrorText = FText::Format(
 								LOCTEXT("InvalidAttributeType", "Tried to call attribute function '{0}' on attribute '{1}' which is not of type '{2}'."),
 								ConstructFunctionText(),
-								FText::FromName(AttrName),
+								FText::FromString(AttributeName),
 								FText::FromString(TypeStr));
 						}
 						else
@@ -1286,7 +1281,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 							*OutErrorText = FText::Format(
 								LOCTEXT("InvalidAttributeDNE", "Tried to call attribute function '{0}' on attribute '{1}' which does not exist."),
 								ConstructFunctionText(),
-								FText::FromName(AttrName),
+								FText::FromString(AttributeName),
 								FText::FromString(TypeStr));
 						}
 					}

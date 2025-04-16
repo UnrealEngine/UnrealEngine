@@ -57,13 +57,13 @@ bool UPCGDataNumKernel::IsKernelDataValid(FPCGContext* InContext) const
 		{
 			FPCGKernelAttributeDesc AttributeDesc;
 			bool bConflictingTypesFound = false;
-			if (OutputDataDesc->GetAttributeDesc(OutCountAttributeKey.Name, AttributeDesc, bConflictingTypesFound))
+			if (OutputDataDesc->GetAttributeDesc(OutCountAttributeKey.Identifier, AttributeDesc, bConflictingTypesFound))
 			{
 				if (OutCountAttributeKey.Type == EPCGKernelAttributeType::Invalid)
 				{
 					PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 						LOCTEXT("InvalidAttributeKeyType", "Output attribute for the count could not be created with an 'invalid' type."),
-						FText::FromName(OutCountAttributeKey.Name)));
+						FText::FromString(OutCountAttributeKey.Identifier.ToString())));
 
 					return false;
 				}
@@ -74,7 +74,7 @@ bool UPCGDataNumKernel::IsKernelDataValid(FPCGContext* InContext) const
 			{
 				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
 					LOCTEXT("AttributeMissing", "Output attribute '{0}' not found."),
-					FText::FromName(OutCountAttributeKey.Name)));
+					FText::FromString(OutCountAttributeKey.Identifier.ToString())));
 
 				return false;
 			}
