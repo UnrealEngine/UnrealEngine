@@ -52,8 +52,15 @@ struct ENHANCEDINPUT_API FMapPlayerKeyArgs final
 {
 	GENERATED_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMapPlayerKeyArgs();	
-	
+	~FMapPlayerKeyArgs() = default;
+	FMapPlayerKeyArgs(const FMapPlayerKeyArgs&) = default;
+	FMapPlayerKeyArgs(FMapPlayerKeyArgs&&) = default;
+	FMapPlayerKeyArgs& operator=(const FMapPlayerKeyArgs&) = default;
+	FMapPlayerKeyArgs& operator=(FMapPlayerKeyArgs&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/**
 	 * The name of the mapping for this key. This is either the default mapping name from an Input Action asset, or one
 	 * that is overridden in the Input Mapping Context.
@@ -74,8 +81,17 @@ struct ENHANCEDINPUT_API FMapPlayerKeyArgs final
 	FName HardwareDeviceId;
 
 	/** The Key Mapping Profile identifier that this mapping should be set on. If this is empty, then the currently equipped profile will be used. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enhanced Input|User Settings")
+	UE_DEPRECATED(5.6, "Use ProfileIdString instead.")	
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ProfileIdString instead."))
 	FGameplayTag ProfileId;
+
+	/**
+	 * The Key Mapping Profile identifier that this mapping should be set on.
+	 *
+	 * If this is empty, then the currently equipped profile will be used.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enhanced Input|User Settings")
+	FString ProfileIdString;
 
 	/** If there is not a player mapping already with the same Slot and Hardware Device ID, then create a new mapping for this slot. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Enhanced Input|User Settings")
@@ -305,9 +321,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
 	virtual void SetDisplayName(const FText& NewDisplayName);
-	
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
+
+	UE_DEPRECATED(5.6, "Use GetProfileIdString instead")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings", meta=(DeprecatedFunction, DeprecationMessage = "Use GetProfileIdString instead"))
 	const FGameplayTag& GetProfileIdentifer() const;
+
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
+	const FString& GetProfileIdString() const;
 
 	/** Get the localized display name for this profile */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
@@ -414,8 +434,13 @@ protected:
 	virtual void UnEquipProfile();
 	
 	/** The ID of this profile. This can be used by each Key Mapping to filter down which profile is required for it be equipped. */
-	UPROPERTY(BlueprintReadOnly, SaveGame, EditAnywhere, Category="Enhanced Input|User Settings")
+	UE_DEPRECATED(5.6, "Use ProfileIdentifierString instead")	
+	UPROPERTY(SaveGame, meta=(DeprecatedProperty, DeprecationMessage = "Use ProfileIdentifierString"))
 	FGameplayTag ProfileIdentifier;
+
+	/** The ID of this profile. This can be used by each Key Mapping to filter down which profile is required for it be equipped. */
+	UPROPERTY(BlueprintReadOnly, SaveGame, EditAnywhere, Category="Enhanced Input|User Settings")
+	FString ProfileIdentifierString;
 
 	/** The platform user id of the owning Local Player of this profile. */
 	UPROPERTY(Transient, BlueprintReadOnly, VisibleAnywhere, Category="Enhanced Input|User Settings")
@@ -439,14 +464,26 @@ struct ENHANCEDINPUT_API FPlayerMappableKeyProfileCreationArgs final
 {
 	GENERATED_BODY()
 	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPlayerMappableKeyProfileCreationArgs();
+	~FPlayerMappableKeyProfileCreationArgs() = default;
+	FPlayerMappableKeyProfileCreationArgs(const FPlayerMappableKeyProfileCreationArgs&) = default;
+	FPlayerMappableKeyProfileCreationArgs(FPlayerMappableKeyProfileCreationArgs&&) = default;
+	FPlayerMappableKeyProfileCreationArgs& operator=(const FPlayerMappableKeyProfileCreationArgs&) = default;
+	FPlayerMappableKeyProfileCreationArgs& operator=(FPlayerMappableKeyProfileCreationArgs&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Enhanced Input|User Settings")
 	TSubclassOf<UEnhancedPlayerMappableKeyProfile> ProfileType;
 	
-	/** The uniqiue identifier that this profile should have */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Enhanced Input|User Settings")
+	/** The unique identifier that this profile should have */
+	UE_DEPRECATED(5.6, "Use ProfileStringIdentifier instead.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use ProfileStringIdentifier instead."))
 	FGameplayTag ProfileIdentifier;
+
+	/** The unique identifier that this profile should have */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Enhanced Input|User Settings")
+	FString ProfileStringIdentifier;
 
 	/** The user ID of the ULocalPlayer that this profile is associated with */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Enhanced Input|User Settings")
@@ -614,8 +651,18 @@ public:
 	 * @param ProfileId		The ID of the key profile to reset
 	 * @param FailureReason	Populated with failure reasons if the operation fails.
 	 */
+	UE_DEPRECATED(5.6, "Use the version which takes an FString instead.")
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (AutoCreateRefTerm = "FailureReason"))
-	virtual void ResetKeyProfileToDefault(const FGameplayTag& ProfileId, FGameplayTagContainer& FailureReason);
+	virtual void ResetKeyProfileToDefault(const FGameplayTag& ProfileId, FGameplayTagContainer& FailureReason) final;
+
+	/**
+	 * Resets the given key profile to default key mappings
+	 *
+	 * @param ProfileId		The ID of the key profile to reset
+	 * @param FailureReason	Populated with failure reasons if the operation fails.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (AutoCreateRefTerm = "FailureReason"))
+	virtual void ResetKeyProfileIdToDefault(const FString& ProfileId, FGameplayTagContainer& FailureReason);
 
 	/** Returns a set of all player key mappings for the given mapping name. */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
@@ -636,27 +683,56 @@ public:
 	/**
 	 * Changes the currently active key profile to the one with the given name. Returns true if the operation was successful.
 	 */
+	UE_DEPRECATED(5.6, "Use the version that takes an FString instead.")
+	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(ReturnDisplayName = "Was Successful", DeprecatedFunction, DeprecationMessage="Use the version that takes an FString instead."))
+	virtual bool SetKeyProfile(const FGameplayTag& InProfileId) final;
+
+	/**
+	 * Changes the currently active key profile to the one with the given name. Returns true if the operation was successful.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(ReturnDisplayName = "Was Successful"))
-	virtual bool SetKeyProfile(const FGameplayTag& InProfileId);
+	virtual bool SetActiveKeyProfile(const FString& InProfileId);
 	
 	/** Gets the currently selected key profile */
+	UE_DEPRECATED(5.6, "Use GetActiveKeyProfileId instead ")
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	virtual const FGameplayTag& GetCurrentKeyProfileIdentifier() const;
+	virtual const FGameplayTag& GetCurrentKeyProfileIdentifier() const final;
+
+	/** Gets the currently selected key profile */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
+	virtual const FString& GetActiveKeyProfileId() const;
 
 	/** Get the current key profile that the user has set */
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
+	UE_DEPRECATED(5.6, "Use GetActiveKeyProfile instead.")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings", meta=(DeprecatedFunction, DeprecationMessage="Use GetActiveKeyProfile"))
 	UEnhancedPlayerMappableKeyProfile* GetCurrentKeyProfile() const;
 
+	/** Get the currently active key profile that the user has set */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
+	UEnhancedPlayerMappableKeyProfile* GetActiveKeyProfile() const;
+
 	/** Get the current key profile that the user has set */
-	template<class T>
+	template<class T> UE_DEPRECATED(5.6, "Use GetActiveKeyProfileAs instead.")
 	inline T* GetCurrentKeyProfileAs() const
 	{
 		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
-		return Cast<T>(GetCurrentKeyProfile());
+		return Cast<T>(GetActiveKeyProfile());
+	}
+
+	/** Get the current key profile that the user has set, casted to type T */
+	template<class T>
+	inline T* GetActiveKeyProfileAs() const
+	{
+		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
+		return Cast<T>(GetActiveKeyProfile());
 	}
 
 	/** Returns all player saved key profiles */
+	UE_DEPRECATED(5.6, "Use GetAllAvailableKeyProfiles instead.")
 	const TMap<FGameplayTag, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& GetAllSavedKeyProfiles() const;
+
+	/** Returns all player saved key profiles */
+	const TMap<FString, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& GetAllAvailableKeyProfiles() const;
 
 	/**
 	 * Creates a new profile with this name and type.
@@ -665,15 +741,28 @@ public:
 	virtual UEnhancedPlayerMappableKeyProfile* CreateNewKeyProfile(const FPlayerMappableKeyProfileCreationArgs& InArgs);
 
 	/** Returns the key profile with the given name if one exists. Null if one doesn't exist */
+	UE_DEPRECATED(5.6, "Use the version which takes an FString instead")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings", meta=(DeprecatedFunction, DeprecationMessage="Use the version which takes a String instead"))
+	virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithIdentifier(const FGameplayTag& ProfileId) const final;
+
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithIdentifier(const FGameplayTag& ProfileId) const;
+	virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithId(const FString& ProfileId) const;
 
 	/** Returns the key profile with the given name if one exists. Null if one doesn't exist */
 	template<class T>
+	UE_DEPRECATED(5.6, "Use the version which takes an FString instead.")
 	inline T* GetKeyProfileWithIdentifierAs(const FGameplayTag& ProfileId) const
 	{
 		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
-		return Cast<T>(GetKeyProfileWithIdentifier(ProfileId));
+		return Cast<T>(GetKeyProfileWithId(ProfileId.ToString()));
+	}
+
+	/** Returns the key profile with the given name if one exists. Null if one doesn't exist */
+	template<class T>
+	inline T* GetKeyProfileWithIdAs(const FString& ProfileId) const
+	{
+		static_assert(TIsDerivedFrom<T, UEnhancedPlayerMappableKeyProfile>::IsDerived, "T must be a UEnhancedPlayerMappableKeyProfile-based type!");
+		return Cast<T>(GetKeyProfileWithId(ProfileId));
 	}
 
 	// Registering input mapping contexts for access to them from your UI,
@@ -742,19 +831,33 @@ protected:
 	
 	/** 
 	* Provides a space for subclasses to add additional debug info if desired.
-	* By default this will draw info about all player mapped keys.
+	* By default, this will draw info about all player mapped keys.
 	*/
 	virtual void ShowDebugInfoInternal(UCanvas* Canvas) const;
 
 	/** The current key profile that is equipped by the user. */
-	UPROPERTY(SaveGame)
+	UE_DEPRECATED(5.6, "Use the CurrentProfileIdentifierString instead.")
+	UPROPERTY(SaveGame, meta=(DeprecatedProperty))
 	FGameplayTag CurrentProfileIdentifier;
+	
+	/**
+	 * The current key profile that is equipped by the user.
+	 */
+	UPROPERTY(SaveGame)
+	FString CurrentProfileIdentifierString;
 	
 	/**
 	 * All of the known Key Profiles for this user, including the currently active profile.
 	 */
+	UE_DEPRECATED(5.6, "Use the CurrentProfileIdentifierString instead.")
 	UPROPERTY(Transient)
 	TMap<FGameplayTag, TObjectPtr<UEnhancedPlayerMappableKeyProfile>> SavedKeyProfiles;
+
+	/**
+	 * All of the known Key Profiles for this user, including the currently active profile.
+	 */
+	UPROPERTY(Transient)
+	TMap<FString, TObjectPtr<UEnhancedPlayerMappableKeyProfile>> SavedKeyProfilesMap;
 	
 	/** The owning Local Player object of these settings */
 	UPROPERTY(Transient)

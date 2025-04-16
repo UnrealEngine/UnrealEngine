@@ -644,7 +644,7 @@ bool UVCamComponent::AddInputProfileWithCurrentlyActiveMappings(const FName Prof
 
 					if (const UEnhancedInputUserSettings* Settings = EnhancedInputSubsystemInterface->GetUserSettings())
 					{
-						if (const UEnhancedPlayerMappableKeyProfile* KeyProfile = Settings->GetCurrentKeyProfile())
+						if (const UEnhancedPlayerMappableKeyProfile* KeyProfile = Settings->GetActiveKeyProfile())
 						{
 							FPlayerMappableKeyQueryOptions Opts = {};
 							Opts.MappingName = MappingName;
@@ -708,7 +708,7 @@ FKey UVCamComponent::GetPlayerMappedKey(const FName MappingName) const
 	{
 		if (const UEnhancedInputUserSettings* Settings = EnhancedInputSubsystemInterface->GetUserSettings())
 		{
-			if (const UEnhancedPlayerMappableKeyProfile* KeyProfile = Settings->GetCurrentKeyProfile())
+			if (const UEnhancedPlayerMappableKeyProfile* KeyProfile = Settings->GetActiveKeyProfile())
 			{
 				FPlayerMappableKeyQueryOptions Opts = {};
 				Opts.MappingName = MappingName;
@@ -1249,7 +1249,7 @@ void UVCamComponent::ApplyInputProfile()
 
 		// ... after registration set their defaults ...
 		FGameplayTagContainer FailureReason;
-		Settings->ResetKeyProfileToDefault(Settings->GetCurrentKeyProfileIdentifier(), FailureReason);
+		Settings->ResetKeyProfileIdToDefault(Settings->GetActiveKeyProfileId(), FailureReason);
 
 		// ... and then apply only the settings in InputProfile
 		for (const TPair<FName, FKey>& MappableKeyOverride : InputProfile.MappableKeyOverrides)

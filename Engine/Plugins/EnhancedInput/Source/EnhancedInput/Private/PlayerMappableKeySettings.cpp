@@ -22,6 +22,27 @@ EDataValidationResult UPlayerMappableKeySettings::IsDataValid(FDataValidationCon
 	return Result;
 }
 
+#if WITH_EDITOR
+void UPlayerMappableKeySettings::PostLoad()
+{
+	UObject::PostLoad();
+
+	// Move any gameplay tag profiles into the new string based system
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!SupportedKeyProfiles.IsEmpty())
+	{
+		for (const FGameplayTag& Tag : SupportedKeyProfiles)
+		{
+			SupportedKeyProfileIds.Add(Tag.ToString());
+		}
+
+		// Empty the old data so it doesn't happen every time we run post load.
+		SupportedKeyProfiles = FGameplayTagContainer::EmptyContainer;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+#endif
+
 const TArray<FName>& UPlayerMappableKeySettings::GetKnownMappingNames()
 {
 	static TArray<FName> OutNames;

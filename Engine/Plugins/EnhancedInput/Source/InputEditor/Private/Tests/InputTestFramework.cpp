@@ -36,7 +36,7 @@ void UMockedEnhancedInputSubsystem::InitalizeUserSettings()
 void UMockInputUserSettings::Initialize(ULocalPlayer* LP)
 {
 	// Create a default key mapping profile in the case where one doesn't exist
-	if (!GetCurrentKeyProfile())
+	if (!GetActiveKeyProfile())
 	{
 		FPlayerMappableKeyProfileCreationArgs Args = {};
 		Args.bSetAsCurrentProfile = true;

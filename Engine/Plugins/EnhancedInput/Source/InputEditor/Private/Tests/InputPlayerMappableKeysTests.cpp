@@ -139,7 +139,7 @@ bool FRegisterIMCTest::RunTest(const FString& Parameters)
 		TestEqual("Num Registered Contexts", RegisteredContexts.Num(), 1);
 
 		// We should have 3 registered key mappings here, one for each action that was mapped in the IMC
-		const UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+		const UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 		TestNotNull("Current Key Profile", Profile);
 
 		// We expect 3 mapping rows, one for each mapping in the IMC
@@ -166,7 +166,7 @@ bool FRegisterIMCTest::RunTest(const FString& Parameters)
 		const TSet<TObjectPtr<const UInputMappingContext>>& RegisteredContexts = Settings->GetRegisteredInputMappingContexts();
 		TestEqual("Num Registered Contexts", RegisteredContexts.Num(), 2);
 
-		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 		TestNotNull("Current Key Profile", Profile);
 		
 		const TMap<FName, FKeyMappingRow>& Rows = Profile->GetPlayerMappingRows();
@@ -177,7 +177,7 @@ bool FRegisterIMCTest::RunTest(const FString& Parameters)
 	
 	REMAPPABLEKEY_SUBTEST("Key Mappings Have Correct Number or registered mappings")
 	{
-		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 		TestNotNull("Current Key Profile", Profile);
 		
 		for (const FMockKeyMappingData& KeyData : IMC_Mappings)
@@ -221,7 +221,7 @@ bool FRegisterIMCTest::RunTest(const FString& Parameters)
 		const TSet<TObjectPtr<const UInputMappingContext>>& RegisteredContexts = Settings->GetRegisteredInputMappingContexts();
 		TestEqual("Num Registered Contexts", RegisteredContexts.Num(), 1);
 
-		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 		TestNotNull("Current Key Profile", Profile);
 
 		// Unregistering a mapping context shouldn't actually remove it's mapping rows because they will be saved
@@ -237,7 +237,7 @@ bool FRegisterIMCTest::RunTest(const FString& Parameters)
 		const TSet<TObjectPtr<const UInputMappingContext>>& RegisteredContexts = Settings->GetRegisteredInputMappingContexts();
 		TestEqual("Num Registered Contexts", RegisteredContexts.Num(), 0);
 
-		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+		UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 		TestNotNull("Current Key Profile", Profile);
 		
 		const TMap<FName, FKeyMappingRow>& Rows = Profile->GetPlayerMappingRows();
@@ -259,7 +259,7 @@ bool FMapPlayerKeyTest::RunTest(const FString& Parameters)
 	UEnhancedInputUserSettings* Settings = Data.Subsystem->GetUserSettings();
 	TestNotNull("Mock Settings", Settings);
 
-	UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+	UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 	TestNotNull("Current Key Profile", Profile);
 
 	FGameplayTagContainer ErrorReason;
@@ -321,7 +321,7 @@ bool FUnmapKeyTest::RunTest(const FString& Parameters)
 	UEnhancedInputUserSettings* Settings = Data.Subsystem->GetUserSettings();
 	TestNotNull("Mock Settings", Settings);
 
-	UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+	UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 	TestNotNull("Current Key Profile", Profile);
 
 	FGameplayTagContainer ErrorReason;
@@ -370,7 +370,7 @@ bool FResetToDefaultTest::RunTest(const FString& Parameters)
 	UEnhancedInputUserSettings* Settings = Data.Subsystem->GetUserSettings();
 	TestNotNull("Mock Settings", Settings);
 
-	UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetCurrentKeyProfile();
+	UEnhancedPlayerMappableKeyProfile* Profile = Settings->GetActiveKeyProfile();
 	TestNotNull("Current Key Profile", Profile);
 
 	FGameplayTagContainer ErrorReason;

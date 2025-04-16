@@ -23,6 +23,7 @@ public:
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	virtual void PostLoad() override;
 
 	/**
 	 * Get the known mapping names that are current in use. This is a helper function if you want to use a "GetOptions" metadata on a UPROPERTY.
@@ -56,6 +57,15 @@ public:
 	* 
 	* If this is empty, then the key mapping will not be filtered out based on the current profile.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	UE_DEPRECATED(5.6, "Use SupportedKeyProfileIds instead")
+	UPROPERTY()
 	FGameplayTagContainer SupportedKeyProfiles;
+
+	/** 
+	* If this key mapping should only be added when a specific key profile is equipped, then set those here.
+	* 
+	* If this is empty, then the key mapping will not be filtered out based on the current profile.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
+	TArray<FString> SupportedKeyProfileIds;
 };

@@ -923,7 +923,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 	PlayerInput->DependentChordActions.Reset();
 
 	UEnhancedInputUserSettings* CurrentUserSettings = GetUserSettings();
-	UEnhancedPlayerMappableKeyProfile* PlayerKeyProfile = CurrentUserSettings ? CurrentUserSettings->GetCurrentKeyProfile() : nullptr;
+	UEnhancedPlayerMappableKeyProfile* PlayerKeyProfile = CurrentUserSettings ? CurrentUserSettings->GetActiveKeyProfile() : nullptr;
 
 	// An array of keys that are mapped to a given Action.
 	// This is populated by any player mapped keys if they exist, or the default mapping from
@@ -958,7 +958,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			const UPlayerMappableKeySettings* KeySettings = Mapping.GetPlayerMappableKeySettings();
 
 			// If this mapping has specified a specific key profile, and the current profile isn't it, then don't add this key mapping
-			if (KeySettings && PlayerKeyProfile && !KeySettings->SupportedKeyProfiles.IsEmpty() && !KeySettings->SupportedKeyProfiles.HasTag(PlayerKeyProfile->GetProfileIdentifer()))
+			if (KeySettings && PlayerKeyProfile && !KeySettings->SupportedKeyProfileIds.IsEmpty() && !KeySettings->SupportedKeyProfileIds.Contains(PlayerKeyProfile->GetProfileIdString()))
 			{
 				continue;			
 			}

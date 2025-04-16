@@ -67,7 +67,7 @@ UEnhancedPlayerMappableKeyProfile* ULyraSettingKeyboardInput::FindMappableKeyPro
 {
 	if (UEnhancedInputUserSettings* Settings = GetUserSettings())
 	{
-		return Settings->GetKeyProfileWithIdentifier(ProfileIdentifier);
+		return Settings->GetKeyProfileWithId(ProfileIdentifier);
 	}
 	
 	ensure(false);
@@ -109,7 +109,7 @@ void ULyraSettingKeyboardInput::InitializeInputData(const UEnhancedPlayerMappabl
 {
 	check(KeyProfile);
 
-	ProfileIdentifier = KeyProfile->GetProfileIdentifer();
+	ProfileIdentifier = KeyProfile->GetProfileIdString();
 	QueryOptions = InQueryOptions;
 	
 	for (const FPlayerKeyMapping& Mapping : MappingData.Mappings)
