@@ -1520,7 +1520,7 @@ UEnhancedPlayerMappableKeyProfile* UEnhancedInputUserSettings::GetKeyProfileWith
 {
 	return GetKeyProfileWithId(ProfileId.ToString());
 }
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UEnhancedPlayerMappableKeyProfile* UEnhancedInputUserSettings::GetKeyProfileWithId(const FString& ProfileId) const
 {
