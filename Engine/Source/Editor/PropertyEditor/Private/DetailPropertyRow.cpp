@@ -688,30 +688,39 @@ void MakeExternalStructPropertyRowCustomization(const T& Struct, const UStruct* 
 	}
 	else
 	{
-		static const FName PropertyEditorModuleName("PropertyEditor");
-		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditorModuleName);
+		if (bAllowChildren && InitParams.bCreateCategoryNodes)
+		{
+			// Using the RootPropertyNode as the property node enables sub categories
+			OutCustomization.PropertyRow = MakeShared<FDetailPropertyRow>(RootPropertyNode, ParentCategory, RootPropertyNode);
+			OutCustomization.PropertyRow->SetCustomExpansionId(Parameters.GetUniqueId());
+		}
+		else
+		{
+			static const FName PropertyEditorModuleName("PropertyEditor");
+			FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditorModuleName);
 
-		// Make a "fake" struct property to represent the entire struct
-		FStructProperty* StructProperty = PropertyEditorModule.RegisterStructProperty(StructClass);
+			// Make a "fake" struct property to represent the entire struct
+			FStructProperty* StructProperty = PropertyEditorModule.RegisterStructProperty(StructClass);
 
-		// Generate a node for the struct
-		TSharedPtr<FItemPropertyNode> ItemNode = MakeShared<FItemPropertyNode>();
+			// Generate a node for the struct
+			TSharedPtr<FItemPropertyNode> ItemNode = MakeShared<FItemPropertyNode>();
 
-		FPropertyNodeInitParams ItemNodeInitParams;
-		ItemNodeInitParams.ParentNode = RootPropertyNode;
-		ItemNodeInitParams.Property = StructProperty;
-		ItemNodeInitParams.ArrayOffset = 0;
-		ItemNodeInitParams.ArrayIndex = INDEX_NONE;
-		ItemNodeInitParams.bAllowChildren = true;
-		ItemNodeInitParams.bForceHiddenPropertyVisibility = Parameters.ShouldForcePropertyVisible() || FPropertySettings::Get().ShowHiddenProperties();
-		ItemNodeInitParams.bCreateCategoryNodes = false;
+			FPropertyNodeInitParams ItemNodeInitParams;
+			ItemNodeInitParams.ParentNode = RootPropertyNode;
+			ItemNodeInitParams.Property = StructProperty;
+			ItemNodeInitParams.ArrayOffset = 0;
+			ItemNodeInitParams.ArrayIndex = INDEX_NONE;
+			ItemNodeInitParams.bAllowChildren = true;
+			ItemNodeInitParams.bForceHiddenPropertyVisibility = Parameters.ShouldForcePropertyVisible() || FPropertySettings::Get().ShowHiddenProperties();
+			ItemNodeInitParams.bCreateCategoryNodes = false;
 
-		ItemNode->InitNode(ItemNodeInitParams);
+			ItemNode->InitNode(ItemNodeInitParams);
 
-		RootPropertyNode->AddChildNode(ItemNode);
+			RootPropertyNode->AddChildNode(ItemNode);
 
-		OutCustomization.PropertyRow = MakeShared<FDetailPropertyRow>(ItemNode, ParentCategory, RootPropertyNode);
-		OutCustomization.PropertyRow->SetCustomExpansionId(Parameters.GetUniqueId());
+			OutCustomization.PropertyRow = MakeShared<FDetailPropertyRow>(ItemNode, ParentCategory, RootPropertyNode);
+			OutCustomization.PropertyRow->SetCustomExpansionId(Parameters.GetUniqueId());
+		}
 	}
 }
 

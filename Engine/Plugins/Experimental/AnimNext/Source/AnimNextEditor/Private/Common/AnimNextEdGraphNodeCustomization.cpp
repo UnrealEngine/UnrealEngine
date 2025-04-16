@@ -76,7 +76,6 @@ void FAnimNextEdGraphNodeCustomization::CustomizeObjects(IDetailLayoutBuilder& D
 		if (ModelNode->GetTraitNames().Num() > 0)
 		{
 			RigVMGraphDetailCustomizationImpl.Reset();
-			GenerateRigVMData(EdGraphNode, CategoryDetailsData);
 			GenerateTraitData(EdGraphNode, CategoryDetailsData);
 		}
 		else 
@@ -393,7 +392,8 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 				PinPath = PinPath.Replace(*RootPropertyPath, *PinnedTraitData->Name.ToString());
 				// Prefix node path
 				const FString NodePath = EdGraphNode->GetModelNodePath();
-				PinPath = NodePath + TEXT(".") + PinPath;
+				const bool bIsTrait = PinnedTraitData->Type == FCategoryDetailsData::EType::TraitStack;
+				PinPath = bIsTrait ? NodePath + TEXT(".") + PinnedTraitData->Name.ToString() + TEXT(".") + PinPath : NodePath + TEXT(".") + PinPath;
 				if(!Controller->SetPinDefaultValue(PinPath, ValueStr))
 				{
 					UE_LOG(LogAnimation, Warning, TEXT("Could not set default value for pin '%s'"), *PinPath);
