@@ -25,6 +25,7 @@
 #include "Features/IModularFeatures.h"
 #include "IPropertyAccessEditor.h"
 #include "ModularRigRuleManager.h"
+#include "PropertyPath.h"
 #include "ScopedTransaction.h"
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Widgets/SRigVMVariantTagWidget.h"
@@ -642,9 +643,9 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					continue;
 				}
 
-				const FSimpleDelegate OnValueChangedDelegate = FSimpleDelegate::CreateSP(this, &FRigModuleInstanceDetails::OnConfigValueChanged, Property->GetFName());
-				DefaultProperty->SetOnPropertyValueChanged(OnValueChangedDelegate);
-				DefaultProperty->SetOnChildPropertyValueChanged(OnValueChangedDelegate);
+				TDelegate<void(const FPropertyChangedEvent&)> OnValueChangedDelegate = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FRigModuleInstanceDetails::OnConfigValueChanged);
+				DefaultProperty->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
+				DefaultProperty->SetOnChildPropertyValueChangedWithData(OnValueChangedDelegate);
 
 				FPropertyBindingWidgetArgs BindingArgs;
 				BindingArgs.Property = (FProperty*)Property;
@@ -881,28 +882,133 @@ FRigElementKeyRedirector FRigModuleInstanceDetails::GetConnections() const
 	return FRigElementKeyRedirector();
 }
 
-void FRigModuleInstanceDetails::OnConfigValueChanged(const FName InVariableName)
+void FRigModuleInstanceDetails::OnConfigValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	TMap<FName, FString> ModuleValues;
+	UControlRigBlueprint* Blueprint = PerModuleInfos[0].GetBlueprint();
+	if(Blueprint == nullptr)
+	{
+		return;
+	}
+
+	FString PropertyPathString;
+	{
+		TSharedRef< FPropertyPath > PropertyPath = FPropertyPath::CreateEmpty();
+		FProperty* Property = InPropertyChangedEvent.Property;
+		if(!ensure(Property))
+		{
+			return;
+		}
+
+		TMap<FString, int32> PropertyNameStack;
+		InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
+
+		if (PropertyNameStack.Num() > 0)
+		{
+			TArray<FString> PropertyNames;
+			PropertyNameStack.GetKeys(PropertyNames);
+
+			// the property names in the array are provided in reverse order
+			for(int32 Index = PropertyNames.Num() - 1; Index >= 0; Index--)
+			{
+				if(!PropertyPath->IsValid())
+				{
+					ensure(InPropertyChangedEvent.GetNumObjectsBeingEdited() > 0);
+					Property = FControlRigOverrideValue::FindProperty(InPropertyChangedEvent.GetObjectBeingEdited(0)->GetClass(), PropertyNames[Index]);
+					if(!ensure(Property != nullptr))
+					{
+						return;
+					}
+				}
+				else
+				{
+					if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+					{
+						Property = ArrayProperty->Inner;
+					}
+				
+					const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+					if(!ensure(StructProperty != nullptr))
+					{
+						return;
+					}
+
+					Property = FControlRigOverrideValue::FindProperty(StructProperty->Struct, PropertyNames[Index]);
+					if(!ensure(Property))
+					{
+						return;
+					}
+				}
+				
+				PropertyPath->AddProperty(
+					{
+						TWeakFieldPtr<FProperty>(Property),
+						InPropertyChangedEvent.GetArrayIndex(PropertyNames[Index])
+					}
+				);
+			}
+		}
+		else
+		{
+			PropertyPath->AddProperty(
+				{
+					TWeakFieldPtr<FProperty>(InPropertyChangedEvent.MemberProperty),
+					InPropertyChangedEvent.GetArrayIndex(InPropertyChangedEvent.GetMemberPropertyName().ToString())
+				}
+			);
+		}
+
+		PropertyPathString = PropertyPath->ToString();
+	}
+	
+	// we need to shorten the path if we already have data on something above this.
+	bool bFoundValueWithShorterPath = true;
+	while(bFoundValueWithShorterPath)
+	{
+		bFoundValueWithShorterPath = false;
+
+		for(const FPerModuleInfo& Info : PerModuleInfos)
+		{
+			if (const FRigModuleReference* ModuleReference = Blueprint->ModularRigModel.FindModule(Info.ModuleName))
+			{
+				for(const FControlRigOverrideValue& Override : ModuleReference->ConfigOverrides)
+				{
+					const FString& ParentPath = Override.GetPath();
+					if(FControlRigOverrideContainer::IsChildPathOf(PropertyPathString, ParentPath))
+					{
+						bFoundValueWithShorterPath = true;
+						PropertyPathString = ParentPath;
+						break;
+					}
+				}
+			}
+			
+			if(bFoundValueWithShorterPath)
+			{
+				break;
+			}
+		}
+	}
+
+	TMap<FName, FControlRigOverrideValue> ModuleValues;
+	ModuleValues.Reserve(PerModuleInfos.Num());
+	
 	for(const FPerModuleInfo& Info : PerModuleInfos)
 	{
 		if (const FRigModuleInstance* ModuleInstance = Info.GetModule())
 		{
 			if (const UControlRig* ModuleRig = ModuleInstance->GetRig())
 			{
-				FString ValueStr = ModuleRig->GetVariableAsString(InVariableName);
-				ModuleValues.Add(ModuleInstance->Name, ValueStr);
+				FControlRigOverrideValue ConfigValue = FControlRigOverrideValue(PropertyPathString, ModuleRig);
+				ModuleValues.Add(ModuleInstance->Name, ConfigValue);
 			}
 		}
 	}
-	
-	for (const TPair<FName, FString>& Value : ModuleValues)
+
+	FScopedTransaction Transaction(LOCTEXT("ModuleHierarchySetConfigValue", "Set Module Config Value"));
+	for (const TPair<FName, FControlRigOverrideValue>& Value : ModuleValues)
 	{
-		if (UControlRigBlueprint* Blueprint = PerModuleInfos[0].GetBlueprint())
-		{
-			UModularRigController* Controller = Blueprint->GetModularRigController();
-			Controller->SetConfigValueInModule(Value.Key, InVariableName, Value.Value);
-		}
+		UModularRigController* Controller = Blueprint->GetModularRigController();
+		Controller->SetConfigValueInModule(Value.Key, Value.Value);
 	}
 }
 

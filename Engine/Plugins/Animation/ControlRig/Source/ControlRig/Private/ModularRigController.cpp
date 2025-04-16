@@ -6,6 +6,9 @@
 #include "ModularRig.h"
 #include "ModularRigModel.h"
 #include "ModularRigRuleManager.h"
+#if WITH_EDITOR
+#include "PropertyPath.h"
+#endif
 #include "Misc/DefaultValueHelper.h"
 #include "Rigs/RigHierarchyController.h"
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
@@ -850,31 +853,54 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 		return false;
 	}
 
-	const FProperty* Property = Module->Class->FindPropertyByName(InVariableName);
-	if (!Property)
+	const FControlRigOverrideValue OverrideValue(InVariableName.ToString(), Module->Class.Get(), InValue, Module->Name);
+	return SetConfigValueInModule(InModuleName, OverrideValue, bSetupUndo);
+}
+
+bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, const FControlRigOverrideValue& InValue, bool bSetupUndo)
+{
+	FRigModuleReference* Module = FindModule(InModuleName);
+	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find variable %s in module %s"), *InVariableName.ToString(), *InModuleName.ToString());
+		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
 		return false;
 	}
 
-	if (Property->HasAllPropertyFlags(CPF_BlueprintReadOnly))
+	if (!Module->Class.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("The target variable %s in module %s is read only"), *InVariableName.ToString(), *InModuleName.ToString());
+		UE_LOG(LogControlRig, Error, TEXT("Class defined in module %s is not valid"), *InModuleName.ToString());
+		return false;
+	}
+
+	if(!InValue.IsValid())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Provided value is not valid."));
+		return false;
+	}
+
+	const FString& Path = InValue.GetPath();
+
+	// we cannot set a config value if we already have a value set on a parent path.
+	// so for example you can't override Color.R if Color itself has been overridden already.
+	if(Module->ConfigOverrides.ContainsParentPathOf(InValue))
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Cannot set a config value for '%s' for the module instance class %s since there's a value on a parent already."), *Path, *Module->Class.ToString());
+		return false;
+	}
+
+	if(InValue.GetRootProperty()->GetOwnerUObject() != Module->Class.Get())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Provided path '%s' does not belong to the module instance class %s."), *Path, *Module->Class.ToString());
+		return false;
+	}
+
+	if (InValue.GetRootProperty()->HasAllPropertyFlags(CPF_BlueprintReadOnly))
+	{
+		UE_LOG(LogControlRig, Error, TEXT("The target property %s in module %s is read only"), *InValue.GetRootProperty()->GetName(), *InModuleName.ToString());
 		return false;
 	}
 
 #if WITH_EDITOR
-	TArray<uint8, TAlignedHeapAllocator<16>> TempStorage;
-	TempStorage.AddZeroed(Property->GetSize());
-	uint8* TempMemory = TempStorage.GetData();
-	Property->InitializeValue(TempMemory);
-
-	if (!FBlueprintEditorUtils::PropertyValueFromString_Direct(Property, InValue, TempMemory))
-	{
-		UE_LOG(LogControlRig, Error, TEXT("Value %s for variable %s in module %s is not valid"), *InValue, *InVariableName.ToString(), *InModuleName.ToString());
-		return false;
-	}
-
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if (bSetupUndo)
 	{
@@ -884,9 +910,26 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 			Blueprint->Modify();
 		}
 	}
-#endif 
+#endif
+	
+	// remove all nested config values (child properties under the provided ones)
+	{
+		TArray<FString> KeysToRemove;
+		for(const FControlRigOverrideValue& Override : Module->ConfigOverrides)
+		{
+			const FString& ChildPath = Override.GetPath();
+			if(FControlRigOverrideContainer::IsChildPathOf(ChildPath, Path))
+			{
+				KeysToRemove.Add(ChildPath);
+			}
+		}
+		for(const FString& KeyToRemove : KeysToRemove)
+		{
+			Module->ConfigOverrides.Remove(KeyToRemove, Module->Name);
+		}
+	}
 
-	Module->ConfigValues.FindOrAdd(InVariableName) = InValue;
+	Module->ConfigOverrides.FindOrAdd(InValue);
 
 	Notify(EModularRigNotification::ModuleConfigValueChanged, Module);
 
@@ -894,6 +937,80 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 	TransactionPtr.Reset();
 #endif
 
+	return true;
+}
+
+bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, const FString& InPath, bool bClearOverride, bool bSetupUndo)
+{
+	FRigModuleReference* Module = FindModule(InModuleName);
+	if (!Module)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		return false;
+	}
+
+	if (!Module->Class.IsValid())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Class defined in module %s is not valid"), *InModuleName.ToString());
+		return false;
+	}
+
+	if(InPath.IsEmpty())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Provided path is not valid."));
+		return false;
+	}
+
+	const FControlRigOverrideValue DefaultValue(InPath, Module->Class.Get()->GetDefaultObject());
+	if(!DefaultValue.IsValid())
+	{
+		UE_LOG(LogControlRig, Error, TEXT("Provided path '%s' does not belong to the module instance class %s."), *InPath, *Module->Class.ToString());
+		return false;
+	}
+
+	if(!bClearOverride)
+	{
+		SetConfigValueInModule(InModuleName, DefaultValue, bSetupUndo);
+		return true;
+	}
+	
+	const FString PathPrefix = InPath + TEXT("->");
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if (bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "ConfigureModuleValueTransaction", "Configure Module Value"), !GIsTransacting);
+		if(UBlueprint* Blueprint = Cast<UBlueprint>(GetOuter()))
+		{
+			Blueprint->Modify();
+		}
+	}
+#endif
+	
+	// remove all nested config values (child properties under the provided ones)
+	{
+		TArray<FString> KeysToRemove;
+		for(const FControlRigOverrideValue& Override : Module->ConfigOverrides)
+		{
+			const FString& ChildPath = Override.GetPath();
+			if(InPath == ChildPath || FControlRigOverrideContainer::IsChildPathOf(ChildPath, InPath))
+			{
+				KeysToRemove.Add(ChildPath);
+			}
+		}
+		for(const FString& KeyToRemove : KeysToRemove)
+		{
+			Module->ConfigOverrides.Remove(KeyToRemove, Module->Name);
+		}
+	}
+
+	Notify(EModularRigNotification::ModuleConfigValueChanged, Module);
+
+#if WITH_EDITOR
+	TransactionPtr.Reset();
+#endif
+	
 	return true;
 }
 
@@ -1445,7 +1562,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 	const TMap<FName, FString> OriginalBindings = OriginalModule->Bindings;
 	const TSubclassOf<UControlRig> OriginalClass = OriginalModule->Class.Get();
 	const FName OriginalParentName = OriginalModule->ParentModuleName;
-	const TMap<FName, FString> OriginalConfigValues = OriginalModule->ConfigValues;
+	const FControlRigOverrideContainer OriginalConfigValues = OriginalModule->ConfigOverrides;
 
 	FModularRigControllerCompileBracketScope CompileBracketScope(this);
 
@@ -1476,7 +1593,7 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 		BindModuleVariable(NewModuleName, Pair.Key, NewSourcePath, bSetupUndo);
 	}
 
-	TSet<FName> ConfigValueSet;
+	TSet<FString> ConfigValueSet;
 #if WITH_EDITOR
 	for (TFieldIterator<FProperty> PropertyIt(OriginalClass); PropertyIt; ++PropertyIt)
 	{
@@ -1512,19 +1629,19 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 		}
 
 		FString NewValueStr;
-		if (const FString* OriginalValue = OriginalConfigValues.Find(Property->GetFName()))
+		if (const FControlRigOverrideValue* OriginalValue = OriginalConfigValues.Find(Property->GetName(), OriginalModule->Name))
 		{
 			if (bIsVector)
 			{
 				FVector Value;
-				FBlueprintEditorUtils::PropertyValueFromString_Direct(Property, *OriginalValue, (uint8*)&Value);
+				FBlueprintEditorUtils::PropertyValueFromString_Direct(Property, *OriginalValue->ToString(), (uint8*)&Value);
 				Value = InSettings.MirrorVector(Value);
 				FBlueprintEditorUtils::PropertyValueToString_Direct(Property, (uint8*)&Value, NewValueStr, nullptr);
 			}
 			else
 			{
 				FTransform Value;
-				FBlueprintEditorUtils::PropertyValueFromString_Direct(Property, *OriginalValue, (uint8*)&Value);
+				FBlueprintEditorUtils::PropertyValueFromString_Direct(Property, *OriginalValue->ToString(), (uint8*)&Value);
 				Value = InSettings.MirrorTransform(Value);
 				FBlueprintEditorUtils::PropertyValueToString_Direct(Property, (uint8*)&Value, NewValueStr, nullptr);
 			}
@@ -1548,17 +1665,19 @@ FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigV
 			}
 		}
 
-		ConfigValueSet.Add(Property->GetFName());
-		SetConfigValueInModule(NewModuleName, Property->GetFName(), NewValueStr, bSetupUndo);
+		ConfigValueSet.Add(Property->GetName());
+
+		const FControlRigOverrideValue NewValue(Property->GetName(), OriginalClass, NewValueStr, NewModuleName);
+		SetConfigValueInModule(NewModuleName, NewValue, bSetupUndo);
 	}
 #endif
 
 	// Add any other config value that was set in the original module, but was not mirrored
-	for (const TPair<FName, FString>& Pair : OriginalConfigValues)
+	for (const FControlRigOverrideValue& OriginalOverride : OriginalConfigValues)
 	{
-		if (!ConfigValueSet.Contains(Pair.Key))
+		if (!ConfigValueSet.Contains(OriginalOverride.GetPath()))
 		{
-			SetConfigValueInModule(NewModuleName, Pair.Key, Pair.Value, bSetupUndo);
+			SetConfigValueInModule(NewModuleName, OriginalOverride, bSetupUndo);
 		}
 	}
 	
@@ -1819,19 +1938,47 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 		const bool bIsInstanceEditable = !Property->HasAnyPropertyFlags(CPF_DisableEditOnInstance);
 		if (bIsAdvanced || !bIsPublic || !bIsInstanceEditable)
 		{
-			Module->ConfigValues.Remove(Property->GetFName());
-			Module->Bindings.Remove(Property->GetFName());
+			FString PropertyName = Property->GetName();
+			FString PropertyPrefix = PropertyName + TEXT("->");
+
+			TArray<FString> ConfigValuesToRemove;
+			TArray<FName> BindingsToRemove;
+			for (const FControlRigOverrideValue& Override : Module->ConfigOverrides)
+			{
+				const FString& KeyString = Override.GetPath();
+				if(KeyString == PropertyName || KeyString.StartsWith(PropertyPrefix))
+				{
+					ConfigValuesToRemove.Add(KeyString);
+				}
+			}
+			for (const TPair<FName, FString>& Pair : Module->Bindings)
+			{
+				const FString KeyString = Pair.Key.ToString();
+				if(KeyString == PropertyName || KeyString.StartsWith(PropertyPrefix))
+				{
+					BindingsToRemove.Add(Pair.Key);
+				}
+			}
+
+			for(const FString& ConfigValueToRemove : ConfigValuesToRemove)
+			{
+				Module->ConfigOverrides.Remove(ConfigValueToRemove, ModuleName);
+			}
+			for(const FName& BindingToRemove : BindingsToRemove)
+			{
+				Module->Bindings.Remove(BindingToRemove);
+			}
 		}
 	}
 
 	// Make sure all the types are valid
-	const TMap<FName, FString> ConfigValues = Module->ConfigValues;
+	const FControlRigOverrideContainer ConfigOverrides = Module->ConfigOverrides;
 	const TMap<FName, FString> Bindings = Module->Bindings;
-	Module->ConfigValues.Reset();
+	Module->ConfigOverrides.Reset();
 	Module->Bindings.Reset();
-	for (const TPair<FName, FString>& Pair : ConfigValues)
+	for (const FControlRigOverrideValue& Override : ConfigOverrides)
 	{
-		SetConfigValueInModule(ModuleName, Pair.Key, Pair.Value, false);
+		SetConfigValueInModule(ModuleName, Override, false);
 	}
 	for (const TPair<FName, FString>& Pair : Bindings)
 	{

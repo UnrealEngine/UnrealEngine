@@ -3,10 +3,15 @@
 #pragma once
 
 #include "ControlRig.h"
+#include "ControlRigOverride.h"
 #include "ModularRigModel.generated.h"
 
 class UModularRigController;
 struct FModularRigModel;
+
+#if WITH_EDITOR
+class FPropertyPath;
+#endif
 
 UENUM()
 enum class EModularRigNotification : uint8
@@ -54,7 +59,9 @@ public:
 		, Class(nullptr)
 		, PreviousName(NAME_None)
 		, PreviousParentName(NAME_None)
-	{}
+	{
+		ConfigOverrides.SetUsesSubjectName(false);
+	}
 	
 	FRigModuleReference(const FName& InName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, const FModularRigModel* InModel)
 		: Name(InName)
@@ -64,7 +71,9 @@ public:
 		, PreviousName(NAME_None)
 		, PreviousParentName(NAME_None)
 		, Model(InModel)
-	{}
+	{
+		ConfigOverrides.SetUsesSubjectName(false);
+	}
 
 	UPROPERTY()
 	FName Name;
@@ -88,7 +97,10 @@ public:
 	TMap<FRigElementKey, FRigElementKey> Connections_DEPRECATED; // Connectors to Connection element
 
 	UPROPERTY()
-	TMap<FName, FString> ConfigValues;
+	TMap<FName, FString> ConfigValues_DEPRECATED;
+
+	UPROPERTY()
+	FControlRigOverrideContainer ConfigOverrides;
 
 	UPROPERTY()
 	TMap<FName, FString> Bindings; // ExternalVariableName (current module) -> SourceExternalVariableNamespacedPath (root rig or other module)
@@ -126,7 +138,7 @@ public:
 
 	const FRigModuleReference* GetParentModule() const;
 	const FRigModuleReference* GetRootModule() const;
-	
+
 	friend bool operator==(const FRigModuleReference& A, const FRigModuleReference& B)
 	{
 		return A.ParentModuleName == B.ParentModuleName &&
@@ -135,6 +147,8 @@ public:
 
 	const FRigConnectorElement* FindPrimaryConnector(const URigHierarchy* InHierarchy) const;
 	TArray<const FRigConnectorElement*> FindConnectors(const URigHierarchy* InHierarchy) const;
+
+	void PatchModelsOnLoad();
 
 private:
 	const FModularRigModel* Model = nullptr;

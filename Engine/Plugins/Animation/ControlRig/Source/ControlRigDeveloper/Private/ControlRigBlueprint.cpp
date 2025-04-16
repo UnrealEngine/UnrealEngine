@@ -1155,6 +1155,49 @@ void UControlRigBlueprint::UpdateExposedModuleConnectors() const
 	PropagateHierarchyFromBPToInstances();
 }
 
+#if WITH_EDITOR
+
+TArray<FOverrideStatusSubject> UControlRigBlueprint::GetOverrideSubjects() const
+{
+	TArray<FOverrideStatusSubject> Subjects;
+
+	if(const UModularRig* DebuggedRig = Cast<UModularRig>(GetObjectBeingDebugged()))
+	{
+		ModularRigModel.ForEachModule([&Subjects, DebuggedRig](const FRigModuleReference* ModuleReference) -> bool
+		{
+			if(const FRigModuleInstance* ModuleInstance = DebuggedRig->FindModule(ModuleReference->Name))
+			{
+				if(const UControlRig* ModuleRig = ModuleInstance->GetRig())
+				{
+					for(const FControlRigOverrideValue& Override : ModuleReference->ConfigOverrides)
+					{
+						Subjects.Add({ModuleRig, Override.ToPropertyPath()});
+					}
+				}
+			}
+			return true;
+		});
+	}
+
+	return Subjects;
+}
+
+uint32 UControlRigBlueprint::GetOverrideSubjectsHash() const
+{
+	uint32 Hash = 0;
+	
+	ModularRigModel.ForEachModule([&Hash](const FRigModuleReference* ModuleReference) -> bool
+	{
+		Hash = HashCombine(Hash, GetTypeHash(ModuleReference->Name));
+		Hash = HashCombine(Hash, GetTypeHash(ModuleReference->ConfigOverrides));
+		return true;
+	});
+
+	return Hash;
+}
+
+#endif
+
 bool UControlRigBlueprint::ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
 {
 	return ResolveConnectorToArray(DraggedKey, {TargetKey}, bSetupUndoRedo);
@@ -1477,6 +1520,7 @@ void UControlRigBlueprint::HandlePackageDone()
 		ModularRigModel.ForEachModule([](const FRigModuleReference* Element) -> bool
 		{
 			(void)Element->Class.LoadSynchronous();
+			const_cast<FRigModuleReference*>(Element)->PatchModelsOnLoad();
 			return true;
 		});
 
