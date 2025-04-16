@@ -377,6 +377,14 @@ public:
 
 		Ar.Serialize(Words, ArchivedNumWords * sizeof(Words[0]));
 	}
+	
+	/**
+	 * Fills the entire bit array with zeros or ones.
+	 */
+	void Fill(bool Value)
+	{
+		FMemory::Memset(Words, Value ? 0xFF : 0x00, sizeof(Words));
+	}
 
 	static constexpr uint32 NumOfBits = NumBits;
 

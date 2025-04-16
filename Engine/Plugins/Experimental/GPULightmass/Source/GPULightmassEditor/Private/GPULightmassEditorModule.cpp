@@ -5,6 +5,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Modules/ModuleManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Containers/StaticBitArray.h"
 #include "PropertyEditorModule.h"
 #include "RenderingThread.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -95,7 +96,7 @@ enum class ERayTracingDisabledReason : int32
 	INCAPABLE_HARDWARE, // The video card isn't capable of hardware ray tracing (too old), or supports only software emulated ray tracing (GTX 10 series)
 };
 
-typedef TBitArray<TInlineAllocator<EShaderPlatform::SP_NumPlatforms / 8>> ShaderPlatformMaskType;
+using ShaderPlatformMaskType = TStaticBitArray<EShaderPlatform::SP_NumPlatforms>;
 extern RENDERCORE_API ShaderPlatformMaskType GRayTracingPlatformMask;
 
 ERayTracingDisabledReason GetRayTracingDisabledReason(EShaderPlatform ShaderPlatform)
