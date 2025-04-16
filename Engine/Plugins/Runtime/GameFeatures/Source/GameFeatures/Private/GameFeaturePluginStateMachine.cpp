@@ -1551,7 +1551,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 
 	void EnsureAllowAsyncLoading() const
 	{
-		ensureMsgf(AllowAsyncLoading(), TEXT("FGameFeaturePluginState::AllowAsyncLoading is false while attempting to download GFP data."));
+		ensureMsgf(AllowAsyncLoading(), TEXT("FGameFeaturePluginState::AllowAsyncLoading is false while attempting to download GFP data for %s"), *StateProperties.PluginName);
 	}
 
 	void Cleanup()
