@@ -73,7 +73,7 @@ public:
 
 	/** How much RAM (in MB) the program can use before showing a warning. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub", DisplayName = "Memory Warning Threshold (MB)")
-	float ShowMemoryWarningThresholdMB = 5000.0;
+	float ShowMemoryWarningThresholdMB = 8000.0;
 
 	/**
 	 * - Experimental - If this is disabled, LiveLinkHub's LiveLink Client will tick outside of the game thread.

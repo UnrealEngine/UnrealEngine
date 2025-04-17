@@ -140,6 +140,16 @@ public:
 	/** Clear the override static data for this subject. */
 	void ClearOverrideStaticData_AnyThread();
 
+	FLiveLinkFrameIdentifier GetLastRebroadcastedFrameId() const
+	{
+		return LastRebroadcastFrameId;
+	}
+
+	void SetLastRebroadcastedFrameId(FLiveLinkFrameIdentifier FrameId)
+	{
+		LastRebroadcastFrameId = FrameId;
+	}
+
 	/** Get the delegate triggered when the state changes. */
 	FOnStateChanged& OnStateChanged() { return OnStateChangedDelegate; }
 
@@ -277,6 +287,9 @@ private:
 
 	/** Delegate called when the state of this subject has changed. */
 	FOnStateChanged OnStateChangedDelegate;
+
+	/** Last frame ID that was rebroadcasted. Used to avoid LiveLinkClient from rebroadcasting the same frame twice when transmitting evaluated data. */
+	FLiveLinkFrameIdentifier LastRebroadcastFrameId = 0;
 	
 	/** 
 	 * Evaluation can be done on any thread so we need to protect statistic logging 

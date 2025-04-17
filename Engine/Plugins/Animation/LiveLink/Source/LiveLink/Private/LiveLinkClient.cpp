@@ -148,6 +148,52 @@ void FLiveLinkClient::UpdateSources()
 	});
 }
 
+void FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiveLinkSubjectFrameData&& SubjectFrameData)
+{
+	// Check the rebroadcast flag and act accordingly, creating the LiveLinkProvider and/or sending the static data if needed
+	if (InSubject->IsRebroadcasted())
+	{
+		if (InSubject->GetStaticData().IsValid() && SubjectFrameData.FrameData.IsValid())
+		{
+			// Setup rebroadcast provider
+			if (!RebroadcastLiveLinkProvider.IsValid())
+			{
+				RebroadcastLiveLinkProvider = GetRebroadcastLiveLinkProvider();
+			}
+				
+			if (RebroadcastLiveLinkProvider.IsValid())
+			{
+				TSubclassOf<ULiveLinkRole> SubjectRole = InSubject->GetRole();
+
+				const FName RebroadcastName = GetRebroadcastName(InSubject->GetSubjectKey());
+
+				const FText OriginalSourceType = GetSourceType(InSubject->GetSubjectKey().Source);
+
+				TMap<FName, FString> ExtraAnnotations;
+				ExtraAnnotations.Add(FLiveLinkMessageAnnotation::OriginalSourceAnnotation, OriginalSourceType.ToString());
+
+				if (!InSubject->HasStaticDataBeenRebroadcasted())
+				{
+					RebroadcastLiveLinkProvider->UpdateSubjectStaticData(RebroadcastName, SubjectRole, MoveTemp(SubjectFrameData.StaticData), ExtraAnnotations);
+					InSubject->SetStaticDataAsRebroadcasted(true);
+					RebroadcastedSubjects.Add(InSubject->GetSubjectKey());
+				}
+
+				RebroadcastLiveLinkProvider->UpdateSubjectFrameData(RebroadcastName, MoveTemp(SubjectFrameData.FrameData), ExtraAnnotations);
+			}
+			else
+			{
+				UE_LOG(LogLiveLink, Warning, TEXT("Rebroadcaster doesn't exist, but was requested and failed"));
+			}
+		}
+	}
+	else if (InSubject->HasStaticDataBeenRebroadcasted())
+	{
+		RemoveRebroadcastedSubject(InSubject->GetSubjectKey());
+		InSubject->SetStaticDataAsRebroadcasted(false);
+	}
+}
+
 void FLiveLinkClient::BuildThisTicksSubjectSnapshot()
 {
 	check(Collection);
@@ -188,6 +234,26 @@ void FLiveLinkClient::BuildThisTicksSubjectSnapshot()
 			}
 		}
 	});
+
+	Collection->ForEachSubject([this](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
+		{
+			if (FLiveLinkSubject* Subject = SubjectItem.GetLiveSubject())
+			{
+				if (SubjectItem.bEnabled && !Subject->IsPaused() && GetDefault<ULiveLinkSettings>()->bTransmitEvaluatedData)
+				{
+					FLiveLinkSubjectFrameData FrameData;
+					if (Subject->EvaluateFrame(Subject->GetRole(), FrameData))
+					{
+						const FLiveLinkFrameIdentifier FrameId = FrameData.FrameData.GetBaseData()->FrameId;
+						if (Subject->GetLastRebroadcastedFrameId() != FrameId)
+						{
+							HandleSubjectRebroadcast(SubjectItem.GetLiveSubject(), MoveTemp(FrameData));
+							Subject->SetLastRebroadcastedFrameId(FrameId);
+						}
+					}
+				}
+			}
+		});
 
 	Collection->ForEachSubject([this](FLiveLinkCollectionSourceItem& SourceItem, FLiveLinkCollectionSubjectItem& SubjectItem)
 	{
@@ -368,7 +434,17 @@ ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSu
 
 	if (!LiveSubject)
 	{
-		return ELiveLinkSubjectState::InvalidOrDisabled;
+		if (SubjectItem->GetVirtualSubject() && SubjectItem->bEnabled)
+		{
+			if (SubjectItem->bEnabled)
+			{
+				return SubjectItem->GetVirtualSubject()->IsPaused() ? ELiveLinkSubjectState::Paused : ELiveLinkSubjectState::Connected;
+			}
+		}
+		else
+		{
+			return ELiveLinkSubjectState::InvalidOrDisabled;
+		}
 	}
 
 	if (LiveSubject->IsPaused())
@@ -1003,10 +1079,14 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 	const bool bHasParentSubject = SourceItem->Setting->ParentSubject != FLiveLinkSubjectName();
 	if (!bHasParentSubject)
 	{
+		// If it's paused, rebroadcast will be handled in FLiveLinkClient::BuildThisTicksSubjectSnapshot
 		if (!LinkSubject->IsPaused())
 		{
-			// If it's paused, rebroadcast will be handled in FLiveLinkClient::BuildThisTicksSubjectSnapshot
-			HandleSubjectRebroadcast(LinkSubject, SubjectFrameData.FrameData);
+			/** Only rebroadcast here if we're transmitted non-evaluated data. */
+			if (!GetDefault<ULiveLinkSettings>()->bTransmitEvaluatedData)
+			{
+				HandleSubjectRebroadcast(LinkSubject, SubjectFrameData.FrameData);
+			}
 		}
 
 		if (bEnableParentSubjects)
@@ -1138,19 +1218,33 @@ void FLiveLinkClient::PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
 	{
 		if (const FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(SubjectName))
 		{
+			bool bPauseResult = false;
 			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
 			{
-				if (!LiveSubject->IsPaused())
+				if (IsSubjectValid(SubjectName))
 				{
-					if (IsSubjectValid(SubjectName))
-					{
-						LiveSubject->PauseSubject();
-					}
-					else
-					{
-						UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
-					}
+					LiveSubject->PauseSubject();
 				}
+				else
+				{
+					bPauseResult = false;
+				}
+			}
+			else if (ULiveLinkVirtualSubject* VirtualSubject = SubjectItem->GetVirtualSubject())
+			{
+				if (IsSubjectValid(SubjectName))
+				{
+					VirtualSubject->PauseSubject();
+				}
+				else
+				{
+					bPauseResult = false;
+				}
+			}
+
+			if (!bPauseResult)
+			{
+				UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
 			}
 		}
 	}
@@ -1165,6 +1259,10 @@ void FLiveLinkClient::UnpauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
 			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
 			{
 				LiveSubject->UnpauseSubject();
+			}
+			else if (ULiveLinkVirtualSubject* VirtualSubject = SubjectItem->GetVirtualSubject())
+			{
+				VirtualSubject->UnpauseSubject();
 			}
 		}
 	}
@@ -1328,6 +1426,11 @@ bool FLiveLinkClient::IsSubjectValid(const FLiveLinkSubjectKey& InSubjectKey) co
 	{
 		if (SubjectItem->GetSubject()->HasValidFrameSnapshot())
 		{
+			if (SubjectItem->GetVirtualSubject())
+			{
+				return true;
+			}
+
 			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
 			{
 				return LiveSubject->GetState() == ETimedDataInputState::Connected;

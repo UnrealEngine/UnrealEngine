@@ -130,6 +130,13 @@ public:
 	bool bTranslateRebroadcastFrames = false;
 
 	/**
+	 * Experimental
+	 * Enabling this will evaluate livelink data before rebroadcasting it.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLink")
+	bool bTransmitEvaluatedData = false;
+
+	/**
 	 * A source may still exist but does not send frames for a subject.
 	 * Time before considering the subject as "invalid".
 	 * The subject still exists and can still be evaluated.

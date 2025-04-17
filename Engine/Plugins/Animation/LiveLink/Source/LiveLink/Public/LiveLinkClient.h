@@ -222,6 +222,11 @@ private:
 
 	/** Process virtual subject for rebroadcast purpose */
 	void HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, const FLiveLinkFrameDataStruct& InFrameData);
+	/**
+	 * Rebroadcast evaluated livelink data.
+	 * @note Calling this method will not apply preprocessors and translators since it's meant to be used to transmit evaluated data. 
+	 */
+	void HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiveLinkSubjectFrameData&& SubjectFrameData);
 
 	/** Called when a subject is removed. Used to remove rebroadcasted subjects */
 	void OnSubjectRemovedCallback(FLiveLinkSubjectKey InSubjectKey);
