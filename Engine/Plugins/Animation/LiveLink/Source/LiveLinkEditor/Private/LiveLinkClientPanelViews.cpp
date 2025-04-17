@@ -267,35 +267,14 @@ public:
 		}
 		else if (ColumnName == SubjectTreeUI::ActionsColumnName)
 		{
-			if (EntryPtr->IsVirtualSubject())
-			{
-				return SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.OnClicked(this, &SLiveLinkClientPanelSubjectRow::OnRemoveClicked)
-					.ToolTipText(LOCTEXT("RemoveVirtualSubject", "Remove selected live link virtual subject"))
-					.ContentPadding(0.f)
-					.ForegroundColor(FSlateColor::UseForeground())
-					.IsFocusable(false)
-					.Visibility(this, &SLiveLinkClientPanelSubjectRow::GetVisibilityFromReadOnly)
-					[
-						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Icons.Delete"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					];
-			}
-			else
-			{
-				return SNew(SBox)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-						.Image(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIcon)
-						.ToolTipText(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIconToolTip)
-					];
-			}
+			return SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIcon)
+					.ToolTipText(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIconToolTip)
+				];
 		}
 
 		return SNullWidget::NullWidget;
@@ -313,12 +292,6 @@ private:
 			return Role->GetDefaultObject<ULiveLinkRole>()->GetDisplayName();
 		}
 		return FText::GetEmpty();
-	}
-
-	FReply OnRemoveClicked()
-	{
-		EntryPtr->RemoveFromClient();
-		return FReply::Handled();
 	}
 
 	/** Get widget visibility according to whether or not the panel is in read-only mode. */

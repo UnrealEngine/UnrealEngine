@@ -436,10 +436,7 @@ ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSu
 	{
 		if (SubjectItem->GetVirtualSubject() && SubjectItem->bEnabled)
 		{
-			if (SubjectItem->bEnabled)
-			{
-				return SubjectItem->GetVirtualSubject()->IsPaused() ? ELiveLinkSubjectState::Paused : ELiveLinkSubjectState::Connected;
-			}
+			return SubjectItem->GetVirtualSubject()->IsPaused() ? ELiveLinkSubjectState::Paused : ELiveLinkSubjectState::Connected;
 		}
 		else
 		{
@@ -1219,32 +1216,20 @@ void FLiveLinkClient::PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
 		if (const FLiveLinkCollectionSubjectItem* SubjectItem = Collection->FindSubject(SubjectName))
 		{
 			bool bPauseResult = false;
+
+			if (!IsSubjectValid(SubjectName))
+			{
+				UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
+				return;
+			}
+
 			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
 			{
-				if (IsSubjectValid(SubjectName))
-				{
-					LiveSubject->PauseSubject();
-				}
-				else
-				{
-					bPauseResult = false;
-				}
+				LiveSubject->PauseSubject();
 			}
 			else if (ULiveLinkVirtualSubject* VirtualSubject = SubjectItem->GetVirtualSubject())
 			{
-				if (IsSubjectValid(SubjectName))
-				{
-					VirtualSubject->PauseSubject();
-				}
-				else
-				{
-					bPauseResult = false;
-				}
-			}
-
-			if (!bPauseResult)
-			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
+				VirtualSubject->PauseSubject();
 			}
 		}
 	}

@@ -68,8 +68,11 @@ ULiveLinkAnimationVirtualSubject::ULiveLinkAnimationVirtualSubject()
 
 void ULiveLinkAnimationVirtualSubject::Update()
 {
-	// Invalid the snapshot
-	InvalidateFrameData();
+	if (!IsPaused())
+	{
+		// Invalid the snapshot
+		InvalidateFrameData();
+	}
 
 	UpdateTranslatorsForThisFrame();
 
@@ -84,10 +87,13 @@ void ULiveLinkAnimationVirtualSubject::Update()
 			SortSubjects();
 		}
 
-		if (BuildSubjectSnapshot(SubjectSnapshot))
+		if (!IsPaused())
 		{
-			BuildSkeleton(SubjectSnapshot);
-			BuildFrame(SubjectSnapshot);
+			if (BuildSubjectSnapshot(SubjectSnapshot))
+			{
+				BuildSkeleton(SubjectSnapshot);
+				BuildFrame(SubjectSnapshot);
+			}
 		}
 	}
 	else
