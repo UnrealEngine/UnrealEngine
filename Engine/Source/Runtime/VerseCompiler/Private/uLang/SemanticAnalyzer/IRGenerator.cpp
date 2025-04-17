@@ -1135,7 +1135,7 @@ private:
     {
         const CFunctionType* Type = Function._Signature.GetFunctionType();
         TSRef<CFunction> CoercedFunction = Scope.CreateFunction(MakeGeneratedName(CoercedFunctionName));
-        CoercedFunction->MarkCoercion();
+        CoercedFunction->MarkCoercion(Function);
         CSymbol ArgumentName = _Program.GetSymbols()->AddChecked("Argument", true);
         TSRef<CDataDefinition> ArgumentDefinition = CoercedFunction->CreateDataDefinition(ArgumentName);
         SSignature CoercedSignature(CoercedType, {ArgumentDefinition.Get()});

@@ -244,6 +244,9 @@ public:
 	UPROPERTY()
 	TMap<FName, FName> FunctionMangledNames;
 
+	UPROPERTY()
+	TArray<FName> PredictsFunctionNames;
+
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */
 	FString PreviousPathName;
@@ -318,6 +321,21 @@ public:
 			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
 		}
 		return nullptr;
+	}
+
+	COREUOBJECT_API bool CanMemberFunctionBeCalledFromPredicts(FName FuncName)
+	{
+		const UVerseClass* VerseClass = this;
+		while (VerseClass)
+		{
+			if (VerseClass->PredictsFunctionNames.Contains(FuncName))
+			{
+				return true;
+			}
+
+			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
+		}
+		return false;
 	}
 
 	/**

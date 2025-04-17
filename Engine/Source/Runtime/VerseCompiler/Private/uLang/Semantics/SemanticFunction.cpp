@@ -245,9 +245,18 @@ CExprFunctionDefinition* CFunction::GetIrNode(bool bForce) const
 {
     return static_cast<CExprFunctionDefinition*>(CDefinition::GetIrNode(bForce));
 }
+
 bool CFunction::CanBeCalledFromPredicts() const
 {
-    return _Signature.GetFunctionType()->CanBeCalledFromPredicts();
+    for (const CFunction* Func = this; Func; Func = Func->_CoercedOriginalFunction)
+    {
+        if (Func->_Signature.GetFunctionType()->CanBeCalledFromPredicts())
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 }  // namespace uLang

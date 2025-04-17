@@ -169,7 +169,7 @@ public:
     bool IsPersistable() const override;
     virtual void SetRevision(SemanticRevision Revision) override;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
-    virtual bool CanBePredictsVarDataType() const override { return !IsStruct() && !IsParametric(); }
+    virtual bool CanBePredictsVarDataType() const override { return !IsStruct(); }
 
     // CNominalType interface.
     virtual const CDefinition* Definition() const override;
