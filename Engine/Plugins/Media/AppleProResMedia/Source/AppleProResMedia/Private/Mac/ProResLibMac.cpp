@@ -1,4 +1,8 @@
-//	Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Mac implementation of ProResToolbox and ProResLib, using AVFoundation and VideoToolbox
+
+#import <AVFoundation/AVFoundation.h>
+#import <VideoToolbox/VideoToolbox.h>
 
 #include "ProResEncoder.h"
 #include "ProResProperties.h"
@@ -8,11 +12,6 @@
 #include "ProResTime.h"
 #include "ProResTypes.h"
 #include "ProResToolboxExtension.h"
-
-#import <AVFoundation/AVFoundation.h>
-#import <VideoToolbox/VideoToolbox.h>
-
-//  Mac implementation of ProResToolbox and ProResLib, using AVFoundation and VideoToolbox
 
 struct PREncoder
 {
