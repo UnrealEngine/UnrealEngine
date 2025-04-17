@@ -62,6 +62,8 @@ public:
 			UMovieSceneSequence& InRootSequence,
 			const FSharedPlaybackStateCreateParams& CreateParams);
 
+	~FSharedPlaybackState();
+
 public:
 	
 	/** Gets the playback context */
@@ -288,6 +290,10 @@ public:
 
 	void InvalidateCachedData();
 
+#if !UE_BUILD_SHIPPING
+	void SetDebugBreakOnDestroy() { bDebugBreakOnDestroy = true; }
+#endif
+
 private:
 
 	template<typename T>
@@ -325,6 +331,10 @@ private:
 
 	/** Pre-animated state utility for the sequence hierarchy */
 	FMovieSceneInstancePreAnimatedState PreAnimatedState;
+
+#if !UE_BUILD_SHIPPING
+	bool bDebugBreakOnDestroy = false;
+#endif
 };
 
 } // namespace UE::MovieScene

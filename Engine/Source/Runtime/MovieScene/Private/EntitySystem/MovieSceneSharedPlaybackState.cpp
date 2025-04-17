@@ -31,6 +31,16 @@ FSharedPlaybackState::FSharedPlaybackState(
 	}
 }
 
+FSharedPlaybackState::~FSharedPlaybackState()
+{
+#if !UE_BUILD_SHIPPING
+	if (bDebugBreakOnDestroy)
+	{
+		ensureAlwaysMsgf(false, TEXT("Debug break was requested upon destruction of this state."));
+	}
+#endif
+}
+
 TSharedPtr<FMovieSceneEntitySystemRunner> FSharedPlaybackState::GetRunner() const
 {
 	if (UMovieSceneEntitySystemLinker* Linker = WeakLinker.Get())
