@@ -29,6 +29,12 @@ AMetaHumanInvisibleDrivingActor::AMetaHumanInvisibleDrivingActor()
 	SetActorEnableCollision(false);
 }
 
+void AMetaHumanInvisibleDrivingActor::SetDefaultBodySkeletalMesh()
+{
+	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(StaticLoadObject(UObject::StaticClass(), nullptr, TEXT("/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body")));
+	SetBodySkeletalMesh(SkeletalMesh);
+}
+
 void AMetaHumanInvisibleDrivingActor::SetBodySkeletalMesh(TNotNull<USkeletalMesh*> InBodyMesh) const
 {
 	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();

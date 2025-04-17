@@ -728,9 +728,7 @@ void UMetaHumanCharacterEditorSubsystem::CreateMetaHumanInvisibleDrivingActor(TN
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	TObjectPtr<AMetaHumanInvisibleDrivingActor> InvisibleDrivingActor = InWorld->SpawnActor<AMetaHumanInvisibleDrivingActor>(SpawnParameters);
-
-	TObjectPtr<USkeletalMesh> BodyMesh = CharacterDataMap.Find(InCharacter)->Get().BodyMesh;
-	InvisibleDrivingActor->SetBodySkeletalMesh(BodyMesh.Get());
+	InvisibleDrivingActor->SetDefaultBodySkeletalMesh();
 
 	// Initialize the preview AnimBP.
 	InvisibleDrivingActor->InitPreviewAnimInstance();
