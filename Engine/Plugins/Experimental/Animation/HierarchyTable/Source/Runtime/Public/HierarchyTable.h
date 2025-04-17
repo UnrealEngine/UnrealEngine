@@ -58,6 +58,9 @@ public:
 
 	void ToggleOverridden();
 
+	// Assumes payload is set, i.e. is overridden
+	const TOptional<FInstancedStruct>& GetPayload() const;
+
 	template <typename T>
 	const T* GetValue() const
 	{
@@ -158,8 +161,15 @@ public:
 
 	void EmptyTable();
 
+	// TODO: Remove in the future to avoid API signatures using indices
+	int32 GetTableEntryIndex(const FName EntryIdentifier) const;
+
+	const FHierarchyTableEntryData* const GetTableEntry(const FName EntryIdentifier) const;
+
+	// TODO: Remove in the future to avoid API signatures using indices
 	const FHierarchyTableEntryData* const GetTableEntry(const int32 EntryIndex) const;
 
+	// TODO: Remove in the future to avoid API signatures using indices
 	FHierarchyTableEntryData* const GetMutableTableEntry(const int32 EntryIndex);
 
 	int32 AddEntry(const FHierarchyTableEntryData& Entry);
@@ -181,13 +191,11 @@ public:
 		});
 	}
 
-#if WITH_EDITOR
-	DECLARE_MULTICAST_DELEGATE(FOnHierarchyChanged);
-private:
-	FOnHierarchyChanged OnHierarchyChanged;
+	FGuid GetHierarchyGuid();
 
-public:
-	FDelegateHandle RegisterOnHierarchyChanged(const FOnHierarchyChanged::FDelegate& Delegate);
-	bool UnregisterOnHierarchyChanged(const FDelegateHandle& Handle);
-#endif
+private:
+	void RegenerateHierarchyGuid();
+
+	UPROPERTY()
+	FGuid HierarchyGuid;
 };

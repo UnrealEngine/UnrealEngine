@@ -41,6 +41,9 @@ public:
 	void Construct(const FArguments& InArgs, TObjectPtr<UHierarchyTable> InHierarchyTable);
 	~SHierarchyTable();
 
+	// SCompoundWidget
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 	// IHierarchyTable
 	int32 GetSelectedEntryIndex() const override;
 
@@ -77,5 +80,5 @@ private:
 
 	TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler;
 
-	FDelegateHandle OnHierarchyChangedHandle;
+	FGuid TableHierarchyGuid;
 };

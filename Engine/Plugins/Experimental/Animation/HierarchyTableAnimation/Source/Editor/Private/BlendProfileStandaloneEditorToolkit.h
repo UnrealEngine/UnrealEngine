@@ -15,6 +15,8 @@ public:
 	void InitEditor(const TArray<UObject*>& InObjects);
 
 	// Begin FAssetEditorToolkit
+	void OnClose() override;
+
 	void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 	void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 
@@ -25,6 +27,8 @@ public:
 	// End FAssetEditorToolkit
 
 private:
+	void OnSkeletonHierarchyChanged();
+
 	void ExtendToolbar();
 
 	TObjectPtr<UBlendProfileStandalone> BlendProfile;

@@ -10,8 +10,7 @@
 #include "AnimNode_BlendProfileLayeredBlend.generated.h"
 
 
-class UHierarchyTable;
-enum class EHierarchyTableEntryType : uint8;
+class UBlendProfileStandalone;
 
 USTRUCT(BlueprintInternalUseOnly)
 struct HIERARCHYTABLEANIMATIONRUNTIME_API FAnimNode_BlendProfileLayeredBlend : public FAnimNode_Base
@@ -28,10 +27,10 @@ public:
 	FPoseLink BlendPose;
 
 	/**
-	 * The mask hierarchy table to use to control layering of the pose, curves, and attributes
+	 * The blend profile mask asset to use to control layering of the pose, curves, and attributes
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config, meta = (PinHiddenByDefault))
-	TObjectPtr<UHierarchyTable> MaskTable;
+	TObjectPtr<UBlendProfileStandalone> BlendProfileAsset;
 
 	/** Whether to blend bone rotations in mesh space or in local space */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config, meta = (PinHiddenByDefault))
@@ -95,11 +94,8 @@ private:
 
 	void UpdateDesiredBoneWeight();
 
-	FHierarchyTableBlendProfile HierarchyTableBlendProfile;
-
 	TArray<float> DesiredBoneBlendWeights;
 	TArray<float> CurrentBoneBlendWeights;
 
-	UPROPERTY()
-	TObjectPtr<UHierarchyTable> CachedMaskTable;
+	TObjectPtr<UBlendProfileStandalone> CachedBlendProfile;
 };

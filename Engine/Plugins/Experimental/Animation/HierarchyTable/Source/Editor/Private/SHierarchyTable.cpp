@@ -24,11 +24,6 @@ void SHierarchyTable::Construct(const FArguments& InArgs, TObjectPtr<UHierarchyT
 
 	HierarchyTable = InHierarchyTable;
 
-	OnHierarchyChangedHandle = HierarchyTable->RegisterOnHierarchyChanged(UHierarchyTable::FOnHierarchyChanged::FDelegate::CreateLambda([this]()
-	{
-		RegenerateTreeViewItems();
-	}));
-
 	TSharedPtr<SHeaderRow> HeaderRow;
 
 	ChildSlot
@@ -85,10 +80,6 @@ void SHierarchyTable::Construct(const FArguments& InArgs, TObjectPtr<UHierarchyT
 
 SHierarchyTable::~SHierarchyTable()
 {
-	if (HierarchyTable)
-	{
-		HierarchyTable->UnregisterOnHierarchyChanged(OnHierarchyChangedHandle);
-	}
 }
 
 int32 SHierarchyTable::GetSelectedEntryIndex() const
@@ -253,7 +244,7 @@ void SHierarchyTable::RegenerateTreeViewItems()
 	// Update tree view and restore tree item expanded states
 	{
 		check(TreeView);
-		TreeView->RequestTreeRefresh();
+		TreeView->RebuildList();
 
 		for (TSharedPtr<FTreeItem> TreeItem : GetAllTreeItems())
 		{
@@ -285,6 +276,15 @@ void SHierarchyTable::AddReferencedObjects(FReferenceCollector& Collector)
 FString SHierarchyTable::GetReferencerName() const
 {
 	return FString(TEXT("SHierarchyTable"));
+}
+
+void SHierarchyTable::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	if (HierarchyTable->GetHierarchyGuid() != TableHierarchyGuid)
+	{
+		TableHierarchyGuid = HierarchyTable->GetHierarchyGuid();
+		RegenerateTreeViewItems();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -44,6 +44,11 @@ void FHierarchyTableEntryData::ToggleOverridden()
 	}
 }
 
+const TOptional<FInstancedStruct>& FHierarchyTableEntryData::GetPayload() const
+{
+	return Payload;
+}
+
 const FInstancedStruct* FHierarchyTableEntryData::GetActualValue() const
 {
 	return IsOverridden() ? Payload.GetPtrOrNull() : GetFromClosestAncestor();
@@ -104,9 +109,8 @@ int32 UHierarchyTable::AddEntry(const FHierarchyTableEntryData& Entry)
 	}
 
 	const int32 EntryIndex = TableData.Add(Entry);
-#if WITH_EDITOR
-	OnHierarchyChanged.Broadcast();
-#endif //WITH_EDITOR
+	RegenerateHierarchyGuid();
+
 	return EntryIndex;
 }
 
@@ -120,9 +124,7 @@ void UHierarchyTable::AddBulkEntries(const TConstArrayView<FHierarchyTableEntryD
 		}
 	}
 
-#if WITH_EDITOR
-	OnHierarchyChanged.Broadcast();
-#endif //WITH_EDITOR
+	RegenerateHierarchyGuid();
 }
 
 void UHierarchyTable::RemoveEntry(const int32 IndexToRemove)
@@ -148,23 +150,8 @@ void UHierarchyTable::RemoveEntry(const int32 IndexToRemove)
 	}
 
 	TableData.RemoveAt(IndexToRemove);
-
-#if WITH_EDITOR
-	OnHierarchyChanged.Broadcast();
-#endif //WITH_EDITOR
+	RegenerateHierarchyGuid();
 }
-
-#if WITH_EDITOR
-FDelegateHandle UHierarchyTable::RegisterOnHierarchyChanged(const FOnHierarchyChanged::FDelegate& Delegate)
-{
-	return OnHierarchyChanged.Add(Delegate);
-}
-
-bool UHierarchyTable::UnregisterOnHierarchyChanged(const FDelegateHandle& Handle)
-{
-	return OnHierarchyChanged.Remove(Handle);
-}
-#endif //WITH_EDITOR
 
 FInstancedStruct UHierarchyTable::CreateDefaultValue() const
 {
@@ -172,6 +159,19 @@ FInstancedStruct UHierarchyTable::CreateDefaultValue() const
 	OutStruct.InitializeAs(ElementType);
 
 	return OutStruct;
+}
+
+const FHierarchyTableEntryData* const UHierarchyTable::GetTableEntry(const FName EntryIdentifier) const
+{
+	for (const FHierarchyTableEntryData& Entry : TableData)
+	{
+		if (Entry.Identifier == EntryIdentifier)
+		{
+			return &Entry;
+		}
+	}
+
+	return nullptr;
 }
 
 const FHierarchyTableEntryData* const UHierarchyTable::GetTableEntry(const int32 EntryIndex) const
@@ -195,8 +195,28 @@ FHierarchyTableEntryData* const UHierarchyTable::GetMutableTableEntry(const int3
 void UHierarchyTable::EmptyTable()
 {
 	TableData.Empty();
+	RegenerateHierarchyGuid();
+}
 
-#if WITH_EDITOR
-	OnHierarchyChanged.Broadcast();
-#endif //WITH_EDITOR
+FGuid UHierarchyTable::GetHierarchyGuid()
+{
+	return HierarchyGuid;
+}
+
+void UHierarchyTable::RegenerateHierarchyGuid()
+{
+	HierarchyGuid = FGuid::NewGuid();
+}
+
+int32 UHierarchyTable::GetTableEntryIndex(const FName EntryIdentifier) const
+{
+	for (int32 EntryIndex = 0; EntryIndex < TableData.Num(); ++EntryIndex)
+	{
+		if (TableData[EntryIndex].Identifier == EntryIdentifier)
+		{
+			return EntryIndex;
+		}
+	}
+
+	return INDEX_NONE;
 }

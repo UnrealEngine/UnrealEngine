@@ -12,6 +12,7 @@
 
 #include "HierarchyTable.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
+#include "BlendProfileStandalone.h"
 
 #define LOCTEXT_NAMESPACE "AnimGraphNode_BlendProfileLayeredBlend"
 
@@ -42,10 +43,9 @@ FString UAnimGraphNode_BlendProfileLayeredBlend::GetNodeCategory() const
 
 void UAnimGraphNode_BlendProfileLayeredBlend::PreloadRequiredAssets()
 {
-	TObjectPtr<UHierarchyTable> MaskTable = Node.MaskTable;
-	if (MaskTable)
+	if (Node.BlendProfileAsset)
 	{
-		PreloadObject(MaskTable);
+		PreloadObject(Node.BlendProfileAsset);
 	}
 
 	Super::PreloadRequiredAssets();
@@ -57,12 +57,21 @@ void UAnimGraphNode_BlendProfileLayeredBlend::ValidateAnimNodeDuringCompilation(
 
 	bool bCompilationError = false;
 
-	const TObjectPtr<UHierarchyTable> MaskTable = Node.MaskTable;
+	const TObjectPtr<UBlendProfileStandalone> BlendProfileAsset = Node.BlendProfileAsset;
 
-	if (MaskTable && !MaskTable->IsElementType<FHierarchyTable_ElementType_Mask>())
+	if (BlendProfileAsset)
 	{
-		MessageLog.Error(*LOCTEXT("InvalidMaskType", "@@ has a mask table that is not a mask type.").ToString(), this, MaskTable);
-		bCompilationError = true;
+		if (BlendProfileAsset->Type != EBlendProfileStandaloneType::BlendMask)
+		{
+			MessageLog.Error(*LOCTEXT("InvalidBlendProfileAssetType", "@@ uses a blend profile asset of the incorrect type, expected Blend Mask type.").ToString(), this);
+			bCompilationError = true;
+		}
+
+		if (BlendProfileAsset->GetSkeleton() != ForSkeleton)
+		{
+			MessageLog.Error(*LOCTEXT("InvalidBlendProfileSkeleton", "@@ uses a blend profile asset with the wrong skeleton.").ToString(), this);
+			bCompilationError = true;
+		}
 	}
 }
 

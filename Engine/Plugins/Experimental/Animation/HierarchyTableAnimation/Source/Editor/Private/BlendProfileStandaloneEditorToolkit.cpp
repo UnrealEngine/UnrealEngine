@@ -12,6 +12,7 @@
 void FBlendProfileStandaloneEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
 {
 	BlendProfile = CastChecked<UBlendProfileStandalone>(InObjects[0]);
+	BlendProfile->UpdateHierarchy();
 
 	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("BlendProfileStandaloneEditorToolkit")
 		->AddArea
@@ -34,6 +35,21 @@ void FBlendProfileStandaloneEditorToolkit::InitEditor(const TArray<UObject*>& In
 	FAssetEditorToolkit::InitAssetEditor(EToolkitMode::Standalone, {}, "BlendProfileStandaloneEditor", Layout, true, true, InObjects);
 
 	ExtendToolbar();
+
+	TObjectPtr<USkeleton> Skeleton = BlendProfile->GetSkeleton();
+	if (Skeleton)
+	{
+		Skeleton->RegisterOnSkeletonHierarchyChanged(USkeleton::FOnSkeletonHierarchyChanged::CreateRaw(this, &FBlendProfileStandaloneEditorToolkit::OnSkeletonHierarchyChanged));
+	}
+}
+
+void FBlendProfileStandaloneEditorToolkit::OnClose()
+{
+	TObjectPtr<USkeleton> Skeleton = BlendProfile->GetSkeleton();
+	if (Skeleton)
+	{
+		Skeleton->UnregisterOnSkeletonHierarchyChanged(this);
+	}
 }
 
 void FBlendProfileStandaloneEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -86,6 +102,12 @@ void FBlendProfileStandaloneEditorToolkit::UnregisterTabSpawners(const TSharedRe
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 	InTabManager->UnregisterTabSpawner("BlendProfileStandaloneEditorTableTab");
 	InTabManager->UnregisterTabSpawner("BlendProfileStandaloneEditorDetailsTab");
+}
+
+void FBlendProfileStandaloneEditorToolkit::OnSkeletonHierarchyChanged()
+{
+	BlendProfile->UpdateHierarchy();
+	BlendProfile->UpdateCachedData();
 }
 
 void FBlendProfileStandaloneEditorToolkit::ExtendToolbar()
