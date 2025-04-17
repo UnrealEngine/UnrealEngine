@@ -38,6 +38,7 @@
 #include "Module/AnimNextEventGraphSchema.h"
 #include "RewindDebugger/AnimNextAnimGraphTraceModule.h"
 #include "RewindDebugger/EvaluationProgramTrack.h"
+#include "RewindDebugger/SequenceInfoTrack.h"
 #include "PersonaModule.h"
 #include "Developer/TraceServices/Public/TraceServices/ModuleService.h"
 
@@ -47,6 +48,7 @@ namespace
 {
 	FAnimNextAnimGraphTraceModule GAnimNextAnimGraphTraceModule;
 	UE::AnimNextEditor::FEvaluationProgramTrackCreator GAnimNextModulesTrackCreator;
+	UE::AnimNextEditor::FSequenceInfoTrackCreator GSequenceInfoTrackCreator;
 }
 
 namespace UE::AnimNext::Editor
@@ -71,8 +73,13 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 					FAnimNextAnimGraph::StaticStruct()->GetFName(),
 					FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextGraphDetails>(); }));
 					
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+							FAnimNextSequenceTraceInfo::StaticStruct()->GetFName(),
+							FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<AnimNextEditor::FAnimNextSequenceTraceInfoCustomization>(); }));					
+					
 		IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextAnimGraphTraceModule);
 		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
+		IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GSequenceInfoTrackCreator);
 
 		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 
