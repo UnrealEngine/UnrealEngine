@@ -21,7 +21,7 @@
           "Name": "ConcertClientSharedSlate",
           "Type": "UncookedOnly",
           "LoadingPhase": "Default",
-          "ProgramAllowList": [ "UnrealRecoverySvc", "CrashReportClientEditor" ]
+          "ProgramAllowList": [ "UnrealRecoverySvc" ]
         }
 	],
 	"Plugins": [
