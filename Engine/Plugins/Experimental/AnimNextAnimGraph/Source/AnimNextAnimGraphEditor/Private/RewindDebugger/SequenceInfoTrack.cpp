@@ -20,8 +20,6 @@
 
 namespace UE::AnimNextEditor
 {
-static const FName AnimNextModulesName("AnimNextModules");
-
 FName FSequenceInfoTrackCreator::GetTargetTypeNameInternal() const
 {
 	static const FName ObjectName("AnimNextComponent");
