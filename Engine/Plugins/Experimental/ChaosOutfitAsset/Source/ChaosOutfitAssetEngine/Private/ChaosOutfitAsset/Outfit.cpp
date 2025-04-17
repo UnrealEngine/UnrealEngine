@@ -1037,7 +1037,7 @@ void UChaosOutfit::MergeLODRenderDatas(
 	for (const FSkelMeshRenderSection& RenderSection : LODRenderData.RenderSections)
 	{
 		const int32 PieceIndex = AssetGuids.Find(RenderSection.ClothingData.AssetGuid);
-		if (PieceIndex != INDEX_NONE)
+		if (PieceIndex != INDEX_NONE || !RenderSection.ClothingData.AssetGuid.IsValid())
 		{
 			FSkelMeshRenderSection& OutRenderSection = OutLODRenderData.RenderSections.AddDefaulted_GetRef();
 

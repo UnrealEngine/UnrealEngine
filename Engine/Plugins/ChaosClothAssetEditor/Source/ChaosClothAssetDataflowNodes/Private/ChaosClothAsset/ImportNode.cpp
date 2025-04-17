@@ -37,7 +37,7 @@ void FChaosClothAssetImportNode::Evaluate(UE::Dataflow::FContext& Context, const
 
 		if (TObjectPtr<const UChaosClothAsset> InClothAsset = GetValue(Context, &ClothAsset))
 		{
-			bool bSetValue = false;
+			bool bSetValue = true;
 			// Copy the main cloth asset details to this dataflow's owner if any
 			if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
 			{
@@ -51,16 +51,7 @@ void FChaosClothAssetImportNode::Evaluate(UE::Dataflow::FContext& Context, const
 							LOCTEXT("RecursiveAssetLoopHeadline", "Recursive asset loop."),
 							LOCTEXT("RecursiveAssetLoopDetails", "The source asset cannot be the same as the terminal asset."));
 					}
-					else
-					{
-						bSetValue = true;
-					}
 				}
-			}
-			else
-			{
-				// No terminal asset, this is a stray dataflow and it is safe to set the value without fear of a loop
-				bSetValue = true;
 			}
 
 			// Copy the cloth asset to this node's output collection
