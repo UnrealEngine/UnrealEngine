@@ -9,7 +9,6 @@
 #include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/StrongObjectPtr.h"
 
 #include "TypedElementDatabase.generated.h"
 
@@ -104,7 +103,7 @@ public:
 		UE::Editor::DataStorage::RowCreationCallbackRef OnCreated) override;
 	virtual void RemoveRow(UE::Editor::DataStorage::RowHandle Row) override;
 	virtual void BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage::RowHandle> Rows) override;
-	virtual void RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*> Columns) override;
+	virtual void RemoveAllRowsWithColumns(TConstArrayView<const UScriptStruct*> Columns) override;
 	virtual bool IsRowAvailable(UE::Editor::DataStorage::RowHandle Row) const override;
 	virtual bool IsRowAssigned(UE::Editor::DataStorage::RowHandle Row) const override;
 	/** Same as IsRowAvailable, but doesn't check if the data storage has been initialized. */

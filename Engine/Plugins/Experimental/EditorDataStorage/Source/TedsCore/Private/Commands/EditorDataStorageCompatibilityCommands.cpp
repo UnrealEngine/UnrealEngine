@@ -136,10 +136,10 @@ namespace UE::Editor::DataStorage
 
 	void FPatchData::FPatchCommand::operator()(FBatchAddCompatibleExternalObject& Command)
 	{
-		TArrayView<TWeakObjectPtr<UScriptStruct>> TypeInfoArray = 
-			TArrayView<TWeakObjectPtr<UScriptStruct>>(Command.TypeInfoArray, Command.Count);
+		TArrayView<TWeakObjectPtr<const UScriptStruct>> TypeInfoArray = 
+			TArrayView<TWeakObjectPtr<const UScriptStruct>>(Command.TypeInfoArray, Command.Count);
 
-		for (TWeakObjectPtr<UScriptStruct>& TypeInfo : TypeInfoArray)
+		for (TWeakObjectPtr<const UScriptStruct>& TypeInfo : TypeInfoArray)
 		{
 			TypeInfo = FTypeBatchInfoReinstanced::FindObjectRecursively(Reinstances, TypeInfo);
 			checkf(TypeInfo.IsValid(), TEXT("A script struct has be re-instanced to an object that's not a script struct."))
@@ -511,7 +511,7 @@ namespace UE::Editor::DataStorage
 		StorageCompatibility.TriggerOnObjectAdded(Object, Object->GetClass(), Row);
 	}
 
-	void FCommandProcessor::SetupRow(RowHandle Row, void* Object, TWeakObjectPtr<UScriptStruct> TypeInfo)
+	void FCommandProcessor::SetupRow(RowHandle Row, void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo)
 	{
 		Storage.AddColumn(Row, FTypedElementExternalObjectColumn{ .Object = Object });
 		Storage.AddColumn(Row, FTypedElementScriptStructTypeInfoColumn{ .TypeInfo = TypeInfo });
@@ -602,7 +602,7 @@ namespace UE::Editor::DataStorage
 		TConstArrayView<RowHandle> Rows(Batch.RowArray, Batch.Count);
 		RowHandle* RowIterator = Batch.RowArray;
 		void** ObjectIterator = Batch.ObjectArray;
-		TWeakObjectPtr<UScriptStruct>* TypeInfoIterator = Batch.TypeInfoArray;
+		TWeakObjectPtr<const UScriptStruct>* TypeInfoIterator = Batch.TypeInfoArray;
 
 		Storage.BatchAddRow(Batch.Table, Rows, [&RowIterator, &ObjectIterator, &TypeInfoIterator, this](RowHandle Row)
 			{
@@ -863,7 +863,7 @@ namespace UE::Editor::DataStorage
 		{
 			TArrayView<RowHandle> Rows = ScratchBuffer.AllocateUninitializedArray<RowHandle>(Count);
 			TArrayView<void*> Objects = ScratchBuffer.AllocateUninitializedArray<void*>(Count);
-			TArrayView<TWeakObjectPtr<UScriptStruct>> TypeInfo = ScratchBuffer.EmplaceArray<TWeakObjectPtr<UScriptStruct>>(Count);
+			TArrayView<TWeakObjectPtr<const UScriptStruct>> TypeInfo = ScratchBuffer.EmplaceArray<TWeakObjectPtr<const UScriptStruct>>(Count);
 
 			Rows[0] = Command.Row;
 			Objects[0] = Command.Object;

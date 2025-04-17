@@ -108,7 +108,7 @@ namespace UE::Editor::DataStorage
 	struct FAddCompatibleExternalObject final
 	{
 		void* Object;
-		TWeakObjectPtr<UScriptStruct> TypeInfo;
+		TWeakObjectPtr<const UScriptStruct> TypeInfo;
 		RowHandle Row;
 		TableHandle Table;
 	};
@@ -145,7 +145,7 @@ namespace UE::Editor::DataStorage
 	struct FBatchAddCompatibleExternalObject final
 	{
 		void** ObjectArray;
-		TWeakObjectPtr<UScriptStruct>* TypeInfoArray;
+		TWeakObjectPtr<const UScriptStruct>* TypeInfoArray;
 		RowHandle* RowArray;
 		TableHandle Table;
 		uint32 Count;
@@ -302,7 +302,7 @@ namespace UE::Editor::DataStorage
 		FCommandProcessor(ICoreProvider& InStorage, UEditorDataStorageCompatibility& InStorageCompatibility);
 
 		void SetupRow(RowHandle Row, UObject* Object);
-		void SetupRow(RowHandle Row, void* Object, TWeakObjectPtr<UScriptStruct> TypeInfo);
+		void SetupRow(RowHandle Row, void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo);
 		
 		void operator()(FNopCommand&) {}
 		void operator()(FTypeInfoReinstanced&) {}

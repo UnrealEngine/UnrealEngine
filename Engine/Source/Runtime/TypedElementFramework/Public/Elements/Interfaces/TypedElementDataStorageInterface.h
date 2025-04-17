@@ -155,7 +155,7 @@ public:
 	 * This can be used to for instance remove all rows with a specific type tag, such as removing all rows with
 	 * an entity tag to remove all entities from the data storage.
 	 */
-	virtual void RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*> Columns) = 0;
+	virtual void RemoveAllRowsWithColumns(TConstArrayView<const UScriptStruct*> Columns) = 0;
 
 	/**
 	 * Removes all rows that have at least the provided columns as template arguments.

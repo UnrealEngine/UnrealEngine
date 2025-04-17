@@ -130,7 +130,7 @@ void UEditorDataStorageCompatibility::RegisterDealiaserCallback(ObjectToRowDeali
 }
 
 void UEditorDataStorageCompatibility::RegisterTypeTableAssociation(
-	TObjectPtr<UStruct> TypeInfo, UE::Editor::DataStorage::TableHandle Table)
+	TWeakObjectPtr<UStruct> TypeInfo, UE::Editor::DataStorage::TableHandle Table)
 {
 	using namespace UE::Editor::DataStorage;
 	
@@ -216,7 +216,8 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibl
 	return bCanAddObject ? AddCompatibleObjectExplicitTransactionable<true>(Object) : UE::Editor::DataStorage::InvalidRowHandle;
 }
 
-UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibleObjectExplicit(void* Object, TWeakObjectPtr<UScriptStruct> TypeInfo)
+
+UE::Editor::DataStorage::RowHandle UEditorDataStorageCompatibility::AddCompatibleObjectExplicit(void* Object, TWeakObjectPtr<const UScriptStruct> TypeInfo)
 {
 	using namespace UE::Editor::DataStorage;
 	
@@ -645,9 +646,9 @@ void UEditorDataStorageCompatibility::FPendingTypeInformationUpdate::Process(UEd
 			[this](IDirectQueryContext& Context, FTypedElementScriptStructTypeInfoColumn& Type)
 			{
 				if (TOptional<TWeakObjectPtr<UObject>> NewObject = 
-					ProcessResolveTypeRecursively(reinterpret_cast<TWeakObjectPtr<UScriptStruct>&>(Type.TypeInfo)); NewObject.IsSet())
+					ProcessResolveTypeRecursively(reinterpret_cast<TWeakObjectPtr<const UScriptStruct>&>(Type.TypeInfo)); NewObject.IsSet())
 				{
-					Type.TypeInfo = Cast<UScriptStruct>(*NewObject);
+					Type.TypeInfo = Cast<const UScriptStruct>(*NewObject);
 					checkf(Type.TypeInfo.IsValid(),
 						TEXT("Type info column in data storage has been re-instanced to an object without struct type information"));
 				}
@@ -658,7 +659,7 @@ void UEditorDataStorageCompatibility::FPendingTypeInformationUpdate::Process(UEd
 			{
 				if (TOptional<TWeakObjectPtr<UObject>> NewObject = ProcessResolveTypeRecursively(Entry.TypeInfo); NewObject.IsSet())
 				{
-					Entry.TypeInfo = Cast<UScriptStruct>(*NewObject);
+					Entry.TypeInfo = Cast<const UScriptStruct>(*NewObject);
 					checkf(Entry.TypeInfo.Get(),
 						TEXT("Type info pending processing in data storage has been re-instanced to an object without struct type information"));
 				}
@@ -669,7 +670,7 @@ void UEditorDataStorageCompatibility::FPendingTypeInformationUpdate::Process(UEd
 }
 
 TOptional<TWeakObjectPtr<UObject>> UEditorDataStorageCompatibility::FPendingTypeInformationUpdate::ProcessResolveTypeRecursively(
-	const TWeakObjectPtr<UObject>& Target)
+	const TWeakObjectPtr<const UObject>& Target)
 {
 	// Thread-safety guaranteed because this is a private function that only gets called from functions that called inside a mutex.
 

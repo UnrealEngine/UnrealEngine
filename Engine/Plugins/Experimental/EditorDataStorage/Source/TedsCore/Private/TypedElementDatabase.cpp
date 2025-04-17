@@ -48,7 +48,7 @@ FAutoConsoleCommandWithOutputDevice PrintSupportedColumnsConsoleCommand(
 		{
 			Output.Log(TEXT("The Editor Data Storage supports the following columns:"));
 
-			for (TObjectIterator<UScriptStruct> It; It; ++It)
+			for (TObjectIterator<const UScriptStruct> It; It; ++It)
 			{
 				if (UE::Mass::IsA<FMassFragment>(*It) || UE::Mass::IsA<FMassTag>(*It))
 				{
@@ -505,7 +505,7 @@ void UEditorDataStorage::BatchRemoveRows(TConstArrayView<UE::Editor::DataStorage
 	}
 }
 
-void UEditorDataStorage::RemoveAllRowsWithColumns(TConstArrayView<UScriptStruct*> Columns)
+void UEditorDataStorage::RemoveAllRowsWithColumns(TConstArrayView<const UScriptStruct*> Columns)
 {
 	if (ActiveEditorEntityManager)
 	{
