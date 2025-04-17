@@ -65,14 +65,15 @@ void UMetaHumanCharacterEditorMode::SetCharacter(TNotNull<UMetaHumanCharacter*> 
 {
 	Character = InCharacter;
 
-	// add a delegate handle
+	// Reconnect to the character rigging state changed delegate.
+	Character->OnRiggingStateChanged.Remove(CharacterRiggingStateChanged);
+	CharacterRiggingStateChanged.Reset();
 	CharacterRiggingStateChanged = Character->OnRiggingStateChanged.AddUObject(
 		this,
 		&UMetaHumanCharacterEditorMode::OnRiggingStateChanged);
 
 	// call the function to set an initial warning message
 	OnRiggingStateChanged();
-
 }
 
 void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
@@ -107,6 +108,22 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 				}
 			}
 		}
+
+		if (State == EMetaHumanCharacterRigState::Rigged)
+		{
+			// Enable animation
+			MetaHumanCharacterSubsystem->EnableSkeletalPostProcessing(Character);
+			MetaHumanCharacterSubsystem->EnableAnimation(Character);
+		}
+		else if (State == EMetaHumanCharacterRigState::Unrigged)
+		{
+			// Disable animation
+			MetaHumanCharacterSubsystem->DisableAnimation(Character);
+			MetaHumanCharacterSubsystem->DisableSkeletalPostProcessing(Character);
+		}
+
+		// Forward the event to the editor subsystem.
+		MetaHumanCharacterSubsystem->OnRiggingStateChanged.Broadcast(Character, State);
 	}
 
 }

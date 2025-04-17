@@ -1300,7 +1300,6 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnRiggingStateChanged);
 	FOnRiggingStateChanged OnRiggingStateChanged;
 
-
 	/** Obtains a pointer to the face thumbnail asset for modification */
 	FObjectThumbnail* GetFaceThumbnail();
 

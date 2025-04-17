@@ -62,6 +62,9 @@ void AMetaHumanCharacterEditorActor::ResetAnimation()
 	{
 		BodyComponent->SetAnimInstanceClass(nullptr);
 	}
+
+	RetargetComponent->SetRetargetAsset(nullptr);
+	RetargetComponent->SetControlledMesh(nullptr);
 }
 
 void AMetaHumanCharacterEditorActor::InitializeMetaHumanCharacterEditorActor(
@@ -123,26 +126,16 @@ TNotNull<const USkeletalMeshComponent*> AMetaHumanCharacterEditorActor::GetBodyC
 	return BodyComponent;
 }
 
-void AMetaHumanCharacterEditorActor::ReinitRetargeting()
-{
-	if (RetargetComponent)
-	{
-		RetargetComponent->SetControlledMesh(BodyComponent);
-	}
-}
-
 void AMetaHumanCharacterEditorActor::OnFaceMeshUpdated()
 {
 	FaceComponent->MarkRenderStateDirty();
 	FaceComponent->UpdateBounds();
-	ReinitRetargeting();
 }
 
 void AMetaHumanCharacterEditorActor::OnBodyMeshUpdated()
 {
 	BodyComponent->MarkRenderStateDirty();
 	BodyComponent->UpdateBounds();
-	ReinitRetargeting();
 }
 
 void AMetaHumanCharacterEditorActor::SetDrivingSkeletalMesh(USkeletalMeshComponent* DrivingSkelMeshComponent)

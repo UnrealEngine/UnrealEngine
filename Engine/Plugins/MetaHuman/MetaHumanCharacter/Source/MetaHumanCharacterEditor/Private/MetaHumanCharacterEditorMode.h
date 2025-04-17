@@ -39,7 +39,6 @@ protected:
 	//~End UEdMode Interface
 
 private:
-
 	/** Register the tools used by this mode (see ToolTarget.h for more info on tools) */
 	void RegisterModeTools();
 

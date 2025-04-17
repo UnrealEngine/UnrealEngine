@@ -420,6 +420,10 @@ public:
 	 */
 	TObjectPtr<class AMetaHumanInvisibleDrivingActor> GetInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
+	/** Callback when rigging state changes in editor */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FMetaHumanOnRiggingStateChanged, TNotNull<const UMetaHumanCharacter*>, EMetaHumanCharacterRigState);
+	FMetaHumanOnRiggingStateChanged OnRiggingStateChanged;
+
 public:
 	//
 	// Build and Export

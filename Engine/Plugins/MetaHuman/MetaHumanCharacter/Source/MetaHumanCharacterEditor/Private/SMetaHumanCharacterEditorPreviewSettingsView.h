@@ -8,6 +8,7 @@
 #include "Engine/DataTable.h"
 #include "UObject/SoftObjectPtr.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "SMetaHumanCharacterEditorPreviewSettingsView.generated.h"
 
 class UAnimSequence;
@@ -64,8 +65,13 @@ public:
 	FOnMetaHumanCharacterAnimationControllerChanged OnAnimationControllerChanged;
 	FOnMetaHumanPreviewModeChanged OnPreviewModeChanged;
 
+	UPROPERTY(Transient)
+	bool bAnimationControllerEnabled = true;
+
 	UPROPERTY(EditAnywhere, Category = "Animation")
 	EMetaHumanCharacterAnimationController AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
+
+	void SetAnimationController(EMetaHumanCharacterAnimationController InAnimationController);
 
 	// Anim sequence Face Animation options 
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation|FaceAnimation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::AnimSequence", EditConditionHides))
@@ -105,6 +111,8 @@ public:
 	 */
 	void AddTemplateAnimationsFromDataTable(const FSoftObjectPath& DataTableObjectPath);
 
+	void OnRiggingStateChanged(TNotNull<const UMetaHumanCharacter*> Character, EMetaHumanCharacterRigState State);
+
 private:
 	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	FName GetFirstLiveLinkSubject() const;
@@ -113,7 +121,6 @@ private:
 	TArray<FName> GetTemplateAnimationOptions() const;
 
 public:
-
 	UAnimSequence* GetTemplateAnimation(const bool bIsFaceAnimation, const FName& AnimationName);
 
 protected:

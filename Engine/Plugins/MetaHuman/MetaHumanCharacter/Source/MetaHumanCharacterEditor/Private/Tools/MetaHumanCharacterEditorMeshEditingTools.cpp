@@ -93,12 +93,6 @@ void UMetaHumanCharacterEditorMeshEditingTool::Setup()
 	{
 		CreateManipulator(ManipulatorPosition);
 	}
-
-	if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
-	{
-		MetaHumanCharacterSubsystem->DisableAnimation(MetaHumanCharacter);
-		MetaHumanCharacterSubsystem->DisableSkeletalPostProcessing(MetaHumanCharacter);
-	}
 }
 
 UStaticMeshComponent* UMetaHumanCharacterEditorMeshEditingTool::CreateManipulator(const FVector3f& InPosition)
@@ -161,12 +155,6 @@ void UMetaHumanCharacterEditorMeshEditingTool::UpdateManipulatorPositions(const 
 
 void UMetaHumanCharacterEditorMeshEditingTool::Shutdown(EToolShutdownType InShutdownType)
 {
-	if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
-	{
-		MetaHumanCharacterSubsystem->EnableSkeletalPostProcessing(MetaHumanCharacter);
-		MetaHumanCharacterSubsystem->EnableAnimation(MetaHumanCharacter);
-	}
-
 	MeshStateChangeTransactor->CommitShutdownState(GetToolManager(), MetaHumanCharacter, InShutdownType, GetCommandChangeDescription());
 
 	MeshEditingToolProperties->SaveProperties(this, GetCommandChangeDescription().ToString());

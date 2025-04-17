@@ -81,7 +81,4 @@ private:
 	 */
 	UPROPERTY()
 	TObjectPtr<class UMetaHumanCharacter> Character;
-
-	/** Propagate the updated skeleton proportions so retargeting is aware of them. */
-	void ReinitRetargeting();
 };

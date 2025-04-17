@@ -1167,10 +1167,17 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 		});
 
 	// Initialize Animation on Editor start
-	SceneDescription->AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
 	SceneDescription->BodyAnimationType = EMetaHumanAnimationType::TemplateAnimation;
 	SceneDescription->FaceAnimationType = EMetaHumanAnimationType::TemplateAnimation;
 	SceneDescription->PlayRate = 1.f;
+
+	if (MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) != EMetaHumanCharacterRigState::Rigged)
+	{
+		SceneDescription->bAnimationControllerEnabled = false;
+		SceneDescription->AnimationController = EMetaHumanCharacterAnimationController::None;
+	}
+
+	MetaHumanCharacterSubsystem->OnRiggingStateChanged.AddUObject(SceneDescription, &UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged);
 
 	// Iterate through all data table assets specified in the settings and add their animations to the list of available template animations.
 	if (const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>())

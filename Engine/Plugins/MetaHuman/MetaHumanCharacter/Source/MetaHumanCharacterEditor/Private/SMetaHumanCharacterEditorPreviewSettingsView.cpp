@@ -131,6 +131,24 @@ UAnimSequence* UMetaHumanCharacterEditorPreviewSceneDescription::GetTemplateAnim
 	return nullptr;
 }
 
+void UMetaHumanCharacterEditorPreviewSceneDescription::SetAnimationController(EMetaHumanCharacterAnimationController InAnimationController)
+{
+	AnimationController = InAnimationController;
+
+	// Get current animations
+	UAnimSequence* FaceAnim = FaceAnimationType == EMetaHumanAnimationType::SpecificAnimation ? FaceSpecificAnimation.Get() : GetTemplateAnimation(true, FaceTemplateAnimation);
+	UAnimSequence* BodyAnim = BodyAnimationType == EMetaHumanAnimationType::SpecificAnimation ? BodySpecificAnimation.Get() : GetTemplateAnimation(false, BodyTemplateAnimation);
+
+	OnAnimationControllerChanged.ExecuteIfBound(AnimationController, FaceAnim, BodyAnim);
+
+	// Auto-select the first LiveLink subject in case we haven't selected one yet.
+	if (AnimationController == EMetaHumanCharacterAnimationController::LiveLink && LiveLinkSubjectName.Name.IsNone())
+	{
+		LiveLinkSubjectName = GetFirstLiveLinkSubject();
+		OnLiveLinkSubjectChanged.ExecuteIfBound(LiveLinkSubjectName);
+	}
+}
+
 void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -144,53 +162,45 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FP
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, AnimationController))
 	{
-		OnAnimationControllerChanged.ExecuteIfBound(AnimationController, FaceAnim, BodyAnim);
+		SetAnimationController(AnimationController);
+	}
 
-		// Auto-select the first LiveLink subject in case we haven't selected one yet.
-		if (AnimationController == EMetaHumanCharacterAnimationController::LiveLink && LiveLinkSubjectName.Name.IsNone())
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceSpecificAnimation))
+	{
+		OnAnimationChanged.ExecuteIfBound(FaceSpecificAnimation, BodyAnim);
+	}
+	else
+	{
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceTemplateAnimation))
 		{
-			LiveLinkSubjectName = GetFirstLiveLinkSubject();
-			OnLiveLinkSubjectChanged.ExecuteIfBound(LiveLinkSubjectName);
+			OnAnimationChanged.ExecuteIfBound(GetTemplateAnimation(true, FaceTemplateAnimation), BodyAnim);
 		}
+		// We don't need else here because when AnimationType changes it only affects visibility
+	}
+
+	if(PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceAnimationType))
+	{
+		OnAnimationChanged.ExecuteIfBound(FaceAnim, BodyAnim);
 	}
 	
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceSpecificAnimation))
-		{
-			OnAnimationChanged.ExecuteIfBound(FaceSpecificAnimation, BodyAnim);
-		}
-		else
-		{
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceTemplateAnimation))
-			{
-				OnAnimationChanged.ExecuteIfBound(GetTemplateAnimation(true, FaceTemplateAnimation), BodyAnim);
-			}
-			// We don't need else here because when AnimationType changes it only affects visibility
-		}
 
-		if(PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, FaceAnimationType))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, BodySpecificAnimation))
+	{
+		OnAnimationChanged.ExecuteIfBound(FaceAnim, BodySpecificAnimation);
+	}
+	else
+	{
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, BodyTemplateAnimation))
 		{
-			OnAnimationChanged.ExecuteIfBound(FaceAnim, BodyAnim);
+			OnAnimationChanged.ExecuteIfBound(FaceAnim, GetTemplateAnimation(false, BodyTemplateAnimation));
 		}
-	
+	}
 
-
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, BodySpecificAnimation))
-		{
-			OnAnimationChanged.ExecuteIfBound(FaceAnim, BodySpecificAnimation);
-		}
-		else
-		{
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, BodyTemplateAnimation))
-			{
-				OnAnimationChanged.ExecuteIfBound(FaceAnim, GetTemplateAnimation(false, BodyTemplateAnimation));
-			}
-		}
-
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, BodyAnimationType))
-		{
-			OnAnimationChanged.ExecuteIfBound(FaceAnim, BodyAnim);
-		}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, BodyAnimationType))
+	{
+		OnAnimationChanged.ExecuteIfBound(FaceAnim, BodyAnim);
+	}
 	
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, PlayRate))
@@ -235,5 +245,22 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::AddTemplateAnimationsFrom
 	}
 }
 
-#undef LOCTEXT_NAMESPACE
+void UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged(TNotNull<const UMetaHumanCharacter*> Character, EMetaHumanCharacterRigState State)
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (MetaHumanCharacterSubsystem)
+	{
+		if (State == EMetaHumanCharacterRigState::Rigged)
+		{
+			bAnimationControllerEnabled = true;
+			SetAnimationController(EMetaHumanCharacterAnimationController::AnimSequence);
+		}
+		else if (State == EMetaHumanCharacterRigState::Unrigged)
+		{
+			SetAnimationController(EMetaHumanCharacterAnimationController::None);
+			bAnimationControllerEnabled = false;
+		}
+	}
+}
 
+#undef LOCTEXT_NAMESPACE
