@@ -12,6 +12,7 @@
 #include "LandscapeEdit.h"
 #include "LandscapeComponent.h"
 #include "LandscapeDataAccess.h"
+#include "LandscapeEditorObject.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "InstancedFoliageActor.h"
 #include "AI/NavigationSystemBase.h"
@@ -1362,6 +1363,7 @@ public:
 		, Target(InTarget)
 		, LandscapeInfo(InTarget.LandscapeInfo.Get())
 	{
+		bUseContinuousApply = (InTarget.TargetType == ELandscapeToolTargetType::Weightmap) ? InEdMode->UISettings->bApplyWithoutMovingPaint : InEdMode->UISettings->bApplyWithoutMovingSculpt;
 	}
 
 	virtual void SetEditLayer(const FGuid& EditLayerGUID)
