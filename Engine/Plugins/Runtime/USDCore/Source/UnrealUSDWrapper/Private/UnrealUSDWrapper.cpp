@@ -88,6 +88,8 @@ namespace UnrealIdentifiers
 	 * named LOD0, LOD1, LOD2, etc
 	 */
 	const TfToken LOD("LOD");
+	const TfToken LodSubtreeAPI("LodSubtreeAPI");
+	const TfToken UnrealLodSubtreeLevels = TfToken("unreal:lodSubtree:levels");
 
 	const TfToken MaterialAssignment = TfToken("unrealMaterial");
 	const TfToken Unreal = TfToken("unreal");

@@ -447,6 +447,70 @@ namespace UE::InterchangeUsdTranslator::Private
 		return {};
 	};
 
+	TArray<UE::FUsdPrim> CheckLodAPIAndGetChildren(const UE::FUsdPrim& Prim, UInterchangeSceneNode* SceneNode)
+	{
+		if (!SceneNode || !Prim.HasAPI(*UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI)))
+		{
+			constexpr bool bTraverseInstanceProxies = true;
+			return  Prim.GetFilteredChildren(bTraverseInstanceProxies);
+		}
+
+		UE::FUsdRelationship LevelsRel = Prim.GetRelationship(*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels));
+		if (!LevelsRel)
+		{   
+			UE_LOG(
+				LogUsd, Warning, TEXT("LOD subtree '%s' is missing required relationship '%s'"),
+				*Prim.GetPrimPath().GetString(),
+				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels)
+			);
+			return {};
+		}
+
+		TArray<UE::FSdfPath> Targets;
+		if (!LevelsRel.GetTargets(Targets) || Targets.IsEmpty())
+		{
+			UE_LOG(
+				LogUsd, Warning, TEXT("LOD subtree '%s' has no LODs specified by relationship '%s'"),
+				*Prim.GetPrimPath().GetString(),
+				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealLodSubtreeLevels)
+			);
+			return {};
+		}
+
+		TArray<UE::FUsdPrim> SubtreePrims;
+
+		for (const UE::FSdfPath& TargetPath : Targets)
+		{
+			// Members must be direct children
+			if (TargetPath.GetParentPath() != Prim.GetPrimPath())
+			{
+				UE_LOG(
+					LogUsd, Warning, TEXT("Ignoring LOD '%s' that is not a direct child of '%s'"),
+					*TargetPath.GetString(), *Prim.GetPrimPath().GetString()
+				);
+				continue;
+			}
+				
+			FUsdPrim SubtreePrim = Prim.GetStage().GetPrimAtPath(TargetPath);
+			if (!SubtreePrim)
+			{
+				UE_LOG(
+					LogUsd, Warning, TEXT("Ignoring invalid or missing LOD '%s' specified by '%s'"),
+					*TargetPath.GetString(), *Prim.GetPrimPath().GetString()
+				);
+			}
+			
+			SubtreePrims.Emplace(SubtreePrim);
+		}
+
+		if (!SubtreePrims.IsEmpty())
+		{
+			SceneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+		}
+
+		return SubtreePrims;
+	}
+
 	bool CheckAndChopPayloadPrefix(FString& PayloadKey, const FString& Prefix)
 	{
 		if (PayloadKey.StartsWith(Prefix))
@@ -3540,8 +3604,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			Info.ParentNode = SceneNode;
 
-			constexpr bool bTraverseInstanceProxies = true;
-			for (const FUsdPrim& ChildPrim : Prim.GetFilteredChildren(bTraverseInstanceProxies))
+			for (const FUsdPrim& ChildPrim : CheckLodAPIAndGetChildren(Prim, SceneNode))
 			{
 				Traverse(ChildPrim, TranslatorImpl, NodeContainer, TranslatorSettings, Info);
 			}
