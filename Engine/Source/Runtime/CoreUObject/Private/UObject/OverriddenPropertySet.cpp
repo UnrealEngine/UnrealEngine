@@ -810,7 +810,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 
 	if (ChangeType == EPropertyChangeType::ResetToDefault)
 	{
-		if (Notification == EPropertyNotificationType::PostEdit)
+		if (ParentPropertyNode && Notification == EPropertyNotificationType::PostEdit)
 		{
 			this->ClearOverriddenProperty(*ParentPropertyNode, PropertyIterator, Data);
 		}
