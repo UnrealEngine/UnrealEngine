@@ -88,7 +88,7 @@ bool FVulkanLinuxPlatform::LoadVulkanLibrary()
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 
 	// Try to load libvulkan.so from the included SDK
-	if (!FParse::Param(FCommandLine::Get(), TEXT("SkipLocalVulkanLoader")))
+	if (FParse::Param(FCommandLine::Get(), TEXT("UseLocalVulkanLoader")))
 	{
 		FAnsiString VulkanLoaderPath(UEVulkanBinariesPath);
 		VulkanLoaderPath.Append("/libvulkan.so");
