@@ -222,6 +222,11 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiv
 	if (ensure(InDataProvider.IsValid()))
 	{
 		DataProviderGeneration = InDataProvider->GenerationCounter;
+
+		if (NumInstancesAllPrimitives == 0)
+		{
+			InDataProvider->bWroteInstances = true;
+		}
 	}
 	else
 	{
