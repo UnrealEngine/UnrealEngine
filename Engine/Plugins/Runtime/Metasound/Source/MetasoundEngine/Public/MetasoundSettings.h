@@ -137,6 +137,8 @@ class METASOUNDENGINE_API UMetaSoundSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
+	virtual FName GetCategoryName() const override { return FName(TEXT("Plugins")); }
+
 	/** If true, AutoUpdate is enabled, increasing load times.  If false, skips AutoUpdate on load, but can result in MetaSounds failing to load, 
 	  * register, and execute if interface differences are present. */
 	UPROPERTY(EditAnywhere, config, Category = AutoUpdate)

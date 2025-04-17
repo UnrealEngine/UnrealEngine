@@ -25,6 +25,8 @@ public:
 
 	TObjectPtr<USoundModulationParameter> GetModulationParameter(const FString& InName) const;
 
+	virtual FName GetCategoryName() const override { return FName(TEXT("Plugins")); }
+
 #if WITH_EDITOR
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
