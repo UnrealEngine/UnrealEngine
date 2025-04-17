@@ -77,12 +77,12 @@ private:
 	static void RegisterNomadMainMenu();
 
 	/** 
-	* Opens the experimental project launcher tab.
-	* Remove this when it is is no longer experimental.
+	* Opens the legacy project launcher tab.
 	*/
+	UE_DEPRECATED(5.6, "invoke the tab directly")
 	static void OpenProjectLauncher()
 	{
-		FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("ProjectLauncher")));
+		FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("LegacyProjectLauncher")));
 	}
 
 	/**

@@ -58,7 +58,6 @@ IMPLEMENT_MODULE(FTurnkeySupportModuleEmpty, TurnkeySupport)
 #if WITH_EDITOR
 #include "LevelEditor.h"
 #include "Experimental/ZenServerInterface.h"
-#include "Settings/EditorExperimentalSettings.h"
 #endif
 
 #include "Misc/App.h"
@@ -228,14 +227,14 @@ public:
 		return FString::Printf(TEXT("-ReportFilename=\"%s\" -log=\"%s\""), *ReportFilename, *LogFilename);
 	}
 
+	static void OpenLegacyProjectLauncher()
+	{
+		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LegacyProjectLauncher"));
+	}
+
 	static void OpenProjectLauncher()
 	{
 		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("ProjectLauncher"));
-	}
-
-	static void OpenCustomLaunchUI()
-	{
-		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("CustomLaunchUI"));
 	}
 
 	static void OpenDeviceManager()
@@ -2368,34 +2367,26 @@ TSharedRef<SWidget> FTurnkeySupportModule::MakeTurnkeyMenuWidget() const
 		// options section
 		FToolMenuSection& OptionsSection = Menu->AddSection("TurnkeyOptions", LOCTEXT("TurnkeySection_Options", "Options and Settings"));
 		{
-#if WITH_EDITOR
 			if (IPluginManager::Get().FindEnabledPlugin(TEXT("CustomLaunchUI")) != nullptr)
 			{
 				OptionsSection.AddMenuEntry(
 					NAME_None,
-					LOCTEXT("OpenCustomLaunchProfileUI", "Custom Launch... (experimental)"),
-					LOCTEXT("OpenCustomLaunchProfileUI_ToolTip", "Configure custom launch profiles for advanced packaging, deploying and launching of your projects"),
+					LOCTEXT("OpenProjectLauncher", "Project Launcher..."),
+					LOCTEXT("OpenProjectLauncher_ToolTip", "Open the Project Launcher for advanced packaging, deploying and launching of your projects"),
 					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Launcher.TabIcon"),
-					FUIAction(
-						FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenCustomLaunchUI), 
-						FCanExecuteAction(), 
-						FIsActionChecked(), 
-						FIsActionButtonVisible::CreateLambda([]() 
-						{
-							return GetDefault<UEditorExperimentalSettings>()->bShowNewLaunchProfileTools; 
-						}
-					)
-				));
+					FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenProjectLauncher))
+				);
 			}
-#endif
 
 			OptionsSection.AddMenuEntry(
 				NAME_None,
-				LOCTEXT("OpenProjectLauncher", "Project Launcher..."),
-				LOCTEXT("OpenProjectLauncher_ToolTip", "Open the Project Launcher for advanced packaging, deploying and launching of your projects"),
+				LOCTEXT("OpenLegacyProjectLauncher", "Legacy Project Launcher..."),
+				LOCTEXT("OpenLegacyProjectLauncher_ToolTip", "Open the legacy Project Launcher for advanced packaging, deploying and launching of your projects"),
 				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Launcher.TabIcon"),
-				FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenProjectLauncher))
+				FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenLegacyProjectLauncher))
 			);
+
+
 
 			OptionsSection.AddMenuEntry(
 				NAME_None,

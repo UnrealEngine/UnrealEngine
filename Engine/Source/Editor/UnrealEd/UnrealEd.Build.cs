@@ -259,7 +259,7 @@ public class UnrealEd : ModuleRules
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[] {
 					"SessionFrontend",
-					"ProjectLauncher",
+					"LegacyProjectLauncher",
 					"DeviceManager",
 					"ProjectTargetPlatformEditor",
 					"PListEditor",

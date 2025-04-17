@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class ProjectLauncher : ModuleRules
+public class LegacyProjectLauncher : ModuleRules
 {
-	public ProjectLauncher(ReadOnlyTargetRules Target) : base(Target)
+	public LegacyProjectLauncher(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

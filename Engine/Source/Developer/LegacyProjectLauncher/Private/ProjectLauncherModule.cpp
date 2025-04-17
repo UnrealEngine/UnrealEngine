@@ -17,7 +17,7 @@
 #include "Widgets/SProjectLauncher.h"
 
 
-static const FName ProjectLauncherTabName("ProjectLauncher");
+static const FName ProjectLauncherTabName("LegacyProjectLauncher");
 
 
 /**
@@ -32,13 +32,11 @@ public:
 	
 	virtual void StartupModule() override
 	{
-		// This is still experimental in the editor, so it'll be invoked specifically in FMainMenu if the experimental settings flag is set.
-		//@todo Enable this in the editor when no longer experimental
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ProjectLauncherTabName, FOnSpawnTab::CreateRaw(this, &FProjectLauncherModule::SpawnProjectLauncherTab))
-			.SetDisplayName(NSLOCTEXT("FProjectLauncherModule", "ProjectLauncherTabTitle", "Project Launcher"))
-			.SetTooltipText(NSLOCTEXT("FProjectLauncherModule", "ProjectLauncherTooltipText", "Open the Project Launcher tab."))
+			.SetDisplayName(NSLOCTEXT("FProjectLauncherModule", "ProjectLauncherTabTitle", "Legacy Project Launcher"))
+			.SetTooltipText(NSLOCTEXT("FProjectLauncherModule", "ProjectLauncherTooltipText", "Open the Legacy Project Launcher tab."))
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Launcher.TabIcon"))
-			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
+			.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsPlatformsCategory());
 	}
 
 	virtual void ShutdownModule() override
@@ -75,4 +73,4 @@ private:
 };
 
 
-IMPLEMENT_MODULE(FProjectLauncherModule, ProjectLauncher);
+IMPLEMENT_MODULE(FProjectLauncherModule, LegacyProjectLauncher);

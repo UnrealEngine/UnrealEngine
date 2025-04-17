@@ -495,7 +495,8 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 			[
 				SNew(STextBlock)
 				.ColorAndOpacity(FLinearColor::White)
-				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or cultures, or distribution packages, DLC or patch builds.\nPlease use Project Launcher to edit the advanced properties in this profile."))
+				.Text(LOCTEXT("AdvancedProfileWarningDetail", "These settings may be multiple cook platforms or cultures, or distribution packages, DLC or patch builds. Please use Legacy Project Launcher to edit the advanced properties in this profile."))
+				.AutoWrapText(true)
 			]
 		]
 
@@ -505,7 +506,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateAdvancedProfileWarningWidg
 		.VAlign(VAlign_Center)
 		[
 			SNew(SButton)
-			.OnClicked_Lambda( []() { FGlobalTabmanager::Get()->TryInvokeTab(FTabId("ProjectLauncher")); return FReply::Handled(); })
+			.OnClicked_Lambda( []() { FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LegacyProjectLauncher")); return FReply::Handled(); })
 			.ButtonStyle(FCustomLaunchUIStyle::Get(), "HoverHintOnly")
 			.ToolTipText(LOCTEXT("OpenDeviceProjectLauncherTip", "Open the legacy Project Launcher."))
 			[

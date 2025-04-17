@@ -16,7 +16,7 @@
 
 #define LOCTEXT_NAMESPACE "FCustomLaunchUIModule"
 
-static const FName TabName("CustomLaunchUI");
+static const FName TabName("ProjectLauncher");
 
 namespace CustomLaunchUI
 {
@@ -43,11 +43,10 @@ public:
 
 		// register main tab
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateRaw(this, &FCustomLaunchUIModule::HandleSpawnTab))
-			.SetDisplayName(LOCTEXT("SpawnTabLabel", "Custom Launch Profiles"))
-			.SetTooltipText(LOCTEXT("SpawnTabToolTip", "Configure custom launch profiles for advanced packaging, deploying and launching of your projects"))
+			.SetDisplayName(LOCTEXT("SpawnTabLabel", "Project Launcher"))
+			.SetTooltipText(LOCTEXT("SpawnTabToolTip", "Configure custom launch profiles for advanced packaging, deploying and launching of your project"))
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Launcher.TabIcon"))
-			.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsPlatformsCategory())
-			.SetMenuType(ETabSpawnerMenuType::Hidden); // hide it for now - it will be invoked by TurnkeySupportModule
+			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
 	}
 
 	virtual void ShutdownModule() override

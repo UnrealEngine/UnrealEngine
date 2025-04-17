@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "0.1",
-	"FriendlyName": "Custom Launch UI",
+	"FriendlyName": "Project Launcher",
 	"Description": "Configure custom project launch profiles.",
 	"CreatedBy": "Epic Games, Inc.",
 	"Category": "Platform",
