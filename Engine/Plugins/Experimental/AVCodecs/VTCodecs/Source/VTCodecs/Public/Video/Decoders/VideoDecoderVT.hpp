@@ -105,9 +105,13 @@ FAVResult TVideoDecoderVT<TResource>::ApplyConfig()
 
 			if (!IsInitialized())
 			{
-                // Set source image buffer attributes. These attributes will be present on
+                if (!PendingConfig.VideoFormat)
+				{
+					return FAVResult(EAVResult::PendingInput);
+				}
+				// Set source image buffer attributes. These attributes will be present on
                 // buffers retrieved from the decoder's pixel buffer pool.
-                CFMutableDictionaryRef SourceAttributes = CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+                CFMutableDictionaryRef SourceAttributes = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
                 CFDictionarySetValue(SourceAttributes, kCVPixelBufferOpenGLCompatibilityKey, kCFBooleanTrue);
                 CFDictionaryRef IOSurfaceValue = CFDictionaryCreate(kCFAllocatorDefault, nullptr, nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
                 CFDictionarySetValue(SourceAttributes, kCVPixelBufferIOSurfacePropertiesKey, IOSurfaceValue);
@@ -172,18 +176,17 @@ FAVResult TVideoDecoderVT<TResource>::SendPacket(FVideoPacket const& Packet)
             return FAVResult(EAVResult::Error, TEXT("Unsupported codec"), TEXT("VT"));
         }
 
-        if (InputFormat && !CMFormatDescriptionEqual(InputFormat, this->AppliedConfig.VideoFormat))
+        if (InputFormat && (!this->AppliedConfig.VideoFormat || !CMFormatDescriptionEqual(InputFormat, this->AppliedConfig.VideoFormat)))
         {
             PendingConfig.SetVideoFormat(InputFormat);
         }
         
         FAVResult AVResult = ApplyConfig();
+		CONDITIONAL_RELEASE(InputFormat);
         if (AVResult.IsNotSuccess())
         {
             return AVResult;
         }
-
-        CONDITIONAL_RELEASE(InputFormat);
 
         if(!this->AppliedConfig.VideoFormat)
         {

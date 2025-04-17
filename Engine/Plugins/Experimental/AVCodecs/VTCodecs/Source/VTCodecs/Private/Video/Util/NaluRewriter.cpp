@@ -548,11 +548,16 @@ CMVideoFormatDescriptionRef NaluRewriter::CreateVP9VideoFormatDescription(const 
 	FMemory::BigBlockMemcpy(CopiedData.Get(), rtp_buffer, rtp_buffer_size);
 
     VP9::Header_t Header;
-    if(VP9.Parse(FVideoPacket(CopiedData, rtp_buffer_size, 0, 0, 0, false), Header) != EAVResult::Success)
+	if (VP9.Parse(FVideoPacket(CopiedData, rtp_buffer_size, 0, 0, 0, false), Header) != EAVResult::Success)
     {
-        FAVResult::Log(EAVResult::Error, TEXT("CreateVP9VideoFormatDescription failed to parse VP9 bitstream"), TEXT("VT"));
+		FAVResult::Log(EAVResult::Error, TEXT("CreateVP9VideoFormatDescription failed to parse VP9 bitstream"), TEXT("VT"));
         return nullptr;
     }
+	// Early exit if size is not set because this means a valid VP9VideoFormatDescription cannot be constructed.
+	if (Header.frame_width_minus_1 <= 0)
+	{
+		return nullptr;
+	}
 
     const size_t VPCodecConfigurationContentsSize = 12;
 
@@ -561,15 +566,19 @@ CMVideoFormatDescriptionRef NaluRewriter::CreateVP9VideoFormatDescription(const 
     {
         case VP9::ESubSampling::k444:
             ChromaSubSampling = 3;
+			break;
         case VP9::ESubSampling::k440:
             ChromaSubSampling = 1;
+			break;
         case VP9::ESubSampling::k422:
             ChromaSubSampling = 2;
+			break;
         case VP9::ESubSampling::k420:
             ChromaSubSampling = 1;
+			break;
     }
 
-    uint8 BitDepthChromaAndRange = (0xF & (uint8)Header.bit_depth.Value) << 4 | (0x7 & ChromaSubSampling) << 1 | (0x1 & (uint8)Header.color_range.Value);
+	uint8 BitDepthChromaAndRange = (0xF & static_cast<uint8>(Header.bit_depth.Value)) << 4 | (0x7 & ChromaSubSampling) << 1 | (0x1 & static_cast<uint8>(Header.color_range.Value));
     
     uint8 Record[VPCodecConfigurationContentsSize];
     memset((void*)Record, 0, VPCodecConfigurationContentsSize);
@@ -601,7 +610,7 @@ CMVideoFormatDescriptionRef NaluRewriter::CreateVP9VideoFormatDescription(const 
     CONDITIONAL_RELEASE(AvcInfo);
 
     CMVideoFormatDescriptionRef FormatDescription = nullptr;
-    OSStatus Status = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_VP9, Header.frame_width_minus_1 + 1, Header.frame_height_minus_1 + 1, ConfigInfo, &FormatDescription);
+	OSStatus Status = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, kCMVideoCodecType_VP9, Header.frame_width_minus_1 + 1, Header.frame_height_minus_1 + 1, ConfigInfo, &FormatDescription);
     if (Status != noErr)
     { 
         FAVResult::Log(EAVResult::Error, TEXT("CreateVP9VideoFormatDescription failed to create video format description"), TEXT("VT"), Status);

@@ -24,10 +24,19 @@ public:
 	{
 
 	}
+
+	~FVideoDecoderConfigVT()
+	{
+		SetVideoFormat(nullptr);
+	}
 		
 	FVideoDecoderConfigVT(FVideoDecoderConfigVT const& Other)
 	{
 		*this = Other;
+		if (VideoFormat)
+		{
+			CFRetain(VideoFormat);
+		}
 	}
     
     void SetVideoFormat(CMVideoFormatDescriptionRef Format)
@@ -53,6 +62,10 @@ public:
 	FVideoDecoderConfigVT& operator=(FVideoDecoderConfigVT const& Other)
 	{
 		FMemory::Memcpy(*this, Other);
+		if (VideoFormat)
+		{
+			CFRetain(VideoFormat);
+		}
 
 		return *this;
 	}
