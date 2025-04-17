@@ -10,7 +10,6 @@
 #include "PropertyEditorModule.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorAccentRegionsPanel.h"
-#include "UI/Widgets/SMetaHumanCharacterEditorSkinTonePicker.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTextComboBox.h"
@@ -156,31 +155,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		.Padding(2.f)
 		.AutoHeight()
 		[
-			SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Center)
-				.Padding(10.f, 0.f)
-				.FillWidth(.3f)
-				[
-					SNew(STextBlock)
-						.Text(LOCTEXT("SkinColorLabel", "Color"))
-						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				]
-
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Fill)
-				.VAlign(VAlign_Fill)
-				.Padding(8.f, 2.f, 80.f, 2.f)
-				.FillWidth(.7f)
-				[
-					SNew(SMetaHumanCharacterEditorSkinTonePicker)
-						.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled)
-						.U(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyValue, UProperty, SkinProperties)
-						.V(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyValue, VProperty, SkinProperties)
-						.OnSkinUVChanged(this, &SMetaHumanCharacterEditorSkinToolView::OnSkinUVChanged)
-				]
+			CreatePropertyUVColorPickerWidget(UProperty,
+											  VProperty,
+											  SkinProperties,
+											  LOCTEXT("SkinTonePicker", "Skin Tone"),
+											  MetaHumanCharacterSubsystem->GetOrCreateSkinToneTexture().Get())
 		];
 
 	VerticalBox->AddSlot()

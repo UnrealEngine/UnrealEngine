@@ -489,10 +489,10 @@ public:
 	bool IsTextureSynthesisEnabled() const;
 
 	/**
-	 * Returns the skin tone for a given Skin UV value in sRGB.
-	 * To obtain an FColor, use .ToFColor(false)
+	 * Get or create the skin tone texture suitable to be used in the skin tone picker UI
+	 * The caller is responsible for keeping a reference to the returned texture or it may be GC'ed
 	 */
-	FLinearColor GetSkinTone(const FVector2f& InUV) const;
+	TWeakObjectPtr<class UTexture2D> GetOrCreateSkinToneTexture();
 
 	/**
 	 * Estimates the skin tone UI values from an sRGB colour.
@@ -512,7 +512,7 @@ public:
 	void ApplyFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings) const;
 
 	/**
-	 * Set all the face evaaluation settings to the character and apply the changes to all the registered actors.
+	 * Set all the face evaluation settings to the character and apply the changes to all the registered actors.
 	 */
 	void CommitFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
 
@@ -1150,6 +1150,9 @@ private:
 
 	// Face Synthesizer to be shared between all editable objects
 	FMetaHumanFaceTextureSynthesizer FaceTextureSynthesizer;
+
+	// Skin Tone Texture created from FaceTextureSynthesizer used in UI skin tone picker
+	TWeakObjectPtr<class UTexture2D> SkinToneTexture;
 
 public:
 	/**

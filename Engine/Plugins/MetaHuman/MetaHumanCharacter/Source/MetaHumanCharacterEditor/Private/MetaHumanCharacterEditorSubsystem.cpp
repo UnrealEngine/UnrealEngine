@@ -63,6 +63,8 @@
 #include "Tasks/Task.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
 #include "ScopedTransaction.h"
+#include "TextureResource.h"
+#include "ImageUtils.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -1809,9 +1811,37 @@ FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnFaceStateChanged
 	return CharacterData->OnFaceStateChangedDelegate;
 }
 
-FLinearColor UMetaHumanCharacterEditorSubsystem::GetSkinTone(const FVector2f& InUV) const
+TWeakObjectPtr<UTexture2D> UMetaHumanCharacterEditorSubsystem::GetOrCreateSkinToneTexture()
 {
-	return FaceTextureSynthesizer.GetSkinTone(InUV);
+	if (!SkinToneTexture.IsValid())
+	{
+		const int32 TextureSize = 256;
+
+		TArray<FColor> SkinToneColorData;
+		SkinToneColorData.Reserve(TextureSize * TextureSize);
+
+		const FVector2f SkinToneTextureSize(TextureSize, TextureSize);
+
+		// Generates the texture with the skin tones the user can use to pick up
+		for (int32 Y = 0; Y < TextureSize; ++Y)
+		{
+			for (int32 X = 0; X < TextureSize; ++X)
+			{				
+				// The skin tone color is already in sRGB so don't perform the conversion here
+				const bool bSRGB = false;
+				const FVector2f UV = FVector2f(X, Y) / SkinToneTextureSize;
+				SkinToneColorData.Add(FaceTextureSynthesizer.GetSkinTone(UV).ToFColor(bSRGB));
+			}
+		}
+
+		
+		const FString TextureName = MakeUniqueObjectName(this, UTexture2D::StaticClass(), TEXT("SkinToneTexture")).ToString();
+		FCreateTexture2DParameters CreateTextureParams;
+		CreateTextureParams.bSRGB = true;
+		SkinToneTexture = FImageUtils::CreateTexture2D(TextureSize, TextureSize, SkinToneColorData, this, TextureName, RF_NoFlags, CreateTextureParams);
+	}
+
+	return SkinToneTexture.Get();
 }
 
 FVector2f UMetaHumanCharacterEditorSubsystem::EstimateSkinTone(const FLinearColor& InSkinTone) const
