@@ -44,6 +44,11 @@ public:
 		{
 			DataStoreType::NetSerializeScriptDelegate.BindStatic(&SerializeHelper);
 		}
+
+		if (!TStructNetTokenDataStore<T>::NetSerializerRegistryDelegates.HasPostFreezeBeenCalled())
+		{
+			UE_LOG(LogNetToken, Warning, TEXT("NetSerializer registries have not been initialized for %s"), *DataStoreType::GetTokenStoreName().ToString());
+		}
 		
 		if (Ar.IsSaving())
 		{
