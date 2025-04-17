@@ -62,28 +62,49 @@ CharacterParams::CharacterParams(const JsonElement& j)
     yellowness_LF = { j["yellowness_LF"][0].Get<float>(), j["yellowness_LF"][1].Get<float>() };
     v_ui_chr_0 = j["v_ui_chr_0"].Get<float>();
 
-    for (int range_i = 0; range_i < 8; ++range_i)
+    // LF ranges
+    for (int range_i = 0; range_i < 4; ++range_i)
     {
         for (int i = 0; i < 2; ++i)
         {
             for (int k = 0; k < 3; ++k)
             {
-                const auto ranges = j["colour_ranges"].Get<std::vector<std::vector<float>>>();
-                colour_ranges[range_i][i](k) = ranges[range_i][3 * i + k];
+                const auto ranges = j["colour_ranges"]["LF"].Get<std::vector<std::vector<float>>>();
+                colour_ranges_LF[range_i][i](k) = ranges[range_i][3 * i + k];
             }
         }
     }
+
+    // HF ranges
+    const auto& HF_map = j["colour_ranges"]["HF"].Map();
+    for (const auto& [res_str, res_HF_ranges] : HF_map)
+    {
+        std::array<std::array<Eigen::Vector3f, 2>, 4> HF_range;
+        for (int range_i = 0; range_i < 4; ++range_i)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    HF_range[range_i][i](k) = res_HF_ranges.Get<std::vector<std::vector<float>>>()[range_i][3 * i + k];
+                }
+            }
+        }
+        colour_ranges_HF[std::stoi(res_str)] = HF_range;
+    }
 }
 
-std::pair<Eigen::Vector3f, Eigen::Vector3f> CharacterParams::GetColourRange(const int map_i, const Frequency frequency) const
+std::pair<Eigen::Vector3f, Eigen::Vector3f> CharacterParams::GetLFColourRange(const int map_i) const
 {
-    int skip = 0;
-    if (frequency == Frequency::HF)
-    {
-        skip = 4;
-    }
-    const Eigen::Vector3f minima = colour_ranges[skip + map_i][0];
-    const Eigen::Vector3f maxima = colour_ranges[skip + map_i][1];
+    const Eigen::Vector3f minima = colour_ranges_LF[map_i][0];
+    const Eigen::Vector3f maxima = colour_ranges_LF[map_i][1];
+    return std::pair{minima, maxima};
+}
+
+std::pair<Eigen::Vector3f, Eigen::Vector3f> CharacterParams::GetHFColourRange(const int res, const int map_i) const
+{
+    const Eigen::Vector3f minima = colour_ranges_HF.at(res)[map_i][0];
+    const Eigen::Vector3f maxima = colour_ranges_HF.at(res)[map_i][1];
     return std::pair{minima, maxima};
 }
 

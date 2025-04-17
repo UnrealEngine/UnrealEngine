@@ -62,10 +62,12 @@ struct CharacterParams
     std::array<float, 2> saturation_HF;
     std::array<float, 2> yellowness_LF;
     float v_ui_chr_0;
-    std::array<std::array<Eigen::Vector3f, 2>, 8> colour_ranges;
+    std::array<std::array<Eigen::Vector3f, 2>, 4> colour_ranges_LF;
+    std::map<int, std::array<std::array<Eigen::Vector3f, 2>, 4>> colour_ranges_HF;
 
     CharacterParams(const JsonElement& j);
-    std::pair<Eigen::Vector3f, Eigen::Vector3f> GetColourRange(const int map_i, const Frequency frequency) const;
+    std::pair<Eigen::Vector3f, Eigen::Vector3f> GetLFColourRange(const int map_i) const;
+    std::pair<Eigen::Vector3f, Eigen::Vector3f> GetHFColourRange(const int res, const int map_i) const;
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::ts)

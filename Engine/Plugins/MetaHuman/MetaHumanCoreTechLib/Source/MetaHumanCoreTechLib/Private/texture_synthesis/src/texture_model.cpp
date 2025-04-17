@@ -167,8 +167,8 @@ bool TextureModel::SynthesizeAlbedoAnimatedDelta(Eigen::Vector4<uint8_t>* const 
     CARBON_ASSERT(resolution_HF == params.resolution, "Incorrect model resolution");
 
     // Convert to ImageType
-    const auto range_LF = m_characterParams[HF_i].GetColourRange(params.map_id, Frequency::LF);
-    const auto range_HF = m_characterParams[HF_i].GetColourRange(params.map_id, Frequency::HF);
+    const auto range_LF = m_characterParams[HF_i].GetLFColourRange(params.map_id);
+    const auto range_HF = m_characterParams[HF_i].GetHFColourRange(resolution_HF, params.map_id);
     ImageType deltaLF = detail::ModelDataToImageType(deltaDataLF, range_LF, task_thread_pool);
     ImageType deltaHF = detail::ModelDataToImageType(deltaDataHF, range_HF, task_thread_pool);
     
@@ -254,7 +254,7 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
 
     // LF images
     LF = m_slModel.synthesize_neutral_LF(v, yellowness_LF);
-    const auto range_LF_complement = m_characterParams.at(params.HF_index).GetColourRange(/*map_id=*/0, Frequency::LF);
+    const auto range_LF_complement = m_characterParams.at(params.HF_index).GetLFColourRange(/*map_id=*/0);
     LF_complement = detail::ModelDataToImageType(neutralModelDataLF, range_LF_complement, task_thread_pool);
     
     LF_texture.resize(resolution_LF, resolution_LF);
@@ -279,7 +279,7 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
     texture = detail::ResizeImage(LF_texture, resolution_HF, offset, task_thread_pool);
     
     // HF neutral
-    const auto range_HF_neutral = m_characterParams.at(params.HF_index).GetColourRange(/*map_id=*/0, Frequency::HF);
+    const auto range_HF_neutral = m_characterParams.at(params.HF_index).GetHFColourRange(resolution_HF, /*map_id=*/0);
     HF_neutral = detail::ModelDataToImageType(neutralModelData, range_HF_neutral, task_thread_pool);
 
     // Grade HF neutral
@@ -299,12 +299,12 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
     if (params.map_id > 0)
     {
         // LF animated delta
-        const auto range_LF_delta = m_characterParams.at(params.HF_index).GetColourRange(params.map_id, Frequency::LF);
+        const auto range_LF_delta = m_characterParams.at(params.HF_index).GetLFColourRange(params.map_id);
         LF_delta = detail::ModelDataToImageType(modelDataLF, range_LF_delta, task_thread_pool);
         LF_delta = detail::ResizeImage(LF_delta, resolution_HF, Vector3::Zero(), task_thread_pool);
 
         // HF animated delta
-        const auto range_HF_delta = m_characterParams.at(params.HF_index).GetColourRange(params.map_id, Frequency::HF);
+        const auto range_HF_delta = m_characterParams.at(params.HF_index).GetHFColourRange(resolution_HF, params.map_id);
         HF_delta = detail::ModelDataToImageType(modelData, range_HF_delta, task_thread_pool);
 
         // Complete ANIMATED: Add deltas
@@ -467,8 +467,23 @@ TextureModel::Vector2 TextureModel::ProjectSkinTone(const Vector3& skin_tone) co
 TextureModel::Vector3 TextureModel::BodyAlbedoGain(const Vector2& vui) const
 {
     const float x = vui(0);
-    const float curve = 2 * x * x - 5 * x + 4;
-    return Vector3(3.0f, 2.0f, 5.0f) * curve;
+
+	// For color map V1
+	const float curve1_r = 111.976f * x * x - 141.994f * x + 57.0f;
+	const float curve1_g = 55.9888f * x * x - 69.9972f * x + 28.0f;
+	const float curve1_b = 39.992f * x * x - 49.998f * x + 20.0f;
+	Vector3 gain1 = Vector3(curve1_r, curve1_g, curve1_b);
+
+	// For color map V2
+	const float curve2_r = 56.0f * x * x - 130.0f * x + 81.0f;;
+	const float curve2_g = 16.0f * x * x - 40.0f * x + 26.0f;
+	const float curve2_b = -8.0f * x * x + 6.0f * x + 4.0f;
+	Vector3 gain2 = Vector3(curve2_r, curve2_g, curve2_b);
+
+	Vector3 result;
+	result = x < 0.5 ? gain1 : gain2;
+
+	return result;
 }
 
 void TextureModel::GradeHF(ImageType& HF,
