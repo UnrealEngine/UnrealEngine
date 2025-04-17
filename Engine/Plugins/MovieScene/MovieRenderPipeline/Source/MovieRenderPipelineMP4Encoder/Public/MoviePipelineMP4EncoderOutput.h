@@ -35,7 +35,7 @@ protected:
 
 	// UMoviePipelineOutputBase Interface
 #if WITH_EDITOR
-	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "MP4EncoderNode_DisplayName", "h264 MP4 [8bit]"); }
+	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "MP4EncoderNode_DisplayName", "H.264 MP4 [8bit]"); }
 #endif
 	// ~UMoviePipelineOutputBase Interface
 

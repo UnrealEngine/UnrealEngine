@@ -789,11 +789,13 @@ bool FMoviePipelineMP4Encoder::InitializeEncoder()
 		Result = SinkWriter->SetInputMediaType(AudioStreamIndex, AudioMediaTypeIn, NULL);
 	}
 
-	if (SUCCEEDED(Result) && SinkWriter)
-	{
-		ICodecAPI* codecApi = nullptr;
-		Result = SinkWriter->GetServiceForStream(VideoStreamIndex, GUID_NULL, __uuidof(ICodecAPI), (LPVOID*)&codecApi);
-	}
+	// Note: This has no practical use to the user. However, for diagnostic purposes, `codecApi` can be inspected in the debugger to determine which
+	// encoder is being used (software or hardware).
+	// if (SUCCEEDED(Result) && SinkWriter)
+	// {
+	// 	ICodecAPI* codecApi = nullptr;
+	// 	Result = SinkWriter->GetServiceForStream(VideoStreamIndex, GUID_NULL, __uuidof(ICodecAPI), (LPVOID*)&codecApi);
+	// }
 
 	// The sink writer can now accept data.
 	if (SUCCEEDED(Result) && SinkWriter)

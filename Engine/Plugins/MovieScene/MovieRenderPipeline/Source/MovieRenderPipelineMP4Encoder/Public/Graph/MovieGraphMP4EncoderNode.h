@@ -52,6 +52,9 @@ protected:
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_EncodingRateControl : 1;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_AverageBitrateInMbps : 1;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
@@ -77,7 +80,7 @@ public:
 	* to the filesize, while Average/Constant modes allow you to suggest desired sizes, though the resulting file may still
 	* end up larger or smaller than specified.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(EditCondition="bOverride_EncodingRateControl"))
 	EMoviePipelineMP4EncodeRateControlMode EncodingRateControl = EMoviePipelineMP4EncodeRateControlMode::Quality;
 	
 	/**
@@ -87,7 +90,7 @@ public:
 	* 
 	* Only applies to encoding modes not related to Quality.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta=(ClampMin=0.1, UIMin=0.1, UIMax=50, EditCondition="bOverride_AverageBitrateInMbps"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(ClampMin=0.1, UIMin=0.1, UIMax=50, EditCondition="bOverride_AverageBitrateInMbps"))
 	float AverageBitrateInMbps = 8.f;
 	
 	/**
@@ -97,7 +100,7 @@ public:
 	*
 	* Only applies to constrained max bit rate.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (ClampMin = 0.1, UIMin = 0.1, UIMax = 50, EditCondition = "bOverride_MaxBitrateInMbps"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta = (ClampMin = 0.1, UIMin = 0.1, UIMax = 50, EditCondition = "bOverride_MaxBitrateInMbps"))
 	float MaxBitrateInMbps = 16.f;
 
 	/**
@@ -108,18 +111,18 @@ public:
 	*
 	* Only applies to Quality encoding rate control mode.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta=(ClampMin=16, UIMin=16, ClampMax=51, UIMax=51, EditCondition="bOverride_ConstantRateFactor"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(ClampMin=16, UIMin=16, ClampMax=51, UIMax=51, EditCondition="bOverride_ConstantRateFactor"))
 	int32 ConstantRateFactor = 20;
 
 	/** A higher profile generally results in a better quality video for the same bitrate, but may not be supported for playback on old devices. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingProfile"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingProfile"))
 	EMoviePipelineMP4EncodeProfile EncodingProfile = EMoviePipelineMP4EncodeProfile::High;
 
 	/** 
 	* A higher encode level generally results in a better quality video for the same bitrate, but may not be supported for playback on old devices.
 	* Auto will let the encoder automatically select the best level given the resolution, profile, and bitrate.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingLevel"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "H.264", meta=(AdvancedDisplay, EditCondition="bOverride_EncodingLevel"))
 	EMoviePipelineMP4EncodeLevel EncodingLevel = EMoviePipelineMP4EncodeLevel::Auto;
 	
 	/**

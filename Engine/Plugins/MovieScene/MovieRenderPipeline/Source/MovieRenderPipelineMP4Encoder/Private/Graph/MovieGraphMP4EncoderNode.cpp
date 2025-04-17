@@ -22,7 +22,7 @@ UMovieGraphMP4EncoderNode::UMovieGraphMP4EncoderNode()
 #if WITH_EDITOR
 FText UMovieGraphMP4EncoderNode::GetNodeTitle(const bool bGetDescriptive) const
 {
-	static const FText NodeName = NSLOCTEXT("MovieGraphNodes", "NodeName_MP4", "h264 MP4");
+	static const FText NodeName = NSLOCTEXT("MovieGraphNodes", "NodeName_MP4", "H.264 MP4");
 	return NodeName;
 }
 
@@ -72,13 +72,13 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphMP4EncoderNode::Initi
 	Options.Width = InInitializationContext.Resolution.X;
 	Options.Height = InInitializationContext.Resolution.Y;
 	Options.FrameRate = EffectiveFrameRate;
-	Options.CommonMaxBitRate = FMath::RoundToInt(MaxBitrateInMbps*1024*1024);
-	Options.CommonMeanBitRate = FMath::RoundToInt(AverageBitrateInMbps*1024*1024);
+	Options.CommonMaxBitRate = FMath::RoundToInt(EvaluatedNode->MaxBitrateInMbps*1024*1024);
+	Options.CommonMeanBitRate = FMath::RoundToInt(EvaluatedNode->AverageBitrateInMbps*1024*1024);
 	Options.CommonQualityVsSpeed = 100;
-	Options.CommonConstantRateFactor = ConstantRateFactor;
-	Options.EncodingProfile = EncodingProfile;
-	Options.EncodingLevel = EncodingLevel;
-	Options.EncodingRateControl = EncodingRateControl;
+	Options.CommonConstantRateFactor = EvaluatedNode->ConstantRateFactor;
+	Options.EncodingProfile = EvaluatedNode->EncodingProfile;
+	Options.EncodingLevel = EvaluatedNode->EncodingLevel;
+	Options.EncodingRateControl = EvaluatedNode->EncodingRateControl;
 	
 	TUniquePtr<FMP4CodecWriter> NewWriter = MakeUnique<FMP4CodecWriter>();
 	NewWriter->Writer = MakeUnique<FMoviePipelineMP4Encoder>(Options);

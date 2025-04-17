@@ -181,7 +181,7 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderSettings
 	FMovieGraphPostRenderVideoPlayOptions PostRenderAvidDNxHRPlayOptions;
 
 	/** These options are used to determine how to play H.264 MP4 movies. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "H.264 MP4 Movies")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "H.264 MP4 Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderMP4PlayOptions;
 
 	// TODO: No CLE support yet.
