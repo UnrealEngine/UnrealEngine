@@ -18,11 +18,14 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/EngineBuildSettings.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "Preferences/UnrealEdOptions.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Styling/AppStyle.h"
 #include "TickableEditorObject.h"
 #include "UnrealEdGlobals.h"
@@ -2178,8 +2181,39 @@ FString FSourceCodeNavigationImpl::GetSuggestedIDEInstallerFileName()
 void FSourceCodeNavigationImpl::LaunchIDEInstaller(const FString& Filepath)
 {
 #if PLATFORM_WINDOWS
-	auto Params = TEXT("--productId \"Microsoft.VisualStudio.Product.Community\" --add \"Microsoft.VisualStudio.Workload.NativeDesktop\" --add \"Microsoft.VisualStudio.Workload.NativeGame\" --add \"Component.Unreal\" --add \"Microsoft.VisualStudio.Component.Windows10SDK.18362\" --campaign \"EpicGames_UE5\"");
-	FPlatformProcess::ExecElevatedProcess(*Filepath, Params, nullptr);
+	TStringBuilder<512> Params;	
+
+	// Try and load suggested components from the Windows SDK configuration file
+	const FString WindowsSDKFile = FPaths::RootDir() / TEXT("Engine/Config/Windows/Windows_SDK.json");
+	if (FPaths::FileExists(WindowsSDKFile))
+	{
+		FString FileContents;
+		if (FFileHelper::LoadFileToString(FileContents, *WindowsSDKFile))
+		{
+			TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(FileContents);
+			TSharedPtr<FJsonObject> RootObject;
+			if (FJsonSerializer::Deserialize(JsonReader, RootObject) && RootObject.IsValid())
+			{
+				const TArray<TSharedPtr<FJsonValue>> SuggestedComponentsArray = RootObject->GetArrayField(TEXT("VisualStudioSuggestedComponents"));
+				for (const TSharedPtr<FJsonValue>& SuggestedComponents : SuggestedComponentsArray)
+				{
+					FString Value = SuggestedComponents->AsString();
+					if (!Value.IsEmpty())
+					{
+						Params.Appendf(TEXT("--add \"%s\" "), *Value);
+					}
+				}
+			}
+		}
+	}
+	
+	if (Params.Len() == 0)
+	{
+		UE_LOG(LogSelectionDetails, Warning, TEXT("LaunchIDEInstaller: Failed to load suggested Visual Studio components from [%s]"), *WindowsSDKFile);
+	}
+
+	Params.Append(TEXT("--productId \"Microsoft.VisualStudio.Product.Community\" --campaign \"EpicGames_UE5\""));
+	FPlatformProcess::ExecElevatedProcess(*Filepath, Params.GetData(), nullptr);
 #endif
 }
 

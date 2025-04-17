@@ -46,7 +46,6 @@
 	"//04.2": "Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL -- Match version of MSVC",
 	"VisualStudioSuggestedComponents": [
 		"Microsoft.Net.Component.4.6.2.TargetingPack",
-		"Microsoft.VisualStudio.Component.Unreal.Workspace",
 		"Microsoft.VisualStudio.Component.VC.14.38.17.8.x86.x64",
 		"Microsoft.VisualStudio.Component.VC.14.38.17.8.ATL",
 		"Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
@@ -55,7 +54,9 @@
 		"Microsoft.VisualStudio.Workload.CoreEditor",
 		"Microsoft.VisualStudio.Workload.ManagedDesktop",
 		"Microsoft.VisualStudio.Workload.NativeDesktop",
-		"Microsoft.VisualStudio.Workload.NativeGame"
+		"Microsoft.VisualStudio.Workload.NativeGame",
+		"Component.Unreal.Ide",
+		"Component.Unreal.Debugger"
 	],
 
 	"VisualStudioSuggestedLinuxComponents": [
@@ -69,6 +70,6 @@
 
 	"//05.1": "X64 -- 0x601 = Win7",
 	"//05.2": "Arm64 -- 0xA00 = Win10",
-	"MinimumWindowsX64TargetVersion": "0x601", // Win7
-	"MinimumWindowsArm64TargetVersion": "0xA00" // Win10
+	"MinimumWindowsX64TargetVersion": "0x601",
+	"MinimumWindowsArm64TargetVersion": "0xA00"
 }
