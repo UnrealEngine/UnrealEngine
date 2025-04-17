@@ -4,6 +4,7 @@
 
 #include "ILiveLinkClient.h"
 #include "ILiveLinkModule.h"
+#include "LiveLinkCompression.h"
 #include "LiveLinkHeartbeatEmitter.h"
 #include "LiveLinkLog.h"
 #if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
@@ -17,6 +18,7 @@
 
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
+#include "Roles/LiveLinkAnimationTypes.h"
 
 
 int32 GLiveLinkMessageBusSourceReconnectAfterTimeout = 1;
@@ -25,6 +27,11 @@ static FAutoConsoleVariableRef CVarLiveLinkMessageBusSourceReconnectAfterTimeout
 	GLiveLinkMessageBusSourceReconnectAfterTimeout,
 	TEXT("When enabled, when the connection times out, it will try to re-connect instead of removing the source."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarLiveLinkSupportCompressPayloads(
+	TEXT("LiveLink.SupportCompressPayloads"), 1,
+	TEXT("Whether to add the annotation indicating that we support compressed animation data. Can be set to 0 to simulate that compressed payloads are not supported."),
+	ECVF_RenderThreadSafe);
 
 
 FText FLiveLinkMessageBusSource::ValidSourceStatus()
@@ -153,6 +160,11 @@ void FLiveLinkMessageBusSource::InternalHandleMessage(const TSharedRef<IMessageC
 		return;
 	}
 
+	if (!bIsValid)
+	{
+		return;
+	}
+
 	UScriptStruct* MessageTypeInfo = Context->GetMessageTypeInfo().Get();
 	if (MessageTypeInfo == nullptr)
 	{
@@ -161,7 +173,9 @@ void FLiveLinkMessageBusSource::InternalHandleMessage(const TSharedRef<IMessageC
 
 	const bool bIsStaticData = MessageTypeInfo->IsChildOf(FLiveLinkBaseStaticData::StaticStruct());
 	const bool bIsFrameData = MessageTypeInfo->IsChildOf(FLiveLinkBaseFrameData::StaticStruct());
-	if (!bIsStaticData && !bIsFrameData)
+	const bool bIsSerializedData = MessageTypeInfo->IsChildOf(FLiveLinkSerializedFrameData::StaticStruct());
+
+	if (!bIsStaticData && !bIsFrameData && !bIsSerializedData)
 	{
 		return;
 	}
@@ -294,12 +308,45 @@ void FLiveLinkMessageBusSource::InitializeAndPushFrameData_AnyThread(FName Subje
 																	 const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context,
 																	 UScriptStruct* MessageTypeInfo)
 {
-	check(MessageTypeInfo->IsChildOf(FLiveLinkBaseFrameData::StaticStruct()));
+	FLiveLinkFrameDataStruct DataStruct;
 
-	FLiveLinkFrameDataStruct DataStruct(MessageTypeInfo);
-	const FLiveLinkBaseFrameData* Message = reinterpret_cast<const FLiveLinkBaseFrameData*>(Context->GetMessage());
-	DataStruct.InitializeWith(MessageTypeInfo, Message);
-	DataStruct.GetBaseData()->WorldTime = Message->WorldTime.GetOffsettedTime();
+	if (MessageTypeInfo && MessageTypeInfo->IsChildOf(FLiveLinkSerializedFrameData::StaticStruct()))
+	{
+		// Extract the message from the compressed serialized data.
+		const FLiveLinkSerializedFrameData* SerializedMessage = reinterpret_cast<const FLiveLinkSerializedFrameData*>(Context->GetMessage());
+		FStructOnScope Payload;
+		SerializedMessage->GetPayload(Payload);
+
+		// Special case: We want to send anim data.
+		if (Payload.GetStruct() == FLiveLinkFloatAnimationFrameData::StaticStruct())
+		{
+			const FLiveLinkFloatAnimationFrameData* FloatAnimData = reinterpret_cast<const FLiveLinkFloatAnimationFrameData*>(Payload.GetStructMemory());
+			FLiveLinkAnimationFrameData DoubleFrameData = FLiveLinkFloatAnimationFrameData::ToAnimData(*FloatAnimData);
+
+			DataStruct.InitializeWith(FLiveLinkAnimationFrameData::StaticStruct(), &DoubleFrameData);
+			DataStruct.GetBaseData()->WorldTime = DoubleFrameData.WorldTime.GetOffsettedTime();
+		}
+		else
+		{
+			check(Payload.GetStruct()->IsChildOf<FLiveLinkBaseFrameData>());
+
+			const FLiveLinkBaseFrameData* Message = reinterpret_cast<const FLiveLinkBaseFrameData*>(Payload.GetStructMemory());
+			DataStruct.InitializeWith((UScriptStruct*)Payload.GetStruct(), Message);
+			DataStruct.GetBaseData()->WorldTime = Message->WorldTime.GetOffsettedTime();
+		}
+	}
+	else if (MessageTypeInfo && MessageTypeInfo->IsChildOf(FLiveLinkBaseFrameData::StaticStruct()))
+	{
+		const FLiveLinkBaseFrameData* Message = reinterpret_cast<const FLiveLinkBaseFrameData*>(Context->GetMessage());
+		DataStruct.InitializeWith(MessageTypeInfo, Message);
+		DataStruct.GetBaseData()->WorldTime = Message->WorldTime.GetOffsettedTime();
+	}
+	else
+	{
+		static const FName NAME_InvalidFrameData = "LiveLinkMessageBusSource_InvalidFrameData";
+		FLiveLinkLog::ErrorOnce(NAME_InvalidFrameData, SubjectKey, TEXT("Invalid frame data was provided for '%s' with connection '%s'"), *SubjectName.ToString(), *GetSourceMachineName().ToString());
+	}
+
 	PushClientSubjectFrameData_AnyThread(SubjectKey, MoveTemp(DataStruct));
 }
 
@@ -374,7 +421,10 @@ void FLiveLinkMessageBusSource::SendConnectMessage()
 {
 	FLiveLinkConnectMessage* ConnectMessage = FMessageEndpoint::MakeMessage<FLiveLinkConnectMessage>();
 	ConnectMessage->LiveLinkVersion = ILiveLinkClient::LIVELINK_VERSION;
-	SendMessage(ConnectMessage);
+
+	TMap<FName, FString> Annotations;
+	AddAnnotations(Annotations);
+	SendMessage(ConnectMessage, Annotations);
 	StartHeartbeatEmitter();
 	bIsValid = true;
 }
@@ -422,3 +472,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	.WithCatchall(this, &FLiveLinkMessageBusSource::InternalHandleMessage);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
+void FLiveLinkMessageBusSource::AddAnnotations(TMap<FName, FString>& InOutAnnotations) const
+{
+	if (CVarLiveLinkSupportCompressPayloads.GetValueOnAnyThread())
+	{
+		// The presence of this flag in the annotation will inform our provider that we support receiving compressed animation.
+		InOutAnnotations.Add({ FLiveLinkMessageAnnotation::CompressedPayloadSupport, TEXT("") });
+	}
+}
+

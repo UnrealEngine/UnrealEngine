@@ -3,10 +3,12 @@
 #include "LiveLinkProvider.h"
 #include "LiveLinkProviderImpl.h"
 
+#include "Algo/Find.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
 #include "HAL/PlatformProcess.h"
 #include "IMessageContext.h"
+#include "LiveLinkCompression.h"
 #include "LiveLinkMessages.h"
 #include "LiveLinkTypes.h"
 
@@ -14,6 +16,7 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/ScopeLock.h"
+#include "Roles/LiveLinkAnimationTypes.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkMessageBus, Warning, All);
 
@@ -26,6 +29,12 @@ FName FLiveLinkMessageAnnotation::SubjectAnnotation = TEXT("SubjectName");
 FName FLiveLinkMessageAnnotation::RoleAnnotation = TEXT("Role");
 FName FLiveLinkMessageAnnotation::OriginalSourceAnnotation = TEXT("OriginalSource");
 FName FLiveLinkMessageAnnotation::TopologyModeAnnotation = TEXT("TopologyMode");
+FName FLiveLinkMessageAnnotation::CompressedPayloadSupport = TEXT("CompressedPayloadSupport");
+
+static TAutoConsoleVariable<int32> CVarLiveLinkCompressAnimData(
+	TEXT("LiveLink.CompressAnimationData"), 1,
+	TEXT("Whether to compress animation data that goes through the provider."),
+	ECVF_RenderThreadSafe);
 
 
 namespace UE::LiveLink::Messaging
@@ -76,13 +85,15 @@ namespace UE::LiveLink::Messaging
 // Address that we have had a connection request from
 struct FTrackedAddress
 {
-	FTrackedAddress(FMessageAddress InAddress)
+	FTrackedAddress(FMessageAddress InAddress, bool bInSupportsCompressedPayloads)
 		: Address(InAddress)
 		, LastHeartbeatTime(FPlatformTime::Seconds())
+		, bSupportsCompressedPayloads(bInSupportsCompressedPayloads)
 	{}
 
 	FMessageAddress Address;
-	double			LastHeartbeatTime;
+	double LastHeartbeatTime;
+	bool bSupportsCompressedPayloads;
 };
 
 
@@ -480,12 +491,59 @@ bool FLiveLinkProvider::UpdateSubjectFrameData(const FName SubjectName, FLiveLin
 		TArray<FMessageAddress> Addresses;
 		GetFilteredAddresses(SubjectName, Addresses);
 
-		MessageEndpoint->Send(FrameData.CloneData(), const_cast<UScriptStruct*>(FrameData.GetStruct()), EMessageFlags::None, Annotations, nullptr, Addresses, FTimespan::Zero(), FDateTime::MaxValue());
+		bool bCanCompressData = CVarLiveLinkCompressAnimData.GetValueOnAnyThread() && FrameData.GetStruct()->IsChildOf(FLiveLinkAnimationFrameData::StaticStruct());
+		TMap<FMessageAddress, bool> SupportsCompression;
+
+		bool bAnyClientSupportsCompression = false;
+		for (const FMessageAddress& Address : Addresses)
+		{
+			FTrackedAddress* TrackedAddress = Algo::FindBy(ConnectedAddresses, Address, &FTrackedAddress::Address);
+			check(TrackedAddress);
+			const bool bSupportsCompression = TrackedAddress->bSupportsCompressedPayloads;
+			SupportsCompression.Add(Address, bSupportsCompression);
+
+			bAnyClientSupportsCompression = bAnyClientSupportsCompression || bSupportsCompression;
+		}
+
+		bCanCompressData = bCanCompressData && bAnyClientSupportsCompression;
+
+		FLiveLinkSerializedFrameData SerializedData;
+		if (bCanCompressData && FrameData.GetStruct()->IsChildOf(FLiveLinkAnimationFrameData::StaticStruct()))
+		{
+			// If this is animation data, serialize and compress it to reduce throughput.
+			SerializedData = SerializeAnimationData(FrameData.Cast<FLiveLinkAnimationFrameData>());
+		}
+	
+		for (const FMessageAddress& Address : Addresses)
+		{
+			const bool bClientSupportsCompression = bCanCompressData && SupportsCompression.FindChecked(Address);
+
+			if (bClientSupportsCompression)
+			{
+				FLiveLinkSerializedFrameData* SerializedFrameMessage = FMessageEndpoint::MakeMessage<FLiveLinkSerializedFrameData>(SerializedData);
+				MessageEndpoint->Send(SerializedFrameMessage, FLiveLinkSerializedFrameData::StaticStruct(), EMessageFlags::None, Annotations, nullptr, { Address }, FTimespan::Zero(), FDateTime::MaxValue());
+			}
+			else
+			{
+				MessageEndpoint->Send(FrameData.CloneData(), const_cast<UScriptStruct*>(FrameData.GetStruct()), EMessageFlags::None, Annotations, nullptr, { Address }, FTimespan::Zero(), FDateTime::MaxValue());
+			}
+		}
 	}
 
 	SetLastSubjectFrameData(SubjectName, MoveTemp(FrameData), MoveTemp(Annotations));
 
 	return true;
+}
+
+FLiveLinkSerializedFrameData FLiveLinkProvider::SerializeAnimationData(FLiveLinkAnimationFrameData* AnimData)
+{
+	FLiveLinkSerializedFrameData SerializedFrameData;
+
+	// Convert double FTransform to float FTransform to further reduce payload size.
+	FLiveLinkFloatAnimationFrameData FloatTransforms = FLiveLinkFloatAnimationFrameData::FromAnimData(*AnimData);
+	SerializedFrameData.SetTypedPayload(FloatTransforms, ELiveLinkPayloadCompressionType::Always);
+
+	return SerializedFrameData;
 }
 
 bool FLiveLinkProvider::HasConnection() const
@@ -541,7 +599,9 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 
 	if (!ConnectedAddresses.ContainsByPredicate([=](const FTrackedAddress& Address) { return Address.Address == ConnectionAddress; }))
 	{
-		ConnectedAddresses.Add(FTrackedAddress(ConnectionAddress));
+		// Keep track of what clients supports compressed payloads to avoid sending them data they can't interpret.
+		const bool bSupportsCompressedPayloads = Context->GetAnnotations().Contains(FLiveLinkMessageAnnotation::CompressedPayloadSupport);
+		ConnectedAddresses.Add(FTrackedAddress(ConnectionAddress, bSupportsCompressedPayloads));
 
 		// LiveLink version 1 path
 		for (const auto& Subject : Subjects)

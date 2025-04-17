@@ -51,6 +51,8 @@ protected:
 	virtual const FName& GetSourceName() const;
 	// This lets child classes the opportunity to add custom message handlers to the endpoint builder
 	virtual void InitializeMessageEndpoint(FMessageEndpointBuilder& EndpointBuilder);
+	// Add compress payload support annotations.
+	void AddAnnotations(TMap<FName, FString>& InOutAnnotations) const;
 	bool IsMessageEndpointConnected() const { return ConnectionAddress.IsValid() && MessageEndpoint.IsValid() && MessageEndpoint->IsConnected(); }
 
 	// Initialize the static data and send it to the clients
@@ -78,14 +80,14 @@ protected:
 
 	// Send a message through the endpoint
 	template<typename MessageType>
-	void SendMessage(MessageType* Message)
+	void SendMessage(MessageType* Message, const TMap<FName, FString>& Annotations = {})
 	{
 		if (!Message || !IsMessageEndpointConnected())
 		{
 			return;
 		}
 
-		MessageEndpoint->Send(Message, ConnectionAddress);
+		MessageEndpoint->Send(Message, EMessageFlags::None, Annotations, nullptr, { ConnectionAddress }, FTimespan::Zero(), FDateTime::MaxValue());
 	}
 
 	// Start the heartbeat emitter for this connection

@@ -80,6 +80,9 @@ private:
 	// Get the connected addresses that should receive livelink data.
 	void GetFilteredAddresses(FName SubjectName, TArray<FMessageAddress>& Addresses);
 
+	// Serialize animation frame data into a compressed payload to reduce throughput.
+	struct FLiveLinkSerializedFrameData SerializeAnimationData(struct FLiveLinkAnimationFrameData* AnimData);
+
 protected:
 	// Update connected addresses and send information to the connected source
 	void HandleConnectMessage(const FLiveLinkConnectMessage& Message, const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);

@@ -11,8 +11,10 @@ struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkMessageAnnotation
 	static FName SubjectAnnotation;
 	static FName RoleAnnotation;
 	static FName OriginalSourceAnnotation;
-	/** Annotation to indicate what mode this instance is running in. */
+	/** Indicates what mode this instance is running in. */
 	static FName TopologyModeAnnotation;
+	/** Presense of this annotation informs providers that this client supports compressed animation payloads. */
+	static FName CompressedPayloadSupport;
 };
 
 UENUM()

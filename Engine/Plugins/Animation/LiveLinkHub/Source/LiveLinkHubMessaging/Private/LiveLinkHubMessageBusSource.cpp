@@ -62,7 +62,10 @@ void FLiveLinkHubMessageBusSource::SendConnectMessage()
 	FLiveLinkHubConnectMessage* ConnectMessage = FMessageEndpoint::MakeMessage<FLiveLinkHubConnectMessage>();
 	ConnectMessage->ClientInfo = CreateLiveLinkClientInfo();
 
-	SendMessage(ConnectMessage);
+	TMap<FName, FString> Annotations;
+	AddAnnotations(Annotations);
+
+	SendMessage(ConnectMessage, Annotations);
 	StartHeartbeatEmitter();
 	bIsValid = true;
 }
