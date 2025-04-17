@@ -29,6 +29,7 @@ public:
 	virtual bool ShouldHidePinDefaultValue(UEdGraphPin* Pin) const override;
 	virtual bool SupportsDropPinOnNode(UEdGraphNode* InTargetNode, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection, FText& OutErrorMessage) const override;
 	virtual UEdGraphPin* DropPinOnNode(UEdGraphNode* InTargetNode, const FName& InSourcePinName, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection) const override;
+	virtual void SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const override;
 	virtual bool SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* Node) const override;
 	//~ End EdGraphSchema Interface
 	
@@ -81,6 +82,9 @@ public:
 	
 private:
 	static TArray<UClass*> MoviePipelineNodeClasses;
+
+	/** The pin that is being dropped on another node during a drag-drop operation. Controlled by SupportsDropPinOnNode(). */
+	mutable UEdGraphPin* PinBeingDropped = nullptr;
 };
 
 /** Base class for schema actions in the graph. */

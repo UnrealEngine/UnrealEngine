@@ -6,6 +6,7 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
+#include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
@@ -53,6 +54,11 @@ namespace UE::MovieGraph::Private
 {
 	UMovieGraphNode* GetGraphNodeFromEdPin(const UEdGraphPin* InPin)
 	{
+		if (!InPin)
+		{
+			return nullptr;
+		}
+		
 		const UMoviePipelineEdGraphNodeBase* EdGraphNode = CastChecked<UMoviePipelineEdGraphNodeBase>(InPin->GetOwningNode());
 
 		UMovieGraphNode* RuntimeNode = EdGraphNode->GetRuntimeNode();
@@ -162,7 +168,16 @@ UEdGraphPin* UMovieGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const 
 		FText NewMemberName;
 		if (InSourcePinName == NAME_None)
 		{
-			NewMemberName = (InSourcePinDirection == EGPD_Input) ? LOCTEXT("NewInputName", "NewInput") : LOCTEXT("NewOutputName", "NewOutput");
+			// If the source of the connection is a Render Layer node, then name the new member based on the layer name. Otherwise, give the new
+			// member a generic name.
+			if (const UMovieGraphRenderLayerNode* RenderLayerNode = Cast<UMovieGraphRenderLayerNode>(UE::MovieGraph::Private::GetGraphNodeFromEdPin(PinBeingDropped)))
+			{
+				NewMemberName = FText::FromString(RenderLayerNode->LayerName);
+			}
+			else
+			{
+				NewMemberName = (InSourcePinDirection == EGPD_Input) ? LOCTEXT("NewInputName", "NewInput") : LOCTEXT("NewOutputName", "NewOutput");
+			}
 		}
 		else
 		{
@@ -194,6 +209,11 @@ UEdGraphPin* UMovieGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const 
 	}
 
 	return NewEdPin; 
+}
+
+void UMovieGraphSchema::SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const
+{
+	PinBeingDropped = InSourcePin;
 }
 
 bool UMovieGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* Node) const
