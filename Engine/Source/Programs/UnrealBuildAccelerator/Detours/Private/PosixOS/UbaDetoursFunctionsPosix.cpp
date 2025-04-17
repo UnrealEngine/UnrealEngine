@@ -2263,6 +2263,8 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 			const char* loaderPaths[] = { "/", 0 };
 			if (g_handledLibraries.insert(path).second)
 				Shared_LoadLibrary(path, loaderPaths, tempBuf);
+			if (const char* name = TStrrchr(path, '/'))
+				path = name + 1;
 		}
 	#endif
 	}
