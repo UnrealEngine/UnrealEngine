@@ -202,7 +202,7 @@ uint64 FTexture2DResource::GetPlatformMipsSize(uint32 NumMips) const
 {
 	if (PlatformData && NumMips > 0)
 	{
-		static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTextureReducedMemory"));
+		static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
 		check(CVarReducedMode);
 
 		FRHICalcTextureSizeResult Result{};

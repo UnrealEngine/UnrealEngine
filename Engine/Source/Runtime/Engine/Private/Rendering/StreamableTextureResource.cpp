@@ -19,11 +19,21 @@ int64 GUITextureMemory = 0;
 int64 GNeverStreamTextureMemory = 0;
 #endif
 
-static TAutoConsoleVariable<int32> CVarVirtualTextureEnabled(
-	TEXT("r.VirtualTexture"),
+static TAutoConsoleVariable<int32> CVarPartiallyResidentTextureEnabled(
+	TEXT("r.PRT.Enable"),
 	1,
-	TEXT("If set to 1, textures will use virtual memory so they can be partially resident."),
+	TEXT("If set to 1, textures will use virtual memory on supported platforms so that they can be partially resident."),
 	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarPartiallyResidentTextureReducedMemory(
+	TEXT("r.PRT.ReducedMemory"),
+	0,
+	TEXT("If set to 1, the cost of partially resident textures will be reduced by using a more packed layout."),
+	ECVF_RenderThreadSafe);
+
+static FAutoConsoleVariableDeprecated CVarPartiallyResidentTextureEnabled_Deprecated(TEXT("r.VirtualTexture"), TEXT("r.PRT.Enable"), TEXT("5.6"));
+static FAutoConsoleVariableDeprecated CVarPartiallyResidentTextureReducedMemory_Deprecated(TEXT("r.VirtualTextureReducedMemory"), TEXT("r.PRT.ReducedMemory"), TEXT("5.6"));
+
 
 bool CanCreateWithPartiallyResidentMips(ETextureCreateFlags TexCreateFlags)
 {
@@ -38,7 +48,7 @@ bool CanCreateWithPartiallyResidentMips(ETextureCreateFlags TexCreateFlags)
 	const ETextureCreateFlags iRequiredFlags =
 		TexCreate_OfflineProcessed;
 
-	return ((TexCreateFlags & (iDisableFlags | iRequiredFlags)) == iRequiredFlags) && CVarVirtualTextureEnabled.GetValueOnAnyThread();
+	return ((TexCreateFlags & (iDisableFlags | iRequiredFlags)) == iRequiredFlags) && CVarPartiallyResidentTextureEnabled.GetValueOnAnyThread();
 	
 #else
 	return false;
@@ -183,7 +193,7 @@ void FStreamableTextureResource::InitRHI(FRHICommandListBase&)
 	RefreshSamplerStates();
 	
 	// Check if this is the initial creation of the texture, or if we're recreating a texture that was released by ReleaseRHI.
-	static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTextureReducedMemory"));
+	static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
 	check(CVarReducedMode);
 	if (bUsePartiallyResidentMips && (!CVarReducedMode->GetValueOnRenderThread() || State.NumRequestedLODs > State.NumNonStreamingLODs))
 	{

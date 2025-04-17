@@ -4276,12 +4276,6 @@ static TAutoConsoleVariable<int32> CVarPreTileTextures(
 	TEXT("If set to 1, textures will be tiled during cook and are expected to be cooked at runtime"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarVirtualTextureReducedMemoryEnabled(
-	TEXT("r.VirtualTextureReducedMemory"),
-	0,
-	TEXT("If set to 1, the cost of virtual textures will be reduced by using a more packed layout."),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarPrecomputedVisibilityWarning(
 	TEXT("r.PrecomputedVisibilityWarning"),
 	0,
