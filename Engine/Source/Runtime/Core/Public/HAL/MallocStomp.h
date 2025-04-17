@@ -34,8 +34,6 @@ class FMallocStomp final : public FMalloc
 	/** If it is set to true, instead of focusing on overruns the allocator will focus on underruns. */
 	const bool bUseUnderrunMode;
 
-	UPTRINT VirtualAddressCursor = 0;
-	SIZE_T VirtualAddressMax = 0;
 	static constexpr SIZE_T VirtualAddressBlockSize = 1 * 1024 * 1024 * 1024; // 1 GB blocks
 
 public:
@@ -122,8 +120,11 @@ public:
 
 	virtual bool IsInternallyThreadSafe() const override
 	{
-		// Stomp allocator is NOT thread-safe and must be externally-synchronized.
-		return false;
+		// Unix and Mac uses mmap which is thread-safe
+		// Windows uses virtual alloc which is thread-safe
+		// Other platforms using FPlatformMemory::BinnedAllocFromOS are all assumed to have thread-safe implementation already
+		// VirtualAddressCursor and VirtualAddressMax are thread-locals so each thread has its virtual reserved block
+		return true;
 	}
 };
 

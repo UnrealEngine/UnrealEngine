@@ -20,6 +20,8 @@
 // Virtual memory limit for a process on Win10 is 128 TB, which means we can afford to keep virtual memory reserved for a very long time.
 // Running Infiltrator demo consumes ~700MB of virtual address space per second.
 #define MALLOC_STOMP_KEEP_VIRTUAL_MEMORY 1
+thread_local UPTRINT VirtualAddressCursor = 0;
+thread_local SIZE_T VirtualAddressMax = 0;
 #else
 #define MALLOC_STOMP_KEEP_VIRTUAL_MEMORY 0
 #endif
@@ -125,7 +127,7 @@ void* FMallocStomp::TryMalloc(SIZE_T Size, uint32 Alignment)
 		VirtualAddressMax = VirtualAddressCursor + ReserveSize;
 	}
 
-	// No atomics or locks required here, as Malloc is externally synchronized (as indicated by FMallocStomp::IsInternallyThreadSafe()).
+	// No atomics as this is a thread_local
 	VirtualAddressCursor += TotalAllocationSize;
 
 #else
