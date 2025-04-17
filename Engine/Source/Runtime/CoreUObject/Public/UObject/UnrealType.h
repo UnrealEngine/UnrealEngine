@@ -6574,7 +6574,7 @@ private:
  */
 struct FPropertyChangedChainEvent : public FPropertyChangedEvent
 {
-	FPropertyChangedChainEvent(FEditPropertyChain& InPropertyChain, FPropertyChangedEvent& SrcChangeEvent) :
+	FPropertyChangedChainEvent(FEditPropertyChain& InPropertyChain, const FPropertyChangedEvent& SrcChangeEvent) :
 		FPropertyChangedEvent(SrcChangeEvent),
 		PropertyChain(InPropertyChain)
 	{

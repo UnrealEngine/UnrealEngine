@@ -520,7 +520,8 @@ void UObject::PreEditChange( FEditPropertyChain& PropertyAboutToChange )
 	}
 
 	// forward the notification to the FProperty* version of PreEditChange
-	PreEditChange(PropertyAboutToChange.GetActiveNode()->GetValue());
+	FProperty* PropertyBeingEdited = PropertyAboutToChange.GetActiveNode() ? PropertyAboutToChange.GetActiveNode()->GetValue() : nullptr;
+	PreEditChange(PropertyBeingEdited);
 
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.Broadcast(this, PropertyAboutToChange);
 
@@ -538,7 +539,8 @@ void UObject::PreEditChange( FEditPropertyChain& PropertyAboutToChange )
 
 void UObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	FPropertyChangedEvent PropertyEvent(PropertyChangedEvent.PropertyChain.GetActiveNode()->GetValue(), PropertyChangedEvent.ChangeType);
+	FProperty* PropertyBeingEdited = PropertyChangedEvent.PropertyChain.GetActiveNode() ? PropertyChangedEvent.PropertyChain.GetActiveNode()->GetValue() : nullptr;
+	FPropertyChangedEvent PropertyEvent(PropertyBeingEdited, PropertyChangedEvent.ChangeType);
 
 	// Set up array index per object map so that GetArrayIndex returns a valid result
 	TArray<TMap<FString, int32>> ArrayIndexForProperty;

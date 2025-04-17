@@ -350,11 +350,11 @@ public:
 				check(SourceChainNode);
 				
 				SourceField = SourceChainNode->GetValue();
-				SourceMemoryPtr = SourceField.Get<FProperty>()->ContainerPtrToValuePtr<void>(SourceMemoryPtr);
+				SourceMemoryPtr = SourceMemoryPtr ? SourceField.Get<FProperty>()->ContainerPtrToValuePtr<void>(SourceMemoryPtr) : nullptr;
 				
 				ResolvedChainNode = ResolveCurChainNode(ResolvedStruct, SourceField.Get<FProperty>());
 				ResolvedField = ResolvedChainNode->GetValue();
-				ResolvedMemoryPtr = ResolvedField.Get<FProperty>()->ContainerPtrToValuePtr<void>(ResolvedMemoryPtr);
+				ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedField.Get<FProperty>()->ContainerPtrToValuePtr<void>(ResolvedMemoryPtr) : nullptr;
 			}
 			else if (UObject* ResolvedObject = ResolvedField.Get<UObject>())
 			{
@@ -375,15 +375,21 @@ public:
 				{
 					FScriptArrayHelper SourceArrayHelper(SourceArrayProperty, SourceMemoryPtr);
 	                FScriptArrayHelper ResolvedArrayHelper(ResolvedArrayProperty, ResolvedMemoryPtr);
-	                if(!ResolvedArrayHelper.IsValidIndex(ArrayIndex))
+	                if(ResolvedMemoryPtr && !ResolvedArrayHelper.IsValidIndex(ArrayIndex))
 	                {
-                		check(ChangeType & EPropertyChangeType::ArrayAdd);
-                		check(ResolvedArrayHelper.Num() == ArrayIndex);
-                		ResolvedArrayHelper.Resize(ArrayIndex + 1);
+						if (ChangeType & EPropertyChangeType::ArrayAdd)
+						{
+							check(ResolvedArrayHelper.Num() == ArrayIndex);
+							ResolvedArrayHelper.Resize(ArrayIndex + 1);
+						}
+						else
+						{
+							ResolvedMemoryPtr = nullptr;
+						}
 	                }
 	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedArrayProperty->GetName(), ArrayIndex);
-	                SourceMemoryPtr = SourceArrayHelper.GetRawPtr(ArrayIndex);
-	                ResolvedMemoryPtr = ResolvedArrayHelper.GetRawPtr(ArrayIndex);
+	                SourceMemoryPtr = SourceMemoryPtr ? SourceArrayHelper.GetRawPtr(ArrayIndex) : nullptr;
+	                ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedArrayHelper.GetRawPtr(ArrayIndex) : nullptr;
 	                SourceField = SourceArrayProperty->Inner;
 	                ResolvedField = ResolvedArrayProperty->Inner;
 				}
@@ -403,16 +409,22 @@ public:
                 {
                 	FScriptSetHelper SourceSetHelper(SourceSetProperty, SourceMemoryPtr);
                 	FScriptSetHelper ResolvedSetHelper(ResolvedSetProperty, ResolvedMemoryPtr);
-                	if(!ResolvedSetHelper.IsValidIndex(SetIndex))
+                	if(ResolvedMemoryPtr && !ResolvedSetHelper.IsValidIndex(SetIndex))
                 	{
-                		check(ChangeType & EPropertyChangeType::ArrayAdd);
-                		check(ResolvedSetHelper.Num() == SetIndex);
-                		int32 AddedIndex = ResolvedSetHelper.AddUninitializedValue();
-                		check(AddedIndex == SetIndex);
+						if (ChangeType & EPropertyChangeType::ArrayAdd)
+						{
+							check(ResolvedSetHelper.Num() == SetIndex);
+							int32 AddedIndex = ResolvedSetHelper.AddUninitializedValue();
+							check(AddedIndex == SetIndex);
+						}
+						else
+						{
+							ResolvedMemoryPtr = nullptr;
+						}
                 	}
                     ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedSetProperty->GetName(), SetIndex);
-                	SourceMemoryPtr = SourceSetHelper.GetElementPtr(SetIndex);
-                	ResolvedMemoryPtr = ResolvedSetHelper.GetElementPtr(SetIndex);
+                	SourceMemoryPtr = SourceMemoryPtr ? SourceSetHelper.GetElementPtr(SetIndex) : nullptr;
+                	ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedSetHelper.GetElementPtr(SetIndex) : nullptr;
                 	SourceField = SourceSetProperty->ElementProp;
                 	ResolvedField = ResolvedSetProperty->ElementProp;
                 }
@@ -432,49 +444,24 @@ public:
 				{
 					FScriptMapHelper SourceMapHelper(SourceMapProperty, SourceMemoryPtr);
 					FScriptMapHelper ResolvedMapHelper(ResolvedMapProperty, ResolvedMemoryPtr);
-					if(!ResolvedMapHelper.IsValidIndex(MapIndex))
+					if(ResolvedMemoryPtr && !ResolvedMapHelper.IsValidIndex(MapIndex))
 					{
-						check(ChangeType & EPropertyChangeType::ArrayAdd);
-						check(ResolvedMapHelper.Num() == MapIndex);
-						int32 AddedIndex = ResolvedMapHelper.AddUninitializedValue();
-						check(AddedIndex == MapIndex);
+						if (ChangeType & EPropertyChangeType::ArrayAdd)
+						{
+							check(ResolvedMapHelper.Num() == MapIndex);
+							int32 AddedIndex = ResolvedMapHelper.AddUninitializedValue();
+							check(AddedIndex == MapIndex);
+						}
+						else
+						{
+							ResolvedMemoryPtr = nullptr;
+						}
 					}
 	                ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedMapProperty->GetName(), MapIndex);
-
-					// try to figure out whether we should be traversing into the key or the value
-					auto TryEnterMapWithHint = [&](const FProperty* Hint)
-					{
-						if (Hint == SourceMapProperty->KeyProp)
-						{
-							SourceMemoryPtr = SourceMapHelper.GetKeyPtr(MapIndex);
-							ResolvedMemoryPtr = ResolvedMapHelper.GetKeyPtr(MapIndex);
-							SourceField = SourceMapProperty->KeyProp;
-							ResolvedField = ResolvedMapProperty->KeyProp;
-							return true;
-						}
-						else if (Hint == SourceMapProperty->ValueProp)
-						{
-							SourceMemoryPtr = SourceMapHelper.GetValuePtr(MapIndex);
-							ResolvedMemoryPtr = ResolvedMapHelper.GetValuePtr(MapIndex);
-							SourceField = SourceMapProperty->ValueProp;
-							ResolvedField = ResolvedMapProperty->ValueProp;
-							return true;
-						}
-						return false;
-					};
-
-					// this process isn't well-defined we need to check several places for the property to see if it's a key or a value prop
-					if (FEditPropertyChain::TDoubleLinkedListNode* NextSourceChainNode = SourceChainNode->GetNextNode())
-					{
-						bool bSuccess = TryEnterMapWithHint(NextSourceChainNode->GetValue());
-						check(bSuccess);
-					}
-					else if (TryEnterMapWithHint(SourceEvent.Property)) {}
-					else if (TryEnterMapWithHint(SourceEvent.MemberProperty)) {}
-					else
-					{
-						checkf(false, TEXT("An index was provided for the map but it's ambiguous whether the key or value was modified"));
-					}
+					SourceMemoryPtr = SourceMemoryPtr ? SourceMapHelper.GetValuePtr(MapIndex) : nullptr;
+					ResolvedMemoryPtr = ResolvedMemoryPtr ? ResolvedMapHelper.GetValuePtr(MapIndex) : nullptr;
+					SourceField = SourceMapProperty->ValueProp;
+					ResolvedField = ResolvedMapProperty->ValueProp;
 				}
 			}
 			else if (FStructProperty* ResolvedStructProperty = ResolvedField.Get<FStructProperty>())
@@ -485,33 +472,40 @@ public:
 			}
 			else if (FObjectProperty* ResolvedObjectProperty = ResolvedField.Get<FObjectProperty>())
 			{
-				UObject* ResolvedSubObject = GetObjectRefFromProperty(ResolvedObjectProperty, ResolvedMemoryPtr, ResolvedObject);
-				ResolvedField = ResolvedSubObject->GetClass();
+				UObject* ResolvedSubObject = GetObjectRefFromProperty(ResolvedObjectProperty, ResolvedMemoryPtr, ObjectToResolve);
+				ResolvedField = ResolvedSubObject ? ResolvedSubObject->GetClass() : ResolvedObjectProperty->PropertyClass.Get();
 				ResolvedMemoryPtr = ResolvedSubObject;
 				
 				FObjectProperty* SourceObjectProperty = SourceField.Get<FObjectProperty>();
 				UObject* SourceSubObject = GetObjectRefFromProperty(SourceObjectProperty, SourceMemoryPtr, SourceObject);
-				SourceField = SourceSubObject->GetClass();
+				SourceField = SourceSubObject ? SourceSubObject->GetClass() : SourceObjectProperty->PropertyClass.Get();
 				SourceMemoryPtr = SourceSubObject;
 			}
 			else if (FOptionalProperty* ResolvedOptionalProperty = ResolvedField.Get<FOptionalProperty>())
 			{
 				FOptionalProperty* SourceOptionalProperty = SourceField.Get<FOptionalProperty>();
 				
-				check(SourceOptionalProperty->IsSet(SourceMemoryPtr))
 				SourceField = SourceOptionalProperty->GetValueProperty();
-				SourceMemoryPtr = SourceOptionalProperty->GetValuePointerForReadOrReplace(SourceMemoryPtr);
+            	ResolvedField = ResolvedOptionalProperty->GetValueProperty();
+				if (SourceMemoryPtr)
+				{
+					if (SourceOptionalProperty->IsSet(SourceMemoryPtr))
+					{
+						SourceMemoryPtr = SourceOptionalProperty->GetValuePointerForReadOrReplace(SourceMemoryPtr);
+					}
 				
-	            if (!ResolvedOptionalProperty->IsSet(ResolvedMemoryPtr))
-	            {
-            		ResolvedField = ResolvedOptionalProperty->GetValueProperty();
-            		ResolvedMemoryPtr = ResolvedOptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(ResolvedMemoryPtr);
-	            }
-	            else
-	            {
-            		ResolvedField = ResolvedOptionalProperty->GetValueProperty();
-            		ResolvedMemoryPtr = ResolvedOptionalProperty->GetValuePointerForReadOrReplace(ResolvedMemoryPtr);
-	            }
+					if (ResolvedMemoryPtr)
+					{
+						if (!ResolvedOptionalProperty->IsSet(ResolvedMemoryPtr))
+						{
+							ResolvedMemoryPtr = ResolvedOptionalProperty->MarkSetAndGetInitializedValuePointerToReplace(ResolvedMemoryPtr);
+						}
+						else
+						{
+							ResolvedMemoryPtr = ResolvedOptionalProperty->GetValuePointerForReadOrReplace(ResolvedMemoryPtr);
+						}
+					}
+				}
 			}
 			else
 			{
@@ -546,10 +540,6 @@ public:
 		{
 			ResolvedArrayIndices[SourceEvent.ObjectIteratorIndex].Add(ResolvedField.GetName(), AddChangeIndex);
 		}
-		
-		// make sure the Property and MemberProperty members were remapped as well
-		check(SourceEvent.Property != Property);
-		check(SourceEvent.MemberProperty != MemberProperty);
 	}
 
 	bool ConstructionComplete() const
@@ -564,7 +554,7 @@ public:
 		}
 		check(SourceField.IsValid());
 		check(ResolvedField.IsValid());
-		return false;
+		return SourceEvent.PropertyChain.GetActiveMemberNode() == nullptr;
 	}
 
 	FEditPropertyChain::TDoubleLinkedListNode* ResolveCurChainNode(const UStruct* ResolvedStruct, const FProperty* SourceProperty)
@@ -578,6 +568,10 @@ public:
 
 	static UObject* GetObjectRefFromProperty(const FObjectProperty* Property, const void* Memory, const UObject* OwningObject)
 	{
+		if (!Memory)
+		{
+			return nullptr;
+		}
 		UObject* SubObject = Property->GetObjectPropertyValue(Memory);
 		if (SubObject && UE::IsClassOfInstanceDataObjectClass(OwningObject->GetClass()))
 		{
@@ -621,11 +615,17 @@ void FPropertyBagRepository::PostEditChangeChainProperty(const UObject* Object, 
 		
 		Dest->PreEditChange(RemappedChainEvent.PropertyChain);
 		
-		CopyProperty(
-			RemappedChainEvent.SourceField.Get<FProperty>(),
-			RemappedChainEvent.SourceMemoryPtr,
-			RemappedChainEvent.ResolvedField.Get<FProperty>(),
-			RemappedChainEvent.ResolvedMemoryPtr);
+		FProperty* SourceProperty = RemappedChainEvent.SourceField.Get<FProperty>();
+		FProperty* DestProperty = RemappedChainEvent.ResolvedField.Get<FProperty>();
+		if (SourceProperty && DestProperty && RemappedChainEvent.SourceMemoryPtr && RemappedChainEvent.ResolvedMemoryPtr)
+		{
+			CopyProperty(
+				SourceProperty,
+				RemappedChainEvent.SourceMemoryPtr,
+				DestProperty,
+				RemappedChainEvent.ResolvedMemoryPtr);
+		}
+
             
 		Dest->PostEditChangeChainProperty(RemappedChainEvent);
 	};

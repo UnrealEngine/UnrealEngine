@@ -596,6 +596,12 @@ EOverriddenPropertyOperation FOverriddenPropertySet::GetOverriddenPropertyOperat
 bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& ParentPropertyNode, FPropertyVisitorPath::Iterator PropertyIterator, const void* Data)
 {
 	FOverridableManager& OverridableManager = FOverridableManager::Get();
+	if (!PropertyIterator)
+	{
+		// if no property iterator is provided, clear all overrides
+		OverridableManager.ClearOverrides(Owner);
+		return true;
+	}
 
 	bool bClearedOverrides = false;
 	const void* SubValuePtr = Data;
@@ -802,6 +808,15 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 {
 	checkf(IsValid(Owner), TEXT("Expecting a valid overridable owner"));
 
+	if (ChangeType == EPropertyChangeType::ResetToDefault)
+	{
+		if (Notification == EPropertyNotificationType::PostEdit)
+		{
+			this->ClearOverriddenProperty(*ParentPropertyNode, PropertyIterator, Data);
+		}
+		return;
+	}
+
 	FOverridableManager& OverridableManager = FOverridableManager::Get();
 	if (!PropertyIterator)
 	{
@@ -860,6 +875,52 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		}
 	};
 
+	// Because the PreEdit API doesn't provide Index info, we need to snapshot changed containers during pre-edit
+	// so we can intuit which element was removed during PostEdit. This is a map-like structure that stores the latest snapshot for each contianer property
+	static struct
+	{
+		uint8* Find(const FProperty* ContainerProperty) const
+		{
+			for (const TPair<const FProperty*, uint8*>& Element : Data)
+			{
+				if (Element.Key == ContainerProperty)
+				{
+					return Element.Value;
+				}
+			}
+			return nullptr;
+		}
+
+		void Free(const FProperty* ContainerProperty)
+		{
+			for (int32 I = 0; I < Data.Num(); ++I)
+			{
+				if (Data[I].Key == ContainerProperty)
+				{
+					ContainerProperty->DestroyValue(Data[I].Value);
+					FMemory::Free(Data[I].Value);
+					Data.RemoveAtSwap(I);
+					return;
+				}
+			}
+			checkf(false, TEXT("Expecting a matching property to the allocated memory"));
+		}
+
+		uint8* FindOrAdd(const FProperty* ContainerProperty)
+		{
+			if (uint8* Found = Find(ContainerProperty))
+			{
+				return Found;
+			}
+			int32 I = Data.Add({ ContainerProperty, (uint8*)FMemory::Malloc(ContainerProperty->GetSize(), ContainerProperty->GetMinAlignment()) });
+			ContainerProperty->InitializeValue(Data[I].Value);
+			return Data[I].Value;
+		}
+
+		// There's not many elements so we're using an array of TPairs for cache friendliness. A TMap would work fine here as well.
+		TArray<TPair<const FProperty*, uint8*>> Data;
+	} SavedPreEditContainers;
+
 	FPropertyVisitorPath::Iterator NextPropertyIterator = PropertyIterator+1;
 	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -874,17 +935,18 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			{
 				checkf(ArrayProperty->Inner, TEXT("Expecting an inner type for Arrays"));
 
-				static TArray<uint8> SavedPreEditSubObjects;
-				FScriptArrayHelper PreEditSubObjectsArrayHelper(ArrayProperty, &SavedPreEditSubObjects);
 				if (Notification == EPropertyNotificationType::PreEdit)
 				{
-					PreEditSubObjectsArrayHelper.EmptyAndAddValues(ArrayHelper.Num());
-					for(int32 i = 0; i < ArrayHelper.Num(); i++)
+					FScriptArrayHelper PreEditArrayHelper(ArrayProperty, SavedPreEditContainers.FindOrAdd(ArrayProperty));
+					PreEditArrayHelper.EmptyAndAddValues(ArrayHelper.Num());
+					for (int32 i = 0; i < ArrayHelper.Num(); i++)
 					{
-						InnerObjectProperty->SetObjectPropertyValue(PreEditSubObjectsArrayHelper.GetElementPtr(i), InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)));
+						InnerObjectProperty->SetObjectPropertyValue(PreEditArrayHelper.GetElementPtr(i), InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)));
 					}
 					return;
 				}
+
+				FScriptArrayHelper PreEditArrayHelper(ArrayProperty, SavedPreEditContainers.Find(ArrayProperty));
 
 				auto ArrayReplace = [&]
 				{
@@ -934,8 +996,8 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 
 				auto ArrayRemoveImpl = [&]()
 				{
-					checkf(PreEditSubObjectsArrayHelper.IsValidIndex(ArrayIndex), TEXT("ArrayRemove change type expected to have an valid index"));
-					if (UObject* RemovedSubObject = InnerObjectProperty->GetObjectPropertyValue(PreEditSubObjectsArrayHelper.GetElementPtr(ArrayIndex)))
+					checkf(PreEditArrayHelper.IsValidIndex(ArrayIndex), TEXT("ArrayRemove change type expected to have an valid index"));
+					if (UObject* RemovedSubObject = InnerObjectProperty->GetObjectPropertyValue(PreEditArrayHelper.GetElementPtr(ArrayIndex)))
 					{
 						if(SubPropertyNode)
 						{
@@ -1045,7 +1107,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				{
 					checkf(ArrayIndex == INDEX_NONE, TEXT("ArrayClear change type should not have associated indexes"));
 
-					for (int i = 0; i < PreEditSubObjectsArrayHelper.Num(); ++i)
+					for (int i = 0; i < PreEditArrayHelper.Num(); ++i)
 					{
 						ArrayIndex = i;
 						ArrayRemoveImpl();
@@ -1095,30 +1157,9 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		int32 InternalMapIndex = LogicalMapIndex != INDEX_NONE ? MapHelper.FindInternalIndex(LogicalMapIndex) : INDEX_NONE;
 		if (!NextPropertyIterator)
 		{
-			static const FProperty* SavedProp = nullptr;
-			static uint8* SavedPreEditMap = nullptr;
-
-			auto FreePreEditMap = []()
-			{
-				if (SavedPreEditMap)
-				{
-					checkf(SavedProp, TEXT("Expecting a matching property to the allocated memory"));
-					SavedProp->DestroyValue(SavedPreEditMap);
-					FMemory::Free(SavedPreEditMap);
-					SavedPreEditMap = nullptr;
-					SavedProp = nullptr;
-				}
-			};
-
 			if (Notification == EPropertyNotificationType::PreEdit)
 			{
-				FreePreEditMap();
-
-				SavedPreEditMap = (uint8*)FMemory::Malloc(MapProperty->GetSize(), MapProperty->GetMinAlignment());
-				MapProperty->InitializeValue(SavedPreEditMap);
-				SavedProp = MapProperty;
-
-				FScriptMapHelper PreEditMapHelper(MapProperty, SavedPreEditMap);
+				FScriptMapHelper PreEditMapHelper(MapProperty, SavedPreEditContainers.FindOrAdd(MapProperty));
 				PreEditMapHelper.EmptyValues();
 				for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
 				{
@@ -1127,14 +1168,15 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				return;
 			}
 
-			checkf(SavedProp == MapProperty, TEXT("Expecting the same property as the pre edit flow"));
+			uint8* SavedPreEditMap = SavedPreEditContainers.Find(MapProperty);
+			checkf(SavedPreEditMap, TEXT("Expecting the same property as the pre edit flow"));
 			FScriptMapHelper PreEditMapHelper(MapProperty, SavedPreEditMap);
 			// The logical should map directly to the pre edit map internal index as we skipped all of the invalid entries
 			int32 InternalPreEditMapIndex = LogicalMapIndex;
 
 			ON_SCOPE_EXIT
 			{
-				FreePreEditMap();
+				SavedPreEditContainers.Free(MapProperty);
 			};
 
 			auto MapReplace = [&]()
@@ -1384,11 +1426,22 @@ UObject* FOverriddenPropertySet::TryGetInstancedSubObjectValue(const FObjectProp
 		return nullptr;
 	}
 
+	// subobject pointers in IDOs point to the instance subobjects. For this purpose we need to redirect them to IDO subobjects
 	UObject* SubObject = FromProperty->GetObjectPropertyValue(ValuePtr);
-	if (FromProperty->HasAnyPropertyFlags(CPF_PersistentInstance)
-		|| (FromProperty->IsA<FObjectProperty>() && SubObject && SubObject->IsIn(Owner)))
+	const UObject* ExpectedOuter = Owner;
+	TFunction<UObject* (UObject*)> RedirectMethod = [](UObject* Obj) {return Obj; };
+#if WITH_EDITORONLY_DATA
+	if (const UObject* Instance = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Owner))
 	{
-		return SubObject;
+		RedirectMethod = UE::ResolveInstanceDataObject;
+		ExpectedOuter = Instance;
+	}
+#endif
+
+	if (FromProperty->HasAnyPropertyFlags(CPF_PersistentInstance)
+		|| (FromProperty->IsA<FObjectProperty>() && SubObject && SubObject->IsIn(ExpectedOuter)))
+	{
+		return RedirectMethod(SubObject);
 	}
 
 	return nullptr;
