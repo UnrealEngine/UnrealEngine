@@ -74,16 +74,30 @@ UHoldoutCompositeComponent::UHoldoutCompositeComponent(const FObjectInitializer&
 	}
 }
 
+void UHoldoutCompositeComponent::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	// Kept for safety, but redundant since the scene view extension will automatically discard invalid primitive objects.
+	UnregisterCompositeImpl();
+}
+
 void UHoldoutCompositeComponent::OnRegister()
 {
 	Super::OnRegister();
 
-	RegisterCompositeImpl();
+	if (!UE::CompositeCore::IsRegisterPrimitivesOnTickEnabled())
+	{
+		RegisterCompositeImpl();
+	}
 }
 
 void UHoldoutCompositeComponent::OnUnregister()
 {
-	UnregisterCompositeImpl();
+	if (!UE::CompositeCore::IsRegisterPrimitivesOnTickEnabled())
+	{
+		UnregisterCompositeImpl();
+	}
 
 	Super::OnUnregister();
 }
@@ -92,8 +106,10 @@ void UHoldoutCompositeComponent::TickComponent(float DeltaTime, ELevelTick TickT
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	constexpr bool bIsTick = true;
-	RegisterCompositeImpl(bIsTick);
+	if (UE::CompositeCore::IsRegisterPrimitivesOnTickEnabled())
+	{
+		RegisterCompositeImpl();
+	}
 }
 
 void UHoldoutCompositeComponent::DetachFromComponent(const FDetachmentTransformRules& DetachmentRules)
@@ -153,14 +169,9 @@ void UHoldoutCompositeComponent::SetEnabled(bool bInIsEnabled)
 	}
 }
 
-void UHoldoutCompositeComponent::RegisterCompositeImpl(bool bIsTick)
+void UHoldoutCompositeComponent::RegisterCompositeImpl()
 {
 	using namespace UE::CompositeCore;
-
-	if (IsRegisterPrimitivesOnTickEnabled() != bIsTick)
-	{
-		return;
-	}
 
 	if (!bIsEnabled)
 	{

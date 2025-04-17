@@ -14,6 +14,10 @@ class UHoldoutCompositeComponent : public USceneComponent
 
 public:
 	//~ Begin UActorComponent interface
+	virtual void BeginDestroy() override;
+	//~ End UActorComponent interface
+
+	//~ Begin UActorComponent interface
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -35,7 +39,7 @@ public:
 private:
 
 	/* Private implementation of the register method. */
-	void RegisterCompositeImpl(bool bIsTick = false);
+	void RegisterCompositeImpl();
 
 	/* Private implementation of the unregister method. */
 	void UnregisterCompositeImpl();
