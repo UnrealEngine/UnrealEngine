@@ -20,6 +20,8 @@ private:
 	class FConsoleWindow;
 	FConsoleWindow* Window;
 	FRWLock WindowRWLock;
+	TArray<FString> CommandHistory;
+	int32 CommandHistoryCursor = 0;
 
 	/** maximum allowed log verbosity */
 	ELogVerbosity::Type AllowedLogVerbosity = ELogVerbosity::All;
@@ -101,6 +103,10 @@ public:
 
 	APPLICATIONCORE_API void SetColor( const TCHAR* Color );
 
+	bool GetPreviousCommand(FString& OutCommand);
+	bool GetNextCommand(FString& OutCommand);
+	bool GetLastCommand(FString& OutCommand);
+	void AddCommand(const FString& InCommand);
 private:
 	FWindowsConsoleOutputDevice2(const FWindowsConsoleOutputDevice2&) = delete;
 	FWindowsConsoleOutputDevice2& operator=(const FWindowsConsoleOutputDevice2&) = delete;
