@@ -33,6 +33,7 @@ namespace uba
 		bool GetFileBasicInformationByHandle(FileBasicInformation& out);
 
 	private:
+		bool InternalCreateWrite(bool allowRead, u32 flagsAndAttributes, u64 size, const tchar* tempPath, bool isMemoryMap);
 		bool InternalWrite(const void* data, u64 dataLen, u64 offset, bool lastWrite);
 		bool InternalClose(bool success, u64* lastWriteTime);
 		Logger& m_logger;

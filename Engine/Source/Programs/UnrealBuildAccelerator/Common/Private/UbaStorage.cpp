@@ -210,6 +210,9 @@ namespace uba
 			UBA_ASSERT(ce.key != CasKeyZero);
 			toDelete.push_back({*it, ce.size});
 
+			if (m_trackedDeletes)
+				m_trackedDeletes->insert(ce.key);
+
 			m_casEvictedBytes += ce.size;
 			m_casEvictedCount++;
 			m_casTotalBytes -= ce.size;

@@ -236,6 +236,7 @@ namespace uba
 		};
 
 		UnorderedMap<CasKey, CasEntry> m_casLookup;
+		UnorderedSet<CasKey>* m_trackedDeletes = nullptr;
 		Futex m_accessLock;
 		CasEntry* m_newestAccessed = nullptr;
 		CasEntry* m_oldestAccessed = nullptr;

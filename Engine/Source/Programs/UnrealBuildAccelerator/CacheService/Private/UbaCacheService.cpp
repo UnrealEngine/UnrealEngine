@@ -442,7 +442,6 @@ namespace uba
 		storageInfo.casCapacityBytes = storageCapacity;
 		storageInfo.storeCompressed = storeCompressed;
 		storageInfo.allowHintAsFallback = false;
-		storageInfo.manuallyHandleOverflow = true;
 		storageInfo.writeReceivedCasFilesToDisk = true;
 		StorageServer storageServer(storageInfo);
 

@@ -59,6 +59,11 @@ namespace uba
 
 	bool FileAccessor::CreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath)
 	{
+		return InternalCreateWrite(allowRead, flagsAndAttributes, fileSize, tempPath, false);
+	}
+
+	bool FileAccessor::InternalCreateWrite(bool allowRead, u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath, bool isMemoryMap)
+	{
 		UBA_ASSERT(flagsAndAttributes != 0);
 		m_size = fileSize;
 		m_flagsAndAttributes = flagsAndAttributes;
@@ -150,9 +155,16 @@ namespace uba
 				info.AllocationSize = ToLargeInteger(allocSize);
 				if (!::SetFileInformationByHandle(asHANDLE(m_fileHandle), FileAllocationInfo, &info, sizeof(info)))
 					if (!IsRunningWine())
-						return m_logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(m_fileHandle), m_fileName, LastErrorToText().data);
+						return m_logger.Error(TC("SetFileInformationByHandle (FileDispositionInfo) failed on %llu %s (%s)"), uintptr_t(m_fileHandle), realFileName, LastErrorToText().data);
 			}
 			#endif
+		}
+#elif PLATFORM_LINUX
+		if (isMemoryMap && fileSize != 0) // We want to make sure we allocate memory on the file system to catch out-of-diskspace
+		{
+			if (fallocate(asFileDescriptor(m_fileHandle), 0, 0, fileSize) == -1)
+				if (errno != ENOSYS && errno != EOPNOTSUPP)
+					return m_logger.Error(TC("fallocate failed on %i %s (%s)"), asFileDescriptor(m_fileHandle), realFileName, strerror(errno));
 		}
 #endif
 		m_isWrite = true;
@@ -164,7 +176,7 @@ namespace uba
 		allowRead = true; // It is not possible to have write only access to file mappings it seems
 
 		UBA_ASSERT(flagsAndAttributes != 0);
-		if (!CreateWrite(allowRead, flagsAndAttributes, size, tempPath))
+		if (!InternalCreateWrite(allowRead, flagsAndAttributes, size, tempPath, true))
 			return false;
 
 		const tchar* realFileName = m_fileName;

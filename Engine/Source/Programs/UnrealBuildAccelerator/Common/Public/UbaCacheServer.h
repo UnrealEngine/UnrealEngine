@@ -110,6 +110,8 @@ namespace uba
 		Futex m_connectionsLock;
 		Map<u32, Connection> m_connections;
 
+		UnorderedSet<CasKey> m_trackedDeletes;
+
 		Atomic<bool> m_shutdownRequested = false;
 
 		u64 m_maintenanceReserveSize = 0;

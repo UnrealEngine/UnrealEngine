@@ -216,6 +216,8 @@ namespace uba
 		m_rootDir.count = GetFullPathNameW(info.rootDir, m_rootDir.capacity, m_rootDir.data, NULL);
 		m_rootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
 
+		m_storage.m_trackedDeletes = &m_trackedDeletes;
+
 		m_server.RegisterService(CacheServiceId,
 			[this](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
 			{
@@ -235,6 +237,8 @@ namespace uba
 
 	CacheServer::~CacheServer()
 	{
+		m_storage.m_trackedDeletes = nullptr;
+		
 		m_server.UnregisterOnClientDisconnected(CacheServiceId);
 		m_server.UnregisterService(CacheServiceId);
 	}
@@ -722,6 +726,7 @@ namespace uba
 		m_lastMaintenance = startTime;
 		
 		UnorderedSet<CasKey> deletedCasFiles;
+		deletedCasFiles.swap(m_trackedDeletes);
 		m_storage.HandleOverflow(&deletedCasFiles);
 		u64 deletedCasCount = deletedCasFiles.size();
 
