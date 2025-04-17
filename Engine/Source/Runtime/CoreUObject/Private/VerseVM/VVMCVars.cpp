@@ -21,6 +21,6 @@ TAutoConsoleVariable<bool> CVarEnableAssetClassRedirectors(TEXT("verse.EnableAss
 /** Fallback to legacy behaviour */
 TAutoConsoleVariable<bool> CVarEditInlineSubobjectProperties(TEXT("verse.EditInlineSubobjectProperties"), true, TEXT("If true, ObjectProperties of Verse classes will all be tagged with EditInline."), ECVF_Default);
 
-TAutoConsoleVariable<bool> CVarForceCompileFramework(TEXT("verse.ForceCompileFramework"), false, TEXT("When true, compile framework packages from source instead of loading cooked packages."), ECVF_Default);
+TAutoConsoleVariable<bool> CVarForceCompileFramework(TEXT("verse.ForceCompileFramework"), WITH_VERSE_VM, TEXT("When true, compile framework packages from source instead of loading cooked packages."), ECVF_Default);
 
 } // namespace Verse
