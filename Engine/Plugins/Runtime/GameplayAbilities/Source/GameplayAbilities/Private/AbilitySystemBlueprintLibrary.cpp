@@ -14,6 +14,61 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemBlueprintLibrary)
 
+FGameplayTagChangedEventWrapperSpecHandle::FGameplayTagChangedEventWrapperSpecHandle()
+	: Data(nullptr)
+{
+}
+
+FGameplayTagChangedEventWrapperSpecHandle::FGameplayTagChangedEventWrapperSpecHandle(FGameplayTagChangedEventWrapperSpec* DataPtr)
+	: Data(DataPtr)
+{
+}
+
+bool FGameplayTagChangedEventWrapperSpecHandle::operator==(FGameplayTagChangedEventWrapperSpecHandle const& Other) const
+{
+	const bool bBothValid = Data.IsValid() && Other.Data.IsValid();
+	const bool bBothInvalid = !Data.IsValid() && !Other.Data.IsValid();
+	return (bBothInvalid || (bBothValid && (Data.Get() == Other.Data.Get())));
+}
+
+bool FGameplayTagChangedEventWrapperSpecHandle::operator!=(FGameplayTagChangedEventWrapperSpecHandle const& Other) const
+{
+	return !(FGameplayTagChangedEventWrapperSpecHandle::operator==(Other));
+}
+
+FGameplayTagChangedEventWrapperSpec::FGameplayTagChangedEventWrapperSpec(
+	UAbilitySystemComponent* AbilitySystemComponent, 
+	FOnGameplayTagChangedEventWrapperSignature InGameplayTagChangedEventWrapperDelegate, 
+	EGameplayTagEventType::Type InTagListeningPolicy)
+	: AbilitySystemComponentWk(AbilitySystemComponent)
+	, GameplayTagChangedEventWrapperDelegate(InGameplayTagChangedEventWrapperDelegate)
+	, TagListeningPolicy(InTagListeningPolicy)
+	, DelegateBindings{}
+{
+}
+
+FGameplayTagChangedEventWrapperSpec::~FGameplayTagChangedEventWrapperSpec()
+{
+	const int32 RemainingDelegateBindingsCount = DelegateBindings.Num();
+	if (RemainingDelegateBindingsCount > 0)
+	{
+		// We still have delegates bound to the ASC - we need to warn the user!
+		// We expect the user to unbind delegates they bound.
+
+		// The exception is if the ASC itself is not valid which indicates things are tearing down - in that case, we'll give them a pass since it's a moot point that
+		//  we are still bound if the ASC isn't around anymore.
+		UAbilitySystemComponent* AbilitySystemComponent = AbilitySystemComponentWk.Get();
+		if (IsValid(AbilitySystemComponent))
+		{
+			ABILITY_LOG(
+				Error, 
+				TEXT("~FGameplayTagChangedEventWrapperSpec: our bound spec is being destroyed but we still have %d delegate bindings bound to the ASC on '%s'! Please cache off the Bound delegate handle and unbind it when finished."),
+				RemainingDelegateBindingsCount,
+				*GetNameSafe(AbilitySystemComponent->GetOwner()));
+		}
+	}
+}
+
 UAbilitySystemBlueprintLibrary::UAbilitySystemBlueprintLibrary(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)
 {
@@ -47,6 +102,159 @@ void UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(AActor* Actor, FGa
 			ABILITY_LOG(Error, TEXT("UAbilitySystemBlueprintLibrary::SendGameplayEventToActor: Invalid ability system component retrieved from Actor %s. EventTag was %s"), *Actor->GetName(), *EventTag.ToString());
 		}
 	}
+}
+
+FGameplayTagChangedEventWrapperSpecHandle UAbilitySystemBlueprintLibrary::BindEventWrapperToGameplayTagChanged(
+	UAbilitySystemComponent* AbilitySystemComponent,
+	FGameplayTag Tag, 
+	FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate, 
+	bool bExecuteImmediatelyIfTagApplied /*= true*/, 
+	EGameplayTagEventType::Type TagListeningPolicy /*= EGameplayTagEventType::NewOrRemoved*/)
+{
+	if (!::IsValid(AbilitySystemComponent))
+	{
+		return FGameplayTagChangedEventWrapperSpecHandle();
+	}
+
+	FGameplayTagChangedEventWrapperSpec* TagBindingSpec = new FGameplayTagChangedEventWrapperSpec(AbilitySystemComponent, GameplayTagChangedEventWrapperDelegate, TagListeningPolicy);
+	FGameplayTagChangedEventWrapperSpecHandle TagBindingHandle(TagBindingSpec);
+
+	// Bind to the ASC's tag change listening delegate (which is not a 'dynamic' delegate and thereby can't be used in BP).
+	const FDelegateHandle TagChangedDelegateHandle = AbilitySystemComponent->RegisterGameplayTagEvent(Tag, TagListeningPolicy).AddLambda(
+		[GameplayTagChangedEventWrapperDelegate]
+		(const FGameplayTag GameplayTag, int32 GameplayTagCount)
+	{
+		UAbilitySystemBlueprintLibrary::ProcessGameplayTagChangedEventWrapper(GameplayTag, GameplayTagCount, GameplayTagChangedEventWrapperDelegate);
+	});
+
+	TagBindingSpec->DelegateBindings.Add(Tag, TagChangedDelegateHandle);
+
+	if (bExecuteImmediatelyIfTagApplied)
+	{
+		const int32 GameplayTagCount = AbilitySystemComponent->GetGameplayTagCount(Tag);
+		if (GameplayTagCount > 0)
+		{
+			GameplayTagChangedEventWrapperDelegate.Execute(Tag, GameplayTagCount);
+		}
+	}
+	
+	return TagBindingHandle;
+}
+
+FGameplayTagChangedEventWrapperSpecHandle UAbilitySystemBlueprintLibrary::BindEventWrapperToAnyOfGameplayTagsChanged(
+	UAbilitySystemComponent* AbilitySystemComponent,
+	const TArray<FGameplayTag>& Tags, 
+	FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate, 
+	bool bExecuteImmediatelyIfTagApplied/* = true*/,
+	EGameplayTagEventType::Type TagListeningPolicy/* = EGameplayTagEventType::NewOrRemoved*/)
+{
+	if (!::IsValid(AbilitySystemComponent))
+	{
+		return FGameplayTagChangedEventWrapperSpecHandle();
+	}
+
+	FGameplayTagChangedEventWrapperSpec* TagBindingSpec = new FGameplayTagChangedEventWrapperSpec(AbilitySystemComponent, GameplayTagChangedEventWrapperDelegate, TagListeningPolicy);
+	FGameplayTagChangedEventWrapperSpecHandle TagBindingHandle(TagBindingSpec);
+
+	TagBindingSpec->DelegateBindings.Reserve(Tags.Num());
+
+	// Bind each tag and add to the DelegateBindings container.
+	for (const FGameplayTag& Tag : Tags)
+	{
+		// Bind to the ASC's tag change listening delegate (which is not a 'dynamic' delegate and thereby can't be used in BP).
+		const FDelegateHandle TagChangedDelegateHandle = AbilitySystemComponent->RegisterGameplayTagEvent(Tag, TagListeningPolicy).AddLambda(
+			[GameplayTagChangedEventWrapperDelegate]
+			(const FGameplayTag GameplayTag, int32 GameplayTagCount)
+		{
+			UAbilitySystemBlueprintLibrary::ProcessGameplayTagChangedEventWrapper(GameplayTag, GameplayTagCount, GameplayTagChangedEventWrapperDelegate);
+		});
+
+		TagBindingSpec->DelegateBindings.Add(Tag, TagChangedDelegateHandle);
+	}
+
+	if (bExecuteImmediatelyIfTagApplied)
+	{
+		for (const FGameplayTag& Tag : Tags)
+		{
+			const int32 GameplayTagCount = AbilitySystemComponent->GetGameplayTagCount(Tag);
+			if (GameplayTagCount > 0)
+			{
+				GameplayTagChangedEventWrapperDelegate.Execute(Tag, GameplayTagCount);
+			}
+		}
+	}
+
+	return TagBindingHandle;
+}
+
+FGameplayTagChangedEventWrapperSpecHandle UAbilitySystemBlueprintLibrary::BindEventWrapperToAnyOfGameplayTagContainerChanged(
+	UAbilitySystemComponent* AbilitySystemComponent,
+	const FGameplayTagContainer TagContainer, 
+	FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate, 
+	bool bExecuteImmediatelyIfTagApplied/* = true*/,
+	EGameplayTagEventType::Type TagListeningPolicy/* = EGameplayTagEventType::NewOrRemoved*/)
+{
+	TArray<FGameplayTag> Tags;
+	TagContainer.GetGameplayTagArray(Tags);
+	
+	return BindEventWrapperToAnyOfGameplayTagsChanged(AbilitySystemComponent, Tags, GameplayTagChangedEventWrapperDelegate, bExecuteImmediatelyIfTagApplied, TagListeningPolicy);
+}
+
+void UAbilitySystemBlueprintLibrary::UnbindAllGameplayTagChangedEventWrappersForHandle(FGameplayTagChangedEventWrapperSpecHandle Handle)
+{
+	FGameplayTagChangedEventWrapperSpec* GameplayTagChangedEventDataPtr = Handle.Data.Get();
+	if (GameplayTagChangedEventDataPtr == nullptr)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* AbilitySystemComponent = GameplayTagChangedEventDataPtr->AbilitySystemComponentWk.Get();
+	if (AbilitySystemComponent == nullptr)
+	{
+		return;
+	}
+
+	for (auto Iterator = GameplayTagChangedEventDataPtr->DelegateBindings.CreateConstIterator(); Iterator; ++Iterator)
+	{
+		AbilitySystemComponent->UnregisterGameplayTagEvent(Iterator->Value, Iterator->Key, GameplayTagChangedEventDataPtr->TagListeningPolicy);
+	}
+
+	GameplayTagChangedEventDataPtr->DelegateBindings.Reset();
+}
+
+void UAbilitySystemBlueprintLibrary::UnbindGameplayTagChangedEventWrapperForHandle(FGameplayTag Tag, FGameplayTagChangedEventWrapperSpecHandle Handle)
+{
+	FGameplayTagChangedEventWrapperSpec* GameplayTagChangedEventDataPtr = Handle.Data.Get();
+	if (GameplayTagChangedEventDataPtr == nullptr)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* AbilitySystemComponent = GameplayTagChangedEventDataPtr->AbilitySystemComponentWk.Get();
+	if (AbilitySystemComponent == nullptr)
+	{
+		return;
+	}
+
+	for (auto DelegateBindingIterator = GameplayTagChangedEventDataPtr->DelegateBindings.CreateIterator(); DelegateBindingIterator; ++DelegateBindingIterator)
+	{
+		const FGameplayTag& BoundTag = DelegateBindingIterator->Key;
+		if (!BoundTag.MatchesTagExact(Tag))
+		{
+			continue;
+		}
+
+		AbilitySystemComponent->UnregisterGameplayTagEvent(DelegateBindingIterator->Value, BoundTag, GameplayTagChangedEventDataPtr->TagListeningPolicy);
+		DelegateBindingIterator.RemoveCurrent();
+	}
+}
+
+void UAbilitySystemBlueprintLibrary::ProcessGameplayTagChangedEventWrapper(
+	const FGameplayTag GameplayTag, 
+	int32 GameplayTagCount,
+	FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate)
+{
+	GameplayTagChangedEventWrapperDelegate.Execute(GameplayTag, GameplayTagCount);
 }
 
 bool UAbilitySystemBlueprintLibrary::IsValid(FGameplayAttribute Attribute)

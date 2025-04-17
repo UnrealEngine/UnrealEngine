@@ -21,6 +21,47 @@ class UAbilitySystemComponent;
 class UGameplayEffect;
 class UGameplayEffectUIData;
 
+/** Called when a gameplay tag bound to a event wrapper via one of the BindEventWrapper<to gameplay tag(s)> methods on the AbilitySystemLibrary changes. */
+DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnGameplayTagChangedEventWrapperSignature, const FGameplayTag&, Tag, int32, TagCount);
+
+/** Holds tracking data for gameplay tag change event wrappers that have been bound. */
+struct FGameplayTagChangedEventWrapperSpec
+{
+	FGameplayTagChangedEventWrapperSpec(
+		UAbilitySystemComponent* AbilitySystemComponent,
+		FOnGameplayTagChangedEventWrapperSignature InGameplayTagChangedEventWrapperDelegate, 
+		EGameplayTagEventType::Type InTagListeningPolicy);
+	~FGameplayTagChangedEventWrapperSpec();
+
+	/** The AbilitySystemComponent this spec is bound to. */
+	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystemComponentWk;
+
+	/** The event wrapper delegate cached off, to be executed when the gameplaytag(s) we care about are changed. */
+	FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate;
+
+	/** Specifies what kinds of gameplay tag changes we will execute for. */
+	EGameplayTagEventType::Type TagListeningPolicy;
+
+	/** Map of the respective gameplay tags to the delegate handle the ASC gave us to use for unbinding later. */
+	TMap<FGameplayTag, FDelegateHandle> DelegateBindings;
+};
+
+/** Handle to a event wrapper listening for gameplay tag change(s) via one of the BindEventWrapper<to gameplay tag(s)> methods on the AbilitySystemLibrary */
+USTRUCT(BlueprintType)
+struct FGameplayTagChangedEventWrapperSpecHandle
+{
+	GENERATED_BODY()
+
+	FGameplayTagChangedEventWrapperSpecHandle();
+	FGameplayTagChangedEventWrapperSpecHandle(FGameplayTagChangedEventWrapperSpec* DataPtr);
+
+	/** Internal pointer to binding spec */
+	TSharedPtr<FGameplayTagChangedEventWrapperSpec>	Data;
+
+	bool operator==(FGameplayTagChangedEventWrapperSpecHandle const& Other) const;
+	bool operator!=(FGameplayTagChangedEventWrapperSpecHandle const& Other) const;
+};
+
 /** Blueprint library for ability system. Many of these functions are useful to call from native as well */
 UCLASS(meta=(ScriptName="AbilitySystemLibrary"))
 class GAMEPLAYABILITIES_API UAbilitySystemBlueprintLibrary : public UBlueprintFunctionLibrary
@@ -39,6 +80,89 @@ class GAMEPLAYABILITIES_API UAbilitySystemBlueprintLibrary : public UBlueprintFu
 	UFUNCTION(BlueprintCallable, Category = Ability, Meta = (Tooltip = "This function can be used to trigger an ability on the actor in question with useful payload data."))
 	static void SendGameplayEventToActor(AActor* Actor, UPARAM(meta=(GameplayTagFilter="GameplayEventTagsCategory")) FGameplayTag EventTag, FGameplayEventData Payload);
 	
+	// -------------------------------------------------------------------------------
+	//		Gameplay Tag
+	// -------------------------------------------------------------------------------
+
+	/**
+	 * Binds to changes in the given Tag on the given ASC's owned tags.
+	 * Cache off the returned handle and call one of the 'Unbind'...'EventWrapper' fns and pass in the handle when you are finished with the binding.
+	 * @param Tag                               FGameplayTag to listen for changes on
+	 * @param BindingObject                     UObject owning the Event (usually self)
+	 * @param GameplayTagChangedEventWrapperDelegate Tag Changed Event to trigger
+	 * @param bExecuteImmediatelyIfTagApplied   If true, the bound event will immediately execute if we already have the tag.
+	 * @param TagListeningPolicy                Whether we are listening for any tag change or just applied/removed.
+	 * @return                                  FGameplayTagChangedEventWrapperSpecHandle Handle by which this binding request can be unbound.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay Tags", meta = (AdvancedDisplay = "bExecuteImmediatelyIfTagApplied, TagListeningPolicy"))
+	static FGameplayTagChangedEventWrapperSpecHandle BindEventWrapperToGameplayTagChanged(
+		UAbilitySystemComponent* AbilitySystemComponent,
+		FGameplayTag Tag, 
+		FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate, 
+		bool bExecuteImmediatelyIfTagApplied = true,
+		EGameplayTagEventType::Type TagListeningPolicy = EGameplayTagEventType::NewOrRemoved);
+
+	/**
+	 * Binds to changes in the given Tags on the given ASC's owned tags.
+	 * Cache off the returned handle and call one of the 'Unbind'...'EventWrapper' fns and pass in the handle when you are finished with the binding.
+	 * @param Tags                              TArray of FGameplayTag to listen for changes on
+	 * @param BindingObject                     UObject owning the Event (usually self)
+	 * @param GameplayTagChangedEventWrapperDelegate Tag Changed Event to trigger
+	 * @param bExecuteImmediatelyIfTagApplied   If true, the bound event will immediately execute if we already have the tag.
+	 * @param TagListeningPolicy                Whether we are listening for any tag change or just applied/removed.
+	 * @return                                  FGameplayTagChangedEventWrapperSpecHandle Handle by which this binding request can be unbound.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay Tags", meta = (AdvancedDisplay = "bExecuteImmediatelyIfTagApplied, TagListeningPolicy"))
+	static FGameplayTagChangedEventWrapperSpecHandle BindEventWrapperToAnyOfGameplayTagsChanged(
+		UAbilitySystemComponent* AbilitySystemComponent,
+		const TArray<FGameplayTag>& Tags,
+		FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate, 
+		bool bExecuteImmediatelyIfTagApplied = true,
+		EGameplayTagEventType::Type TagListeningPolicy = EGameplayTagEventType::NewOrRemoved);
+
+	/**
+	 * Binds to changes in the given TagContainer on the given ASC's owned tags.
+	 * Cache off the returned handle and call one of the 'Unbind'...'EventWrapper' fns and pass in the handle when you are finished with the binding.
+	 * @param TagContainer                      FGameplayTagContainer of tags to listen for changes on
+	 * @param BindingObject                     UObject owning the Event (usually self)
+	 * @param GameplayTagChangedEventWrapperDelegate Tag Changed Event to trigger
+	 * @param bExecuteImmediatelyIfTagApplied   If true, the bound event will immediately execute if we already have the tag.
+	 * @param TagListeningPolicy                Whether we are listening for any tag change or just applied/removed.
+	 * @return                                  FGameplayTagChangedEventWrapperSpecHandle Handle by which this binding request can be unbound.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay Tags", meta = (AdvancedDisplay = "bExecuteImmediatelyIfTagApplied, TagListeningPolicy"))
+	static FGameplayTagChangedEventWrapperSpecHandle BindEventWrapperToAnyOfGameplayTagContainerChanged(
+		UAbilitySystemComponent* AbilitySystemComponent,
+		const FGameplayTagContainer TagContainer, 
+		FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate, 
+		bool bExecuteImmediatelyIfTagApplied = true,
+		EGameplayTagEventType::Type TagListeningPolicy = EGameplayTagEventType::NewOrRemoved);
+
+	/**
+	 * Unbinds the event wrapper tag change event bound via a BindEventWrapper<to gameplay tag(s)> method that is tied to the given Handle.
+	 * (expected to unbind 1 or none)
+	 * @param Handle     FGameplayTagChangedEventWrapperSpecHandle Handle provided when binding to a delegate
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay Tags")
+	static void UnbindAllGameplayTagChangedEventWrappersForHandle(FGameplayTagChangedEventWrapperSpecHandle Handle);
+
+	/**
+	 * Unbinds the event wrapper tag change event bound via a BindEventWrapper<to gameplay tag(s)> method that is tied to the given Handle, for the specific tag.
+	 *  and were bound to the given Tag.
+	 * (expected to unbind 1 or none, only makes sense to call if the original binding was for listening to multiple tags.)
+	 * @param Tag        FGameplayTag to unbind from
+	 * @param Handle     int Handle provided when binding to a delegate
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Gameplay Tags")
+	static void UnbindGameplayTagChangedEventWrapperForHandle(FGameplayTag Tag, FGameplayTagChangedEventWrapperSpecHandle Handle);
+
+protected:
+
+	// Helper fn to process gameplay tag changed event wrappers.
+	static void ProcessGameplayTagChangedEventWrapper(const FGameplayTag GameplayTag, int32 GameplayTagCount, FOnGameplayTagChangedEventWrapperSignature GameplayTagChangedEventWrapperDelegate);
+
+public:
+
 	// -------------------------------------------------------------------------------
 	//		Attribute
 	// -------------------------------------------------------------------------------
