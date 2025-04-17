@@ -17,7 +17,7 @@
 			"Name": "AppleProResMedia",
 			"Type": "Runtime",
 			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": [ "Win64" ],
+			"PlatformAllowList": [ "Win64", "Mac" ],
 			"TargetDenyList": [ "Server" ]
 		}
 	],

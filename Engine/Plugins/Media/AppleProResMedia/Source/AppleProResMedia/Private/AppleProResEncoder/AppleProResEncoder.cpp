@@ -3,6 +3,7 @@
 #include "AppleProResEncoder/AppleProResEncoder.h"
 #include "HAL/FileManager.h"
 #include "AppleProResMediaModule.h"
+#include "ProResToolboxExtension.h"
 
 namespace AppleProRes
 {
@@ -665,6 +666,14 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 
 	size_t SampleSize = ActualCompressedFrameSize;
 
+#if PLATFORM_MAC
+	// This API is more efficient on Mac
+	PRStatus Status = ProResFileWriterAddEncoderSampleBufferToTrack(
+		FileWriter,
+		VideoTrackId,
+		Encoder,
+		CurrentVideoTime);
+#else
 	// Add the sample to the Video Track
 	PRStatus Status = ProResFileWriterAddSampleBufferToTrack(
 		FileWriter, 
@@ -678,6 +687,7 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 		&SampleTimingInfo,
 		/*NumSampleSizes*/ 1,
 		&SampleSize);
+#endif
 
 	if (Status != 0)
 	{

@@ -8,12 +8,12 @@ public class ProResToolbox : ModuleRules
 	public ProResToolbox(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
+		
+		string IncPath = Path.Combine(ModuleDirectory, "include");
+		PublicSystemIncludePaths.Add(IncPath);
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			string IncPath = Path.Combine(ModuleDirectory, "include");
-			PublicSystemIncludePaths.Add(IncPath);
-
 			string LibPath = Path.Combine(ModuleDirectory, "lib");
 			PublicAdditionalLibraries.Add(Path.Combine(LibPath, "ProResToolbox.lib"));
 

@@ -3,22 +3,24 @@
 
 #include "AppleProResMediaModule.h"
 
-#include "AppleProResDecoder/WmfMediaAppleProResDecoder.h"
-
 #include "AppleProResEncoderProtocol.h"
 
 #include "Interfaces/IPluginManager.h"
-
-#include "IWmfMediaModule.h"
 
 #include "Misc/Paths.h"
 
 #include "Modules/ModuleManager.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/WmfMediaAppleProResDecoder.h"
+
+#include "IWmfMediaModule.h"
+
 #include "WmfMediaCodec/WmfMediaCodecGenerator.h"
 #include "WmfMediaCodec/WmfMediaCodecManager.h"
 
 #include "WmfMediaCommon.h"
+#endif
 
 #if WITH_EDITOR
 	#include "AppleProResMediaSettings.h"
@@ -33,6 +35,7 @@ class FAppleProResMediaModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
+#if PLATFORM_WINDOWS
 		check(LibHandle == nullptr);
 
 		const FString ProResDll = TEXT("ProResToolbox.dll");
@@ -63,6 +66,7 @@ class FAppleProResMediaModule : public IModuleInterface
 				Module->GetCodecManager()->AddCodec(MakeUnique<WmfMediaCodecGenerator<WmfMediaAppleProResDecoder>>(true));
 			}
 		}
+#endif
 
 #if WITH_EDITOR
 		// register settings

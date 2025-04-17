@@ -229,7 +229,12 @@ enum {
 	kProResQuickTimeUserDataTypeUTF16						= 3
 };
 typedef uint32_t ProResMetadataDataType;
-	
+
+// The following types are already defined on Mac
+#if PLATFORM_MAC
+#import <CoreAudioTypes/CoreAudioBaseTypes.h>
+#else
+
 /*!
 	@typedef    AudioFormatID
 	@abstract   A four char code indicating the general kind of data in the stream.
@@ -828,6 +833,8 @@ struct  AudioStreamPacketDescription
 	uint32_t  mDataByteSize;
 };
 typedef struct AudioStreamPacketDescription AudioStreamPacketDescription;
+
+#endif // #if PLATFORM_MAC
 	
 #pragma pack(pop)
 	
