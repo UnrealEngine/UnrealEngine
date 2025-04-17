@@ -534,6 +534,11 @@ public:
 	void CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings);
 
 	/**
+	 * Applies or removes eyelashes grooms according to properties.
+	 */
+	void ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
+	
+	/**
 	 * Updates the Skin material of all the actors associated with the given character.
 	 */
 	void ApplySkinSettings(

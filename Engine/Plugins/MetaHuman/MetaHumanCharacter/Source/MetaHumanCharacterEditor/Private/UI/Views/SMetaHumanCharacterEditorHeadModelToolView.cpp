@@ -223,6 +223,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 	FProperty* RoughnessProperty = FMetaHumanCharacterEyelashesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyelashesProperties, Roughness));
 	FProperty* SaltAndPepperProperty = FMetaHumanCharacterEyelashesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyelashesProperties, SaltAndPepper));
 	FProperty* LightnessProperty = FMetaHumanCharacterEyelashesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyelashesProperties, Lightness));
+	FProperty* EnableGroomsProperty = FMetaHumanCharacterEyelashesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyelashesProperties, bEnableGrooms));
 
 	const TSharedRef<SWidget> EyelashesMaterialWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -230,6 +231,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateEyelashesS
 		.Content()
 		[
 			SNew(SVerticalBox)
+
+			// Toggle eyelashes grooming
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(2.f, 0.f)
+			.AutoHeight()
+			[				
+				CreatePropertyCheckBoxWidget(TEXT("Enable Grooms"), EnableGroomsProperty, EyelashesProperties)
+			]
 
 			// Color color picker section
 			+ SVerticalBox::Slot()

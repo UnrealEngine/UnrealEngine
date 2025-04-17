@@ -379,6 +379,9 @@ struct FMetaHumanCharacterEyelashesProperties
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Lightness = 0.50f;
 
+	UPROPERTY(EditAnywhere, Category = "Eyelashes")
+	bool bEnableGrooms = false;
+
 	bool operator==(const FMetaHumanCharacterEyelashesProperties& InOther) const
 	{
 		return Type == InOther.Type &&
@@ -387,7 +390,8 @@ struct FMetaHumanCharacterEyelashesProperties
 			Redness == InOther.Redness &&
 			Roughness == InOther.Roughness &&
 			SaltAndPepper == InOther.SaltAndPepper &&
-			Lightness == InOther.Lightness;
+			Lightness == InOther.Lightness &&
+			bEnableGrooms == InOther.bEnableGrooms;
 	}
 
 	bool operator!=(const FMetaHumanCharacterEyelashesProperties& InOther) const
@@ -403,7 +407,6 @@ struct FMetaHumanCharacterEyelashesProperties
 			Roughness == InOther.Roughness);
 	}
 };
-
 
 UENUM()
 enum class EMetaHumanCharacterTeethType : uint8
@@ -422,7 +425,6 @@ enum class EMetaHumanCharacterTeethType : uint8
 	Count UMETA(Hidden)
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterTeethType, EMetaHumanCharacterTeethType::Count);
-
 
 USTRUCT()
 struct FMetaHumanCharacterTeethProperties
@@ -1345,5 +1347,4 @@ private:
 
 	// Stores the Synthesized Face Textures data
 	TSortedMap<EFaceTextureType, UE::Serialization::FEditorBulkData> SynthesizedFaceTexturesData;
-
 };

@@ -23,6 +23,7 @@
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+#include "MetaHumanCharacterEditorWardrobeSettings.h"
 
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Interfaces/IPluginManager.h"
@@ -2241,6 +2242,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 	const bool bUpdateTeethVariant = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth != CharacterData->HeadModelSettings.GetValue().Teeth;
 	const bool bUpdateEyelashesMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Eyelashes.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Eyelashes);
 	const bool bUpdateTeethMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Teeth);
+	const bool bToggleEyelashesGrooms = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.bEnableGrooms != InHeadModelSettings.Eyelashes.bEnableGrooms;
 	if (bUpdateEyelashesVariant || bUpdateTeethVariant)
 	{
 		// ensure that we only call EvaluateState once by combining eyelash and teeth updates
@@ -2249,6 +2251,10 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 	if (bUpdateEyelashesMaterials || bUpdateEyelashesVariant)
 	{
 		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
+	}
+	if ((bUpdateEyelashesVariant && InHeadModelSettings.Eyelashes.bEnableGrooms) || bToggleEyelashesGrooms)
+	{
+		ToggleEyelashesGrooms(InCharacter, InHeadModelSettings.Eyelashes);
 	}
 	if (bUpdateTeethMaterials)
 	{
@@ -2264,6 +2270,92 @@ void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(TNotNull<UMetaH
 	
 	ApplyHeadModelSettings(InMetaHumanCharacter, InMetaHumanCharacter->HeadModelSettings);
 }
+
+void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const
+{
+	const FName SlotName = TEXT("Eyelashes");
+	TNotNull<UMetaHumanCollection*> Collection = InMetaHumanCharacter->GetMutableInternalCollection();
+
+	// Check if we have requested slot
+	const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(SlotName);
+	if (!Slot)
+	{
+		// Slot not found.
+		return;
+	}
+
+	if (InEyelashesProperties.Type != EMetaHumanCharacterEyelashesType::None && InEyelashesProperties.bEnableGrooms)
+	{
+		const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
+		if (const FSoftObjectPath* FoundBinding = WardrobeSettings->EyelashesTypeToAssetPath.Find(InEyelashesProperties.Type))
+		{
+			// First check if the asset already exists.
+			const FMetaHumanCharacterPaletteItem* FoundItem = Collection->GetItems().FindByPredicate(
+				[FoundBinding, SlotName](const FMetaHumanCharacterPaletteItem& Item)
+				{
+					return Item.SlotName == SlotName
+						&& Item.WardrobeItem
+						&& Item.WardrobeItem->IsExternal()
+						&& FSoftObjectPath(Item.WardrobeItem) == *FoundBinding;
+				});
+
+
+			FMetaHumanPaletteItemKey PaletteItemKey;
+			if (FoundItem)
+			{
+				// Eyelashes groom is already attached.
+				PaletteItemKey = FoundItem->GetItemKey();
+			}
+			else
+			{
+				TSoftObjectPtr<UMetaHumanWardrobeItem> WordrobeItemRef{ *FoundBinding };
+				if (UMetaHumanWardrobeItem* WardrobeItem = WordrobeItemRef.LoadSynchronous())
+				{
+					if (!Collection->TryAddItemFromWardrobeItem(SlotName, WardrobeItem, PaletteItemKey))
+					{
+						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to add eyelashes groom {WardrobeItem}", GetFullNameSafe(WardrobeItem));
+						return;
+					}
+				}
+			}
+			Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, PaletteItemKey);
+		}
+	}
+	else
+	{
+		Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, FMetaHumanPaletteItemKey());
+	}
+
+
+	FInstancedStruct BuildInput;
+	if (const UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
+	{
+		const TObjectPtr<UScriptStruct> BuildInputStruct = MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
+		if (BuildInputStruct
+			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
+		{
+			// Initialize to the struct that the pipeline is expecting.
+			//
+			// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
+			// their default values.
+			BuildInput.InitializeAs(BuildInputStruct);
+
+			FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
+			TypedBuildInput.EditorPreviewCharacter = MetaHumanCharacter->GetInternalCollectionKey();
+		}
+	}
+
+	Collection->Build(
+		TArray<FMetaHumanPaletteItemPath>(),
+		BuildInput,
+		EMetaHumanCharacterPaletteBuildQuality::Preview,
+		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+		UMetaHumanCollection::FOnBuildComplete());
+
+	Collection->GetMutableDefaultInstance()->Assemble();
+
+}
+
 
 void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	TNotNull<UMetaHumanCharacter*> InCharacter,

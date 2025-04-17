@@ -27,5 +27,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Wardrobe")
 	TMap<FName, FText> SlotNameToCategoryNameMap;
 
+	/** Mapping between Eyelashes type and corresponding groom wardrobe asset. */
+	UPROPERTY(Config, EditAnywhere, Category = "Wardrobe")
+	TMap<EMetaHumanCharacterEyelashesType, FSoftObjectPath> EyelashesTypeToAssetPath;
+
 	FText SlotNameToCategoryName(const FName& InSlotName, const FText& InTextFallback = FText::GetEmpty()) const;
 };

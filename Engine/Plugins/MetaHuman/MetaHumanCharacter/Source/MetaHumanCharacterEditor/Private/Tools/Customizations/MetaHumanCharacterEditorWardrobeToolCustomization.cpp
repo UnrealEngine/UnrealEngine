@@ -461,6 +461,34 @@ protected:
 			{
 				Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, SelectedTile->PaletteItemKey);
 			}
+			// Check if Eyelashes slot selection is set and update settings.
+			if (SlotName == "Eyelashes")
+			{
+				const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
+				for (const TPair<EMetaHumanCharacterEyelashesType, FSoftObjectPath>& Item : WardrobeSettings->EyelashesTypeToAssetPath)
+				{
+					if (SelectedTile->WardrobeItemAssetData.GetSoftObjectPath() == Item.Value)
+					{
+						if (UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
+						{
+							MetaHumanCharacter->HeadModelSettings.Eyelashes.bEnableGrooms = true;
+							MetaHumanCharacter->HeadModelSettings.Eyelashes.Type = Item.Key;
+							break;
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			// Check if Eyelashes slot selection is removed and update settings.
+			if (SlotName == "Eyelashes")
+			{
+				if (UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
+				{
+					MetaHumanCharacter->HeadModelSettings.Eyelashes.bEnableGrooms = false;
+				}
+			}
 		}
 
 		FInstancedStruct BuildInput;
