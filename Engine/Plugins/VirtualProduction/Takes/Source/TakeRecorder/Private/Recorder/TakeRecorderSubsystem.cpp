@@ -71,6 +71,35 @@ void UTakeRecorderSubsystem::Deinitialize()
 	}
 
 	UnbindNamingTokensEvents();
+
+	bHasTargetSequenceBeenSet = false;
+	SetTickableTickType(ETickableTickType::Never);
+}
+
+ETickableTickType UTakeRecorderSubsystem::GetTickableTickType() const
+{
+	// This is to prevent registration until we call SetTargetSequence.
+	return ETickableTickType::Never;
+}
+
+UWorld* UTakeRecorderSubsystem::GetTickableGameObjectWorld() const
+{
+	return FTickableGameObject::GetTickableGameObjectWorld();
+}
+
+bool UTakeRecorderSubsystem::IsTickable() const
+{
+	return bHasTargetSequenceBeenSet;
+}
+
+bool UTakeRecorderSubsystem::IsTickableWhenPaused() const
+{
+	return FTickableGameObject::IsTickableWhenPaused();
+}
+
+bool UTakeRecorderSubsystem::IsTickableInEditor() const
+{
+	return true;
 }
 
 void UTakeRecorderSubsystem::Tick(float DeltaTime)
@@ -168,6 +197,9 @@ void UTakeRecorderSubsystem::SetTargetSequence(const FTakeRecorderSequenceParame
 
 	/** Clear the dirty flag since the preset was just initialized. */
 	TransientPreset->GetOutermost()->SetDirtyFlag(false);
+
+	bHasTargetSequenceBeenSet = true;
+	SetTickableTickType(ETickableTickType::Conditional);
 }
 
 void UTakeRecorderSubsystem::SetRecordIntoLevelSequence(ULevelSequence* LevelSequence)
