@@ -464,7 +464,7 @@ void ApplyCachedQualityLevels()
 	}
 }
 
-void ResetQualityLevelsToDefault()
+FQualityLevels GetDefaultQualityLevels()
 {
 	// We directly use UDeviceProfileManager::DeviceProfileManagerSingleton here so we don't unexpectedly initialize the device profile system during cooking.
 	if (ScalabilityShaderPlatform != EShaderPlatform::SP_NumPlatforms && UDeviceProfileManager::DeviceProfileManagerSingleton)
@@ -474,10 +474,19 @@ void ResetQualityLevelsToDefault()
 		{
 			if (Scalability::FQualityLevels* DefaultQualityLevels = DefaultPreviewShaderPlatformToCachedQualityLevels.Find(MakeTuple(ScalabilityShaderPlatform, PreviewDeviceProfile->GetFName())))
 			{
-				SetQualityLevels(*DefaultQualityLevels, false);
+				return *DefaultQualityLevels;
 			}
 		}
 	}
+	
+	FQualityLevels QualityLevels;
+	QualityLevels.SetFromSingleQualityLevelRelativeToMax(1);
+	return QualityLevels;
+}
+
+void ResetQualityLevelsToDefault()
+{
+	SetQualityLevels(GetDefaultQualityLevels(), false);
 }
 #endif
 

@@ -3755,7 +3755,7 @@ FToolMenuEntry CreateScreenPercentageSubmenu()
 
 FToolMenuEntry CreateScalabilitySubmenu()
 {
-	FToolMenuEntry ScalabilitySubmenu = FToolMenuEntry::InitSubMenu(
+	return FToolMenuEntry::InitSubMenu(
 		"Scalability",
 		LOCTEXT("ScalabilitySubMenu", "Viewport Scalability"),
 		TAttribute<FText>::CreateLambda([]()
@@ -3781,24 +3781,39 @@ FToolMenuEntry CreateScalabilitySubmenu()
 		false,
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalability")
 	);
+}
 
-	ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible));
-
-	ScalabilitySubmenu.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda(
-		[]() -> bool
-		{
-			return !UE::UnrealEd::IsScalabilityWarningVisible();
-		}
+FToolMenuEntry CreateResetScalabilitySubmenu()
+{
+	// Hide this entry in non-toolbar contexts.
+	// The actual Defaults button is handled by SScalabilitySettings
+	FUIAction InvisibleAction;
+	InvisibleAction.IsActionVisibleDelegate.BindLambda([] { return false; });
+				
+	FToolMenuEntry ResetToDefaultsEntry = FToolMenuEntry::InitMenuEntry(
+		"ResetToDefault",
+		LOCTEXT("ResetToDefaultLabel", "Reset To Defaults"),
+		GetScalabilityWarningTooltip(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalabilityReset"),
+		FUIAction(InvisibleAction)
 	);
-
-	// We need the warning style when we've raised this entry to the top-level toolbar to draw
-	// attention to it. However, styles are not driven by an attribute, so they cannot be updated after an
-	// FToolMenuEntry has been created. Therefore we always apply the style instead because the style
-	// will not make this entry look different when it appears in a menu, but when it appears in a toolbar
-	// we get the desired warning effect.
-	ScalabilitySubmenu.StyleNameOverride = "ViewportToolbarWarning";
+				
+	FToolUIAction ToolbarAction;
+	ToolbarAction.ExecuteAction.BindLambda([](const FToolMenuContext& Context)
+	{
+		Scalability::ResetQualityLevelsToDefault();
+		GEditor->RedrawAllViewports();
+	});
+				
+	ResetToDefaultsEntry.ToolBarData.ActionOverride = ToolbarAction;
+	ResetToDefaultsEntry.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda([]
+	{
+		return !UE::UnrealEd::IsScalabilityWarningVisible();
+	});
+	ResetToDefaultsEntry.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible));
+	ResetToDefaultsEntry.StyleNameOverride = "ViewportToolbarWarning";
 	
-	return ScalabilitySubmenu;
+	return ResetToDefaultsEntry;
 }
 
 FText GetCameraSpeedTooltip()
@@ -3849,9 +3864,12 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 
 bool IsScalabilityWarningVisible()
 {
-	// This method returns magic numbers. 3 means epic
-	return GetDefault<UEditorPerformanceSettings>()->bEnableScalabilityWarningIndicator
-		&& Scalability::GetQualityLevels().GetMinQualityLevel() != 3;
+	if (!GetDefault<UEditorPerformanceSettings>()->bEnableScalabilityWarningIndicator)
+	{
+		return false;
+	}
+	
+	return Scalability::GetQualityLevels() != Scalability::GetDefaultQualityLevels();
 }
 
 FText GetScalabilityWarningLabel()
@@ -3874,7 +3892,7 @@ FText GetScalabilityWarningLabel()
 FText GetScalabilityWarningTooltip()
 {
 	return LOCTEXT(
-		"ScalabilityWarning_ToolTip", "Non-default scalability settings could be affecting what is shown in this viewport.\nFor example you may experience lower visual quality, reduced particle counts, and other artifacts that don't match what the scene would look like when running outside of the editor. Click to make changes."
+		"ScalabilityWarning_ToolTip", "Non-default scalability settings could be affecting what is shown in this viewport.\nFor example you may experience lower visual quality, reduced particle counts, and other artifacts that don't match what the scene would look like when running outside of the editor.\n\nClick to reset scalability settings to default."
 	);
 }
 
@@ -3938,113 +3956,103 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 					return;
 				}
 
-				TWeakPtr<SEditorViewport> EditorViewportWeak;
+				TWeakPtr<SEditorViewport> EditorViewportWeak = EditorViewportContext->Viewport;
+				
 				FToolUIAction RealtimeToggleAction;
-				if (EditorViewportContext)
-				{
-					EditorViewportWeak = EditorViewportContext->Viewport;
-
-					RealtimeToggleAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-						[EditorViewportWeak](const FToolMenuContext& Context) -> void
-						{
-							if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
-							{
-								EditorViewport->OnToggleRealtime();
-							}
-						}
-					);
-
-					RealtimeToggleAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda(
-						[EditorViewportWeak](const FToolMenuContext& Context) -> bool
-						{
-							if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
-							{
-								return !EditorViewport->GetViewportClient()->IsRealtimeOverrideSet();
-							}
-							return true;
-						}
-					);
-
-					RealtimeToggleAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
-						[EditorViewportWeak](const FToolMenuContext& Context) -> ECheckBoxState
-						{
-							if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
-							{
-								return EditorViewport->IsRealtime() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-							}
-							return ECheckBoxState::Undetermined;
-						}
-					);
-				}
-
-				TAttribute<FText> Tooltip;
-				{
-					const FText RealtimeTooltip = LOCTEXT("ToggleRealtimeTooltip", "Toggle realtime rendering of the viewport");
-
-					// If we can find a context with a viewport, use that to adjust the tooltip
-					// based on the viewport's realtime status.
-					if (EditorViewportContext)
+				RealtimeToggleAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
+					[EditorViewportWeak](const FToolMenuContext& Context) -> void
 					{
-						Tooltip = TAttribute<FText>::CreateLambda(
-							[EditorViewportWeak, RealtimeTooltip]() -> FText
-							{
-								if (const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
-								{
-									if (!EditorViewport->IsRealtime())
-									{
-										return LOCTEXT(
-											"ToggleRealtimeTooltip_WarnRealtimeOff", "Warning: This viewport is not updating in realtime. Click to turn on realtime mode."
-										);
-									}
-
-									if (EditorViewport->GetViewportClient()->IsRealtimeOverrideSet())
-									{
-										const FText Format = LOCTEXT(
-											"ToggleRealtimeTooltip_RealtimeOverrides",
-											"Realtime rendering cannot be toggled because an override has been set: {0}"
-										);
-										const FText Message =
-											EditorViewport->GetViewportClient()->GetRealtimeOverrideMessage();
-
-										return FText::Format(Format, Message);
-									}
-								}
-
-								return RealtimeTooltip;
-							}
-						);
+						if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+						{
+							EditorViewport->OnToggleRealtime();
+						}
 					}
-					else
+				);
+
+				RealtimeToggleAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda(
+					[EditorViewportWeak](const FToolMenuContext& Context) -> bool
 					{
-						Tooltip = RealtimeTooltip;
+						if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+						{
+							return !EditorViewport->GetViewportClient()->IsRealtimeOverrideSet();
+						}
+						return true;
 					}
-				}
+				);
+
+				RealtimeToggleAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
+					[EditorViewportWeak](const FToolMenuContext& Context) -> ECheckBoxState
+					{
+						if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+						{
+							return EditorViewport->IsRealtime() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						}
+						return ECheckBoxState::Undetermined;
+					}
+				);
+
+				TAttribute<FText> Tooltip = TAttribute<FText>::CreateLambda([EditorViewportWeak]
+				{
+					if (const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+					{
+						if (EditorViewport->GetViewportClient()->IsRealtimeOverrideSet())
+						{
+							const FText Format = LOCTEXT(
+								"ToggleRealtimeTooltip_RealtimeOverrides",
+								"Realtime rendering cannot be toggled because an override has been set: {0}"
+							);
+							const FText Message =
+								EditorViewport->GetViewportClient()->GetRealtimeOverrideMessage();
+
+							return FText::Format(Format, Message);
+						}
+						
+						if (!EditorViewport->IsRealtime())
+						{
+							return LOCTEXT(
+								"ToggleRealtimeTooltip_WarnRealtimeOff", "Warning: This viewport is not updating in realtime. Click to turn on realtime mode."
+							);
+						}
+					}
+
+					return LOCTEXT("ToggleRealtimeTooltip", "Toggle realtime rendering of the viewport");
+				});
+				
+				TAttribute<FSlateIcon> Icon = TAttribute<FSlateIcon>::CreateLambda([EditorViewportWeak]
+				{
+					if (const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+					{
+						if (TSharedPtr<FEditorViewportClient> Client = EditorViewport->GetViewportClient())
+						{
+							if (Client->IsRealtimeOverrideSet())
+							{
+								return FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.ToggleRealTimeLocked");
+							}
+						}
+					}
+
+					return FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RealTimeReset");
+				});
 
 				FToolMenuEntry ToggleRealtime = FToolMenuEntry::InitMenuEntry(
 					"ToggleRealtime",
 					LOCTEXT("ToggleRealtimeLabel", "Realtime Viewport"),
 					Tooltip,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.ToggleRealTime"),
+					Icon,
 					RealtimeToggleAction,
 					EUserInterfaceActionType::ToggleButton
 				);
 
-				// If we can find a context with a viewport, bind the top-level status of the
-				// realtime button to the viewport's realtime state where we show the realtime
-				// toggle in the top-level if the viewport is NOT realtime.
-				if (EditorViewportContext)
-				{
-					ToggleRealtime.SetShowInToolbarTopLevel(TAttribute<bool>::CreateLambda(
-						[WeakViewport = EditorViewportContext->Viewport]() -> bool
+				ToggleRealtime.SetShowInToolbarTopLevel(TAttribute<bool>::CreateLambda(
+					[WeakViewport = EditorViewportContext->Viewport]() -> bool
+					{
+						if (const TSharedPtr<SEditorViewport> EditorViewport = WeakViewport.Pin())
 						{
-							if (const TSharedPtr<SEditorViewport> EditorViewport = WeakViewport.Pin())
-							{
-								return ShouldShowViewportRealtimeWarning(*EditorViewport->GetViewportClient());
-							}
-							return false;
+							return ShouldShowViewportRealtimeWarning(*EditorViewport->GetViewportClient());
 						}
-					));
-				}
+						return false;
+					}
+				));
 
 				ToggleRealtime.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda(
 					[EditorViewportWeak]() -> bool
@@ -4065,7 +4073,7 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 
 				// We need the warning style when we've raised this entry to the top-level toolbar to draw
 				// attention to it. However, styles are not driven by an attribute, so they cannot be updated after an
-				// FToolMenuEntry has been created. Therefore we always apply the style instead because the style
+				// FToolMenuEntry has been created. Therefor we always apply the style instead because the style
 				// will not make this entry look different when it appears in a menu, but when it appears in a toolbar
 				// we get the desired warning effect.
 				ToggleRealtime.StyleNameOverride = "ViewportToolbarWarning";

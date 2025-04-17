@@ -265,6 +265,7 @@ UNREALED_API void ConstructScreenPercentageMenu(UToolMenu* InMenu);
 UNREALED_API FToolMenuEntry CreateScreenPercentageSubmenu();
 
 UNREALED_API FToolMenuEntry CreateScalabilitySubmenu();
+UNREALED_API FToolMenuEntry CreateResetScalabilitySubmenu();
 
 UNREALED_API FText GetCameraSpeedTooltip();
 

@@ -2203,6 +2203,7 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 					FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
 
 					UnnamedSection.AddEntry(UE::UnrealEd::CreateToggleRealtimeEntry());
+					UnnamedSection.AddEntry(UE::UnrealEd::CreateResetScalabilitySubmenu());
 
 					if (const UUnrealEdViewportToolbarContext* Context =
 							Submenu->FindContext<UUnrealEdViewportToolbarContext>())
@@ -2253,6 +2254,8 @@ FToolMenuEntry CreatePIEPerformanceAndScalabilitySubmenu()
 
 					FToolMenuEntry& MenuEntry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
 					MenuEntry.SetShowInToolbarTopLevel(true);
+					
+					UnnamedSection.AddEntry(UE::UnrealEd::CreateResetScalabilitySubmenu());
 				}
 
 				{

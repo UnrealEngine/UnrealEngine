@@ -176,7 +176,9 @@ namespace Scalability
 
 #if WITH_EDITOR
 	ENGINE_API void ApplyCachedQualityLevels();
-	/** Resets the Quality Levels to what the Device Profile sets */
+	/** Gets the default quality level from the Device Profile or system defaults */
+	ENGINE_API FQualityLevels GetDefaultQualityLevels();
+	/** Resets the Quality Levels to the Device Profile or system defaults */
 	ENGINE_API void ResetQualityLevelsToDefault();
 #endif
 

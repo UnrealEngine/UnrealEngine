@@ -151,8 +151,10 @@ TSharedRef<SWidget> SScalabilitySettings::MakeButtonWidget(const FText& InName, 
 
 TSharedRef<SWidget> SScalabilitySettings::MakeHeaderButtonWidget(const FText& InName, int32 InQualityLevel, const FText& InToolTip, Scalability::EQualityLevelBehavior Behavior)
 {
-	return SNew(SButton)
-		.OnClicked(this, &SScalabilitySettings::OnHeaderClicked, InQualityLevel, Behavior)
+	return SNew(SCheckBox)
+		.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+		.OnCheckStateChanged(this, &SScalabilitySettings::OnHeaderClicked, InQualityLevel, Behavior)
+		.IsChecked(this, &SScalabilitySettings::GetHeaderChecked, InQualityLevel, Behavior)
 		.ToolTipText(InToolTip)
 		.Content()
 		[
@@ -175,11 +177,17 @@ TSharedRef<SWidget> SScalabilitySettings::MakeAutoButtonWidget()
 
 TSharedRef<SWidget> SScalabilitySettings::MakeDefaultButtonWidget()
 {
-	return SNew(SButton)
-		.OnClicked(this, &SScalabilitySettings::OnDefaultClicked)
-		.ToolTipText(LOCTEXT("DefaultButtonTooltip", "Resets the Quality Levels to what the Device Profile sets"))
-		.Visibility_Lambda([]() {
-			return (GEditor && GEditor->IsFeatureLevelPreviewActive()) ? EVisibility::Visible : EVisibility::Collapsed;
+	return SNew(SCheckBox)
+		.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+		.OnCheckStateChanged(this, &SScalabilitySettings::OnDefaultClicked)
+		.IsChecked(this, &SScalabilitySettings::GetDefaultCheckState)
+		.ToolTipText_Lambda([]
+		{
+			if (GEditor && GEditor->IsFeatureLevelPreviewActive())
+			{
+				return LOCTEXT("DefaultButtonWithProfileTooltip", "Resets the Quality Levels to what the Device Profile sets");
+			}
+			return LOCTEXT("DefaultButtonTooltip", "Resets the Quality Levels to the default.");
 		})
 		.Content()
 		[
@@ -188,7 +196,7 @@ TSharedRef<SWidget> SScalabilitySettings::MakeDefaultButtonWidget()
 		];
 }
 
-FReply SScalabilitySettings::OnHeaderClicked(int32 InQualityLevel, Scalability::EQualityLevelBehavior Behavior)
+void SScalabilitySettings::OnHeaderClicked(ECheckBoxState CheckState, int32 InQualityLevel, Scalability::EQualityLevelBehavior Behavior)
 {
 	Scalability::FQualityLevels LevelCounts = Scalability::GetQualityLevelCounts();
 	switch (Behavior)
@@ -205,7 +213,25 @@ FReply SScalabilitySettings::OnHeaderClicked(int32 InQualityLevel, Scalability::
 	Scalability::SaveState(GEditorSettingsIni);
 	GEditor->RedrawAllViewports();
 	GEditor->RedrawLevelEditingViewports();
-	return FReply::Handled();
+}
+
+ECheckBoxState SScalabilitySettings::GetHeaderChecked(int32 InQualityLevel, Scalability::EQualityLevelBehavior Behavior) const
+{
+	Scalability::FQualityLevels CurrentLevels = Scalability::GetQualityLevels();
+	
+	Scalability::FQualityLevels TargetLevels;
+	switch (Behavior)
+	{
+	case Scalability::EQualityLevelBehavior::ERelativeToMax:
+		TargetLevels.SetFromSingleQualityLevelRelativeToMax(InQualityLevel);
+		break;		
+	case Scalability::EQualityLevelBehavior::EAbsolute:
+	default:
+		TargetLevels.SetFromSingleQualityLevel(InQualityLevel);
+		break;
+	}
+	
+	return CurrentLevels == TargetLevels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 FReply SScalabilitySettings::OnAutoClicked()
@@ -221,7 +247,7 @@ FReply SScalabilitySettings::OnAutoClicked()
 	return FReply::Handled();
 }
 
-FReply SScalabilitySettings::OnDefaultClicked()
+void SScalabilitySettings::OnDefaultClicked(ECheckBoxState CheckState)
 {
 	Scalability::ResetQualityLevelsToDefault();
 	CachedQualityLevels = Scalability::GetQualityLevels();
@@ -229,7 +255,11 @@ FReply SScalabilitySettings::OnDefaultClicked()
 
 	GEditor->RedrawAllViewports();
 	GEditor->RedrawLevelEditingViewports();
-	return FReply::Handled();
+}
+
+ECheckBoxState SScalabilitySettings::GetDefaultCheckState() const
+{
+	return Scalability::GetQualityLevels() == Scalability::GetDefaultQualityLevels() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 SGridPanel::FSlot::FSlotArguments SScalabilitySettings::MakeGridSlot(int32 InCol, int32 InRow, int32 InColSpan /*= 1*/, int32 InRowSpan /*= 1*/)
