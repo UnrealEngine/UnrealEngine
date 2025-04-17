@@ -9,6 +9,7 @@
 #include "IKRigEditor.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
@@ -347,6 +348,7 @@ void UIKRetargeterController::AddDefaultOps() const
 	const FName RunIKOpName = GetOpName(RunIKIndex);
 	AddRetargetOp(FIKRetargetIKChainsOp::StaticStruct(), RunIKOpName);
 	AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct());
+	AddRetargetOp(FIKRetargetCurveRemapOp::StaticStruct());
 }
 
 void UIKRetargeterController::RunOpInitialSetup(const int32 InOpIndex) const

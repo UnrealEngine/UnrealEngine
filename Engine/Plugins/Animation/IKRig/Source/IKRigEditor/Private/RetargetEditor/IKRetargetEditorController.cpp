@@ -131,8 +131,8 @@ void FRetargetPlaybackManager::ResumePlayback() const
 	if (AnimThatWasPlaying)
 	{
 		AnimInstance->SetAnimationAsset(AnimThatWasPlaying);
+		AnimInstance->SetPosition(TimeWhenPaused);
 		AnimInstance->SetPlaying(true);
-		AnimInstance->SetPosition(TimeWhenPaused);	
 	}
 }
 
@@ -189,6 +189,22 @@ void FIKRetargetEditorController::Close()
 	{
 		BoundIKRig.UnBind();
 	}
+}
+
+void FIKRetargetEditorController::PostUndo(bool bSuccess)
+{
+	AssetController->CleanAsset();
+	HandlePreviewMeshReplaced(ERetargetSourceOrTarget::Source);
+	HandleRetargeterNeedsInitialized();
+	RefreshAllViews();
+}
+
+void FIKRetargetEditorController::PostRedo(bool bSuccess)
+{
+	AssetController->CleanAsset();
+	HandlePreviewMeshReplaced(ERetargetSourceOrTarget::Source);
+	HandleRetargeterNeedsInitialized();
+	RefreshAllViews();
 }
 
 void FIKRetargetEditorController::BindToIKRigAssets()
@@ -252,9 +268,6 @@ void FIKRetargetEditorController::HandleRetargeterNeedsInitialized() const
 	FixZeroHeightRetargetRoot(ERetargetSourceOrTarget::Target);
 	
 	ReinitializeRetargeterNoUIRefresh();
-	
-	// refresh all the UI views
-	RefreshAllViews();	
 }
 
 void FIKRetargetEditorController::ReinitializeRetargeterNoUIRefresh() const

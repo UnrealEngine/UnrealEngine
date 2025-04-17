@@ -10,6 +10,7 @@
 #include "Input/Reply.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SWindow.h"
+#include "EditorUndoClient.h"
 
 class SRetargetOpStack;
 enum class ERetargetSourceOrTarget : uint8;
@@ -71,7 +72,10 @@ private:
 };
 
 // a home for cross-widget communication to synchronize state across all tabs and viewport
-class FIKRetargetEditorController : public TSharedFromThis<FIKRetargetEditorController>, FGCObject
+class FIKRetargetEditorController :
+	public TSharedFromThis<FIKRetargetEditorController>,
+	public FSelfRegisteringEditorUndoClient,
+	FGCObject 
 {
 public:
 
@@ -81,6 +85,11 @@ public:
 	void Initialize(TSharedPtr<FIKRetargetEditor> InEditor, UIKRetargeter* InAsset);
 	// Close the editor
 	void Close();
+
+	/** FSelfRegisteringEditorUndoClient interface */
+	virtual void PostUndo( bool bSuccess );
+	virtual void PostRedo( bool bSuccess );
+	/** END FSelfRegisteringEditorUndoClient interface */
 	
 	// Bind callbacks to this IK Rig
 	void BindToIKRigAssets();

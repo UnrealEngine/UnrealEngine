@@ -9,7 +9,6 @@
 #include "IKRetargetApplicationMode.h"
 #include "IPersonaPreviewScene.h"
 #include "PersonaAssetEditorToolkit.h"
-#include "EditorUndoClient.h"
 
 class IAnimationSequenceBrowser;
 class UIKRetargetSkeletalMeshComponent;
@@ -30,7 +29,6 @@ namespace IKRetargetApplicationModes
 class FIKRetargetEditor :
 	public FPersonaAssetEditorToolkit,
 	public IHasPersonaToolkit,
-	public FSelfRegisteringEditorUndoClient,
 	public FTickableEditorObject
 {
 public:
@@ -63,11 +61,6 @@ public:
 	/** IHasPersonaToolkit interface */
 	virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
 	/** END IHasPersonaToolkit interface */
-
-	/** FSelfRegisteringEditorUndoClient interface */
-	virtual void PostUndo( bool bSuccess );
-	virtual void PostRedo( bool bSuccess );
-	/** END FSelfRegisteringEditorUndoClient interface */
 
 	TSharedRef<FIKRetargetEditorController> GetController() const {return EditorController;};
 	

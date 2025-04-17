@@ -371,20 +371,6 @@ TStatId FIKRetargetEditor::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FIKRetargetEditor, STATGROUP_Tickables);
 }
 
-void FIKRetargetEditor::PostUndo(bool bSuccess)
-{
-	EditorController->AssetController->CleanAsset();
-	EditorController->HandlePreviewMeshReplaced(ERetargetSourceOrTarget::Source);
-	EditorController->HandleRetargeterNeedsInitialized();
-}
-
-void FIKRetargetEditor::PostRedo(bool bSuccess)
-{
-	EditorController->AssetController->CleanAsset();
-	EditorController->HandlePreviewMeshReplaced(ERetargetSourceOrTarget::Source);
-	EditorController->HandleRetargeterNeedsInitialized();
-}
-
 void FIKRetargetEditor::HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport)
 {
 	// register callbacks to allow the asset to store the Bone Size viewport setting
