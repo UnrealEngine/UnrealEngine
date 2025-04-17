@@ -94,6 +94,7 @@ namespace CoreStyleConstants
 	inline const UE::Slate::FDeprecateVector2DResult Icon8x4(8.0f, 4.0f);
 	inline const UE::Slate::FDeprecateVector2DResult Icon16x4(16.0f, 4.0f);
 	inline const UE::Slate::FDeprecateVector2DResult Icon8x8(8.0f, 8.0f);
+	inline const UE::Slate::FDeprecateVector2DResult Icon4x4(4.0f, 4.0f);
 	inline const UE::Slate::FDeprecateVector2DResult Icon10x10(10.0f, 10.0f);
 	inline const UE::Slate::FDeprecateVector2DResult Icon12x12(12.0f, 12.0f);
 	inline const UE::Slate::FDeprecateVector2DResult Icon12x16(12.0f, 16.0f);

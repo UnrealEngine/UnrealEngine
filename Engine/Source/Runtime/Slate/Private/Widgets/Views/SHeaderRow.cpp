@@ -11,6 +11,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Images/SThrobber.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBar.h"
@@ -35,6 +36,7 @@ public:
 		: InitialSortMode( EColumnSortMode::Ascending )
 		, SortMode( EColumnSortMode::None )
 		, SortPriority( EColumnSortPriority::Primary )
+		, IsSorting( false )
 		, OnSortModeChanged()
 		, ContextMenuContent( SNullWidget::NullWidget )
 		, ColumnId( NAME_None )
@@ -57,6 +59,7 @@ public:
 		InitialSortMode = Column.InitialSortMode;
 		SortMode = Column.SortMode;
 		SortPriority = Column.SortPriority;
+		IsSorting = Column.IsSorting;
 
 		OnSortModeChanged = Column.OnSortModeChanged;
 		ContextMenuContent = OverrideHeaderMenuContent;
@@ -126,10 +129,21 @@ public:
 						.VAlign( VAlign_Center)
 						.Padding( FMargin( 4.0f, 0.0f, 0.0f, 0.0f) )
 						[
-							SNew( SImage )
-							.ColorAndOpacity( FSlateColor::UseForeground() )
-							.Image( this, &STableColumnHeader::GetSortingBrush )
-							.Visibility( this, &STableColumnHeader::GetSortModeVisibility )
+							SNew( SOverlay )
+							+SOverlay::Slot()
+							[
+								SNew( SImage )
+								.ColorAndOpacity( FSlateColor::UseForeground() )
+								.Image( this, &STableColumnHeader::GetSortingBrush )
+								.Visibility( this, &STableColumnHeader::GetSortModeVisibility )
+							]
+							+SOverlay::Slot()
+							[
+								SNew(SCircularThrobber)
+								.Radius(10.0f)
+								.PieceImage(FAppStyle::Get().GetBrush("Throbber.CircleChunk.Small"))
+								.Visibility( this, &STableColumnHeader::GetSortProcessingVisibility )
+							]
 						]
 					]
 				]
@@ -376,14 +390,22 @@ private:
 		EColumnSortPriority::Type ColumnSortPriority = SortPriority.Get();
 
 		return ( SortMode.Get() == EColumnSortMode::Ascending ? 
-			(SortPriority.Get() == EColumnSortPriority::Secondary ? &Style->SortSecondaryAscendingImage : &Style->SortPrimaryAscendingImage) :
-			(SortPriority.Get() == EColumnSortPriority::Secondary ? &Style->SortSecondaryDescendingImage : &Style->SortPrimaryDescendingImage) );
+			(ColumnSortPriority == EColumnSortPriority::Secondary ? &Style->SortSecondaryAscendingImage : &Style->SortPrimaryAscendingImage) :
+			(ColumnSortPriority == EColumnSortPriority::Secondary ? &Style->SortSecondaryDescendingImage : &Style->SortPrimaryDescendingImage) );
 	}
 
 	/** Checks if sorting mode has been selected */
 	EVisibility GetSortModeVisibility() const
 	{
-		return (SortMode.Get() != EColumnSortMode::None) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+		EColumnSortMode::Type ColumnSortMode = SortMode.Get();
+		const bool bShow = ColumnSortMode != EColumnSortMode::None && !IsSorting.Get();
+		return bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+	}
+
+	/** Checks if sorting is in progress */
+	EVisibility GetSortProcessingVisibility() const
+	{
+		return IsSorting.Get() ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
 	}
 	
 	/** Called when the column title has been clicked to change sorting mode */
@@ -455,7 +477,10 @@ private:
 
 	/** Current sorting order */
 	TAttribute< EColumnSortPriority::Type > SortPriority;
-
+	
+	/** Whether or not the list under the header is being sorted. */
+	TAttribute< bool > IsSorting;
+	
 	/** Callback triggered when sorting mode changes */
 	FOnSortModeChanged OnSortModeChanged;
 

@@ -564,6 +564,7 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 	{
 		Style->Set("Throbber.Chunk", new IMAGE_BRUSH("Common/Throbber_Piece", Icon16x16));
 		Style->Set("Throbber.CircleChunk", new IMAGE_BRUSH("Common/Throbber_Piece", Icon8x8));
+		Style->Set("Throbber.CircleChunk.Small", new IMAGE_BRUSH("Common/Throbber_Piece", Icon4x4));
 	}
 
 	// SExpandableArea defaults...
