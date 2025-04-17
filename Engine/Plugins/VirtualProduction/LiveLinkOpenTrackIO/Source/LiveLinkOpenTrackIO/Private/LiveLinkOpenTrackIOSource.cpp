@@ -1,0 +1,508 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "LiveLinkOpenTrackIOSource.h"
+
+#include "Engine/Engine.h"
+
+#include "LiveLinkTypes.h"
+#include "ILiveLinkClient.h"
+
+#include "LiveLinkOpenTrackIO.h"
+#include "LiveLinkOpenTrackIOSourceSettings.h"
+#include "LiveLinkOpenTrackIOParser.h"
+#include "LiveLinkOpenTrackIOTranscoder.h"
+
+#include "Roles/LiveLinkCameraRole.h"
+#include "LiveLinkLensRole.h"
+
+#include "HAL/Platform.h"
+#include "Misc/CoreDelegates.h"
+
+#include "Common/UdpSocketBuilder.h"
+#include "Common/UdpSocketReceiver.h"
+
+#include "Sockets.h"
+#include "SocketSubsystem.h"
+#include "Interfaces/IPv4/IPv4Address.h"
+#include "Interfaces/IPv4/IPv4Endpoint.h"
+
+#define LOCTEXT_NAMESPACE "LiveLinkOpenTrackIOSource"
+
+namespace UE::LiveLinkOpenTrackIO::Private
+{
+
+TOptional<FIPv4Endpoint> ParseEndpoint(const FString& InEndpointString)
+{
+	FIPv4Endpoint Endpoint;
+	bool bParsedAddr = FIPv4Endpoint::Parse(InEndpointString, Endpoint);
+	if (!bParsedAddr)
+	{
+		bParsedAddr = FIPv4Endpoint::FromHostAndPort(InEndpointString, Endpoint);
+	}
+	if (bParsedAddr)
+	{
+		// Detect 169.254.x.x addresses.
+		if (Endpoint.Address.A == 169 &&	Endpoint.Address.B == 254)
+		{
+			UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Detected IPv4 address in the form of 169.254.x.x. This is a link assigned address and may prevent you from reach external endpoints. "));
+		}
+
+		return Endpoint;
+	}
+
+	return {};
+}
+
+void DoJoinMulticastGroup(const TSharedRef<FInternetAddr>& MulticastAddr, const TSharedPtr<FInternetAddr>& IpAddr, FSocket* MulticastSocket)
+{
+	if (!IpAddr.IsValid())
+	{
+		return;
+	}
+	const bool bJoinedGroup = MulticastSocket->JoinMulticastGroup(*MulticastAddr, *IpAddr);
+	if (bJoinedGroup)
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("Added local interface '%s' to multicast group '%s'"),
+			   *IpAddr->ToString(false), *MulticastAddr->ToString(true));
+	}
+	else
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Failed to join multicast group '%s' on detected local interface '%s'"),
+			   *MulticastAddr->ToString(true), *IpAddr->ToString(false));
+	}
+}
+
+void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& MulticastEndpoint, FSocket* MulticastSocket)
+{
+#if PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
+	TSharedRef<FInternetAddr> MulticastAddr = MulticastEndpoint.ToInternetAddr();
+	if (UnicastEndpoint.Address == FIPv4Address::Any)
+	{
+		TArray<TSharedPtr<FInternetAddr>> LocapIps;
+		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(LocapIps);
+		for (const TSharedPtr<FInternetAddr>& LocalIp : LocapIps)
+		{
+			DoJoinMulticastGroup(MulticastAddr, LocalIp, MulticastSocket);
+		}
+
+		// GetLocalAdapterAddresses returns empty list when all network adapters are offline
+		if (LocapIps.Num() == 0)
+		{
+			bool bCanBindAll = false;
+			DoJoinMulticastGroup(MulticastAddr, ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bCanBindAll), MulticastSocket);
+		}
+	}
+	else
+	{
+		TSharedRef<FInternetAddr> UnicastAddr = UnicastEndpoint.ToInternetAddr();
+		DoJoinMulticastGroup(MulticastAddr, UnicastAddr , MulticastSocket);
+	}
+#endif
+}
+
+}
+
+FLiveLinkOpenTrackIOSource::FLiveLinkOpenTrackIOSource(FLiveLinkOpenTrackIOConnectionSettings InConnectionSettings)
+	: ConnectionSettings(MoveTemp(InConnectionSettings))
+{
+	SourceType = LOCTEXT("SourceType_OpenTrackIO", "OpenTrack I/O");
+	SourceMachineName = LOCTEXT("LocalMachine", "Local");
+	SourceStatus = LOCTEXT("Startup", "Waiting for startup...");
+	DeferredStartDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveLinkOpenTrackIOSource::Start);
+}
+
+FLiveLinkOpenTrackIOSource::~FLiveLinkOpenTrackIOSource()
+{
+	CloseSockets();
+
+	if (DeferredStartDelegateHandle.IsValid())
+	{
+		FCoreDelegates::OnEndFrame.Remove(DeferredStartDelegateHandle);
+	}
+}
+
+void FLiveLinkOpenTrackIOSource::ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid)
+{
+	Client = InClient;
+	SourceGuid = InSourceGuid;
+}
+
+bool FLiveLinkOpenTrackIOSource::IsSourceStillValid() const
+{
+	const bool bIsSourceValid = !Stopping && GameThreadConnectionState == ELiveLinkOpenTrackIOState::Receiving; 
+	return true;
+}
+
+bool FLiveLinkOpenTrackIOSource::RequestSourceShutdown()
+{
+	Stop();
+
+	return true;
+}
+
+void FLiveLinkOpenTrackIOSource::Update()
+{
+	if (GameThreadConnectionState != ConnectionState)
+	{
+		GameThreadConnectionState = ConnectionState;
+
+		switch (GameThreadConnectionState)
+		{
+			case ELiveLinkOpenTrackIOState::ResetRequested:
+				SourceStatus = LOCTEXT("Resetting", "Resetting source.");
+				break;
+			case ELiveLinkOpenTrackIOState::EndpointsReady:
+				SourceStatus = LOCTEXT("EndpointsReady", "Starting socket setup.");
+				break;
+			case ELiveLinkOpenTrackIOState::Receiving:
+				break;
+			default:
+				SourceStatus = LOCTEXT("NotStarted", "Not started");
+		};
+	}
+
+	if (GameThreadConnectionState == ELiveLinkOpenTrackIOState::Receiving)
+	{
+		if (OpenTrackIOPacketCount > 0)
+		{
+			SourceStatus = LOCTEXT("Receiving", "Receiving.");
+		}
+		else
+		{
+			SourceStatus = LOCTEXT("WaitingForData", "Waiting for data.");
+		}
+	}
+}
+
+void FLiveLinkOpenTrackIOSource::Start()
+{
+	check(DeferredStartDelegateHandle.IsValid());
+
+	FCoreDelegates::OnEndFrame.Remove(DeferredStartDelegateHandle);
+	DeferredStartDelegateHandle.Reset();
+
+	SourceStatus = LOCTEXT("Initialization", "Initializing receivers...");
+	ThreadName = "LiveLinkOpenTrackIO Receiver";
+	ThreadName.AppendInt(FAsyncThreadIndex::GetNext());
+
+	Thread.Reset(FRunnableThread::Create(this, *ThreadName, 128 * 1024, TPri_Normal, FPlatformAffinity::GetPoolThreadMask()));
+}
+
+void FLiveLinkOpenTrackIOSource::Stop()
+{
+	Stopping = true;
+}
+
+void FLiveLinkOpenTrackIOSource::ParseEndpointFromSourceSettings()
+{
+	check(IsValid(SavedSourceSettings));
+	
+	using namespace UE::LiveLinkOpenTrackIO::Private; 
+	if (TOptional<FIPv4Endpoint> InUniEndpoint = ParseEndpoint(SavedSourceSettings->UnicastEndpoint))
+	{
+		if (TOptional<FIPv4Endpoint> InMultiEndpoint = ParseEndpoint(SavedSourceSettings->MulticastEndpoint))
+		{
+			UnicastEndpoint = *InUniEndpoint;
+			MulticastEndpoint = *InMultiEndpoint;
+			ConnectionState = ELiveLinkOpenTrackIOState::EndpointsReady;
+		}
+	}
+}
+
+void FLiveLinkOpenTrackIOSource::InitializeSettings(ULiveLinkSourceSettings* Settings)
+{
+	ILiveLinkSource::InitializeSettings(Settings);
+
+	if (ULiveLinkOpenTrackIOSourceSettings* OpenTrackIOSettings = Cast<ULiveLinkOpenTrackIOSourceSettings>(Settings))
+	{
+		SavedSourceSettings = OpenTrackIOSettings;
+
+		ParseEndpointFromSourceSettings();
+	}
+	else
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Invalid source settings."));
+	}
+}
+
+void FLiveLinkOpenTrackIOSource::ResetSockets()
+{
+	SourceStatus = LOCTEXT("Resetting", "Resetting...");
+	ConnectionState = ELiveLinkOpenTrackIOState::ResetRequested;
+	if (IsValid(SavedSourceSettings))
+	{
+		SavedSourceSettings->AssignedUnicastEndpoint = TEXT("");
+	}
+
+	OpenTrackIOPacketCount = 0;
+}
+
+void FLiveLinkOpenTrackIOSource::OnSettingsChanged(ULiveLinkSourceSettings* Settings, const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	ILiveLinkSource::OnSettingsChanged(Settings, PropertyChangedEvent);
+
+	const FProperty* const MemberProperty = PropertyChangedEvent.MemberProperty;
+	const FProperty* const Property = PropertyChangedEvent.Property;
+	if (Property && MemberProperty && (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive))
+	{
+		if (ensureMsgf(IsValid(SavedSourceSettings), TEXT("The LiveLinkOpenTrackIO source settings have become invalid.  Please re-create the source.")))
+		{
+			// If the user has changed the endpoint addresses then we need to reset the socket connection and re-establish receivers. 
+			const FName PropertyName = Property->GetFName();
+			const FName MemberPropertyName = MemberProperty->GetFName();
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, UnicastEndpoint)
+				|| PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, MulticastEndpoint))
+			{
+				/** Start the reset process. */
+				ResetSockets();
+			}
+		}
+	}
+}
+	
+double FLiveLinkOpenTrackIOSource::DevicePollWaitTime() const
+{
+	const double UpdateRateInHz = LocalUpdateRateInHz > 0 ? (double) LocalUpdateRateInHz : 60.0;
+	return 1.0 / UpdateRateInHz;
+}
+
+void FLiveLinkOpenTrackIOSource::HandleInboundData(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& Data, const FIPv4Endpoint& InSender)
+{
+	if (Stopping)
+	{
+		return;
+	}
+
+	Inbound.Enqueue(FInboundMessage{ Data, InSender });
+
+	/** TODO Rather than a busy loop we should use FEvent to trigger thread wake-up. */
+}
+
+bool FLiveLinkOpenTrackIOSource::ConsumeInboundData()
+{
+	bool bProcessedData = false;
+	FInboundMessage Message;
+	while (Inbound.Dequeue(Message))
+	{
+		if (!Message.Data.IsValid())
+		{
+			continue;
+		}
+
+		TArrayView<uint8> MessageData(Message.Data->GetData(), Message.Data->Num());
+		TOptional<FOpenTrackIOHeaderWithData> ParsedData = UE::OpenTrackIO::Private::ParseOpenTrackIOPacket(MessageData);
+		if (ParsedData)
+		{
+			bProcessedData = true;
+			OpenTrackIOPacketCount++;
+
+			PushDataToLiveLink_AnyThread(ParsedData->Get<0>() /** Header */, ParsedData->Get<1>() /** Body */);
+		}
+		else
+		{
+			UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("Failed to handle inbound data."));
+		}
+	}
+	return bProcessedData;
+}
+
+void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpenTrackIODatagramHeader& Header, const FLiveLinkOpenTrackIOData& InData)
+{
+	FLiveLinkOpenTrackIOCache* Cache;
+	if (OpenTrackIOCacheMap.Contains(InData.SourceId))
+	{
+		Cache = OpenTrackIOCacheMap.FindChecked(InData.SourceId).Get();
+	}
+	else
+	{
+		Cache = OpenTrackIOCacheMap.Add(InData.SourceId, MakePimpl<FLiveLinkOpenTrackIOCache>()).Get();
+	}
+
+	/** Check the static data camera fields on the inbound struct and see if we have new data to store / update. */
+	if (TOptional<FLiveLinkStaticDataStruct> StaticData = Cache->TryAddCamera(InData))
+	{
+		FName SubjectName = Cache->GetSubjectNameFromData(InData);
+
+		Client->PushSubjectStaticData_AnyThread({ SourceGuid, SubjectName }, ULiveLinkLensRole::StaticClass(), MoveTemp(*StaticData));
+	}
+
+	TArray<FSubjectAndFrameDataTuple> FrameData = Cache->TryReadFrameData(InData);
+	/**
+	 * This loop will consume the data in FrameData and move it into the Live Link thread. You should consider the data invalid
+	 * after this loop completes.
+	 */
+	for (FSubjectAndFrameDataTuple& Item : FrameData)
+	{
+		Client->PushSubjectFrameData_AnyThread({ SourceGuid, Item.SubjectName }, MoveTemp(Item.FrameData));
+	}
+}
+
+void FLiveLinkOpenTrackIOSource::CloseSockets()
+{
+	MulticastReceiver.Reset();
+	UnicastReceiver.Reset();
+
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	check(SocketSubsystem);
+
+	if (MulticastSocket)
+	{
+		SocketSubsystem->DestroySocket(MulticastSocket);
+		MulticastSocket = nullptr;
+	}
+	if (UnicastSocket)
+	{
+		SocketSubsystem->DestroySocket(UnicastSocket);
+		UnicastSocket = nullptr;
+	}
+
+	OpenTrackIOCacheMap.Reset();
+}
+
+bool FLiveLinkOpenTrackIOSource::OpenSockets()
+{
+	if (ConnectionState != ELiveLinkOpenTrackIOState::EndpointsReady)
+	{
+		return false;
+	}
+
+	// Create an IPv4 TCP Socket
+	const uint32 ReceiveBufferSize = 2 * 1024 * 1024;
+
+	UnicastSocket = FUdpSocketBuilder(TEXT("UdpOpenTrackIO_UnicastSocket"))
+		.AsNonBlocking()
+		.BoundToEndpoint(UnicastEndpoint)
+		.WithMulticastLoopback()
+		.WithReceiveBufferSize(ReceiveBufferSize);
+
+	if (UnicastSocket == nullptr)
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Failed to create OpenTrackIO socket on %s"), *UnicastEndpoint.ToString());
+		return false;
+	}
+	else
+	{
+		int32 PortNo = UnicastSocket->GetPortNo();
+		FString IpPortStr = FString::Format(TEXT("{0}:{1}"), {UnicastEndpoint.Address.ToString(), PortNo});
+		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("OpenTrackIO unicast socket socket bound to '%s'."), *IpPortStr);
+
+		AsyncTask(ENamedThreads::GameThread, [IpPortStr, this]() {
+			SourceMachineName = FText::Format(FTextFormat(LOCTEXT("LocalMachineWithIP", "Local ({0})")), {FText::FromString(IpPortStr)});
+			if (IsValid(SavedSourceSettings))
+			{
+				SavedSourceSettings->AssignedUnicastEndpoint = IpPortStr;
+			}
+		});
+	}
+
+	/** Create a multicast socket.  This */
+	MulticastSocket = FUdpSocketBuilder(TEXT("UdpOpenTrackIO_MulticastSocket"))
+		.AsNonBlocking()
+		.AsReusable()
+#if PLATFORM_WINDOWS
+
+		/**
+		 * If multiple bus instances bind the same unicast ip:port combination (allowed as the socket is marked as reusable), then for each packet
+		 * sent to that ip:port combination, only one of the instances (at the discretion of the OS) will receive it. The instance that receives the
+		 * packet may vary over time, seemingly based on the congestion of its socket. This isn't the intended usage.
+		 * 
+		 * To allow traffic to be sent directly to unicast for discovery, set the interface and port for the unicast endpoint
+		 * However for legacy reason, keep binding this as well, although it might be unreliable in some cases
+		 */
+		.BoundToAddress(UnicastEndpoint.Address)
+#endif
+		.BoundToPort(MulticastEndpoint.Port)
+#if PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
+		.WithMulticastLoopback()
+		.WithMulticastInterface(UnicastEndpoint.Address)
+#endif
+		.WithReceiveBufferSize(ReceiveBufferSize);
+
+
+	if (MulticastSocket != nullptr)
+	{
+		UE::LiveLinkOpenTrackIO::Private::JoinedToGroup(UnicastEndpoint, MulticastEndpoint, MulticastSocket);
+	}
+	else
+	{
+		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("StartTransport failed to create multicast socket on %s, joined to %s"), *UnicastEndpoint.ToString(), *MulticastEndpoint.ToString());
+		return false;
+	}
+
+	/** Create receivers for sockets above */
+	const FTimespan ThreadWaitTime = FTimespan::FromMilliseconds(100);
+	if (MulticastSocket != nullptr)
+	{
+		MulticastReceiver = MakeUnique<FUdpSocketReceiver>(MulticastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_MulticastReceiver"));
+		MulticastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
+		MulticastReceiver->SetMaxReadBufferSize(2048);
+		MulticastReceiver->Start();
+	}
+
+	if (UnicastSocket)
+	{
+		UnicastReceiver = MakeUnique<FUdpSocketReceiver>(UnicastSocket, ThreadWaitTime, TEXT("LiveLinkOpenTransportIO_UnicastReceiver"));
+		UnicastReceiver->OnDataReceived().BindRaw(this, &FLiveLinkOpenTrackIOSource::HandleInboundData);
+		UnicastReceiver->SetMaxReadBufferSize(2048);
+		UnicastReceiver->Start();
+	}
+
+	ConnectionState = ELiveLinkOpenTrackIOState::Receiving;
+	
+	return true;
+}
+
+uint32 FLiveLinkOpenTrackIOSource::Run()
+{
+	double SleepDeltaTime = DevicePollWaitTime();
+
+	double LastDataReadTime = FPlatformTime::Seconds();
+	while (!Stopping)
+	{
+		// Make sure we do not exceed our local update rate.
+		ON_SCOPE_EXIT{
+			FPlatformProcess::Sleep(SleepDeltaTime);
+		};
+
+		if (!GIsRunning)
+		{
+			continue;
+		}
+
+		if (!bHasStartedSockets)
+		{
+			bHasStartedSockets = OpenSockets();
+			continue;
+		}
+
+		/** Read the incoming data queue and push that into Live Link. */
+		if (ConsumeInboundData())
+		{
+			LastDataReadTime = FPlatformTime::Seconds();
+		}
+
+		/** If the user has requested a connection reset. Close the socket and attempt to re-open on the next loop iteration. */
+		if (ConnectionState == ELiveLinkOpenTrackIOState::ResetRequested)
+		{
+			CloseSockets();
+
+			/** Re-parse the endpoints to reset the connection. This will set the flag to allow the socket to reconnect. */
+			ParseEndpointFromSourceSettings();
+			bHasStartedSockets = false;
+		}
+
+		if ((FPlatformTime::Seconds() - LastDataReadTime) > 1.0)
+		{
+			/** We have lost in-bound data.  Reset the socket read count. */
+			OpenTrackIOPacketCount = 0;
+		}
+
+		SleepDeltaTime = DevicePollWaitTime();
+	}
+
+	CloseSockets();
+	
+	return 0;
+}
+
+#undef LOCTEXT_NAMESPACE
