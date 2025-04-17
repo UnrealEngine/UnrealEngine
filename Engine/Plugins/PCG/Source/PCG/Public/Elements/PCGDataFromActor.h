@@ -149,6 +149,7 @@ struct FPCGDataFromActorContext : public FPCGLoadObjectsFromPathContext
 	TArray<AActor*> FoundActors;
 	FPCGComponentSelectorSettings ComponentSelector;
 	bool bPerformedQuery = false;
+	bool bWaitingOnProcessActors = false;
 
 #if WITH_EDITOR
 	/** Any change origin ignores we added, to solve dependency issues (like upstream execution cancelling downstream graph). */
@@ -169,6 +170,8 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 	void GatherWaitTasks(AActor* FoundActor, FPCGContext* InContext, TArray<FPCGTaskId>& OutWaitTasks) const;
+
+	virtual void ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors, TArray<FPCGTaskId>& OutDynamicDependencies) const;
 	virtual void ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors) const;
 	virtual void ProcessActor(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, AActor* FoundActor) const;
 

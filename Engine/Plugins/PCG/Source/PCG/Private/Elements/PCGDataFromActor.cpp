@@ -350,6 +350,12 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 	check(InContext);
 	FPCGDataFromActorContext* Context = static_cast<FPCGDataFromActorContext*>(InContext);
 
+	// Done waiting
+	if (Context->bWaitingOnProcessActors)
+	{
+		return true;
+	}
+
 	const UPCGDataFromActorSettings* Settings = Context->GetInputSettings<UPCGDataFromActorSettings>();
 	check(Settings);
 
@@ -580,7 +586,15 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 #endif
 
-		ProcessActors(Context, Settings, Context->FoundActors);
+		TArray<FPCGTaskId> OutDynamicDependencies;
+		ProcessActors(Context, Settings, Context->FoundActors, OutDynamicDependencies);
+		if (!OutDynamicDependencies.IsEmpty())
+		{
+			Context->bWaitingOnProcessActors = true;
+			Context->bIsPaused = true;
+			Context->DynamicDependencies.Append(OutDynamicDependencies);
+			return false;
+		}
 	}
 
 	return true;
@@ -670,6 +684,11 @@ void FPCGDataFromActorElement::GatherWaitTasks(AActor* FoundActor, FPCGContext* 
 			}
 		}
 	}
+}
+
+void FPCGDataFromActorElement::ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors, TArray<FPCGTaskId>& OutDynamicDependencies) const
+{
+	ProcessActors(Context, Settings, FoundActors);
 }
 
 void FPCGDataFromActorElement::ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors) const

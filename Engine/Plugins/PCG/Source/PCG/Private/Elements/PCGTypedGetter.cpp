@@ -85,7 +85,7 @@ FPCGElementPtr UPCGGetLandscapeSettings::CreateElement() const
 	return MakeShared<FPCGGetLandscapeDataElement>();
 }
 
-void FPCGGetLandscapeDataElement::ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* InSettings, const TArray<AActor*>& FoundActors) const
+void FPCGGetLandscapeDataElement::ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* InSettings, const TArray<AActor*>& FoundActors, TArray<FPCGTaskId>& OutDynamicDependencies) const
 {
 	check(Context);
 	check(InSettings);
@@ -125,10 +125,21 @@ void FPCGGetLandscapeDataElement::ProcessActors(FPCGContext* Context, const UPCG
 		UPCGLandscapeData* LandscapeData = FPCGContext::NewObject_AnyThread<UPCGLandscapeData>(Context);
 		LandscapeData->Initialize(Landscapes, LandscapeBounds, Settings->SamplingProperties);
 		
+		// Prepare data for the PCG Bounds in Editor only as it can create cache entries which isn't thread safe
+#if WITH_EDITOR
+		const FBox PrepareBounds = Context->ExecutionSource.IsValid() ? Context->ExecutionSource->GetExecutionState().GetBounds() : LandscapeBounds;
+		OutDynamicDependencies.Append(LandscapeData->PrepareForSpatialQuery(Context, PrepareBounds));
+#endif
+
 		FPCGTaggedData& TaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
 		TaggedData.Data = LandscapeData;
 		TaggedData.Tags = LandscapeTags;
 	}
+}
+
+void FPCGGetLandscapeDataElement::ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* InSettings, const TArray<AActor*>& FoundActors) const
+{
+	checkf(false, TEXT("This should never be called directly"));
 }
 
 void FPCGGetLandscapeDataElement::ProcessActor(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, AActor* FoundActor) const
