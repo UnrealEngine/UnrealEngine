@@ -407,8 +407,7 @@ namespace UE::Mass::Test::EntityBuilder
 			};
 			Processor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 
-			FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
-			ProcessingContext.bFlushCommandBuffer = false;
+			FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f, /*bFlushCommandBuffer=*/false);
 
 			for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
 			{
@@ -460,8 +459,7 @@ namespace UE::Mass::Test::EntityBuilder
 			};
 			Processor->EntityQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
 
-			FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
-			ProcessingContext.bFlushCommandBuffer = false;
+			FMassProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f, /*bFlushCommandBuffer=*/false);
 			Executor::RunProcessorsView(MakeArrayView(reinterpret_cast<UMassProcessor**>(&Processor), 1), ProcessingContext);
 
 			AITEST_EQUAL("Number of fully-formed entities expected", ProcessedEntitiesCount, 1);

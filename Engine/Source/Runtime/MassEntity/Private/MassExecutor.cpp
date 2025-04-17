@@ -24,7 +24,7 @@ FORCEINLINE void ExecuteProcessors(FMassEntityManager& EntityManager, TArrayView
 
 void Run(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& ProcessingContext)
 {
-	if (!ensure(ProcessingContext.DeltaSeconds >= 0.f) 
+	if (!ensure(ProcessingContext.GetDeltaSeconds() >= 0.f) 
 		|| !ensure(RuntimePipeline.GetProcessors().Find(nullptr) == INDEX_NONE))
 	{
 		return;
@@ -65,7 +65,7 @@ void RunSparse(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& Proces
 
 void Run(UMassProcessor& Processor, FProcessingContext& ProcessingContext)
 {
-	if (!ensure(ProcessingContext.DeltaSeconds >= 0.f))
+	if (!ensure(ProcessingContext.GetDeltaSeconds() >= 0.f))
 	{
 		return;
 	}
