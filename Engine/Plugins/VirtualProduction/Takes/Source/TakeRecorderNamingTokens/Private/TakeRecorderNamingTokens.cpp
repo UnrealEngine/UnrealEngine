@@ -2,15 +2,21 @@
 
 #include "TakeRecorderNamingTokens.h"
 
-#include "Editor.h"
-#include "ITakeRecorderNamingTokensModule.h"
-#include "Misc/PackageName.h"
-#include "MovieSceneToolsProjectSettings.h"
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
-#include "TakeMetaData.h"
+
+#include "ITakeRecorderNamingTokensModule.h"
 #include "TakeRecorderNamingTokensLog.h"
+
+#include "Recorder/TakeRecorderSubsystem.h"
+#include "TakeMetaData.h"
 #include "TakeRecorderSettings.h"
 #include "TakesCoreBlueprintLibrary.h"
+
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "LevelSequence.h"
+#include "Misc/PackageName.h"
+#include "MovieSceneToolsProjectSettings.h"
 
 #define LOCTEXT_NAMESPACE "TakeRecorderNamingTokens"
 
@@ -77,7 +83,7 @@ void UTakeRecorderNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 
 	Tokens.Add({
 	    TEXT("take"),
-	    LOCTEXT("TokenTake", "Take"),
+	    LOCTEXT("TokenTake", "Take Number"),
 	    FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]{
 	        const UMovieSceneToolsProjectSettings* ProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
 	        const int32 TakeNumDigits = ProjectSettings->TakeNumDigits;
@@ -91,6 +97,18 @@ void UTakeRecorderNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 	    FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]{
 	        return FText::FromString(TakeMetaData->GetSlate());
 	    })
+	});
+
+	Tokens.Add({
+		TEXT("takeName"),
+		LOCTEXT("TokenTakeName", "Take Name"),
+		FNamingTokenData::FTokenProcessorDelegateNative::CreateLambda([this]{
+			if (const ULevelSequence* Sequence = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>()->GetLevelSequence())
+			{
+				return FText::FromString(Sequence->GetName());
+			}
+			return FText::GetEmpty();
+		})
 	});
 
 	Tokens.Add({

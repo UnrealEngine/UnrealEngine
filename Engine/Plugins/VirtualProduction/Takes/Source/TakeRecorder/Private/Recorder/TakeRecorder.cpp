@@ -619,7 +619,12 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 {
 	check(LevelSequenceBase && Sources && MetaData);
 
-	FString   PackageName = MetaData->GenerateAssetPath(AssetPathFormat);
+	FString   PackageName;
+
+	if (!MetaData->TryGenerateRootAssetPath(AssetPathFormat, PackageName))
+	{
+		return false;
+	}
 
 	// Initialize a new package, ensuring that it has a unique name
 	if (!TakesUtils::CreateNewAssetPackage<ULevelSequence>(PackageName, SequenceAsset, OutError, LevelSequenceBase))
@@ -839,25 +844,28 @@ void UTakeRecorder::PreRecord()
 	MovieSceneSerializationNamespace::bAutoSerialize = Parameters.User.bAutoSerialize;
 	if (Parameters.User.bAutoSerialize)
 	{
-		FString AssetName = AssetMetaData->GenerateAssetPath(Parameters.Project.GetTakeAssetPath());
-		FString AssetPath = FPaths::ProjectSavedDir() + AssetName;
-		FPaths::RemoveDuplicateSlashes(AssetPath);
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		if (!PlatformFile.DirectoryExists(*AssetPath))
+		FString AssetName;
+		if (AssetMetaData->TryGenerateRootAssetPath(Parameters.Project.GetTakeAssetPath(), AssetName))
 		{
-			PlatformFile.CreateDirectoryTree(*AssetPath);
-		}
+			FString AssetPath = FPaths::ProjectSavedDir() + AssetName;
+			FPaths::RemoveDuplicateSlashes(AssetPath);
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (!PlatformFile.DirectoryExists(*AssetPath))
+			{
+				PlatformFile.CreateDirectoryTree(*AssetPath);
+			}
 
-		ManifestSerializer.SetLocalCaptureDir(AssetPath);
-		FName SerializedType("Sequence");
-		FString Name = SequenceAsset->GetName();
-		FManifestFileHeader Header(Name, SerializedType, FGuid());
-		FText Error;
-		FString FileName = FString::Printf(TEXT("%s_%s"), *(SerializedType.ToString()), *(Name));
+			ManifestSerializer.SetLocalCaptureDir(AssetPath);
+			FName SerializedType("Sequence");
+			FString Name = SequenceAsset->GetName();
+			FManifestFileHeader Header(Name, SerializedType, FGuid());
+			FText Error;
+			FString FileName = FString::Printf(TEXT("%s_%s"), *(SerializedType.ToString()), *(Name));
 
-		if (!ManifestSerializer.OpenForWrite(FileName, Header, Error))
-		{
-			UE_LOG(ManifestSerialization, Warning, TEXT("Error Opening Sequence Sequencer File: Subject '%s' Error '%s'"), *(Name), *(Error.ToString()));
+			if (!ManifestSerializer.OpenForWrite(FileName, Header, Error))
+			{
+				UE_LOG(ManifestSerialization, Warning, TEXT("Error Opening Sequence Sequencer File: Subject '%s' Error '%s'"), *(Name), *(Error.ToString()));
+			}
 		}
 	}
 

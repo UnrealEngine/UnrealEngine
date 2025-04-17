@@ -17,7 +17,7 @@ public:
 	UMovieSceneAnimationTrackRecorderEditorSettings(const FObjectInitializer& ObjInit)
 		: Super(ObjInit)
 	, AnimationTrackName(NSLOCTEXT("UMovieSceneAnimationTrackRecorderSettings", "DefaultAnimationTrackName", "RecordedAnimation"))
-	, AnimationAssetName(TEXT("{actor}_{slate}_{take}"))
+	, AnimationAssetName(TEXT("{actor}_{takeName}"))
 	, AnimationSubDirectory(TEXT("Animation"))
 	, bRemoveRootAnimation(true)
 	{

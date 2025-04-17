@@ -34,7 +34,7 @@ UTakeRecorderMicrophoneAudioSourceSettings::UTakeRecorderMicrophoneAudioSourceSe
 	: Super(ObjInit)
 	, AudioSourceName(NSLOCTEXT("UTakeRecorderMicrophoneAudioSource", "Label", "Microphone Audio"))
 	, AudioTrackName(NSLOCTEXT("UTakeRecorderMicrophoneAudioSource", "DefaultAudioTrackName", "Recorded Audio"))
-	, AudioAssetName(TEXT("Audio_{slate}_{take}_Channel_{channel}"))
+	, AudioAssetName(TEXT("Audio_{takeName}_Channel_{channel}"))
 	, AudioSubDirectory(TEXT("Audio"))
 {
 	TrackTint = FColor(75, 67, 148);

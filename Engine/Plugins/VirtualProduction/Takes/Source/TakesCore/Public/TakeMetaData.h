@@ -191,6 +191,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Take")
 	FString GenerateAssetPath(const FString& PathFormatString, UTakeRecorderNamingTokensContext* InContext = nullptr) const;
+
+	/**
+	 * Attempt to generate the root asset path.
+	 * @return true if successful, false if the path couldn't be generated.
+	 */
+	bool TryGenerateRootAssetPath(const FString& PathFormatString, FString& OutGeneratedAssetPath, FText* OutErrorMessage = nullptr, UTakeRecorderNamingTokensContext* InContext = nullptr) const;
 	
 	/** Process TakeRecorder Naming Tokens. */
 	FNamingTokenResultData ProcessTokens(const FText& InText, UTakeRecorderNamingTokensContext* InContext = nullptr) const;

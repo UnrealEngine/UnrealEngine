@@ -151,6 +151,12 @@ namespace UE::TakeRecorder::Private
 	const FName TakeSaveDirPropertyName(GET_MEMBER_NAME_CHECKED(FTakeRecorderProjectParameters, TakeSaveDir));
 	/** Property name of the RootTakeSaveDir. */
 	const FName RootTakeSaveDirPropertyName(GET_MEMBER_NAME_CHECKED(FTakeRecorderProjectParameters, RootTakeSaveDir));
+
+	/** Verify the token key is allowed to be user defined. */
+	bool CanTokenBeUserDefined(const FString& InTokenKey)
+	{
+		return !InTokenKey.Equals(TokenKeySlate) && !InTokenKey.Equals(TokenKeyTake);
+	}
 }
 
 void STakeRecorderCockpit::Construct(const FArguments& InArgs)
@@ -544,7 +550,10 @@ void STakeRecorderCockpit::UpdateRecordError()
 
 	if (TakeMetaData)
 	{
-		PackageName = TakeMetaData->GenerateAssetPath(GetDefault<UTakeRecorderProjectSettings>()->Settings.GetTakeAssetPath());
+		if (!TakeMetaData->TryGenerateRootAssetPath(GetDefault<UTakeRecorderProjectSettings>()->Settings.GetTakeAssetPath(), PackageName, &RecordErrorText))
+		{
+			return;
+		}
 		FText OutReason;
 		if (!FPackageName::IsValidLongPackageName(PackageName, false, &OutReason))
 		{
@@ -1156,12 +1165,15 @@ FText STakeRecorderCockpit::GetCustomTokenTextValue(FString InTokenKey) const
 
 void STakeRecorderCockpit::SetCustomTokenTextValue(const FText& InNewText, ETextCommit::Type InCommitType, FString InTokenKey)
 {
-	FScopedTransaction Transaction(LOCTEXT("SetCustomTokenTextValue_Transaction", "Set Custom Token Text"));
-	const FNamingTokenData CustomToken(InTokenKey);
-	GetNamingTokensData()->Modify();
-	GetNamingTokensData()->UserDefinedTokens.FindOrAdd(CustomToken) = InNewText;
-	GetNamingTokensData()->VisibleUserTokens.Add(CustomToken.TokenKey);
-	OnTokenValueUpdated();
+		FScopedTransaction Transaction(LOCTEXT("SetCustomTokenTextValue_Transaction", "Set Custom Token Text"));
+		const FNamingTokenData CustomToken(InTokenKey);
+		GetNamingTokensData()->Modify();
+		if (UE::TakeRecorder::Private::CanTokenBeUserDefined(InTokenKey))
+		{
+			GetNamingTokensData()->UserDefinedTokens.FindOrAdd(CustomToken) = InNewText;
+		}
+		GetNamingTokensData()->VisibleUserTokens.Add(CustomToken.TokenKey);
+		OnTokenValueUpdated();
 }
 
 void STakeRecorderCockpit::OnTokenValueUpdated()
@@ -1438,10 +1450,12 @@ void STakeRecorderCockpit::CreateUserTokensUI()
 			for (const FString& UndefinedTokenStr : UndefinedTokens.UndefinedKeys)
 			{
 				FNamingTokenData UndefinedToken(UndefinedTokenStr);
-				if (!GetNamingTokensData()->UserDefinedTokens.Contains(UndefinedToken))
+				TMap<FNamingTokenData, FText>& UserDefinedTokens = GetNamingTokensData()->UserDefinedTokens;
+				if (!UserDefinedTokens.Contains(UndefinedToken)
+					&& UE::TakeRecorder::Private::CanTokenBeUserDefined(UndefinedTokenStr))
 				{
 					// Check for existence so we don't overwrite the user defined value.
-					GetNamingTokensData()->UserDefinedTokens.Add(UndefinedToken);
+					UserDefinedTokens.Add(UndefinedToken);
 				}
 				GetNamingTokensData()->VisibleUserTokens.Add(UndefinedToken.TokenKey);
 			}

@@ -966,24 +966,27 @@ void STakeRecorderPanel::ToggleTakeBrowserCheckState(ECheckBoxState CheckState)
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 
-		FString TakesPath = GetTakeMetaData()->GenerateAssetPath(GetDefault<UTakeRecorderProjectSettings>()->Settings.GetTakeAssetPath());
-		TakesPath = FPaths::GetPath(*TakesPath);
-
-		while(!TakesPath.IsEmpty())
+		FString TakesPath;
+		if (GetTakeMetaData()->TryGenerateRootAssetPath(GetDefault<UTakeRecorderProjectSettings>()->Settings.GetTakeAssetPath(), TakesPath))
 		{
-			if (AssetRegistry.HasAssets(FName(*TakesPath), true))
+			TakesPath = FPaths::GetPath(*TakesPath);
+
+			while(!TakesPath.IsEmpty())
 			{
-				break;
+				if (AssetRegistry.HasAssets(FName(*TakesPath), true))
+				{
+					break;
+				}
+				TakesPath = FPaths::GetPath(TakesPath);
 			}
-			TakesPath = FPaths::GetPath(TakesPath);
-		}
 
-		TArray<FString> TakesFolder;
-		TakesFolder.Push(TakesPath);
-		if (AssetRegistry.HasAssets(FName(*TakesPath), true) )
-		{
-			FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-			ContentBrowserModule.Get().SyncBrowserToFolders(TakesFolder, bAllowLockedBrowser, bFocusContentBrowser, ITakeRecorderModule::TakesBrowserInstanceName );
+			TArray<FString> TakesFolder;
+			TakesFolder.Push(TakesPath);
+			if (AssetRegistry.HasAssets(FName(*TakesPath), true) )
+			{
+				FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+				ContentBrowserModule.Get().SyncBrowserToFolders(TakesFolder, bAllowLockedBrowser, bFocusContentBrowser, ITakeRecorderModule::TakesBrowserInstanceName );
+			}
 		}
 
 		TakesBrowserTab->FlashTab();

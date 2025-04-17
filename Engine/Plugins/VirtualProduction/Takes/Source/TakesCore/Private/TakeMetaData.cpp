@@ -14,6 +14,7 @@
 #include "TakesCoreLog.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
+#include "Utils/NamingTokenUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeMetaData)
 
@@ -129,6 +130,26 @@ FString UTakeMetaData::GenerateAssetPath(const FString& PathFormatString, UTakeR
 {
 	const FNamingTokenResultData Result = ProcessTokens(FText::FromString(PathFormatString), InContext);
 	return Result.EvaluatedText.ToString();
+}
+
+bool UTakeMetaData::TryGenerateRootAssetPath(const FString& PathFormatString, FString& OutGeneratedAssetPath,
+	FText* OutErrorMessage, UTakeRecorderNamingTokensContext* InContext) const
+{
+	const FString TakeNameToken = TEXT("takeName");
+	if (UE::NamingTokens::Utils::IsTokenInString(TakeNameToken, PathFormatString))
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage =
+				FText::Format(NSLOCTEXT("TakeMetaData", "ErrorGenerateRootAssetPath_InvalidToken",
+					"Token '{0}' cannot be present in this asset path {1}."),
+					FText::FromString(TakeNameToken), FText::FromString(PathFormatString));
+		}
+		return false;
+	}
+
+	OutGeneratedAssetPath = GenerateAssetPath(PathFormatString, InContext);
+	return true;
 }
 
 FNamingTokenResultData UTakeMetaData::ProcessTokens(const FText& InText, UTakeRecorderNamingTokensContext* InContext) const

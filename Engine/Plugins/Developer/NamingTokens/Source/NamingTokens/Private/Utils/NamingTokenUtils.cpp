@@ -7,6 +7,14 @@
 #include "Internationalization/LocKeyFuncs.h"
 #include "Internationalization/Regex.h"
 
+namespace UE::NamingTokens::Utils::Private
+{
+	FString GetTokenPatternString()
+	{
+		return FString::Printf(TEXT(R"(\{\s*((?:[a-zA-Z0-9_]+%s)*[a-zA-Z0-9_]+)\s*\})"), *GetNamespaceDelimiter());
+	}
+}
+
 UFunction* UE::NamingTokens::Utils::GetProcessTokenFunctionSignature()
 {
 	UFunction* FunctionSignature = UNamingTokens::StaticClass()->FindFunctionByName(UNamingTokens::GetProcessTokenTemplateFunctionName());
@@ -39,7 +47,7 @@ TArray<FString> UE::NamingTokens::Utils::GetTokenKeysFromString(const FString& I
 {
 	TSet<FString, FLocKeySetFuncs> Tokens;
 
-	const FString PatternString = FString::Printf(TEXT(R"(\{\s*((?:[a-zA-Z0-9_]+%s)*[a-zA-Z0-9_]+)\s*\})"), *GetNamespaceDelimiter());
+	const FString PatternString = Private::GetTokenPatternString();
 	const FRegexPattern Pattern(PatternString);
 	FRegexMatcher Matcher(Pattern, InTokenString);
 
@@ -50,6 +58,25 @@ TArray<FString> UE::NamingTokens::Utils::GetTokenKeysFromString(const FString& I
 	}
 
 	return Tokens.Array();
+}
+
+bool UE::NamingTokens::Utils::IsTokenInString(const FString& InTokenKey, const FString& InTokenString)
+{
+	const FString PatternString = Private::GetTokenPatternString();
+	const FRegexPattern Pattern(PatternString);
+	FRegexMatcher Matcher(Pattern, InTokenString);
+
+	while (Matcher.FindNext())
+	{
+		const FString Token = Matcher.GetCaptureGroup(1);
+		const FString TokenNoNamespace = RemoveNamespaceFromTokenKey(Token);
+		if (TokenNoNamespace.Equals(InTokenKey))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 FString UE::NamingTokens::Utils::GetNamespaceFromTokenKey(const FString& InTokenKey)

@@ -21,19 +21,22 @@ namespace UE::NamingTokens::Utils
 	NAMINGTOKENS_API FString GetNamespaceDelimiter();
 	
 	/** Extract all token keys from a string. */
-	TArray<FString> GetTokenKeysFromString(const FString& InTokenString);
+	NAMINGTOKENS_API TArray<FString> GetTokenKeysFromString(const FString& InTokenString);
 
+	/** Checks if a token is present in a string. */
+	NAMINGTOKENS_API bool IsTokenInString(const FString& InTokenKey, const FString& InTokenString);
+	
 	/**
 	 * Return the namespace from a token key, or an empty string.
 	 * @param InTokenKey The token key shouldn't have any additional formatting beyond the namespace, eg "namespace.token"
 	 * @return The namespace, or an empty string.
 	 */
-	FString GetNamespaceFromTokenKey(const FString& InTokenKey);
+	NAMINGTOKENS_API FString GetNamespaceFromTokenKey(const FString& InTokenKey);
 	
 	/**
 	 * Remove the namespace from the given token key.
 	 * @param InTokenKey The token key shouldn't have any additional formatting beyond the namespace, eg "namespace.token"
 	 * @return The token key without the namespace, or the InTokenKey if there was no namespace.
 	 */
-	FString RemoveNamespaceFromTokenKey(const FString& InTokenKey);
+	NAMINGTOKENS_API FString RemoveNamespaceFromTokenKey(const FString& InTokenKey);
 }
