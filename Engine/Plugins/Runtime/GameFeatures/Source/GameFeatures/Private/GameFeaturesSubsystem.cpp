@@ -2314,12 +2314,6 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditio
 	FBuiltInPluginLoadTimeTracker PluginLoadTimeTracker;
 	TArray<TSharedRef<IPlugin>> EnabledPlugins = IPluginManager::Get().GetEnabledPlugins();
 
-	LoadContext->Results.Reserve(EnabledPlugins.Num());
-	for (const TSharedRef<IPlugin>& Plugin : EnabledPlugins)
-	{
-		LoadContext->Results.Add(Plugin->GetName(), MakeError("Pending"));
-	}
-
 	if (UE::GameFeatures::bTrimNonStartupEnabledPlugins)
 	{
 		const TSet<FString>& CompiledInPlugins = IPluginManager::Get().GetPluginsEnabledAtStartup();
@@ -2328,6 +2322,12 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditio
 				const bool bRemove = !CompiledInPlugins.Contains(Plugin->GetName());
 				return bRemove;
 			});
+	}
+
+	LoadContext->Results.Reserve(EnabledPlugins.Num());
+	for (const TSharedRef<IPlugin>& Plugin : EnabledPlugins)
+	{
+		LoadContext->Results.Add(Plugin->GetName(), MakeError("Pending"));
 	}
 
 	const int32 NumPluginsToLoad = EnabledPlugins.Num();
