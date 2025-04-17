@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Hash/CityHash.h"
 #include "UObject/WeakFieldPtr.h"
+#include "RigVMStringUtils.h"
 #include "ControlRigOverride.generated.h"
 
 #if WITH_EDITOR
@@ -75,6 +76,20 @@ public:
 	// returns the raw data of this value
 	const void* GetData() const;
 
+	// returns the raw data of this value
+	template<typename T>
+	T* GetData()
+	{
+		return static_cast<T*>(GetData());
+	}
+
+	// returns the raw data of this value
+	template<typename T>
+	const T* GetData() const
+	{
+		return static_cast<T*>(GetData());
+	}
+
 	// returns the value of this override as a string (or an empty string)  
 	const FString& ToString() const;
 
@@ -133,6 +148,20 @@ private:
 	void* AllocateDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray) const;
 	void FreeDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray) const;
 	void CopyValue(void* InDestPtr, const void* InSourcePtr) const;
+
+	template<typename T>
+	bool InitFromLegacyString(const FString& InLegacyString, const T& InDefault)
+	{
+		T Value = InDefault;
+		if(Value.InitFromString(InLegacyString))
+		{
+			void* DataPtr = AllocateDataIfRequired(); 
+			CopyValue(DataPtr, &Value);
+			CachedStringValue = InLegacyString;
+			return true;
+		}
+		return false;
+	}
 
 	TOptional<FString> Path;
 	TOptional<FString> CachedStringValue;

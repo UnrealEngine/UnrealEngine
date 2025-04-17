@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigOverride.h"
+#include "ControlRig.h"
 #include "RigVMCore/RigVMMemoryCommon.h"
 
 #if WITH_EDITOR
@@ -584,10 +585,11 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue)
 		if(const FProperty* LeafProperty = GetLeafProperty())
 		{
 			TArray<uint8, TAlignedHeapAllocator<16>> TempDataArray;
-			void* DataPtr = AllocateDataIfRequired(TempDataArray); 
-			
+			void* TempDataPtr = AllocateDataIfRequired(TempDataArray); 
+
+			// first try to import the string value using the property
 			FRigVMMemoryStorageImportErrorContext ErrorPipe(false);
-			LeafProperty->ImportText_Direct(*InValue, DataPtr, nullptr, PPF_None, &ErrorPipe);
+			LeafProperty->ImportText_Direct(*InValue, TempDataPtr, nullptr, PPF_None, &ErrorPipe);
 			if(ErrorPipe.NumErrors == 0)
 			{
 				FreeDataIfRequired(DataArray);
@@ -596,8 +598,123 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue)
 				CachedStringValue = InValue;
 				return true;
 			}
-
 			FreeDataIfRequired(TempDataArray);
+
+			// we've hit a problem when importing the value
+			if(const FStructProperty* StructProperty = CastField<FStructProperty>(LeafProperty))
+			{
+				// potentially we have a default value for a math type here.
+				const UStruct* Struct = StructProperty->Struct;
+
+				if(Struct == TBaseStructure<FVector2D>::Get())
+				{
+					FString ValueString = InValue;
+					for(int32 TryIndex = 0; TryIndex < 2; TryIndex++)
+					{
+						if(InitFromLegacyString<FVector2D>(ValueString, FVector2D::ZeroVector))
+						{
+							return true;
+						}
+
+						// potentially we have the value as "1.000,2.000"
+						if(TryIndex == 0)
+						{
+							TArray<FString> Parts;
+							if(RigVMStringUtils::SplitString(ValueString, TEXT(","), Parts))
+							{
+								if(Parts.Num() == 2)
+								{
+									ValueString = FString::Printf(TEXT("(X=%s,Y=%s)"), *Parts[0], *Parts[1]);
+									continue;
+								}
+							}
+						}
+						
+						break;
+					}
+				}
+
+				if(Struct == TBaseStructure<FVector>::Get())
+				{
+					FString ValueString = InValue;
+					for(int32 TryIndex = 0; TryIndex < 2; TryIndex++)
+					{
+						if(InitFromLegacyString<FVector>(ValueString, FVector::ZeroVector))
+						{
+							return true;
+						}
+					
+						// potentially we have the value as "1.000,2.000,3.000"
+						if(TryIndex == 0)
+						{
+							TArray<FString> Parts;
+							if(RigVMStringUtils::SplitString(ValueString, TEXT(","), Parts))
+							{
+								if(Parts.Num() == 3)
+								{
+									ValueString = FString::Printf(TEXT("(X=%s,Y=%s,Z=%s)"), *Parts[0], *Parts[1], *Parts[2]);
+									continue;
+								}
+							}
+						}
+						
+						break;
+					}
+				}
+
+				if(Struct == TBaseStructure<FRotator>::Get())
+				{
+					FString ValueString = InValue;
+					for(int32 TryIndex = 0; TryIndex < 2; TryIndex++)
+					{
+						if(InitFromLegacyString<FRotator>(ValueString, FRotator::ZeroRotator))
+						{
+							return true;
+						}
+
+						// potentially we have the value as "1.000,2.000,3.000"
+						if(TryIndex == 0)
+						{
+							TArray<FString> Parts;
+							if(RigVMStringUtils::SplitString(ValueString, TEXT(","), Parts))
+							{
+								if(Parts.Num() == 3)
+								{
+									ValueString = FString::Printf(TEXT("(P=%s,Y=%s,R=%s)"), *Parts[0], *Parts[1], *Parts[2]);
+									continue;
+								}
+							}
+						}
+						
+						break;
+					}
+				}
+
+				if(Struct == TBaseStructure<FQuat>::Get())
+				{
+					if(InitFromLegacyString<FQuat>(InValue, FQuat::Identity))
+					{
+						return true;
+					}
+				}
+
+				if(Struct == TBaseStructure<FTransform>::Get())
+				{
+					if(InitFromLegacyString<FTransform>(InValue, FTransform::Identity))
+					{
+						return true;
+					}
+				}
+			}
+
+			if(SubjectName.IsSet())
+			{
+				UE_LOG(LogControlRig, Warning, TEXT("Unable to import default value '%s' for override '%s' on subject '%s'."), *InValue, *GetPath(), *SubjectName.GetValue().ToString());
+			}
+			else
+			{
+				UE_LOG(LogControlRig, Warning, TEXT("Unable to import default value '%s' for override '%s'"), *InValue, *GetPath());
+			}
 		}
 	}
 	return false;
