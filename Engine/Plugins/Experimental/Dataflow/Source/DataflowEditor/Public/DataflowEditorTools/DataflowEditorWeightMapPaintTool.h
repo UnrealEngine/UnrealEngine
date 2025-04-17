@@ -86,12 +86,6 @@ enum class EDataflowEditorWeightMapPaintInteractionType : uint8
 	LastValue UMETA(Hidden)
 };
 
-
-
-
-
-
-
 /** Mesh Sculpting Brush Types */
 UENUM()
 enum class EDataflowEditorWeightMapPaintBrushType : uint8
@@ -124,8 +118,6 @@ enum class EDataflowEditorWeightMapPaintVisibilityType : uint8
 	None,
 	Unoccluded
 };
-
-
 
 // TODO: Look at EditConditions for all these properties. Which ones make sense for which SubToolType?
 
@@ -204,10 +196,6 @@ public:
 
 };
 
-
-
-
-
 UENUM()
 enum class EDataflowEditorWeightMapPaintToolActions
 {
@@ -217,7 +205,6 @@ enum class EDataflowEditorWeightMapPaintToolActions
 	InvertCurrent,
 	InvertCurrentSurface
 };
-
 
 UCLASS()
 class DATAFLOWEDITOR_API UDataflowEditorMeshWeightMapPaintToolActions : public UInteractiveToolPropertySet
@@ -501,6 +488,9 @@ protected:
 	bool bHaveDynamicMeshToWeightConversion = false;
 	TArray<int32> DynamicMeshToWeight; 
 	TArray<TArray<int32>> WeightToDynamicMesh;
+
+	/** Setup weights used to store the initial values */
+	TArray<float> SetupWeights;
 
 protected:
 	virtual bool ShowWorkPlane() const override { return false; }

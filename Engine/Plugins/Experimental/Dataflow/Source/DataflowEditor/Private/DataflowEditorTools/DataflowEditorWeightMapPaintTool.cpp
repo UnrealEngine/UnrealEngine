@@ -387,9 +387,28 @@ void UDataflowEditorWeightMapPaintTool::Setup()
 	Mesh->Attributes()->SetNumWeightLayers(NumAttributeLayers + 1);
 	ActiveWeightMap = Mesh->Attributes()->GetWeightLayer(NumAttributeLayers);
 	ActiveWeightMap->SetName(FName("PaintLayer"));
+	
+	// Setup DynamicMeshToWeight conversion and get Input weight map (if it exists)
+	const int32 NumExpectedWeights = bHaveDynamicMeshToWeightConversion ? WeightToDynamicMesh.Num() : GetSculptMesh()->MaxVertexID();
+	SetupWeights.SetNumZeroed(NumExpectedWeights);
+
+	if(DataflowEditorContextObject && WeightMapNodeToUpdate)
+	{
+		// Find the map if it exists.
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = DataflowEditorContextObject->GetDataflowContext())
+		{
+			// Get the attribute key
+			FCollectionAttributeKey AttributeKey = WeightMapNodeToUpdate->GetWeightAttributeKey(*DataflowContext);
+
+			// Fill the attribute values
+			WeightMapNodeToUpdate->FillAttributeWeights(DataflowEditorContextObject->GetSelectedCollection(), AttributeKey, SetupWeights);
+		}
+	}
 
 	// Copy weights from selected node to the preview mesh
-	const TArray<float>& CurrentWeights = WeightMapNodeToUpdate->VertexWeights;
+	TArray<float> CurrentWeights;
+	CurrentWeights.SetNumZeroed(NumExpectedWeights);
+	WeightMapNodeToUpdate->ExtractVertexWeights(SetupWeights, TArrayView<float>(CurrentWeights));
 	
 	if (bHaveDynamicMeshToWeightConversion)
 	{
@@ -1771,19 +1790,17 @@ void UDataflowEditorWeightMapPaintTool::UpdateSelectedNode()
 
 	if (bHaveDynamicMeshToWeightConversion)
 	{
-		if (WeightToDynamicMesh.Num() != WeightMapNodeToUpdate->VertexWeights.Num())
-		{
-			WeightMapNodeToUpdate->VertexWeights.Init(0.f, WeightToDynamicMesh.Num());
-		}
-
+		TArray<float> FinalWeights;
+		FinalWeights.Init(0.f, WeightToDynamicMesh.Num());
 		for (int32 DynamicMeshIdx = 0; DynamicMeshIdx < CurrentWeights.Num(); ++DynamicMeshIdx)
 		{
-			WeightMapNodeToUpdate->VertexWeights[DynamicMeshToWeight[DynamicMeshIdx]] = CurrentWeights[DynamicMeshIdx];
+			FinalWeights[DynamicMeshToWeight[DynamicMeshIdx]] = CurrentWeights[DynamicMeshIdx];
 		}
+		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, FinalWeights);
 	}
 	else
 	{
-		WeightMapNodeToUpdate->VertexWeights = CurrentWeights;
+		WeightMapNodeToUpdate->ReportVertexWeights(SetupWeights, CurrentWeights);
 	}
 	
 	WeightMapNodeToUpdate->Name = UpdateWeightMapProperties->Name;

@@ -155,20 +155,12 @@ TArray<UE::Dataflow::FRenderingParameter> FDataflowCollectionAddScalarVertexProp
 	return FDataflowAddScalarVertexPropertyCallbackRegistry::Get().GetRenderingParameters(TargetGroup.Name);
 }
 
-
 void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	using namespace UE::Dataflow;
 
 	// Get the pin value if plugged
-	FCollectionAttributeKey Key = GetValue(Context, &AttributeKey, AttributeKey);
-
-	// If nothing set used the local value
-	if(Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
-	{
-		Key.Group = TargetGroup.Name.ToString();
-		Key.Attribute = Name;
-	}
+	FCollectionAttributeKey Key = GetWeightAttributeKey(Context);
 
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
 	{
@@ -179,23 +171,21 @@ void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FCon
 		{
 			const FName InName(Key.Attribute);
 			const FName InGroup(Key.Group);
-			TManagedArray<float>& Scalar = InCollection.AddAttribute<float>(InName, InGroup);
+			TManagedArray<float>& ScalarWeights = InCollection.AddAttribute<float>(InName, InGroup);
 
-			const int32 MaxWeightIndex = FMath::Min(VertexWeights.Num(), Scalar.Num());
-			if (VertexWeights.Num() > 0 && VertexWeights.Num() != Scalar.Num())
+			if (VertexWeights.Num() > 0 && VertexWeights.Num() != ScalarWeights.Num())
 			{
 				FDataflowTools::LogAndToastWarning(*this,
 					LOCTEXT("VertexCountMismatchHeadline", "Vertex count mismatch."),
 					FText::Format(LOCTEXT("VertexCountMismatchDetails", "Vertex weights in the node: {0}\n Vertices in group \"{1}\" in the Collection: {2}"),
 						VertexWeights.Num(),
 						FText::FromName(InGroup),
-						Scalar.Num()));
+						ScalarWeights.Num()));
 			}
 
-			for (int32 VertexID = 0; VertexID < MaxWeightIndex; ++VertexID)
-			{
-				Scalar[VertexID] = VertexWeights[VertexID];
-			}
+			const TArray<float> SetupWeights = ScalarWeights.GetConstArray();
+			ExtractVertexWeights(SetupWeights, TArrayView<float>(ScalarWeights.GetData(), ScalarWeights.Num()));
+			
 		}
 
 		SetValue(Context, MoveTemp(InCollection), &Collection);
@@ -203,6 +193,94 @@ void FDataflowCollectionAddScalarVertexPropertyNode::Evaluate(UE::Dataflow::FCon
 	else if (Out->IsA<FCollectionAttributeKey>(&AttributeKey))
 	{
 		SetValue(Context, MoveTemp(Key), &AttributeKey);
+	}
+}
+
+bool FDataflowCollectionAddScalarVertexPropertyNode::FillAttributeWeights( 
+	const TSharedPtr<const FManagedArrayCollection> SelectedCollection, const FCollectionAttributeKey& InAttributeKey, TArray<float>& OutAttributeValues) const
+{
+	if (!InAttributeKey.Attribute.IsEmpty())
+	{
+		const FName InName(InAttributeKey.Attribute);
+		const FName InGroup(InAttributeKey.Group);
+		
+		if(const TManagedArray<float>* AttributeArray = SelectedCollection->FindAttributeTyped<float>(InName, InGroup))
+		{
+			OutAttributeValues = AttributeArray->GetConstArray();
+			return true;
+		}
+	}
+	OutAttributeValues.Init(0.0f, OutAttributeValues.Num());
+	return false;
+}
+
+FCollectionAttributeKey FDataflowCollectionAddScalarVertexPropertyNode::GetWeightAttributeKey(UE::Dataflow::FContext& Context) const
+{
+	// Get the pin value if plugged
+	FCollectionAttributeKey Key = GetValue(Context, &AttributeKey, AttributeKey);
+
+	// If nothing set used the local value
+	if(Key.Attribute.IsEmpty() && Key.Group.IsEmpty())
+	{
+		Key.Group = TargetGroup.Name.ToString();
+		Key.Attribute = Name;
+	}
+	return Key;
+}
+
+void FDataflowCollectionAddScalarVertexPropertyNode::ReportVertexWeights(const TArray<float>& SetupWeights, const TArray<float>& FinalWeights)
+{
+	check(SetupWeights.Num() == FinalWeights.Num());
+	VertexWeights.SetNumZeroed(FinalWeights.Num());
+	for (int32 WeightIndex = 0, NumWeights = FinalWeights.Num(); WeightIndex <NumWeights; ++WeightIndex)
+	{
+		switch (OverrideType)
+		{
+			case EDataflowWeightMapOverrideType::ReplaceAll:
+				VertexWeights[WeightIndex] = FinalWeights[WeightIndex];
+				break;
+			case EDataflowWeightMapOverrideType::ReplaceChanged:
+				VertexWeights[WeightIndex] = (SetupWeights[WeightIndex] == FinalWeights[WeightIndex]) ? ReplaceChangedPassthroughValue : FinalWeights[WeightIndex];
+				break;
+			case EDataflowWeightMapOverrideType::AddDifference:
+				VertexWeights[WeightIndex] = FinalWeights[WeightIndex] - SetupWeights[WeightIndex];
+				break;
+			default: unimplemented();
+		}
+	}
+}
+
+void FDataflowCollectionAddScalarVertexPropertyNode::ExtractVertexWeights(const TArray<float>& SetupWeights, TArrayView<float> FinalWeights) const
+{
+	check(SetupWeights.Num() == FinalWeights.Num());
+
+	int32 NumWeights = FMath::Min(VertexWeights.Num(), SetupWeights.Num());
+	if(NumWeights != 0)
+	{ 
+		for (int32 WeightIndex = 0; WeightIndex < NumWeights; ++WeightIndex)
+		{
+			switch (OverrideType)
+			{
+				case EDataflowWeightMapOverrideType::ReplaceAll:
+					FinalWeights[WeightIndex] = FMath::Clamp(VertexWeights[WeightIndex], 0.f, 1.f);
+					break;
+				case EDataflowWeightMapOverrideType::ReplaceChanged:
+					FinalWeights[WeightIndex] = FMath::Clamp( (VertexWeights[WeightIndex] == ReplaceChangedPassthroughValue) ? SetupWeights[WeightIndex] : VertexWeights[WeightIndex], 0.0f, 1.0f);
+					break;
+				case EDataflowWeightMapOverrideType::AddDifference:
+					FinalWeights[WeightIndex] = FMath::Clamp(SetupWeights[WeightIndex] + VertexWeights[WeightIndex], 0.f, 1.f);
+					break;
+				default: unimplemented();
+			}
+		}
+	}
+	else
+	{
+		NumWeights = SetupWeights.Num();
+		for (int32 WeightIndex = 0; WeightIndex < NumWeights; ++WeightIndex)
+		{
+			FinalWeights[WeightIndex] = SetupWeights[WeightIndex];
+		}
 	}
 }
 
