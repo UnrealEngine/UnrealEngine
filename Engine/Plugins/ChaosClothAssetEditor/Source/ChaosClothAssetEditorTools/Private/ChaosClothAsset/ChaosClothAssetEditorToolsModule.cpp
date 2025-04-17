@@ -26,19 +26,19 @@ namespace UE::Chaos::ClothAsset
 				NewObject<UClothEditorWeightMapPaintToolBuilder>(),                                 // Tool builder
 				ClothToolActions,                                                                   // Tool action bindings
 				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddWeightMapNode")),   // Button icon (see FChaosClothAssetEditorStyle)
-				LOCTEXT("AddWeightMapNodeButtonText", "Weight Map"));                               // Button text
+				LOCTEXT("AddWeightMapNodeButtonText", "Cloth Weight Map"), FName("Cloth"));                               // Button text
 
 			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetSelectionNode_v2::StaticType(), 
 				NewObject<UClothMeshSelectionToolBuilder>(), 
 				ClothToolActions, 
 				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddMeshSelectionNode")),
-				LOCTEXT("AddSelectionNodeButtonText", "Selection"));
+				LOCTEXT("AddSelectionNodeButtonText", "Cloth Mesh Selection"), FName("Cloth"));
 
 			ToolRegistry.AddNodeToToolMapping(FChaosClothAssetTransferSkinWeightsNode::StaticType(), 
 				NewObject<UClothTransferSkinWeightsToolBuilder>(), 
 				ClothToolActions, 
 				FSlateIcon(FName("ClothStyle"), FName("ChaosClothAssetEditor.AddTransferSkinWeightsNode")),
-				LOCTEXT("AddTransferSkinWeightNodeButtonText", "Transfer Skin Weights"));
+				LOCTEXT("AddTransferSkinWeightNodeButtonText", "Cloth Skinning Transfer"), FName("Cloth"));
 		}
 
 		virtual void ShutdownModule() override

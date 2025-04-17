@@ -190,6 +190,7 @@ EAssetCommandResult UAssetDefinition_DataflowAsset::OpenAssets(const FAssetOpenA
 		{
 			UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 			UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
+			AssetEditor->RegisterToolCategories({"General"});
 
 			// Validate the asset
 			if (UDataflow* const DataflowAsset = CastChecked<UDataflow>(DataflowObjects[0]))

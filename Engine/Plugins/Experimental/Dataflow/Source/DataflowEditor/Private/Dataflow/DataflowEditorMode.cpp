@@ -260,6 +260,30 @@ bool UDataflowEditorMode::CanAddNode(FName NewNodeType) const
 	return false;
 }
 
+const TArray<FName>& UDataflowEditorMode::GetToolCategories()
+{
+	const UDataflowEditor* LocalEditor = DataflowEditor;
+	if(!LocalEditor)
+	{
+		if(ConstructionScene)
+		{
+			LocalEditor = ConstructionScene->GetDataflowEditor();
+		}
+		else if(FAssetEditorModeManager* ModeManager = StaticCast<FAssetEditorModeManager*>(Owner))
+		{
+			// The local construction scene is not yet set when calling that function.
+			// We then have to rely on the mode manager one 
+			if(FDataflowConstructionScene* ManagerScene = StaticCast<FDataflowConstructionScene*>(ModeManager->GetPreviewScene()))
+			{
+				LocalEditor = ManagerScene->GetDataflowEditor();
+			}
+		}
+	}
+	static TArray<FName> EmptyToolCategories;
+	return LocalEditor ? LocalEditor->GetToolCategories() : EmptyToolCategories;
+}
+
+
 void UDataflowEditorMode::RegisterTools()
 {
 	const FDataflowEditorCommandsImpl& CommandInfos = FDataflowEditorCommands::Get();
@@ -268,23 +292,28 @@ void UDataflowEditorMode::RegisterTools()
 
 	UE::Dataflow::FDataflowToolRegistry& ToolRegistry = UE::Dataflow::FDataflowToolRegistry::Get();
 	const TArray<FName> NodeNames = ToolRegistry.GetNodeNames();
+	const TArray<FName> ToolCategories = GetToolCategories();
+	
 	for (const FName& RegisteredNodeName : NodeNames)
 	{
-		const TSharedPtr<FUICommandInfo> CommandInfo = ToolRegistry.GetToolCommandForNode(RegisteredNodeName);
-		UInteractiveToolBuilder* const Builder = ToolRegistry.GetToolBuilderForNode(RegisteredNodeName);
-
-		// TODO: This is here only so the Tool can hide the all meshes in the DataflowConstructionScene. That should probably be handed in this class instead.
-		if (UDataflowEditorWeightMapPaintToolBuilder* WeightMapPaintToolBuilder = Cast<UDataflowEditorWeightMapPaintToolBuilder>(Builder))
+		if(ToolCategories.IsEmpty() || ToolCategories.Contains(ToolRegistry.GetToolCategoryForNode(RegisteredNodeName)))
 		{
-			WeightMapPaintToolBuilder->SetEditorMode(this);
+			const TSharedPtr<FUICommandInfo> CommandInfo = ToolRegistry.GetToolCommandForNode(RegisteredNodeName);
+			UInteractiveToolBuilder* const Builder = ToolRegistry.GetToolBuilderForNode(RegisteredNodeName);
+
+			// TODO: This is here only so the Tool can hide the all meshes in the DataflowConstructionScene. That should probably be handed in this class instead.
+			if (UDataflowEditorWeightMapPaintToolBuilder* WeightMapPaintToolBuilder = Cast<UDataflowEditorWeightMapPaintToolBuilder>(Builder))
+			{
+				WeightMapPaintToolBuilder->SetEditorMode(this);
+			}
+
+			RegisterDataflowTool(CommandInfo, RegisteredNodeName.ToString() + FString(TEXT("Tool")), Builder, ConstructionViewportToolsContext);
+
+			NodeTypeToToolCommandMap.Add(RegisteredNodeName, CommandInfo);
+
+			// Register "Add Node" commands for buttons in the UI. The EditorToolkit will construct the actual toolbar buttons.
+			NodeTypeToAddNodeCommandMap.Add(RegisteredNodeName, ToolRegistry.GetAddNodeCommandForNode(RegisteredNodeName));
 		}
-
-		RegisterDataflowTool(CommandInfo, RegisteredNodeName.ToString() + FString(TEXT("Tool")), Builder, ConstructionViewportToolsContext);
-
-		NodeTypeToToolCommandMap.Add(RegisteredNodeName, CommandInfo);
-
-		// Register "Add Node" commands for buttons in the UI. The EditorToolkit will construct the actual toolbar buttons.
-		NodeTypeToAddNodeCommandMap.Add(RegisteredNodeName, ToolRegistry.GetAddNodeCommandForNode(RegisteredNodeName));
 	}
 
 }

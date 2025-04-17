@@ -147,6 +147,9 @@ public:
 
 	/** Return the scene selected components */
 	static USelection* GetSelectedComponents(FDataflowPreviewSceneBase* DataflowScene);
+
+	/** Get the dataflow editor */
+	const UDataflowEditor* GetDataflowEditor() const { return DataflowEditor; }
 	
 protected:
 

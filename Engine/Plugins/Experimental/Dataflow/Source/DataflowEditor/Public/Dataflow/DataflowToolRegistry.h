@@ -34,8 +34,9 @@ namespace UE::Dataflow
 		void AddNodeToToolMapping(const FName& NodeName, 
 			TObjectPtr<UInteractiveToolBuilder> ToolBuilder, 
 			const TSharedRef<const IDataflowToolActionCommands>& ToolActionCommands, 
-			const FSlateIcon& AddNodeButtonIcon, 
-			const FText& AddNodeButtonText);
+			const FSlateIcon& AddNodeButtonIcon,
+			const FText& AddNodeButtonText, 
+			const FName& ToolCategory = FName("General"));
 
 		UE_DEPRECATED(5.6, "Please use the version of AddNodeToToolMapping taking AddNodeButtonIcon and AddNodeButtonText")
 		void AddNodeToToolMapping(const FName& NodeName,
@@ -51,6 +52,9 @@ namespace UE::Dataflow
 		const FText& GetAddNodeButtonText(const FName& NodeType) const;
 
 		TSharedPtr<FUICommandInfo>& GetToolCommandForNode(const FName& NodeName);
+
+		/** Return the category the tool has been registered in */
+		const FName& GetToolCategoryForNode(const FName& NodeName);
 
 		UInteractiveToolBuilder* GetToolBuilderForNode(const FName& NodeName);
 		const UInteractiveToolBuilder* GetToolBuilderForNode(const FName& NodeName) const;
@@ -71,6 +75,9 @@ namespace UE::Dataflow
 			// Constructed automatically in FDataflowEditorCommandsImpl::RegisterCommands
 			TSharedPtr<FUICommandInfo> AddNodeCommand;
 			TSharedPtr<FUICommandInfo> ToolCommand;
+
+			/** Tool category for filtering */
+			FName ToolCategory;
 		};
 
 		TMap<FName, FToolInfo> NodeTypeToToolMap;

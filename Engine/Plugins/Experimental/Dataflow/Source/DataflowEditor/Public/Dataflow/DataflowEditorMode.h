@@ -179,6 +179,9 @@ private:
 		bPendingNodeSelectionChanged = bIsPending;
 	}
 
+	/** Get the tool categories from the construction scene */
+	const TArray<FName>& GetToolCategories();
+
 	/** Dataflow construction scene from the toolkit */
 	FDataflowConstructionScene* ConstructionScene = nullptr;
 
@@ -243,6 +246,5 @@ private:
 	// Each node has a set of view modes it can use. For each distinct set of available view modes, we store the last mode that the user has chosen.
 	// This will enable switching between different kinds of nodes and not have the view mode reset to a default every time.
 	TMap<TArray<FName>, FName> NodeViewModeHistory;
-	
 };
 

@@ -60,6 +60,12 @@ public:
 	TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() { return TerminalContents; }
 	const TArray<TObjectPtr<UDataflowBaseContent>>& GetTerminalContents() const { return TerminalContents; }
 
+	/** Get the registered tool catagories */
+	const TArray<FName>& GetToolCategories() const { return ToolCategories; }
+
+	/** Registere tool categories available for that construction scene */
+	void RegisterToolCategories(const TArray<FName>& InToolCategrories) { ToolCategories = InToolCategrories; }
+
 private :
 
 	friend class FDataflowEditorToolkit;
@@ -82,6 +88,9 @@ private :
 	/** List of dataflow contents available in the graph and coming from all the terminal nodes */
 	UPROPERTY()
 	TArray<TObjectPtr<UDataflowBaseContent>> TerminalContents;
+
+	/** List of tool categories registered for that editor */
+	TArray<FName> ToolCategories;
 };
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDataflowEditor, Log, All);
