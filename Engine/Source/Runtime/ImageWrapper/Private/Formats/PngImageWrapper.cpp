@@ -3,6 +3,7 @@
 #include "Formats/PngImageWrapper.h"
 #include "ImageWrapperPrivate.h"
 
+#include "Containers/Utf8String.h"
 #include "Math/GuardedInt.h"
 #include "Misc/ScopeLock.h"
 #include "ImageCoreUtils.h"
@@ -90,6 +91,7 @@ public:
 		{
 			png_free(*PNGWriteStruct, PNGRowPointers);
 		}
+
 		png_destroy_write_struct(PNGWriteStruct, info_ptr);
 	}
 
@@ -98,8 +100,10 @@ public:
 		PNGRowPointers = InRowPointers;
 	}
 
-private:
+	TArray<png_text> MetadataKeyValuePairs;
+	TArray<FUtf8String> MetadataStrings;
 
+private:
 	png_structp* PNGWriteStruct;
 	png_infop* info_ptr;
 	png_bytep* PNGRowPointers;
@@ -175,6 +179,7 @@ void FPngImageWrapper::Compress(int32 Quality)
 		check(info_ptr);
 
 		png_bytep* row_pointers = (png_bytep*) png_malloc( png_ptr, Height*sizeof(png_bytep) );
+		
 		PNGWriteGuard PNGGuard(&png_ptr, &info_ptr);
 		PNGGuard.SetRowPointers( row_pointers );
 
@@ -219,6 +224,25 @@ void FPngImageWrapper::Compress(int32 Quality)
 					UE_LOG(LogImageWrapper, Warning, TEXT("PNG Quality ZlibLevel out of range %d"), Quality );
 				}
 			}
+
+			PNGGuard.MetadataKeyValuePairs.Reserve(TextBlocks.Num());
+			PNGGuard.MetadataStrings.Reserve(TextBlocks.Num() * 2);
+
+			for (auto& Block : TextBlocks)
+			{
+				png_text info {};
+				info.compression = PNG_TEXT_COMPRESSION_NONE;
+
+				PNGGuard.MetadataStrings.Emplace((*Block.Key));
+				info.key = (char*)*PNGGuard.MetadataStrings.Last();
+
+				PNGGuard.MetadataStrings.Emplace((*Block.Value));
+				info.text = (char*)*PNGGuard.MetadataStrings.Last();
+
+				PNGGuard.MetadataKeyValuePairs.Add(info);
+			}
+
+			png_set_text(png_ptr, info_ptr, PNGGuard.MetadataKeyValuePairs.GetData(), PNGGuard.MetadataKeyValuePairs.Num());
 
 			png_set_compression_level(png_ptr, ZlibLevel);
 			png_set_IHDR(png_ptr, info_ptr, Width, Height, BitDepth, (Format == ERGBFormat::Gray) ? PNG_COLOR_TYPE_GRAY : PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
@@ -593,6 +617,18 @@ bool FPngImageWrapper::LoadPNGHeader()
 			{
 				Format = ERGBFormat::BGRA;
 			}
+			
+			// Read all text blocks into our map
+			TextBlocks.Reset();
+			png_textp TextPointers = nullptr;
+			int32 NumTextBlocks = 0;
+			if (png_get_text(png_ptr, info_ptr, &TextPointers, &NumTextBlocks) != 0)
+			{
+				for (int32 Index = 0; Index < NumTextBlocks; Index++)
+				{
+					TextBlocks.Add(TextPointers[Index].key, TextPointers[Index].text);
+				}
+			}
 		}
 #if !PLATFORM_EXCEPTIONS_DISABLED
 		catch (const FPNGImageCRCError& e)
@@ -613,6 +649,26 @@ bool FPngImageWrapper::LoadPNGHeader()
 	return false;
 }
 
+bool FPngImageWrapper::SupportsMetadata() const
+{
+	return true;
+}
+
+void FPngImageWrapper::AddMetadata(const FString& InKey, const FString& InValue)
+{
+	TextBlocks.Add(InKey, InValue);
+}
+
+bool FPngImageWrapper::TryGetMetadata(const FString& InKey, FString& OutValue) const
+{
+	if (const FString* Value = TextBlocks.Find(InKey))
+	{
+		OutValue = *Value;
+		return true;
+	}
+
+	return false;
+}
 
 /* FPngImageWrapper static implementation
  *****************************************************************************/

@@ -557,3 +557,17 @@ bool IImageWrapper::GetRawImage(FDecompressedImageOutput& OutDecomressedImage)
 
 	return true;
 }
+
+bool FImageWrapperBase::SupportsMetadata() const
+{
+	return false;
+}
+
+void FImageWrapperBase::AddMetadata(const FString&, const FString&)
+{
+}
+
+bool FImageWrapperBase::TryGetMetadata(const FString&, FString&) const
+{
+	return false;
+}

@@ -53,6 +53,31 @@ public:
 	virtual bool CanSetRawFormat(const ERGBFormat InFormat, const int32 InBitDepth) const override;
 	virtual ERawImageFormat::Type GetSupportedRawFormat(const ERawImageFormat::Type InFormat) const override;
 
+	/**
+	 * Does this image type support embedded metadata in its header?
+	 *
+	 * PNG is an example of an image type which supports adding user-defined metadata to its header.
+	 */
+	virtual bool SupportsMetadata() const override;
+
+	/**
+	 * Adds a key and value to this image's metadata.  Will be saved in the image's header and restored when the image is loaded.
+	 *
+	 * @param InKey Metadata consists of key value pairs.
+	 * @param InValue Metadata consists of key value pairs.
+	 */
+	virtual void AddMetadata(const FString& InKey, const FString& InValue) override;
+
+	/**
+	 * Queries a key from this image's metadata.  If it exists, returns its corresponding value.
+	 *
+	 * @param InKey The key to locate.
+	 * @param outValue If the key exists, this is its value.
+	 *
+	 * Returns true if the key exists.
+	 */
+	virtual bool TryGetMetadata(const FString& InKey, FString& OutValue) const override;
+
 public:
 
 	/** 
@@ -99,7 +124,9 @@ private:
 	/** setjmp buffer for error recovery. */
 	jmp_buf SetjmpBuffer;
 #endif
-};
 
+	/** Metadata for/from our header. */
+	TMap<FString, FString> TextBlocks;
+};
 
 #endif	//WITH_UNREALPNG

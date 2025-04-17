@@ -652,4 +652,18 @@ void FHdrImageWrapper::FreeCompressedData()
 	CompressedDataHolder.Empty();
 }
 
+bool FHdrImageWrapper::SupportsMetadata() const
+{
+	return false;
+}
+
+void FHdrImageWrapper::AddMetadata(const FString&, const FString&)
+{
+}
+
+bool FHdrImageWrapper::TryGetMetadata(const FString&, FString&) const
+{
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE
