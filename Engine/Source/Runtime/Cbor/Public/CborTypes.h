@@ -52,7 +52,6 @@ enum class ECborCode : uint8
 	ErrorStreamFailure	= 0x1E,		// stream error					(Uint | 30)
 	ErrorBreak			= 0x3D,		// break not allowed			(Int | 29)
 	ErrorMapContainer	= 0x3E,		// odd item number in map		(Int | 30)
-	ErrorNoHalfFloat	= 0x5D,		// no half float support		(ByteString | 29)
 	ErrorContext		= 0x5E,		// reader/writer context error	(ByteString | 30)
 	ErrorStringNesting	= 0x7D,		// infinite string wrong type	(TextString | 29)
 	ErrorStringLength	= 0x7E,		// invalid string length		(TextString | 30)

@@ -2,6 +2,8 @@
 
 #include "CborReader.h"
 
+#include "Math/Float16.h"
+
 FCborReader::FCborReader(FArchive* InStream, ECborEndianness InReaderEndianness)
 	: Stream(InStream)
 	, Endianness(InReaderEndianness)
@@ -287,8 +289,12 @@ void FCborReader::ReadPrimValue(FCborContext& Context, FArchive& Ar)
 		}
 		break;
 	case ECborCode::Value_2Bytes:
-		// We do not support half float encoding
-		Context.Header.Set(ECborCode::ErrorNoHalfFloat);
+		{
+			FFloat16 Temp;
+			Ar << Temp;
+			// Use built in FFloat16 converter to assign to our float type. 
+			Context.FloatValue = Temp;
+		}
 		break;
 	case ECborCode::Value_4Bytes:
 		{
