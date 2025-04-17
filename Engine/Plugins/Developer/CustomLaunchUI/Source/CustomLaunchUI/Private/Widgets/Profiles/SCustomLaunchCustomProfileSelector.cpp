@@ -62,6 +62,7 @@ void SCustomLaunchCustomProfileSelector::Construct(const FArguments& InArgs, con
 	OnProfileDuplicate = InArgs._OnProfileDuplicate;
 	OnProfileEdit = InArgs._OnProfileEdit;
 	OnProfileRename = InArgs._OnProfileRename;
+	OnProfileEditDescription = InArgs._OnProfileEditDescription;
 	OnProfileModified = InArgs._OnProfileModified;
 	ChangeProfileEditorVisibility = InArgs._ChangeProfileEditorVisibility;
 	EditPanelVisible = InArgs._EditPanelVisible;
@@ -231,6 +232,7 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 			.OnTextCommitted( this, &SCustomLaunchCustomProfileSelector::SetProfileDescription, Profile )
 			.OnExitEditingMode_Lambda( [this]() { Model->SortProfiles(); RefreshCustomProfileList(); } )
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.HintText(LOCTEXT("DescriptionHintText", "Enter a description for this profile"))
 		];
 
 		NameEditTextBoxes.Add(Profile, NameEditTextBox);
@@ -410,6 +412,15 @@ TSharedPtr<SWidget> SCustomLaunchCustomProfileSelector::MakeContextMenu()
 			NAME_None);
 
 		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CustomProfileEditDescLabel", "Edit Description"),
+			LOCTEXT("CustomProfileEditDescToolTip", "Edit the description of this profile"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Edit"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SCustomLaunchCustomProfileSelector::OnCustomProfileEditDescriptionClicked, Profile)
+			),
+			NAME_None);
+
+		MenuBuilder.AddMenuEntry(
 			LOCTEXT("CustomProfileDuplicateLabel", "Duplicate Profile"),
 			LOCTEXT("CustomProfileDuplicateToolTip", "Duplicate this profile"),
 			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Duplicate"),
@@ -459,6 +470,11 @@ void SCustomLaunchCustomProfileSelector::OnCustomProfileDeleteClicked(ILauncherP
 void SCustomLaunchCustomProfileSelector::OnCustomProfileRenameClicked(ILauncherProfilePtr Profile)
 {
 	OnProfileRename.ExecuteIfBound(Profile);
+}
+
+void SCustomLaunchCustomProfileSelector::OnCustomProfileEditDescriptionClicked(ILauncherProfilePtr Profile)
+{
+	OnProfileEditDescription.ExecuteIfBound(Profile);
 }
 
 void SCustomLaunchCustomProfileSelector::OnDeviceRemoved( const FString DeviceID, ILauncherProfilePtr Profile)

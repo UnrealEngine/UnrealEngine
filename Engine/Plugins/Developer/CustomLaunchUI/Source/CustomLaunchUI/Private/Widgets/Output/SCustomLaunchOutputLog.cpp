@@ -377,6 +377,7 @@ void SCustomLaunchOutputLog::RefreshLog()
 void SCustomLaunchOutputLog::RequestForceScroll(bool bIfUserHasNotScrolledUp)
 {
 	if (LaunchLogTextMarshaller->GetNumFilteredMessages() > 0
+		&& !LogMessageTextBox->AnyTextSelected()
 		&& (!bIfUserHasNotScrolledUp || !bIsUserScrolled))
 	{
 		LogMessageTextBox->ScrollTo(ETextLocation::EndOfDocument);

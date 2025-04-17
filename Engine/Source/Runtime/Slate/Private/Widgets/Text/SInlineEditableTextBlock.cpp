@@ -18,6 +18,7 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	IsSelected = InArgs._IsSelected;
 	OnVerifyTextChanged = InArgs._OnVerifyTextChanged;
 	Text = InArgs._Text;
+	HintText = InArgs._HintText;
 	bIsReadOnly = InArgs._IsReadOnly;
 	MaximumLength = InArgs._MaximumLength;
 
@@ -57,6 +58,7 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	{
 		SAssignNew(MultiLineTextBox, SMultiLineEditableTextBox)
 			.Text(InArgs._Text)
+			.HintText(InArgs._HintText)
 			.Style(&InArgs._Style->EditableTextBoxStyle)
 			.Font(InArgs._Font)
 			.ToolTipText(InArgs._ToolTipText)
@@ -76,6 +78,7 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 	{
 		SAssignNew(TextBox, SEditableTextBox)
 			.Text(InArgs._Text)
+			.HintText(InArgs._HintText)
 			.Style(&InArgs._Style->EditableTextBoxStyle)
 			.Font(InArgs._Font)
 			.ToolTipText(InArgs._ToolTipText)
@@ -411,6 +414,16 @@ TSharedPtr<SWidget> SInlineEditableTextBlock::GetEditableTextWidget() const
 		return TextBox;
 	}
 }
+
+void SInlineEditableTextBlock::SetHintText( const TAttribute< FText >& InHintText )
+{
+	HintText = InHintText;
+#if WITH_FANCY_TEXT
+	bIsMultiLine ? MultiLineTextBox->SetHintText(InHintText) :
+#endif //WITH_FANCY_TEXT
+	TextBox->SetHintText(InHintText);
+}
+
 
 void SInlineEditableTextBlock::SetEditableText( const TAttribute< FText >& InNewText )
 {

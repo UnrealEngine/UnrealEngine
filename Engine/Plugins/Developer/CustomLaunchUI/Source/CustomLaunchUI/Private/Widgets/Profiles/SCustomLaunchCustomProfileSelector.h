@@ -27,6 +27,7 @@ public:
 		SLATE_EVENT(CustomLaunchUI::FOnProfileClicked, OnProfileDuplicate)
 		SLATE_EVENT(CustomLaunchUI::FOnProfileClicked, OnProfileDelete)
 		SLATE_EVENT(CustomLaunchUI::FOnProfileClicked, OnProfileRename)
+		SLATE_EVENT(CustomLaunchUI::FOnProfileClicked, OnProfileEditDescription)
 		SLATE_EVENT(CustomLaunchUI::FOnProfileClicked, OnProfileModified)
 		SLATE_EVENT(FSetProfileEditorVisible, ChangeProfileEditorVisibility)
 		SLATE_ATTRIBUTE(bool, EditPanelVisible)
@@ -47,6 +48,7 @@ private:
 	CustomLaunchUI::FOnProfileClicked OnProfileDelete;
 	CustomLaunchUI::FOnProfileClicked OnProfileDuplicate;
 	CustomLaunchUI::FOnProfileClicked OnProfileRename;
+	CustomLaunchUI::FOnProfileClicked OnProfileEditDescription;
 	CustomLaunchUI::FOnProfileClicked OnProfileModified;
 	FSetProfileEditorVisible ChangeProfileEditorVisibility;
 	TAttribute<bool> EditPanelVisible;
@@ -63,6 +65,7 @@ private:
 	void OnCustomProfileDuplicateClicked(ILauncherProfilePtr Profile);
 	void OnCustomProfileDeleteClicked(ILauncherProfilePtr Profile);
 	void OnCustomProfileRenameClicked(ILauncherProfilePtr Profile);
+	void OnCustomProfileEditDescriptionClicked(ILauncherProfilePtr Profile);
 	FReply OnOpenDeviceManagerClicked();
 	FReply OnEditProfileClicked(ILauncherProfilePtr Profile);
 	FReply OnCloseEditorClicked();

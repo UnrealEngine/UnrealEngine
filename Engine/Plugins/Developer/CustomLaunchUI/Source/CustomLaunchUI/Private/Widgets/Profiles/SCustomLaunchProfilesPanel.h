@@ -42,6 +42,7 @@ private:
 	void OnProfileSave(const ILauncherProfilePtr& Profile);
 	void OnProfileDuplicate(const ILauncherProfilePtr& Profile);
 	void OnProfileRename(const ILauncherProfilePtr& Profile);
+	void OnProfileEditDescription(const ILauncherProfilePtr& Profile);
 	void OnProfileSelected(const ILauncherProfilePtr& NewProfile, const ILauncherProfilePtr& OldProfile);
 	void OnProfileModified(const ILauncherProfilePtr& Profile);
 

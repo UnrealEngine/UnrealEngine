@@ -297,6 +297,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileSelectorWidget()
 		.OnProfileDuplicate(this, &SCustomLaunchProfilesPanel::OnProfileDuplicate)
 		.OnProfileEdit(this, &SCustomLaunchProfilesPanel::OnProfileEdit)
 		.OnProfileRename(this, &SCustomLaunchProfilesPanel::OnProfileRename)
+		.OnProfileEditDescription(this, &SCustomLaunchProfilesPanel::OnProfileEditDescription)
 		.OnProfileModified(this, &SCustomLaunchProfilesPanel::OnProfileModified)
 		.ChangeProfileEditorVisibility(this, &SCustomLaunchProfilesPanel::SetProfileEditorVisible)
 		.EditPanelVisible(this, &SCustomLaunchProfilesPanel::IsProfileEditorVisible)
@@ -393,7 +394,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorToolbarWidget
 
 			// profile details
 			+SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillWidth(1)
 			.Padding(4)
 			[
 				SNew(SVerticalBox)
@@ -405,6 +406,7 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorToolbarWidget
 				[
 					SNew(STextBlock)
 					.Text( this, &SCustomLaunchProfilesPanel::GetSelectedProfileName )
+					.OverflowPolicy(ETextOverflowPolicy::Clip)
 				]
 
 				// profile description
@@ -415,14 +417,8 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorToolbarWidget
 					SNew(STextBlock)
 					.Text( this, &SCustomLaunchProfilesPanel::GetSelectedProfileDescription )
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				]
-			]
-
-			// spacer
-			+SHorizontalBox::Slot()
-			.FillWidth(1)
-			[
-				SNew(SSpacer)
 			]
 
 			// launch button
@@ -575,6 +571,16 @@ void SCustomLaunchProfilesPanel::OnProfileRename(const ILauncherProfilePtr& Prof
 	}
 }
 
+void SCustomLaunchProfilesPanel::OnProfileEditDescription(const ILauncherProfilePtr& Profile)
+{
+	if (Profile.IsValid() && !Model->IsBasicLaunchProfile(Profile))
+	{
+		Model->SelectProfile(Profile);
+
+		ProfileSelector->StartEditProfileDescription(Profile);
+	}
+}
+
 
 void SCustomLaunchProfilesPanel::OnProfileSave(const ILauncherProfilePtr& Profile)
 {
@@ -610,7 +616,40 @@ FText SCustomLaunchProfilesPanel::GetLaunchButtonToolTipText() const
 
 const FSlateBrush* SCustomLaunchProfilesPanel::GetLaunchButtonImage() const
 {
-	return IsLaunchButtonEnabled() ? FAppStyle::Get().GetBrush("Icons.Launch") : FAppStyle::Get().GetBrush("Icons.Error");
+	ILauncherProfilePtr Profile = Model->GetSelectedProfile();
+
+	if (!IsLaunchButtonEnabled())
+	{
+		return FAppStyle::Get().GetBrush("Icons.Error");
+	}
+	else if (Profile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
+	{
+		return FCustomLaunchUIStyle::Get().GetBrush("Icons.Task.Launch");
+	}
+	else if (Profile->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy)
+	{
+		return FCustomLaunchUIStyle::Get().GetBrush("Icons.Task.Deploy");
+	}
+	else if (Profile->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
+	{
+		return FCustomLaunchUIStyle::Get().GetBrush("Icons.Task.Package");
+	}
+	else if (Profile->GetCookMode() != ELauncherProfileCookModes::DoNotCook)
+	{
+		return FCustomLaunchUIStyle::Get().GetBrush("Icons.Task.Cook");
+	}
+	else if (Profile->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild)
+	{
+		return FCustomLaunchUIStyle::Get().GetBrush("Icons.Task.Build");
+	}
+	else if (Profile->IsImportingZenSnapshot())
+	{
+		return FCustomLaunchUIStyle::Get().GetBrush("Icons.Task.Zen");
+	}
+	else
+	{
+		return FCustomLaunchUIStyle::Get().GetBrush("Icons.Task.Launch");
+	}
 }
 
 

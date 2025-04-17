@@ -32,6 +32,7 @@ class SInlineEditableTextBlock: public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS( SInlineEditableTextBlock )
 		: _Text()
+		, _HintText()
 		, _Style( &FCoreStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("InlineEditableTextBlockStyle") )
 		, _Font()
 		, _ColorAndOpacity()
@@ -54,6 +55,9 @@ class SInlineEditableTextBlock: public SCompoundWidget
 
 		/** The text displayed in this text block */
 		SLATE_ATTRIBUTE( FText, Text )
+
+		/** Hint text that appears when there is no text in the text box */
+		SLATE_ATTRIBUTE( FText, HintText )
 
 		/** Pointer to a style of the inline editable text block, which dictates the font, color, and shadow options. */
 		SLATE_STYLE_ARGUMENT( FInlineEditableTextBlockStyle, Style )
@@ -178,6 +182,8 @@ class SInlineEditableTextBlock: public SCompoundWidget
 	/** Return the current text */
 	SLATE_API FText GetText() const;
 
+	SLATE_API void SetHintText( const TAttribute< FText >& InHintText );
+
 	SLATE_API void SetHighlightText(const TAttribute<FText>& InText);
 
 	/** Sets the wrap text at attribute.  See WrapTextAt attribute */
@@ -242,6 +248,9 @@ protected:
 
 	/** Attribute for the text to use for the widget */
 	TAttribute<FText> Text;
+
+	/** Attribute for the hint text to use for the widget */
+	TAttribute<FText> HintText;
 
 	/** Attribute to look up if the widget is read-only */
 	TAttribute< bool > bIsReadOnly;
