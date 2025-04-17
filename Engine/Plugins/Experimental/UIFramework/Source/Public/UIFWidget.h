@@ -44,7 +44,7 @@ class UIFRAMEWORK_API UUIFrameworkWidget : public UMVVMViewModelBase
 	friend FUIFrameworkWidgetTree;
 
 public:
-	UUIFrameworkWidget() = default;
+	UUIFrameworkWidget();
 	UUIFrameworkWidget(const FObjectInitializer& ObjectInitializer);
 
 private:

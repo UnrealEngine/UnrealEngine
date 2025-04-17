@@ -16,6 +16,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UIFWidget)
 
+UUIFrameworkWidget::UUIFrameworkWidget()
+: Super()
+{
+	if (!IsTemplate())
+	{
+		Id = FUIFrameworkWidgetId::MakeNew();
+	}
+}
 
 UUIFrameworkWidget::UUIFrameworkWidget(const FObjectInitializer& ObjectInitializer)
 : Super(ObjectInitializer)
