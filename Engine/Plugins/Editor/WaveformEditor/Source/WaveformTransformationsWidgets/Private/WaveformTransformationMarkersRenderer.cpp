@@ -218,6 +218,9 @@ void FWaveformTransformationMarkerRenderer::SetPropertyHandles(const TArray<TSha
 	FWaveformTransformationRendererBase::SetPropertyHandles(InPropertyHandles);
 
 	MarkersHandle = GetPropertyHandle(GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers));
+	StartLoopTimeHandle = GetPropertyHandle(GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, StartLoopTime));
+	EndLoopTimeHandle = GetPropertyHandle(GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, EndLoopTime));
+	IsPreviewingLoopRegionHandle = GetPropertyHandle(GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, bIsPreviewingLoopRegion));
 
 	MarkersArray = CastChecked<UWaveCueArray>(GetPropertyValue<UObject*>(MarkersHandle));
 
@@ -299,7 +302,9 @@ void FWaveformTransformationMarkerRenderer::CycleMarkerLoopRegion(ELoopModificat
 {
 	check(MarkersArray);
 
-	const int32 MarkerArrayLength = MarkersArray->WaveCues.Num();
+	const int32 MarkerArrayLength = MarkersArray->CuesAndLoops.Num();
+
+	FSoundWaveCuePoint* SelectedCuePointPtr = nullptr;
 
 	// If there is no active selection, pick first or last elmeent
 	if (MarkersArray->SelectedCue == INDEX_NONE && MarkerArrayLength > 0)
@@ -308,38 +313,56 @@ void FWaveformTransformationMarkerRenderer::CycleMarkerLoopRegion(ELoopModificat
 		{
 		case ELoopModificationControls::SelectNextLoop:
 		{
-			MarkersArray->SelectedCue = MarkersArray->WaveCues[0].CuePointID;
+			MarkersArray->SelectedCue = MarkersArray->CuesAndLoops[0].CuePointID;
+			SelectedCuePointPtr = &MarkersArray->CuesAndLoops[0];
 		}
 			break;
 		case ELoopModificationControls::SelectPreviousLoop:
 		{
-			MarkersArray->SelectedCue = MarkersArray->WaveCues[MarkerArrayLength - 1].CuePointID;
+			MarkersArray->SelectedCue = MarkersArray->CuesAndLoops[MarkerArrayLength - 1].CuePointID;
+			SelectedCuePointPtr = &MarkersArray->CuesAndLoops[MarkerArrayLength - 1];
 		}
 			break;
 		default:
 			break;
 		}
+		return;
 	}
 
 	// Since cues can be removed and added the ids do not match list indexes, so search for matches
 	for (int i = 0; i < MarkerArrayLength; i++)
 	{
-		if (MarkersArray->WaveCues[i].CuePointID == MarkersArray->SelectedCue)
+		if (MarkersArray->CuesAndLoops[i].CuePointID == MarkersArray->SelectedCue)
 		{
 			// Check if we move backwards of forwards
-			if (Modification == ELoopModificationControls::SelectNextLoop && i < MarkerArrayLength - 1)
+			if (Modification == ELoopModificationControls::SelectNextLoop)
 			{
-				MarkersArray->SelectedCue = MarkersArray->WaveCues[i + 1].CuePointID;
+				MarkersArray->SelectedCue = MarkersArray->CuesAndLoops[(i + 1) % MarkerArrayLength].CuePointID;
+				SelectedCuePointPtr = &MarkersArray->CuesAndLoops[(i + 1) % MarkerArrayLength];
 				break;
 			}
-			else if (Modification == ELoopModificationControls::SelectPreviousLoop && i > 0)
+			else if (Modification == ELoopModificationControls::SelectPreviousLoop)
 			{
-				MarkersArray->SelectedCue = MarkersArray->WaveCues[i - 1].CuePointID;
+				MarkersArray->SelectedCue = MarkersArray->CuesAndLoops[(i - 1 + MarkerArrayLength) % MarkerArrayLength].CuePointID;
+				SelectedCuePointPtr = &MarkersArray->CuesAndLoops[(i - 1 + MarkerArrayLength) % MarkerArrayLength];
 				break;
 			}
 		}
 	}
 
+	check(TransformationWaveInfo.SampleRate > 0);
+	if (SelectedCuePointPtr && SelectedCuePointPtr->IsLoopRegion())
+	{
+		// Set Loop preview handles
+		const float StartLoopPosInSeconds = static_cast<float>(SelectedCuePointPtr->FramePosition) / TransformationWaveInfo.SampleRate;
+		const float EndLoopPosInSeconds = static_cast<float>(SelectedCuePointPtr->FramePosition + SelectedCuePointPtr->FrameLength) / TransformationWaveInfo.SampleRate;
+
+		SetIsPreviewingLoopRegion(static_cast<double>(StartLoopPosInSeconds), static_cast<double>(EndLoopPosInSeconds), true);
+	}
+	else
+	{
+		SetIsPreviewingLoopRegion(0.0, -1.0, false);
+	}
 }
 
 FSoundWaveCuePoint* FWaveformTransformationMarkerRenderer::GetSelectedMarker() const
@@ -351,11 +374,11 @@ FSoundWaveCuePoint* FWaveformTransformationMarkerRenderer::GetSelectedMarker() c
 		return nullptr;
 	}
 
-	for (int i = 0; i < MarkersArray->WaveCues.Num(); i++)
+	for (int i = 0; i < MarkersArray->CuesAndLoops.Num(); i++)
 	{
-		if (MarkersArray->WaveCues[i].CuePointID == MarkersArray->SelectedCue)
+		if (MarkersArray->CuesAndLoops[i].CuePointID == MarkersArray->SelectedCue)
 		{
-			return &MarkersArray->WaveCues[i];
+			return &MarkersArray->CuesAndLoops[i];
 		}
 	}
 
@@ -369,7 +392,7 @@ void FWaveformTransformationMarkerRenderer::SelectLoopRegionByKeyboard(const FKe
 	for (int i = 0; i < IndexKeyCodes.Num(); i++)
 	{
 		// Check we have loop regions in this index
-		if (MarkersArray->WaveCues.Num() <= i)
+		if (MarkersArray->CuesAndLoops.Num() <= i)
 		{
 			return;
 		}
@@ -377,6 +400,20 @@ void FWaveformTransformationMarkerRenderer::SelectLoopRegionByKeyboard(const FKe
 		if (PressedKey == IndexKeyCodes[i])
 		{
 			MarkersArray->SelectedCue = i;
+
+			check(TransformationWaveInfo.SampleRate > 0);
+			if (GetSelectedMarker() && GetSelectedMarker()->IsLoopRegion())
+			{
+				// Set Loop preview handles
+				const float StartLoopPosInSeconds = static_cast<float>(GetSelectedMarker()->FramePosition) / TransformationWaveInfo.SampleRate;
+				const float EndLoopPosInSeconds = static_cast<float>(GetSelectedMarker()->FramePosition + GetSelectedMarker()->FrameLength) / TransformationWaveInfo.SampleRate;
+
+				SetIsPreviewingLoopRegion(static_cast<double>(StartLoopPosInSeconds), static_cast<double>(EndLoopPosInSeconds), true);
+			}
+			else
+			{
+				SetIsPreviewingLoopRegion(0.0, -1.0, false);
+			}
 		}
 	}
 }
@@ -396,10 +433,10 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 	check(MarkersArray != nullptr);
 
 	TMap<uint32, FSoundWaveCuePoint> CuePointMap;
-	CuePointMap.Reserve(MarkersArray->WaveCues.Num());
+	CuePointMap.Reserve(MarkersArray->CuesAndLoops.Num());
 
 	bool IsMarkerInInteractionRangeValid = false;
-	for (const FSoundWaveCuePoint& Marker : MarkersArray->WaveCues)
+	for (const FSoundWaveCuePoint& Marker : MarkersArray->CuesAndLoops)
 	{
 		//Fix duplicate loop region markers for SoundWaves that have not been reimported 
 		//after import fix
@@ -501,7 +538,7 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseMove(SWidget& OwnerWidget, 
 
 	// Evaluate highlight state for loop handles
 	HighlightedCue = INDEX_NONE;
-	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->WaveCues)
+	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->CuesAndLoops)
 	{
 		if (CuePoint.IsLoopRegion() && IsPositionInLoopArea(MousePosition, MyGeometry, &CuePoint))
 		{
@@ -526,7 +563,7 @@ FCursorReply FWaveformTransformationMarkerRenderer::OnCursorQuery(const FGeometr
 	}
 
 	// Set resize on loop handle hover, loops are seperated as we want highlight interactions to superscede region highlights
-	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->WaveCues)
+	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->CuesAndLoops)
 	{
 		const bool bIsLeftHandleHighlighted = IsPositionInLoopHandleArea(MousePosition, MyGeometry, CuePoint, true) || 
 			(MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandleLeft && HighlightedCue == CuePoint.CuePointID);
@@ -544,7 +581,7 @@ FCursorReply FWaveformTransformationMarkerRenderer::OnCursorQuery(const FGeometr
 	}
 
 	// Set grab hand on loop region moving
-	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->WaveCues)
+	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->CuesAndLoops)
 	{
 		if (CuePoint.IsLoopRegion() && IsPositionInLoopArea(MousePosition, MyGeometry, &CuePoint))
 		{
@@ -666,12 +703,13 @@ bool FWaveformTransformationMarkerRenderer::IsPositionInLoopHandleArea(const FVe
 bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry)
 {
 	check(TransformationWaveInfo.NumChannels > 0);
+	check(TransformationWaveInfo.SampleRate > 0);
 	ensure(LoopHandlePixelWidth > 0);
 	check(MarkersArray != nullptr);
 
-	InteractionRanges.Reset(MarkersArray->WaveCues.Num());
+	InteractionRanges.Reset(MarkersArray->CuesAndLoops.Num());
 	
-	for (FSoundWaveCuePoint& CuePoint : MarkersArray->WaveCues)
+	for (FSoundWaveCuePoint& CuePoint : MarkersArray->CuesAndLoops)
 	{
 		if (IsPositionInInteractionRange(CuePoint.FramePosition, InLocalCursorPosition, WidgetGeometry))
 		{
@@ -698,7 +736,7 @@ bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FV
 	check(PixelsPerFrame > 0);
 
 	// Evaluate loop area if no handles are selected
-	for (FSoundWaveCuePoint& CuePoint : MarkersArray->WaveCues)
+	for (FSoundWaveCuePoint& CuePoint : MarkersArray->CuesAndLoops)
 	{
 		if (CuePoint.FrameLength > 0 && IsPositionInLoopArea(InLocalCursorPosition, WidgetGeometry, &CuePoint))
 		{
@@ -750,6 +788,20 @@ void FWaveformTransformationMarkerRenderer::SetActiveLoopRegion(int32 CuePointID
 	MarkersArray->SelectedCue = CuePointID;
 	EndTransaction();
 	MarkersHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+
+	// Revert Loop preview handles
+	if (CuePointID == INDEX_NONE)
+	{
+		check(TransformationWaveInfo.SampleRate > 0);
+		SetIsPreviewingLoopRegion(0.0, -1.0, false);
+	}
+}
+
+void FWaveformTransformationMarkerRenderer::SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing)
+{
+	IsPreviewingLoopRegionHandle->SetValue(bIsPreviewing);
+	StartLoopTimeHandle->SetValue(InStartTime);
+	EndLoopTimeHandle->SetValue(InEndTime);
 }
 
 FVector2D FWaveformTransformationMarkerRenderer::GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry)
@@ -779,7 +831,7 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 		return EMarkerInteractionType::None;
 	}
 
-	for (FSoundWaveCuePoint CuePoint : MarkersArray->WaveCues)
+	for (FSoundWaveCuePoint CuePoint : MarkersArray->CuesAndLoops)
 	{
 		if (!CuePoint.IsLoopRegion())
 		{

@@ -4704,6 +4704,34 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 	TransformationChainConfig.StartTime = 0.f;
 	TransformationChainConfig.EndTime = TotalSamples / TransformationChainConfig.SampleRate;
 	TransformationChainConfig.WaveCues = CuePoints;
+	TransformationChainConfig.bIsPreviewingLoopRegion = false;
+	TransformationChainConfig.bCachedSoundWaveLoopState = static_cast<bool>(bLooping);
+
+	TSet<UClass*> TransformationClassSet;
+	for (int32 i = 0; i < Transformations.Num(); ++i)
+	{
+		TObjectPtr<UWaveformTransformationBase>& Transformation = Transformations[i];
+		
+		if (Transformation == nullptr)
+		{
+			continue;
+		}
+
+		UClass* TransformationClass = Transformation->GetClass();
+
+		if (TransformationClassSet.Contains(TransformationClass))
+		{
+			UE_LOG(LogAudio, Warning, TEXT("Can't have more than one %s on a SoundWave"), *TransformationClass->GetName());
+			Transformation = nullptr;
+
+			break;
+		}
+
+		TransformationClassSet.Add(Transformation->GetClass());
+	}
+
+	//Sort by priority to have a proper order of operations and simplify transformation audio processing
+	UWaveformTransformationBase::SortTransformationsArray(Transformations);
 
 	for (TObjectPtr<UWaveformTransformationBase>& Transformation : Transformations)
 	{
@@ -4711,6 +4739,15 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 		{
 			Transformation->UpdateConfiguration(TransformationChainConfig);
 		}
+	}
+
+	if (TransformationChainConfig.bIsPreviewingLoopRegion)
+	{
+		bLooping = 1;
+	}
+	else
+	{
+		bLooping = static_cast<uint8>(TransformationChainConfig.bCachedSoundWaveLoopState);
 	}
 
 	return TransformationChainConfig;

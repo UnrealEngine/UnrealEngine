@@ -6,6 +6,8 @@
 
 #include "WaveformTransformationMarkers.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogWaveformTransformationMarkers, Log, All);
+
 class USoundWave;
 
 enum class ELoopModificationControls : uint8
@@ -29,15 +31,15 @@ class WAVEFORMTRANSFORMATIONS_API UWaveCueArray : public UObject
 public:
 	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
 	
-	//If uninitialized, init wavecue array
+	//If uninitialized, init Marker array
 	void InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMarkers);
-	//Uninitialize and empty wavecue array
+	//Uninitialize and empty Marker array
 	void Reset();
 
 	void EnableLoopRegion(FSoundWaveCuePoint* OutSoundWaveCue);
 
 	UPROPERTY(EditAnywhere, Category = "Markers")
-	TArray<FSoundWaveCuePoint> WaveCues;
+	TArray<FSoundWaveCuePoint> CuesAndLoops;
 	int32 SelectedCue = INDEX_NONE;
 
 	DECLARE_DELEGATE_OneParam(ModifyMarkerLoopRegionDelegate, ELoopModificationControls);
@@ -54,7 +56,14 @@ private:
 class WAVEFORMTRANSFORMATIONS_API FWaveTransformationMarkers : public Audio::IWaveTransformation
 {
 public:
-	explicit FWaveTransformationMarkers() = default;
+	explicit FWaveTransformationMarkers(double InStartLoopTime, double InEndLoopTime);
+	virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
+
+	virtual constexpr Audio::ETransformationPriority FileChangeLengthPriority() const override { return Audio::ETransformationPriority::Low; }
+
+private:
+	double StartLoopTime = 0.0;
+	double EndLoopTime = 0.0;
 };
 
 UCLASS()
@@ -66,11 +75,21 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Markers")
 	TObjectPtr<UWaveCueArray> Markers;
+
+	UPROPERTY(EditAnywhere, Transient, Category = "Loop Preview", meta = (ClampMin = 0.0))
+	double StartLoopTime = 0.0;
+	UPROPERTY(EditAnywhere, Transient, Category = "Loop Preview")
+	double EndLoopTime = -1.0;
+	UPROPERTY(EditAnywhere, Transient, Category = "Loop Preview")
+	bool bIsPreviewingLoopRegion = false;
+
+	// Default value for EndLoopTime is < 0 to aid with proper initialization in UpdateDurationProperties()
 	
 	virtual Audio::FTransformationPtr CreateTransformation() const override;
 
 	void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
 	void OverwriteTransformation() override;
+	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::Low; }
 
 	void ModifyMarkerLoopRegion(ELoopModificationControls Modification) const;
 	void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;
@@ -79,4 +98,10 @@ public:
 	void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;
 	void GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const override;
 #endif //WITH_EDITOR
+
+private:
+	float AvailableWaveformDuration = -1.f;
+
+	bool bCachedIsPreviewingLoopRegion = false;
+	bool bCachedSoundWaveLoopState = false;
 };

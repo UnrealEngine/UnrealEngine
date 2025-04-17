@@ -42,6 +42,7 @@ private:
 	bool SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
 	bool SelectLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
 	void SetActiveLoopRegion(int32 CuePointID);
+	void SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing);
 	static FVector2D GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry);
 
 	TArray<TRange<float>> InteractionRanges;
@@ -98,6 +99,9 @@ private:
 	float LabelFontSize = WaveformTransformationWidgetSharedDefaults::DefaultLabelFontSize;
 
 	TSharedPtr<IPropertyHandle> MarkersHandle;
+	TSharedPtr<IPropertyHandle> StartLoopTimeHandle;
+	TSharedPtr<IPropertyHandle> EndLoopTimeHandle;
+	TSharedPtr<IPropertyHandle> IsPreviewingLoopRegionHandle;
 
 	TWeakPtr<SWindow> CreateLoopMenuWindow;
 	const TArray<int32> SizeIncrements = { 1, 10, 50, 100 };

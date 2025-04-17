@@ -28,6 +28,13 @@ namespace Audio
 		uint32 NumEditedSamples = 0;
 	};
 
+	enum class ETransformationPriority : uint8
+	{
+		None = 0,
+		Low,
+		High
+	};
+
 	/*
 	 * Base class for the object that processes waveform data
 	 * Pass tweakable variables from its paired settings UObject in the constructor in UWaveformTransformationBase::CreateTransformation
@@ -42,7 +49,7 @@ namespace Audio
 		virtual void ProcessAudio(FWaveformTransformationWaveInfo& InOutWaveInfo) const {};
 		
 		virtual bool SupportsRealtimePreview() const { return false; }
-		virtual bool CanChangeFileLength() const { return false; }
+		virtual constexpr ETransformationPriority FileChangeLengthPriority() const { return ETransformationPriority::None; }
 		virtual bool CanChangeChannelCount() const { return false; }
 
 		virtual ~IWaveTransformation() {};
@@ -102,6 +109,8 @@ struct FWaveTransformUObjectConfiguration
 	float StartTime = 0.f; 
 	float EndTime = -1.f; 
 	TArray<FSoundWaveCuePoint> WaveCues; // List of cues parsed from the wave file
+	bool bIsPreviewingLoopRegion = false;
+	bool bCachedSoundWaveLoopState = false;
 };
 
 #if WITH_EDITORONLY_DATA
@@ -122,6 +131,25 @@ public:
 	virtual Audio::FTransformationPtr CreateTransformation() const { return nullptr; }
 	virtual void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) {};
 	virtual void OverwriteTransformation() {};
+	virtual constexpr Audio::ETransformationPriority GetTransformationPriority() const { return Audio::ETransformationPriority::None; }
+
+	// Sort to ensure proper order of operation for audio processing
+	static void SortTransformationsArray(TArray<TObjectPtr<UWaveformTransformationBase>>& InOutTransformations) 
+	{
+		Algo::Sort(InOutTransformations, [](const TObjectPtr<UWaveformTransformationBase>& TransformationA, const TObjectPtr<UWaveformTransformationBase>& TransformationB)
+			{
+				if ((!TransformationA && TransformationB) || (!TransformationA && !TransformationB))
+				{
+					return false;
+				}
+				else if (TransformationA && !TransformationB)
+				{
+					return true;
+				}
+
+				return TransformationA->GetTransformationPriority() > TransformationB->GetTransformationPriority();
+			});
+	}
 	
 #if WITH_EDITOR
 	virtual void OverwriteSoundWaveData(USoundWave& InOutSoundWave) {};

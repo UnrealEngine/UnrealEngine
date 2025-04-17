@@ -16,7 +16,7 @@ public:
 	virtual void ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const override;
 
 	virtual bool SupportsRealtimePreview() const override { return true; }
-	virtual bool CanChangeFileLength() const override { return true; }
+	virtual constexpr Audio::ETransformationPriority FileChangeLengthPriority() const override { return Audio::ETransformationPriority::High; }
 
 private:
 	TArray<TStrongObjectPtr<class USoundEffectSourcePreset>> Presets;

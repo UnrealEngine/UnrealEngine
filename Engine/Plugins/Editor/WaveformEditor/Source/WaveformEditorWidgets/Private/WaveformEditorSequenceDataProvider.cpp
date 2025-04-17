@@ -120,7 +120,6 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 		TransformationInfo.SampleRate = ImportedSampleRate;
 
 		TArray<Audio::FTransformationPtr> Transformations = CreateTransformations();
-
 		const bool bChainChangesFileLength = CanChainChangeFileLength(Transformations);
 
 		for (int32 i = 0; i < Transformations.Num(); ++i)
@@ -139,17 +138,23 @@ void FWaveformEditorSequenceDataProvider::GenerateSequenceDataInternal()
 
 			}
 
-			FirstEditedSample += TransformationInfo.StartFrameOffset;
-			LastEditedSample = TransformationInfo.NumEditedSamples <= 0 ? LastEditedSample : FirstEditedSample + TransformationInfo.NumEditedSamples;
-
 			if (bChainChangesFileLength)
 			{
+				FirstEditedSample += TransformationInfo.StartFrameOffset;
+
+				//Prevent a lower priority transformation from setting the LastEditedSample past the end of higher priority transformations
+				if (Transformations[i]->FileChangeLengthPriority() == Audio::ETransformationPriority::High
+					|| (Transformations[i]->FileChangeLengthPriority() != Audio::ETransformationPriority::None
+						&& FirstEditedSample + TransformationInfo.NumEditedSamples < LastEditedSample))
+				{
+					LastEditedSample = TransformationInfo.NumEditedSamples <= 0 ? LastEditedSample : FirstEditedSample + TransformationInfo.NumEditedSamples;
+				}
+			
 				check(LastEditedSample > FirstEditedSample);
 				const int32 EditedBufferSize = LastEditedSample - FirstEditedSample;
 				FMemory::Memcpy(&OutputBuffer.GetData()[FirstEditedSample], TransformationsBuffer.GetData(), EditedBufferSize * sizeof(float));
 			}
 
-			TransformationInfo.StartFrameOffset = 0;
 			TransformationInfo.NumEditedSamples = 0;
 		}
 
@@ -214,7 +219,10 @@ TArray<Audio::FTransformationPtr> FWaveformEditorSequenceDataProvider::CreateTra
 
 	for (const TObjectPtr<UWaveformTransformationBase>& TransformationBase : TransformationsToRender)
 	{
-		TransformationPtrs.Add(TransformationBase->CreateTransformation());
+		if(TransformationBase)
+		{
+			TransformationPtrs.Add(TransformationBase->CreateTransformation());
+		}
 	}
 
 	return TransformationPtrs;
@@ -226,7 +234,7 @@ const bool FWaveformEditorSequenceDataProvider::CanChainChangeFileLength(const T
 
 	for (const Audio::FTransformationPtr& Transformation : TransformationChain)
 	{
-		bCanChainChangeFileLength |= Transformation->CanChangeFileLength();
+		bCanChainChangeFileLength |= Transformation->FileChangeLengthPriority() != Audio::ETransformationPriority::None;
 	}
 
 	return bCanChainChangeFileLength;

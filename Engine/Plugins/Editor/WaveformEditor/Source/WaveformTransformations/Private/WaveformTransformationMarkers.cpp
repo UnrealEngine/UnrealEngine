@@ -3,6 +3,76 @@
 #include "WaveformTransformationMarkers.h"
 #include "Sound/SoundWave.h"
 
+DEFINE_LOG_CATEGORY(LogWaveformTransformationMarkers);
+
+FWaveTransformationMarkers::FWaveTransformationMarkers(double InStartLoopTime, double InEndLoopTime)
+: StartLoopTime(InStartLoopTime)
+, EndLoopTime(InEndLoopTime){}
+
+void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWaveInfo& InOutWaveInfo) const
+{
+	check(InOutWaveInfo.SampleRate > 0.f && InOutWaveInfo.Audio != nullptr);
+
+	Audio::FAlignedFloatBuffer& InputAudio = *InOutWaveInfo.Audio;
+
+	if (InputAudio.Num() == 0)
+	{
+		return;
+	}
+
+	check(StartLoopTime >= 0);
+	check(InOutWaveInfo.NumChannels > 0);
+
+	const int32 StartSampleOffset = InOutWaveInfo.StartFrameOffset;
+
+	int32 StartSample = FMath::RoundToInt32(StartLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
+	StartSample = FMath::Max(0, StartSample - StartSampleOffset);
+
+	if (StartSample > InputAudio.Num())
+	{
+		return;
+	}
+	
+	int32 EndSample = InputAudio.Num() - 1;
+
+	if (EndLoopTime > 0.f)
+	{
+		const int32 EndFrame = FMath::RoundToInt32(EndLoopTime * InOutWaveInfo.SampleRate) * InOutWaveInfo.NumChannels;
+		EndSample = FMath::Max(StartSample, EndFrame - 1 - StartSampleOffset);
+
+		// EndLoopTime can be beyond the length of the file if there is a Trim
+		if (EndSample > InputAudio.Num() - 1)
+		{
+			EndSample = InputAudio.Num() - 1;
+			UE_LOG(LogWaveformTransformationMarkers, Warning, TEXT("Cutting a loop point with a trim!"));
+		}
+
+		EndSample = FMath::Min(EndSample, InputAudio.Num() - 1);
+	}
+
+	const int32 FinalSize = EndSample - StartSample + 1;
+
+	InOutWaveInfo.StartFrameOffset = StartSample - (StartSample % InOutWaveInfo.NumChannels);
+	InOutWaveInfo.NumEditedSamples = FinalSize;
+
+	// Audio needs no trimming
+	if (FinalSize == InputAudio.Num())
+	{
+		return;
+	}
+
+	// Apply trim to the audio to audition the desired loop region
+	TArray<float> TempBuffer;
+	TempBuffer.AddUninitialized(FinalSize);
+
+	FMemory::Memcpy(TempBuffer.GetData(), &InputAudio[StartSample], FinalSize * sizeof(float));
+
+	InputAudio.Empty();
+	InputAudio.AddUninitialized(FinalSize);
+
+	FMemory::Memcpy(InputAudio.GetData(), TempBuffer.GetData(), FinalSize * sizeof(float));
+}
+
 UWaveformTransformationMarkers::UWaveformTransformationMarkers(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	if(Markers == nullptr)
@@ -13,13 +83,29 @@ UWaveformTransformationMarkers::UWaveformTransformationMarkers(const FObjectInit
 
 Audio::FTransformationPtr UWaveformTransformationMarkers::CreateTransformation() const
 {
-	return MakeUnique<FWaveTransformationMarkers>();
+	return MakeUnique<FWaveTransformationMarkers>(StartLoopTime, EndLoopTime);
 }
 
 void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration)
 {
 	check(Markers != nullptr);
 	Markers->InitMarkersIfNotSet(InOutConfiguration.WaveCues);
+
+	if (!bCachedIsPreviewingLoopRegion)
+	{
+		bCachedSoundWaveLoopState = InOutConfiguration.bCachedSoundWaveLoopState;
+		EndLoopTime = -1;
+	}
+	else
+	{
+		InOutConfiguration.StartTime = StartLoopTime;
+	}
+
+	// Update after setting bCachedSoundWaveLoopState so bCachedSoundWaveLoopState isn't overwritten
+	bCachedIsPreviewingLoopRegion = bIsPreviewingLoopRegion;
+
+	InOutConfiguration.bIsPreviewingLoopRegion = bIsPreviewingLoopRegion;
+	InOutConfiguration.bCachedSoundWaveLoopState = bCachedSoundWaveLoopState;
 }
 
 void UWaveformTransformationMarkers::OverwriteTransformation()
@@ -65,13 +151,13 @@ void UWaveformTransformationMarkers::OverwriteSoundWaveData(USoundWave& InOutSou
 	// If this is the first Marker transformation, overwrite the soundwave original SoundWaveCuePoints
 	if (ThisTransformationNumber == 1)
 	{
-		InOutSoundWave.SetSoundWaveCuePoints(Markers->WaveCues);
+		InOutSoundWave.SetSoundWaveCuePoints(Markers->CuesAndLoops);
 	}
 	// Handles the case if there are multiple marker transformations to preserve all marker "tracks"
 	else
 	{
 		TArray<FSoundWaveCuePoint> SoundWaveCuePoints(InOutSoundWave.GetSoundWaveCuePoints());
-		SoundWaveCuePoints.Append(Markers->WaveCues);
+		SoundWaveCuePoints.Append(Markers->CuesAndLoops);
 		
 		InOutSoundWave.SetSoundWaveCuePoints(SoundWaveCuePoints);
 	}
@@ -80,7 +166,7 @@ void UWaveformTransformationMarkers::OverwriteSoundWaveData(USoundWave& InOutSou
 void UWaveformTransformationMarkers::GetTransformationInfo(FWaveformTransformationInfo& InOutTransformationInfo) const
 {
 	check(Markers != nullptr);
-	InOutTransformationInfo.AllCuePoints.Append(Markers->WaveCues);
+	InOutTransformationInfo.AllCuePoints.Append(Markers->CuesAndLoops);
 }
 
 void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -88,20 +174,20 @@ void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveCueArray, WaveCues) && WaveCues.Num() > 0 &&
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveCueArray, CuesAndLoops) && CuesAndLoops.Num() > 0 &&
 		(PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::ResetToDefault | 
 			EPropertyChangeType::Unspecified | EPropertyChangeType::Redirected)))
 	{
 		int32 LargestCuePointID = 1;
-		for (int32 Index = WaveCues.Num()-1; Index >= 0; Index--)
+		for (int32 Index = CuesAndLoops.Num()-1; Index >= 0; Index--)
 		{
-			if (WaveCues[Index].CuePointID >= LargestCuePointID)
+			if (CuesAndLoops[Index].CuePointID >= LargestCuePointID)
 			{
-				LargestCuePointID = WaveCues[Index].CuePointID + 1;
+				LargestCuePointID = CuesAndLoops[Index].CuePointID + 1;
 			}
 		}
 		//Elements can be inserted at any index in the array
-		for (FSoundWaveCuePoint& CuePoint : WaveCues)
+		for (FSoundWaveCuePoint& CuePoint : CuesAndLoops)
 		{
 			if (CuePoint.CuePointID == INDEX_NONE)
 			{
@@ -116,14 +202,14 @@ void UWaveCueArray::InitMarkersIfNotSet(const TArray<FSoundWaveCuePoint>& InMark
 	//Prevent USoundWave from overwriting the Transformation unintentionally
 	if (!bIsInitialized)
 	{
-		WaveCues = InMarkers;
+		CuesAndLoops = InMarkers;
 		bIsInitialized = true;
 	}
 }
 
 void UWaveCueArray::Reset()
 {
-	WaveCues.Empty();
+	CuesAndLoops.Empty();
 	bIsInitialized = false;
 }
 #endif

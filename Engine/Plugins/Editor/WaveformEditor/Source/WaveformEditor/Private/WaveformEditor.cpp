@@ -130,6 +130,15 @@ FWaveformEditor::~FWaveformEditor()
 	{
 		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
 	}
+
+	if (TransformationChainConfig.bIsPreviewingLoopRegion)
+	{
+		// Note: if the user doesn't save the soundwave asset, bLooping will not be reset.
+		check(SoundWave);
+		SoundWave->Modify();
+		SoundWave->bLooping = TransformationChainConfig.bCachedSoundWaveLoopState;
+		SoundWave->PostEditChange();
+	}
 }
 
 void FWaveformEditor::AddDefaultTransformations()
@@ -350,7 +359,7 @@ void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 
 	SoundWave->Modify();
 
-	for (FSoundWaveCuePoint CuePoint : MarkerTransformation->Markers->WaveCues)
+	for (FSoundWaveCuePoint CuePoint : MarkerTransformation->Markers->CuesAndLoops)
 	{
 		if (CuePoint.CuePointID > HighestCueID)
 		{
@@ -368,7 +377,7 @@ void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 		NewCuePoint.FrameLength = SoundWave->TotalSamples * 0.1; // Default loop region to 10% of samples for easier tuning
 	}
 
-	MarkerTransformation->Markers->WaveCues.Add(NewCuePoint);
+	MarkerTransformation->Markers->CuesAndLoops.Add(NewCuePoint);
 	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
 }
 
@@ -384,11 +393,11 @@ void FWaveformEditor::DeleteMarker()
 		return; // No cue to selected
 	}
 
-	for (int i = 0; i < MarkerTransformation->Markers->WaveCues.Num(); i++)
+	for (int i = 0; i < MarkerTransformation->Markers->CuesAndLoops.Num(); i++)
 	{
-		if (CueToDelete == MarkerTransformation->Markers->WaveCues[i].CuePointID)
+		if (CueToDelete == MarkerTransformation->Markers->CuesAndLoops[i].CuePointID)
 		{
-			MarkerTransformation->Markers->WaveCues.RemoveAt(i);
+			MarkerTransformation->Markers->CuesAndLoops.RemoveAt(i);
 			MarkerTransformation->Markers->SelectedCue = INDEX_NONE;
 			break;
 		}
