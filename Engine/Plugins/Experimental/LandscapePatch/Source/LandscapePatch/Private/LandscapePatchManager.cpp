@@ -532,8 +532,7 @@ void ALandscapePatchManager::MigrateToPrioritySystemAndDeleteInternal(bool bAllo
 		{
 			// Create the ULandscapePatchEditLayer in advance, if needed.  This prevents BindToLandscape from triggering the
 			// modal UI window for choosing the new layer index.
-			const FLandscapeLayer* LayerStruct = OwningLandscape->FindLayerOfTypeConst(ULandscapePatchEditLayer::StaticClass());
-			ULandscapePatchEditLayer* Layer = LayerStruct ? Cast<ULandscapePatchEditLayer>(LayerStruct->EditLayer) : nullptr;
+			const ULandscapeEditLayerBase* Layer = Cast<ULandscapePatchEditLayer>(OwningLandscape->FindEditLayerOfTypeConst(ULandscapePatchEditLayer::StaticClass()));
 
 			if (!Layer)
 			{

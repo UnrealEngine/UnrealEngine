@@ -380,28 +380,28 @@ void FLandscapeConfigHelper::CopyRegionToComponent(ULandscapeInfo* InLandscapeIn
 		}
 		InComponent->InitHeightmapData(HeightInitData, false);
 
-		for (const FLandscapeLayer& LandscapeLayer : InLandscapeInfo->LandscapeActor->GetLayersConst())
+		for (const ULandscapeEditLayerBase* LandscapeEditLayer : InLandscapeInfo->LandscapeActor->GetEditLayersConst())
 		{		
-			check(LandscapeLayer.EditLayer != nullptr);
-			if (!LandscapeLayer.EditLayer->NeedsPersistentTextures())
+			check(LandscapeEditLayer != nullptr);
+			if (!LandscapeEditLayer->NeedsPersistentTextures())
 			{
 				continue;
 			}
 
 			TMap<UTexture2D*, UTexture2D*> CreatedTextures;
-			InComponent->AddDefaultLayerData(LandscapeLayer.EditLayer->GetGuid(), { InComponent }, CreatedTextures);
+			InComponent->AddDefaultLayerData(LandscapeEditLayer->GetGuid(), { InComponent }, CreatedTextures);
 
 			// No need to copy the persistent textures if they are not manually edited (e.g. fully procedural layers with persistent textures : e.g. the splines layer) :
-			if (!LandscapeLayer.EditLayer->SupportsEditingTools())
+			if (!LandscapeEditLayer->SupportsEditingTools())
 			{
 				continue;
 			}
 
 			SrcWeightData.Empty();
-			ExtractLandscapeData(InLandscapeInfo, InRegion, LandscapeLayer.EditLayer->GetGuid(), SrcHeightData, SrcWeightData);
+			ExtractLandscapeData(InLandscapeInfo, InRegion, LandscapeEditLayer->GetGuid(), SrcHeightData, SrcWeightData);
 			CopyData(SrcHeightData, NewHeightData, InRegion, NewRegion, bInResample);
 
-			FScopedSetLandscapeEditingLayer LayerScope(NewLandscapeInfo->LandscapeActor.Get(), LandscapeLayer.EditLayer->GetGuid());
+			FScopedSetLandscapeEditingLayer LayerScope(NewLandscapeInfo->LandscapeActor.Get(), LandscapeEditLayer->GetGuid());
 			{
 				FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
 				LandscapeEdit.SetHeightData(NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewHeightData.GetData(), 0, false);

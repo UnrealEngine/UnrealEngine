@@ -41,7 +41,7 @@ class ILandscapeEdModeInterface
 public:
 	virtual void PostUpdateLayerContent() = 0;
 	virtual ELandscapeToolTargetType GetLandscapeToolTargetType() const = 0;
-	virtual const FLandscapeLayer* GetLandscapeSelectedLayer() const = 0;
+	virtual const ULandscapeEditLayerBase* GetLandscapeSelectedLayer() const = 0;
 	virtual ULandscapeLayerInfoObject* GetSelectedLandscapeLayerInfo() const = 0;
 	virtual void OnCanHaveLayersContentChanged() = 0;
 };

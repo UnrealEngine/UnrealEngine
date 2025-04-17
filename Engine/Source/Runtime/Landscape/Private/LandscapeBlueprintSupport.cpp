@@ -24,14 +24,14 @@ void ALandscapeProxy::EditorApplySpline(USplineComponent* InSplineComponent, flo
 	{
 		if (ALandscape* Landscape = GetLandscapeInfo()->LandscapeActor.Get())
 		{
-			const FLandscapeLayer* Layer = Landscape->GetLayerConst(EditLayerName);
-			if (Landscape->HasLayersContent() && (Layer == nullptr))
+			const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(EditLayerName);
+			if (Landscape->HasLayersContent() && (EditLayer == nullptr))
 			{
 				UE_LOG(LogLandscape, Error, TEXT("Invalid landscape edit layer name (\"%s\") for Edit Layers-enabled landscape. Cannot apply spline. "), *EditLayerName.ToString());
 				return;
 			}
 
-			FScopedSetLandscapeEditingLayer Scope(Landscape, Layer ? Layer->EditLayer->GetGuid() : FGuid(), [=] { Landscape->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All); });
+			FScopedSetLandscapeEditingLayer Scope(Landscape, EditLayer ? EditLayer->GetGuid() : FGuid(), [=] { Landscape->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All); });
 
 			TArray<FLandscapeSplineInterpPoint> Points;
 			LandscapeSplineRaster::FPointifyFalloffs Falloffs(StartSideFalloff, EndSideFalloff);

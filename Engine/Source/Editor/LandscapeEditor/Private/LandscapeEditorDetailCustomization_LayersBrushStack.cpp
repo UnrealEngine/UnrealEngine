@@ -87,8 +87,8 @@ void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::GenerateChildContent(ID
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
 	{
 		const int32 BrushCount = LandscapeEdMode->GetBrushesForCurrentLayer().Num();
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetCurrentLayerConst();
-		check(Layer != nullptr && Layer->EditLayer != nullptr);
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetCurrentEditLayerConst();
+		check(EditLayer != nullptr);
 
 		TSharedPtr<SDragAndDropVerticalBox> BrushesList = SNew(SDragAndDropVerticalBox)
 			.OnCanAcceptDropAdvanced(this, &FLandscapeEditorCustomNodeBuilder_LayersBrushStack::HandleCanAcceptDrop)
@@ -109,7 +109,7 @@ void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::GenerateChildContent(ID
 
 		// Display a disabled message when the current edit layer does not support BP brushes
 		const FText DisabledToolTip = FText::Format(LOCTEXT("LandscapeEditLayerBlueprintBrushes_Disabled", "The type of layer {0} ({1}) doesn't support blueprint brushes."),
-			FText::FromName(Layer->EditLayer->GetName()), Layer->EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 
 		const TSharedPtr<SWidget> ErrorMessage = SNew(SMultiLineEditableTextBox)
 			.IsReadOnly(true)
@@ -121,7 +121,7 @@ void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::GenerateChildContent(ID
 		ChildrenBuilder.AddCustomRow(LOCTEXT("LandscapeEditLayerBlueprintBrushes", "Edit Layer Blueprint Brushes"))
 			.WholeRowContent()
 			[
-				Layer->EditLayer->SupportsBlueprintBrushes() ? BrushesListWidget.ToSharedRef() : ErrorMessage.ToSharedRef()
+				EditLayer->SupportsBlueprintBrushes() ? BrushesListWidget.ToSharedRef() : ErrorMessage.ToSharedRef()
 			];
 
 		for (int32 i = 0; i < BrushCount; ++i)
@@ -518,11 +518,8 @@ FReply FLandscapeEditorCustomNodeBuilder_LayersBrushStack::HandleDragDetected(co
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		if (const FLandscapeLayer* Layer = LandscapeEdMode->GetCurrentLayerConst())
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetCurrentEditLayerConst())
 		{
-			const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-			check(EditLayer != nullptr);
-
 			const TArray<ALandscapeBlueprintBrushBase*>& BrushStack = LandscapeEdMode->GetBrushesForCurrentLayer();
 			if (!EditLayer->IsLocked() && BrushStack.IsValidIndex(SlotIndex))
 			{

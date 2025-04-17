@@ -45,7 +45,7 @@ private:
 	/* The list view of WidgetLayerList. */
 	TSharedPtr<SWidgetLayerListView> LayerListView;
 
-	/* Array of FWidgetLayerListItem, which contains FLandscapeLayer* in addition to intermediate data.
+	/* Array of FWidgetLayerListItem, which contains ULandscapeEditLayerBase* in addition to intermediate data.
 	 * Note: This array is a UI reflection of LayerList but the order is the reverse order of LayerList */
 	TArray<TSharedPtr<FWidgetLayerListItem>> WidgetLayerList;
 

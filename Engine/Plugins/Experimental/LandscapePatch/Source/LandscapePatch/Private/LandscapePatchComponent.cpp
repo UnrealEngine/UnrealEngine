@@ -211,8 +211,8 @@ void ULandscapePatchComponent::CheckForErrors()
 
 	if (EditLayerGuid.IsValid())
 	{
-		const FLandscapeLayer* Layer = nullptr;
-		if (!Landscape.IsValid() || !Landscape->CanHaveLayersContent() || (Layer = Landscape->GetLayerConst(EditLayerGuid)) == nullptr)
+		const ULandscapeEditLayerBase* LocalEditLayer = nullptr;
+		if (!Landscape.IsValid() || !Landscape->CanHaveLayersContent() || (LocalEditLayer = Landscape->GetEditLayerConst(EditLayerGuid)) == nullptr)
 		{
 			FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
@@ -226,7 +226,7 @@ void ULandscapePatchComponent::CheckForErrors()
 				FixBindings();
 			})));
 		}
-		else if (Cast<ULandscapePatchEditLayer>(Layer->EditLayer) == nullptr)
+		else if (Cast<ULandscapePatchEditLayer>(LocalEditLayer) == nullptr)
 		{
 			FMessageLog("MapCheck").Warning()
 			->AddToken(FUObjectToken::Create(this))
@@ -817,31 +817,31 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 	}
 
 	Modify(false);
-	ULandscapePatchEditLayer* PreviousLayer = EditLayer.Get();
+	ULandscapePatchEditLayer* PreviousEditLayer = EditLayer.Get();
 
-	const FLandscapeLayer* LayerStruct = nullptr;
+	ULandscapeEditLayerBase* NewEditLayer = nullptr;
 
 	// See if the layer is in our current landscape
 	if (Landscape.Get())
 	{
-		LayerStruct = Landscape->GetLayerConst(Guid);
-		if (!LayerStruct && !bGaveMismatchedLandscapeWarning)
+		NewEditLayer = Landscape->GetEditLayer(Guid);
+		if (!NewEditLayer && !bGaveMismatchedLandscapeWarning)
 		{
 			UE_LOG(LogLandscapePatch, Warning, TEXT("Mismatch between landscape and layer Guid in patch."));
 			bGaveMismatchedLandscapeWarning = true;
 		}
 	}
 	
-	// If the layer wasn't in the current landscape, see if it's in some other landsape
-	if (!LayerStruct)
+	// If the layer wasn't in the current landscape, see if it's in some other landscape
+	if (!NewEditLayer)
 	{
 		UWorld* World = GetWorld();
 		if (ensure(World))
 		{
 			for (TActorIterator<ALandscape> LandscapeIterator(World); LandscapeIterator; ++LandscapeIterator)
 			{
-				LayerStruct = LandscapeIterator->GetLayerConst(Guid);
-				if (LayerStruct)
+				NewEditLayer = LandscapeIterator->GetEditLayer(Guid);
+				if (NewEditLayer)
 				{
 					// Found!
 					// Note that the layer we found might be of an incorrect type, so it's arguable whether landscape
@@ -858,7 +858,7 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 		Modify();  // Changing the guid, so mark the package dirty.
 	}
 
-	EditLayer = Cast<ULandscapePatchEditLayer>(LayerStruct ? LayerStruct->EditLayer : nullptr);
+	EditLayer = Cast<ULandscapePatchEditLayer>(NewEditLayer);
 	EditLayerGuid = Guid;
 	DetailPanelLayerGuid = Guid.ToString();
 	DetailPanelLayerName =
@@ -866,10 +866,10 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 		? EditLayer->GetName().ToString()
 		: TEXT("-Layer Not Found-");
 
-	if (PreviousLayer && EditLayer != PreviousLayer)
+	if (PreviousEditLayer && EditLayer != PreviousEditLayer)
 	{
-		PreviousLayer->NotifyOfPatchRemoval(this);
-		PreviousLayer->RequestLandscapeUpdate();
+		PreviousEditLayer->NotifyOfPatchRemoval(this);
+		PreviousEditLayer->RequestLandscapeUpdate();
 	}
 
 	if (EditLayer.IsValid() && IsPatchInWorld())
@@ -933,23 +933,24 @@ bool ULandscapePatchComponent::BindToLandscape(ALandscape* LandscapeIn)
 	}
 	ResetPatchManager();
 
-	const FLandscapeLayer* LayerStruct = nullptr;
-	ULandscapePatchEditLayer* Layer = nullptr;
+	const ULandscapeEditLayerBase* LocalEditLayer = nullptr;
+	const ULandscapePatchEditLayer* PatchEditLayer = nullptr;
+
 	if (EditLayerGuid.IsValid())
 	{
 		// See if this layer is here and of the appropriate type
-		LayerStruct = LandscapeIn->GetLayerConst(EditLayerGuid);
-		Layer = LayerStruct ? Cast<ULandscapePatchEditLayer>(LayerStruct->EditLayer) : nullptr;
+		LocalEditLayer = LandscapeIn->GetEditLayerConst(EditLayerGuid);
+		PatchEditLayer = LocalEditLayer ? Cast<ULandscapePatchEditLayer>(LocalEditLayer) : nullptr;
 	}
-	if (!Layer)
+	if (!PatchEditLayer)
 	{
 		// See if we have any layer of the appropriate type
-		LayerStruct = LandscapeIn->FindLayerOfTypeConst(ULandscapePatchEditLayer::StaticClass());
-		Layer = LayerStruct ? Cast<ULandscapePatchEditLayer>(LayerStruct->EditLayer) : nullptr;
+		LocalEditLayer = LandscapeIn->FindEditLayerOfTypeConst(ULandscapePatchEditLayer::StaticClass());
+		PatchEditLayer = LocalEditLayer ? Cast<ULandscapePatchEditLayer>(LocalEditLayer) : nullptr;
 	}
 
 	// If we couldn't find an appropriate layer, make a new one
-	if (!Layer && IsPatchInWorld() 
+	if (!PatchEditLayer && IsPatchInWorld() 
 		// We don't want to create a layer if this is the preview, because that will make the layer insertion
 		// not transactable, and we're not going to delete the layer if we don't complete the drop.
 		&& !IsPatchPreview())
@@ -959,12 +960,12 @@ bool ULandscapePatchComponent::BindToLandscape(ALandscape* LandscapeIn)
 
 		ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
 		int32 LayerIndex = LandscapeModule.GetLandscapeEditorServices()->GetOrCreateEditLayer(PatchLayerName, LandscapeIn, ULandscapePatchEditLayer::StaticClass());
-		LayerStruct = LandscapeIn->GetLayerConst(LayerIndex);
+		LocalEditLayer = LandscapeIn->GetEditLayerConst(LayerIndex);
 
-		Layer = LayerStruct ? Cast<ULandscapePatchEditLayer>(LayerStruct->EditLayer) : nullptr;
+		PatchEditLayer = LocalEditLayer ? Cast<ULandscapePatchEditLayer>(LocalEditLayer) : nullptr;
 	}
 
-	if (!Layer)
+	if (!PatchEditLayer)
 	{
 		// This happens if we failed to find a layer and either the patch was a preview, or IsPatchInWorld was false
 		// (the latter has happened while doing a SaveAs on a level).
@@ -972,7 +973,7 @@ bool ULandscapePatchComponent::BindToLandscape(ALandscape* LandscapeIn)
 		return false;
 	}
 
-	return BindToEditLayer(LayerStruct->EditLayer->GetGuid());
+	return BindToEditLayer(LocalEditLayer->GetGuid());
 }
 
 bool ULandscapePatchComponent::BindToAnyLandscape()
@@ -1012,8 +1013,8 @@ void ULandscapePatchComponent::UpdateEditLayerFromDetailPanelLayerName()
 		return;
 	}
 
-	const FLandscapeLayer* Layer = Landscape->GetLayerConst(*DetailPanelLayerName);
-	SetEditLayerGuid(Layer ? Layer->EditLayer->GetGuid() : FGuid());
+	const ULandscapeEditLayerBase* CurrentEditLayer = Landscape->GetEditLayerConst(*DetailPanelLayerName);
+	SetEditLayerGuid(CurrentEditLayer ? CurrentEditLayer->GetGuid() : FGuid());
 }
 
 void ULandscapePatchComponent::FixBindings()
@@ -1151,11 +1152,11 @@ const TArray<FString> ULandscapePatchComponent::GetLayerOptions()
 	// Get the layer names from our landscape
 	if (Landscape.IsValid())
 	{
-		for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
+		for (const ULandscapeEditLayerBase* CurrentEditLayer : Landscape->GetEditLayersConst())
 		{
-			if (Layer.EditLayer->IsA<ULandscapePatchEditLayer>())
+			if (CurrentEditLayer->IsA<ULandscapePatchEditLayer>())
 			{
-				Options.Add(Layer.EditLayer->GetName().ToString());
+				Options.Add(CurrentEditLayer->GetName().ToString());
 			}
 		}
 	}

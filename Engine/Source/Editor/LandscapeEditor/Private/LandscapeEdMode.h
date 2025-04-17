@@ -394,7 +394,7 @@ public:
 	/** ILandscapeEdModeInterface */
 	virtual void PostUpdateLayerContent() override;
 	virtual ELandscapeToolTargetType GetLandscapeToolTargetType() const override;
-	virtual const FLandscapeLayer* GetLandscapeSelectedLayer() const override;
+	virtual const ULandscapeEditLayerBase* GetLandscapeSelectedLayer() const override;
 	virtual ULandscapeLayerInfoObject* GetSelectedLandscapeLayerInfo() const override;
 	virtual void OnCanHaveLayersContentChanged() override;
 
@@ -589,16 +589,15 @@ public:
 	void SetCurrentLayer(int32 InLayerIndex);
 	int32 GetCurrentLayerIndex() const;
 	ALandscape* GetLandscape() const;
-	const struct FLandscapeLayer* GetLayerConst(int32 InLayerIndex) const;
 	bool CanRenameLayerTo(int32 InLayerIndex, const FName& InNewName) const;
 	ULandscapeEditLayerBase* GetEditLayer(int32 InLayerIndex) const;
 	const ULandscapeEditLayerBase* GetEditLayerConst(int32 InLayerIndex) const;
 	bool IsLayerAlphaVisible(int32 InLayerIndex) const;
-	const struct FLandscapeLayer* GetCurrentLayerConst() const;
+	const ULandscapeEditLayerBase* GetCurrentEditLayerConst() const;
 	FGuid GetCurrentLayerGuid() const;
 	void UpdateLandscapeSplines(bool bUpdateOnlySelected = false);
 	void AutoUpdateDirtyLandscapeSplines();
-	bool CanEditLayer(FText* Reason = nullptr, const FLandscapeLayer* InLayer = nullptr);
+	bool CanEditLayer(FText* Reason = nullptr, const ULandscapeEditLayerBase* InLayer = nullptr);
 
 	void AddBrushToCurrentLayer(class ALandscapeBlueprintBrushBase* InBrush);
 	void RemoveBrushFromCurrentLayer(int32 InBrushIndex);

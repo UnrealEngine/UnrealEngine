@@ -537,15 +537,12 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
 	if (Landscape && LandscapeEdMode && LandscapeEdMode->DoesCurrentToolAffectEditLayers())
 	{
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
 		FMenuBuilder MenuBuilder(true, nullptr);
 		MenuBuilder.BeginSection("LandscapeEditorLayerActions", LOCTEXT("LandscapeEditorLayerActions.Heading", "Edit Layers"));
 		{
-			if (Layer)
+			if (EditLayer)
 			{
-				const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-				check(EditLayer != nullptr);
-
 				// Rename Layer
 				FUIAction RenameLayerAction = FUIAction(
 					FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_Layers::RenameLayer, InLayerIndex),
@@ -600,9 +597,9 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 
 		MenuBuilder.BeginSection("LandscapeEditorLayerVisibility", LOCTEXT("LandscapeEditorLayerVisibility.Heading", "Visibility"));
 		{
-			if (Layer)
+			if (EditLayer)
 			{
-				if (Layer->EditLayer->IsVisible())
+				if (EditLayer->IsVisible())
 				{
 					// Hide Selected Layer
 					FUIAction HideSelectedLayerAction = FUIAction(FExecuteAction::CreateSPLambda(this, [this, InLayerIndex] { OnToggleVisibility(InLayerIndex); }),
@@ -655,14 +652,12 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_Layers::OnLayerContextMenu
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanRenameLayer(int32 InLayerIndex, FText& OutReason) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
-
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
 
 	if (EditLayer->IsLocked())
 	{
@@ -686,14 +681,12 @@ void FLandscapeEditorCustomNodeBuilder_Layers::RenameLayer(int32 InLayerIndex)
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayerOnLayer(int32 InLayerIndex, ULandscapeLayerInfoObject* InLayerInfo, FText& OutReason) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
-
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
 
 	// Visibility case : 
 	if (InLayerInfo->LayerName == UMaterialExpressionLandscapeVisibilityMask::ParameterName)
@@ -701,7 +694,7 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayerOnLayer(int32 
 		if (!EditLayer->SupportsTargetType(ELandscapeToolTargetType::Visibility))
 		{
 			OutReason = FText::Format(LOCTEXT("ClearTargetLayer_CantClearVisibilityOnLayerType", "Cannot clear visibility : the type of layer {0} ({1}) doesn't support visibility"),
-				FText::FromName(Layer->EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+				FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 			return false;
 		}
 	}
@@ -709,7 +702,7 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayerOnLayer(int32 
 	if (!EditLayer->SupportsTargetType(ELandscapeToolTargetType::Weightmap))
 	{
 		OutReason = FText::Format(LOCTEXT("ClearTargetLayer_CantClearWeightmapOnLayerType", "Cannot clear weightmap : the type of layer {0} ({1}) doesn't support weightmaps"),
-			FText::FromName(Layer->EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
@@ -723,10 +716,10 @@ void FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayerOnLayer(int32 InL
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
 	if (Landscape)
 	{
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-		if (Layer)
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+		if (EditLayer)
 		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearTargetLayer_Message", "The layer {0} : {1} content will be completely cleared.  Continue?"), FText::FromName(Layer->EditLayer->GetName()), FText::FromName(InLayerInfo->LayerName)));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearTargetLayer_Message", "The layer {0} : {1} content will be completely cleared.  Continue?"), FText::FromName(EditLayer->GetName()), FText::FromName(InLayerInfo->LayerName)));
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_TargetClear", "Clear Target Layer"));
@@ -740,14 +733,12 @@ void FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayerOnLayer(int32 InL
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearLayer(int32 InLayerIndex, FText& OutReason) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
-
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
 
 	if (EditLayer->IsLocked())
 	{
@@ -758,7 +749,7 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearLayer(int32 InLayerIndex,
 	if (!EditLayer->SupportsEditingTools())
 	{
 		OutReason = FText::Format(LOCTEXT("ClearLayer_CantClearLayerWithoutPersistentTextures", "Cannot clear an edit layer which doesn't have editable textures (procedural)"),
-			FText::FromName(Layer->EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
@@ -769,14 +760,11 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearLayer(int32 InLayerIndex,
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayersOnLayer(int32 InLayerIndex, ELandscapeClearMode InClearMode, FText& OutReason) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
-
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
 
 	// TODO [jonathan.bard] : Ideally, ELandscapeClearMode should be deprecated and we would treat Visibility and Weightmap separately but for now just keep on treating visibility as a standard weightmap : 
 	if ((InClearMode == ELandscapeClearMode::Clear_Weightmap)
@@ -784,14 +772,14 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayersOnLayer(int32
 		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Visibility))
 	{
 			OutReason = FText::Format(LOCTEXT("ClearTargetLayers_CantClearWeightmapsOnLayerType", "Cannot clear weightmaps : the type of layer {0} ({1}) doesn't support weightmaps"), 
-				FText::FromName(Layer->EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+				FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 			return false;
 	}
 	else if ((InClearMode == ELandscapeClearMode::Clear_Heightmap)
 		&& !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Heightmap))
 	{
 		OutReason = FText::Format(LOCTEXT("ClearTargetLayers_CantClearHeightmapOnLayerType", "Cannot clear heightmap : the type of layer {0} ({1}) doesn't support heightmaps"),
-			FText::FromName(Layer->EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 			return false;
 	}
 	if ((InClearMode == ELandscapeClearMode::Clear_All)
@@ -801,7 +789,7 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanClearTargetLayersOnLayer(int32
 	if ((InClearMode == ELandscapeClearMode::Clear_Heightmap) && !EditLayer->SupportsTargetType(ELandscapeToolTargetType::Heightmap))
 	{
 		OutReason = FText::Format(LOCTEXT("ClearTargetLayers_CantClearOnLayerType", "Cannot clear : the type of layer {0} ({1}) doesn't support heightmaps or weightmaps"),
-			FText::FromName(Layer->EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
@@ -815,10 +803,10 @@ void FLandscapeEditorCustomNodeBuilder_Layers::ClearTargetLayersOnLayer(int32 In
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
 	if (Landscape)
 	{
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-		if (Layer)
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+		if (EditLayer)
 		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearLayer_Message", "The layer {0} content will be completely cleared.  Continue?"), FText::FromName(Layer->EditLayer->GetName())));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_ClearLayer_Message", "The layer {0} content will be completely cleared.  Continue?"), FText::FromName(EditLayer->GetName())));
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Clean", "Clear Layer"));
@@ -837,27 +825,23 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanDeleteLayer(int32 InLayerIndex
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
-	if (!Landscape || Landscape->GetLayersConst().Num() <= 1)
+	if (!Landscape || Landscape->GetEditLayersConst().Num() <= 1)
 	{
 		OutReason = LOCTEXT("DeleteLayer_CantDeleteLastLayer", "The last layer cannot be deleted");
 		return false;
 	}
 
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
-
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
 
 	if (EditLayer->IsLocked())
 	{
 		OutReason = LOCTEXT("DeleteLayer_CantDeleteLocked", "Cannot delete a locked edit layer");
 		return false;
 	}
-
 
 	OutReason = LOCTEXT("DeleteLayer_CanDelete", "Delete the edit layer");
 	return true;
@@ -867,12 +851,12 @@ void FLandscapeEditorCustomNodeBuilder_Layers::DeleteLayer(int32 InLayerIndex)
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
-	if (Landscape && Landscape->GetLayersConst().Num() > 1)
+	if (Landscape && Landscape->GetEditLayersConst().Num() > 1)
 	{
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-		if (Layer)
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+		if (EditLayer)
 		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_DeleteLayer_Message", "The layer {0} will be deleted.  Continue?"), FText::FromName(Layer->EditLayer->GetName())));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_DeleteLayer_Message", "The layer {0} will be deleted.  Continue?"), FText::FromName(EditLayer->GetName())));
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Delete", "Delete Layer"));
@@ -889,7 +873,7 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanCollapseLayer(int32 InLayerInd
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
-	if (!Landscape || Landscape->GetLayersConst().Num() <= 1)
+	if (!Landscape || Landscape->GetEditLayersConst().Num() <= 1)
 	{
 		OutReason = LOCTEXT("Landscape_CollapseLayer_Reason_NotEnoughLayersToCollapse", "Not enough layers to do collapse");
 		return false;
@@ -901,42 +885,43 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanCollapseLayer(int32 InLayerInd
 		return false;
 	}
 	
-	const FLandscapeLayer* TopLayer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	const FLandscapeLayer* BottomLayer = LandscapeEdMode->GetLayerConst(InLayerIndex - 1);
+	const FLandscapeLayer* TopLayer = Landscape->GetLayerConst(InLayerIndex);
+	const FLandscapeLayer* BottomLayer = Landscape->GetLayerConst(InLayerIndex - 1);
 	if ((TopLayer == nullptr) || (BottomLayer == nullptr))
 	{
 		return false;
 	}
 
-	const ULandscapeEditLayerBase* TopEditLayer = TopLayer->EditLayer;
-	const ULandscapeEditLayerBase* BottomEditLayer = BottomLayer->EditLayer;
+	const ULandscapeEditLayerBase* TopEditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+	const ULandscapeEditLayerBase* BottomEditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex - 1);
+
 	check((TopEditLayer != nullptr) && (BottomEditLayer != nullptr));
 
 	if (!TopEditLayer->SupportsCollapsingTo())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_TopLayerDoesntSupportCollapsing", "Cannot collapse layer '{0}' onto layer '{1}'. The type of layer '{0}' ({2}) doesn't support collapsing to another one"), 
-			FText::FromName(TopLayer->EditLayer->GetName()), FText::FromName(BottomLayer->EditLayer->GetName()), TopEditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()), TopEditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
 	if (!BottomEditLayer->SupportsBeingCollapsedAway())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_BottomLayerDoesntSupportCollapsing", "Cannot collapse layer '{0}' onto layer '{1}'. The type of layer '{1}' ({2}) doesn't support being collapsed away"),
-			FText::FromName(TopLayer->EditLayer->GetName()), FText::FromName(BottomLayer->EditLayer->GetName()), BottomEditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()), BottomEditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
 	if (TopEditLayer->IsLocked())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_TopLayerIsLocked", "Cannot collapse layer '{0}' onto layer '{1}'. Layer '{0}' will be deleted in the operation but it is currently locked"),
-			FText::FromName(TopLayer->EditLayer->GetName()), FText::FromName(BottomLayer->EditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
 		return false;
 	}
 
 	if (BottomEditLayer->IsLocked())
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_BottomLayerIsLocked", "Cannot collapse layer '{0}' onto layer '{1}'. Destination layer '{1}' is currently locked"),
-			FText::FromName(TopLayer->EditLayer->GetName()), FText::FromName(BottomLayer->EditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
 		return false;
 	}
 
@@ -944,19 +929,19 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanCollapseLayer(int32 InLayerInd
 	if (TopLayer->Brushes.Num() > 0)
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_TopLayerHasBrush", "Cannot collapse layer '{0}' onto layer '{1}'. Layer '{0}' contains brush(es)"),
-			FText::FromName(TopLayer->EditLayer->GetName()), FText::FromName(BottomLayer->EditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
 		return false;
 	}
 
 	if (BottomLayer->Brushes.Num() > 0)
 	{
 		OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_BottomLayerHasBrush", "Cannot collapse layer '{0}' onto layer '{1}'. Layer '{1}' contains brush(es)"),
-			FText::FromName(TopLayer->EditLayer->GetName()), FText::FromName(BottomLayer->EditLayer->GetName()));
+			FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
 		return false;
 	}
 	
 	OutReason = FText::Format(LOCTEXT("Landscape_CollapseLayer_Reason_Collapse", "Collapse layer '{0}' onto layer '{1}'"),
-		FText::FromName(TopLayer->EditLayer->GetName()), FText::FromName(BottomLayer->EditLayer->GetName()));
+		FText::FromName(TopEditLayer->GetName()), FText::FromName(BottomEditLayer->GetName()));
 	return true;
 }
 
@@ -968,11 +953,12 @@ void FLandscapeEditorCustomNodeBuilder_Layers::CollapseLayer(int32 InLayerIndex)
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		ALandscape* Landscape = LandscapeEdMode->GetLandscape();
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-		const FLandscapeLayer* BaseLayer = LandscapeEdMode->GetLayerConst(InLayerIndex - 1);
+		const ULandscapeEditLayerBase* Layer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+		const ULandscapeEditLayerBase* BaseLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex - 1);
+
 		if (Landscape && Layer && BaseLayer)
 		{
-			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_CollapseLayer_Message", "The layer {0} will be collapsed into layer {1}.  Continue?"), FText::FromName(Layer->EditLayer->GetName()), FText::FromName(BaseLayer->EditLayer->GetName())));
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::YesNo, FText::Format(LOCTEXT("Landscape_CollapseLayer_Message", "The layer {0} will be collapsed into layer {1}.  Continue?"), FText::FromName(Layer->GetName()), FText::FromName(BaseLayer->GetName())));
 			if (Result == EAppReturnType::Yes)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Collapse", "Collapse Layer"));
@@ -994,15 +980,13 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanExecuteCustomLayerAction(int32
 		return false;
 	}
 
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
 
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
-	ULandscapeEditLayerBase::FEditLayerAction::FExecuteParams ExecuteParams(Layer, Landscape);
+	ULandscapeEditLayerBase::FEditLayerAction::FExecuteParams ExecuteParams(EditLayer, Landscape);
 	return InCustomLayerAction.GetCanExecuteDelegate().Execute(ExecuteParams, OutReason);
 }
 
@@ -1011,14 +995,11 @@ void FLandscapeEditorCustomNodeBuilder_Layers::ExecuteCustomLayerAction(int32 In
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr)
 	{
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-		if (Layer != nullptr)
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+		if (EditLayer != nullptr)
 		{
-			const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-			check(EditLayer != nullptr);
-
 			const FScopedTransaction Transaction(InCustomLayerAction.GetLabel());
-			ULandscapeEditLayerBase::FEditLayerAction::FExecuteParams ExecuteParams(Layer, Landscape);
+			ULandscapeEditLayerBase::FEditLayerAction::FExecuteParams ExecuteParams(EditLayer, Landscape);
 			ULandscapeEditLayerBase::FEditLayerAction::FExecuteResult Result = InCustomLayerAction.GetExecuteDelegate().Execute(ExecuteParams);
 			if (!Result.bSuccess)
 			{
@@ -1122,7 +1103,7 @@ void FLandscapeEditorCustomNodeBuilder_Layers::CreateLayer()
 
 			const FScopedTransaction Transaction(LOCTEXT("Landscape_Layers_Create", "Create Layer"));
 			Landscape->CreateLayer(FName(EditLayerClass.GetDefaultObject()->GetDefaultName()), EditLayerClass);
-			OnLayerSelectionChanged(Landscape->GetLayersConst().Num() - 1);
+			OnLayerSelectionChanged(Landscape->GetEditLayersConst().Num() - 1);
 
 			LandscapeEdMode->RefreshDetailPanel();
 		}
@@ -1135,7 +1116,7 @@ FText FLandscapeEditorCustomNodeBuilder_Layers::GetNumLayersText() const
 	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
 	if (Landscape)
 	{
-		return FText::Format(LOCTEXT("NumEditLayersText", "{0} Edit {0}|plural(one=Layer, other=Layers)"), Landscape->GetLayersConst().Num());
+		return FText::Format(LOCTEXT("NumEditLayersText", "{0} Edit {0}|plural(one=Layer, other=Layers)"), Landscape->GetEditLayersConst().Num());
 	}
 
 	return FText();
@@ -1172,9 +1153,7 @@ TOptional<float> FLandscapeEditorCustomNodeBuilder_Layers::GetLayerAlpha(int32 I
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-		check(Layer != nullptr);
-		const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
+		const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
 		check(EditLayer != nullptr);
 
 		return EditLayer->GetAlphaForTargetType(LandscapeEdMode->GetLandscapeToolTargetType());
@@ -1204,19 +1183,16 @@ bool FLandscapeEditorCustomNodeBuilder_Layers::CanSetLayerAlpha(int32 InLayerInd
 		return false;
 	}
 
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
 
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
-
 	if (!EditLayer->SupportsAlphaForTargetType(LandscapeEdMode->GetLandscapeToolTargetType()))
 	{
 		OutReason = FText::Format(LOCTEXT("SetLayerAlpha_LayerDoesntSupportAlpha", "Cannot change alpha : the type of layer {0} ({1}) doesn't support alpha"),
-			FText::FromName(Layer->EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
+			FText::FromName(EditLayer->GetName()), EditLayer->GetClass()->GetDisplayNameText());
 		return false;
 	}
 
@@ -1248,14 +1224,12 @@ void FLandscapeEditorCustomNodeBuilder_Layers::SetLayerAlpha(float InAlpha, int3
 bool FLandscapeEditorCustomNodeBuilder_Layers::CanToggleVisibility(int32 InLayerIndex, FText& OutReason) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(InLayerIndex);
-	if (Layer == nullptr)
+
+	const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(InLayerIndex);
+	if (EditLayer == nullptr)
 	{
 		return false;
 	}
-
-	const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-	check(EditLayer != nullptr);
 
 	if (EditLayer->IsLocked())
 	{
@@ -1367,8 +1341,8 @@ int32 FLandscapeEditorCustomNodeBuilder_Layers::SlotIndexToLayerIndex(int32 Slot
 		return INDEX_NONE;
 	}
 	
-	check(Landscape->GetLayersConst().IsValidIndex(SlotIndex));
-	return Landscape->GetLayersConst().Num() - SlotIndex - 1;
+	check(Landscape->GetEditLayersConst().IsValidIndex(SlotIndex));
+	return Landscape->GetEditLayersConst().Num() - SlotIndex - 1;
 }
 
 FReply FLandscapeEditorCustomNodeBuilder_Layers::HandleDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 SlotIndex, SVerticalBox::FSlot* Slot)
@@ -1377,10 +1351,8 @@ FReply FLandscapeEditorCustomNodeBuilder_Layers::HandleDragDetected(const FGeome
 	if (LandscapeEdMode && LandscapeEdMode->DoesCurrentToolAffectEditLayers())
 	{
 		int32 LayerIndex = SlotIndexToLayerIndex(SlotIndex);
-		if (const FLandscapeLayer* Layer = LandscapeEdMode->GetLayerConst(LayerIndex))
+		if (const ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayerConst(LayerIndex))
 		{
-			const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
-			check(EditLayer != nullptr);
 			if (!EditLayer->IsLocked())
 			{
 				TSharedPtr<SWidget> Row = GenerateRow(LayerIndex);

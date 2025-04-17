@@ -17,7 +17,6 @@ enum class ETeleportType : uint8;
 
 class ALandscape;
 class ALandscapePatchManager;
-struct FLandscapeLayer;
 class UTextureRenderTarget2D;
 
 UENUM()

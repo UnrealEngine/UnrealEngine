@@ -110,9 +110,9 @@ void FLandscapeUIDetails::ToggleCanHaveLayersContent(ALandscape* Landscape)
 	if (Landscape->bCanHaveLayersContent)
 	{
 		bool bHasHiddenLayers = false;
-		for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
+		for (const ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayersConst())
 		{
-			if (!Layer.EditLayer->IsVisible())
+			if (!EditLayer->IsVisible())
 			{
 				bHasHiddenLayers = true;
 				break;

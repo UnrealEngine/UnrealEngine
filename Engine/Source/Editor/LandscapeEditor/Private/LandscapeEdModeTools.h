@@ -899,16 +899,16 @@ public:
 			if (bCombinedLayerOperation)
 			{
 				int32 I = 0;
-				for (const FLandscapeLayer& CurrentLayer : Landscape->GetLayersConst())
+				for (const ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayersConst())
 				{
-					BackupLayerVisibility.Add(CurrentLayer.EditLayer->IsVisible());
-					if (CurrentLayer.EditLayer->GetGuid() == EditingLayerGuid.GetValue())
+					BackupLayerVisibility.Add(EditLayer->IsVisible());
+					if (EditLayer->GetGuid() == EditingLayerGuid.GetValue())
 					{
 						EditingLayerIndex = I;
 					}
 					++I;
 				}
-				check(Landscape->GetLayersConst().IsValidIndex(EditingLayerIndex));
+				check(Landscape->GetEditLayersConst().IsValidIndex(EditingLayerIndex));
 			}
 			bIsInitialized = true;
 		}
@@ -922,9 +922,9 @@ public:
 		{
 			TArray<bool> NewLayerVisibility;
 			int32 I = 0;
-			for (const FLandscapeLayer& CurrentLayer : Landscape->GetLayersConst())
+			for (const ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayersConst())
 			{
-				NewLayerVisibility.Add((I > EditingLayerIndex) ? false : CurrentLayer.EditLayer->IsVisible());
+				NewLayerVisibility.Add((I > EditingLayerIndex) ? false : EditLayer->IsVisible());
 				++I;
 			}
 
@@ -980,9 +980,7 @@ public:
 		check(bIsInitialized);
 		if (bCombinedLayerOperation)
 		{
-			const FLandscapeLayer* Layer = Landscape->GetLayerConst(EditingLayerIndex);
-			check(Layer != nullptr);
-			const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
+			const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(EditingLayerIndex);
 			check(EditLayer != nullptr);
 			check(bTargetIsHeightmap);
 			const float Alpha = EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
@@ -999,8 +997,8 @@ public:
 
 			FGuid CacheAccessorLayerGuid = CacheUpToEditingLayer.DataAccess.GetEditLayer();
  			checkf(EditingLayerGuid.GetValue() == CacheAccessorLayerGuid, TEXT("Editing Layer has changed between Initialize and Write. Was: %s (%s). Is now: %s (%s)"),
- 				Landscape->GetLayerConst(*EditingLayerGuid) ? *(Landscape->GetLayerConst(*EditingLayerGuid)->EditLayer->GetName().ToString()) : TEXT("<unknown>"), *EditingLayerGuid->ToString(),
- 				Landscape->GetLayerConst(CacheAccessorLayerGuid) ? *(Landscape->GetLayerConst(CacheAccessorLayerGuid)->EditLayer->GetName().ToString()) : TEXT("<unknown>"), *CacheAccessorLayerGuid.ToString());
+ 				Landscape->GetEditLayerConst(*EditingLayerGuid) ? *(Landscape->GetEditLayerConst(*EditingLayerGuid)->GetName().ToString()) : TEXT("<unknown>"), *EditingLayerGuid->ToString(),
+ 				Landscape->GetEditLayerConst(CacheAccessorLayerGuid) ? *(Landscape->GetEditLayerConst(CacheAccessorLayerGuid)->GetName().ToString()) : TEXT("<unknown>"), *CacheAccessorLayerGuid.ToString());
 
 			// Restore layers visibility
 			SetLayersVisibility(BackupLayerVisibility);
@@ -1039,16 +1037,16 @@ private:
 
 	void SetLayersVisibility(const TArray<bool>& InLayerVisibility)
 	{
-		check(InLayerVisibility.Num() == Landscape->GetLayersConst().Num());
+		check(InLayerVisibility.Num() == Landscape->GetEditLayersConst().Num());
 		for (int i = 0; i < InLayerVisibility.Num(); ++i)
 		{
-			if (const FLandscapeLayer* Layer = Landscape->GetLayerConst(i))
+			if (ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(i))
 			{
-				if (Layer->EditLayer->IsVisible() != InLayerVisibility[i])
+				if (EditLayer->IsVisible() != InLayerVisibility[i])
 				{
 					// Pass bInModify and bInBroadcastDataChange = false here, because we don't want to call Modify on the landscape, we don't actually want to truly change 
 					//  the layer visibility, only temporarily for the purpose of the intermediate render : 
-					Layer->EditLayer->SetVisible(InLayerVisibility[i], /*bInModify = */ false, /*bInBroadcastDataChange = */false);
+					EditLayer->SetVisible(InLayerVisibility[i], /*bInModify = */ false, /*bInBroadcastDataChange = */false);
 					bVisibilityChanged = true;
 				}
 			}

@@ -82,9 +82,9 @@ public:
 		}
 
 		// Only allow placing brushes if our landscape can be edited and the current edit layer supports BP brushes
-		const FLandscapeLayer* Layer = EdMode->GetCurrentLayerConst();
+		const ULandscapeEditLayerBase* EditLayer = EdMode->GetCurrentEditLayerConst();
 
-		if ((Layer && Layer->EditLayer->SupportsBlueprintBrushes()) && (DefaultObject->CanAffectHeightmap() || DefaultObject->CanAffectWeightmap() || DefaultObject->CanAffectVisibilityLayer()))
+		if ((EditLayer && EditLayer->SupportsBlueprintBrushes()) && (DefaultObject->CanAffectHeightmap() || DefaultObject->CanAffectWeightmap() || DefaultObject->CanAffectVisibilityLayer()))
 		{
 			ULandscapeInfo* Info = EdMode->CurrentToolTarget.LandscapeInfo.Get();
 			check(Info);

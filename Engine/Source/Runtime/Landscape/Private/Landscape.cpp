@@ -1408,11 +1408,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		// Fixup missing/mismatching edit layer names :
-		if (const FLandscapeLayer* LandscapeLayer = GetLandscapeActor() ? GetLandscapeActor()->GetLayerConst(ItPair.Key) : nullptr)
+		if (const ULandscapeEditLayerBase* LandscapeEditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetEditLayerConst(ItPair.Key) : nullptr)
 		{
-			if (LayerComponentData.DebugName != LandscapeLayer->EditLayer->GetName())
+			if (LayerComponentData.DebugName != LandscapeEditLayer->GetName())
 			{
-				LayerComponentData.DebugName = LandscapeLayer->EditLayer->GetName();
+				LayerComponentData.DebugName = LandscapeEditLayer->GetName();
 			}
 		}
 	}
@@ -2566,8 +2566,8 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 
 	if (LayerData == nullptr || !LayerData->IsInitialized())
 	{
-		const FLandscapeLayer* LandscapeLayer = GetLandscapeActor() ? GetLandscapeActor()->GetLayerConst(InLayerGuid) : nullptr;
-		FLandscapeLayerComponentData NewData(LandscapeLayer ? LandscapeLayer->EditLayer->GetName() : FName());
+		const ULandscapeEditLayerBase* LandscapeEditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetEditLayerConst(InLayerGuid) : nullptr;
+		FLandscapeLayerComponentData NewData(LandscapeEditLayer ? LandscapeEditLayer->GetName() : FName());
 
 		// Setup Heightmap data
 		UTexture2D** LayerHeightmap = InOutCreatedHeightmapTextures.Find(ComponentHeightmap);
@@ -3812,9 +3812,9 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			// Make sure edit layer debug names are synchronized upon save :
 			LandscapeComponent->ForEachLayer([&](const FGuid& LayerGuid, FLandscapeLayerComponentData& LayerData)
 			{
-				if (const FLandscapeLayer* EditLayer = Landscape->GetLayerConst(LayerGuid))
+				if (const ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayerConst(LayerGuid))
 				{
-					LayerData.DebugName = EditLayer->EditLayer->GetName();
+					LayerData.DebugName = EditLayer->GetName();
 				}
 			});
 		}
@@ -5012,12 +5012,12 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 		bool bUpdated = !SynchronizedProperties.IsEmpty();
 
 		TSet<FGuid> LayerGuids;
-		Algo::Transform(Landscape->GetLayersConst(), LayerGuids, [](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetGuid(); });
+		Algo::Transform(Landscape->GetEditLayersConst(), LayerGuids, [](const ULandscapeEditLayerBase* EditLayer) { return EditLayer->GetGuid(); });
 		bUpdated |= RemoveObsoleteLayers(LayerGuids);
 
-		for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
+		for (const ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayersConst())
 		{
-			bUpdated |= AddLayer(Layer.EditLayer->GetGuid());
+			bUpdated |= AddLayer(EditLayer->GetGuid());
 		}
 
 		if (bUpdated)

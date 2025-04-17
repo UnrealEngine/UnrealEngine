@@ -446,11 +446,11 @@ TArray<ULandscapeEditLayerSplines::FEditLayerAction> ULandscapeEditLayerSplines:
 		}),
 		FEditLayerAction::FCanExecuteDelegate::CreateWeakLambda(this, [](const FEditLayerAction::FExecuteParams& InParams, FText& OutReason)
 		{
-			const ULandscapeEditLayerBase* EditLayer = InParams.GetLayer()->EditLayer;
+			const ULandscapeEditLayerBase* EditLayer = InParams.GetEditLayer();
 			check(EditLayer != nullptr);
 			if (EditLayer->IsLocked())
 			{
-				OutReason = FText::Format(LOCTEXT("LandscapeEditLayerSplines_CannotUpdateSplinesOnLockedLayer", "Cannot update splines on layer '{0}' : the layer is currently locked"), FText::FromName(InParams.GetLayer()->EditLayer->GetName()));
+				OutReason = FText::Format(LOCTEXT("LandscapeEditLayerSplines_CannotUpdateSplinesOnLockedLayer", "Cannot update splines on layer '{0}' : the layer is currently locked"), FText::FromName(EditLayer->GetName()));
 				return false;
 			}
 

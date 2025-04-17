@@ -3902,7 +3902,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 		// Create the default layer first
 		ALandscape* LandscapeActor = GetLandscapeActor();
 		check(LandscapeActor != nullptr);
-		if (LandscapeActor->GetLayersConst().IsEmpty() && InImportLayers.IsEmpty())
+		if (LandscapeActor->GetEditLayersConst().IsEmpty() && InImportLayers.IsEmpty())
 		{
 			LandscapeActor->CreateDefaultLayer();
 		}
@@ -3949,12 +3949,12 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 			}
 
 			// And we will fill all the landscape components with the provided final layer content put into the default layer (aka layer index 0)
-			const FLandscapeLayer* DefaultLayer = LandscapeActor->GetLayerConst(0);
-			check(DefaultLayer != nullptr);
+			const ULandscapeEditLayerBase* DefaultEditLayer = LandscapeActor->GetEditLayerConst(0);
+			check(DefaultEditLayer != nullptr);
 
 			FLayerImportSettings ImportSettings;
 			ImportSettings.SourceLayerGuid = FinalLayerGuid;
-			ImportSettings.DestinationLayerGuid = DefaultLayer->EditLayer->GetGuid();
+			ImportSettings.DestinationLayerGuid = DefaultEditLayer->GetGuid();
 			LayerImportSettings.Add(ImportSettings);
 
 			ComponentsToProcess.Append(ToRawPtrTArrayUnsafe(LandscapeComponents));

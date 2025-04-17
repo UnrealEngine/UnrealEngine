@@ -667,11 +667,11 @@ public:
 					TArray<ULandscapeComponent*> ComponentsUsingHeightmap;
 					ComponentsUsingHeightmap.Add(NewComponent);
 
-					for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
+					for (const ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayersConst())
 					{
 						// Since we do not share heightmap when adding new component, we will provide the required array, but they will only be used for 1 component
 						TMap<UTexture2D*, UTexture2D*> CreatedHeightmapTextures;
-						NewComponent->AddDefaultLayerData(Layer.EditLayer->GetGuid(), ComponentsUsingHeightmap, CreatedHeightmapTextures);
+						NewComponent->AddDefaultLayerData(EditLayer->GetGuid(), ComponentsUsingHeightmap, CreatedHeightmapTextures);
 					}
 				}
 
