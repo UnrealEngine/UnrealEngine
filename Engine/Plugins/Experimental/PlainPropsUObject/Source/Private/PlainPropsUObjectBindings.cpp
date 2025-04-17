@@ -568,7 +568,7 @@ void FFieldPathBinding::Load(FFieldPath& Dst, FStructLoadView Src, ECustomLoadMe
 	LoadStruct(&(Dst.*GFieldPathOwner), Members.GrabStruct());
 }
 
-bool FFieldPathBinding::Diff(const FFieldPath& A, const FFieldPath& B)
+bool FFieldPathBinding::Diff(const FFieldPath& A, const FFieldPath& B, const FBindContext&)
 {
 	return A != B;
 }
@@ -600,7 +600,7 @@ void FDelegateBinding::Load(FScriptDelegate& Dst, FStructLoadView Src, ECustomLo
 	}
 }
 
-bool FDelegateBinding::Diff(const FScriptDelegate& A, const FScriptDelegate& B)
+bool FDelegateBinding::Diff(const FScriptDelegate& A, const FScriptDelegate& B, const FBindContext&)
 {
 	return A != B;
 }
@@ -722,7 +722,7 @@ void FMulticastInlineDelegateBinding::Load(FMulticastScriptDelegate& Dst, FStruc
 	LoadMulticastDelegate(Dst, Members);
 }
 
-bool FMulticastInlineDelegateBinding::Diff(const FMulticastScriptDelegate& A, const FMulticastScriptDelegate& B)
+bool FMulticastInlineDelegateBinding::Diff(const FMulticastScriptDelegate& A, const FMulticastScriptDelegate& B, const FBindContext&)
 {
 	return DiffMulticastDelegate(A, B);
 }
@@ -741,7 +741,7 @@ struct FMulticastSparseDelegateBinding final : ICustomBinding
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
 	{
-		if (!Default || DiffCustom(Src, Default))
+		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Save(Dst, *static_cast<const FSparseDelegate*>(Src), Ctx);
 		}
@@ -753,7 +753,7 @@ struct FMulticastSparseDelegateBinding final : ICustomBinding
 		Load(*static_cast<FSparseDelegate*>(Dst), Src);
 	}
 
-	virtual bool DiffCustom(const void* A, const void* B) const override
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
 	{
 		return Diff(*static_cast<const FSparseDelegate*>(A), *static_cast<const FSparseDelegate*>(B));
 	}
@@ -840,7 +840,7 @@ void FVerseFunctionBinding::Load(FVerseFunction& Dst, FStructLoadView Src, ECust
 	unimplemented();
 }
 
-bool FVerseFunctionBinding::Diff(const FVerseFunction& A, const FVerseFunction& B)
+bool FVerseFunctionBinding::Diff(const FVerseFunction& A, const FVerseFunction& B, const FBindContext&)
 {
 	//return !(A == B);
 	return false;
@@ -858,7 +858,7 @@ void FDynamicallyTypedValueBinding::Load(Type& Dst, FStructLoadView Src, ECustom
 	unimplemented();
 }
 
-bool FDynamicallyTypedValueBinding::Diff(const ::UE::FDynamicallyTypedValue& A, const ::UE::FDynamicallyTypedValue& B)
+bool FDynamicallyTypedValueBinding::Diff(const ::UE::FDynamicallyTypedValue& A, const ::UE::FDynamicallyTypedValue& B, const FBindContext&)
 {
 	//return !UE::Verse::FRuntimeTypeDynamic::Get().AreIdentical(&A, &B);
 	return false;
@@ -876,7 +876,7 @@ void FReferencePropertyBinding::Load(FReferencePropertyValue& Dst, FStructLoadVi
 	unimplemented();
 }
 
-bool FReferencePropertyBinding::Diff(const FReferencePropertyValue& A, const FReferencePropertyValue& B)
+bool FReferencePropertyBinding::Diff(const FReferencePropertyValue& A, const FReferencePropertyValue& B, const FBindContext&)
 {
 	unimplemented();
 	return false;
@@ -892,7 +892,7 @@ struct FInterfaceBinding final : ICustomBinding
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
 	{
-		if (!Default || DiffCustom(Src, Default))
+		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Save(Dst, *static_cast<const FScriptInterface*>(Src), Ctx);
 		}
@@ -904,7 +904,7 @@ struct FInterfaceBinding final : ICustomBinding
 		Load(*static_cast<FScriptInterface*>(Dst), Src);
 	}
 
-	virtual bool DiffCustom(const void* A, const void* B) const override
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
 	{
 		return *static_cast<const FScriptInterface*>(A) != *static_cast<const FScriptInterface*>(B);
 	}
@@ -2077,7 +2077,7 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 		LoadSetDelta(*this, *static_cast<FScriptSet*>(Dst), Src);
 	}
 
-	virtual bool DiffCustom(const void* A, const void* B) const override
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
 	{
 		return DiffSet(*this, *static_cast<const FScriptSet*>(A), *static_cast<const FScriptSet*>(B));
 	}
@@ -2579,7 +2579,7 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		InnerKey.DestroyItem(Tmp);
 	}
 
-	virtual bool DiffCustom(const void* A, const void* B) const override
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
 	{
 		return DiffSet(*this, *static_cast<const FScriptMap*>(A), *static_cast<const FScriptMap*>(B));
 	}
@@ -3529,7 +3529,7 @@ struct TCustomPropertyBinding final : ICustomBinding
 
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override
 	{
-		if (!Default || DiffCustom(Src, Default))
+		if (!Default || DiffCustom(Src, Default, Ctx))
 		{
 			Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
 		}
@@ -3540,7 +3540,7 @@ struct TCustomPropertyBinding final : ICustomBinding
 		Batch.Load(*static_cast<Type*>(Dst), Src);
 	}
 
-	virtual bool DiffCustom(const void* A, const void* B) const override
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
 	{
 		return DiffProperty(*static_cast<const Type*>(A), *static_cast<const Type*>(B));
 	}
@@ -3597,8 +3597,8 @@ class FBatchSaver
 {
 public:
 	FBatchSaver(FCustomBindings& Customs, int32 NumReserve)
-	: FlatCtx{GUE.Types, GUE.Schemas, Customs, Scratch, nullptr}
-	, DeltaCtx{GUE.Types, GUE.Schemas, Customs, Scratch, &GUE.Defaults}
+	: FlatCtx{{GUE.Types, GUE.Schemas, Customs}, Scratch, nullptr}
+	, DeltaCtx{{GUE.Types, GUE.Schemas, Customs}, Scratch, &GUE.Defaults}
 	{
 		SavedObjects.Reserve(NumReserve);
 	}
@@ -4223,11 +4223,11 @@ static int32 Roundtrip(ERoundtrip Options)
 
 		// Diff original vs PlainProps
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via PlainProps...");
-		FDiffContext DiffCtx = { GUE.Types, GUE.Schemas, Customs.Overlay };
+		FDiffContext DiffCtx = {{ GUE.Types, GUE.Schemas, Customs.Overlay }};
 		TUtf8StringBuilder<256> PpDiffs;
 		for (FInstance& Instance : Instances)
 		{
-			if (DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ DiffCtx))
+			if (DiffStructs(Instance.Orig, Instance.PP, Instance.Id, /* in-out */ DiffCtx))
 			{
 				GPpDiff.Last = &Instance;
 				PrintDiff(/* out */ PpDiffs, GUE.Names, DiffCtx.Out);
@@ -4267,7 +4267,7 @@ static int32 Roundtrip(ERoundtrip Options)
 	{
 		// Diff original vs TPS
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via TPS...");
-		FDiffContext DiffCtx = { GUE.Types, GUE.Schemas, Customs.Overlay };
+		FDiffContext DiffCtx = {{ GUE.Types, GUE.Schemas, Customs.Overlay }};
 		TUtf8StringBuilder<256> TpsDiffs;
 		TArray<int32> TpsDiffIdxs;
 		for (FInstance& Instance : Instances)
@@ -4277,7 +4277,7 @@ static int32 Roundtrip(ERoundtrip Options)
 				continue;
 			}
 
-			if (DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ DiffCtx))
+			if (DiffStructs(Instance.Orig, Instance.TPS, Instance.Id, /* in-out */ DiffCtx))
 			{
 				GTpsDiff.Last = &Instance;
 				PrintDiff(/* out */ TpsDiffs, GUE.Names, DiffCtx.Out);
@@ -4322,7 +4322,7 @@ static int32 Roundtrip(ERoundtrip Options)
 
 		// Diff original vs UPS
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via UPS...");
-		FDiffContext DiffCtx = { GUE.Types, GUE.Schemas, Customs.Overlay };
+		FDiffContext DiffCtx = {{ GUE.Types, GUE.Schemas, Customs.Overlay }};
 		TUtf8StringBuilder<256> UpsDiffs;
 		TArray<int32> UpsDiffIdxs;
 		for (FInstance& Instance : Instances)
@@ -4332,7 +4332,7 @@ static int32 Roundtrip(ERoundtrip Options)
 				continue;
 			}
 
-			if (DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ DiffCtx))
+			if (DiffStructs(Instance.Orig, Instance.UPS, Instance.Id, /* in-out */ DiffCtx))
 			{
 				GUpsDiff.Last = &Instance;
 				PrintDiff(/* out */ UpsDiffs, GUE.Names, DiffCtx.Out);

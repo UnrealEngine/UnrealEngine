@@ -191,7 +191,7 @@ struct FFieldPathBinding : ICustomBinding
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B);
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 struct FDelegateBinding : ICustomBinding
@@ -203,7 +203,7 @@ struct FDelegateBinding : ICustomBinding
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B);
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 struct FMulticastInlineDelegateBinding : ICustomBinding
@@ -215,7 +215,7 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B);
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -229,7 +229,7 @@ struct FVerseFunctionBinding : ICustomBinding
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B);
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 struct FDynamicallyTypedValueBinding : ICustomBinding
@@ -241,7 +241,7 @@ struct FDynamicallyTypedValueBinding : ICustomBinding
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B);
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 
@@ -254,7 +254,7 @@ struct FReferencePropertyBinding : ICustomBinding
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	static bool		Diff(const Type& A, const Type& B);
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 } // namespace PlainProps::UE

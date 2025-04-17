@@ -109,12 +109,7 @@ struct FNameDeclaration
 	}
 };
 
-struct FTestCustomBinding : ICustomBinding
-{
-//	virtual FBothStructId GetId() const = 0;
-};
-
-struct FNameBinding : FTestCustomBinding
+struct FNameBinding final : ICustomBinding
 {
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void*, const FSaveContext& Ctx) override
 	{
@@ -128,14 +123,12 @@ struct FNameBinding : FTestCustomBinding
 		*static_cast<FName*>(Dst) = Names.Get(Idx);
 	}
 
-	virtual bool DiffCustom(const void* StructA, const void* StructB) const override
+	virtual bool DiffCustom(const void* StructA, const void* StructB, const FBindContext&) const override
 	{
 		FName A = *static_cast<const FName*>(StructA);
 		FName B = *static_cast<const FName*>(StructB);
 		return A.IsEqual(B, ENameCase::CaseSensitive);
 	}
-
-//	virtual FBothStructId GetId() const override { return { Declaration.Id, Declaration.Id }; }
 
 	FNameDeclaration	Declaration;
 	TSet<FName>			Names;
@@ -173,14 +166,14 @@ template<class T>
 void FBatchSaver::Save(T&& Object) 
 {
 	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
-	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {GTypes, GSchemas, Customs, Scratch}));
+	SavedObjects.Emplace(Id.DeclId, SaveStruct(&Object, Id.BindId, {{GTypes, GSchemas, Customs}, Scratch}));
 }
 
 template<class T>
 bool FBatchSaver::SaveDelta(const T& Object, const T& Default) 
 {
 	FBothStructId Id = IndexStructBothId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
-	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {GTypes, GSchemas, Customs, Scratch}))
+	if (const FBuiltStruct* Delta = SaveStructDeltaIfDiff(&Object, &Default, Id.BindId, {{GTypes, GSchemas, Customs}, Scratch}))
 	{
 		SavedObjects.Emplace(Id.DeclId, MoveTemp(Delta));
 		return true;
@@ -655,7 +648,7 @@ struct FNDCBinding : ICustomBinding
 		}
 	}
 
-	static bool Diff(FNDC A, FNDC B)
+	static bool Diff(FNDC A, FNDC B, const FBindContext&)
 	{
 		return !(A == B);
 	}

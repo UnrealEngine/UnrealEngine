@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsBind.h"
+#include "PlainPropsDiff.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsInternalBind.h"
 #include "PlainPropsInternalBuild.h"
@@ -28,6 +29,14 @@ uint32 FSchemaBinding::CalculateSize() const
 	Out = Align(Out + NumInnerSchemas * sizeof(FInnerId), sizeof(FInnerId));
 	Out = Align(Out + NumInnerRanges * sizeof(FRangeBinding), sizeof(FRangeBinding));
 	return Out;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool ICustomBinding::DiffCustom(const void* StructA, const void* StructB, FDiffContext& Ctx) const
+{
+	// Use faster non-tracking diff used by delta saving by default
+	return DiffCustom(StructA, StructB, static_cast<const FBindContext&>(Ctx));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

@@ -488,7 +488,7 @@ template<class LoadIdBinder>
 struct FLoadBindingBase : ICustomBinding
 {
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) override final { unimplemented(); }
-	virtual bool DiffCustom(const void*, const void*) const override final { unimplemented(); return false; }
+	virtual bool DiffCustom(const void*, const void*, const FBindContext&) const override final { unimplemented(); return false; }
 };
 struct FTypeErasedLoadBinding final : FLoadBindingBase
 {

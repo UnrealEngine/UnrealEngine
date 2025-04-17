@@ -389,7 +389,7 @@ static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FB
 {
 	if (const ICustomBinding* Custom = Ctx.Customs.FindStruct(Id))
 	{
-		return Custom->DiffCustom(A, B);
+		return Custom->DiffCustom(A, B, Ctx);
 	}
 	
 	bool bOut = false;
@@ -478,7 +478,7 @@ FBuiltStruct* SaveStructDelta(const void* Struct, const void* Default, FBindId I
 	const FStructDeclaration* Declaration = nullptr;
 	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
 	{
-		if (Custom->DiffCustom(Struct, Default))
+		if (Custom->DiffCustom(Struct, Default, Ctx))
 		{
 			Custom->SaveCustom(Out, Struct, Default, Ctx);
 		}
@@ -497,7 +497,7 @@ FBuiltStruct* SaveStructDeltaIfDiff(const void* Struct, const void* Default, FBi
 	const FStructDeclaration* Declaration = nullptr;
 	if (ICustomBinding* Custom = Ctx.Customs.FindStructToSave(Id, /* out */ Declaration))
 	{
-		if (Custom->DiffCustom(Struct, Default))
+		if (Custom->DiffCustom(Struct, Default, Ctx))
 		{
 			Custom->SaveCustom(Out, Struct, Default, Ctx);
 			return Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Declarations.GetDebug());

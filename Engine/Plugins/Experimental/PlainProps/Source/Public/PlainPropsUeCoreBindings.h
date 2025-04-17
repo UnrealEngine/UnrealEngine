@@ -468,8 +468,8 @@ struct TPairBinding : ICustomBinding
 		check(Members.PeekName() == MemberIds[0]);
 		if (Method == ECustomLoadMethod::Construct)
 		{
-			Key.ConstructAndLoadMember(/* out */ Dst.Key, /* in-out */ Members);
-			Value.ConstructAndLoadMember(/* out */ Dst.Value, /* in-out */ Members);		
+			Key.ConstructAndLoadMember(/* out */ &Dst.Key, /* in-out */ Members);
+			Value.ConstructAndLoadMember(/* out */ &Dst.Value, /* in-out */ Members);		
 		}
 		else
 		{
@@ -477,8 +477,13 @@ struct TPairBinding : ICustomBinding
 			Value.LoadMember(/* out */ Dst.Value, /* in-out */ Members);				
 		}
 	}
-	
-	static bool	Diff(const TPair<K,V>& A, const TPair<K,V>& B) { return A != B; }
+
+	template<typename ContextType>
+	bool Diff(const TPair<K,V>& A, const TPair<K,V>& B, ContextType& Ctx) const
+	{
+		return Key.DiffMember(A.Key, B.Key, MemberIds[0], Ctx) || 
+			Value.DiffMember(A.Value, B.Value, MemberIds[1], Ctx);
+	}
 
 	const FMemberId				MemberIds[2];
 	const TMemberSerializer<K>	Key;
@@ -516,7 +521,8 @@ struct FTransformBinding : ICustomBinding
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FTransform& Src, const FTransform* Default, const FSaveContext& Context) const;
 	PLAINPROPS_API void	Load(FTransform& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static bool	Diff(const FTransform& A, const FTransform& B) { return !A.Equals(B, 0.0); }
+	PLAINPROPS_API bool Diff(const FTransform& A, const FTransform& B, FDiffContext& Ctx) const;
+	inline static  bool Diff(const FTransform& A, const FTransform& B, const FBindContext&) { return !A.Equals(B, 0.0); }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -533,7 +539,7 @@ struct FGuidBinding : ICustomBinding
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FGuid& Src, const FGuid* Default, const FSaveContext&) const;
 	PLAINPROPS_API void	Load(FGuid& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static bool	Diff(FGuid A, FGuid B) { return A != B; }
+	inline static  bool Diff(FGuid A, FGuid B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -550,7 +556,7 @@ struct FColorBinding : ICustomBinding
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FColor& Src, const FColor* Default, const FSaveContext&) const;
 	PLAINPROPS_API void	Load(FColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static bool	Diff(FColor A, FColor B) { return A != B; }
+	inline static  bool Diff(FColor A, FColor B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -567,7 +573,7 @@ struct FLinearColorBinding : ICustomBinding
 
 	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FLinearColor& Src, const FLinearColor* Default, const FSaveContext&) const;
 	PLAINPROPS_API void	Load(FLinearColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
-	inline static bool	Diff(FLinearColor A, FLinearColor B) { return A != B; }
+	inline static  bool Diff(FLinearColor A, FLinearColor B, const FBindContext&) { return A != B; }
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -811,7 +817,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 		}
 	}
 
-	inline static bool Diff(const Type& As, const Type& Bs)
+	inline static bool Diff(const Type& As, const Type& Bs, const FBindContext&)
 	{
 		if (As.Num() != Bs.Num())
 		{

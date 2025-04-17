@@ -2,6 +2,7 @@
 
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsBuild.h"
+#include "PlainPropsDiff.h"
 #include "PlainPropsSave.h"
 #include "Math/Transform.h"
 
@@ -43,6 +44,32 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 		Dst.AddStruct(MemberIds[(uint8)EMember::Rotate], QuatId, Inner.BuildHomogeneous(QuatDecl, R.X, R.Y, R.Z, R.W));
 		Dst.AddStruct(MemberIds[(uint8)EMember::Scale], VectorId, Inner.BuildHomogeneous(VectorDecl, S.X, S.Y, S.Z));
 	}
+}
+
+inline FDiffNode MakeStructDiff(const void* A, const void* B, FMemberId Name, FBindId Id)
+{
+	return { DefaultStructBindType, Name, {.Struct = Id}, A, B };
+}
+
+bool FTransformBinding::Diff(const FTransform& A, const FTransform& B, FDiffContext& Ctx) const
+{
+	if (!A.TranslationEquals(B, 0.0))
+	{
+		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Translate], VectorId));
+		return true;
+	}
+	else if (!A.RotationEquals(B, 0.0))
+	{
+		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Rotate], QuatId));
+		return true;
+	}
+	else if (!A.Scale3DEquals(B, 0.0))
+	{
+		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Scale], VectorId));
+		return true;
+	}
+
+	return false;
 }
 
 template<typename T>

@@ -11,10 +11,11 @@
 namespace PlainProps
 {
 
-static bool DiffItem(const void* A, const void* B, FDiffContext& Ctx, FRangeMemberBinding Range);
-static bool DiffItem(const void* A, const void* B, FDiffContext& Ctx, FBindId Struct);
-
-static bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void* OwnerB, FDiffContext& Ctx, FOptionalMemberId Name)
+inline bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void* OwnerB, const FBindContext&, FOptionalMemberId)
+{
+	return !!DiffLeaf(At(OwnerA, Member.Offset), At(OwnerB, Member.Offset), Member.Leaf);
+}
+inline bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void* OwnerB, FDiffContext& Ctx, FOptionalMemberId Name)
 {
 	const uint8* A = At(OwnerA, Member.Offset);
 	const uint8* B = At(OwnerB, Member.Offset);
@@ -26,7 +27,8 @@ static bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void
 	return false;
 }
 
-static bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* OwnerB, FDiffContext& Ctx, FOptionalMemberId Name)
+template<typename ContextType>
+bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* OwnerB, ContextType& Ctx, FOptionalMemberId Name)
 {
 	FRangeBinding Binding = Member.RangeBindings[0];
 	FMemberBindType InnerType = Member.InnerTypes[0];
@@ -48,6 +50,7 @@ static bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const voi
 		}
 		else if (InnerKind == EMemberKind::Leaf)
 		{
+			// Todo: float/double ranges should use PreciseFP
 			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, SizeOf(GetItemWidth(InnerType.AsLeaf())));
 		}
 		else
@@ -55,22 +58,33 @@ static bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const voi
 			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, GetInnerRange(Member));
 		}
 	}
-	if (bDiff)
+
+	if constexpr (std::is_same_v<ContextType, FDiffContext>)
 	{
-		Ctx.Out.Add({FMemberBindType(Binding.GetSizeType()), Name, {.Range = Binding}, A, B});
+		if (bDiff)
+		{
+			Ctx.Out.Add({FMemberBindType(Binding.GetSizeType()), Name, {.Range = Binding}, A, B});
+		}
 	}
 	return bDiff;
 }
 
-static bool DiffMembers(FBindId Id, const void* A, const void* B, FDiffContext& Ctx);
+template<typename ContextType>
+bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx);
 
-inline bool DiffStruct(FBindId Id, const void* A, const void* B, FDiffContext& Ctx)
+template<typename ContextType>
+inline bool DiffStruct(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 {
 	if (const ICustomBinding* Custom = Ctx.Customs.FindStruct(Id))
 	{
-		return Custom->DiffCustom(A, B);
+		return Custom->DiffCustom(A, B, Ctx);
 	}
 	return DiffMembers(Id, A, B, Ctx);
+}
+
+static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const void* OwnerB, const FBindContext& Ctx, FMemberId)
+{
+	return DiffStruct(Member.Id, At(OwnerA, Member.Offset), At(OwnerB, Member.Offset), Ctx);
 }
 
 static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const void* OwnerB, FDiffContext& Ctx, FMemberId Name)
@@ -85,7 +99,8 @@ static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const vo
 	return false;
 }
 
-static bool DiffMember(/* in-out */ FMemberVisitor& It, const void* A, const void* B, FDiffContext& Ctx, FMemberId Name)
+template<typename ContextType>
+bool DiffMember(/* in-out */ FMemberVisitor& It, const void* A, const void* B, ContextType& Ctx, FMemberId Name)
 {
 	switch (It.PeekKind())
 	{
@@ -96,11 +111,11 @@ static bool DiffMember(/* in-out */ FMemberVisitor& It, const void* A, const voi
 	return true;
 }
 
-
-static bool DiffMembers(FBindId Id, const void* A, const void* B, FDiffContext& Ctx)
+template<typename ContextType>
+bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 {
 	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id);
-	const FStructDeclaration& Declaration = Ctx.Types.Get(Schema.DeclId);
+	const FStructDeclaration& Declaration = Ctx.Declarations.Get(Schema.DeclId);
 	
 	FMemberVisitor It(Schema);
 	if (Schema.HasSuper())
@@ -123,26 +138,64 @@ static bool DiffMembers(FBindId Id, const void* A, const void* B, FDiffContext& 
 	return false;
 }
 
-static bool DiffItem(const void* A, const void* B, FDiffContext& Ctx, FRangeMemberBinding Range)
+template<typename ContextType>
+bool DiffItem(const void* A, const void* B, ContextType& Ctx, FRangeMemberBinding Range)
 {
 	return DiffMember(Range, A, B, Ctx, NoId);
 }
 
-static bool DiffItem(const void* A, const void* B, FDiffContext& Ctx, FBindId Id)
+template<typename ContextType>
+bool DiffItem(const void* A, const void* B, ContextType& Ctx, FBindId Id)
 {
 	return DiffStruct(Id, A, B, Ctx);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool DiffStructs(FBindId Id, const void* A, const void* B, FDiffContext& Ctx)
+bool DiffStructs(const void* A, const void* B, FBindId Id, const FBindContext& Ctx)
 {
-	if (const ICustomBinding* Custom = Ctx.Customs.FindStruct(Id))
-	{
-		// Currently no way for DiffCustom to emit deeper diff into
-		return Custom->DiffCustom(A, B);
-	}
-	return DiffMembers(Id, A, B, Ctx);
+	return DiffStruct(Id, A, B, Ctx);
+}
+
+bool DiffStructs(const void* A, const void* B, FBindId Id, FDiffContext& Ctx)
+{
+	return DiffStruct(Id, A, B, Ctx);
+}
+
+bool DiffLeaves(float A, float B)
+{
+	return !::UE::PreciseFPEqual(A, B);
+}
+
+bool DiffLeaves(double A, double B)
+{
+	return !::UE::PreciseFPEqual(A, B);
+}
+
+bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FUnpackedLeafType Leaf)
+{
+	// Todo: float/double ranges should use PreciseFP
+	return DiffItemRange(A, B, Binding, /* dummy ctx */ Binding, SizeOf(Leaf.Width));
+}
+
+bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FBindId ItemType, const FBindContext& Ctx)
+{
+	return DiffItemRange(A, B, Binding, Ctx, ItemType);
+}
+
+bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FBindId ItemType, FDiffContext& Ctx)
+{
+	return DiffItemRange(A, B, Binding, Ctx, ItemType);
+}
+
+bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FRangeMemberBinding ItemType, const FBindContext& Ctx)
+{
+	return DiffItemRange(A, B, Binding, Ctx, ItemType);
+}
+
+bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FRangeMemberBinding ItemType, FDiffContext& Ctx)
+{
+	return DiffItemRange(A, B, Binding, Ctx, ItemType);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

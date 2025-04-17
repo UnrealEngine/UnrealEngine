@@ -11,7 +11,7 @@ union FDiffMetadata
 {
 	FOptionalEnumId			Leaf;
 	FRangeBinding			Range;
-	FStructId				Struct;
+	FBindId					Struct;
 };
 
 // Currently lacking range indices
@@ -26,15 +26,29 @@ struct FDiffNode
 
 struct FDiffPath : public TArray<FDiffNode, TInlineAllocator<16>> {};
 
-struct FDiffContext
+// Tracks diff path for diff tools unlike the const FBindContext& overloads for delta saving
+struct FDiffContext : FBindContext
 {
-	const FDeclarations&	Types;
-	const FSchemaBindings&	Schemas;
-	const FCustomBindings&	Customs;
-	FDiffPath				Out;
+	FDiffPath Out;
 };
 
-[[nodiscard]] PLAINPROPS_API bool DiffStructs(FBindId Id, const void* A, const void* B, FDiffContext& Ctx);
+////////////////////////////////////////////////////////////////////////////////
+// Tracking and non-tracking methods to diff member leaves/ranges/structs
+//
+// FDiffContext& overloads track inner FDiffPath, caller must add outermost FDiffNode
+
+[[nodiscard]] PLAINPROPS_API bool DiffStructs(const void* A, const void* B, FBindId Id, const FBindContext& Ctx);
+[[nodiscard]] PLAINPROPS_API bool DiffStructs(const void* A, const void* B, FBindId Id, FDiffContext& Ctx);
+
+[[nodiscard]] PLAINPROPS_API bool DiffLeaves(float A, float B);
+[[nodiscard]] PLAINPROPS_API bool DiffLeaves(double A, double B);
+template<Arithmetic T>		 bool DiffLeaves(T A, T B) { return A != B; }
+
+[[nodiscard]] PLAINPROPS_API bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FUnpackedLeafType ItemType);
+[[nodiscard]] PLAINPROPS_API bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FBindId ItemType, const FBindContext& Ctx);
+[[nodiscard]] PLAINPROPS_API bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FBindId ItemType, FDiffContext& Ctx);
+[[nodiscard]] PLAINPROPS_API bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FRangeMemberBinding ItemType, const FBindContext& Ctx);
+[[nodiscard]] PLAINPROPS_API bool DiffRanges(const void* A, const void* B, const IItemRangeBinding& Binding, FRangeMemberBinding ItemType, FDiffContext& Ctx);
 
 ////////////////////////////////////////////////////////////////////////////////
 

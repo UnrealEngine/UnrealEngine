@@ -5,11 +5,27 @@
 #include "PlainPropsTypes.h"
 #include "PlainPropsBind.h"
 #include "PlainPropsBuild.h"
+#include "PlainPropsDiff.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsSave.h"
 
 namespace PlainProps 
 {
+
+FORCEINLINE bool Track(bool bDiff, const FBindContext&, FMemberBindType, FMemberId, FDiffMetadata, const void*, const void*)
+{
+	return bDiff;
+}
+
+FORCEINLINE bool Track(bool bDiff, FDiffContext& Ctx, FMemberBindType Type, FMemberId Name, FDiffMetadata Meta, const void* A, const void* B)
+{
+	if (bDiff)
+	{
+		Ctx.Out.Emplace(Type, ToOptional(Name), Meta, A, B);
+	}
+	
+	return bDiff;
+}
 
 // TMemberSerializer helper
 template<typename T>
@@ -35,17 +51,23 @@ struct TStructSerializer
 		LoadStruct(&Dst, Src.GrabStruct());
 	}
 
-	void ConstructAndLoadMember(T& Dst, /* in-out */ FMemberLoader& Src) const
+	void ConstructAndLoadMember(void* Dst, /* in-out */ FMemberLoader& Src) const
 	{
 		if constexpr (std::is_default_constructible_v<T>)
 		{
-			LoadMember(*new (&Dst) T, Src);
+			LoadMember(*new (Dst) T, Src);
 		}
 		else
 		{
 			static_assert(!std::is_void_v<CustomBind<T>>, "Non-default constructible types must load via custom bindings");
-			ConstructAndLoadStruct(&Dst, Src.GrabStruct());
+			ConstructAndLoadStruct(Dst, Src.GrabStruct());
 		}
+	}
+	
+	template<class ContextType>
+	bool DiffMember(const T& A, const T& B, FMemberId Name, ContextType& Ctx) const
+	{
+		return Track(DiffStructs(&A, &B, Id, Ctx), Ctx, DefaultStructBindType, Name, {.Struct = Id}, &A, &B);
 	}
 
 	////////// TRangeSaver API //////////
@@ -97,6 +119,7 @@ template<typename T, typename RangeBinding>
 struct TRangeSerializer
 {
 	static constexpr EMemberKind	Kind = EMemberKind::Range;
+	static constexpr bool			bLeafRange = std::is_base_of_v<ILeafRangeBinding, RangeBinding>;
 	static constexpr uint16			NumRanges = CountRangeBindings<RangeBinding>();
 	static constexpr uint16			NumTypes = NumRanges + 1;
 
@@ -123,7 +146,7 @@ struct TRangeSerializer
 
 		if constexpr (!LeafType<InnermostType>)
 		{			
-			FBothStructId Id = {InnermostSchema.Get().AsStruct(), GetStructDeclId<Ids, InnermostType>()};
+			FBothStructId Id = {InnermostSchema.Get().AsStructBindId(), GetStructDeclId<Ids, InnermostType>()};
 			Init.RegisterInnerStruct(Id, Names);
 		}
 	}
@@ -133,14 +156,66 @@ struct TRangeSerializer
 		LoadRange(&Dst, Src.GrabRange(), MakeArrayView(Bindings, NumRanges));
 	}
 
+	void ConstructAndLoadMember(void* Dst, /* in-out */ FMemberLoader& Src) const
+	{
+		static_assert(std::is_default_constructible_v<T>, TEXT("Ranges must be default-constructible"));
+		LoadMember(*new (Dst) T, Src);
+	}
+
 	FTypedValue	SaveMember(const T& Value, const FSaveContext& Ctx) const
 	{
 		return { MakeMemberSchema(), {.Range = SaveItem(Value, Ctx)} };
+	}
+
+	template<typename ContextType>
+	bool DiffItems(const void* A, const void* B, const IItemRangeBinding& Binding, ContextType& Ctx) const
+	{
+		if constexpr (Kind == EMemberKind::Leaf)
+		{
+			return DiffRanges(A, B, Binding, ReflectLeaf<T>);
+		}
+		else if constexpr (Kind == EMemberKind::Struct)
+		{
+			return DiffRanges(A, B, Binding, InnermostSchema.Get().AsStructBindId(), Ctx);
+		}
+		else
+		{
+			return DiffRanges(A, B, Binding, MakeInnerRangeBinding(), Ctx);
+		}
+	}
+
+	inline FDiffMetadata MakeDiffMetadata() const
+	{
+		if constexpr (Kind == EMemberKind::Leaf)
+		{
+			return { .Leaf = ToOptionalEnum(InnermostSchema) };
+		}
+		else if constexpr (Kind == EMemberKind::Struct)
+		{
+			return { .Struct = InnermostSchema.Get().AsStructBindId() };
+		}
+		else
+		{
+			return { .Range = Bindings[1] };
+		}
+	}
+
+	template<typename ContextType>
+	bool DiffMember(const T& A, const T& B, FMemberId Name, ContextType& Ctx) const
+	{
+		bool bDiff = bLeafRange ? Bindings[0].AsLeafBinding().DiffLeaves(A, B)
+			: DiffItems(&A, &B, Bindings[0].AsItemBinding(), Ctx);
+		return Track(bDiff, Ctx, Types[0], Name, MakeDiffMetadata(), &A, &B);
 	}
 		
 	FMemberSchema MakeMemberSchema() const
 	{
 		return { Types[0], Types[1], NumRanges, InnermostSchema, NumRanges > 1 ? Types + 1 : nullptr };
+	}
+
+	FRangeMemberBinding MakeInnerRangeBinding() const
+	{
+		return { &BindTypes[1].Value, Bindings, NumRanges, InnermostSchema, /* offset */ 0 };
 	}
 
 	////////// TRangeSaver API //////////
@@ -154,15 +229,13 @@ struct TRangeSerializer
 
 	FBuiltRange* SaveItem(const T& Item, const FSaveContext& Ctx) const
 	{
-		if constexpr (std::is_base_of_v<ILeafRangeBinding, RangeBinding>)
+		if constexpr (bLeafRange)
 		{
-			static_assert(NumRanges == 1);
 			return SaveLeafRange(&Item, Bindings[0].AsLeafBinding(), Types[1].AsLeaf(), Ctx);
 		}
 		else
 		{
-			FRangeMemberBinding MemberBinding = { &BindTypes[1].Value, Bindings, NumRanges, InnermostSchema, /* offset */ 0 };
-			return SaveRange(&Item, MemberBinding, Ctx);
+			return SaveRange(&Item, MakeInnerRangeBinding(), Ctx);
 		}
 	}
 };
@@ -173,14 +246,14 @@ struct TRangeSerializer
 template<typename T>
 struct TLeafSerializer
 {
-	void LoadMember(T& Dst, /* in-out */ FMemberLoader& Src) const
+	static void LoadMember(T& Dst, /* in-out */ FMemberLoader& Src)
 	{
 		Dst = Src.GrabLeaf().As<T>();
 	}
 
-	void ConstructAndLoadMember(T& Dst, /* in-out */ FMemberLoader& Src) const
+	static void ConstructAndLoadMember(void* Dst, /* in-out */ FMemberLoader& Src)
 	{
-		LoadMember(Dst, Src);
+		LoadMember(*static_cast<T*>(Dst), Src);
 	}
 
 	static FTypedValue SaveLeaf(FMemberType Type, FOptionalInnerId Id, T Value)
@@ -200,6 +273,7 @@ template<Arithmetic T>
 struct TArithmeticSerializer : TLeafSerializer<T>
 {
 	static constexpr FMemberType MemberType = ReflectArithmetic<T>.Pack();
+	static constexpr FMemberBindType MemberBindType{ReflectArithmetic<T>};
 
 	template<class Ids>
 	TArithmeticSerializer(TCustomInit<Ids>, TConstArrayView<FMemberId>)
@@ -207,7 +281,13 @@ struct TArithmeticSerializer : TLeafSerializer<T>
 
 	static FTypedValue SaveMember(T Value, const FSaveContext&)
 	{
-		return SaveLeaf(MemberType, NoId, Value);
+		return TLeafSerializer<T>::SaveLeaf(MemberType, NoId, Value);
+	}
+
+	template<class ContextType>
+	inline static bool DiffMember(const T& A, const T& B, FMemberId Name, ContextType& Ctx)
+	{
+		return Track(A != B, Ctx, MemberBindType, Name, {.Leaf = NoId}, &A, &B);
 	}
 
 	////////// TRangeSaver API //////////
@@ -223,6 +303,7 @@ template<Enumeration T>
 struct TEnumSerializer : TLeafSerializer<T>
 {
 	static constexpr FMemberType MemberType = ReflectEnum<T>.Pack();
+	static constexpr FMemberBindType MemberBindType = ReflectEnum<T>;
 	
 	const FEnumId Id;
 
@@ -233,7 +314,13 @@ struct TEnumSerializer : TLeafSerializer<T>
 
 	FTypedValue SaveMember(T Value, const FSaveContext& Ctx) const
 	{
-		return SaveLeaf(MemberType, Id, Value);
+		return TLeafSerializer<T>::SaveLeaf(MemberType, Id, Value);
+	}
+
+	template<class ContextType>
+	inline bool DiffMember(const T& A, const T& B, FMemberId Name, ContextType& Ctx) const
+	{
+		return Track(A != B, Ctx, MemberBindType, Name, {.Leaf = Id}, &A, &B);
 	}
 
 	////////// TRangeSaver API //////////

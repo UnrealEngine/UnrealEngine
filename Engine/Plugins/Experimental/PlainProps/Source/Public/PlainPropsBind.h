@@ -17,9 +17,11 @@
 namespace PlainProps 
 {
 
+struct FBindContext;
 struct FBuiltRange;
 struct FBuiltStruct;
 struct FCustomBindingHandle;
+struct FDiffContext;
 class FIdIndexerBase;
 struct FLoadBatch;
 class FMemberBuilder;
@@ -259,13 +261,16 @@ enum ECustomLoadMethod { Construct, Assign };
 /// * non-default constructible types
 /// * custom delta semantics
 /// * other runtime representations than struct/class, e.g. serialize database
-/// * optimization for very common struct
+/// * optimizations of very common structs
 struct ICustomBinding
 {
 	virtual ~ICustomBinding() {}
 	virtual void	SaveCustom(FMemberBuilder& Dst, const void* Src, const void* Default, const FSaveContext& Ctx) = 0;
 	virtual void	LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const = 0;
-	virtual bool	DiffCustom(const void* StructA, const void* StructB) const = 0;
+	virtual bool	DiffCustom(const void* StructA, const void* StructB, const FBindContext& Ctx) const = 0;
+
+	// Overload to track the first diffing member, see FDiffPath
+	PLAINPROPS_API virtual bool	DiffCustom(const void* StructA, const void* StructB, FDiffContext& Ctx) const;
 };
 
 struct FInnersHandle
@@ -643,6 +648,15 @@ struct IDefaultStructs
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+struct FBindContext
+{
+	const FDeclarations&		Declarations;
+	const FSchemaBindings&		Schemas;
+	FCustomBindings&			Customs;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FStructBindIds final : IBindIds
 {
 	FStructBindIds(const FCustomBindings& InCustoms, const FSchemaBindings& InSchemas)
@@ -906,10 +920,15 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 	{
 		CustomBinding::Load(*static_cast<T*>(Dst), Src, Method);
 	}
-
-	virtual bool DiffCustom(const void* A, const void* B) const override
+	
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override
 	{
-		return CustomBinding::Diff(*static_cast<const T*>(A), *static_cast<const T*>(B));
+		return CustomBinding::Diff(*static_cast<const T*>(A), *static_cast<const T*>(B), Ctx);
+	}
+
+	virtual bool DiffCustom(const void* A, const void* B, FDiffContext& Ctx) const override
+	{
+		return CustomBinding::Diff(*static_cast<const T*>(A), *static_cast<const T*>(B), Ctx);
 	}
 };
 

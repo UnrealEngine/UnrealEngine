@@ -2,26 +2,13 @@
 
 #pragma once
 
-#include "PlainPropsTypes.h"
+#include "PlainPropsBind.h"
 
 namespace PlainProps 
 {
 
-struct FBuiltRange;
-struct FBuiltStruct;
-class FCustomBindings;
-class FDeclarations;
-struct IDefaultStructs;
-struct ILeafRangeBinding;
-struct FRangeMemberBinding;
-class FSchemaBindings;
-class FScratchAllocator;
-
-struct FSaveContext
+struct FSaveContext : FBindContext
 {
-	const FDeclarations&		Declarations;
-	const FSchemaBindings&		Schemas;
-	FCustomBindings&			Customs;
 	FScratchAllocator&			Scratch;
 	IDefaultStructs*			Defaults = nullptr;
 };
