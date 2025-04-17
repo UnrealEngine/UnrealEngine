@@ -1,8 +1,5 @@
 //	Copyright Epic Games, Inc. All Rights Reserved.
 
-#ifndef ProResToolboxExtension_h
-#define ProResToolboxExtension_h
-
 #include "ProResEncoder.h"
 #include "ProResFileWriter.h"
 
@@ -15,5 +12,3 @@ PR_EXPORT PRStatus ProResFileWriterAddEncoderSampleBufferToTrack(
 														Only usable with video track. */
 	PRTime				timestamp);					/*! @param timestamp
 														OutputPresentationTimeStamp. Use the timestamp in PRSampleTimingInfo.timeStamp. */
-
-#endif /* ProResToolboxExtension_h */
