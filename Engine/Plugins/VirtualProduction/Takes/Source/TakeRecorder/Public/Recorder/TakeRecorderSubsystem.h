@@ -39,6 +39,7 @@ class TAKERECORDER_API UTakeRecorderSubsystem : public UEngineSubsystem, public 
 	GENERATED_BODY()
 
 public:
+	
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
@@ -275,6 +276,9 @@ public:
 
 	/** Retrieve relevant Naming Tokens data for Take Recorder. */
 	UTakeRecorderNamingTokensData* GetNamingTokensData() const;
+
+	/** @return Whether there are any pending changes, which ClearPendingTake would discard. */
+	bool HasPendingChanges() const;
 	
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a recording pre-initializes
@@ -348,6 +352,9 @@ private:
 
 	/** Called before our naming tokens class evaluates. Used to populate naming token data with our custom token definitions. */
 	void OnTakeRecorderNamingTokensPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
+	
+	/** Handles the UTakePresetSettings::RecordTargetClass changing: Recreates the transient level sequence if recording a transaction. */
+	void OnTakePresetSettingsChanged();
 	
 private:
 	/** Last data used for initialization. */

@@ -91,8 +91,6 @@ STakeRecorderPanel::~STakeRecorderPanel()
 UE_DISABLE_OPTIMIZATION_SHIP
 void STakeRecorderPanel::Construct(const FArguments& InArgs)
 {
-	// If the UTakePresetSettings::TargetRecordClass changes, the level sequence in the TransientPreset must be regenerated.
-	UTakePresetSettings::Get()->OnSettingsChanged().AddSP(this, &STakeRecorderPanel::OnTakePresetSettingsChanged);
 	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
 	{
 		Transactor->OnBeforeRedoUndo().AddSP(this, &STakeRecorderPanel::OnBeforeRedoUndo);
@@ -114,8 +112,7 @@ void STakeRecorderPanel::Construct(const FArguments& InArgs)
 	LevelSequenceTakeWidget = SNew(SLevelSequenceTakeEditor)
 	.LevelSequence(this, &STakeRecorderPanel::GetLevelSequence)
 	.OnDetailsPropertiesChanged(this, &STakeRecorderPanel::OnLevelSequenceDetailsChanged)
-	.OnDetailsViewAdded(this, &STakeRecorderPanel::OnLevelSequenceDetailsViewAdded)
-	.ShouldPromptUserForTargetRecordClassChange(this, &STakeRecorderPanel::ShouldPromptUserForTargetRecordClassChange);
+	.OnDetailsViewAdded(this, &STakeRecorderPanel::OnLevelSequenceDetailsViewAdded);
 
 	// Create the sequencer panel, and open it if necessary
 	SequencerPanel = MakeShared<FScopedSequencerPanel>(MakeAttributeSP(this, &STakeRecorderPanel::GetLevelSequence));
@@ -765,10 +762,6 @@ void STakeRecorderPanel::OnTakePresetSettingsChanged()
 		// OnBeforeRedoUndo has closed the panel - we'll now reinitialize it with the level sequence.
 		RefreshPanel();
 	}
-	else
-	{
-		ClearPendingTake();
-	}
 }
 
 void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& TransactionContext) const
@@ -915,19 +908,6 @@ void STakeRecorderPanel::OnLevelSequenceDetailsViewAdded(const TWeakPtr<IDetails
 	{
 		CockpitWidget->NotifyDetailsViewAdded(InDetailsView);
 	}
-}
-
-SLevelSequenceTakeEditor::EShowPrompt STakeRecorderPanel::ShouldPromptUserForTargetRecordClassChange(const UClass* NewClass) const
-{
-	UMovieScene* MovieScene = GetLevelSequence() ? GetLevelSequence()->GetMovieScene() : nullptr;
-	const bool bHasUserMadeChanges = MovieScene
-		&& (!MovieScene->GetTracks().IsEmpty()
-			|| !MovieScene->GetBindings().IsEmpty()
-			|| MovieScene->GetPossessableCount() > 0
-			|| MovieScene->GetSpawnableCount() > 0);
-	return bHasUserMadeChanges
-		? SLevelSequenceTakeEditor::EShowPrompt::ShowPrompt
-		: SLevelSequenceTakeEditor::EShowPrompt::AllowOperationSilently; 
 }
 
 void STakeRecorderPanel::OnRecordingInitialized(UTakeRecorder* Recorder)

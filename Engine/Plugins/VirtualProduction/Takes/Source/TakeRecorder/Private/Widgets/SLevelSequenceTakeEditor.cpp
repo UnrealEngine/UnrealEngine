@@ -58,6 +58,7 @@
 #include "PropertyEditorModule.h"
 #include "IDetailsView.h"
 #include "DetailWidgetRow.h"
+#include "Recorder/TakeRecorderSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "SLevelSequenceTakeEditor"
 
@@ -105,7 +106,6 @@ void SLevelSequenceTakeEditor::Construct(const FArguments& InArgs)
 
 	OnDetailsPropertiesChangedEvent = InArgs._OnDetailsPropertiesChanged;
 	OnDetailsViewAddedEvent = InArgs._OnDetailsViewAdded;
-	ShouldPromptUserForTargetRecordClassChangeEvent = InArgs._ShouldPromptUserForTargetRecordClassChange;
 
 	DetailsBox = SNew(SScrollBox);
 	DetailsBox->SetScrollBarRightClickDragAllowed(true);
@@ -288,8 +288,9 @@ void SLevelSequenceTakeEditor::OnDetailsPropertiesChanged(const FPropertyChanged
 
 bool SLevelSequenceTakeEditor::PromptUserForTargetRecordClassChange(const UClass* NewClass) const
 {
-	if (ShouldPromptUserForTargetRecordClassChangeEvent.IsBound()
-		&& ShouldPromptUserForTargetRecordClassChangeEvent.Execute(NewClass) == EShowPrompt::AllowOperationSilently)
+	UTakeRecorderSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>() : nullptr;
+	const bool bAllowSilently = Subsystem && !Subsystem->HasPendingChanges();
+	if (bAllowSilently)
 	{
 		return true;
 	}

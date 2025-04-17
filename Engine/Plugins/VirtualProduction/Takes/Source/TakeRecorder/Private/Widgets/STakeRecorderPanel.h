@@ -122,11 +122,6 @@ private:
 	void OnLevelSequenceDetailsChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
 	/** When a level sequence has a details view added. */
 	void OnLevelSequenceDetailsViewAdded(const TWeakPtr<IDetailsView>& InDetailsView);
-	/**
-	 * Called when the user attempts to change UTakePresetSettings::TargetRecordClass.
-	 * @return Whether it is necessary to show a prompt to the user.
-	 */
-	SLevelSequenceTakeEditor::EShowPrompt ShouldPromptUserForTargetRecordClassChange(const UClass* NewClass) const;
 
 	ECheckBoxState GetTakeBrowserCheckState() const;
 	void ToggleTakeBrowserCheckState(ECheckBoxState CheckState);

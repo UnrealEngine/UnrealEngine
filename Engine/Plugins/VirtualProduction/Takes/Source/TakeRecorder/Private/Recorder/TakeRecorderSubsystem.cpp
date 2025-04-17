@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dialog/SMessageDialog.h"
+#include "Editor/TransBuffer.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "ILevelSequenceEditorToolkit.h"
 #include "ITakeRecorderModule.h"
@@ -17,6 +18,7 @@
 #include "Recorder/TakeRecorderParameters.h"
 #include "ScopedTransaction.h"
 #include "TakeMetaData.h"
+#include "TakePresetSettings.h"
 #include "TakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderSource.h"
@@ -42,6 +44,9 @@ void UTakeRecorderSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	NamingTokensData->SetFlags(RF_Transactional);
 
 	BindToNamingTokenEvents();
+	
+	// If the UTakePresetSettings::TargetRecordClass changes, the level sequence in the TransientPreset must be regenerated.
+	UTakePresetSettings::Get()->OnSettingsChanged().AddUObject(this, &UTakeRecorderSubsystem::OnTakePresetSettingsChanged);
 }
 
 void UTakeRecorderSubsystem::Deinitialize()
@@ -763,6 +768,17 @@ UTakeRecorderNamingTokensData* UTakeRecorderSubsystem::GetNamingTokensData() con
 	return NamingTokensData;
 }
 
+bool UTakeRecorderSubsystem::HasPendingChanges() const
+{
+	UMovieScene* MovieScene = GetLevelSequence() ? GetLevelSequence()->GetMovieScene() : nullptr;
+	const bool bHasUserMadeChanges = MovieScene
+		&& (!MovieScene->GetTracks().IsEmpty()
+			|| !MovieScene->GetBindings().IsEmpty()
+			|| MovieScene->GetPossessableCount() > 0
+			|| MovieScene->GetSpawnableCount() > 0);
+	return bHasUserMadeChanges;
+}
+
 FOnTakeRecordingInitialized& UTakeRecorderSubsystem::GetOnRecordingPreInitializedEvent()
 {
 	return OnRecordingPreInitializeEvent;
@@ -1031,6 +1047,17 @@ void UTakeRecorderSubsystem::OnTakeRecorderNamingTokensPreEvaluate(const FNaming
 				})
 			});
 		}
+	}
+}
+
+void UTakeRecorderSubsystem::OnTakePresetSettingsChanged()
+{
+	// This effectively regenerates the level sequence in the preset.
+	// Existing data is discarded. In the future, we should try to migrate it.
+	// FTakePresetRecorderCustomization handles asking the user whether it is ok to discard the changes. Once this event fires, the decision has been made.
+	if (!GIsTransacting)
+	{
+		ClearPendingTake();
 	}
 }
 

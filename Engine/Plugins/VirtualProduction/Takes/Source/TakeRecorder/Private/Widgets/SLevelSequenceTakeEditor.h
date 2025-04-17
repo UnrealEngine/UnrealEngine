@@ -28,9 +28,6 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnDetailsPropertiesChanged, const FPropertyChangedEvent&);
 	DECLARE_DELEGATE_OneParam(FOnDetailsViewAdded, const TWeakPtr<IDetailsView>&);
 
-	enum class EShowPrompt{ ShowPrompt, AllowOperationSilently };
-	DECLARE_DELEGATE_RetVal_OneParam(EShowPrompt, FShouldPromptUserForTargetRecordClassChange, const UClass* /*NewClass*/)
-
 	SLATE_BEGIN_ARGS(SLevelSequenceTakeEditor)
 		: _LevelSequence(nullptr)
 		{}
@@ -38,8 +35,6 @@ public:
 		SLATE_ATTRIBUTE(ULevelSequence*, LevelSequence)
 		SLATE_EVENT(FOnDetailsPropertiesChanged, OnDetailsPropertiesChanged)
 		SLATE_EVENT(FOnDetailsViewAdded, OnDetailsViewAdded)
-		/** Called when the user attempts to change UTakePresetSettings::TargetRecordClass. Returns whether it is necessary to show a prompt to the user. */
-		SLATE_EVENT(FShouldPromptUserForTargetRecordClassChange, ShouldPromptUserForTargetRecordClassChange)
 
 	SLATE_END_ARGS()
 
@@ -117,6 +112,4 @@ private:
 	FOnDetailsPropertiesChanged OnDetailsPropertiesChangedEvent;
 	/** Called when a details view has been added. */
 	FOnDetailsViewAdded OnDetailsViewAddedEvent;
-	/** Called when the user attempts to change UTakePresetSettings::TargetRecordClass. Returns whether it is necessary to show a prompt to the user. */
-	FShouldPromptUserForTargetRecordClassChange ShouldPromptUserForTargetRecordClassChangeEvent;
 };
