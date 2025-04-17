@@ -1191,6 +1191,15 @@ TSharedRef<SWidget> SGameplayTagPicker::MakeTagActionsMenu(TSharedPtr<FGameplayT
 			FUIAction(FExecuteAction::CreateSP(this, &SGameplayTagPicker::OnSearchForReferences, InTagNode, ActionsCombo)));
 	}
 
+	// Search for References of all children
+	if (FEditorDelegates::OnOpenReferenceViewer.IsBound())
+	{
+		MenuBuilder.AddMenuEntry(LOCTEXT("GameplayTagPicker_SearchForReferences", "Search For References (all children)"),
+			FText::Format(LOCTEXT("GameplayTagPicker_SearchForReferencesTooltip", "Find references to the tag {0} and all its children"), FText::AsCultureInvariant(InTagNode->GetCompleteTagString())),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Search"),
+			FUIAction(FExecuteAction::CreateSP(this, &SGameplayTagPicker::OnSearchForReferencesAsChildren, InTagNode, ActionsCombo)));
+	}
+
 	// Copy Name to Clipboard
 	MenuBuilder.AddMenuEntry(LOCTEXT("GameplayTagPicker_CopyNameToClipboard", "Copy Name to Clipboard"),
 	FText::Format(LOCTEXT("GameplayTagPicker_CopyNameToClipboardTooltip", "Copy tag {0} to clipboard"), FText::AsCultureInvariant(InTagNode->GetCompleteTagString())),
@@ -1330,6 +1339,32 @@ void SGameplayTagPicker::OnSearchForReferences(TSharedPtr<FGameplayTagNode> InTa
 		FEditorDelegates::OnOpenReferenceViewer.Broadcast(AssetIdentifiers, FReferenceViewerParams());
 	}
 	
+	if (OwnerCombo.IsValid())
+	{
+		OwnerCombo->SetIsOpen(false);
+	}
+}
+
+void SGameplayTagPicker::OnSearchForReferencesAsChildren(TSharedPtr<FGameplayTagNode> InTagNode, TSharedPtr<SComboButton> OwnerCombo)
+{
+	if (InTagNode.IsValid())
+	{
+		UGameplayTagsManager& TagManager = UGameplayTagsManager::Get();
+		UScriptStruct* GameplayTagStruct = FGameplayTag::StaticStruct();
+
+		TArray<FAssetIdentifier> AssetIdentifiers;
+		AssetIdentifiers.Add(FAssetIdentifier(GameplayTagStruct, InTagNode->GetCompleteTagName()));
+
+		FGameplayTagContainer TagContainer = TagManager.RequestGameplayTagChildrenInDictionary(InTagNode->GetCompleteTag());
+		for (FGameplayTag ChildTag : TagContainer.GetGameplayTagArray())
+		{
+			FAssetIdentifier ChildAssetIdentifier(GameplayTagStruct, ChildTag.GetTagName());
+			AssetIdentifiers.Add(ChildAssetIdentifier);
+		}
+
+		FEditorDelegates::OnOpenReferenceViewer.Broadcast(AssetIdentifiers, FReferenceViewerParams());
+	}
+
 	if (OwnerCombo.IsValid())
 	{
 		OwnerCombo->SetIsOpen(false);
@@ -1786,6 +1821,20 @@ void CloseGameplayTagWindow(TWeakPtr<SGameplayTagPicker> TagWidget)
 	GlobalTagWidget = nullptr;
 }
 
+TSharedRef<SGameplayTagPicker> Create(const FGameplayTagManagerWindowArgs& Args)
+{
+	return SNew(SGameplayTagPicker)
+		.Filter(Args.Filter)
+		.ReadOnly(false)
+		.MaxHeight(0.0f) // unbounded
+		.MultiSelect(false)
+		.SettingsName(TEXT("Manager"))
+		.GameplayTagPickerMode(EGameplayTagPickerMode::ManagementMode)
+		.RestrictedTags(Args.bRestrictedTags)
+		;
+}
+
+
 TWeakPtr<SGameplayTagPicker> OpenGameplayTagManager(const FGameplayTagManagerWindowArgs& Args)
 {
 	TSharedPtr<SWindow> GameplayTagPickerWindow = GlobalTagWidgetWindow.Pin();
@@ -1797,17 +1846,8 @@ TWeakPtr<SGameplayTagPicker> OpenGameplayTagManager(const FGameplayTagManagerWin
 		// Close all other GameplayTag windows.
 		CloseGameplayTagWindow(nullptr);
 
-		const FVector2D WindowSize(800, 800);
-		
-		TagWidget = SNew(SGameplayTagPicker)
-			.Filter(Args.Filter)
-			.ReadOnly(false)
-			.MaxHeight(0.0f) // unbounded
-			.MultiSelect(false)
-			.SettingsName(TEXT("Manager"))
-			.GameplayTagPickerMode(EGameplayTagPickerMode::ManagementMode)
-			.RestrictedTags(Args.bRestrictedTags)
-		;
+
+		TagWidget = Create(Args);
 
 		FText Title = Args.Title;
 		if (Title.IsEmpty())
@@ -1821,7 +1861,8 @@ TWeakPtr<SGameplayTagPicker> OpenGameplayTagManager(const FGameplayTagManagerWin
 				Title = LOCTEXT("GameplayTagPicker_ManagerTitle", "Gameplay Tag Manager");
 			}
 		}
-		
+
+		const FVector2D WindowSize(800, 800);
 		GameplayTagPickerWindow = SNew(SWindow)
 			.Title(Title)
 			.HasCloseButton(true)
@@ -1842,8 +1883,6 @@ TWeakPtr<SGameplayTagPicker> OpenGameplayTagManager(const FGameplayTagManagerWin
 					]
 				]
 			];
-
-		TWeakPtr<SGameplayTagPicker> WeakTagWidget = TagWidget;
 		
 		// NOTE: FGlobalTabmanager::Get()-> is actually dereferencing a SharedReference, not a SharedPtr, so it cannot be null.
 		if (FGlobalTabmanager::Get()->GetRootWindow().IsValid())

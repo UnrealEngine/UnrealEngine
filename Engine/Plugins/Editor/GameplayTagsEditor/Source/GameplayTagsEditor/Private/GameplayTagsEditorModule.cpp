@@ -30,9 +30,18 @@
 #include "UObject/ObjectSaveContext.h"
 #include "GameplayTagStyle.h"
 #include "SGameplayTagPicker.h"
+#include "Framework/Docking/TabManager.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "GameplayTagEditor"
 
+
+namespace GameplayTagEditorModule
+{
+	static const FName GameplayTagManagerApp = FName("GameplayTagManagerApp");
+}
 
 class FGameplayTagsEditorModule
 	: public IGameplayTagsEditorModule
@@ -43,6 +52,25 @@ public:
 
 	virtual void StartupModule() override
 	{
+
+		auto OnCreateLambda = [](const FSpawnTabArgs& Args)
+			{
+				TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+					.Clipping(EWidgetClipping::ClipToBounds)
+					.Label(LOCTEXT("GameplayTagPicker_ManagerTitle", "Gameplay Tag Manager"));
+
+				FGameplayTagManagerWindowArgs TagManagerWindowArgs;
+				TagManagerWindowArgs.bRestrictedTags = false;
+				DockTab->SetContent( UE::GameplayTags::Editor::Create(TagManagerWindowArgs) );
+				return DockTab;
+			};
+		
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(GameplayTagEditorModule::GameplayTagManagerApp, FOnSpawnTab::CreateLambda(OnCreateLambda))
+			.SetDisplayName(LOCTEXT("GameplayTagPicker_ManagerTitle", "Gameplay Tag Manager"))
+			.SetTooltipText(LOCTEXT("GameplayTagPicker_ManagerTitle", "Gameplay Tag Manager"))
+			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.UserDefinedStruct"));
+
 		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FGameplayTagsEditorModule::OnPostEngineInit);
 		FGameplayTagStyle::Initialize();
 	}

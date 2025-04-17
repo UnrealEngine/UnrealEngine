@@ -6,6 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public GameplayTagsEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PrivateIncludePathModuleNames.AddRange(
+				new string[] {
+					"WorkspaceMenuStructure",
+				}
+			);
+
 			PublicIncludePathModuleNames.AddRange(
 				new string[] {
 					"AssetTools",
