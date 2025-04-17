@@ -379,7 +379,7 @@ namespace UE::Mass
 			 */
 			uint32 OwnerThreadId;
 
-			std::atomic<int32> CreationNotificationIndex = INDEX_NONE;
+			int32 CreationNotificationIndex = INDEX_NONE;
 
 			TArray<FBufferedNotification> BufferedNotifications;
 
