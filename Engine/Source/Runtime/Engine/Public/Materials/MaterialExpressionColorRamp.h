@@ -10,7 +10,7 @@
 #include "Curves/CurveLinearColor.h"
 #include "MaterialExpressionColorRamp.generated.h"
 
-UCLASS(MinimalAPI)
+UCLASS(Abstract, MinimalAPI)
 class UMaterialExpressionColorRamp : public UMaterialExpression
 {
 	GENERATED_BODY()
