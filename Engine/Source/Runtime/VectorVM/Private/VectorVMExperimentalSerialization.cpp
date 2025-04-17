@@ -141,9 +141,6 @@ static uint32 VectorVMSerializeSetError_(FVectorVMSerializeState *SerializeState
 
 #define VectorVMSerializeSetError(SerializeState, Flags)     VectorVMSerializeSetError_(SerializeState, Flags, __LINE__)
 
-
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
-
 /*********************************************************************************************************************************************************************************************************************************
 *** Serialization stuff for the Experimental VM
 *********************************************************************************************************************************************************************************************************************************/
@@ -441,82 +438,6 @@ uint32 VVMSer_initSerializationState_(FVectorVMSerializeState *SerializeState, F
 }
 #endif //VVM_SERIALIZE_NO_WRITE
 
-#else // VECTORVM_SUPPORTS_EXPERIMENTAL
-
-/*********************************************************************************************************************************************************************************************************************************
-*** Serialization stuff for the old VM
-*********************************************************************************************************************************************************************************************************************************/
-#define VVMSer_batchStartExp(...)
-#define VVMSer_batchEndExp(...)
-
-#define VVMSer_chunkStartExp(...)
-#define VVMSer_chunkEndExp(...)
-
-#define VVMSer_insStartExp(...)
-#define VVMSer_insEndExp(...)
-
-#ifdef VVM_SERIALIZE_NO_WRITE
-#define VVMSer_chunkStart(...)
-#define VVMSer_chunkEnd(...)
-#define VVMSer_insStart(...)
-#define VVMSer_insEnd(...)
-#else
-#define VVMSer_chunkStart(Context, ChunkIdx, BatchIdx)                      \
-	FVectorVMSerializeChunk *SerializeChunk = nullptr;                      \
-	int VVMSerNumInstructionsThisChunk = 0;                                 \
-	unsigned char *VVMSerStartCtxCode = (unsigned char*)Context.Code;       \
-	if (SerializeState && SerializeState->Chunks)                           \
-	{                                                                       \
-		SerializeChunk = SerializeState->Chunks + ChunkIdx;                 \
-		SerializeChunk->ChunkIdx = ChunkIdx;                                \
-		SerializeChunk->BatchIdx = BatchIdx;                                \
-		SerializeChunk->ExecIdx  = BatchIdx;                                \
-		SerializeChunk->NumInstances = NumInstancesThisChunk;               \
-		SerializeChunk->StartThreadID = FPlatformTLS::GetCurrentThreadId(); \
-		SerializeChunk->StartClock = FPlatformTime::Cycles64();             \
-	}
-
-#define VVMSer_chunkEnd(SerializeState, ...)																            \
-	if (SerializeChunk)																						            \
-	{																										            \
-		FPlatformAtomics::InterlockedOr(&SerializeState->ChunkComplete, (1ULL << (uint64)SerializeChunk->ChunkIdx));    \
-		SerializeChunk->EndThreadID = FPlatformTLS::GetCurrentThreadId();										        \
-		SerializeChunk->EndClock = FPlatformTime::Cycles64();												            \
-	}
-
-#define VVMSer_insStart(Context, ...)										\
-	uint64 VVMSerStartCycles = FPlatformTime::Cycles64();					\
-	unsigned char *VVMSerCtxStartInsCode = (unsigned char*)Context.Code;	\
-
-#define VVMSer_insEnd(Context, OpStart, NumOps, ...)																																			\
-	if (SerializeState && Op != EVectorVMOp::done)                                                                                                                                              \
-	{																																												            \
-		uint64 VVMSerEndExecCycles = FPlatformTime::Cycles64();																																	\
-		VVMSer_serializeInstruction(SerializeState, Context, StartInstance, NumInstancesThisChunk, NumLoops, OpStart, NumOps, VVMSerStartCycles, VVMSerEndExecCycles, VVMSerEndExecCycles);		\
-		uint64 VVMSerEndSerializeCycles = FPlatformTime::Cycles64();																															\
-		SerializeState->SerializeDt += VVMSerEndSerializeCycles - VVMSerEndExecCycles;																											\
-		SerializeChunk->InsExecTime += VVMSerEndSerializeCycles - VVMSerEndExecCycles;																											\
-	}
-
-
-static void VVMSer_serializeInstruction(FVectorVMSerializeState *SerializeState, FVectorVMContext &Context, 
-										int StartInstance, int NumInstancesThisChunk, int NumLoops, 
-										int OpStart, int NumOps, uint64 StartInsCycles, uint64 EndDecodeCycles, uint64 EndInsCycles)
-{
-	FVectorVMSerializeInstruction *Ins = VVMSerGetNextInstruction(SerializeState, InstructionIdx, GlobalChunkIdx, OpStart, NumOps, EndInsCycles - StartInsCycles, EndDecodeCycles - StartInsCycles);
-	if (Ins)
-	{
-		for (uint32 i = 0; i < SerializeState->NumTempRegisters; ++i)
-		{
-			unsigned char *TempReg = (unsigned char *)Context.GetTempRegister(i);
-			FMemory::Memcpy(Ins->RegisterTable + SerializeState->NumInstances * i + StartInstance, TempReg, sizeof(uint32) * NumInstancesThisChunk);
-		}
-	}
-}
-#endif //VVM_SERIALIZE_NO_WRITE
-
-#endif // VECTORVM_SUPPORTS_EXPERIMENTAL
-
 /*********************************************************************************************************************************************************************************************************************************
 *** Stuff shared between the new and old VM
 *********************************************************************************************************************************************************************************************************************************/
@@ -768,7 +689,7 @@ void SerializeVectorVMWriteToFile(FVectorVMSerializeState *SerializeState, uint8
 			File->Write((uint8 *)&ExtData->NumInputs  , sizeof(uint16));
 			File->Write((uint8 *)&ExtData->NumOutputs , sizeof(uint16));
 		}
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
+
 		//write the optimization context
 		if (SerializeState->Flags & VVMSer_IncludeOptContext) {
 			check(SerializeState->OptimizeCtx);
@@ -798,7 +719,6 @@ void SerializeVectorVMWriteToFile(FVectorVMSerializeState *SerializeState, uint8
 			}
 		}
 		delete File;
-#endif //VECTORVM_SUPPORTS_EXPERIMENTAL
 	}
 }
 
@@ -1078,7 +998,6 @@ uint32 SerializeVectorVMOutputDataSets(FVectorVMSerializeState *SerializeState, 
 	return SerializeState->Error.Flags;
 }
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
 uint32 SerializeVectorVMInputDataSets(FVectorVMSerializeState *SerializeState, FVectorVMExecContext *ExecCtx)
 {
 	return SerializeState ? SerializeVectorVMInputDataSets(SerializeState, ExecCtx->DataSets, ExecCtx->ConstantTableData, ExecCtx->ConstantTableNumBytes, ExecCtx->ConstantTableCount) : 0;
@@ -1088,7 +1007,6 @@ uint32 SerializeVectorVMOutputDataSets(FVectorVMSerializeState *SerializeState, 
 {
 	return SerializeState ? SerializeVectorVMOutputDataSets(SerializeState, ExecCtx->DataSets, ExecCtx->ConstantTableData, ExecCtx->ConstantTableNumBytes, ExecCtx->ConstantTableCount) : 0;
 }
-#endif // #if VECTORVM_SUPPORTS_EXPERIMENTAL
 
 #else //VECTORVM_SUPPORTS_SERIALIZATION
 

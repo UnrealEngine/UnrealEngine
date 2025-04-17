@@ -1,5 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
 
 #include "VectorVMExperimental.h"
 #include "VectorVM.h"
@@ -1931,12 +1930,7 @@ const uint8 *VVM_external_func_call(const bool CT_MultipleLoops, const uint8 *In
 
 		ExtFnCtx.RandCounters             = &BatchState->ChunkLocalData.RandCounters;
 		ExtFnCtx.DataSets                 = ExecCtx->DataSets;
-#		if VECTORVM_SUPPORTS_LEGACY
-		FVectorVMExternalFunctionContextProxy ProxyExtFnCtx(ExtFnCtx);
-		ExtFnData->Function->Execute(ProxyExtFnCtx);
-#		else // VECTORVM_SUPPORTS_LEGACY
 		ExtFnData->Function->Execute(ExtFnCtx);
-#		endif //VECTORVM_SUPPORTS_LEGACY
 	}
 	return InsPtr + 3 + 2 * (ExtFnData->NumInputs + ExtFnData->NumOutputs);
 }
@@ -2847,21 +2841,3 @@ uint16 VVMDbgGetRemappedConstIdx(FVectorVMState *VectorVMState, int ConstTableId
 	return 0xFFFF;
 }
 
-#else //NIAGARA_EXP_VM
-
-struct FVectorVMState *AllocVectorVMState(struct FVectorVMOptimizeContext *OptimizeCtx)
-{
-	return nullptr;
-}
-
-void FreeVectorVMState(struct FVectorVMState *VVMState)
-{
-
-}
-
-void ExecVectorVMState(struct FVectorVMState *VVMState, struct FVectorVMSerializeState *SerializeState, struct FVectorVMSerializeState *CmpSerializeState)
-{
-
-}
-
-#endif //NIAGARA_EXP_VM

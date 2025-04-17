@@ -5,9 +5,6 @@
 #include "VectorVM.h"
 #include "VectorVMExperimental.h"
 
-
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
-
 namespace VectorVMSerializationHelper
 {
 
@@ -3275,5 +3272,3 @@ void ReinterpretVectorVMOptimizeContextData(TConstArrayView<uint8> ContextData, 
 {
 	VectorVMSerializationHelper::ThawContext(ContextData, Context);
 }
-
-#endif //VECTORVM_SUPPORTS_EXPERIMENTAL

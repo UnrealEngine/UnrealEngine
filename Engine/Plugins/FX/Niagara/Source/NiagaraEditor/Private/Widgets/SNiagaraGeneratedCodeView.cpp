@@ -384,8 +384,6 @@ void SNiagaraGeneratedCodeView::UpdateUI()
 		}
 	}
 
-	const bool bIncludeEVVM = GetDefault<UNiagaraSettings>()->bExperimentalVMEnabled;
-
 	// Mark the scripts with the correct display type and copy references for the non-gpu scripts for the assembly view.
 	int32 OriginalScriptCount = Scripts.Num();
 	ScriptDisplayTypes.AddUninitialized(OriginalScriptCount);
@@ -403,11 +401,8 @@ void SNiagaraGeneratedCodeView::UpdateUI()
 			Scripts.Add(Script);
 			ScriptDisplayTypes.Add(ASSEMBLY_SCRIPT_TYPE);
 
-			if (bIncludeEVVM)
-			{
-				Scripts.Add(Script);
-				ScriptDisplayTypes.Add(EVVM_ASSEMBLY_SCRIPT_TYPE);
-			}
+			Scripts.Add(Script);
+			ScriptDisplayTypes.Add(EVVM_ASSEMBLY_SCRIPT_TYPE);
 		}
 	}
 		

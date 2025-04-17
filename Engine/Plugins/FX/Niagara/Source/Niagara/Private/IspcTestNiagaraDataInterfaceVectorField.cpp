@@ -8,12 +8,10 @@
 #include "VectorField/VectorField.h"
 #include "VectorVM.h"
 #include "VectorVMExperimental.h"
-#include "VectorVMLegacy.h"
 #include "VectorField/VectorFieldStatic.h"
 
 extern bool GNiagaraVectorFieldUseIspc;
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestNiagaraDataInterfaceVectorField, "Ispc.Graphics.NiagaraDataInterfaceVectorField", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters)
 {
@@ -89,8 +87,7 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 		uint8 IncJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
 		uint16 VecJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
 		Experimental.RegInc = IncJunk;
-		FVectorVMExternalFunctionContextProxy Proxy(Experimental);
-		VectorField->SampleVectorField(Proxy);
+		VectorField->SampleVectorField(Experimental);
 	}
 
 	GNiagaraVectorFieldUseIspc = false;
@@ -153,8 +150,7 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 		uint8 IncJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
 		uint16 VecJunk[RegisterCount] = { 0, 1, 2, 3, 4, 5 };
 		Experimental.RegInc = IncJunk;
-		FVectorVMExternalFunctionContextProxy Proxy(Experimental);
-		VectorField->SampleVectorField(Proxy);
+		VectorField->SampleVectorField(Experimental);
 	}
 
 	GNiagaraVectorFieldUseIspc = InitialState;
@@ -165,7 +161,7 @@ bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters
 
 	return true;
 }
-#endif
+
 #if 0
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestNiagaraDataInterfaceVectorField, "Ispc.Graphics.NiagaraDataInterfaceVectorField", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestNiagaraDataInterfaceVectorField::RunTest(const FString& Parameters)

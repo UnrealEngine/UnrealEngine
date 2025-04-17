@@ -596,21 +596,7 @@ public:
 
 	NIAGARA_API bool HasByteCode() const;
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
-	NIAGARA_API bool SupportsExperimentalVM() const;
 	NIAGARA_API FVectorVMOptimizeContext BuildExperimentalContext() const;
-#endif //VECTORVM_SUPPORTS_EXPERIMENTAL
-
-	NIAGARA_API void PostSerialize(const FArchive& Ar);
-};
-
-template<>
-struct TStructOpsTypeTraits<FNiagaraVMExecutableData> : public TStructOpsTypeTraitsBase2<FNiagaraVMExecutableData>
-{
-	enum
-	{
-		WithPostSerialize = true,
-	};
 };
 
 struct FNiagaraGraphCachedDataBase

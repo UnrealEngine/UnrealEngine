@@ -1208,26 +1208,6 @@ static const int32* GetSpawnedIDs(FVectorVMExternalFunctionContext& Context, FNi
 
 	const FNiagaraDataSet& DataSet = EmitterInstance->GetParticleData();
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY
-	if (Context.UsingExperimentalVM)
-	{
-		const int32* SpawnedIDs = DataSet.GetFreeIDTable().GetData() + DataSet.GetFreeIDTable().Max();
-		NumSpawned = DataSet.NumSpawnedIDs;
-		if (SpawnedIDs)
-		{
-			SpawnedIDs -= NumSpawned;
-		}
-
-		return SpawnedIDs;
-	}
-	else
-	{
-		const TArray<int32>& SpawnedIDsTable = DataSet.GetSpawnedIDsTable();
-		NumSpawned = SpawnedIDsTable.Num();
-		return SpawnedIDsTable.GetData();
-	}
-#elif VECTORVM_SUPPORTS_EXPERIMENTAL
-
 	const int32* SpawnedIDs = DataSet.GetFreeIDTable().GetData() + DataSet.GetFreeIDTable().Max();
 	NumSpawned = DataSet.NumSpawnedIDs;
 	if (SpawnedIDs)
@@ -1236,14 +1216,6 @@ static const int32* GetSpawnedIDs(FVectorVMExternalFunctionContext& Context, FNi
 	}
 
 	return SpawnedIDs;
-
-#elif VECTORVM_SUPPORTS_LEGACY
-
-	const TArray<int32>& SpawnedIDsTable = DataSet.GetSpawnedIDsTable();
-	NumSpawned = SpawnedIDsTable.Num();
-	return SpawnedIDsTable.GetData();
-
-#endif
 }
 
 void UNiagaraDataInterfaceParticleRead::GetSpawnedIDAtIndex(FVectorVMExternalFunctionContext& Context)

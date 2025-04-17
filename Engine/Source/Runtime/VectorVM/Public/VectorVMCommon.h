@@ -286,22 +286,6 @@ struct FDataSetMeta
 
 	int32 IDAcquireTag;
 
-#if VECTORVM_SUPPORTS_LEGACY
-	//Temporary lock we're using for thread safety when writing to the FreeIDTable.
-	//TODO: A lock free algorithm is possible here. We can create a specialized lock free list and reuse the IDTable slots for FreeIndices as Next pointers for our LFL.
-	//This would also work well on the GPU. 
-	//UE-65856 for tracking this work.
-
-	//@NOTE (smcgrath): the lock/unlock functions can go with the ne VM, we don't need them
-	//Also worth noting: I implemented something similar to the above comment's TODO regarding a lock free algorithm.
-	//It's simplicity over the traditional approach was much appreciated, however in the end I just removed the whole thing
-	//because scripts were no longer being split across multiple threads, so there's no need for any syncronization anymore...
-	//if legacy is ever removed, all these comments can along with it.
-	FCriticalSection FreeTableLock;
-	FORCEINLINE void LockFreeTable();
-	FORCEINLINE void UnlockFreeTable();
-#endif
-
 	FDataSetMeta()
 		: InputRegisterTypeOffsets{}
 		, OutputRegisterTypeOffsets{}
@@ -357,22 +341,5 @@ private:
 typedef void * (VectorVMReallocFn)              (void *Ptr, size_t NumBytes, const char *Filename, int LineNumber);
 typedef void   (VectorVMFreeFn)                 (void *Ptr, const char *Filename, int LineNumber);
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY
-
-class FVectorVMExternalFunctionContextProxy;
-DECLARE_DELEGATE_OneParam(FVMExternalFunction, FVectorVMExternalFunctionContextProxy& /*Context*/);
-
-#elif VECTORVM_SUPPORTS_EXPERIMENTAL
-
 class FVectorVMExternalFunctionContextExperimental;
 DECLARE_DELEGATE_OneParam(FVMExternalFunction, FVectorVMExternalFunctionContextExperimental& /*Context*/);
-
-#elif VECTORVM_SUPPORTS_LEGACY
-
-class FVectorVMExternalFunctionContextLegacy;
-DECLARE_DELEGATE_OneParam(FVMExternalFunction, FVectorVMExternalFunctionContextLegacy& /*Context*/);
-
-#else
-#error "At least one of VECTORVM_SUPPORTS_EXPERIMENTAL | VECTORVM_SUPPORTS_LEGACY must be defined"
-#endif
-

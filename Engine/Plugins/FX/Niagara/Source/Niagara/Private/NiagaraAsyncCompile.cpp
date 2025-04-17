@@ -414,14 +414,6 @@ void FNiagaraAsyncCompileTask::OptimizeByteCode()
 {
 	check(ExeData);
 
-#if VECTORVM_SUPPORTS_LEGACY
-	if (ScriptPair.CompileId.AdditionalDefines.Contains(FNiagaraCompileOptions::ExperimentalVMDisabled))
-	{
-		return;
-	}
-#endif
-
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
 	if (const uint8* ByteCode = ExeData->ByteCode.GetDataPtr())
 	{
 		const double OptimizeStartTime = FPlatformTime::Seconds();
@@ -452,7 +444,6 @@ void FNiagaraAsyncCompileTask::OptimizeByteCode()
 
 		CompileMetrics.ByteCodeOptimizeTime = (float) (FPlatformTime::Seconds() - OptimizeStartTime);
 	}
-#endif // VECTORVM_SUPPORTS_EXPERIMENTAL
 }
 
 void FNiagaraAsyncCompileTask::ProcessNonCompilableScript()

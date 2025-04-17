@@ -1626,9 +1626,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	uint32 TotalActualEventSpawns = 0;
 
 	Data.NumSpawnedIDs = 0;
-#if VECTORVM_SUPPORTS_LEGACY
-	Data.GetSpawnedIDsTable().SetNum(0, EAllowShrinking::No);
-#endif
+
 	int32 SpawnCountRemaining = AllocationSize - OrigNumParticles;
 
 	//Init new particles with the spawn script.

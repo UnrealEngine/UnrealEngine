@@ -437,16 +437,10 @@ FVersionedNiagaraScriptData::FVersionedNiagaraScriptData()
 }
 #endif
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
-bool FNiagaraVMExecutableData::SupportsExperimentalVM() const
-{
-	return ExperimentalContextData.Num() > 0;
-}
-
 FVectorVMOptimizeContext FNiagaraVMExecutableData::BuildExperimentalContext() const
 {
 	FVectorVMOptimizeContext Context;
-	if (SupportsExperimentalVM())
+	if (ExperimentalContextData.Num())
 	{
 		ReinterpretVectorVMOptimizeContextData(ExperimentalContextData, Context);
 	}
@@ -457,56 +451,10 @@ FVectorVMOptimizeContext FNiagaraVMExecutableData::BuildExperimentalContext() co
 
 	return Context;
 }
-#endif
 
 bool FNiagaraVMExecutableData::HasByteCode() const
 {
-#if VECTORVM_SUPPORTS_LEGACY
-	if (ByteCode.HasByteCode() || OptimizedByteCode.HasByteCode())
-	{
-		return true;
-	}
-#endif
-
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
-	if (!ExperimentalContextData.IsEmpty())
-	{
-		return true;
-	}
-#endif
-
-	return false;
-}
-
-void FNiagaraVMExecutableData::PostSerialize(const FArchive& Ar)
-{
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY && !WITH_EDITOR
-	if (Ar.IsLoading())
-	{
-		// only worry about stripping out byte code if we have both sets loaded
-		if (ByteCode.GetLength() > 0 && !ExperimentalContextData.IsEmpty())
-		{
-			ENiagaraStripScriptByteCodeOption StripOption = GetDefault<UNiagaraSettings>()->ByteCodeStripOption;
-
-			const bool bStripOriginal = GNiagaraStripByteCodeOverride
-				? (GNiagaraStripByteCodeOverride > 0)
-				: StripOption == ENiagaraStripScriptByteCodeOption::Strip_Original;
-
-			const bool bStripExperimental = GNiagaraStripByteCodeOverride
-				? (GNiagaraStripByteCodeOverride < 0)
-				: StripOption == ENiagaraStripScriptByteCodeOption::Strip_Experimental;
-
-			if (bStripOriginal)
-			{
-				ByteCode.Reset();
-			}
-			else if (bStripExperimental)
-			{
-				ExperimentalContextData.Empty();
-			}
-		}
-	}
-#endif
+	return !ExperimentalContextData.IsEmpty();
 }
 
 UNiagaraScript::UNiagaraScript()
@@ -1149,11 +1097,6 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 				Id.AdditionalDefines.Add(TEXT("IgnoreParticleReadsForAttributeTrim"));
 			}
 
-			if (EmitterOwner->ShouldDisableExperimentalVM() || !NiagaraSettings->bExperimentalVMEnabled)
-			{
-				Id.AdditionalDefines.Add(FNiagaraCompileOptions::ExperimentalVMDisabled);
-			}
-
 			bool TrimAttributes = EmitterOwner->ShouldTrimAttributes();
 			if (TrimAttributes)
 			{
@@ -1364,11 +1307,6 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		if (System->ShouldCompressAttributes())
 		{
 			Id.AdditionalDefines.Add(TEXT("CompressAttributes"));
-		}
-
-		if (System->ShouldDisableExperimentalVM() || !NiagaraSettings->bExperimentalVMEnabled)
-		{
-			Id.AdditionalDefines.Add(FNiagaraCompileOptions::ExperimentalVMDisabled);
 		}
 
 		for (const FNiagaraEmitterHandle& EmitterHandle: System->GetEmitterHandles())
@@ -1743,20 +1681,6 @@ void FNiagaraScriptAsyncOptimizeTaskState::OptimizeByteCode()
 {		
 	SourceByteCode.Uncompress();
 
-	if (bShouldOptimizeByteCode && SourceByteCode.HasByteCode())
-	{
-#if VECTORVM_SUPPORTS_LEGACY
-		// Generate optimized byte code on any thread
-		OptimizedByteCode.Reserve(SourceByteCode.GetLength());
-		VectorVM::OptimizeByteCode(SourceByteCode.GetDataPtr(), OptimizedByteCode.GetData(), MakeArrayView(ExternalFunctionRegisterCounts));
-		OptimizedByteCode.Shrink();
-		
-		if (bShouldFreeSourceByteCodeOnCooked && OptimizedByteCode.HasByteCode())
-		{
-			SourceByteCode.Reset();
-		}
-#endif
-	}
 	bOptimizationComplete = true;
 }
 
@@ -2578,22 +2502,6 @@ void UNiagaraScript::GenerateStatIDs()
 	}
 #elif ENABLE_STATNAMEDEVENTS
 	StatNamedEvents.Empty();
-
-	if (!CachedScriptVM.SupportsExperimentalVM())
-	{
-		static const IConsoleVariable* CVarOptimizeVMDetailedStats = IConsoleManager::Get().FindConsoleVariable(TEXT("vm.DetailedVMScriptStats"));
-		if (CVarOptimizeVMDetailedStats && CVarOptimizeVMDetailedStats->GetInt() != 0)
-		{
-			if (IsReadyToRun(ENiagaraSimTarget::CPUSim))
-			{
-				StatNamedEvents.Reserve(CachedScriptVM.StatScopes.Num());
-				for (FNiagaraStatScope& StatScope : CachedScriptVM.StatScopes)
-				{
-					StatNamedEvents.Add(StatScope.FriendlyName.ToString());
-				}
-			}
-		}
-	}
 #endif
 }
 

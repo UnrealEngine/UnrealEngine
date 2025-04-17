@@ -533,8 +533,6 @@ public:
 	bool SupportsLargeWorldCoordinates() const { return bSupportLargeWorldCoordinates && bLwcEnabledSettingCached; }
 	ENiagaraLwcTileUpdateMode GetLargeWorldCoordinateTileUpdateMode() const;
 
-	FORCEINLINE bool ShouldDisableExperimentalVM() const { return bDisableExperimentalVM; }
-
 	FORCEINLINE bool IsInitialOwnerVelocityFromActor() const { return bInitialOwnerVelocityFromActor; }
 
 #if WITH_EDITORONLY_DATA
@@ -662,10 +660,6 @@ public:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Rendering", meta=(DisplayName="Default Render CustomDepth Pass", EditCondition="bOverrideRenderCustomDepth"))
 	uint8 bRenderCustomDepth : 1;
-
-	/** If true, disables optimized VM, if available */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Performance", meta = (DisplayName = "Disable Optimized VM"))
-	uint8 bDisableExperimentalVM : 1;
 
 private:
 	/*

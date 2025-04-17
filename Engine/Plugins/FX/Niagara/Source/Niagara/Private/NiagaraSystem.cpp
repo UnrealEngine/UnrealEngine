@@ -273,7 +273,6 @@ UNiagaraSystem::UNiagaraSystem(const FObjectInitializer& ObjectInitializer)
 , bCompileForEdit(false)
 #endif
 , bSupportLargeWorldCoordinates(true)
-, bDisableExperimentalVM(false)
 , CustomDepthStencilWriteMask(ERendererStencilMask::ERSM_Default)
 , bFixedBounds(false)
 #if WITH_EDITORONLY_DATA
@@ -1046,11 +1045,6 @@ void UNiagaraSystem::RecomputeExecutionOrderForDataInterface(class UNiagaraDataI
 
 ENiagaraPerformanceStateScopeMode UNiagaraSystem::GetPerformanceStateScopeMode() const
 {
-	const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>();
-	if (bDisableExperimentalVM || !Settings || !Settings->bExperimentalVMEnabled)
-	{
-		return ENiagaraPerformanceStateScopeMode::Detailed;
-	}
 	return ENiagaraPerformanceStateScopeMode::Basic;
 }
 

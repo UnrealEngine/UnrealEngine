@@ -5,8 +5,6 @@
 #include "VectorVMCommon.h"
 #include "Math/RandomStream.h"
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
-
 #define VECTORVM_SUPPORTS_COMPUTED_GOTO 0
 
 struct FDataSetMeta;
@@ -459,20 +457,3 @@ VECTORVM_API void             FreeVectorVMSerializeState             (FVectorVMS
 VECTORVM_API uint16           VVMDbgGetRemappedInputIdx              (FVectorVMState *VectorVMState, int InputRegisterIdx, int DataSetIdx, bool IntReg, uint16 *OptOutIdxInRegTable);
 VECTORVM_API uint16           VVMDbgGetRemappedOutputIdx             (FVectorVMState *VectorVMState, int OutputRegisterIdx, int DataSetIdx, bool IntReg, uint16 *OptOutIdxInRegTable);
 VECTORVM_API uint16           VVMDbgGetRemappedConstIdx              (FVectorVMState *VectorVMState, int ConstTableIdx, int ConstBuffIdx, uint16 *OptOutIdxInRegTable);
-
-#else // VECTORVM_SUPPORTS_EXPERIMENTAL
-
-struct FVectorVMState {
-
-};
-
-VECTORVM_API void    SerializeVectorVMWriteToFile    (FVectorVMSerializeState *SerializeState, uint8 WhichStateWritten, const wchar_t *Filename);
-VECTORVM_API void    FreeVectorVMSerializeState      (FVectorVMSerializeState *SerializeState);
-
-#endif // VECTORVM_SUPPORTS_EXPERIMENTAL
-
-//things needed for when both experimental and legacy are built
-#if VECTORVM_SUPPORTS_LEGACY
-VECTORVM_API uint32  SerializeVectorVMInputDataSets  (FVectorVMSerializeState *SerializeState, TArrayView<FDataSetMeta>, const uint8 * const *ConstantTableData, const int *ConstantTableSizes, int32 ConstantTableCount); //only use when not calling AllocVectorVMState()
-VECTORVM_API uint32  SerializeVectorVMOutputDataSets (FVectorVMSerializeState *SerializeState, TArrayView<FDataSetMeta>, const uint8 * const *ConstantTableData, const int *ConstantTableSizes, int32 ConstantTableCount);
-#endif

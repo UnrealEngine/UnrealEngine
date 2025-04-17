@@ -164,14 +164,6 @@ class UNiagaraSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = ( DisplayName = "Enforce strict type checks in the graph" ))
 	bool bEnforceStrictStackTypes = true;
 
-	/**
-	 True indicates that we will generate byte code for the new optimized VM.  Control over whether the new VM will
-	 be used when executing NiagaraScripts will also take into account the overrides on the system (bDisableExperimentalVM) and
-	 the cvars fx.NiagaraScript.StripByteCodeOnLoad and fx.ForceExecVMPath.
-	*/
-	UPROPERTY(config, EditAnywhere, Category = Niagara, meta = (DisplayName = "Enable building data for Optimized VM"))
-	bool bExperimentalVMEnabled = true;
-
 	/** If set to true, quaternion attributes will be interpolated via slerp instead of lerp in interpolated spawn scripts. */
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = Niagara)
 	bool bAccurateQuatInterpolation = true;

@@ -39,18 +39,13 @@ FNiagaraScriptExecutionContextBase::FNiagaraScriptExecutionContextBase()
 	, bAllowParallel(true)
 	, bHasDIsWithPreStageTick(false)
 	, bHasDIsWithPostStageTick(false)
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY
-	, bUsingExperimentalVM(true)
-#endif
 {
 
 }
 
 FNiagaraScriptExecutionContextBase::~FNiagaraScriptExecutionContextBase()
 {
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
 	FreeVectorVMState(VectorVMState);
-#endif 
 }
 
 bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* Instance, UNiagaraScript* InScript, ENiagaraSimTarget InTarget)
@@ -65,26 +60,8 @@ bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* Instance, 
 
 	HasInterpolationParameters = Script && Script->GetComputedVMCompilationId().HasInterpolatedParameters();
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY
-	const bool ProjectSupportsExperimentalVM = GetDefault<UNiagaraSettings>()->bExperimentalVMEnabled;
-	const bool ScriptSupportsExperimentalVM = (Script ? Script->GetVMExecutableData().SupportsExperimentalVM() : false);
-	bool SystemDisabledExperimentalVM = false;
-
-	if (const UNiagaraSystem* OwnerSystem = Script->GetTypedOuter<UNiagaraSystem>())
-	{
-		if (OwnerSystem->ShouldDisableExperimentalVM())
-		{
-			SystemDisabledExperimentalVM = true;
-		}
-	}
-
-	bUsingExperimentalVM = ProjectSupportsExperimentalVM && ScriptSupportsExperimentalVM && ((GbForceExecVMPath > 0) || (!GbForceExecVMPath && !SystemDisabledExperimentalVM));
-#endif
-
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
 	FVectorVMOptimizeContext OptimizeContext = Script->GetVMExecutableData().BuildExperimentalContext();
 	VectorVMState = AllocVectorVMState(&OptimizeContext);
-#endif
 
 	//If the instance is null, aka a system script, we need to pre calculate whether we'll have pre/post ticks or not.
 	if(Instance == nullptr)
@@ -228,24 +205,7 @@ bool FNiagaraScriptExecutionContextBase::Execute(class FNiagaraSystemInstance* I
 		CreateStatScopeData();
 #endif	
 
-		bool bSuccess = true;
-
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY
-		if (bUsingExperimentalVM)
-		{
-			bSuccess = ExecuteInternal_Experimental(NumInstances, ConstantBufferTable);
-		}
-		else
-		{
-			bSuccess = ExecuteInternal_Legacy(NumInstances, ConstantBufferTable);
-		}
-#elif VECTORVM_SUPPORTS_EXPERIMENTAL
-		bSuccess = ExecuteInternal_Experimental(NumInstances, ConstantBufferTable);
-#elif VECTORVM_SUPPORTS_LEGACY
-		bSuccess = ExecuteInternal_Legacy(NumInstances, ConstantBufferTable);
-#else
-	#error "Not implemented"
-#endif
+		const bool bSuccess = ExecuteInternal(NumInstances, ConstantBufferTable);
 
 		// Tell the datasets we wrote how many instances were actually written.
 		for (int Idx = 0; Idx < DataSetInfo.Num(); Idx++)
@@ -273,9 +233,7 @@ bool FNiagaraScriptExecutionContextBase::Execute(class FNiagaraSystemInstance* I
 	return true;//TODO: Error cases?
 }
 
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
-
-bool FNiagaraScriptExecutionContextBase::ExecuteInternal_Experimental(uint32 NumInstances, const FScriptExecutionConstantBufferTable& ConstantBufferTable)
+bool FNiagaraScriptExecutionContextBase::ExecuteInternal(uint32 NumInstances, const FScriptExecutionConstantBufferTable& ConstantBufferTable)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VectorVM_Experimental);
 #if STATS
@@ -305,125 +263,6 @@ bool FNiagaraScriptExecutionContextBase::ExecuteInternal_Experimental(uint32 Num
 #endif
 	return true;
 }
-
-#endif
-
-#if VECTORVM_SUPPORTS_LEGACY
-
-bool FNiagaraScriptExecutionContextBase::ExecuteInternal_Legacy(uint32 NumInstances, const FScriptExecutionConstantBufferTable& ConstantBufferTable)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(VectorVM_Legacy);
-
-	FNiagaraVMExecutableData& ExecData = Script->GetVMExecutableData();
-
-	// If we have an optimization task it must be ready at this point
-	// However we will need to lock and test again as multiple threads may be coming in here
-	if (ExecData.OptimizationTask.State.IsValid())
-	{
-		FScopeLock Lock(&ExecData.OptimizationTask.Lock);
-		if (ExecData.OptimizationTask.State.IsValid())
-		{
-			ExecData.ApplyFinishedOptimization(Script->GetVMExecutableDataCompilationId(), ExecData.OptimizationTask.State);
-			ExecData.OptimizationTask.State.Reset();
-		}
-	}
-
-	check((ExecData.ByteCode.HasByteCode() && !ExecData.ByteCode.IsCompressed()) || (ExecData.OptimizedByteCode.HasByteCode() && !ExecData.OptimizedByteCode.IsCompressed()));
-
-	VectorVM::FVectorVMExecArgs ExecArgs;
-	ExecArgs.ByteCode = ExecData.ByteCode.GetDataPtr();
-	ExecArgs.OptimizedByteCode = ExecData.OptimizedByteCode.HasByteCode() ? ExecData.OptimizedByteCode.GetDataPtr() : nullptr;
-	ExecArgs.NumTempRegisters = ExecData.NumTempRegisters;
-	ExecArgs.ConstantTableCount = ConstantBufferTable.Buffers.Num();
-	ExecArgs.ConstantTable = ConstantBufferTable.Buffers.GetData();
-	ExecArgs.ConstantTableSizes = ConstantBufferTable.BufferSizes.GetData();
-	ExecArgs.DataSetMetaTable = DataSetMetaTable;
-	ExecArgs.ExternalFunctionTable = FunctionTable.GetData();
-	ExecArgs.UserPtrTable = UserPtrTable.GetData();
-	ExecArgs.NumInstances = NumInstances;
-#if STATS
-	ExecArgs.StatScopes = MakeArrayView(StatScopeData);
-#elif ENABLE_STATNAMEDEVENTS
-	ExecArgs.StatNamedEventsScopes = Script->GetStatNamedEvents();
-#endif
-
-	ExecArgs.bAllowParallel = bAllowParallel;
-	FVectorVMSerializeState UESerializeState = { };
-#if VECTORVM_SUPPORTS_SERIALIZATION
-	static const IConsoleVariable* CVarInstancesPerChunk = IConsoleManager::Get().FindConsoleVariable(TEXT("vm.InstancesPerChunk"));
-	int32 NumParallelInstancesPerChunk = CVarInstancesPerChunk ? CVarInstancesPerChunk->GetInt() : 128;
-
-	UESerializeState.ReallocFn          = VVMRealloc;
-	UESerializeState.FreeFn             = VVMFree;
-	UESerializeState.NumInstances       = NumInstances;
-	UESerializeState.NumTempRegisters   = ExecData.NumTempRegisters;
-			
-	UESerializeState.RegisterTableFlags = (unsigned char *)VVMRealloc(NULL, UESerializeState.NumTempRegisters, __FILE__, __LINE__);
-	FMemory::Memset(UESerializeState.RegisterTableFlags, 0, UESerializeState.NumTempRegisters);
-	UESerializeState.Bytecode           = (unsigned char *)ExecData.ByteCode.GetData().GetData();
-	UESerializeState.NumBytecodeBytes   = ExecData.ByteCode.GetData().Num();
-	SerializeVectorVMInputDataSets(&UESerializeState, DataSetMetaTable,  ConstantBufferTable.Buffers.GetData(), ConstantBufferTable.BufferSizes.GetData(), ConstantBufferTable.Buffers.Num());
-
-	UESerializeState.NumChunks          = (NumInstances + NumParallelInstancesPerChunk - 1) / NumParallelInstancesPerChunk;
-	UESerializeState.Chunks             = (FVectorVMSerializeChunk *)VVMRealloc(NULL, sizeof(FVectorVMSerializeChunk) * UESerializeState.NumChunks, __FILE__, __LINE__);
-
-		
-	int NumExternalFunctions = FunctionTable.Num();
-	if (NumExternalFunctions != 0)
-	{
-		UESerializeState.ExternalData = (FVectorVMSerializeExternalData *)VVMRealloc(NULL, sizeof(FVectorVMSerializeExternalData) * NumExternalFunctions, __FILE__, __LINE__);
-		if (UESerializeState.ExternalData)
-		{
-			UESerializeState.NumExternalData = NumExternalFunctions;
-			const FNiagaraVMExecutableData& ScriptExecutableData = Script->GetVMExecutableData();
-			for (int i = 0; i < NumExternalFunctions; ++i)
-			{
-				FVectorVMSerializeExternalData *ExtData = UESerializeState.ExternalData + i;
-				TCHAR buff[128];
-				uint32 NameLen = ScriptExecutableData.CalledVMExternalFunctions[i].Name.ToString(buff, sizeof(buff) >> 1);
-				if (NameLen > 0)
-				{
-					ExtData->Name       = (wchar_t *)UESerializeState.ReallocFn(NULL, sizeof(wchar_t) * NameLen, __FILE__, __LINE__);
-					FMemory::Memcpy(ExtData->Name, buff, sizeof(TCHAR) * NameLen);
-					ExtData->NameLen    = NameLen;
-				}
-				else
-				{
-					ExtData->Name       = NULL;
-					ExtData->NameLen    = 0;
-				}
-				ExtData->NumInputs      = ScriptExecutableData.CalledVMExternalFunctions[i].GetNumInputs();
-				ExtData->NumOutputs     = ScriptExecutableData.CalledVMExternalFunctions[i].GetNumOutputs();
-			}
-		}
-	}
-#endif //VECTORVM_SUPPORTS_SERIALIZATION
-	VectorVM::Exec(ExecArgs, &UESerializeState);
-
-#if VECTORVM_SUPPORTS_SERIALIZATION
-		SerializeVectorVMOutputDataSets(&UESerializeState, DataSetMetaTable,  ConstantBufferTable.Buffers.GetData(), ConstantBufferTable.BufferSizes.GetData(), ConstantBufferTable.Buffers.Num());
-#endif //VECTORVM_SUPPORTS_SERIALIZATION
-
-	for (int32 Idx = 0; Idx < DataSetInfo.Num(); Idx++)
-	{
-		FNiagaraDataSetExecutionInfo& Info = DataSetInfo[Idx];
-
-		Info.DataSet->NumSpawnedIDs = Info.DataSet->GetSpawnedIDsTable().Num();
-	}
-
-#		if VECTORVM_SUPPORTS_SERIALIZATION
-		{
-			//we don't own the bytecode memory so we can't free it
-			UESerializeState.Bytecode = NULL;
-			UESerializeState.NumBytecodeBytes = 0;
-			FreeVectorVMSerializeState(&UESerializeState);
-		}
-#		endif //VECTORVM_SUPPORTS_SERIALIZATION
-
-	return true;
-}
-
-#endif // VECTORVM_SUPPORTS_LEGACY
 
 TArrayView<const uint8> FNiagaraScriptExecutionContextBase::GetScriptLiterals() const
 {
@@ -611,7 +450,6 @@ void FNiagaraScriptExecutionContextBase::PostTick()
 }
 
 //////////////////////////////////////////////////////////////////////////
-#if VECTORVM_SUPPORTS_EXPERIMENTAL
 static void PerInsFn(FVectorVMExternalFunctionContext& ParentContext, FVectorVMExternalFunctionContextExperimental& PerInsFnContext, TArray<FNiagaraSystemInstance*>** SystemInstances, ENiagaraSystemSimulationScript ScriptType, int32 PerInstFunctionIndex, int32 UserPtrIdx)
 {
 	check(PerInsFnContext.DataSets.Num() > 0);
@@ -643,57 +481,6 @@ static void PerInsFn(FVectorVMExternalFunctionContext& ParentContext, FVectorVME
 		PerInsFnContext.UserPtrTable[UserPtrIdx] = SavedUserPtrData;
 	}
 }
-#endif
-
-#if VECTORVM_SUPPORTS_LEGACY
-void FNiagaraSystemScriptExecutionContext::PerInstanceFunctionHook(FVectorVMExternalFunctionContext& ParentContext, FVectorVMExternalFunctionContextLegacy& Context, int32 PerInstFunctionIndex, int32 UserPtrIndex)
-{
-	check(SystemInstances);
-
-	//This is a bit of a hack. We grab the base offset into the instance data from the primary dataset.
-	//TODO: Find a cleaner way to do this.
-	int32 InstanceOffset = Context.VectorVMContext->GetDataSetMeta(0).InstanceOffset;
-
-	//Cache context state.
-	int32 CachedContextStartInstance = Context.VectorVMContext->GetStartInstance();
-	int32 CachedContextNumInstances = Context.VectorVMContext->GetNumInstances();
-	uint8 const* CachedCodeLocation = Context.VectorVMContext->Code;
-
-	//Hack context so we can run the DI calls one by one.
-	Context.VectorVMContext->NumInstances = 1;
-
-	for (int32 i = 0; i < CachedContextNumInstances; ++i)
-	{
-		//Reset the code each iteration.
-		Context.VectorVMContext->Code = CachedCodeLocation;
-		//Offset buffer I/O to the correct instance's data.
-		Context.VectorVMContext->ExternalFunctionInstanceOffset = i;
-
-		int32 InstanceIndex = InstanceOffset + CachedContextStartInstance + i;
-		FNiagaraSystemInstance* Instance = (*SystemInstances)[InstanceIndex];
-		const FNiagaraPerInstanceDIFuncInfo& FuncInfo = Instance->GetPerInstanceDIFunction(ScriptType, PerInstFunctionIndex);
-
-		//TODO: We can embed the instance data inside the function lambda. No need for the user ptr table at all.
-		//Do this way for now to reduce overall complexity of the initial change. Doing this needs extensive boiler plate changes to most DI classes and a script recompile.
-		if (UserPtrIndex != INDEX_NONE)
-		{
-			Context.VectorVMContext->UserPtrTable[UserPtrIndex] = FuncInfo.InstData;
-		}
-
-		Context.VectorVMContext->StartInstance = InstanceIndex;
-
-		//TODO: In future for DIs where more perf is needed here we could split the DI func into an args gen and a execution.
-		//The this path could gen args from the bytecode once and just run the execution func per instance.
-		//I wonder if we could auto generate the args gen in a template func and just pass them into the DI for perf and reduced end user/author complexity.
-		FuncInfo.Function.Execute(ParentContext);
-	}
-
-	//Restore the context state.
-	Context.VectorVMContext->ExternalFunctionInstanceOffset = 0;
-	Context.VectorVMContext->StartInstance = CachedContextStartInstance;
-	Context.VectorVMContext->NumInstances = CachedContextNumInstances;
-}
-#endif
 
 bool FNiagaraSystemScriptExecutionContext::Init(FNiagaraSystemInstance* ParentSystemInstance, UNiagaraScript* InScript, ENiagaraSimTarget InTarget)
 {
@@ -752,42 +539,12 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 						//Currently we must assume that any User DI is overridden but maybe we can be less conservative with this in future.
 						if (ScriptDIInfo.NeedsPerInstanceBinding())
 						{
-#if VECTORVM_SUPPORTS_EXPERIMENTAL && VECTORVM_SUPPORTS_LEGACY
-							if (bUsingExperimentalVM)
-							{
-								FuncInfo.Function = FVMExternalFunction::CreateLambda(
-									[SystemInstances = &this->SystemInstances, ScriptType = this->ScriptType, NumPerInstanceFunctions, UserPtrIdx = ScriptDIInfo.UserPtrIdx](FVectorVMExternalFunctionContext& ExtFnContext)
-									{
-										PerInsFn(ExtFnContext, ExtFnContext.Experimental, SystemInstances, ScriptType, NumPerInstanceFunctions, UserPtrIdx);
-									}
-								);
-							}
-							else
-							{
-								FuncInfo.Function = FVMExternalFunction::CreateLambda(
-									[ExecContext = this, NumPerInstanceFunctions, UserPtrIndex = ScriptDIInfo.UserPtrIdx](FVectorVMExternalFunctionContext& Context)
-									{
-										//This DI needs a binding per instance so we just bind to the external function hook which will call the correct binding for each instance.
-										ExecContext->PerInstanceFunctionHook(Context, Context.Legacy, NumPerInstanceFunctions, UserPtrIndex);
-									}
-								);
-							}
-#elif VECTORVM_SUPPORTS_EXPERIMENTAL
 							FuncInfo.Function = FVMExternalFunction::CreateLambda(
 								[SystemInstances = &this->SystemInstances, ScriptType = this->ScriptType, NumPerInstanceFunctions, UserPtrIdx = ScriptDIInfo.UserPtrIdx](FVectorVMExternalFunctionContext& ExtFnContext)
-							{
-								PerInsFn(ExtFnContext, ExtFnContext, SystemInstances, ScriptType, NumPerInstanceFunctions, UserPtrIdx);
-							}
+								{
+									PerInsFn(ExtFnContext, ExtFnContext, SystemInstances, ScriptType, NumPerInstanceFunctions, UserPtrIdx);
+								}
 							);
-#elif VECTORVM_SUPPORTS_LEGACY
-							FuncInfo.Function = FVMExternalFunction::CreateLambda(
-								[ExecContext = this, NumPerInstanceFunctions, UserPtrIndex = ScriptDIInfo.UserPtrIdx](FVectorVMExternalFunctionContext& Context)
-							{
-								//This DI needs a binding per instance so we just bind to the external function hook which will call the correct binding for each instance.
-								ExecContext->PerInstanceFunctionHook(Context, Context, NumPerInstanceFunctions, UserPtrIndex);
-							}
-							);
-#endif
 							++NumPerInstanceFunctions;
 						}
 						else
