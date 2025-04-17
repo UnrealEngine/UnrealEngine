@@ -113,21 +113,21 @@ struct FGizmosParameters
 	GENERATED_BODY()
 
 	/** Determines how dragging the rotate gizmo affects the selected objects */
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo")
+	UPROPERTY(EditAnywhere, Category = "Experimental")
 	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::Arc;
 
 	/**
 	 * When enabled, Ctrl+MMB activates the Y axis and Ctrl+RMB activates the Z axis.
 	 * When disabled, Ctrl+RMB activates the Y axis and Ctrl+LMB+RMB activates the Z axis.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo")
+	UPROPERTY(EditAnywhere, Category = "Experimental")
 	bool bCtrlMiddleDoesY = true;
 
 	/**
 	 * When enabled, the list of coordinate spaces in the viewport toolbar offers rig space: a coordinate system that is
 	 * similar to parent space but uses gimbal rotations.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo")
+	UPROPERTY(EditAnywhere, Category = "Experimental")
 	bool bEnableExplicit = false;
 };
 

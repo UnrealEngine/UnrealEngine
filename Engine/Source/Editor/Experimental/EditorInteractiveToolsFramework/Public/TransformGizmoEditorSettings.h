@@ -20,15 +20,8 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
-	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", meta = (ShowOnlyInnerProperties))
-	FGizmosParameters GizmosParameters;
-
 	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Transform Gizmo Size", meta = (ClampMin = "-10.0", ClampMax = "150.0", EditCondition = "!bUseExperimentalGizmo"))
 	float TransformGizmoSize = 0.0f;
-
-	/** If true, the new TRS gizmos will be used. */
-	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Experimental Gizmo")
-	bool bUseExperimentalGizmo = false;
 
 	/**
 	 * Allow arcball rotation with rotate widget
@@ -58,6 +51,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Combined Translate/Rotate Widget", meta = (EditCondition = "!bUseExperimentalGizmo"))
 	bool bEnableCombinedTranslateRotate;
 	//~ End Transform Gizmo Category
+
+	//~ Begin Experimental Gizmo Category
+	/** If true, the new TRS gizmos will be used. */
+	UPROPERTY(Config, EditAnywhere, Category = "Experimental", DisplayName = "Enable Experimental Gizmo")
+	bool bUseExperimentalGizmo = false;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Experimental", meta = (ShowOnlyInnerProperties),  meta = (EditCondition = "bUseExperimentalGizmo"))
+	FGizmosParameters GizmosParameters;
+	//~ End Experimental Gizmo Category
 
 	void SetUseExperimentalGizmo(bool bInUseExperimentalGizmo);
 	bool UsesLegacyGizmo() const;
