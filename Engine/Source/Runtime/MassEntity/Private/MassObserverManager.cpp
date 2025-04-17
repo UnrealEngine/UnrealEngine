@@ -430,7 +430,7 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 
 				alignas(UE::Mass::FProcessingContext) uint8 LocalContextBuffer[sizeof(UE::Mass::FProcessingContext)];
 				UE::Mass::FProcessingContext* LocalProcessingContext = (ProcessingContext == nullptr)
-					? new(&LocalContextBuffer) UE::Mass::FProcessingContext(EntityManager)
+					? new(&LocalContextBuffer) UE::Mass::FProcessingContext(EntityManager, /*DeltaSeconds=*/0.f, /*bFlushCommandBuffer=*/false)
 					: ProcessingContext;
 
 				if (bHasFragmentsOverlap)
