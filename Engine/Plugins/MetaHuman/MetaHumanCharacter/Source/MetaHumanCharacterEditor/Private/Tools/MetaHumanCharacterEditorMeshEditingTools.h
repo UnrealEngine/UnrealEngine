@@ -94,7 +94,7 @@ protected:
 	/**
 	 * Create new manipulator in the given position and stores it to be referenced later
 	 */
-	UStaticMeshComponent* CreateManipulator(const FVector3f& InPosition);
+	virtual UStaticMeshComponent* CreateManipulator(const FVector3f& InPosition);
 
 	/**
 	 * Recreates manipulators actor and components based on positions array.

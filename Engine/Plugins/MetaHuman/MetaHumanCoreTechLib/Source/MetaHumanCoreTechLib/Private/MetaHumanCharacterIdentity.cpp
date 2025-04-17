@@ -650,7 +650,7 @@ void FMetaHumanCharacterIdentity::FState::RotateGizmo(int32 InGizmoIndex, const 
 
 	if (Impl->InputDatabaseOrient == EMetaHumanCharacterOrientation::Y_UP)
 	{
-		float RotationInDNACoord[3] = { -CurRegionRotation.z() - InDelta.Z, CurRegionRotation.x() + InDelta.X, CurRegionRotation.y() + InDelta.Y};
+		float RotationInDNACoord[3] = { CurRegionRotation.x() + InDelta.Z, CurRegionRotation.y() - InDelta.Y, CurRegionRotation.z() + InDelta.X};
 		ensure(NewMHCState->SetGizmoRotation(static_cast<int>(InGizmoIndex), RotationInDNACoord, bInSymmetric));
 	}
 	else

@@ -24,6 +24,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
 #include "PrimitiveDrawingUtils.h"
+#include "BaseGizmos/TransformGizmoUtil.h"
+#include "BaseGizmos/TransformProxy.h"
+#include "BaseGizmos/CombinedTransformGizmo.h"
 #include "SceneView.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
@@ -239,6 +242,243 @@ TSharedRef<FMetaHumanCharacterIdentity::FState> UFaceStateChangeTransactor::GetB
 // FaceMoveTool implementation -------------------------
 // -----------------------------------------------------
 
+void UMetaHumanCharacterEditorFaceMoveToolProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Override function to process EPropertyChangeType::ValueSet events for the edited properties
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	OnPropertyValueSetDelegate.ExecuteIfBound(PropertyChangedEvent);
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::Setup()
+{
+	// Instead of this just create a function for adding UTransformProxy to all of the Manipulators
+	Super::Setup();
+
+	MoveProperties = NewObject<UMetaHumanCharacterEditorFaceMoveToolProperties>(this);
+	AddToolPropertySource(MoveProperties);
+
+	MoveProperties->OnPropertyValueSetDelegate.BindWeakLambda(this, [this](const FPropertyChangedEvent& PropertyChangedEvent)
+	{
+		for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+		{	
+			switch(MoveProperties->GizmoType)
+			{
+				case EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace:
+					TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::NoGizmo;
+					break;
+				case EMetaHumanCharacterMoveToolManipulationGizmos::Translate:
+					TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Translation;
+					break;
+				case EMetaHumanCharacterMoveToolManipulationGizmos::Rotate:
+					TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Rotation;
+					break;
+				case EMetaHumanCharacterMoveToolManipulationGizmos::UniformScale:
+					TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Scale;
+					break;
+			}
+		}
+	});
+
+
+	TransformProxy = NewObject<UTransformProxy>(this);
+	// Give random position initially
+	TransformProxy->SetTransform(ManipulatorComponents[0]->GetComponentTransform());
+	TransformProxy->bRotatePerObject = true;
+
+	UInteractiveGizmoManager* GizmoManager = GetToolManager()->GetPairedGizmoManager();
+	TransformGizmo = GizmoManager->CreateCustomTransformGizmo(ETransformGizmoSubElements::TranslateRotateUniformScale, this);
+	TransformGizmo->SetActiveTarget(TransformProxy, GetToolManager());
+	TransformGizmo->SetVisibility(false);
+	FVector BaseScale = ManipulatorComponents[0]->GetRelativeScale3D();
+
+	TransformGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::NoGizmo;
+		
+	TransformGizmo->bUseContextGizmoMode = false;
+	TransformGizmo->bSnapToWorldGrid = false;
+	TransformGizmo->bSnapToWorldRotGrid = false;
+	TransformGizmo->bSnapToScaleGrid = false;
+
+	TransformProxy->OnBeginTransformEdit.AddLambda([this](UTransformProxy* Proxy)
+	{		
+		if (MoveProperties->GizmoType != EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+		{
+			check(SelectedManipulator != INDEX_NONE);
+			UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[SelectedManipulator];
+			SetManipulatorDragState(SelectedManipulator, true);
+			MeshStateChangeTransactor->StoreBeginDragState(MetaHumanCharacter);
+
+			BeginDragMoveDelta = FVector3f::ZeroVector;
+			PendingMoveDelta = FVector3f::ZeroVector;
+
+			if (MeshEditingToolProperties->bHideWhileDragging)
+			{
+				for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+				{
+					const bool bIsSelected = ManipulatorIndex == SelectedManipulator;
+					ManipulatorComponents[ManipulatorIndex]->SetVisibility(bIsSelected);
+				}
+			}
+		}
+	});
+
+	TransformProxy->OnTransformChanged.AddLambda([this, BaseScale](UTransformProxy* Proxy, FTransform NewTransform)
+	{
+		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[SelectedManipulator];
+		
+		if (MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::Translate)
+		{
+			FVector PendingLocation = NewTransform.GetTranslation();
+
+			FVector ManipulatorLocation = ManipulatorComponent->GetComponentLocation();
+
+			FVector MoveDelta = PendingLocation - ManipulatorComponent->GetComponentLocation();
+			PendingMoveDelta = FVector3f(MoveDelta);
+		}
+
+		if (MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::Rotate)
+		{
+			FRotator RotationDelta = NewTransform.GetRotation().Rotator();
+
+			PendingRotationDelta = FVector3f(RotationDelta.Pitch, RotationDelta.Yaw, RotationDelta.Roll);
+		}
+
+		if(MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::UniformScale)
+		{
+			check(SelectedManipulator != INDEX_NONE);
+			PendingScaleDelta = NewTransform.GetScale3D().X / BaseScale.X;
+		}
+	});
+
+	TransformProxy->OnEndTransformEdit.AddLambda([this](UTransformProxy* Proxy)
+	{
+		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[SelectedManipulator];
+		
+		if (MoveProperties->GizmoType != EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+		{
+			if (ManipulatorComponents.IsValidIndex(SelectedManipulator))
+			{
+				SetManipulatorDragState(SelectedManipulator, false);
+				TransformGizmo->ReinitializeGizmoTransform(ManipulatorComponents[SelectedManipulator]->GetComponentTransform());
+				SelectedManipulator = INDEX_NONE;
+			}
+
+			// Restore the visibility of all manipulators
+			for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+			{
+				ManipulatorComponents[ManipulatorIndex]->SetVisibility(true);
+			}
+
+			// Reset the pending move delta to avoid OnTick moving manipulators that were not selected in BeginDragTranslateManipulator
+			PendingMoveDelta = FVector3f::ZeroVector;
+				
+
+			MeshStateChangeTransactor->CommitEndDragState(GetToolManager(), MetaHumanCharacter, GetCommandChangeIntermediateDescription());
+		}	
+	});
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::Shutdown(EToolShutdownType InShutdownType)
+{	
+	Super::Shutdown(InShutdownType);
+
+	GetToolManager()->GetPairedGizmoManager()->DestroyAllGizmosByOwner(this);
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::OnTick(float InDeltaTime)
+{
+	if(SelectedManipulator != INDEX_NONE && MoveProperties->GizmoType != EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+	{
+		TransformGizmo->ReinitializeGizmoTransform(ManipulatorComponents[SelectedManipulator]->GetComponentTransform());
+		TransformGizmo->SetVisibility(true);
+	}
+
+	//Update the manipulators hover state
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		const bool bIsSelected = ManipulatorIndex == SelectedManipulator;
+		SetManipulatorHoverState(ManipulatorIndex, bIsSelected);
+	}
+
+	// Update Translation
+	if (!PendingMoveDelta.IsZero() && SelectedManipulator != INDEX_NONE)
+	{
+		BeginDragMoveDelta += PendingMoveDelta;
+
+		// Translate the manipulator and Update the Face Mesh
+		const TArray<FVector3f> ManipulatorPositions = TranslateManipulator(SelectedManipulator, PendingMoveDelta);
+
+		UpdateManipulatorPositions(ManipulatorPositions);
+
+		PendingMoveDelta = FVector3f::ZeroVector;
+
+		TransformGizmo->ReinitializeGizmoTransform(ManipulatorComponents[SelectedManipulator]->GetComponentTransform());
+	}
+
+	// Update Rotation
+	if (!PendingRotationDelta.IsZero() && SelectedManipulator != INDEX_NONE)
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("rotation: %s"), *PendingRotationDelta.ToString());
+		const TArray<FVector3f> ManipulatorPositions = RotateManipulator(SelectedManipulator, PendingRotationDelta);
+
+		UpdateManipulatorPositions(ManipulatorPositions);
+		PendingRotationDelta = FVector3f::ZeroVector;
+
+		TransformGizmo->ReinitializeGizmoTransform(ManipulatorComponents[SelectedManipulator]->GetComponentTransform());
+	}
+
+	// Update Scale
+	if (PendingScaleDelta != 0.0f)
+	{
+		const TArray<FVector3f> ManipulatorPositions = ScaleManipulator(SelectedManipulator, PendingScaleDelta);
+
+		UpdateManipulatorPositions(ManipulatorPositions);
+		PendingScaleDelta = 0.0f;
+
+		TransformGizmo->ReinitializeGizmoTransform(ManipulatorComponents[SelectedManipulator]->GetComponentTransform());
+	}
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::OnClickPress(const FInputDeviceRay& InClickPos)
+{
+	if(MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+	{
+		Super::OnClickPress(InClickPos);
+	}
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::OnClickDrag(const FInputDeviceRay& InDragPos)
+{
+	if (MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+	{
+		Super::OnClickDrag(InDragPos);
+	}
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::OnBeginDrag(const FRay& InRay)
+{
+	if (MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+	{
+		Super::OnBeginDrag(InRay);
+	}
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::OnUpdateDrag(const FRay& InRay)
+{
+	if (MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+	{
+		Super::OnUpdateDrag(InRay);
+	}
+}
+
+void UMetaHumanCharacterEditorFaceMoveTool::OnEndDrag(const FRay& InRay)
+{
+	if (MoveProperties->GizmoType == EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace)
+	{
+		Super::OnEndDrag(InRay);
+	}
+}
+
 void UMetaHumanCharacterEditorFaceMoveTool::InitStateChangeTransactor()
 {
 	UFaceStateChangeTransactor* FaceStateChangeTransactor = NewObject<UFaceStateChangeTransactor>(this);
@@ -310,15 +550,25 @@ float UMetaHumanCharacterEditorFaceMoveTool::GetManipulatorScale() const
 
 TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::GetManipulatorPositions()
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	return MetaHumanCharacterEditorSubsystem->GetFaceGizmos(MetaHumanCharacter);
+	return UMetaHumanCharacterEditorSubsystem::Get()->GetFaceGizmos(MetaHumanCharacter);
 }
 
 TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::TranslateManipulator(int32 InGizmoIndex, const FVector3f& InDelta)
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
-	return MetaHumanCharacterEditorSubsystem->TranslateFaceGizmo(MetaHumanCharacter, BeginDragState, SelectedManipulator, BeginDragMoveDelta * MeshEditingToolProperties->Speed, MeshEditingToolProperties->bSymmetricModeling);
+	return UMetaHumanCharacterEditorSubsystem::Get()->TranslateFaceGizmo(MetaHumanCharacter, BeginDragState, SelectedManipulator, BeginDragMoveDelta * MeshEditingToolProperties->Speed, MeshEditingToolProperties->bSymmetricModeling);
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::RotateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta)
+{
+	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
+	return UMetaHumanCharacterEditorSubsystem::Get()->RotateFaceGizmo(MetaHumanCharacter, BeginDragState, SelectedManipulator, InDelta * MeshEditingToolProperties->Speed, MeshEditingToolProperties->bSymmetricModeling);
+}
+
+TArray<FVector3f> UMetaHumanCharacterEditorFaceMoveTool::ScaleManipulator(int32 InManipulatorIndex, float InScale)
+{
+	TSharedRef<FMetaHumanCharacterIdentity::FState> BeginDragState = Cast<UFaceStateChangeTransactor>(MeshStateChangeTransactor.GetObject())->GetBeginDragState();
+	return UMetaHumanCharacterEditorSubsystem::Get()->ScaleFaceGizmo(MetaHumanCharacter, BeginDragState, SelectedManipulator, InScale * MeshEditingToolProperties->Speed, MeshEditingToolProperties->bSymmetricModeling);
 }
 
 // -----------------------------------------------------
@@ -375,7 +625,7 @@ void UMetaHumanCharacterEditorFaceSculptTool::OnTick(float InDeltaTime)
 		// Superclass detects if the manipulator is being hit, and updates the SelectedManipulator index.
 		if (SelectedManipulator == IndexConstants::InvalidID)
 		{
-			HitVertexID = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->SelectFaceVertex(MetaHumanCharacter, LastWorldRay, HitVertex, HitNormal);			
+			HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, LastWorldRay, HitVertex, HitNormal);			
 		}
 
 		// Update the manipulators hover state to red because it is potentially being deleted.
@@ -400,8 +650,7 @@ void UMetaHumanCharacterEditorFaceSculptTool::OnTick(float InDeltaTime)
 	DebugVertices.Reset();
 	if (CVarMHCharacterShowSculptingVertices.GetValueOnAnyThread())
 	{
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-		DebugVertices = MetaHumanCharacterEditorSubsystem->GetFaceState(MetaHumanCharacter)->Evaluate().Vertices;
+		DebugVertices = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter)->Evaluate().Vertices;
 		for (int32 Idx = 0; Idx < DebugVertices.Num(); ++Idx)
 		{
 			DebugVertices[Idx] = FVector3f(DebugVertices[Idx].X, DebugVertices[Idx].Z, DebugVertices[Idx].Y);
@@ -725,3 +974,4 @@ void UMetaHumanCharacterEditorFaceBlendTool::BlendToMetaHumanCharacterPreset(UMe
 }
 
 #undef LOCTEXT_NAMESPACE
+

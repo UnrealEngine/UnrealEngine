@@ -91,12 +91,55 @@ protected:
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> BeginDragState;
 };
 
+UENUM()
+enum class EMetaHumanCharacterMoveToolManipulationGizmos : uint8
+{
+	ScreenSpace,
+	Translate,
+	Rotate,
+	UniformScale,
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterMoveToolManipulationGizmos, EMetaHumanCharacterMoveToolManipulationGizmos::Count);
+
+UCLASS()
+class UMetaHumanCharacterEditorFaceMoveToolProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
+
+	/**
+	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
+	* value has finished being updated
+	*/
+	DECLARE_DELEGATE_OneParam(FOnPropertyValueSetDelegate, const FPropertyChangedEvent&);
+	FOnPropertyValueSetDelegate OnPropertyValueSetDelegate;
+
+	UPROPERTY(EditAnywhere, Category = "Gizmos")
+	EMetaHumanCharacterMoveToolManipulationGizmos GizmoType = EMetaHumanCharacterMoveToolManipulationGizmos::ScreenSpace;
+
+};
+
 UCLASS()
 class UMetaHumanCharacterEditorFaceMoveTool : public UMetaHumanCharacterEditorMeshEditingTool
 {
 	GENERATED_BODY()
-
 protected:
+	//~Begin UMeshSurfacePointTool interface
+	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType InShutdownType) override;
+	virtual void OnTick(float InDeltaTime) override;
+	virtual void OnClickPress(const FInputDeviceRay& InClickPos) override;
+	virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
+	virtual void OnBeginDrag(const FRay& InRay) override;
+	virtual void OnUpdateDrag(const FRay& InRay) override;
+	virtual void OnEndDrag(const FRay& InRay) override;
+	//~End UMeshSurfacePointTool interface
+
 	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
 	virtual void InitStateChangeTransactor() override;
 	virtual const FText GetDescription() const override;
@@ -108,6 +151,27 @@ protected:
 	virtual TArray<FVector3f> GetManipulatorPositions() override;
 	virtual TArray<FVector3f> TranslateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta) override;
 	//~End UMetaHumanCharacterEditorMeshEditingTool interface
+
+	TArray<FVector3f> RotateManipulator(int32 InManipulatorIndex, const FVector3f& InDelta);
+	TArray<FVector3f> ScaleManipulator(int32 InManipulatorIndex, float InScale);
+
+	/** Properties of the Move Tool. These are displayed in the details panel when the tool is activated. */
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorFaceMoveToolProperties> MoveProperties;
+
+private:
+	/** Gizmo and it's proxy used for UE like manipulations */
+	UPROPERTY()
+	TObjectPtr<class UTransformProxy> TransformProxy;
+	
+	UPROPERTY()
+	TObjectPtr<class UCombinedTransformGizmo> TransformGizmo;
+
+	// Holds the rotation to be applied in the next tick
+	FVector3f PendingRotationDelta = FVector3f::ZeroVector;
+
+	// Holds the scale to be applied in the next tick
+	float PendingScaleDelta{};
 };
 
 UCLASS()

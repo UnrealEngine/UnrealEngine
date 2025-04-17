@@ -790,7 +790,20 @@ public:
 	 * Translates the given gizmo by a delta.
 	 * This function updates the character's Face mesh and returns the list of updated gizmo positions
 	 */
-	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InLandmarkIndex, const FVector3f& InDelta, bool bInTranslateSymmetrically);
+	[[nodiscard]] TArray<FVector3f> TranslateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, const FVector3f& InDelta, bool bInTranslateSymmetrically);
+
+	/**
+	* Rotates the given gizmo by a delta.
+	* This function updates the character's Face mesh and returns the list of updated gizmo positions
+	*/
+	[[nodiscard]] TArray<FVector3f> RotateFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, const FVector3f& InDelta, bool bInRotateSymmetrically);
+
+	/**
+	* Scales the given gizmo.
+	* This function updates the character's Face mesh and returns the list of updated gizmo positions
+	*/
+	[[nodiscard]] TArray<FVector3f> ScaleFaceGizmo(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState, int32 InGizmoIndex, float InScale, bool bInScaleSymmetrically);
+
 
 	/**
 	 * Returns the list of Face Landmark positions from the Character's state
