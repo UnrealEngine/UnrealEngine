@@ -699,7 +699,7 @@ void FPipInstall::WriteSitePackagePthFile() const
 
 	// Create .pth file in PipInstall/Lib/site-packages to account for plugins with packaged dependencies
 	const FString PyPluginsSitePackageFile = FPaths::ConvertRelativePathToFull(GetPipSitePackagesPath() / PluginsSitePackageFilename);
-	FFileHelper::SaveStringArrayToFile(PluginSitePackagePaths, *PyPluginsSitePackageFile);
+	FFileHelper::SaveStringArrayToFile(PluginSitePackagePaths, *PyPluginsSitePackageFile, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
 
