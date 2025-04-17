@@ -430,8 +430,14 @@ TSharedRef<SWidget> SLevelViewportToolBar::GenerateOptionsMenu()
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
 		Menu->AddDynamicSection("DynamicSection", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 		{
-			ULevelViewportToolBarContext* Context = InMenu->FindContext<ULevelViewportToolBarContext>();
-			Context->LevelViewportToolBarWidget.Pin()->FillOptionsMenu(InMenu);
+			if (ULevelViewportToolBarContext* Context = InMenu->FindContext<ULevelViewportToolBarContext>())
+			{
+				if (TSharedPtr<SLevelViewportToolBar> ToolBar = Context->LevelViewportToolBarWidget.Pin())
+                {
+                	ToolBar->FillOptionsMenu(InMenu);
+                }
+			}
+			
 		}));
 	}
 
@@ -576,8 +582,13 @@ TSharedRef<SWidget> SLevelViewportToolBar::GenerateDevicePreviewMenu() const
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
 		Menu->AddDynamicSection("DynamicSection", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 		{
-			ULevelViewportToolBarContext* Context = InMenu->FindContext<ULevelViewportToolBarContext>();
-			Context->LevelViewportToolBarWidget.Pin()->FillDevicePreviewMenu(InMenu);
+			if (ULevelViewportToolBarContext* Context = InMenu->FindContext<ULevelViewportToolBarContext>())
+			{
+				if (TSharedPtr<SLevelViewportToolBar> ToolBar = Context->LevelViewportToolBarWidget.Pin())
+				{
+					ToolBar->FillDevicePreviewMenu(InMenu);
+				}
+			}
 		}));
 	}
 
@@ -855,7 +866,10 @@ TSharedRef<SWidget> SLevelViewportToolBar::GenerateShowMenu() const
 				{
 					if (ULevelViewportToolBarContext* Context = InMenu->FindContext<ULevelViewportToolBarContext>())
 					{
-						Context->LevelViewportToolBarWidget.Pin()->FillShowMenu(InMenu);
+						if (TSharedPtr<SLevelViewportToolBar> ToolBar = Context->LevelViewportToolBarWidget.Pin())
+						{
+							ToolBar->FillShowMenu(InMenu);
+						}
 					}
 				}
 			)
@@ -1066,13 +1080,13 @@ TSharedRef<SWidget> SLevelViewportToolBar::GetScalabilityWarningMenuContent() co
 		];
 }
 
-FLevelEditorViewportClient* ULevelViewportToolBarContext::GetLevelViewportClient()
+FLevelEditorViewportClient* ULevelViewportToolBarContext::GetLevelViewportClient() const
 {
-	if (LevelViewportToolBarWidget.IsValid())
+	if (TSharedPtr<SLevelViewportToolBar> Toolbar = LevelViewportToolBarWidget.Pin())
 	{
-		return LevelViewportToolBarWidget.Pin()->GetLevelViewportClient();
+		return Toolbar->GetLevelViewportClient();
 	}
-
+	
 	return nullptr;
 }
 

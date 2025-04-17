@@ -7,6 +7,7 @@
 #include "LevelEditorMenuContext.h"
 #include "LevelEditorViewport.h"
 #include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "SourceControlViewportMenu"
 
@@ -97,7 +98,10 @@ void FSourceControlViewportMenu::PopulateViewportMenu(UToolMenu* InMenu)
 				.MaxValue(100)
 				.MaxSliderValue(100);
 
-			FToolMenuSection& RevisionControlSection = InMenu->FindOrAddSection(TEXT("LevelViewportEditorShow"));
+			FToolMenuSection& RevisionControlSection = UE::UnrealEd::ShowNewViewportToolbars()
+				? InMenu->FindOrAddSection(TEXT("AllShowFlags"))
+				: InMenu->FindOrAddSection(TEXT("LevelViewportEditorShow"));
+			
 			RevisionControlSection.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
 				[this, ViewportClient](FToolMenuSection& InSection)
 				{

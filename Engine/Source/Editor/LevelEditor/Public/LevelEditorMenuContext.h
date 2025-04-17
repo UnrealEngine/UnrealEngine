@@ -87,7 +87,7 @@ class LEVELEDITOR_API ULevelViewportToolBarContext : public UObject
 public:
 	TWeakPtr<SLevelViewportToolBar> LevelViewportToolBarWidget;
 
-	FLevelEditorViewportClient* GetLevelViewportClient();
+	virtual FLevelEditorViewportClient* GetLevelViewportClient() const;
 };
 
 
