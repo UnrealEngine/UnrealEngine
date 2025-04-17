@@ -15,6 +15,7 @@
 #include "MetaHumanWardrobeItem.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "MetaHumanCharacterEditorModule.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
@@ -38,6 +39,9 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Editor/EditorEngine.h"
+
+extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -471,8 +475,10 @@ protected:
 					{
 						if (UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
 						{
+							UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 							MetaHumanCharacter->HeadModelSettings.Eyelashes.bEnableGrooms = true;
 							MetaHumanCharacter->HeadModelSettings.Eyelashes.Type = Item.Key;
+							Subsystem->ApplyHeadModelSettings(MetaHumanCharacter, MetaHumanCharacter->HeadModelSettings);
 							break;
 						}
 					}
