@@ -194,7 +194,7 @@ class MESHMODELINGTOOLS_API UScaleKelvinletBrushOpProps : public   UBaseKelvinle
 
 public:
 	/** Strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = KelvinScaleBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10.", ModelingQuickEdit, ModelingQuickSettings))
+	UPROPERTY(EditAnywhere, Category = KelvinScaleBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10.", ModelingQuickEdit, ModelingQuickSettings = 200))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply */
@@ -401,7 +401,7 @@ class MESHMODELINGTOOLS_API UTwistKelvinletBrushOpProps : public  UBaseKelvinlet
 
 public:
 	/** Twisting strength of the Brush */
-	UPROPERTY(EditAnywhere, Category = KelvinTwistBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10.", ModelingQuickSettings))
+	UPROPERTY(EditAnywhere, Category = KelvinTwistBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10.", ModelingQuickSettings = 200))
 	float Strength = 0.5;
 
 	/** Amount of falloff to apply */
