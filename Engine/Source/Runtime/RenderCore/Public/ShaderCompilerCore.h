@@ -67,8 +67,15 @@ extern RENDERCORE_API bool GetShaderSymbolPathOverride(FString& OutPathOverride,
 /** Returns true if (external) shader symbols should be specific to each shader rather than be de-duplicated. */
 extern RENDERCORE_API bool ShouldAllowUniqueShaderSymbols(FName ShaderFormat);
 
+enum class EWriteShaderSymbols : uint8
+{
+	Disable		= 0,
+	UnCompress	= 1,
+	Compress	= 2
+};
+
 /** Returns true if shaders should be combined into a single zip file instead of individual files. */
-extern RENDERCORE_API bool ShouldWriteShaderSymbolsAsZip(FName ShaderFormat);
+extern RENDERCORE_API EWriteShaderSymbols GetWriteShaderSymbolsOptions(FName ShaderFormat);
 
 /** Returns true if the user wants more runtime shader data (names, extra info) */
 extern RENDERCORE_API bool ShouldEnableExtraShaderData(FName ShaderFormat);

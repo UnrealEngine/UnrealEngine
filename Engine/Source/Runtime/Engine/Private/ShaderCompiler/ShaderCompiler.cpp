@@ -422,7 +422,8 @@ static TAutoConsoleVariable<int32> CVarShadersWriteSymbolsZip(
 	TEXT("r.Shaders.WriteSymbols.Zip"),
 	0,
 	TEXT(" 0: Export as loose files.\n")
-	TEXT(" 1: Export as an uncompressed archive.\n"),
+	TEXT(" 1: Export as an uncompressed archive.\n")
+	TEXT(" 2: Export as a compressed archive.\n"),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarShadersEnableExtraData(

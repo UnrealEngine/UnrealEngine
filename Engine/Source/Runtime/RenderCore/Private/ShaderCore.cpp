@@ -819,10 +819,10 @@ bool GetShaderSymbolPathOverride(FString& OutPathOverride, FName ShaderFormat)
 	return false;
 }
 
-bool ShouldWriteShaderSymbolsAsZip(FName ShaderFormat)
+EWriteShaderSymbols GetWriteShaderSymbolsOptions(FName ShaderFormat)
 {
 	static const FShaderSymbolSettingHelper WriteSymbolsZip(TEXT("r.Shaders.WriteSymbols.Zip"));
-	return WriteSymbolsZip.IsEnabled(ShaderFormat);
+	return static_cast<EWriteShaderSymbols>(WriteSymbolsZip.GetIntForPlatform(ShaderFormat));
 }
 
 bool ShouldEnableExtraShaderData(FName ShaderFormat)

@@ -94,8 +94,10 @@ void FShaderSymbolExport::Initialize()
 			uint32 MultiprocessId = UE::GetMultiprocessId();
 			bMultiprocessOwner = MultiprocessId == 0;
 
-			// Check if the export mode is to an uncompressed archive or loose files.
-			const bool bExportAsZip = ShouldWriteShaderSymbolsAsZip(ShaderFormat);
+			// Check if the export mode is to an uncompressed/compressed archive or loose files.
+			const EWriteShaderSymbols WriteShaderSymbolsOptions = GetWriteShaderSymbolsOptions(ShaderFormat);
+			const bool bExportAsZip = WriteShaderSymbolsOptions != EWriteShaderSymbols::Disable;
+
 			if (bSymbolsEnabled && (bExportAsZip || FParse::Param(FCommandLine::Get(), TEXT("ShaderSymbolsExportZip"))))
 			{
 				FString LeafName = CreateNameAndDeleteOld(MultiprocessId, PlatformFile, ExportPath, ZipFileBaseLeafName, ZipFileExtension);
@@ -109,7 +111,10 @@ void FShaderSymbolExport::Initialize()
 				}
 				else
 				{
-					ZipWriter = MakeUnique<FZipArchiveWriter>(OutputZipFile);
+					// only compress the first zip file. Other ones are going to be compress in the merging
+					EZipArchiveOptions ZipOptions = (WriteShaderSymbolsOptions == EWriteShaderSymbols::Compress && bMultiprocessOwner) ? EZipArchiveOptions::Deflate : EZipArchiveOptions::None;
+					ZipOptions |= EZipArchiveOptions::RemoveDuplicate;
+					ZipWriter = MakeUnique<FZipArchiveWriter>(OutputZipFile, ZipOptions);
 				}
 			}
 			

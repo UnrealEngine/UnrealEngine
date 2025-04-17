@@ -6,109 +6,200 @@
 
 #include "Containers/Utf8String.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "libzip/zip.h"
+#include "Misc/Compression.h"
 #include "ZipArchivePrivate.h"
+
 
 DEFINE_LOG_CATEGORY(LogZipArchive);
 
-FZipArchiveWriter::FZipArchiveWriter(IFileHandle* InFile)
-	: File(InFile)
+// Zip File Format Specification (We dont use encryption and data descriptor)
+// https://www.loc.gov/preservation/digital/formats/digformatspecs/APPNOTE%2820120901%29_Version_6.3.3.txt
+//
+// Zip64 Extended Information block
+#pragma pack(push,1)
+struct FZip64ExtraFieldHeader
+{
+	uint16 Id = 0x0001; // Tag the Zip64
+	uint16 Length = 16; // Size of the data (16 bytes = 2 x uint64)
+	uint64 UnCompressedSize;
+	uint64 CompressedSize;
+};
+#pragma pack(pop)
+
+#pragma pack(push,1)
+struct FZipCDHeaderExtraFields : public FZip64ExtraFieldHeader
+{
+	uint64 Offset; // ByteOffset from beginning of zipfile of the bytes of the FileEntry
+};
+#pragma pack(pop)
+
+enum class EZipGenPurposeFlags : uint16
+{
+	LanguageEncodingFlag = 1 << 11
+};
+
+// Local File Header
+#pragma pack(push,1)
+struct FZipLocalHeader
+{
+	uint8 Sig[4] = { 0x50, 0x4b, 0x03, 0x04 }; // Local file header signature
+	uint16 Version = 45; // Version needed to extract (MS DOS - v4.5)
+	uint16 GenPurposeBit; // General purpose bit flag (Language encoding flag = 1)
+	uint16 CompMode;
+	uint32 TimeDate;
+	uint32 Crc;
+	uint32 CompressedSize; // 0xFFFFFFFF if Zip64 format
+	uint32 UnCompressedSize; // 0xFFFFFFFF if Zip64 format
+	uint16 FileNameLength;
+	uint16 ExtraFieldLength;// if zip64Format = sizeof(FZip64ExtraFieldHeader); 
+
+};
+#pragma pack(pop)
+
+enum class EZipExternalFileAttributeFlags : uint32
+{
+	MSDOS_Directory_Archive = 1 << 5
+};
+
+// Central directory header
+#pragma pack(push,1)
+struct FZipCDHeader
+{
+	uint8 Sig[4] = { 0x50, 0x4b, 0x01, 0x02 }; // Central file header signature
+	uint16 VersionMade = 63; // Version made by (MS-DOS - v6.3)
+	uint16 VersionNeeded = 45; // Version needed to extract (MS-DOS - v4.5)
+	uint16 GenPurposeBit; // General purpose bit flag
+	uint16 CompMode;
+	uint32 TimeDate;
+	uint32 Crc;
+	uint32 CompressedSize; // 0xFFFFFFFF if Zip64 format
+	uint32 UnCompressedSize; // 0xFFFFFFFF if Zip64 format
+	uint16 FilenameLength;
+	uint16 ExtraFieldLength;// = sizeof(FZip64ExtraFieldHeader);// Length of extra fields (Zip64 Extended Information)
+	uint16 FileCommentLength = 0;
+	uint16 DiskNumberStart = 0;
+	uint16 InternalFileAttr = 0;
+	uint32 ExternalFileAttr = (uint32)EZipExternalFileAttributeFlags::MSDOS_Directory_Archive;
+	uint32 RelativeLocHeaderOffset;// 0xFFFFFFFF if Zip64 format 
+};
+#pragma pack(pop)
+
+// ZIP64 end of central directory record header
+#pragma pack(push,1)
+struct FZip64EndOfCDRecord
+{
+	uint8 Sig[4] = { 0x50, 0x4b, 0x06, 0x06 }; // Zip64 end of central directory record signature
+	uint64 SizeOfEndOfCDR = 0x2c; // Size of the end of central directory record
+	uint16 VersionMade = 63; // Version made by (MS-DOS - v6.3)
+	uint16 VersionNeeded = 45; // Version Viewer (MS-DOS - v4.5)
+	uint32 DiskNumber = 0;
+	uint32 CDDiskNumber = 0;
+	uint64 CDRecords;
+	uint64 CDTotalRecords;
+	uint64 CDSize;
+	uint64 CDStartOffset;
+};
+#pragma pack(pop)
+
+//  ZIP64 end of central directory locator header
+#pragma pack(push,1)
+struct FZip64EndOfCDLocator
+{
+	uint8 Sig[4] = { 0x50, 0x4b, 0x06, 0x07 }; // Zip64 end of central directory locator signature
+	uint32 DiskNumber = 0; // Disk with end of central directory record
+	uint64 EndOffsetCD; // Offset of end of central directory
+	uint32 TotalDiskNumber = 1;
+};
+#pragma pack(pop)
+
+// Legacy(non - ZIP64) header for the End of Central Directory
+#pragma pack(push,1)
+struct FZipEndOfCDRecord
+{
+	uint8 Sig[4] = { 0x50, 0x4b, 0x05, 0x06 }; // End of central directory record signature
+	uint16 DiskNumber = 0xFFFF; //0xFFFF means read the value from the FZip64EndOfCDRecord
+	uint16 CDDiskNumber = 0xFFFF; //0xFFFF means read the value from the FZip64EndOfCDRecord
+	uint16 CDRecords = 0xFFFF; //0xFFFF means read the value from the FZip64EndOfCDRecord
+	uint16 TotalCDRecords = 0xFFFF; //0xFFFF means read the value from the FZip64EndOfCDRecord
+	uint32 CDSize = 0xFFFFFFFF; //0xFFFF means read the value from the FZip64EndOfCDRecord
+	uint32 CDOffset = 0xFFFFFFFF; //0xFFFF means read the value from the FZip64EndOfCDRecord
+	uint16 CommentLength = 0;
+};
+#pragma pack(pop)
+
+FZipArchiveWriter::FZipArchiveWriter(IFileHandle* InFile, EZipArchiveOptions InZipOptions)
+	: File(InFile),
+	ZipOptions(InZipOptions)
 {
 }
 
 FZipArchiveWriter::~FZipArchiveWriter()
 {
-	// Zip File Format Specification:
-	// https://www.loc.gov/preservation/digital/formats/digformatspecs/APPNOTE%2820120901%29_Version_6.3.3.txt
-
 	UE_LOG(LogZipArchive, Display, TEXT("Closing zip file with %d entries."), Files.Num());
 
-	// Write the file directory
+	// Write the file central directory
 	uint64 DirStartOffset = Tell();
+
 	for (FFileEntry& Entry : Files)
 	{
-		// Central directory File header: (from specification linked above)
-		const static uint8 Footer[] =
-		{
-			0x50, 0x4b, 0x01, 0x02,  // Central file header signature
-			0x3f, 0x00,  // Version made by (MS-DOS - v6.3)
-			0x2d, 0x00,  // Version needed to extract (MS-DOS - v4.5)
-			0x00, 0x08,  // General purpose bit flag (Language encoding flag = 1)
-			0x00, 0x00  // Compression method (none)
-		};
-		Write((void*)Footer, sizeof(Footer));
-		Write(Entry.Time);
-		Write(Entry.Crc32);
-
-		// Compressed and Uncompressed size - unused.
-		Write((uint64)0xffffffffffffffff);
-
 		FUtf8String UTF8Filename = *Entry.Filename;
-		Write((uint16)UTF8Filename.Len());
-		const static uint8 Fields[] =
-		{
-			0x1c, 0x00, // Length of extra fields (Zip64 Extended Information)
-			0x00, 0x00, // File comment length
-			0x00, 0x00, // Disk number start
-			0x00, 0x00, // Internal file attributes
-			0x20, 0x00, 0x00, 0x00, // External file attributes
-			0xff, 0xff, 0xff, 0xff // Relative offset of local header (set to 0xff as it is provided in the Zip64 block)
-		};
-		Write((void*)Fields, sizeof(Fields));
+		///////////////////////////
+		// central directory header
+		///////////////////////////
+		FZipCDHeader ZipCDHeader;
+		ZipCDHeader.GenPurposeBit = (uint16)EZipGenPurposeFlags::LanguageEncodingFlag;
+		ZipCDHeader.CompMode = Entry.bIsCompress ? ZIP_CM_DEFLATE : ZIP_CM_STORE;
+		ZipCDHeader.TimeDate = Entry.Time;
+		ZipCDHeader.Crc = Entry.Crc32;
+		ZipCDHeader.UnCompressedSize = 0xFFFFFFFF;
+		ZipCDHeader.CompressedSize = 0xFFFFFFFF;
+		ZipCDHeader.FilenameLength = UTF8Filename.Len();
+		ZipCDHeader.ExtraFieldLength = sizeof(FZipCDHeaderExtraFields);
+		ZipCDHeader.RelativeLocHeaderOffset = 0xFFFFFFFF;
+		Write((void*)&ZipCDHeader, sizeof(FZipCDHeader));
+
+		// Write the variable size data of central directory
 		Write((void*)GetData(UTF8Filename), UTF8Filename.Len());
 
+		///////////////////////////
 		// Zip64 Extended Information block
-		Write((uint16)0x01); // Tag the Zip64
-		Write((uint16)0x18); // Size of this block (24 bytes)
-
-		Write((uint64)Entry.Length); // Uncompressed size
-		Write((uint64)Entry.Length); // Compressed Size
-		Write((uint64)Entry.Offset); // Offset of local header record
-
+		///////////////////////////
+		FZipCDHeaderExtraFields Zip64ExtraField;
+		Zip64ExtraField.Length = sizeof(Zip64ExtraField) - sizeof(Zip64ExtraField.Id) - sizeof(Zip64ExtraField.Length); // Length of the data after the Length field
+		Zip64ExtraField.UnCompressedSize = Entry.UnCompressedSize;
+		Zip64ExtraField.CompressedSize = Entry.CompressedSize;
+		Zip64ExtraField.Offset = Entry.Offset;
+		Write((void*)&Zip64ExtraField, sizeof(FZipCDHeaderExtraFields));
 		Flush();
 	}
-	uint64 DirEndOffset = Tell();
 
-	uint64 DirectorySizeInBytes = DirEndOffset - DirStartOffset;
+	uint64_t EndOffsetCD = Tell();
+	uint64_t DirectorySizeInBytes = EndOffsetCD - DirStartOffset;
 
+
+	///////////////////////////
 	// Write ZIP64 end of central directory record
-	const static uint8 Record[] =
-	{
-		0x50, 0x4b, 0x06, 0x06,							// Zip64 end of central directory record signature
-		0x2c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // Size of the end of central directory record
-		0x2d, 0x00,										// Version Creator (MS-DOS - v4.5)
-		0x2d, 0x00,										// Version Viewer (MS-DOS - v4.5)
-		0x00, 0x00, 0x00, 0x00,							// Disk Number
-		0x00, 0x00, 0x00, 0x00,							// Disk with central directory
-	};
-	Write((void*)Record, sizeof(Record));
-	Write((uint64)Files.Num());							// Number of central directory records
-	Write((uint64)Files.Num());							// Total number of records
-	Write(DirectorySizeInBytes);						// Size of central directory
-	Write(DirStartOffset);								// Offset of central directory
+	///////////////////////////
+	FZip64EndOfCDRecord Zip64EndOfCDRecord;
+	Zip64EndOfCDRecord.CDRecords = Files.Num();
+	Zip64EndOfCDRecord.CDTotalRecords = Files.Num();
+	Zip64EndOfCDRecord.CDSize = DirectorySizeInBytes;
+	Zip64EndOfCDRecord.CDStartOffset = DirStartOffset;
+	Write((void*)&Zip64EndOfCDRecord, sizeof(FZip64EndOfCDRecord));
 
+	///////////////////////////
 	// Write ZIP64 end of central directory locator
-	const static uint8 Locator[] =
-	{
-		0x50, 0x4b, 0x06, 0x07,		// Zip64 end of central directory locator signature
-		0x00, 0x00, 0x00, 0x00,		// Disk with end of central directory record
-	};
-	Write((void*)Locator, sizeof(Locator));
-	Write(DirEndOffset);			// Offset of end of central directory
-	Write((uint32)0x01);			// Total number of disks
+	///////////////////////////
+	FZip64EndOfCDLocator Zip64EndOfCDLocator;
+	Zip64EndOfCDLocator.EndOffsetCD = EndOffsetCD;
+	Write((void*)&Zip64EndOfCDLocator, sizeof(FZip64EndOfCDLocator));
 
-	// Write normal end of central directory record
-	const static uint8 EndRecord[] =
-	{
-		0x50, 0x4b, 0x05, 0x06,		// End of central directory record signature
-		0x00, 0x00,					// Number of this disk
-		0x00, 0x00,					// Number of the disk with the start of the central directory
-		0xff, 0xff,					// Total number of entries in the central directory on this disk
-		0xff, 0xff,					// Total number of entries
-		0xff, 0xff, 0xff, 0xff,		// Size of central directory
-		0xff, 0xff, 0xff, 0xff,		// Offset of central directory
-		0x00, 0x00					// comment length
-	};
-	Write((void*)EndRecord, sizeof(EndRecord));
+	///////////////////////////
+	// Write regular end of central directory locator
+	///////////////////////////
+	FZipEndOfCDRecord ZipEndOfCDRecord;
+	Write((void*)&ZipEndOfCDRecord, sizeof(FZipEndOfCDRecord));
 
 	Flush();
 
@@ -126,6 +217,15 @@ void FZipArchiveWriter::AddFile(const FString& Filename, TConstArrayView<uint8> 
 	{
 		return;
 	}
+
+	if (EnumHasAnyFlags(ZipOptions, EZipArchiveOptions::RemoveDuplicate))
+	{
+		if (Files.IndexOfByPredicate([&SearchName = Filename](const FFileEntry& Entry) { return Entry.Filename == SearchName; }) != INDEX_NONE)
+		{
+			return;
+		}
+	}
+
 	uint32 Crc = FCrc::MemCrc32(Data.GetData(), Data.Num());
 
 	// Convert the date-time to a zip file timestamp (2-second resolution).
@@ -139,36 +239,73 @@ void FZipArchiveWriter::AddFile(const FString& Filename, TConstArrayView<uint8> 
 
 	uint64 FileOffset = Tell();
 
-	FFileEntry* Entry = new (Files) FFileEntry(Filename, Crc, Data.Num(), FileOffset, ZipTime);
+	TArray<uint8> TempCompressedData;
+	int32 OriginalSize = Data.Num();
+	int32 FinalDataSize = Data.Num();
+	void* WriteData = (void*)Data.GetData();
+	bool bCompressionIsValid = false;
 
-	// Local File Header
-	static const uint8 Header[] =
+	// Compress the data 
+	if (EnumHasAnyFlags(ZipOptions, EZipArchiveOptions::Deflate))
 	{
-		0x50, 0x4b, 0x03, 0x04, // Local file header signature
-		0x2d, 0x00, // Version needed to extract (MS DOS - v4.5)
-		0x00, 0x08, // General purpose bit flag (Language encoding flag = 1)
-		0x00, 0x00 // Compression method (none)
-	};
-	Write((void*)Header, sizeof(Header));
-	Write(ZipTime);
-	Write(Crc);
+		// pre allocate a buffer for the compression result
+		int32 CompressedSize = FCompression::CompressMemoryBound(NAME_Zlib, OriginalSize, COMPRESS_NoFlags);
+		TempCompressedData.AddUninitialized(CompressedSize);
+		bool bSuccess = FCompression::CompressMemory(
+			NAME_Zlib,
+			TempCompressedData.GetData(),
+			CompressedSize,
+			WriteData,
+			OriginalSize,
+			COMPRESS_NoFlags,
+			// Flags passed into zlib's defalteInit2 function.
+			// From zlib.net/manual.html:
+			// windowBits can also be –8..–15 for raw deflate. In this case, -windowBits determines the window size. 
+			// deflate() will then  generate raw deflate data with no zlib header or trailer, and will not compute a check value.
+			-DEFAULT_ZLIB_BIT_WINDOW);
 
-	// Compressed and Uncompressed size - (set to 0xff as it is provided by the Zip64 block).
-	Write((uint64)0xffffffffffffffff);
+		if (bSuccess)
+		{
+			WriteData = (void*)TempCompressedData.GetData();
+			bCompressionIsValid = true;
+			FinalDataSize = CompressedSize;
+		}
+	}
 
+	FFileEntry* Entry = new (Files) FFileEntry(Filename, Crc, FileOffset, ZipTime);
+	Entry->CompressedSize = FinalDataSize;
+	Entry->UnCompressedSize = OriginalSize;
+	Entry->bIsCompress = bCompressionIsValid;
+
+	///////////////////////////
+	// Local File Header
+	///////////////////////////
 	FUtf8String UTF8Filename = *Entry->Filename;
-	Write((uint16)UTF8Filename.Len());
-	Write((uint16)0x14); // Length of extra fields (Zip64 Extended Information)
+	FZipLocalHeader ZipLocalHeader;
+	ZipLocalHeader.GenPurposeBit = (uint16)EZipGenPurposeFlags::LanguageEncodingFlag;
+	ZipLocalHeader.CompMode = bCompressionIsValid ? ZIP_CM_DEFLATE : ZIP_CM_STORE;
+	ZipLocalHeader.TimeDate = ZipTime;
+	ZipLocalHeader.Crc = Crc;
+	ZipLocalHeader.CompressedSize = 0xFFFFFFFF; // Set to 0xff as it is provided by the Zip64 block
+	ZipLocalHeader.UnCompressedSize = 0xFFFFFFFF; // Set to 0xff as it is provided by the Zip64 block	
+	ZipLocalHeader.FileNameLength = UTF8Filename.Len();
+	ZipLocalHeader.ExtraFieldLength = sizeof(FZip64ExtraFieldHeader);
+	Write((void*)&ZipLocalHeader, sizeof(FZipLocalHeader));
+	// write the variable size data
 	Write((void*)GetData(UTF8Filename), UTF8Filename.Len());
 
+	///////////////////////////
 	// Zip64 Extended Information block
-	Write((uint16)0x01);		// Zip64 tag
-	Write((uint16)0x10);		// Size of this block (16 bytes)
-	Write((uint64)Data.Num());  // Uncompressed size
-	Write((uint64)Data.Num());  // Compressed size
+	///////////////////////////
+	FZip64ExtraFieldHeader Zip64ExtraFieldHeader;
+	Zip64ExtraFieldHeader.UnCompressedSize = OriginalSize;
+	Zip64ExtraFieldHeader.CompressedSize = FinalDataSize;
+	Write((void*)&Zip64ExtraFieldHeader, sizeof(FZip64ExtraFieldHeader));
 
-	Write((void*)Data.GetData(), Data.Num());
-
+	///////////////////////////
+	// Write the file data, either compressed or uncompressed as set above
+	///////////////////////////
+	Write((void*)WriteData, FinalDataSize);
 	Flush();
 }
 
