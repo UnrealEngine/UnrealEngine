@@ -234,36 +234,67 @@ namespace UE::Editor::DataStorage
 
 					// Process the per row operations
 					{
-						int32 Count = 0;
+						TSet<TPair<FMassTagBitSet,FMassFragmentBitSet>
+							, DefaultKeyFuncs<TPair<FMassTagBitSet, FMassFragmentBitSet>>
+							, TInlineSetAllocator<16>> 
+							UniqueAdd;
+						for (const FAddedColumns* const AddColumns : AddedColumnsQueue)
+						{
+							UniqueAdd.Add(TPair<FMassTagBitSet, FMassFragmentBitSet>(AddColumns->AddDescriptor.Tags, AddColumns->AddDescriptor.Fragments));
+						}
+						const int32 AddedColumnsRowGuess = UniqueAdd.IsEmpty() ? 0 : AddedColumnsQueue.Num() / UniqueAdd.Num();
+						UniqueAdd.Empty();
+
+						TSet<const UScriptStruct*
+							, DefaultKeyFuncs<const UScriptStruct*>
+							, TInlineSetAllocator<16>>
+							UniqueColumns;
+						for (const FAddValueColumn* const AddValueColumn : AddedColumnWithRelocationQueue)
+						{
+							UniqueColumns.Add(AddValueColumn->FragmentType);
+						}
+						const int32 AddedColumnsWithRelocationRowGuess = UniqueColumns.IsEmpty() ? 0 : AddedColumnWithRelocationQueue.Num() / UniqueColumns.Num();
+						UniqueColumns.Empty();
+
+						TSet<FDynamicColumnDescription
+							, DefaultKeyFuncs<FDynamicColumnDescription>
+							, TInlineSetAllocator<16>> UniqueDynamicColumnsAdd;
+						for (const FAddDynamicColumn* const AddDynamicColumn : AddedDynamicColumnWithRelocationQueue)
+						{
+							UniqueDynamicColumnsAdd.Add(AddDynamicColumn->Description);
+						}
+						const int32 AddDynamicColumnRowsGuess = UniqueDynamicColumnsAdd.IsEmpty() ? 0 : AddedDynamicColumnWithRelocationQueue.Num() / UniqueDynamicColumnsAdd.Num();
+						UniqueDynamicColumnsAdd.Empty();
+
+
+						int32 AddedColumnsBathRowsCount = 0;
 						for (FAddedColumnsBatch* const AddColumns : AddedColumnsBatchQueue)
 						{
-							Count += AddColumns->Entities.Num();
+							AddedColumnsBathRowsCount = FMath::Max(AddColumns->Entities.Num(), AddedColumnsBathRowsCount);
 						}
-						const int32 AddedColumnsBathRowsCount = Count;
 
-						Count = 0;
+						int32 AddedDynamicColumnsRowCount = 0;
 						for (FAddDynamicColumnsBatch* const AddedDynamicColumns : AddedDynamicColumnsBatchQueue)
 						{
-							Count += AddedDynamicColumns->Rows.Num();
+							AddedDynamicColumnsRowCount += FMath::Max(AddedDynamicColumns->Rows.Num(), AddedDynamicColumnsRowCount);
 						}
-						const int32 AddedDynamicColumnsRowCount = Count;
 
-						Count = 0;
+						int32 RemovedColumnsBatchRowCount = 0;
 						for (FRemovedColumnsBatch* const RemovedColumns : RemovedColumnsBatchQueue)
 						{
-							Count += RemovedColumns->Entities.Num();
+							RemovedColumnsBatchRowCount = FMath::Max(RemovedColumns->Entities.Num(), RemovedColumnsBatchRowCount);
 						}
-						const int32 RemovedColumnsBatchRowCount = Count;
 
 
-						RowOperations.Reserve(FMath::Max(AddedColumnsQueue.Num(),
+						RowOperations.Reserve(FMath::Max(AddedColumnsRowGuess,
 							AddedColumnsBathRowsCount,
-							AddedColumnWithRelocationQueue.Num(),
-							AddedDynamicColumnWithRelocationQueue.Num(),
+							AddedColumnsWithRelocationRowGuess,
+							AddDynamicColumnRowsGuess,
 							AddedDynamicColumnsRowCount,
 							RemovedColumnsQueue.Num(),
 							RemovedColumnsBatchRowCount
 						));
+
 
 						for (FAddedColumns* const AddColumns : AddedColumnsQueue)
 						{

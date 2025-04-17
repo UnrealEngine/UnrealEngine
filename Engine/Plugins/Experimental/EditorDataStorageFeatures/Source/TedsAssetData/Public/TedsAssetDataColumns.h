@@ -27,30 +27,6 @@ struct FAssetPathColumn_Experimental : public FEditorDataStorageColumn
 };
 
 USTRUCT()
-struct FParentAssetPathColumn_Experimental : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-	
-	UE::Editor::DataStorage::RowHandle ParentRow;
-};
-
-USTRUCT()
-struct FChildrenAssetPathColumn_Experimental : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-	
-	TSet<UE::Editor::DataStorage::RowHandle> ChildrenRows;
-};
-
-USTRUCT()
-struct FAssetsInPathColumn_Experimental : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-	
-	TSet<UE::Editor::DataStorage::RowHandle> AssetsRow;
-};
-
-USTRUCT()
 struct FFolderTypeColumn_Experimental : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
@@ -65,22 +41,6 @@ struct FAssetDataColumn_Experimental : public FEditorDataStorageColumn
 	
 	UPROPERTY()
 	FAssetData AssetData;
-};
-
-USTRUCT()
-struct FUnresolvedParentAssetPathColumn_Experimental : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-	
-	UE::Editor::DataStorage::FMapKey Key;
-};
-
-USTRUCT()
-struct FUnresolvedAssetsInPathColumn_Experimental : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-	
-	UE::Editor::DataStorage::FMapKey Key;
 };
 
 // Tag to identify assets

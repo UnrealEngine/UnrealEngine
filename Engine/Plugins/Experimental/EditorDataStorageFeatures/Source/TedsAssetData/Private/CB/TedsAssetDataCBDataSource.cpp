@@ -6,8 +6,11 @@
 
 #include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetViewTypes.h"
+#include "AssetViewUtils.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "ContentBrowserDataUtils.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -18,7 +21,6 @@
 #include "Internationalization/Text.h"
 #include "Misc/PathViews.h"
 #include "PluginDescriptor.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "TedsAssetDataModule.h"
 #include "Templates/Function.h"
@@ -361,6 +363,27 @@ void FTedsAssetDataCBDataSource::ProcessPathQueryCallback(DataStorage::IQueryCon
 			VirtualPathColumn.VirtualPath = *VirtualPath;
 			// Todo investigate for a batch add Maybe?
 			Context.AddColumn(Rows[Index], MoveTemp(VirtualPathColumn));
+
+
+			FString Path = PathColumn->Path.ToString();
+			FFolderTypeColumn_Experimental FolderType;
+
+			if (AssetViewUtils::IsPluginFolder(Path))
+			{
+				FolderType.FolderType = EFolderType::PluginRoot;
+			}
+			else if (AssetViewUtils::IsDevelopersFolder(Path))
+			{
+				FolderType.FolderType = EFolderType::Developer;
+			}
+			// TODO: Missing CPP Folders, need further change and conversion from the old CBClassDataSource (see FNativeClassHierarchy)
+			// TODO: Missing Virtual Folders, need further change and conversion from the old CBAssetDataCore (see GetItemAttribute)
+			else
+			{
+				FolderType.FolderType = EFolderType::Normal;
+			}
+
+			Context.AddColumn(Rows[Index], MoveTemp(FolderType));
 		}
 	}
 }
