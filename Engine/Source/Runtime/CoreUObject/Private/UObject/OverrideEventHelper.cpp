@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "UObject/OverrideEventHelper.h"
 #include "UObject/OverridableManager.h"
 
