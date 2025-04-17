@@ -47,7 +47,7 @@ class RIGVM_API URigVMProjectSettings : public UDeveloperSettings
 
 public:
 
-	UPROPERTY(EditAnywhere, config, Category = Experimental)
+	UPROPERTY(EditAnywhere, config, Category = Variants)
 	TArray<FRigVMTag> VariantTags;
 
 	UFUNCTION(BlueprintPure, Category= Variants)
