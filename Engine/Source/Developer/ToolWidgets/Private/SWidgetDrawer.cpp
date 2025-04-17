@@ -553,11 +553,12 @@ FReply SWidgetDrawer::OnDrawerButtonClicked(const FName DrawerId)
 
 void SWidgetDrawer::OnDrawerHeightChanged(float TargetHeight)
 {
-	TSharedPtr<SWindow> MyWindow = OpenedDrawer.WindowWithOverlayContent.Pin();
-
-	// Save the height has a percentage of the screen
-	const float TargetDrawerHeightPct = TargetHeight / (MyWindow->GetSizeInScreen().Y / MyWindow->GetDPIScaleFactor());
-	GConfig->SetFloat(TEXT("DrawerSizes"), *(GetSerializableName() + TEXT(".") + OpenedDrawer.DrawerId.ToString()), TargetDrawerHeightPct, GEditorSettingsIni);
+	if (TSharedPtr<SWindow> MyWindow = OpenedDrawer.WindowWithOverlayContent.Pin())
+	{
+		// Save the height has a percentage of the screen
+		const float TargetDrawerHeightPct = TargetHeight / (MyWindow->GetSizeInScreen().Y / MyWindow->GetDPIScaleFactor());
+		GConfig->SetFloat(TEXT("DrawerSizes"), *(GetSerializableName() + TEXT(".") + OpenedDrawer.DrawerId.ToString()), TargetDrawerHeightPct, GEditorSettingsIni);
+	}
 }
 
 void SWidgetDrawer::CloseDrawerImmediatelyInternal(const FOpenDrawerData& Data)
