@@ -12,6 +12,22 @@
 #endif // !UE_BUILD_SHIPPING
 #include "MetalShaderTypes.h"
 
+static bool GPersistentMappingMetallib = false;
+static FAutoConsoleVariableRef CVarPersistentMappingMetallib(
+	TEXT("r.Metal.PersistentMappingMetallib"),
+	GPersistentMappingMetallib,
+	TEXT("Makes the metallib file mapping persistent."),
+	ECVF_Default
+);
+
+static void ReleaseLibraryMemory(FMetalShaderLibrary::FShaderLibDataOwner* LibraryMemOwner)
+{
+	if (!GPersistentMappingMetallib)
+	{
+		delete LibraryMemOwner;
+	}
+}
+
 //------------------------------------------------------------------------------
 
 #pragma mark - Metal Shader Library Class Support Routines
@@ -52,14 +68,14 @@ FMetalShaderLibrary::FMetalShaderLibrary(FMetalDevice& MetalDevice,
 										 const FMetalShaderLibraryHeader& InHeader,
 										 FSerializedShaderArchive&& InSerializedShaders,
 										 FShaderCodeArrayType&& InShaderCode,
-										 const TArray<MTLLibraryPtr>& InLibrary)
+										 TArray<TUniquePtr<FLazyMetalLib>>&& InLazyLibraries)
 	: FRHIShaderLibrary(Platform, Name)
 	, Device(MetalDevice)
 	, ShaderLibraryFilename(InShaderLibraryFilename)
 	, Header(InHeader)
 	, SerializedShaders(MoveTemp(InSerializedShaders))
 	, ShaderCode(MoveTemp(InShaderCode))
-	, Library(InLibrary)
+	, LazyLibraries(MoveTemp(InLazyLibraries))
 {
 #if !UE_BUILD_SHIPPING
 	DebugFile = nullptr;
@@ -137,20 +153,63 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 	const TArrayView<const uint8> Code = MakeArrayView(ShaderCode.GetData() + ShaderEntry.Offset, ShaderEntry.Size);
 	const int32 LibraryIndex = Index / Header.NumShadersPerLibrary;
 
+	{
+		TUniquePtr<FLazyMetalLib>& LazyLibrary = LazyLibraries[LibraryIndex];
+		UE::TScopeLock Lock(LazyLibrary->LibraryLock);
+		
+		check(LazyLibrary->Data.Get() != nullptr);
+		
+		if (LazyLibrary->Library.get() == nullptr)
+		{
+			NS::Error* Error;
+			if (LazyLibrary->Data->MappedRegion.IsValid())
+			{
+				UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *LazyLibrary->MetalLibraryFilePath, LazyLibrary->Data->MappedCacheFile->GetFileSize());
+				FMetalShaderLibrary::FShaderLibDataOwner* MyData = LazyLibrary->Data.Release();
+				dispatch_data_t data = dispatch_data_create(MyData->MappedRegion->GetMappedPtr(), MyData->MappedRegion->GetMappedSize(), nil, ^ {
+					ReleaseLibraryMemory(MyData);
+				});
+				LazyLibrary->Library = NS::TransferPtr(Device.GetDevice()->newLibrary(data, &Error));
+				dispatch_release(data);
+			}
+			else
+			{
+				TArray<uint8>& FileData = LazyLibrary->Data->Mem;
+				if (FFileHelper::LoadFileToArray(FileData, *LazyLibrary->MetalLibraryFilePath))
+				{
+					UE_LOG(LogMetal, Display, TEXT("emulating mmapping %s, %d bytes!"), *LazyLibrary->MetalLibraryFilePath, FileData.Num());
+					FMetalShaderLibrary::FShaderLibDataOwner* MyData = LazyLibrary->Data.Release();
+					dispatch_data_t data = dispatch_data_create(FileData.GetData(), FileData.Num(), nil, ^ {
+						ReleaseLibraryMemory(MyData);
+					});
+					LazyLibrary->Library = NS::TransferPtr(Device.GetDevice()->newLibrary(data, &Error));
+					dispatch_release(data);
+				}
+			}
+			
+			if (LazyLibrary->Library.get() == nullptr)
+			{
+				UE_LOG(LogMetal, Fatal, TEXT("Failed to create library: %s"), *LazyLibrary->MetalLibraryFilePath);
+			}
+		}
+	}
+	
+	check(LazyLibraries[LibraryIndex]->Library.get() != nullptr);
+	
 	TRefCountPtr<FRHIShader> Shader;
 	switch (ShaderEntry.Frequency)
 	{
 		case SF_Vertex:
-			Shader = CreateMetalShader<FMetalVertexShader>(Device, Code, Library[LibraryIndex]);
+			Shader = CreateMetalShader<FMetalVertexShader>(Device, Code, LazyLibraries[LibraryIndex]->Library);
 			break;
 
 		case SF_Pixel:
-			Shader = CreateMetalShader<FMetalPixelShader>(Device, Code, Library[LibraryIndex]);
+			Shader = CreateMetalShader<FMetalPixelShader>(Device, Code, LazyLibraries[LibraryIndex]->Library);
 			break;
  
  		case SF_Geometry:
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-            Shader = CreateMetalShader<FMetalGeometryShader>(Device, Code, Library[LibraryIndex]);
+            Shader = CreateMetalShader<FMetalGeometryShader>(Device, Code, LazyLibraries[LibraryIndex]->Library);
 #else
             checkf(false, TEXT("Geometry shaders not supported"));
 #endif
@@ -159,7 +218,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 
         case SF_Mesh:
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-            Shader = CreateMetalShader<FMetalMeshShader>(Device, Code, Library[LibraryIndex]);
+            Shader = CreateMetalShader<FMetalMeshShader>(Device, Code, LazyLibraries[LibraryIndex]->Library);
 #else
 			checkf(false, TEXT("Mesh shaders not supported"));
 #endif
@@ -167,14 +226,14 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 
         case SF_Amplification:
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-            Shader = CreateMetalShader<FMetalAmplificationShader>(Device, Code, Library[LibraryIndex]);
+            Shader = CreateMetalShader<FMetalAmplificationShader>(Device, Code, LazyLibraries[LibraryIndex]->Library);
 #else
 			checkf(false, TEXT("Amplification shaders not supported"));
 #endif
             break;
 
 		case SF_Compute:
-			Shader = CreateMetalShader<FMetalComputeShader>(Device, Code, Library[LibraryIndex]);
+			Shader = CreateMetalShader<FMetalComputeShader>(Device, Code, LazyLibraries[LibraryIndex]->Library);
 			break;
 
 		default:
