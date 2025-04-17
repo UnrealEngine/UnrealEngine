@@ -71,6 +71,7 @@ struct FAppleProResEncoderOptions
 		, bWriteAlpha(false)
 		, bDropFrameTimecode(false)
 		, FrameNumberOffset(0)
+		, bIncludeAudio(true)
 		, AudioSampleRate(48000)
 		, AudioChannelCount(2)
 	{}
@@ -119,6 +120,9 @@ struct FAppleProResEncoderOptions
 
 	/** The number of frames to offset the Timecode track by. */
 	int32 FrameNumberOffset;
+
+	/** If false, then audio tracks will not be written and calls to WriteAudioSample will be ignored. */
+	bool bIncludeAudio;
 
 	/** The sample rate of the incoming audio data. Only tested with 48'000. */
 	uint32 AudioSampleRate;

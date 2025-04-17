@@ -79,6 +79,7 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphMP4EncoderNode::Initi
 	Options.EncodingProfile = EvaluatedNode->EncodingProfile;
 	Options.EncodingLevel = EvaluatedNode->EncodingLevel;
 	Options.EncodingRateControl = EvaluatedNode->EncodingRateControl;
+	Options.bIncludeAudio = EvaluatedNode->bIncludeAudio;
 	
 	TUniquePtr<FMP4CodecWriter> NewWriter = MakeUnique<FMP4CodecWriter>();
 	NewWriter->Writer = MakeUnique<FMoviePipelineMP4Encoder>(Options);

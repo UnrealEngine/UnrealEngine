@@ -329,29 +329,34 @@ bool FAppleProResEncoder::Initialize()
 			return false;
 		}
 	}
+	
 	// Add a Audio stream
 	{
-		Status = ProResFileWriterAddTrack(FileWriter, kPRMediaType_Audio, &AudioTrackId);
-		if (Status != 0)
+		if (Options.bIncludeAudio)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add audio track to file writer at path: \"%s\"."), *Options.OutputFilename);
-			return false;
-		}
+			Status = ProResFileWriterAddTrack(FileWriter, kPRMediaType_Audio, &AudioTrackId);
+			if (Status != 0)
+			{
+				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add audio track to file writer at path: \"%s\"."), *Options.OutputFilename);
+				return false;
+			}
 		
-		// Sound tracks must match the sample rate, not frame rate.
-		if(!ensureMsgf(Options.AudioSampleRate > 0, TEXT("AudioSampleRate must be greater than zero!")))
-		{
-			return false;
-		}
+			// Sound tracks must match the sample rate, not frame rate.
+			if(!ensureMsgf(Options.AudioSampleRate > 0, TEXT("AudioSampleRate must be greater than zero!")))
+			{
+				return false;
+			}
 		
-		PRTimeScale ProResAudioTimescale = Options.AudioSampleRate;
-		Status = ProResFileWriterSetTrackMediaTimescale(FileWriter, AudioTrackId, ProResAudioTimescale);
-		if (Status != 0)
-		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to set audio track timescale to file writer at path: \"%s\"."), *Options.OutputFilename);
-			return false;
+			PRTimeScale ProResAudioTimescale = Options.AudioSampleRate;
+			Status = ProResFileWriterSetTrackMediaTimescale(FileWriter, AudioTrackId, ProResAudioTimescale);
+			if (Status != 0)
+			{
+				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to set audio track timescale to file writer at path: \"%s\"."), *Options.OutputFilename);
+				return false;
+			}
 		}
 	}
+
 	// Add a Timecode stream
 	{
 		Status = ProResFileWriterAddTrack(FileWriter, kPRMediaType_Timecode, &TimecodeTrackId);
@@ -384,11 +389,14 @@ bool FAppleProResEncoder::Initialize()
 			return false;
 		}
 
-		bSuccess = InitializeAudioTrack();
-		if (!bSuccess)
+		if (Options.bIncludeAudio)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize audio track with specified settings for file writer at path: \"%s\"."), *Options.OutputFilename);
-			return false;
+			bSuccess = InitializeAudioTrack();
+			if (!bSuccess)
+			{
+				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize audio track with specified settings for file writer at path: \"%s\"."), *Options.OutputFilename);
+				return false;
+			}
 		}
 	}
 
@@ -545,10 +553,13 @@ void FAppleProResEncoder::Finalize()
 			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Mark End of Data for Timecode Track for file writer at path: \"%s\"."), *Options.OutputFilename);
 		}
 
-		Status = ProResFileWriterMarkEndOfDataForTrack(FileWriter, AudioTrackId);
-		if (Status != 0)
+		if (Options.bIncludeAudio)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Mark End of Data for Audio Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+			Status = ProResFileWriterMarkEndOfDataForTrack(FileWriter, AudioTrackId);
+			if (Status != 0)
+			{
+				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Mark End of Data for Audio Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+			}
 		}
 
 		// Add one more sample onto the end 
@@ -707,6 +718,12 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 
 bool FAppleProResEncoder::WriteAudioSample(const TArrayView<int16>& InAudioSamples)
 {
+	// If we aren't including audio, then we just say it was a success so that callers don't get confused.
+	if (!Options.bIncludeAudio)
+	{
+		return true;
+	}
+
 	if (!ensureMsgf(bInitialized || bFinalized, TEXT("WriteFrame should not be called if not initialized or after finalize! Initialized: %d Finalized: %d"), bInitialized, bFinalized))
 	{
 		return false;

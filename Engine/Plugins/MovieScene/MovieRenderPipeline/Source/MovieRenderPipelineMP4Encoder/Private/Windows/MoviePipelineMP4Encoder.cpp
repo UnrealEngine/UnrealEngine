@@ -208,6 +208,12 @@ bool FMoviePipelineMP4Encoder::WriteAudioSample(const TArrayView<int16>& InAudio
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MRQ_WMFSink_WriteAudioSample);
 
+	// If we aren't including audio, then we just say it was a success so that callers don't get confused.
+	if (!Options.bIncludeAudio)
+	{
+		return true;
+	}
+
 	// If we were not initialized, we can't write the sample.
 	if (!ensureMsgf(bInitialized || bFinalized, TEXT("WriteAudioSample should not be called if not initialized or after finalize! Initialized: %d Finalized: %d"), bInitialized, bFinalized))
 	{
@@ -748,20 +754,23 @@ bool FMoviePipelineMP4Encoder::InitializeEncoder()
 		Result = SinkWriter->AddStream(VideoMediaTypeOut, (DWORD*)&VideoStreamIndex);
 	}
 
-	if (SUCCEEDED(Result))
+	if (Options.bIncludeAudio)
 	{
-		Result = CreateAudioMediaOutputStream(&AudioMediaTypeOut, Options);
-	}
+		if (SUCCEEDED(Result))
+		{
+			Result = CreateAudioMediaOutputStream(&AudioMediaTypeOut, Options);
+		}
 
-	// Audio Stream
-	if (SUCCEEDED(Result) && SinkWriter)
-	{
-		Result = SinkWriter->AddStream(AudioMediaTypeOut, (DWORD*)&AudioStreamIndex);
-	}
+		// Audio Stream
+		if (SUCCEEDED(Result) && SinkWriter)
+		{
+			Result = SinkWriter->AddStream(AudioMediaTypeOut, (DWORD*)&AudioStreamIndex);
+		}
 
-	if (SUCCEEDED(Result))
-	{
-		Result = CreateAudioMediaTypeIn(&AudioMediaTypeIn, Options);
+		if (SUCCEEDED(Result))
+		{
+			Result = CreateAudioMediaTypeIn(&AudioMediaTypeIn, Options);
+		}
 	}
 
 	if (SUCCEEDED(Result))
@@ -784,9 +793,12 @@ bool FMoviePipelineMP4Encoder::InitializeEncoder()
 		}
 	}
 
-	if (SUCCEEDED(Result) && SinkWriter)
+	if (Options.bIncludeAudio)
 	{
-		Result = SinkWriter->SetInputMediaType(AudioStreamIndex, AudioMediaTypeIn, NULL);
+		if (SUCCEEDED(Result) && SinkWriter)
+		{
+			Result = SinkWriter->SetInputMediaType(AudioStreamIndex, AudioMediaTypeIn, NULL);
+		}
 	}
 
 	// Note: This has no practical use to the user. However, for diagnostic purposes, `codecApi` can be inspected in the debugger to determine which

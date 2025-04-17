@@ -17,6 +17,7 @@
 
 UMovieGraphAppleProResNode::UMovieGraphAppleProResNode()
 	: Quality(EAppleProResEncoderCodec::ProRes_422LT)
+	, bIncludeAudio(true)
 {
 	
 }
@@ -79,6 +80,7 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphAppleProResNode::Init
 	Options.ScanMode = EAppleProResEncoderScanMode::IM_PROGRESSIVE_SCAN; // No interlace sources
 	Options.bWriteAlpha = true;
 	Options.bDropFrameTimecode = OutputSetting->bDropFrameTimecode;
+	Options.bIncludeAudio = EvaluatedNode->bIncludeAudio;
 
 	// If OCIO is enabled, don't do additional color conversion
 	

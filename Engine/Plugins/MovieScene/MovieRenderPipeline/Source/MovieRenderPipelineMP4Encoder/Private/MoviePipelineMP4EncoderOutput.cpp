@@ -33,6 +33,7 @@ TUniquePtr<MovieRenderPipeline::IVideoCodecWriter> UMoviePipelineMP4EncoderOutpu
 	Options.EncodingProfile = EncodingProfile;
 	Options.EncodingLevel = EncodingLevel;
 	Options.EncodingRateControl = EncodingRateControl;
+	Options.bIncludeAudio = bIncludeAudio;
 	
 	TUniquePtr<FMoviePipelineMP4Encoder> Writer = MakeUnique<FMoviePipelineMP4Encoder>(Options);
 	

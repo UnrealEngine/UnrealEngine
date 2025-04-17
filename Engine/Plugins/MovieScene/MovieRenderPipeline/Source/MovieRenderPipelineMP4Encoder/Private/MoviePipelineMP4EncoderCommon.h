@@ -71,6 +71,7 @@ struct FMoviePipelineMP4EncoderOptions
 		, Width(0)
 		, Height(0)
 		, FrameRate(30, 1)
+		, bIncludeAudio(true)
 		, AudioChannelCount(2)
 		, AudioSampleRate(48000)
 		, AudioAverageBitRate(24000) // 192 kbps (bits)
@@ -94,6 +95,9 @@ struct FMoviePipelineMP4EncoderOptions
 
 	/** Frame Rate of the output video. */
 	FFrameRate FrameRate;
+	
+	/** If false, then audio tracks will not be written and calls to WriteAudioSample will be ignored. */
+	bool bIncludeAudio;
 
 	/** Number of audio channels for the audio track. */
 	uint32 AudioChannelCount;

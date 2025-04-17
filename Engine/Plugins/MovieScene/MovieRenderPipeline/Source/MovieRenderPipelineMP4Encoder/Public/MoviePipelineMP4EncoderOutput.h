@@ -26,7 +26,7 @@ protected:
 	virtual void BeginFinalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
 	virtual void Finalize_EncodeThread(MovieRenderPipeline::IVideoCodecWriter* InWriter);
 	virtual const TCHAR* GetFilenameExtension() const override { return TEXT("mp4"); }
-	virtual bool IsAudioSupported() const override { return false; }
+	virtual bool IsAudioSupported() const override { return true; }
 	// ~UMoviePipelineVideoOutputBase Interface
 	
 	// UMoviePipelineSetting Interface
@@ -47,6 +47,10 @@ public:
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
 	EMoviePipelineMP4EncodeRateControlMode EncodingRateControl = EMoviePipelineMP4EncodeRateControlMode::Quality;
+	
+	/** If true, audio will be included in the video file. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverride_bIncludeAudio"))
+	bool bIncludeAudio = true;
 	
 	/**
 	* What is the average bitrate the encoder should target per second? Value is in Megabits per Second,
