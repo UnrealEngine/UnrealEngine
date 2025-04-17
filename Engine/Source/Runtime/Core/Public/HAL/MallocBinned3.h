@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 
 #if PLATFORM_HAS_FPlatformVirtualMemoryBlock
+#include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
 #include "HAL/CriticalSection.h"
@@ -297,6 +298,8 @@ public:
 
 	// FMalloc interface.
 	CORE_API virtual bool IsInternallyThreadSafe() const override;
+
+	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
 	{
 		void* Result = nullptr;
@@ -328,6 +331,7 @@ public:
 		return Result;
 	}
 
+	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
 	{
 		if (NewSize <= UE_MB3_MAX_SMALL_POOL_SIZE && Alignment <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT) // one branch, not two
@@ -391,6 +395,7 @@ public:
 		return Result;
 	}
 
+	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void Free(void* Ptr) override
 	{
 		const uint64 PoolIndex = PoolIndexFromPtr(Ptr);

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/CachedOSVeryLargePageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
@@ -262,6 +263,7 @@ public:
 	// FMalloc interface.
 	CORE_API virtual bool IsInternallyThreadSafe() const override;
 
+	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
 	{
 #if UE_MB2_ALLOCATOR_STATS_VALIDATION
@@ -289,6 +291,7 @@ public:
 #endif
 	}
 
+protected:
 	FORCEINLINE void* MallocInline(SIZE_T Size, uint32 Alignment)
 	{
 		// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
@@ -334,6 +337,8 @@ public:
 		return MallocSelect(Size, Alignment, UseSmallAlloc(Size, Alignment));
 	}
 
+public:
+	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override
 	{
 #if UE_MB2_ALLOCATOR_STATS_VALIDATION
@@ -372,6 +377,7 @@ public:
 #endif
 	}
 
+protected:
 	FORCEINLINE void* ReallocInline(void* Ptr, SIZE_T NewSize, uint32 Alignment) 
 	{
 #if UE_USE_VERYLARGEPAGEALLOCATOR && UE_MB2_BOOKKEEPING_AT_THE_END_OF_LARGEBLOCK
@@ -438,6 +444,8 @@ public:
 		return Result;
 	}
 
+public:
+	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void Free(void* Ptr) override
 	{
 #if UE_MB2_ALLOCATOR_STATS_VALIDATION
@@ -464,6 +472,7 @@ public:
 #endif
 	}
 
+protected:
 	FORCEINLINE void FreeInline(void* Ptr)
 	{
 		if (!IsOSAllocation(Ptr))
@@ -484,6 +493,7 @@ public:
 		FreeExternal(Ptr);
 	}
 
+public:
 	FORCEINLINE bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
 	{
 		if (!IsOSAllocation(Ptr))
