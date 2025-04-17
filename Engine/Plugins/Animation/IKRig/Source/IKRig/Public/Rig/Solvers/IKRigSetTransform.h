@@ -94,12 +94,13 @@ public:
 	void SetSolverSettings(FIKRigSetTransformSettings InSettings);
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//
+// BEGIN LEGACY TYPES
+//
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FSetTransformGoalSettings.")
-IKRIG_API UDEPRECATED_IKRig_SetTransformEffector : public UObject
+// NOTE: This is a legacy type that is converted into an FSetTransformGoalSettings on PostLoad()
+UCLASS()
+class IKRIG_API UIKRig_SetTransformEffector : public UObject
 {
 	GENERATED_BODY()
 
@@ -113,18 +114,17 @@ public:
 	float Alpha = 1.0f;
 };
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FSetTransform.")
-IKRIG_API UDEPRECATED_IKRig_SetTransform : public UDEPRECATED_IKRigSolver
+// NOTE: This is a legacy type that is converted into an FIKRigSetTransform on PostLoad()
+UCLASS()
+class IKRIG_API UIKRig_SetTransform : public UIKRigSolver
 {
 	GENERATED_BODY()
 
 public:
 	
-	UDEPRECATED_IKRig_SetTransform()
+	UIKRig_SetTransform()
 	{
-		Effector_DEPRECATED = CreateDefaultSubobject<UDEPRECATED_IKRig_SetTransformEffector>(TEXT("Effector"));
+		Effector_DEPRECATED = CreateDefaultSubobject<UIKRig_SetTransformEffector>(TEXT("Effector"));
 	}
 
 	// upgrade patch to new UStruct-based solver
@@ -145,7 +145,9 @@ public:
 	UPROPERTY()
 	FName RootBone;
 	UPROPERTY(meta = (DeprecatedProperty))
-	TObjectPtr<UDEPRECATED_IKRig_SetTransformEffector> Effector_DEPRECATED;
+	TObjectPtr<UIKRig_SetTransformEffector> Effector_DEPRECATED;
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END LEGACY TYPES
+//

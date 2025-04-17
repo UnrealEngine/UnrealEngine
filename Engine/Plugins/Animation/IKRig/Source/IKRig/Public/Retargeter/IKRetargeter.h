@@ -13,7 +13,7 @@
 class FIKRetargetEditorController;
 #endif
 
-class UDEPRECATED_RetargetOpStack;
+class URetargetOpStack;
 
 USTRUCT(BlueprintType)
 struct IKRIG_API FIKRetargetPose
@@ -439,7 +439,7 @@ private:
 	TObjectPtr<UIKRetargetGlobalSettings> GlobalSettings_DEPRECATED;
 	// the stack of UObject-based ops
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The pre 5.6 stack of UObject based solvers. Use RetargetOps instead."))
-	TObjectPtr<UDEPRECATED_RetargetOpStack> OpStack_DEPRECATED;
+	TObjectPtr<URetargetOpStack> OpStack_DEPRECATED;
 	//
 	// END deprecated data from 5.6 refactor
 	//

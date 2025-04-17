@@ -321,7 +321,7 @@ FText FIKRetargetRootMotionOp::GetWarningMessage() const
 }
 #endif
 
-void UDEPRECATED_RootMotionGeneratorOp::ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct)
+void URootMotionGeneratorOp::ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct)
 {
 	OutInstancedStruct.InitializeAs(FIKRetargetRootMotionOp::StaticStruct());
 	FIKRetargetRootMotionOp& NewOp = OutInstancedStruct.GetMutable<FIKRetargetRootMotionOp>();

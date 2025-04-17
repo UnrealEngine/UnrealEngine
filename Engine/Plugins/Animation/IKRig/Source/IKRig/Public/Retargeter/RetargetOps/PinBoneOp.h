@@ -216,13 +216,12 @@ public:
 };
 
 //
-// BEGIN DEPRECATED UOBJECT-based OP
+// BEGIN LEGACY UOBJECT-based OP
 //
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FIKRetargetCurveRemapOp.")
-IKRIG_API UDEPRECATED_PinBoneOp : public UDEPRECATED_RetargetOpBase
+
+// NOTE: This type has been replaced with FIKRetargetCurveRemapOp.
+UCLASS()
+class IKRIG_API UPinBoneOp : public URetargetOpBase
 {
 	GENERATED_BODY()
 
@@ -276,6 +275,9 @@ private:
 	UPROPERTY()
 	EPinBoneType PinType_DEPRECATED;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+//
+// END LEGACY UOBJECT-based OP
+//
 
 #undef LOCTEXT_NAMESPACE

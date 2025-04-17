@@ -34,7 +34,7 @@ UIKRetargeter::UIKRetargeter(const FObjectInitializer& ObjectInitializer)
 	GlobalSettings_DEPRECATED = CreateDefaultSubobject<UIKRetargetGlobalSettings>(TEXT("GlobalSettings"));
 	GlobalSettings_DEPRECATED->SetFlags(RF_Transactional);
 	
-	OpStack_DEPRECATED = CreateDefaultSubobject<UDEPRECATED_RetargetOpStack>(TEXT("PostSettings"));
+	OpStack_DEPRECATED = CreateDefaultSubobject<URetargetOpStack>(TEXT("PostSettings"));
 	OpStack_DEPRECATED->SetFlags(RF_Transactional);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -210,7 +210,7 @@ void UIKRetargeter::PostLoadOldOpsToNewStructOps()
 	};
 
 	// load old UObject-based op stack and convert to new struct-based types
-	for (TObjectPtr<UDEPRECATED_RetargetOpBase> DeprecatedOp : OpStack_DEPRECATED->RetargetOps_DEPRECATED)
+	for (TObjectPtr<URetargetOpBase> DeprecatedOp : OpStack_DEPRECATED->RetargetOps_DEPRECATED)
 	{
 		if (DeprecatedOp == nullptr)
 		{

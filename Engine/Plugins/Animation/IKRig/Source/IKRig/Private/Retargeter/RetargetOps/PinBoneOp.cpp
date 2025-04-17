@@ -349,7 +349,7 @@ FTransform FIKRetargetPinBoneOp::GetNewBoneTransform(
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UDEPRECATED_PinBoneOp::Serialize(FArchive& Ar)
+void UPinBoneOp::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FIKRigObjectVersion::GUID);

@@ -15,7 +15,7 @@
 #include "IKRigDefinition.generated.h"
 
 class IPropertyHandle;
-class UDEPRECATED_IKRigSolver;
+class UIKRigSolver;
 
 #if WITH_EDITORONLY_DATA
 UENUM()
@@ -276,6 +276,6 @@ private:
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS 
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The pre 5.6 stack of UObject based solvers. Use SolverStack instead."))
-	TArray<TObjectPtr<UDEPRECATED_IKRigSolver>> Solvers_DEPRECATED;
+	TArray<TObjectPtr<UIKRigSolver>> Solvers_DEPRECATED;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS 
 };

@@ -312,15 +312,12 @@ public:
 };
 
 //
-// BEGIN DEPRECATED CODE 5.6
+// BEGIN LEGACY TYPES
 //
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FFBIKGoalSettings.")
-IKRIG_API UDEPRECATED_IKRig_FBIKEffector : public UObject
+// NOTE: This type has been replaced with FFBIKGoalSettings.
+UCLASS()
+class IKRIG_API UIKRig_FBIKEffector : public UObject
 {
 	GENERATED_BODY()
 	
@@ -340,10 +337,9 @@ public:
 	float PinRotation = 1.0f;
 };
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FFBIKBoneSettings.")
-IKRIG_API UDEPRECATED_IKRig_FBIKBoneSettings : public UObject
+// NOTE: This type has been replaced with FFBIKBoneSettings.
+UCLASS()
+class IKRIG_API UIKRig_FBIKBoneSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -379,10 +375,9 @@ public:
 	FVector PreferredAngles;
 };
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FFBIKSolver.")
-IKRIG_API UDEPRECATED_IKRigFBIKSolver : public UDEPRECATED_IKRigSolver
+// NOTE: This type has been replaced with FFBIKSolver.
+UCLASS()
+class IKRIG_API UIKRigFBIKSolver : public UIKRigSolver
 {
 	GENERATED_BODY()
 
@@ -407,8 +402,9 @@ public:
 		NewSolver.Settings.MaxAngle = MaxAngle;
 		NewSolver.Settings.OverRelaxation = OverRelaxation;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// load effectors into solver
-		for (UDEPRECATED_IKRig_FBIKEffector* OldEffector : Effectors_DEPRECATED)
+		for (UIKRig_FBIKEffector* OldEffector : Effectors_DEPRECATED)
 		{
 			FIKRigFBIKGoalSettings NewEffector;
 			NewEffector.Goal = OldEffector->GoalName;
@@ -421,7 +417,7 @@ public:
 		}
 		
 		// load bone settings into solver
-		for (UDEPRECATED_IKRig_FBIKBoneSettings* OldBoneSetting : BoneSettings_DEPRECATED)
+		for (UIKRig_FBIKBoneSettings* OldBoneSetting : BoneSettings_DEPRECATED)
 		{
 			FIKRigFBIKBoneSettings NewBoneSetting;
 			NewBoneSetting.Bone = OldBoneSetting->Bone;
@@ -440,6 +436,7 @@ public:
 			NewBoneSetting.PreferredAngles = OldBoneSetting->PreferredAngles;
 			NewSolver.AllBoneSettings.Add(NewBoneSetting);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 	
 	UPROPERTY()
@@ -465,25 +462,31 @@ public:
 
 	UE_DEPRECATED(5.6, "Deprecated UObject based FBIK solver.")
 	UFUNCTION(meta = (DeprecatedFunction))
-	TArray<UDEPRECATED_IKRig_FBIKEffector*> GetEffectors()
+	TArray<UIKRig_FBIKEffector*> GetEffectors()
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Effectors_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_DEPRECATED(5.6, "Deprecated UObject based FBIK solver.")
 	UFUNCTION(meta = (DeprecatedFunction))
-	TArray<UDEPRECATED_IKRig_FBIKBoneSettings*> GetBoneSettings()
+	TArray<UIKRig_FBIKBoneSettings*> GetBoneSettings()
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return BoneSettings_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_DEPRECATED(5.6, "IK Rig refactored to not use UObjects")
 	UPROPERTY(meta = (DeprecatedProperty))
-	TArray<TObjectPtr<UDEPRECATED_IKRig_FBIKEffector>> Effectors_DEPRECATED;
+	TArray<TObjectPtr<UIKRig_FBIKEffector>> Effectors_DEPRECATED;
 
 	UE_DEPRECATED(5.6, "IK Rig refactored to not use UObjects")
 	UPROPERTY(meta = (DeprecatedProperty))
-	TArray<TObjectPtr<UDEPRECATED_IKRig_FBIKBoneSettings>> BoneSettings_DEPRECATED;
+	TArray<TObjectPtr<UIKRig_FBIKBoneSettings>> BoneSettings_DEPRECATED;
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END LEGACY TYPES
+//

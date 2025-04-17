@@ -97,12 +97,13 @@ public:
 	void SetSolverSettings(FIKRigPoleSolverSettings InSettings);
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//
+// BEGIN LEGACY TYPES
+//
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FPoleSolver.")
-IKRIG_API UDEPRECATED_IKRig_PoleSolverEffector : public UObject
+// NOTE: This type has been replaced with FPoleSolver.
+UCLASS()
+class IKRIG_API UIKRig_PoleSolverEffector : public UObject
 {
 	GENERATED_BODY()
 
@@ -116,18 +117,19 @@ public:
 	float Alpha = 1.0f;
 };
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FPoleSolver.")
-IKRIG_API UDEPRECATED_IKRig_PoleSolver : public UDEPRECATED_IKRigSolver
+// NOTE: This type has been replaced with FPoleSolver.
+UCLASS()
+class IKRIG_API UIKRig_PoleSolver : public UIKRigSolver
 {
 	GENERATED_BODY()
 
 public:
 
-	UDEPRECATED_IKRig_PoleSolver()
+	UIKRig_PoleSolver()
 	{
-		Effector_DEPRECATED = CreateDefaultSubobject<UDEPRECATED_IKRig_PoleSolverEffector>(TEXT("Effector"));
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Effector_DEPRECATED = CreateDefaultSubobject<UIKRig_PoleSolverEffector>(TEXT("Effector"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 	
 	UPROPERTY()
@@ -136,7 +138,7 @@ public:
 	FName EndName = NAME_None;
 	UE_DEPRECATED(5.6, "IK Rig refactored to not use UObjects")
 	UPROPERTY(meta = (DeprecatedProperty))
-	TObjectPtr<UDEPRECATED_IKRig_PoleSolverEffector> Effector_DEPRECATED;
+	TObjectPtr<UIKRig_PoleSolverEffector> Effector_DEPRECATED;
 
 	// upgrade patch to new UStruct-based solver
 	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override
@@ -148,9 +150,13 @@ public:
 		NewSolver.SetEnabled(IsEnabled());
 		NewSolver.Settings.StartBone = RootName;
 		NewSolver.Settings.EndBone = EndName;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NewSolver.Settings.AimAtGoal = Effector_DEPRECATED->GoalName;
 		NewSolver.Settings.Alpha = Effector_DEPRECATED->Alpha;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END LEGACY TYPES
+//

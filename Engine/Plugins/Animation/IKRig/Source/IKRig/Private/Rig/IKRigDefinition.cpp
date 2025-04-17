@@ -333,7 +333,7 @@ void UIKRigDefinition::PostLoad()
 	
 	// convert old UObject-based solver stack to new struct-based types
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	for (TObjectPtr<UDEPRECATED_IKRigSolver> Solver : Solvers_DEPRECATED)
+	for (TObjectPtr<UIKRigSolver> Solver : Solvers_DEPRECATED)
 	{
 		if (Solver == nullptr)
 		{

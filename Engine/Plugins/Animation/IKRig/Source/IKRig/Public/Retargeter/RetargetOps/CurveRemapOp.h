@@ -130,12 +130,9 @@ public:
 // BEGIN DEPRECATED UOBJECT-based OP
 //
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FIKRetargetCurveRemapOp.")
-IKRIG_API UDEPRECATED_CurveRemapOp : public UDEPRECATED_RetargetOpBase
+// NOTE: This type has been replaced with FIKRetargetCurveRemapOp.
+UCLASS()
+class IKRIG_API UCurveRemapOp : public URetargetOpBase
 {
 	GENERATED_BODY()
 	
@@ -153,6 +150,8 @@ IKRIG_API UDEPRECATED_CurveRemapOp : public UDEPRECATED_RetargetOpBase
 	bool bCopyAllSourceCurves = true;
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END DEPRECATED UOBJECT-based OP
+//
 
 #undef LOCTEXT_NAMESPACE

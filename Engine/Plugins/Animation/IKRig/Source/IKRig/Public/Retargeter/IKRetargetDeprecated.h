@@ -6,13 +6,16 @@
 
 #include "IKRetargetDeprecated.generated.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 enum class EWarpingDirectionSource;
 
+//
+// NOTE: These are legacy types that are exposed to UEFN and so cannot be actually deprecated.
+//
+
+// NOTE: Replaced by Speed Planting Op
 USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.6, "Replaced by Speed Planting Op")
-IKRIG_API FTargetChainSpeedPlantSettings
+struct IKRIG_API FTargetChainSpeedPlantSettings
 {
 	GENERATED_BODY()
 	
@@ -28,8 +31,9 @@ IKRIG_API FTargetChainSpeedPlantSettings
 	float UnplantCriticalDamping = 1.0f;
 };
 
+// NOTE: Replaced by FK Chain Op
 UENUM(BlueprintType)
-enum class UE_DEPRECATED(5.6, "Replaced by FK Chain Op") ERetargetTranslationMode : uint8
+enum class ERetargetTranslationMode : uint8
 {
 	None							UMETA(DisplayName = "None"),
 	GloballyScaled					UMETA(DisplayName = "Globally Scaled"),
@@ -38,8 +42,9 @@ enum class UE_DEPRECATED(5.6, "Replaced by FK Chain Op") ERetargetTranslationMod
 	StretchBoneLengthNonUniformly	UMETA(DisplayName = "Stretch Bone Length Non-Uniformly"),
 };
 
+// NOTE: Replaced by FK Chain Op
 UENUM(BlueprintType)
-enum class UE_DEPRECATED(5.6, "Replaced by FK Chain Op") ERetargetRotationMode : uint8
+enum class ERetargetRotationMode : uint8
 {
 	Interpolated		UMETA(DisplayName = "Interpolated"),
 	OneToOne			UMETA(DisplayName = "One to One"),
@@ -49,9 +54,9 @@ enum class UE_DEPRECATED(5.6, "Replaced by FK Chain Op") ERetargetRotationMode :
 	None				UMETA(DisplayName = "None"),
 };
 
+// NOTE: Replaced by FK Chain Op
 USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.6, "Replaced by FK Chain Op")
-IKRIG_API FTargetChainFKSettings
+struct IKRIG_API FTargetChainFKSettings
 {
 	GENERATED_BODY()
 	
@@ -73,9 +78,9 @@ IKRIG_API FTargetChainFKSettings
 	float PoleVectorOffset = 0.0f;
 };
 
+// NOTE: Replaced by IK Chain Op
 USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.6, "Replaced by IK Chain Op")
-IKRIG_API FTargetChainIKSettings
+struct IKRIG_API FTargetChainIKSettings
 {
 	GENERATED_BODY()
 
@@ -103,9 +108,9 @@ IKRIG_API FTargetChainIKSettings
 	bool bAffectedByIKWarping = true;
 };
 
+// NOTE: Replaced by FK/IK Chain Ops and Speed Planting Op
 USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.6, "Replaced by FK/IK Chain Ops and Speed Planting Op")
-IKRIG_API FTargetChainSettings
+struct IKRIG_API FTargetChainSettings
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
@@ -116,9 +121,9 @@ IKRIG_API FTargetChainSettings
 	FTargetChainSpeedPlantSettings SpeedPlanting;
 };
 
+// NOTE: Replaced by Pelvis Motion Op
 USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.6, "Replaced by Pelvis Motion Op")
-IKRIG_API FTargetRootSettings
+struct IKRIG_API FTargetRootSettings
 {
 	GENERATED_BODY()
 	public:
@@ -144,9 +149,9 @@ IKRIG_API FTargetRootSettings
 	float AffectIKVertical = 0.0f;
 };
 
+// NOTE: Replaced IK/FK/Post toggle flags with Op-enabled flags. Warping settings now in Stride Warp Op.
 USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.6, "Replaced IK/FK/Post toggle flags with Op-enabled flags. Warping settings now in Stride Warp Op.")
-IKRIG_API FRetargetGlobalSettings
+struct IKRIG_API FRetargetGlobalSettings
 {
 	GENERATED_BODY()
 public:
@@ -180,9 +185,9 @@ public:
 	float WarpSplay = 1.0f;
 };
 
+// NOTE: Replaced with IK/FK Chains Op and new mapping data.
 UCLASS(BlueprintType)
-class UE_DEPRECATED(5.6, "Replaced with IK/FK Chains Op and new mapping data.")
-IKRIG_API URetargetChainSettings : public UObject
+class IKRIG_API URetargetChainSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -244,9 +249,9 @@ public:
 	// END deprecated properties 
 };
 
+// NOTE: Replaced by Pelvis Op and it's settings.
 UCLASS(BlueprintType)
-class UE_DEPRECATED(5.6, "Replaced by Pelvis Op and it's settings.")
-IKRIG_API URetargetRootSettings: public UObject
+class IKRIG_API URetargetRootSettings: public UObject
 {
 	GENERATED_BODY()
 	
@@ -273,9 +278,9 @@ public:
 	// END deprecated properties 
 };
 
+// NOTE: Phase toggles replaced by op enabled flags. Stride warp settings replaced by Stride Warp op.
 UCLASS(BlueprintType)
-class UE_DEPRECATED(5.6, "Phase toggles replaced by op enabled flags. Stride warp settings replaced by Stride Warp op.")
-IKRIG_API UIKRetargetGlobalSettings: public UObject
+class IKRIG_API UIKRetargetGlobalSettings: public UObject
 {
 	GENERATED_BODY()
 	
@@ -285,4 +290,3 @@ public:
 	FRetargetGlobalSettings Settings;
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

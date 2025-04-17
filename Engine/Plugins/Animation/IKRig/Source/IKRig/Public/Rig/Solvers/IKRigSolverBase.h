@@ -233,39 +233,36 @@ public:
 };
 
 //
-// BEGIN DEPRECATED CODE
+// BEGIN LEGACY CODE
 //
-// NOTE: As of Unreal 5.6, the old UObject based IK Rig system has been deprecated.
-// These are left here to load old UObject data into the new format. But at some point in the future, support for these IK Rigs will be removed!
+// NOTE: As of Unreal 5.6, the old UObject based IK Rig system has been replaced.
+// These are left here to load old UObject data into the new format.
 //
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// NOTE on UIKRigSolver deprecation / upgrade path:
+// NOTE on UIKRigSolver upgrade path:
 // In 5.6 the UObject's in IK Rig have been replaced with runtime-friendly UStruct based data structures
 // As part of this change, solvers based on UIKRigSolver will no longer function and must be upgraded to the new base FIKRigSolverBase.
 // Old assets using UIKRigSolver-based solvers can be loaded and patched using the ConvertToInstancedStruct() function (see below)
 // All solvers that ship with the IKRig plugin have been ported to the new system and should work exactly as before.
-UCLASS(Deprecated)
-class UE_DEPRECATED(5.6, "This type has been replaced by FIKRigSolverBase. UIKRigSolver-based solvers no longer work, please refactor into the new FIKRigSolverBase struct.")
-IKRIG_API UDEPRECATED_IKRigSolver : public UObject
+UCLASS()
+class IKRIG_API UIKRigSolver : public UObject
 {
 	GENERATED_BODY()
 	
 public:
 
-	// this is the deprecation upgrade path for solvers that inherit from UIKRigSolver to convert them to FIKRigSolverBase
+	// this is the legacy upgrade path for solvers that inherit from UIKRigSolver to convert them to FIKRigSolverBase
 	// override this and supply a struct into OutInstancedStruct that derives from FIKRigSolverBase that implements your custom solver.
 	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct){};
 
-	// DEPRECATED UObject-based solver interface
+	// LEGACY UObject-based solver interface
 	virtual void Initialize(const FIKRigSkeleton& IKRigSkeleton) {};
 	virtual void Solve(FIKRigSkeleton& IKRigSkeleton, const FIKRigGoalContainer& Goals) {};
 	virtual FName GetRootBone() const { return NAME_None; };
 	virtual void GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const {};
 	bool IsEnabled() const { return bIsEnabled; };
 	void SetEnabled(const bool bEnabled){ bIsEnabled = bEnabled; };
-	virtual void UpdateSolverSettings(UDEPRECATED_IKRigSolver* InSettings){};
+	virtual void UpdateSolverSettings(UIKRigSolver* InSettings){};
 	virtual void RemoveGoal(const FName& GoalName){};
 	virtual bool IsGoalConnected(const FName& GoalName) const {return false;};
 #if WITH_EDITORONLY_DATA
@@ -286,7 +283,7 @@ public:
 	virtual bool UsesBoneSettings() const { return false;};
 	virtual void DrawBoneSettings(const FName& BoneName, const FIKRigSkeleton& IKRigSkeleton, FPrimitiveDrawInterface* PDI) const {};
 	virtual bool IsBoneAffectedBySolver(const FName& BoneName, const FIKRigSkeleton& IKRigSkeleton) const { return false; };
-	// END DEPRECATED UObject-based solver interface
+	// END LEGACY UObject-based solver interface
 #endif
 
 private:
@@ -294,5 +291,3 @@ private:
 	UPROPERTY()
 	bool bIsEnabled = true;
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

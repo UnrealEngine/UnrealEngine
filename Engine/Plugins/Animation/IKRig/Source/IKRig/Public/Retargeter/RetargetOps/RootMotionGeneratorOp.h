@@ -213,12 +213,9 @@ public:
 // BEGIN DEPRECATED UOBJECT-based OP
 //
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FIKRetargetCurveRemapOp.")
-IKRIG_API UDEPRECATED_RootMotionGeneratorOp : public UDEPRECATED_RetargetOpBase
+// NOTE: This type has been replaced with FIKRetargetCurveRemapOp.
+UCLASS()
+class IKRIG_API URootMotionGeneratorOp : public URetargetOpBase
 {
 	GENERATED_BODY()
 
@@ -245,6 +242,5 @@ public:
 	UPROPERTY()
 	FTransform GlobalOffset;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

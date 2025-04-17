@@ -96,17 +96,18 @@ public:
 	void SetSolverSettings(FIKRigLimbSolverSettings InSettings);
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//
+// BEGIN LEGACY TYPES
+//
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FIKRigLimbSolver.")
-IKRIG_API UDEPRECATED_IKRig_LimbEffector : public UObject
+// NOTE: This type has been replaced with FIKRigLimbSolver.
+UCLASS()
+class IKRIG_API UIKRig_LimbEffector : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UDEPRECATED_IKRig_LimbEffector() { SetFlags(RF_Transactional); }
+	UIKRig_LimbEffector() { SetFlags(RF_Transactional); }
 
 	UPROPERTY()
 	FName GoalName = NAME_None;
@@ -114,17 +115,17 @@ public:
 	FName BoneName = NAME_None;
 };
 
-UCLASS(Deprecated)
-class UE_DEPRECATED(5.6, "This type has been replaced with FIKRigLimbSolver.")
-IKRIG_API UDEPRECATED_IKRig_LimbSolver : public UDEPRECATED_IKRigSolver
+// NOTE: This type has been replaced with FIKRigLimbSolver.
+UCLASS()
+class IKRIG_API UIKRig_LimbSolver : public UIKRigSolver
 {
 	GENERATED_BODY()
 
 public:
 
-	UDEPRECATED_IKRig_LimbSolver()
+	UIKRig_LimbSolver()
 	{
-		Effector_DEPRECATED = CreateDefaultSubobject<UDEPRECATED_IKRig_LimbEffector>(TEXT("Effector"));
+		Effector_DEPRECATED = CreateDefaultSubobject<UIKRig_LimbEffector>(TEXT("Effector"));
 	}
 
 	// upgrade patch to new UStruct-based solver
@@ -171,7 +172,9 @@ public:
 	UPROPERTY()
 	TEnumAsByte<EAxis::Type> EndBoneForwardAxis = EAxis::Y;
 	UPROPERTY(meta = (DeprecatedProperty))
-	TObjectPtr<UDEPRECATED_IKRig_LimbEffector> Effector_DEPRECATED;
+	TObjectPtr<UIKRig_LimbEffector> Effector_DEPRECATED;
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END LEGACY TYPES
+//

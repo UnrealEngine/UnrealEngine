@@ -161,12 +161,13 @@ public:
 	void SetGoalSettings(const FName InGoalName, FIKRigBodyMoverGoalSettings InSettings);
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+//
+// BEGIN LEGACY TYPES
+//
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FBodyMoverGoalSettings.")
-IKRIG_API UDEPRECATED_IKRig_BodyMoverEffector : public UObject
+// NOTE: This type has been replaced with FBodyMoverGoalSettings.
+UCLASS()
+class IKRIG_API UIKRig_BodyMoverEffector : public UObject
 {
 	GENERATED_BODY()
 
@@ -180,10 +181,9 @@ public:
 	float InfluenceMultiplier = 1.0f;
 };
 
-UCLASS(Deprecated)
-class
-UE_DEPRECATED(5.6, "This type has been replaced with FBodyMoverSolver.")
-IKRIG_API UDEPRECATED_IKRig_BodyMover : public UDEPRECATED_IKRigSolver
+// NOTE: This type has been replaced with FBodyMoverSolver.
+UCLASS()
+class IKRIG_API UIKRig_BodyMover : public UIKRigSolver
 {
 	GENERATED_BODY()
 	
@@ -209,8 +209,9 @@ public:
 		NewSolver.Settings.RotateXAlpha = RotateXAlpha;
 		NewSolver.Settings.RotateYAlpha = RotateYAlpha;
 		NewSolver.Settings.RotateZAlpha = RotateZAlpha;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// load goal settings
-		for (const TObjectPtr<UDEPRECATED_IKRig_BodyMoverEffector>& Effector : Effectors_DEPRECATED)
+		for (const TObjectPtr<UIKRig_BodyMoverEffector>& Effector : Effectors_DEPRECATED)
 		{
 			FIKRigBodyMoverGoalSettings NewSettings;
 			NewSettings.BoneName = Effector->BoneName;
@@ -218,6 +219,7 @@ public:
 			NewSettings.InfluenceMultiplier = Effector->InfluenceMultiplier;
 			NewSolver.AllGoalSettings.Add(NewSettings);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 	
 	UPROPERTY()
@@ -247,8 +249,9 @@ public:
 
 	UE_DEPRECATED(5.6, "IK Rig refactored to not use UObjects")
 	UPROPERTY(meta = (DeprecatedProperty))
-	TArray<TObjectPtr<UDEPRECATED_IKRig_BodyMoverEffector>> Effectors_DEPRECATED;
-	
+	TArray<TObjectPtr<UIKRig_BodyMoverEffector>> Effectors_DEPRECATED;
 };
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+//
+// END LEGACY TYPES
+//

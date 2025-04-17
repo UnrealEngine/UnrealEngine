@@ -286,12 +286,12 @@ public:
 
 
 //
-// BEGIN DEPRECATED OP BASE
+// BEGIN LEGACY OP BASE
 //
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UCLASS(Deprecated)
-class UE_DEPRECATED(5.6, "This type has been replaced by FRetargetOpBase. URetargetOpBase-based ops no longer work, please refactor into the new FRetargetOpBase struct.")
-IKRIG_API UDEPRECATED_RetargetOpBase : public UObject
+
+// NOTE: This type has been replaced by FRetargetOpBase. URetargetOpBase-based ops no longer work, please refactor into the new FRetargetOpBase struct.
+UCLASS()
+class IKRIG_API URetargetOpBase : public UObject
 {
 	GENERATED_BODY()
 	
@@ -323,18 +323,18 @@ IKRIG_API UDEPRECATED_RetargetOpBase : public UObject
 #endif
 };
 
-UCLASS(Deprecated)
-class UE_DEPRECATED(5.6, "This type is no longer in use except to load old stacks of UObject-based ops.")
-IKRIG_API UDEPRECATED_RetargetOpStack : public UObject
+// NOTE: This type is no longer in use except to load old stacks of UObject-based ops.
+UCLASS()
+class IKRIG_API URetargetOpStack : public UObject
 {
 	GENERATED_BODY()
 	
-	public:
+public:
 	
 	UPROPERTY()
-	TArray<TObjectPtr<UDEPRECATED_RetargetOpBase>> RetargetOps_DEPRECATED;
+	TArray<TObjectPtr<URetargetOpBase>> RetargetOps_DEPRECATED;
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 //
-// END DEPRECATED OP BASE
+// END LEGACY OP BASE
 //
