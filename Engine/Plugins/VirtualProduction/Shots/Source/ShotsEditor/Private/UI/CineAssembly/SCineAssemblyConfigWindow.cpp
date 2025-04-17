@@ -2,13 +2,16 @@
 
 #include "SCineAssemblyConfigWindow.h"
 
+#include "CineAssemblyNamingTokens.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "PropertyEditorModule.h"
 #include "ShotsEditorStyle.h"
+#include "STemplateStringEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSegmentedControl.h"
@@ -33,6 +36,13 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembl
 	}
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
+
+	GetOnWindowClosedEvent().AddSP(this, &SCineAssemblyConfigWindow::OnWindowClosed);
+
+	// Set the assembly being configured as the default assembly to use when evaluating naming tokens to avoid passing a context object every time we evaluate
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
+	CineAssemblyNamingTokens->SetDefaultCineAssembly(CineAssemblyToConfigure);
 
 	FText WindowTitle;
 	if (Mode == ECineAssemblyConfigMode::CreateNew)
@@ -92,6 +102,14 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, UCineAssembl
 		]);
 }
 
+void SCineAssemblyConfigWindow::OnWindowClosed(const TSharedRef<SWindow>& InWindow)
+{
+	// Set the assembly being configured as the default assembly to use when evaluating naming tokens to avoid passing a context object every time we evaluate
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
+	CineAssemblyNamingTokens->SetDefaultCineAssembly(nullptr);
+}
+
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeCineTemplatePanel()
 {
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
@@ -148,10 +166,12 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 	if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
 	{
 		SelectedSchema = CineAssemblySchema;
+		CineAssemblyToConfigure->AssemblyName.Template = SelectedSchema->DefaultAssemblyName;
 	}
 	else
 	{
 		SelectedSchema = nullptr;
+		CineAssemblyToConfigure->AssemblyName.Template = TEXT("");
 	}
 
 	CineAssemblyToConfigure->SetSchema(SelectedSchema);
@@ -222,7 +242,60 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 		.HAlign(HAlign_Fill)
 		[
 			TabSwitcher.ToSharedRef()
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SBorder)
+			.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+			.Padding(16.0f)
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+						[
+							SNew(STextBlock).Text(LOCTEXT("AssemblyNameField", "Assembly Name"))
+						]
+
+					+ SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STemplateStringEditableTextBox)
+								.Text_Lambda([this]() -> FText 
+									{
+										return FText::FromString(CineAssemblyToConfigure->AssemblyName.Template);
+									})
+								.ResolvedText_Lambda([this]() 
+									{ 
+										EvaluateTokenString(CineAssemblyToConfigure->AssemblyName);
+										return CineAssemblyToConfigure->AssemblyName.Resolved;
+									})
+								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
+									{
+										CineAssemblyToConfigure->Modify();
+										CineAssemblyToConfigure->AssemblyName.Template = InText.ToString();
+									})
+						]
+				]
 		];
+}
+
+void SCineAssemblyConfigWindow::EvaluateTokenString(FTemplateString& StringToEvaluate)
+{
+	FDateTime CurrentTime = FDateTime::Now();
+	if ((CurrentTime - LastTokenUpdateTime).GetSeconds() >= 1.0f)
+	{
+		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(CineAssemblyToConfigure->AssemblyName.Template, FNamingTokenFilterArgs({ UCineAssemblyNamingTokens::TokenNamespace }));
+
+		CineAssemblyToConfigure->AssemblyName.Resolved = Result.EvaluatedText;
+		LastTokenUpdateTime = CurrentTime;
+	}
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeOverviewWidget()

@@ -2,6 +2,8 @@
 
 #include "CineAssembly.h"
 
+#include "CineAssemblyNamingTokens.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -116,6 +118,12 @@ void UCineAssembly::Serialize(FArchive& Ar)
 	{
 		TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
 		FJsonSerializer::Deserialize(JsonReader, MetadataJsonObject);
+
+		// After the JsonObject has been loaded, add a naming token for each of its keys
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : MetadataJsonObject->Values)
+		{
+			AddMetadataNamingToken(Pair.Key);
+		}
 	}
 }
 
@@ -133,18 +141,21 @@ void UCineAssembly::AddMetadataAsString(FString InKey, FString InValue)
 {
 	Modify();
 	MetadataJsonObject->SetStringField(InKey, InValue);
+	AddMetadataNamingToken(InKey);
 }
 
 void UCineAssembly::AddMetadataAsBool(FString InKey, bool InValue)
 {
 	Modify();
 	MetadataJsonObject->SetBoolField(InKey, InValue);
+	AddMetadataNamingToken(InKey);
 }
 
 void UCineAssembly::AddMetadataAsNumber(FString InKey, double InValue)
 {
 	Modify();
 	MetadataJsonObject->SetNumberField(InKey, InValue);
+	AddMetadataNamingToken(InKey);
 }
 
 bool UCineAssembly::GetMetadataAsString(FString InKey, FString& OutValue) const
@@ -196,7 +207,7 @@ void UCineAssembly::UpdateInstanceMetadata()
 				InstanceMetadataKeys.Add(Pair.Key);
 			}
 
-			MetadataJsonObject->SetStringField(Pair.Key.ToString(), Pair.Value);
+			AddMetadataAsString(Pair.Key.ToString(), Pair.Value);
 		}
 	}
 
@@ -205,6 +216,14 @@ void UCineAssembly::UpdateInstanceMetadata()
 	{
 		MetadataJsonObject->RemoveField(Key.ToString());
 	}
+}
+
+void UCineAssembly::AddMetadataNamingToken(const FString& InKey)
+{
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
+
+	CineAssemblyNamingTokens->AddMetadataToken(InKey);
 }
 
 #undef LOCTEXT_NAMESPACE

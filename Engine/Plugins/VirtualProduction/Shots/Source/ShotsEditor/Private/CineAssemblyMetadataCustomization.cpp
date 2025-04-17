@@ -61,6 +61,28 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 		// Create a widget switcher that can display the appropriate widget based on the metadata type
 		TSharedPtr<IPropertyHandle> MetadataTypeHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Type));
 
+		MetadataTypeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&MetadataDesc]()
+			{
+				if ((MetadataDesc.Type == ECineAssemblyMetadataType::String) ||
+					(MetadataDesc.Type == ECineAssemblyMetadataType::AssetPath) ||
+					(MetadataDesc.Type == ECineAssemblyMetadataType::CineAssembly))
+				{
+					MetadataDesc.DefaultValue.Set<FString>(TEXT(""));
+				}
+				else if (MetadataDesc.Type == ECineAssemblyMetadataType::Bool)
+				{
+					MetadataDesc.DefaultValue.Set<bool>(false);
+				}
+				else if (MetadataDesc.Type == ECineAssemblyMetadataType::Number)
+				{
+					MetadataDesc.DefaultValue.Set<double>(0);
+				}
+				else
+				{
+					checkNoEntry();
+				}
+			}));
+
 		TSharedPtr<SWidgetSwitcher> DefaultValueWidget = SNew(SWidgetSwitcher)
 			.WidgetIndex_Lambda([MetadataTypeHandle]()
 				{

@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"DesktopPlatform",
 					"DeveloperSettings",
 					"DirectoryPlaceholder",
+					"EditorWidgets",
 					"Engine",
 					"InputCore",
 					"Json",

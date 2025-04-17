@@ -61,6 +61,15 @@ private:
 	/** Updates the UI and CineAssembly properties based on the selected schema */
 	void OnSchemaSelected(const FAssetData& AssetData);
 
+	/** 
+	 * Evaluates the input template string with the naming tokens subsystem, and stores the result in the Resolved text.
+	 * This function is throttled to only run at a set frequency, to avoid the potential to constantly query the naming tokens subsystem.
+	 */
+	void EvaluateTokenString(FTemplateString& StringToEvaluate);
+
+	/** Callback when this window is about to be closed */
+	void OnWindowClosed(const TSharedRef<SWindow>& InWindow);
+
 private:
 	/** Switcher that controls which tab widget is currently visible */
 	TSharedPtr<SWidgetSwitcher> TabSwitcher;
@@ -79,4 +88,7 @@ private:
 
 	/** Mode that configures the UI based on the intended user interactions with the Cine Assembly asset */
 	ECineAssemblyConfigMode Mode = ECineAssemblyConfigMode::CreateNew;
+
+	/** The last time the naming tokens were updated */
+	FDateTime LastTokenUpdateTime;
 };

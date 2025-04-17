@@ -4,12 +4,14 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "CineAssemblyNamingTokens.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 #include "UObject/Package.h"
@@ -38,6 +40,10 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 		CineAssemblyToConfigure->Rename(*Name.ToString(), InParent);
 		CineAssemblyToConfigure->SetFlags(Flags);
 		CineAssemblyToConfigure->ClearFlags(RF_Transient);
+
+		// Unregister the temporary default name that we registered earlier for this schema instance
+		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		AssetTools.UnregisterDefaultAssetNameForClass(UCineAssembly::StaticClass());
 	}
 	else
 	{
@@ -128,6 +134,28 @@ bool UCineAssemblyFactory::ConfigureProperties()
 	if (CineAssemblyConfigWindow->ShouldCreateNewAsset() == false)
 	{
 		return false;
+	}
+
+	// One of the properties configured by the user in the config window is the assembly name.
+	// We want the actual asset name to match the value of this property, and we don't want the user to have to retype it.
+	// This workaround allows us to temporarily set a default name for the assembly asset. 
+	// After FactoryCreateNew() is finished, we will unregister this default name override. 
+	if (!CineAssemblyToConfigure->AssemblyName.Template.IsEmpty())
+	{
+		// Add the cine assembly being created to the naming token context
+		UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
+		NamingTokenContext->Assembly = CineAssemblyToConfigure;
+
+		FNamingTokenFilterArgs FilterArgs;
+		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
+		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(CineAssemblyToConfigure->AssemblyName.Template, FilterArgs, { NamingTokenContext });
+
+		CineAssemblyToConfigure->AssemblyName.Resolved = Result.EvaluatedText;
+
+		IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		AssetTools.RegisterDefaultAssetNameForClass(UCineAssembly::StaticClass(), CineAssemblyToConfigure->AssemblyName.Resolved.ToString());
 	}
 
 	return true;

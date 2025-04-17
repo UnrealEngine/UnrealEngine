@@ -4,13 +4,16 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
+#include "CineAssemblyNamingTokens.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "PropertyEditorModule.h"
 #include "ShotsEditorStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -139,7 +142,54 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 			MakeHierarchyTabContent()
 		];
 
-	return TabSwitcher.ToSharedRef();
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.FillHeight(1.0f)
+		[
+			TabSwitcher.ToSharedRef()
+		]
+
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SBorder)
+				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+				.Padding(16.0f)
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+						.FillWidth(0.8)
+						[
+							SNullWidget::NullWidget
+						]
+
+					+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+						[
+							SNew(STextBlock).Text(LOCTEXT("SchemaNameField", "Schema Name"))
+						]
+
+					+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.FillWidth(0.2)
+						[
+							SNew(SEditableTextBox)
+								.Text_Lambda([this]() -> FText 
+									{ 
+										return FText::FromString(SchemaToConfigure->SchemaName); 
+									})
+								.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
+									{
+										SchemaToConfigure->Modify();
+										SchemaToConfigure->SchemaName = InText.ToString();
+									})
+						]
+				]
+		];
 }
 
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeButtonsPanel()
@@ -921,6 +971,15 @@ void SCineAssemblySchemaWindow::OnSchemaWindowClosed(const TSharedRef<SWindow>& 
 	if (bPendingRename)
 	{
 		SchemaToConfigure->RenameAsset();
+	}
+
+	// Add each metadata key to the list of supported naming tokens
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	UCineAssemblyNamingTokens* CineAssemblyNamingTokens = Cast<UCineAssemblyNamingTokens>(NamingTokensSubsystem->GetNamingTokens(UCineAssemblyNamingTokens::TokenNamespace));
+
+	for (const FAssemblyMetadataDesc& MetadataDesc : SchemaToConfigure->AssemblyMetadata)
+	{
+		CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
 	}
 
 	// Update the schema's folder list

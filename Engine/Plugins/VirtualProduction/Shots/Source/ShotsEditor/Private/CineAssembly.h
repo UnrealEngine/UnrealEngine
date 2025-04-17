@@ -6,6 +6,7 @@
 
 #include "CineAssemblySchema.h"
 #include "Dom/JsonObject.h"
+#include "UObject/TemplateString.h"
 
 #include "CineAssembly.generated.h"
 
@@ -67,7 +68,14 @@ private:
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
 
+	/** Adds a new metadata key to the list of supported naming tokens for assemblies */
+	void AddMetadataNamingToken(const FString& InKey);
+
 public:
+	/** The assembly name, which supports tokens */
+	UPROPERTY()
+	FTemplateString AssemblyName;
+
 	/** The level to open before opening this asset in Sequencer */
 	UPROPERTY(EditAnywhere, Category = "TargetLevel", meta = (AllowedClasses = "/Script/Engine.World"))
 	FSoftObjectPath Level;

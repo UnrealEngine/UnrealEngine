@@ -83,6 +83,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FString Description;
 
+	/** The default name to be use when creating assemblies from this schema */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FString DefaultAssemblyName;
+
 	/** The thumbnail image to use for this schema and assemblies built from this schema */
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;
