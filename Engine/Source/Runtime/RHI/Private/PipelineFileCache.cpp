@@ -183,7 +183,7 @@ TMap<uint32, FPSOUsageData> FPipelineFileCacheManager::RunTimeToPSOUsage;
 TMap<uint32, FPSOUsageData> FPipelineFileCacheManager::NewPSOUsage;
 TMap<uint32, FPipelineStateStats*> FPipelineFileCacheManager::Stats;
 TSet<FPipelineCacheFileFormatPSO> FPipelineFileCacheManager::NewPSOs;
-TArray<FPipelineCacheFileFormatPSO> FPipelineFileCacheManager::NewPSOsToReport;
+TMpscQueue<FPipelineCacheFileFormatPSO> FPipelineFileCacheManager::NewPSOsToReport;
 TSet<uint32> FPipelineFileCacheManager::NewPSOHashes;
 uint32 FPipelineFileCacheManager::NumNewPSOs;
 FString FPipelineFileCacheManager::UserCacheKey;
@@ -3536,9 +3536,11 @@ void FPipelineFileCacheManager::BroadcastNewPSOsDelegate()
 {
 	TArray<FPipelineCacheFileFormatPSO> PSOs;
 	{
-		FRWScopeLock Lock(FileCacheLock, SLT_Write);
-		PSOs = MoveTemp(NewPSOsToReport);
-		NewPSOsToReport.Empty(32);
+		FPipelineCacheFileFormatPSO PSO;
+		while (NewPSOsToReport.Dequeue(PSO))
+		{
+			PSOs.Emplace(MoveTemp(PSO));
+		}
 	}
 
 	if (!PSOs.IsEmpty() && ReportNewPSOs())
@@ -3615,10 +3617,10 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 						NumNewPSOs++;
 						INC_DWORD_STAT(STAT_NewGraphicsPipelineStateCount);
 						INC_DWORD_STAT(STAT_TotalGraphicsPipelineStateCount);
-							
-						if (ReportNewPSOs() && PSOLoggedEvent.IsBound())
+
+						if (ReportNewPSOs())
 						{
-							NewPSOsToReport.Emplace(MoveTemp(NewEntry));
+							NewPSOsToReport.Enqueue(MoveTemp(NewEntry));
 						}
 					}
 				}
@@ -3697,9 +3699,9 @@ void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeS
 							INC_DWORD_STAT(STAT_NewComputePipelineStateCount);
 							INC_DWORD_STAT(STAT_TotalComputePipelineStateCount);
 
-							if (ReportNewPSOs() && PSOLoggedEvent.IsBound())
+							if (ReportNewPSOs())
 							{
-								NewPSOsToReport.Emplace(MoveTemp(NewEntry));
+								NewPSOsToReport.Enqueue(MoveTemp(NewEntry));
 							}
 						}
 					}
@@ -3784,9 +3786,9 @@ void FPipelineFileCacheManager::CacheRayTracingPSO(const FRayTracingPipelineStat
 						INC_DWORD_STAT(STAT_NewRayTracingPipelineStateCount);
 						INC_DWORD_STAT(STAT_TotalRayTracingPipelineStateCount);
 
-						if (ReportNewPSOs() && PSOLoggedEvent.IsBound())
+						if (ReportNewPSOs())
 						{
-							NewPSOsToReport.Emplace(MoveTemp(NewEntry));
+							NewPSOsToReport.Enqueue(MoveTemp(NewEntry));
 						}
 					}
 
