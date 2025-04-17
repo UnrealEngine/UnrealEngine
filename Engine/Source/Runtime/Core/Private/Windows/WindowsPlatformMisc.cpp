@@ -2595,13 +2595,7 @@ int32 FWindowsPlatformMisc::NumberOfWorkerThreadsToSpawn()
 {	
 	static int32 MaxServerWorkerThreads = 4;
 
-// Limit the number of threads as we have a limit of 256 context id in the shadow memory structure.
-#if USING_INSTRUMENTATION
-	int32 MaxWorkerThreads = 32;
-#else
 	int32 MaxWorkerThreads = INT32_MAX;
-#endif
-
 	int32 NumberOfCores = FWindowsPlatformMisc::NumberOfCores();
 	int32 NumberOfCoresIncludingHyperthreads = FWindowsPlatformMisc::NumberOfCoresIncludingHyperthreads();
 	int32 NumberOfThreads = 0;

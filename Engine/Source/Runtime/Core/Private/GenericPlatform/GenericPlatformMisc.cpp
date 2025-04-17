@@ -1669,6 +1669,13 @@ void FGenericPlatformMisc::GetConfiguredCoreLimits(int32 PlatformNumPhysicalCore
 		LogicalCoreLimit = LogicalCoreLimit == 0 ? LegacyCoreLimit : FMath::Min(LogicalCoreLimit, LegacyCoreLimit);
 	}
 
+#if USING_INSTRUMENTATION
+	// Limit the number of threads as we have a limit of 256 context id in the shadow memory structure.
+	constexpr int32 InstrumentationCoreLimit = 32;
+	PhysicalCoreLimit = PhysicalCoreLimit == 0 ? InstrumentationCoreLimit : FMath::Min(PhysicalCoreLimit, InstrumentationCoreLimit);
+	LogicalCoreLimit  = LogicalCoreLimit  == 0 ? InstrumentationCoreLimit : FMath::Min(LogicalCoreLimit,  InstrumentationCoreLimit);
+#endif
+
 	bOutFullyInitialized = true;
 	OutPhysicalCoreLimit = PhysicalCoreLimit;
 	OutLogicalCoreLimit = LogicalCoreLimit;
