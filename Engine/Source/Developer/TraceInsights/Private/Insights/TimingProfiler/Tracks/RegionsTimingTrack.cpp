@@ -21,6 +21,7 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfilerCommon.h"
+#include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
 #include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
 #include "Insights/Widgets/STimingView.h"
@@ -39,6 +40,13 @@ INSIGHTS_IMPLEMENT_RTTI(FTimingRegionsTrack)
 
 FTimingRegionsTrack::~FTimingRegionsTrack()
 {
+}
+
+
+void FTimingRegionsTrack::SetRegionsCategory(const TCHAR* InRegionsCategory)
+{
+	RegionsCategory = InRegionsCategory;
+	SetName(FString(TEXT("Timing Regions - ")) + InRegionsCategory);
 }
 
 void FTimingRegionsTrack::BuildContextMenu(FMenuBuilder& MenuBuilder)
@@ -68,6 +76,10 @@ void FTimingRegionsTrack::InitTooltip(FTooltipDrawState& InOutTooltip, const ITi
 			InOutTooltip.AddTitle(InRegion.Text, FLinearColor::White);
 			InOutTooltip.AddNameValueTextLine(TEXT("Duration:"),  FormatTimeAuto(InRegion.EndTime - InRegion.BeginTime));
 			InOutTooltip.AddNameValueTextLine(TEXT("Depth:"),  FString::FromInt(InRegion.Depth));
+			if (InRegion.Category)
+			{
+				InOutTooltip.AddNameValueTextLine(TEXT("Category:"),  InRegion.Category);
+			}
 			InOutTooltip.UpdateLayout();
 		});
 	}
@@ -89,13 +101,17 @@ void FTimingRegionsTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Bui
 
 	// We are counting only non-empty lanes, so we can collapse empty ones in the visualization.
 	int32 CurDepth = 0;
-	RegionProvider.GetDefaultTimeline().EnumerateLanes([this, Viewport, &CurDepth, &Builder](const TraceServices::FRegionLane& Lane, const int32 Depth)
+	const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
+	check(Timeline)
+	
+	Timeline->EnumerateLanes([this, Viewport, &CurDepth, &Builder](const TraceServices::FRegionLane& Lane, const int32 Depth)
 	{
 		bool RegionHadEvents = false;
-		Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder, &RegionHadEvents, &CurDepth](const TraceServices::FTimeRegion& Region) -> bool
+		Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [this, &Builder, &RegionHadEvents, &CurDepth](const TraceServices::FTimeRegion& Region) -> bool
 		{
 			RegionHadEvents = true;
-			Builder.AddEvent(Region.BeginTime, Region.EndTime,CurDepth, Region.Text);
+			uint32 EventColor = SharedState.bColorRegionsByCategory ? FTimingEvent::ComputeEventColor(Region.Category) : FTimingEvent::ComputeEventColor(Region.Text);
+			Builder.AddEvent(Region.BeginTime, Region.EndTime,CurDepth, Region.Text, 0 , EventColor);
 			return true;
 		});
 
@@ -134,7 +150,9 @@ void FTimingRegionsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuil
 			if (bFilterOnlyByEventType)
 			{
 				int32 CurDepth = 0;
-				RegionProvider.GetDefaultTimeline().EnumerateLanes([this, Viewport, &CurDepth, &Builder, FilterEventType](const TraceServices::FRegionLane& Lane, const int32 Depth)
+				const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
+				check(Timeline)
+				Timeline->EnumerateLanes([this, Viewport, &CurDepth, &Builder, FilterEventType](const TraceServices::FRegionLane& Lane, const int32 Depth)
 					{
 						bool RegionHadEvents = false;
 						Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder, &RegionHadEvents, &CurDepth, FilterEventType](const TraceServices::FTimeRegion& Region) -> bool
@@ -181,7 +199,9 @@ void FTimingRegionsTrack::BuildFilteredDrawState(ITimingEventsTrackDrawStateBuil
 			const FTimingTrackViewport& Viewport = Context.GetViewport();
 
 			int32 CurDepth = 0;
-			RegionProvider.GetDefaultTimeline().EnumerateLanes([this, Viewport, &CurDepth, &Builder, &FilterContext](const TraceServices::FRegionLane& Lane, const int32 Depth)
+			const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
+			check(Timeline)
+			Timeline->EnumerateLanes([this, Viewport, &CurDepth, &Builder, &FilterContext](const TraceServices::FRegionLane& Lane, const int32 Depth)
 				{
 					bool RegionHadEvents = false;
 					Lane.EnumerateRegions(Viewport.GetStartTime(), Viewport.GetEndTime(), [&Builder, &RegionHadEvents, &CurDepth, &FilterContext, this](const TraceServices::FTimeRegion& Region) -> bool
@@ -253,7 +273,9 @@ bool FTimingRegionsTrack::FindRegionEvent(const FTimingEventSearchParameters& In
 		const TraceServices::IRegionProvider& RegionProvider = TraceServices::ReadRegionProvider(*Session);
 		TraceServices::FProviderReadScopeLock RegionProviderScopedLock(RegionProvider);
 
-		RegionProvider.GetDefaultTimeline().EnumerateRegions(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, [&InContext](const TraceServices::FTimeRegion& Region)
+		const TraceServices::IRegionTimeline* Timeline = RegionProvider.GetTimelineForCategory(RegionsCategory);
+		check(Timeline)
+		Timeline->EnumerateRegions(InContext.GetParameters().StartTime, InContext.GetParameters().EndTime, [&InContext](const TraceServices::FTimeRegion& Region)
 		{
 			InContext.Check(Region.BeginTime, Region.EndTime, Region.Depth, Region);
 

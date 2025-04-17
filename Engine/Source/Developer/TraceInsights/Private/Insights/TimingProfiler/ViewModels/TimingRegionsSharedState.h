@@ -44,13 +44,25 @@ public:
 
 	bool IsRegionsTrackVisible() const { return bShowHideRegionsTrack; }
 	void ShowHideRegionsTrack();
+	bool ShouldColorRegionsByCategory() const { return bColorRegionsByCategory; }
+	void ToggleColorRegionsByCategory();
+	bool ShouldCreateRegionTracksByCategory() const { return bCreateRegionTracksByCategory; }
+	void ToggleShouldCreateRegionTracksByCategory();
 
 private:
+	/// creates/destroys AllRegions/per-category tracks to make sure they match with bCreateRegionTracksByCategory
+	void CreateRequiredTracks();
+
 	STimingView* TimingView = nullptr;
 
-	TSharedPtr<FTimingRegionsTrack> TimingRegionsTrack;
+	// unfiltered view
+	TSharedPtr<FTimingRegionsTrack> AllRegionsTrack;
+	// filtered views/tracks per category
+	TMap<const TCHAR*, TSharedPtr<FTimingRegionsTrack>, FDefaultSetAllocator, TStringPointerMapKeyFuncs_DEPRECATED<const TCHAR*, TSharedPtr<FTimingRegionsTrack>>> TimingRegionTracksPerCategory;
 
 	bool bShowHideRegionsTrack = true;
+	bool bColorRegionsByCategory = false;
+	bool bCreateRegionTracksByCategory = true;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

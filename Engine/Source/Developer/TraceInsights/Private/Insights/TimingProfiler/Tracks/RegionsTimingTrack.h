@@ -43,6 +43,7 @@ public:
 	virtual bool HasCustomFilter() const override;
 	virtual void OnClipboardCopyEvent(const ITimingEvent& InSelectedEvent) const override;
 
+	void SetRegionsCategory(const TCHAR* InRegionsCategory);
 protected:
 	bool FindRegionEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const TraceServices::FTimeRegion&)> InFoundPredicate) const;
 
@@ -50,6 +51,7 @@ private:
 	FTimingRegionsSharedState& SharedState;
 
 	TSharedPtr<FFilterConfigurator> FilterConfigurator;
+	const TCHAR* RegionsCategory = nullptr;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
