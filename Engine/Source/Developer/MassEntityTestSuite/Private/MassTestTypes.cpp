@@ -6,6 +6,7 @@
 #include "MassExecutionContext.h"
 #include "MassProcessingContext.h"
 #include "Engine/World.h"
+#include "MassProcessingContext.h"
 
 
 UE_DISABLE_OPTIMIZATION_SHIP
