@@ -45,6 +45,10 @@ struct IKRIG_API FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsB
 	// target. Remapping is only necessary when the target curve name(s) are different.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Remap Curves")
 	TArray<FCurveRemapPair> CurvesToRemap;
+
+	virtual const UClass* GetControllerType() const override;
+	
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Remap Curves"))
@@ -98,8 +102,6 @@ struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 	virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
 	virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
-
-	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetCurveRemapOpSettings Settings;

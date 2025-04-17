@@ -202,6 +202,27 @@ void FIKRetargetAlignPoleVectorOpSettings::MergePoleVectorSettings(const FRetarg
 	ChainsToAlign.Add(InSettingsToMerge);
 }
 
+const UClass* FIKRetargetAlignPoleVectorOpSettings::GetControllerType() const
+{
+	return UIKRetargetAlignPoleVectorController::StaticClass();
+}
+
+void FIKRetargetAlignPoleVectorOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copy settings only for chains that the op has initialized
+	const FIKRetargetAlignPoleVectorOpSettings* NewSettings = reinterpret_cast<const FIKRetargetAlignPoleVectorOpSettings*>(InSettingsToCopyFrom);
+	for (const FRetargetPoleVectorSettings& NewChainSettings : NewSettings->ChainsToAlign)
+	{
+		for (FRetargetPoleVectorSettings& ChainSettings : ChainsToAlign)
+		{
+			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
+			{
+				ChainSettings = NewChainSettings;
+			}
+		}
+	}
+}
+
 bool FIKRetargetAlignPoleVectorOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -299,23 +320,6 @@ FIKRetargetOpSettingsBase* FIKRetargetAlignPoleVectorOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetAlignPoleVectorOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	const FIKRetargetAlignPoleVectorOpSettings* NewSettings = reinterpret_cast<const FIKRetargetAlignPoleVectorOpSettings*>(InSettings);
-	
-	// copy settings only for chains that the op has initialized
-	for (const FRetargetPoleVectorSettings& NewChainSettings : NewSettings->ChainsToAlign)
-	{
-		for (FRetargetPoleVectorSettings& ChainSettings : Settings.ChainsToAlign)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
-}
-
 const UScriptStruct* FIKRetargetAlignPoleVectorOp::GetSettingsType() const
 {
 	return FIKRetargetAlignPoleVectorOpSettings::StaticStruct();
@@ -324,11 +328,6 @@ const UScriptStruct* FIKRetargetAlignPoleVectorOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetAlignPoleVectorOp::GetType() const
 {
 	return FIKRetargetAlignPoleVectorOp::StaticStruct();
-}
-
-const UClass* FIKRetargetAlignPoleVectorOp::GetControllerType() const
-{
-	return UIKRetargetAlignPoleVectorController::StaticClass();
 }
 
 const UIKRigDefinition* FIKRetargetAlignPoleVectorOp::GetCustomTargetIKRig() const
@@ -446,12 +445,12 @@ void FIKRetargetAlignPoleVectorOp::ApplyIKRigs(const UIKRigDefinition* InSourceI
 
 FIKRetargetAlignPoleVectorOpSettings UIKRetargetAlignPoleVectorController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetAlignPoleVectorOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetAlignPoleVectorOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetAlignPoleVectorController::SetSettings(FIKRetargetAlignPoleVectorOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

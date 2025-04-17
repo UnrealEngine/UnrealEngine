@@ -13,6 +13,22 @@
 #define LOCTEXT_NAMESPACE "PelvisMotionOp"
 
 
+const UClass* FIKRetargetPelvisMotionOpSettings::GetControllerType() const
+{
+	return UIKRetargetPelvisMotionController::StaticClass();
+}
+
+void FIKRetargetPelvisMotionOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except the bones we are operating on (those require reinit)
+	const TArray<FName> PropertiesToIgnore = {"SourcePelvisBone", "TargetPelvisBone"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetPelvisMotionOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
 #if WITH_EDITOR
 USkeleton* FIKRetargetPelvisMotionOpSettings::GetSkeleton(const FName InPropertyName)
 {
@@ -174,13 +190,6 @@ FIKRetargetOpSettingsBase* FIKRetargetPelvisMotionOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetPelvisMotionOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	// copies everything except the bones we are operating on (those require reinit)
-	const TArray<FName> PropertiesToIgnore = {"SourcePelvisBone", "TargetPelvisBone"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-}
-
 const UScriptStruct* FIKRetargetPelvisMotionOp::GetSettingsType() const
 {
 	return FIKRetargetPelvisMotionOpSettings::StaticStruct();
@@ -189,11 +198,6 @@ const UScriptStruct* FIKRetargetPelvisMotionOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetPelvisMotionOp::GetType() const
 {
 	return FIKRetargetPelvisMotionOp::StaticStruct();
-}
-
-const UClass* FIKRetargetPelvisMotionOp::GetControllerType() const
-{
-	return UIKRetargetPelvisMotionController::StaticClass();
 }
 
 void FIKRetargetPelvisMotionOp::CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const
@@ -345,36 +349,37 @@ void FIKRetargetPelvisMotionOp::DebugDraw(
 
 FIKRetargetPelvisMotionOpSettings UIKRetargetPelvisMotionController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetPelvisMotionOpSettings*>(OpToControl->GetSettings());
+	return GetPelvisOpSettings();
 }
 
 void UIKRetargetPelvisMotionController::SetSettings(FIKRetargetPelvisMotionOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 void UIKRetargetPelvisMotionController::SetSourcePelvisBone(const FName InSourcePelvisBone)
 {
-	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
-	Op->Settings.SourcePelvisBone.BoneName = InSourcePelvisBone;
+	GetPelvisOpSettings().SourcePelvisBone.BoneName = InSourcePelvisBone;
 }
 
 FName UIKRetargetPelvisMotionController::GetSourcePelvisBone()
 {
-	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
-	return Op->Settings.SourcePelvisBone.BoneName;
+	return GetPelvisOpSettings().SourcePelvisBone.BoneName;
 }
 
 void UIKRetargetPelvisMotionController::SetTargetPelvisBone(const FName InTargetPelvisBone)
 {
-	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
-	Op->Settings.TargetPelvisBone.BoneName = InTargetPelvisBone;
+	GetPelvisOpSettings().TargetPelvisBone.BoneName = InTargetPelvisBone;
 }
 
 FName UIKRetargetPelvisMotionController::GetTargetPelvisBone()
 {
-	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
-	return Op->Settings.TargetPelvisBone.BoneName;
+	return GetPelvisOpSettings().TargetPelvisBone.BoneName;
+}
+
+FIKRetargetPelvisMotionOpSettings& UIKRetargetPelvisMotionController::GetPelvisOpSettings() const
+{
+	return *reinterpret_cast<FIKRetargetPelvisMotionOpSettings*>(OpSettingsToControl);
 }
 
 #undef LOCTEXT_NAMESPACE

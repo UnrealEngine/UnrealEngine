@@ -100,6 +100,10 @@ struct IKRIG_API FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSett
 	TArray<FRetargetPoleVectorSettings> ChainsToAlign;
 
 	void MergePoleVectorSettings(const FRetargetPoleVectorSettings& InSettingsToMerge);
+
+	virtual const UClass* GetControllerType() const override;
+	
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Alignment"))
@@ -123,14 +127,10 @@ struct IKRIG_API FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 	
 	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
 

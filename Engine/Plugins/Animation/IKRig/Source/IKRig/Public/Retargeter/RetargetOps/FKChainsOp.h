@@ -190,6 +190,10 @@ struct IKRIG_API FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBas
 	/** Debug draw size used for single-bone chains. */
 	UPROPERTY(EditAnywhere, Category = Debug)
 	double ChainDrawSize = 1.0f;
+
+	virtual const UClass* GetControllerType() const override;
+
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 #if WITH_EDITOR
@@ -230,14 +234,10 @@ struct IKRIG_API FIKRetargetFKChainsOp : public FIKRetargetOpBase
 	virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 
 	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
 

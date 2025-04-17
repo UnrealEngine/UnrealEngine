@@ -41,7 +41,27 @@ struct IKRIG_API FIKRetargetOpSettingsBase
 	
 	virtual ~FIKRetargetOpSettingsBase() {};
 
+	/** (required) override to specify how settings should be applied in a way that will not require reinitialization (ie runtime compatible)*/
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) { checkNoEntry(); };
+	
+	/** (optional, but recommended) provide a custom controller type (deriving from UIKRetargetOpControllerBase) as an API for editing the op
+	 * NOTE: this type will automatically be lazy instantiated when/if the user calls GetController() on the op. */
+	virtual const UClass* GetControllerType() const;
+	
+	/** provide a scripting object to edit your custom settings type in the editor via BP/Python
+	* NOTE: this returns an instance of whatever type is returned by GetControllerType(). This can be custom per op. */
+	UIKRetargetOpControllerBase* GetController(UObject* Outer);
+
+private:
+
+	// helper function for settings structs to instantiate their own controller
+	UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
+	
+	// the controller used to edit this op by script/blueprint (lazy instantiated when needed)
+	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
+
 #if WITH_EDITORONLY_DATA
+public:
 	/** the op these settings belong to */
 	UPROPERTY(transient)
 	FName OwningOpName;
@@ -109,11 +129,11 @@ public:
 	/** (required) override and return a pointer to the settings struct used by this operation */ 
 	virtual FIKRetargetOpSettingsBase* GetSettings() { checkNoEntry(); return nullptr; };
 	
-	/** (optional) override to customize which settings are copied into the op at runtime
+	/** (optional) override to react when settings are applied at runtime
 	 * NOTE:
 	 * This is called while the Op is running AFTER Initialize() so it up to the Op author
 	 * to copy only those settings which are safe to be updated while the op is running.
-	 * The default implementation copies ALL settings all the time.
+	 * The default implementation uses CopySettingsAtRuntime() which must be implemented on the settings type.
 	 * @param InSettings - pointer to the settings to copy, can be safely cast to the type returned by GetSettingsType() */ 
 	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings);
 	
@@ -137,14 +157,6 @@ public:
 	/** (optional) override and add any bones that your op modifies to the output TSet of bone indices
 	 * Add indices of any bone that this op modifies. Any bone not registered here will be FK parented by other operations*/
 	virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const {};
-	
-	/** provide a scripting object to edit your custom solver type in the editor via BP/Python
-	* NOTE: this returns an instance of whatever type is returned by GetControllerType(). This can be custom per op. */
-	UIKRetargetOpControllerBase* GetController(UObject* Outer);
-
-	/** (optional, but recommended) provide a custom controller type (deriving from UIKRetargetOpControllerBase) as an API for editing the op
-	 * NOTE: this type will automatically be lazy instantiated when/if the user calls GetController() on the op. */
-	virtual const UClass* GetControllerType() const;
 
 	/** (optional) ops can optionally behave as a 'parent' where child ops must be executed first. */
 	virtual bool CanHaveChildOps() const { return false; };
@@ -219,6 +231,13 @@ public:
 	 * NOTE: be careful calling this on an initialized op as it may invalidate it's runtime state (use SetSettings instead) */
 	void CopySettingsRaw(const FIKRetargetOpSettingsBase* InSettings, const TArray<FName>& InPropertiesToIgnore);
 
+	/** a convenience function to copy all properties from one struct to another while ignoring some */
+	static void CopyStructProperties(
+		const UStruct* InStructType,
+		const void* InSrcStruct,
+		void* InOutDestStruct,
+		const TArray<FName>& InPropertiesToIgnore);
+
 private:
 	
 	/** when false, execution of this op is skipped */
@@ -234,19 +253,6 @@ private:
 	FName ParentOpName;
 
 protected:
-
-	/** a convenience function to copy all properties from one struct to another while ignoring some */
-	static void CopyStructProperties(
-		const UStruct* InStructType,
-		const void* InSrcStruct,
-		void* InOutDestStruct,
-		const TArray<FName>& InPropertiesToIgnore);
-
-	// helper function for ops to instantiate their own controller
-	UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
-
-	// the  controller used to edit this solver by script/blueprint (lazy instantiated when needed)
-	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
 	
 	/** set to true when the op is ready to run */
 	bool bIsInitialized = false;
@@ -269,19 +275,9 @@ class IKRIG_API UIKRetargetOpControllerBase : public UObject
 	GENERATED_BODY()
 	
 public:
-
-	/* Turn the op on/off in the retargeting stack.
-	 * @param bIsEnabled if true, the op will execute, false otherwise. */
-	UFUNCTION(BlueprintCallable, Category = RetargetOp)
-	void SetEnabled(bool bIsEnabled) { OpToControl->SetEnabled(bIsEnabled); };
-
-	/* Get if the op is on or off in the retargeting stack.
-	 * @param bIsEnabled returns true if the op is enabled, false otherwise. */
-	UFUNCTION(BlueprintCallable, Category = RetargetOp)
-	bool GetEnabled() { return OpToControl->IsEnabled(); };
 	
-	// the op this controller controls
-	FIKRetargetOpBase* OpToControl = nullptr;
+	// the op settings this controller controls
+	FIKRetargetOpSettingsBase* OpSettingsToControl = nullptr;
 };
 
 

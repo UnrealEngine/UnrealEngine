@@ -130,6 +130,10 @@ struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
 	FTransform LocalOffset;
 
+	virtual const UClass* GetControllerType() const override;
+	
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
 #if WITH_EDITOR
 	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
@@ -154,14 +158,10 @@ struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 	
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetPinBoneOpSettings Settings;

@@ -60,8 +60,23 @@ void FPinBoneData::CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, co
     LocalRefPoseBoneToCopyTo = BoneToCopyToParentRefPoseGlobal.GetRelativeTransform(BoneToCopyToRefPoseGlobal);
 }
 
-#if WITH_EDITOR
+const UClass* FIKRetargetPinBoneOpSettings::GetControllerType() const
+{
+	return UIKRetargetPinBoneController::StaticClass();
+}
 
+void FIKRetargetPinBoneOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except the bones we are operating on (those require reinit)
+	const TArray<FName> PropertiesToIgnore = {"BonesToPin"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetPinBoneOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
+#if WITH_EDITOR
 USkeleton* FIKRetargetPinBoneOpSettings::GetSkeleton(const FName InPropertyName)
 {
 	if (!SourceSkeletonAsset || !TargetSkeletonAsset)
@@ -198,13 +213,6 @@ FIKRetargetOpSettingsBase* FIKRetargetPinBoneOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetPinBoneOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	// copies everything except the bones we are operating on (those require reinit)
-	const TArray<FName> PropertiesToIgnore = {"BonesToPin"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-}
-
 const UScriptStruct* FIKRetargetPinBoneOp::GetSettingsType() const
 {
 	return FIKRetargetPinBoneOpSettings::StaticStruct();
@@ -213,11 +221,6 @@ const UScriptStruct* FIKRetargetPinBoneOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetPinBoneOp::GetType() const
 {
 	return FIKRetargetPinBoneOp::StaticStruct();
-}
-
-const UClass* FIKRetargetPinBoneOp::GetControllerType() const
-{
-	return UIKRetargetPinBoneController::StaticClass();
 }
 
 #if WITH_EDITOR
@@ -413,26 +416,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FIKRetargetPinBoneOpSettings UIKRetargetPinBoneController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetPinBoneController::SetSettings(FIKRetargetPinBoneOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 void UIKRetargetPinBoneController::ClearAllBonePairs()
 {
-	FIKRetargetPinBoneOp* Op = reinterpret_cast<FIKRetargetPinBoneOp*>(OpToControl);
-	Op->Settings.BonesToPin.Reset();
+	FIKRetargetPinBoneOpSettings* Settings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
+	Settings->BonesToPin.Reset();
 }
 
 void UIKRetargetPinBoneController::SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo)
 {
-	FIKRetargetPinBoneOp* Op = reinterpret_cast<FIKRetargetPinBoneOp*>(OpToControl);
+	FIKRetargetPinBoneOpSettings* Settings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
 
 	// update existing pair with new bone to copy from (if there is one)
-	for (FPinBoneData& BonePair : Op->Settings.BonesToPin)
+	for (FPinBoneData& BonePair : Settings->BonesToPin)
 	{
 		if (BonePair.BoneToCopyTo == InBoneToCopyTo)
 		{
@@ -445,15 +448,15 @@ void UIKRetargetPinBoneController::SetBonePair(const FName InBoneToCopyFrom, con
 	FPinBoneData NewBonePair;
 	NewBonePair.BoneToCopyFrom.BoneName = InBoneToCopyFrom;
 	NewBonePair.BoneToCopyTo.BoneName = InBoneToCopyTo;
-	Op->Settings.BonesToPin.Add(NewBonePair);
+	Settings->BonesToPin.Add(NewBonePair);
 }
 
 TMap<FName, FName> UIKRetargetPinBoneController::GetAllBonePairs()
 {
 	TMap<FName, FName> AllBonePairs;
 	
-	FIKRetargetPinBoneOp* Op = reinterpret_cast<FIKRetargetPinBoneOp*>(OpToControl);
-	for (FPinBoneData& BonePair : Op->Settings.BonesToPin)
+	FIKRetargetPinBoneOpSettings* Settings = reinterpret_cast<FIKRetargetPinBoneOpSettings*>(OpSettingsToControl);
+	for (FPinBoneData& BonePair : Settings->BonesToPin)
 	{
 		AllBonePairs.Add(BonePair.BoneToCopyTo.BoneName, BonePair.BoneToCopyFrom.BoneName);
 	}

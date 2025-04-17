@@ -8,6 +8,22 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimNodeBase.h"
 
+const UClass* FIKRetargetCurveRemapOpSettings::GetControllerType() const
+{
+	return UIKRetargetCurveRemapController::StaticClass();
+}
+
+void FIKRetargetCurveRemapOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies all properties
+	const TArray<FName> PropertiesToIgnore = {};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetCurveRemapOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
 void FIKRetargetCurveRemapOp::AnimGraphPreUpdateMainThread(
 	USkeletalMeshComponent& SourceMeshComponent,
     USkeletalMeshComponent& TargetMeshComponent)
@@ -65,17 +81,12 @@ void FIKRetargetCurveRemapOp::AnimGraphEvaluateAnyThread(FPoseContext& Output)
 	}
 }
 
-const UClass* FIKRetargetCurveRemapOp::GetControllerType() const
-{
-	return UIKRetargetCurveRemapController::StaticClass();
-}
-
 FIKRetargetCurveRemapOpSettings UIKRetargetCurveRemapController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetCurveRemapOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetCurveRemapOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetCurveRemapController::SetSettings(FIKRetargetCurveRemapOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }

@@ -545,6 +545,35 @@ bool FRetargetFKChainSettings::operator==(const FRetargetFKChainSettings& Other)
 		&& FMath::IsNearlyEqualByULP(TranslationAlpha, Other.TranslationAlpha);
 }
 
+const UClass* FIKRetargetFKChainsOpSettings::GetControllerType() const
+{
+	return UIKRetargetFKChainsController::StaticClass();
+}
+
+void FIKRetargetFKChainsOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except the ChainsToRetarget array (those are copied below, only for already existing chains)
+	const TArray<FName> PropertiesToIgnore = {"ChainsToRetarget"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetFKChainsOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+	
+	// copy settings only for chains that the op has initialized
+	const FIKRetargetFKChainsOpSettings* NewSettings = reinterpret_cast<const FIKRetargetFKChainsOpSettings*>(InSettingsToCopyFrom);
+	for (const FRetargetFKChainSettings& NewChainSettings : NewSettings->ChainsToRetarget)
+	{
+		for (FRetargetFKChainSettings& ChainSettings : ChainsToRetarget)
+		{
+			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
+			{
+				ChainSettings = NewChainSettings;
+			}
+		}
+	}
+}
+
 bool FIKRetargetFKChainsOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -729,27 +758,6 @@ FIKRetargetOpSettingsBase* FIKRetargetFKChainsOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetFKChainsOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	const FIKRetargetFKChainsOpSettings* NewSettings = reinterpret_cast<const FIKRetargetFKChainsOpSettings*>(InSettings);
-
-	// copies everything except the ChainsToRetarget array (those are copied below, only for already existing chains)
-	const TArray<FName> PropertiesToIgnore = {"ChainsToRetarget"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-	
-	// copy settings only for chains that the op has initialized
-	for (const FRetargetFKChainSettings& NewChainSettings : NewSettings->ChainsToRetarget)
-	{
-		for (FRetargetFKChainSettings& ChainSettings : Settings.ChainsToRetarget)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
-}
-
 const UScriptStruct* FIKRetargetFKChainsOp::GetSettingsType() const
 {
 	return FIKRetargetFKChainsOpSettings::StaticStruct();
@@ -758,11 +766,6 @@ const UScriptStruct* FIKRetargetFKChainsOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetFKChainsOp::GetType() const
 {
 	return FIKRetargetFKChainsOp::StaticStruct();
-}
-
-const UClass* FIKRetargetFKChainsOp::GetControllerType() const
-{
-	return UIKRetargetFKChainsController::StaticClass();
 }
 
 #if WITH_EDITOR
@@ -915,12 +918,12 @@ void FIKRetargetFKChainsOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, c
 
 FIKRetargetFKChainsOpSettings UIKRetargetFKChainsController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetFKChainsOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetFKChainsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetFKChainsController::SetSettings(FIKRetargetFKChainsOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

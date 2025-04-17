@@ -15,6 +15,22 @@
 IMPLEMENT_HIT_PROXY(HIKRetargetEditorRootProxy, HHitProxy);
 #endif
 
+const UClass* FIKRetargetRootMotionOpSettings::GetControllerType() const
+{
+	return UIKRetargetRootMotionController::StaticClass();
+}
+
+void FIKRetargetRootMotionOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except the bones we are operating on (those require reinit)
+	const TArray<FName> PropertiesToIgnore = {"SourceRootBone", "TargetRootBone", "TargetPelvisBone"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetRootMotionOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
 #if WITH_EDITOR
 USkeleton* FIKRetargetRootMotionOpSettings::GetSkeleton(const FName InPropertyName)
 {
@@ -199,13 +215,6 @@ FIKRetargetOpSettingsBase* FIKRetargetRootMotionOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetRootMotionOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	// copies everything except the bones we are operating on (those require reinit)
-	const TArray<FName> PropertiesToIgnore = {"SourceRootBone", "TargetRootBone", "TargetPelvisBone"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-}
-
 const UScriptStruct* FIKRetargetRootMotionOp::GetSettingsType() const
 {
 	return FIKRetargetRootMotionOpSettings::StaticStruct();
@@ -214,11 +223,6 @@ const UScriptStruct* FIKRetargetRootMotionOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetRootMotionOp::GetType() const
 {
 	return FIKRetargetRootMotionOp::StaticStruct();
-}
-
-const UClass* FIKRetargetRootMotionOp::GetControllerType() const
-{
-	return UIKRetargetRootMotionController::StaticClass();
 }
 
 void FIKRetargetRootMotionOp::Reset()
@@ -338,36 +342,47 @@ void URootMotionGeneratorOp::ConvertToInstancedStruct(FInstancedStruct& OutInsta
 
 FIKRetargetRootMotionOpSettings UIKRetargetRootMotionController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetRootMotionOpSettings*>(OpToControl->GetSettings());
+	return *GetSettingsPtr();
 }
 
 void UIKRetargetRootMotionController::SetSettings(FIKRetargetRootMotionOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 void UIKRetargetRootMotionController::SetSourceRootBone(const FName InSourceRootBone)
 {
-	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
-	Op->Settings.SourceRoot.BoneName = InSourceRootBone;
+	GetSettingsPtr()->SourceRoot.BoneName = InSourceRootBone;
 }
 
 FName UIKRetargetRootMotionController::GetSourceRootBone()
 {
-	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
-	return Op->Settings.SourceRoot.BoneName;
+	return GetSettingsPtr()->SourceRoot.BoneName;
 }
 
 void UIKRetargetRootMotionController::SetTargetRootBone(const FName InTargetRootBone)
 {
-	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
-	Op->Settings.TargetRoot.BoneName = InTargetRootBone;
+	GetSettingsPtr()->TargetRoot.BoneName = InTargetRootBone;
 }
 
 FName UIKRetargetRootMotionController::GetTargetRootBone()
 {
-	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
-	return Op->Settings.TargetRoot.BoneName;
+	return GetSettingsPtr()->TargetRoot.BoneName;
+}
+
+void UIKRetargetRootMotionController::SetTargetPelvisBone(const FName InTargetPelvisBone)
+{
+	GetSettingsPtr()->TargetPelvis.BoneName = InTargetPelvisBone;
+}
+
+FName UIKRetargetRootMotionController::GetTargetPelvisBone()
+{
+	return GetSettingsPtr()->TargetPelvis.BoneName;
+}
+
+FIKRetargetRootMotionOpSettings* UIKRetargetRootMotionController::GetSettingsPtr() const
+{
+	return reinterpret_cast<FIKRetargetRootMotionOpSettings*>(OpSettingsToControl);
 }
 
 #undef LOCTEXT_NAMESPACE

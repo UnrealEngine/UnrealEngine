@@ -10,6 +10,35 @@
 
 #define LOCTEXT_NAMESPACE "SpeedPlantingOp"
 
+const UClass* FIKRetargetSpeedPlantingOpSettings::GetControllerType() const
+{
+	return UIKRetargetSpeedPlantingController::StaticClass();
+}
+
+void FIKRetargetSpeedPlantingOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except "ChainsToSpeedPlant"
+	static TArray<FName> PropertiesToIgnore = {"ChainsToSpeedPlant"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetSpeedPlantingOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+	
+	// copy settings only for chains that the op has initialized
+	const FIKRetargetSpeedPlantingOpSettings* NewSettings = reinterpret_cast<const FIKRetargetSpeedPlantingOpSettings*>(InSettingsToCopyFrom);
+	for (const FRetargetSpeedPlantingSettings& NewChainSettings : NewSettings->ChainsToSpeedPlant)
+	{
+		for (FRetargetSpeedPlantingSettings& ChainSettings : ChainsToSpeedPlant)
+		{
+			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
+			{
+				ChainSettings = NewChainSettings;
+			}
+		}
+	}
+}
+
 bool FIKRetargetSpeedPlantingOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -128,27 +157,6 @@ FIKRetargetOpSettingsBase* FIKRetargetSpeedPlantingOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetSpeedPlantingOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	const FIKRetargetSpeedPlantingOpSettings* NewSettings = reinterpret_cast<const FIKRetargetSpeedPlantingOpSettings*>(InSettings);
-	
-	// copies everything except "ChainsToSpeedPlant"
-	const TArray<FName> PropertiesToIgnore = {"ChainsToSpeedPlant"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-	
-	// copy settings only for chains that the op has initialized
-	for (const FRetargetSpeedPlantingSettings& NewChainSettings : NewSettings->ChainsToSpeedPlant)
-	{
-		for (FRetargetSpeedPlantingSettings& ChainSettings : Settings.ChainsToSpeedPlant)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
-}
-
 const UScriptStruct* FIKRetargetSpeedPlantingOp::GetSettingsType() const
 {
 	return FIKRetargetSpeedPlantingOpSettings::StaticStruct();
@@ -157,11 +165,6 @@ const UScriptStruct* FIKRetargetSpeedPlantingOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetSpeedPlantingOp::GetType() const
 {
 	return FIKRetargetSpeedPlantingOp::StaticStruct();
-}
-
-const UClass* FIKRetargetSpeedPlantingOp::GetControllerType() const
-{
-	return UIKRetargetSpeedPlantingController::StaticClass();
 }
 
 const UScriptStruct* FIKRetargetSpeedPlantingOp::GetParentOpType() const
@@ -323,12 +326,12 @@ void FIKRetargetSpeedPlantingOp::RegenerateChainSettings(const FIKRetargetOpBase
 
 FIKRetargetSpeedPlantingOpSettings UIKRetargetSpeedPlantingController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetSpeedPlantingOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetSpeedPlantingOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetSpeedPlantingController::SetSettings(FIKRetargetSpeedPlantingOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -46,6 +46,10 @@ struct IKRIG_API FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettin
 	// How much damping to apply to the spring (0 means no damping, 1 means critically damped which means no oscillation)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double CriticalDamping = 1.0f;
+
+	virtual const UClass* GetControllerType() const override;
+
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 struct FSpeedPlantingGoalState
@@ -91,8 +95,6 @@ struct IKRIG_API FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 	
@@ -103,8 +105,6 @@ struct IKRIG_API FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 	virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
 	virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
-	
-	virtual const UClass* GetControllerType() const override;
 
 	virtual const UScriptStruct* GetParentOpType() const override;
 

@@ -2,6 +2,22 @@
 
 #include "Retargeter/RetargetOps/ScaleSourceOp.h"
 
+const UClass* FIKRetargetScaleSourceOpSettings::GetControllerType() const
+{
+	return UIKRetargetScaleSourceController::StaticClass();
+}
+
+void FIKRetargetScaleSourceOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copy ALL properties
+	static TArray<FName> PropertiesToIgnore;
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetScaleSourceOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
 bool FIKRetargetScaleSourceOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -18,11 +34,6 @@ FIKRetargetOpSettingsBase* FIKRetargetScaleSourceOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetScaleSourceOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	Settings = *reinterpret_cast<const FIKRetargetScaleSourceOpSettings*>(InSettings);
-}
-
 const UScriptStruct* FIKRetargetScaleSourceOp::GetSettingsType() const
 {
 	return FIKRetargetScaleSourceOpSettings::StaticStruct();
@@ -33,17 +44,12 @@ const UScriptStruct* FIKRetargetScaleSourceOp::GetType() const
 	return FIKRetargetScaleSourceOp::StaticStruct();
 }
 
-const UClass* FIKRetargetScaleSourceOp::GetControllerType() const
-{
-	return UIKRetargetScaleSourceController::StaticClass();
-}
-
 FIKRetargetScaleSourceOpSettings UIKRetargetScaleSourceController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetScaleSourceOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetScaleSourceOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetScaleSourceController::SetSettings(FIKRetargetScaleSourceOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }

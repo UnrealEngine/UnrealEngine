@@ -187,6 +187,35 @@ bool FRetargetIKChainSettings::operator==(const FRetargetIKChainSettings& Other)
 		&& FMath::IsNearlyEqualByULP(Extension, Other.Extension);
 }
 
+const UClass* FIKRetargetIKChainsOpSettings::GetControllerType() const
+{
+	return UIKRetargetIKChainsController::StaticClass();
+}
+
+void FIKRetargetIKChainsOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except the ChainsToRetarget array (those are copied below, only for already existing chains)
+	const TArray<FName> PropertiesToIgnore = {"ChainsToRetarget"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetIKChainsOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+	
+	// copy ChainsToRetarget only for chains are in-common
+	const FIKRetargetIKChainsOpSettings* NewSettings = reinterpret_cast<const FIKRetargetIKChainsOpSettings*>(InSettingsToCopyFrom);
+	for (const FRetargetIKChainSettings& NewChainSettings : NewSettings->ChainsToRetarget)
+	{
+		for (FRetargetIKChainSettings& ChainSettings : ChainsToRetarget)
+		{
+			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
+			{
+				ChainSettings = NewChainSettings;
+			}
+		}
+	}
+}
+
 bool FIKRetargetIKChainsOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -375,11 +404,6 @@ const UScriptStruct* FIKRetargetIKChainsOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetIKChainsOp::GetType() const
 {
 	return FIKRetargetIKChainsOp::StaticStruct();
-}
-
-const UClass* FIKRetargetIKChainsOp::GetControllerType() const
-{
-	return UIKRetargetIKChainsController::StaticClass();
 }
 
 const UScriptStruct* FIKRetargetIKChainsOp::GetParentOpType() const
@@ -584,12 +608,12 @@ void FIKRetargetIKChainsOp::RegenerateChainSettings(const FIKRetargetOpBase* InP
 
 FIKRetargetIKChainsOpSettings UIKRetargetIKChainsController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetIKChainsOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetIKChainsOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetIKChainsController::SetSettings(FIKRetargetIKChainsOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

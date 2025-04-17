@@ -59,8 +59,34 @@ bool FRetargetOpProfile::CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopy
 	return true;
 }
 
+UIKRetargetOpControllerBase* FRetargetOpProfile::CreateControllerIfNeeded(UObject* Outer)
+{
+	if (!ensure(SettingsToApply.IsValid()))
+	{
+		return nullptr;
+	}
+	
+	if (!Controller.IsValid())
+	{
+		FIKRetargetOpSettingsBase* OpSettings = SettingsToApply.GetMutablePtr<FIKRetargetOpSettingsBase>();
+		const UClass* ClassType = OpSettings->GetControllerType();
+		if (ensure(ClassType && ClassType->IsChildOf(UIKRetargetOpControllerBase::StaticClass())))
+		{
+			Controller = TStrongObjectPtr(NewObject<UIKRetargetOpControllerBase>(Outer, ClassType));
+			Controller->OpSettingsToControl = OpSettings;
+		}
+	}
+	
+	return Controller.Get();
+}
+
 void FRetargetProfile::FillProfileWithAssetSettings(const UIKRetargeter* InAsset)
 {
+	if (!InAsset)
+	{
+		return;
+	}
+	
 	// profile can apply retarget poses
 	bApplyTargetRetargetPose = true;
 	TargetRetargetPoseName = InAsset->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Target);
@@ -287,4 +313,36 @@ bool FRetargetProfile::ApplyOpProfilesToOpStruct(
 		}
 	}
 	return bOpSettingsApplied;
+}
+
+FRetargetOpProfile* FRetargetProfile::GetOpProfileByName(const FName InOpName)
+{
+	for (FRetargetOpProfile& OpProfile : RetargetOpProfiles)
+	{
+		if (OpProfile.OpToApplySettingsTo == InOpName)
+		{
+			return &OpProfile;
+		}
+	}
+	return nullptr;
+}
+
+FRetargetProfile URetargetProfileLibrary::CopyRetargetProfileFromRetargetAsset(const UIKRetargeter* InRetargetAsset)
+{
+	FRetargetProfile RetargetProfile;
+	RetargetProfile.FillProfileWithAssetSettings(InRetargetAsset);
+	return MoveTemp(RetargetProfile);
+}
+
+UIKRetargetOpControllerBase* URetargetProfileLibrary::GetOpControllerFromRetargetProfile(
+	FRetargetProfile& InRetargetProfile,
+	const FName InRetargetOpName)
+{
+	FRetargetOpProfile* OpProfile = InRetargetProfile.GetOpProfileByName(InRetargetOpName);
+	if (!OpProfile)
+	{
+		return nullptr;
+	}
+	
+	return OpProfile->CreateControllerIfNeeded((UObject*)GetTransientPackage());
 }

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "IKRetargetOps.h"
 #include "Retargeter/IKRetargetDeprecated.h"
 #include "StructUtils/InstancedStruct.h"
@@ -39,6 +40,9 @@ struct FRetargetOpProfile
 	 * @param InApplyContext - in 'runtime' mode, will let op apply the settings itself to avoid changes that require reinitialization
 	 * @return true if the supplied op was compatible with the settings, false otherwise */
 	bool CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopyOpSettingsContext InApplyContext) const;
+
+	/** helper function for ops to instantiate their own controller */
+	UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
 	
 	/** The name of the op these settings should be applied to.
 	 * If left at None, will apply to all ops that use the type of settings stored in 'SettingsToApply' */
@@ -51,13 +55,8 @@ struct FRetargetOpProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Retarget Op Profile", meta = (ExcludeBaseStruct, BaseStruct = "/Script/IKRig.IKRetargetOpSettingsBase"))
 	FInstancedStruct SettingsToApply;
 
-	// TODO store sparse set of property overrides
-	// Is it possible we could do this with FInstancedPropertyBag?
-	// Perhaps we should store a bool mask with the same shape as the settings struct
-	// (ie with one bool per-property indicating if the profile should override it)
-	// Regardless, it will take some major UI work to expose this in a useful way.
-	// UPROPERTY(EditDefaultsOnly, Category = "IK Retarget Op Profile")
-	// FInstancedPropertyBag TestPropertyBag;
+	// the controller used to edit these op settings by script/blueprint (lazy instantiated when needed)
+	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
 };
 
 USTRUCT(BlueprintType)
@@ -109,6 +108,8 @@ public:
 	FRetargetOpProfile* FindMatchingOpProfile(const FRetargetOpProfile& OtherOpProfile);
 
 	bool ApplyOpProfilesToOpStruct(FInstancedStruct& InOutOpStruct, const ECopyOpSettingsContext InCopyContext) const;
+
+	FRetargetOpProfile* GetOpProfileByName(const FName InOpName);
 	
 	// search all the op profiles and get an array of all the settings of a particular type
 	template <typename T>
@@ -165,4 +166,18 @@ public:
 	//
 	// END DEPRECATED API
 	//
+};
+
+UCLASS()
+class URetargetProfileLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	
+	UFUNCTION(BlueprintCallable, Category = "Retarget Profile")
+	static FRetargetProfile CopyRetargetProfileFromRetargetAsset(const UIKRetargeter* InRetargetAsset);
+	
+	UFUNCTION(BlueprintPure, Category = "Retarget Profile")
+	static UIKRetargetOpControllerBase* GetOpControllerFromRetargetProfile(UPARAM(ref) FRetargetProfile& InRetargetProfile, const FName InRetargetOpName);
 };

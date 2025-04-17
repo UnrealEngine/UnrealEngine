@@ -93,6 +93,10 @@ struct IKRIG_API FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettin
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
 	double DebugDrawThickness = 5.0;
 
+	virtual const UClass* GetControllerType() const override;
+
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
 	static FVector GetAxisVector(const EBasicAxis& Axis);
 
 	bool operator==(const FIKRetargetStrideWarpingOpSettings& Other) const;
@@ -129,14 +133,10 @@ struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 	
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 	
 	virtual const UScriptStruct* GetParentOpType() const override;
 	

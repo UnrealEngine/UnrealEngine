@@ -15,6 +15,10 @@ struct IKRIG_API FIKRetargetScaleSourceOpSettings : public FIKRetargetOpSettings
 	/** Range 0.01 to +inf. Default 1. Scales the incoming source pose. Affects entire skeleton and all IK goals.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Scale, meta = (ReinitializeOnEdit, ClampMin = "0.01", UIMin = "0.01", UIMax = "10.0"))
 	double SourceScaleFactor = 1.0f;
+
+	virtual const UClass* GetControllerType() const override;
+
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Scale Source"))
@@ -39,14 +43,10 @@ struct IKRIG_API FIKRetargetScaleSourceOp : public FIKRetargetOpBase
 		TArray<FTransform>& OutTargetGlobalPose) override {};
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 	
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetScaleSourceOpSettings Settings;

@@ -8,6 +8,22 @@
 
 #define LOCTEXT_NAMESPACE "RunIKRigSolversOp"
 
+const UClass* FIKRetargetRunIKRigOpSettings::GetControllerType() const
+{
+	return UIKRetargetRunIKRigController::StaticClass();
+}
+
+void FIKRetargetRunIKRigOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except "IKRigAsset"
+	const TArray<FName> PropertiesToIgnore = {"IKRigAsset"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetRunIKRigOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
 bool FIKRetargetRunIKRigOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -104,13 +120,6 @@ FIKRetargetOpSettingsBase* FIKRetargetRunIKRigOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetRunIKRigOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	// copies everything except "IKRigAsset"
-	const TArray<FName> PropertiesToIgnore = {"IKRigAsset"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-}
-
 const UScriptStruct* FIKRetargetRunIKRigOp::GetSettingsType() const
 {
 	return FIKRetargetRunIKRigOpSettings::StaticStruct();
@@ -119,11 +128,6 @@ const UScriptStruct* FIKRetargetRunIKRigOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetRunIKRigOp::GetType() const
 {
 	return FIKRetargetRunIKRigOp::StaticStruct();
-}
-
-const UClass* FIKRetargetRunIKRigOp::GetControllerType() const
-{
-	return UIKRetargetRunIKRigController::StaticClass();
 }
 
 const UIKRigDefinition* FIKRetargetRunIKRigOp::GetCustomTargetIKRig() const
@@ -279,12 +283,12 @@ TArray<FName> FIKRetargetRunIKRigOp::GetRequiredTargetChains() const
 
 FIKRetargetRunIKRigOpSettings UIKRetargetRunIKRigController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetRunIKRigOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetRunIKRigOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetRunIKRigController::SetSettings(FIKRetargetRunIKRigOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

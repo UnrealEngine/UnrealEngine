@@ -37,6 +37,10 @@ struct IKRIG_API FIKRetargetRunIKRigOpSettings : public FIKRetargetOpSettingsBas
 	// Adjust thickness of goal debug drawing in viewport
 	UPROPERTY(EditAnywhere, Category = Debug)
 	double GoalDrawThickness = 1.0;
+
+	virtual const UClass* GetControllerType() const override;
+
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 #if WITH_EDITOR
@@ -70,13 +74,9 @@ struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
-	
 	virtual const UScriptStruct* GetSettingsType() const override;
 
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 	
 	virtual bool CanHaveChildOps() const override { return true; };
 

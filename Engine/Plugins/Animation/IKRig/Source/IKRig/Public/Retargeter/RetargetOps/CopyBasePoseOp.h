@@ -13,14 +13,17 @@ struct IKRIG_API FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSetting
 	GENERATED_BODY()
 	
 	/** When true, will copy all the source bone transforms with matching names to use as a base pose. This can be useful for partial retargeting.
-	 * NOTE: no retargeting is applied to the bone transforms, they are assumed to be fully compatible between source/target skeletons.
-	 */
+	 * NOTE: no retargeting is applied to the bone transforms, they are assumed to be fully compatible between source/target skeletons. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases)
 	bool bCopyBasePose = false;
 
 	/** Filters the bones to copy when using "Copy Base Pose". If specified, will only copy all children of the specified bone (inclusive).*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases, meta = (EditCondition = "bCopyBasePose"))
 	FName CopyBasePoseRoot = NAME_None;
+
+	virtual const UClass* GetControllerType() const override;
+
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Copy Base Pose"))
@@ -45,16 +48,12 @@ struct IKRIG_API FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 		TArray<FTransform>& OutTargetGlobalPose) override {};
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 	
 	virtual const UScriptStruct* GetType() const override;
 
 	virtual bool IsSingleton() const override { return true; };
-	
-	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetCopyBasePoseOpSettings Settings;

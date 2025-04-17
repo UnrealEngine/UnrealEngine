@@ -74,6 +74,10 @@ struct IKRIG_API FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsB
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Update Children")
 	bool bPropagateToNonRetargetedChildren = true;
 
+	virtual const UClass* GetControllerType() const override;
+	
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
 	/** FBoneReference needs a skeleton for the UI widget. */
 #if WITH_EDITOR
 	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
@@ -129,14 +133,10 @@ struct IKRIG_API FIKRetargetRootMotionOp : public FIKRetargetOpBase
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 	
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 	
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 
 	UPROPERTY()
 	FIKRetargetRootMotionOpSettings Settings;
@@ -207,6 +207,20 @@ public:
 	 * @return the name of the root bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	FName GetTargetRootBone();
+
+	/* Set the pelvis bone for the target.
+	 * @param InTargetPelvisBone the name of the pelvis bone on the target skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetTargetPelvisBone(const FName InTargetPelvisBone);
+
+	/* Get the pelvis bone for the target.
+	 * @return the name of the pelvis bone on the target skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FName GetTargetPelvisBone();
+
+private:
+
+	FIKRetargetRootMotionOpSettings* GetSettingsPtr() const;
 };
 
 //

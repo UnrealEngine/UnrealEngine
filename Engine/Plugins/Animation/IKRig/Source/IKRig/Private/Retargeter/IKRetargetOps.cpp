@@ -4,15 +4,33 @@
 
 #define LOCTEXT_NAMESPACE "RetargetOpBase"
 
+const UClass* FIKRetargetOpSettingsBase::GetControllerType() const
+{
+	return UIKRetargetOpControllerBase::StaticClass();
+}
+
+UIKRetargetOpControllerBase* FIKRetargetOpSettingsBase::GetController(UObject* Outer)
+{
+	return CreateControllerIfNeeded(Outer);
+}
+
+UIKRetargetOpControllerBase* FIKRetargetOpSettingsBase::CreateControllerIfNeeded(UObject* Outer)
+{
+	if (!Controller.IsValid())
+	{
+		const UClass* ClassType = GetControllerType();
+		if (ensure(ClassType && ClassType->IsChildOf(UIKRetargetOpControllerBase::StaticClass())))
+		{
+			Controller = TStrongObjectPtr(NewObject<UIKRetargetOpControllerBase>(Outer, ClassType));
+			Controller->OpSettingsToControl = this;
+		}
+	}
+	return Controller.Get();
+}
+
 void FIKRetargetOpBase::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
 {
-	// copy everything by default
-	static TArray<FName> PropertiesToIgnore;
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-
-#if WITH_EDITOR
-	GetSettings()->OwningOpName = GetName();
-#endif
+	GetSettings()->CopySettingsAtRuntime(InSettings);
 }
 
 #if WITH_EDITOR
@@ -47,16 +65,6 @@ FText FIKRetargetOpBase::GetWarningMessage() const
 	return LOCTEXT("OpNotReady", "Not initialized. See output log.");
 }
 #endif
-
-UIKRetargetOpControllerBase* FIKRetargetOpBase::GetController(UObject* Outer)
-{
-	return CreateControllerIfNeeded(Outer);
-}
-
-const UClass* FIKRetargetOpBase::GetControllerType() const
-{
-	return UIKRetargetOpControllerBase::StaticClass();
-}
 
 FName FIKRetargetOpBase::GetName() const
 {
@@ -122,20 +130,6 @@ void FIKRetargetOpBase::CopyStructProperties(
 			Property->ContainerPtrToValuePtr<void>(InOutDestStruct),
 			Property->ContainerPtrToValuePtr<void>(InSrcStruct));
 	}
-}
-
-UIKRetargetOpControllerBase* FIKRetargetOpBase::CreateControllerIfNeeded(UObject* Outer)
-{
-	if (!Controller.IsValid())
-	{
-		const UClass* ClassType = GetControllerType();
-		if (ensure(ClassType && ClassType->IsChildOf(UIKRetargetOpControllerBase::StaticClass())))
-		{
-			Controller = TStrongObjectPtr(NewObject<UIKRetargetOpControllerBase>(Outer, ClassType));
-			Controller->OpToControl = this;
-		}
-	}
-	return Controller.Get();
 }
 
 #undef LOCTEXT_NAMESPACE

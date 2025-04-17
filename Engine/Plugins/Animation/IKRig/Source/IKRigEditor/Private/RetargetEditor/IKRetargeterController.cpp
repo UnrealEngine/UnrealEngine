@@ -598,8 +598,9 @@ UIKRetargetOpControllerBase* UIKRetargeterController::GetOpController(int32 OpIn
 {
 	if (FIKRetargetOpBase* OpAtIndex = GetRetargetOpByIndex(OpIndex))
 	{
-		return OpAtIndex->GetController(this);
+		return OpAtIndex->GetSettings()->GetController(this);
 	}
+	
 	return nullptr;
 }
 

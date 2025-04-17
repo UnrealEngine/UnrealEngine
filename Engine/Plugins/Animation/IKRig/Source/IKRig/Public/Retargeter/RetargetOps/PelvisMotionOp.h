@@ -87,6 +87,10 @@ struct IKRIG_API FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSetting
 	UPROPERTY(EditAnywhere, Category=Debug)
 	double DebugDrawThickness = 5.0f;
 
+	virtual const UClass* GetControllerType() const override;
+	
+	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
 	/** FBoneReference needs a skeleton for the UI widget. */
 #if WITH_EDITOR
 	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
@@ -138,14 +142,10 @@ struct IKRIG_API FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	virtual const UScriptStruct* GetSettingsType() const override;
 
 	virtual const UScriptStruct* GetType() const override;
-
-	virtual const UClass* GetControllerType() const override;
 	
 	virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
 
@@ -232,6 +232,10 @@ public:
 	 * @return the name of the pelvis bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	FName GetTargetPelvisBone();
+
+private:
+
+	FIKRetargetPelvisMotionOpSettings& GetPelvisOpSettings() const;
 };
 
 #if WITH_EDITOR

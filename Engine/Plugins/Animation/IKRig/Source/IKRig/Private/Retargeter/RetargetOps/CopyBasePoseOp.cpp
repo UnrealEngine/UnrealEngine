@@ -2,6 +2,22 @@
 
 #include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 
+const UClass* FIKRetargetCopyBasePoseOpSettings::GetControllerType() const
+{
+	return UIKRetargetCopyBasePoseController::StaticClass();
+}
+
+void FIKRetargetCopyBasePoseOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies all properties
+	const TArray<FName> PropertiesToIgnore = {};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetCopyBasePoseOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
 bool FIKRetargetCopyBasePoseOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
@@ -18,11 +34,6 @@ FIKRetargetOpSettingsBase* FIKRetargetCopyBasePoseOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetCopyBasePoseOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	Settings = *reinterpret_cast<const FIKRetargetCopyBasePoseOpSettings*>(InSettings);
-}
-
 const UScriptStruct* FIKRetargetCopyBasePoseOp::GetSettingsType() const
 {
 	return FIKRetargetCopyBasePoseOpSettings::StaticStruct();
@@ -33,17 +44,12 @@ const UScriptStruct* FIKRetargetCopyBasePoseOp::GetType() const
 	return FIKRetargetCopyBasePoseOp::StaticStruct();
 }
 
-const UClass* FIKRetargetCopyBasePoseOp::GetControllerType() const
-{
-	return UIKRetargetCopyBasePoseController::StaticClass();
-}
-
 FIKRetargetCopyBasePoseOpSettings UIKRetargetCopyBasePoseController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetCopyBasePoseOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetCopyBasePoseController::SetSettings(FIKRetargetCopyBasePoseOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }

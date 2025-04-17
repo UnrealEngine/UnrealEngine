@@ -20,6 +20,22 @@ bool FRetargetStrideWarpChainSettings::operator==(const FRetargetStrideWarpChain
 	return EnableStrideWarping == Other.EnableStrideWarping;
 }
 
+const UClass* FIKRetargetStrideWarpingOpSettings::GetControllerType() const
+{
+	return UIKRetargetStrideWarpingController::StaticClass();
+}
+
+void FIKRetargetStrideWarpingOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
+{
+	// copies everything except "ChainsToStrideWarp"
+	static TArray<FName> PropertiesToIgnore = {"ChainsToStrideWarp"};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetStrideWarpingOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+}
+
 FVector FIKRetargetStrideWarpingOpSettings::GetAxisVector(const EBasicAxis& Axis)
 {
 	switch (Axis)
@@ -332,13 +348,6 @@ FIKRetargetOpSettingsBase* FIKRetargetStrideWarpingOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetStrideWarpingOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	// copies everything except "ChainsToStrideWarp"
-	const TArray<FName> PropertiesToIgnore = {"ChainsToStrideWarp"};
-	CopySettingsRaw(InSettings, PropertiesToIgnore);
-}
-
 const UScriptStruct* FIKRetargetStrideWarpingOp::GetSettingsType() const
 {
 	return FIKRetargetStrideWarpingOpSettings::StaticStruct();
@@ -347,11 +356,6 @@ const UScriptStruct* FIKRetargetStrideWarpingOp::GetSettingsType() const
 const UScriptStruct* FIKRetargetStrideWarpingOp::GetType() const
 {
 	return FIKRetargetStrideWarpingOp::StaticStruct();
-}
-
-const UClass* FIKRetargetStrideWarpingOp::GetControllerType() const
-{
-	return UIKRetargetStrideWarpingController::StaticClass();
 }
 
 const UScriptStruct* FIKRetargetStrideWarpingOp::GetParentOpType() const
@@ -481,12 +485,12 @@ void FIKRetargetStrideWarpingOp::RegenerateChainSettings(const FIKRetargetOpBase
 
 FIKRetargetStrideWarpingOpSettings UIKRetargetStrideWarpingController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetStrideWarpingOpSettings*>(OpToControl->GetSettings());
+	return *reinterpret_cast<FIKRetargetStrideWarpingOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetStrideWarpingController::SetSettings(FIKRetargetStrideWarpingOpSettings InSettings)
 {
-	OpToControl->SetSettings(&InSettings);
+	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE
