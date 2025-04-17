@@ -140,9 +140,8 @@ void UAbilityTask_ApplyRootMotionJumpForce::Finish()
 				OnFinish.Broadcast();
 			}
 		}
+		EndTask();
 	}
-
-	EndTask();
 }
 
 void UAbilityTask_ApplyRootMotionJumpForce::TickTask(float DeltaTime)
@@ -175,7 +174,8 @@ void UAbilityTask_ApplyRootMotionJumpForce::TickTask(float DeltaTime)
 	}
 	else
 	{
-		Finish();
+		bIsFinished = true;
+		EndTask();
 	}
 }
 
