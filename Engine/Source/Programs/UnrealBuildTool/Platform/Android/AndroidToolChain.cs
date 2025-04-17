@@ -277,6 +277,12 @@ namespace UnrealBuildTool
 			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool bBuild) && bBuild;
 		}
 
+		private bool CompressDebugSymbols()
+		{
+			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
+			return Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bCompressDebugSymbols", out bool bBuild) && bBuild;
+		}
+		
 		private bool DisableFunctionDataSections()
 		{
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
@@ -592,6 +598,11 @@ namespace UnrealBuildTool
 				Arguments.Add("-g2");
 				Arguments.Add("-gdwarf-4");
 
+				if (CompressDebugSymbols())
+				{
+					Arguments.Add("-gz");
+				}
+
 				if (CompileEnvironment.bDebugLineTablesOnly)
 				{
 					Arguments.Add("-gline-tables-only");
@@ -738,6 +749,10 @@ namespace UnrealBuildTool
 			if (!LinkEnvironment.bCreateDebugInfo)
 			{
 				Result += " -Wl,--strip-debug";
+			}
+			else if (CompressDebugSymbols())
+			{
+				Result += " -gz";
 			}
 
 			if (Architecture == UnrealArch.X64)
