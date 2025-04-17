@@ -483,7 +483,7 @@ TEventRef<DefinitionType> IAnalyzer::FEventData::GetReferenceValue(const ANSICHA
 	const void* Value = GetReferenceValueImpl(FieldName, SizeAndType, TypeUid);
 	if (Value)
 	{
-		return MakeEventRef<DefinitionType>(CoerceValue<DefinitionType>(Value, SizeAndType), TypeUid);
+		return MakeEventRef<DefinitionType>(CoerceValue<DefinitionType>(Value, static_cast<int8>(SizeAndType)), TypeUid);
 	}
 	return MakeEventRef<DefinitionType>(0,0);
 }

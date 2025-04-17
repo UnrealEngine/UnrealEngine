@@ -644,7 +644,7 @@ void FTimingExporter::GetRegions(const FString& InRegionNamePattern, TMap<FStrin
 
 		UE_LOG(TraceInsights, Log, TEXT("Looking for regions: '%s'"), *InRegionNamePattern);
 
-		RegionProvider.EnumerateRegions(0.0, std::numeric_limits<double>::max(),
+		RegionProvider.GetDefaultTimeline().EnumerateRegions(0.0, std::numeric_limits<double>::max(),
 			[&RegionCount, &RegionNameSpec, &OutRegionGroups](const TraceServices::FTimeRegion& InRegion) -> bool
 			{
 				if (!RegionNameSpec.Match(InRegion.Text))

@@ -8,12 +8,14 @@
 #include "Logging/MessageLog.h"
 #include "Model/BookmarksPrivate.h"
 #include "Model/Channel.h"
+#include "Model/DefinitionProvider.h"
 #include "Model/FramesPrivate.h"
 #include "Model/LogPrivate.h"
 #include "Model/RegionsPrivate.h"
 #include "Model/ScreenshotProviderPrivate.h"
 #include "Model/ThreadsPrivate.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/Strings.h"
 
 namespace TraceServices
 {
@@ -261,8 +263,16 @@ bool FMiscTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		FString Name;
 		check(EventData.GetString("RegionName", Name));
-		FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
-		RegionProvider.AppendRegionBegin(*Name, Context.EventTime.AsSeconds(Cycle));
+			
+		// Category has been added after the initial implementation, so it's treated as optional
+		FString Category;
+		EventData.GetString("Category", Category);
+		double Time = Context.EventTime.AsSeconds(Cycle);
+		{
+			FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
+			RegionProvider.AppendRegionBegin(*Name, Time, Category.IsEmpty() ? nullptr : *Category);
+		}
+			Session.UpdateDurationSeconds(Time);
 		break;
 	}
 
@@ -271,8 +281,17 @@ bool FMiscTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 		uint64 CycleAndId = EventData.GetValue<uint64>("CycleAndId");
 		FString Name;
 		check(EventData.GetString("RegionName", Name));
-		FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
-		RegionProvider.AppendRegionBeginWithId(*Name, CycleAndId, Context.EventTime.AsSeconds(CycleAndId));
+			
+		// Category has been added after the initial implementation, so it's treated as optional
+		FString Category;
+		EventData.GetString("Category", Category);
+		double Time = Context.EventTime.AsSeconds(CycleAndId);
+		{
+			FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
+			RegionProvider.AppendRegionBeginWithId(*Name, CycleAndId, Time, Category.IsEmpty() ? nullptr : *Category);
+		}
+		
+		Session.UpdateDurationSeconds(Time);
 		break;
 	}
 
@@ -281,8 +300,13 @@ bool FMiscTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		FString Name;
 		EventData.GetString("RegionName", Name);
-		FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
-		RegionProvider.AppendRegionEnd(*Name, Context.EventTime.AsSeconds(Cycle));
+		double Time = Context.EventTime.AsSeconds(Cycle);
+		{
+			FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
+			RegionProvider.AppendRegionEnd(*Name, Time);
+		}
+
+		Session.UpdateDurationSeconds(Time);
 		break;
 	}
 
@@ -290,8 +314,13 @@ bool FMiscTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 	{
 		uint64 Cycle = EventData.GetValue<uint64>("Cycle");
 		uint64 RegionId = EventData.GetValue<uint64>("RegionId", 0);
-		FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
-		RegionProvider.AppendRegionEndWithId(RegionId, Context.EventTime.AsSeconds(Cycle));
+		double Time = Context.EventTime.AsSeconds(Cycle);
+		{
+			FProviderEditScopeLock RegionProviderScopedLock(RegionProvider);
+			RegionProvider.AppendRegionEndWithId(RegionId, Time);
+		}
+
+		Session.UpdateDurationSeconds(Time);
 		break;
 	}
 	}
