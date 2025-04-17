@@ -18,11 +18,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGSubgraphElement"
 
-namespace PCGGraphExecutor
-{
-	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
-}
-
 namespace PCGSubgraphSettings
 {
 	void RemoveAdvancedAndInvisibleOnConnectedPins(const UPCGGraph* Subgraph, TArray<FPCGPinProperties>& InOutPinProperties, const bool bIsInput)
@@ -794,38 +789,7 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 					Context->SubgraphTaskIds.Add(SubgraphTaskId);
 					Context->bScheduledSubgraph = true;
 					Context->bIsPaused = true;
-
-					if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
-					{
-						Context->DynamicDependencies.Add(SubgraphTaskId);
-					}
-					else
-					{
-						// add a trivial task after the output task that wakes up this task
-						Context->ScheduleGeneric(FPCGScheduleGenericParams(
-							[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // Normal execution: Wake up the current task
-							{
-								FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
-								if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
-								{
-									ContextPtr->bIsPaused = false;
-								}
-								return true;
-							},
-							[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // On Abort: Wake up and cancel the execution
-							{
-								FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
-								if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
-								{
-									ContextPtr->bIsPaused = false;
-									ContextPtr->OutputData.bCancelExecution = true;
-									ContextPtr->SubgraphTaskIds.Reset();
-								}
-							},
-							Context->ExecutionSource.Get(),
-							Context->SubgraphTaskIds));
-					}
-
+					Context->DynamicDependencies.Add(SubgraphTaskId);
 					return false;
 				}
 				else

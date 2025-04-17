@@ -96,11 +96,6 @@ namespace PCGGraphExecutor
 		true,
 		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
 
-	TAutoConsoleVariable<bool> CVarEnableDynamicDependencies(
-		TEXT("pcg.EnableDynamicDependencies"),
-		true,
-		TEXT("Support re-scheduling of paused tasks through dynamic dependencies"));
-
 	void ClearAsyncFlags(TSet<TObjectPtr<UObject>>& AsyncObjects)
 	{
 		// Remove Async Flags from Objects created in Async PCG Tasks so that they can get tracked by the GarbageCollector properly
@@ -3159,18 +3154,7 @@ namespace PCGGraphExecutor
 				FPCGTaskId GenerationTask = ComponentWithData->GetGenerationTaskId();
 				if (ensure(GenerationTask != InvalidPCGTaskId))
 				{
-					if(PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
-					{
-						InContext->DynamicDependencies.Add(ComponentWithData->GetGenerationTaskId());
-					}
-					else
-					{
-						FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->ExecutionSource.Get());
-						Params.bCanExecuteOnlyOnMainThread = false;
-						Params.ExecutionDependencies = { ComponentWithData->GetGenerationTaskId() };
-
-						InContext->ScheduleGeneric(Params);
-					}
+					InContext->DynamicDependencies.Add(ComponentWithData->GetGenerationTaskId());
 				}
 
 				return false;
@@ -3187,21 +3171,9 @@ namespace PCGGraphExecutor
 
 				// Wake up this task after graph has generated.
 				const FPCGTaskId GraphTaskId = ComponentWithData->GenerateLocalGetTaskId(GenTrigger, /*bForce=*/true);
-				
-				if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
-				{
-					InContext->DynamicDependencies.Add(GraphTaskId);
-				}
-				else
-				{
-					FPCGScheduleGenericParams Params(MoveTemp(WakeUpLambda), InContext->ExecutionSource.Get());
-					Params.bCanExecuteOnlyOnMainThread = false;
-					Params.ExecutionDependencies = { GraphTaskId };
-
-					Subsystem->ScheduleGeneric(Params);
-				}
 
 				// Update state and go to paused.
+				InContext->DynamicDependencies.Add(GraphTaskId);
 				InContext->bScheduledGraph = true;
 				InContext->bIsPaused = true;
 				return false;

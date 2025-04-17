@@ -16,11 +16,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGLoopElement"
 
-namespace PCGGraphExecutor
-{
-	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
-}
-
 #if WITH_EDITOR
 FText UPCGLoopSettings::GetDefaultNodeTitle() const
 {
@@ -321,41 +316,13 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->bIsPaused = true;
 
 			// In the case of a feedback loop we only need to depend on the last scheduled task since all other tasks depend on each other
-			if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+			if (bIsFeedbackLoop)
 			{
-				if (bIsFeedbackLoop)
-				{
-					Context->DynamicDependencies.Add(Context->SubgraphTaskIds.Last());
-				}
-				else
-				{
-					Context->DynamicDependencies.Append(Context->SubgraphTaskIds);
-				}
+				Context->DynamicDependencies.Add(Context->SubgraphTaskIds.Last());
 			}
 			else
 			{
-				Context->ScheduleGeneric(FPCGScheduleGenericParams(
-					[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // Normal execution: Wake up the current task
-					{
-						FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
-						if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
-						{
-							ContextPtr->bIsPaused = false;
-						}
-						return true;
-					},
-					[ContextHandle = Context->GetOrCreateHandle()](FPCGContext* NewContext) // On abort: wakeup and cancel, forget subgraphs
-					{
-						FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
-						if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
-						{
-							ContextPtr->bIsPaused = false;
-							ContextPtr->SubgraphTaskIds.Reset();
-							ContextPtr->OutputData.bCancelExecution = true;
-						}
-					},
-					Context->ExecutionSource.Get(),
-					Context->SubgraphTaskIds));
+				Context->DynamicDependencies.Append(Context->SubgraphTaskIds);
 			}
 
 			return false;

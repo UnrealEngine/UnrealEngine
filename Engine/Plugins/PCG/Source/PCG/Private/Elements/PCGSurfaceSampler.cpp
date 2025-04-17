@@ -22,11 +22,6 @@
 
 #define LOCTEXT_NAMESPACE "PCGSurfaceSamplerElement"
 
-namespace PCGGraphExecutor
-{
-	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
-}
-
 namespace PCGSurfaceSampler
 {
 	void FSurfaceSamplerParams::InitializeFromSettings(const UPCGSurfaceSamplerSettings* Settings)
@@ -565,17 +560,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
 
-			if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
+			FBox PrepareSpatialQueryBounds = EffectiveGridBounds;
+			if (OutState.SamplerData.bNeedsLocalTransformation)
 			{
-				FBox PrepareSpatialQueryBounds = EffectiveGridBounds;
-				if (OutState.SamplerData.bNeedsLocalTransformation)
-				{
-					// Transform the pre-projected bounds around the surface's origin from local to world space
-					PrepareSpatialQueryBounds = EffectiveGridBounds.TransformBy(OutState.SamplerData.PreProjectionTransform);
-				}
-
-				PrepareTasks.Append(GeneratingShape->PrepareForSpatialQuery(Context, PrepareSpatialQueryBounds));
+				// Transform the pre-projected bounds around the surface's origin from local to world space
+				PrepareSpatialQueryBounds = EffectiveGridBounds.TransformBy(OutState.SamplerData.PreProjectionTransform);
 			}
+
+			PrepareTasks.Append(GeneratingShape->PrepareForSpatialQuery(Context, PrepareSpatialQueryBounds));
 
 			// Assigning this here prevents the need to root
 			Outputs[IterationIndex].Data = OutState.OutputData;

@@ -38,11 +38,6 @@ static TAutoConsoleVariable<bool> CVarAllowActorReuse(
 	true,
 	TEXT("Controls whether PCG spawned actors can be reused and skipped when re-executing"));
 
-namespace PCGGraphExecutor
-{
-	extern TAutoConsoleVariable<bool> CVarEnableDynamicDependencies;
-}
-
 class FPCGSpawnActorPartitionByAttribute : public FPCGDataPartitionBase<FPCGSpawnActorPartitionByAttribute, TSubclassOf<AActor>>
 {
 public:
@@ -685,35 +680,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 	{
 		Context->bScheduledSubgraph = true;
 		Context->bIsPaused = true;
-
-		if (PCGGraphExecutor::CVarEnableDynamicDependencies.GetValueOnAnyThread())
-		{
-			Context->DynamicDependencies.Append(Context->SubgraphTaskIds);
-		}
-		else
-		{
-			Context->ScheduleGeneric(FPCGScheduleGenericParams(
-				[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // Normal execution: Wake up the current task
-				{
-					FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
-					if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
-					{
-						ContextPtr->bIsPaused = false;
-					}
-					return true;
-				},
-				[ContextHandle = Context->GetOrCreateHandle()](FPCGContext*) // On Abort: Wake up & cancel
-				{
-					FPCGContext::FSharedContext<FPCGSubgraphContext> SharedContext(ContextHandle);
-					if (FPCGSubgraphContext* ContextPtr = SharedContext.Get())
-					{
-						ContextPtr->bIsPaused = false;
-						ContextPtr->OutputData.bCancelExecution = true;
-					}
-				},
-				Context->ExecutionSource.Get(),
-				Context->SubgraphTaskIds));
-		}
+		Context->DynamicDependencies.Append(Context->SubgraphTaskIds);
 
 		return false;
 	}
