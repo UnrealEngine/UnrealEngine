@@ -268,7 +268,7 @@ void FMetalRHIBuffer::AllocateBuffer()
 	
 	METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("AllocBuffer: %llu, %llu"), AllocSize, Options)));
 	// Allocate one.
-	MTL::Buffer* BufferPtr = NS::TransferPtr(Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options));
+	MTL::Buffer* BufferPtr = Device.GetDevice()->newBuffer(AllocSize, (MTL::ResourceOptions) Options);
 	Buffer = FMetalBufferPtr(new FMetalBuffer(BufferPtr, FMetalBuffer::FreePolicy::Owner));
 	
 	METAL_FATAL_ASSERT(Buffer, TEXT("Failed to create buffer of size %u and resource options %u"), Size, (uint32)Options);

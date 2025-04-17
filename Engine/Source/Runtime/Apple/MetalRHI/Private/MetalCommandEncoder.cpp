@@ -299,8 +299,11 @@ void FMetalCommandEncoder::EndCommandBuffer(FMetalRHICommandContext* Context)
 #endif
 	
 #if ENABLE_METAL_GPUPROFILE && RHI_NEW_GPU_PROFILER == 0
-	CommandBufferStats->End(CommandBuffer->GetMTLCmdBuffer());
-	CommandBufferStats = nullptr;
+	if(CommandBufferStats)
+	{
+		CommandBufferStats->End(CommandBuffer->GetMTLCmdBuffer());
+		CommandBufferStats = nullptr;
+	}
 #endif
 	
 	CommandList.FinalizeCommandBuffer(CommandBuffer);
@@ -365,11 +368,7 @@ void FMetalCommandEncoder::BeginRenderCommandEncoding(FMetalCounterSampler* Samp
 {
 	check(RenderPassDesc);
 	check(CommandBuffer);
-	check(IsRenderCommandEncoderActive() == false && IsComputeCommandEncoderActive() == false && IsBlitCommandEncoderActive() == false
-#if METAL_RHI_RAYTRACING
-	 && IsAccelerationStructureCommandEncoderActive() == false
-#endif // METAL_RHI_RAYTRACING
-	);
+	check(!IsAnyCommandEncoderActive());
 	
 	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
 	if (bSupportsFences METAL_DEBUG_OPTION(|| Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelValidation))
@@ -422,6 +421,94 @@ void FMetalCommandEncoder::BeginRenderCommandEncoding(FMetalCounterSampler* Samp
 	}
 
 	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+}
+
+void FMetalCommandEncoder::BeginRenderCommandEncoding(MTL::RenderPassDescriptor* InRenderPassDesc, MTLParallelRenderCommandEncoderPtr ParallelEncoder)
+{
+	ResourceUsage.Empty();
+
+	RenderPassDesc = InRenderPassDesc;
+	RenderCommandEncoder = NS::TransferPtr(ParallelEncoder->renderCommandEncoder());
+	bIsParallelEncoding = true;
+	
+	EncoderNum++;
+
+	check(!EncoderFence);
+	NS::String* Label = nullptr;
+	
+	if(GetEmitDrawEvents())
+	{
+		Label = FStringToNSString(FString::Printf(TEXT("RenderEncoder: %s"), DebugGroups.Num() > 0 ? *NSStringToFString(DebugGroups.Last()) : TEXT("InitialPass")));
+		RenderCommandEncoder->setLabel(Label);
+		
+		for (NS::String* Group : DebugGroups)
+		{
+			RenderCommandEncoder->pushDebugGroup(Group);
+		}
+	}
+
+	//EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+}
+
+MTLParallelRenderCommandEncoderPtr FMetalCommandEncoder::BeginParallelRenderCommandEncoding(FMetalCounterSampler* Sampler)
+{
+	check(RenderPassDesc);
+	check(CommandBuffer);
+	check(!IsAnyCommandEncoderActive());
+	
+	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
+	if (bSupportsFences METAL_DEBUG_OPTION(|| Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelValidation))
+	{
+		CommandEncoderFence.FenceResources = MoveTemp(TransitionedResources);
+
+		// Update fence state if current pass and prologue pass render to the same render targets
+		MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc->colorAttachments();
+		for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
+		{
+			MTL::RenderPassColorAttachmentDescriptor* ColorDesc = ColorAttachments->object(i);
+			if (ColorDesc->texture())
+			{
+				FenceResource(ColorDesc->texture(), MTL::FunctionTypeFragment, true);
+			}
+		}
+		if (RenderPassDesc->depthAttachment()->texture())
+		{
+			FenceResource(RenderPassDesc->depthAttachment()->texture(), MTL::FunctionTypeFragment, true);
+		}
+		if (RenderPassDesc->stencilAttachment()->texture() && RenderPassDesc->stencilAttachment()->texture() != RenderPassDesc->depthAttachment()->texture())
+		{
+			FenceResource(RenderPassDesc->stencilAttachment()->texture(), MTL::FunctionTypeFragment, true);
+		}
+	}
+
+	// Clear Residency Cache (TODO: Move this to a separate function)
+	ResourceUsage.Empty();
+
+	if(Sampler)
+	{
+		CommandBuffer->AddCounterSample(Sampler->SetupStageCounters(RenderPassDesc));
+	}
+	
+	ParallelRenderCommandEncoder = NS::RetainPtr(CommandBuffer->GetMTLCmdBuffer()->parallelRenderCommandEncoder(RenderPassDesc));
+	EncoderNum++;
+
+	check(!EncoderFence);
+	NS::String* Label = nullptr;
+	
+	if(GetEmitDrawEvents())
+	{
+		Label = FStringToNSString(FString::Printf(TEXT("RenderEncoder: %s"), DebugGroups.Num() > 0 ? *NSStringToFString(DebugGroups.Last()) : TEXT("InitialPass")));
+		RenderCommandEncoder->setLabel(Label);
+		
+		for (NS::String* Group : DebugGroups)
+		{
+			RenderCommandEncoder->pushDebugGroup(Group);
+		}
+	}
+
+	EncoderFence = CommandList.GetCommandQueue().CreateFence(Label);
+	
+	return ParallelRenderCommandEncoder;
 }
 
 void FMetalCommandEncoder::BeginComputeCommandEncoding(MTL::DispatchType DispatchType, FMetalCounterSampler* Sampler)
@@ -546,7 +633,7 @@ void FMetalCommandEncoder::BeginAccelerationStructureCommandEncoding(void)
 }
 #endif // METAL_RHI_RAYTRACING
 
-TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding(void)
+TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding()
 {
 	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
 	TRefCountPtr<FMetalFence> Fence = nullptr;
@@ -558,49 +645,56 @@ TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding(void)
         {
             check(!bSupportsFences || EncoderFence);
             check(RenderPassDesc);
-                
-            MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc->colorAttachments();
-            for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
-            {
-                MTL::RenderPassColorAttachmentDescriptor* ColorAttachment = ColorAttachments->object(i);
-                if (ColorAttachment->texture())
-                {
-                    if (ColorAttachment->storeAction() == MTL::StoreActionUnknown)
-                    {
-                        MTL::StoreAction Action = ColorStoreActions[i];
-                        check(Action != MTL::StoreActionUnknown);
-                        RenderCommandEncoder->setColorStoreAction((MTL::StoreAction)Action, i);
-                    }
-                    // Recorded in case the epilogue pass renders to the same render targets
-                    TransitionResources(ColorAttachment->texture());
-                }
-            }
-            
-            if (RenderPassDesc->depthAttachment()->texture())
-            {
-                if (RenderPassDesc->depthAttachment()->storeAction() == MTL::StoreActionUnknown)
-                {
-                    MTL::StoreAction Action = DepthStoreAction;
-                    check(Action != MTL::StoreActionUnknown);
-                    RenderCommandEncoder->setDepthStoreAction((MTL::StoreAction)Action);
-                }
-                // Recorded in case the epilogue pass renders to the same render targets
-                TransitionResources(RenderPassDesc->depthAttachment()->texture());
-            }
-            if (RenderPassDesc->stencilAttachment()->texture())
-            {
-                if (RenderPassDesc->stencilAttachment()->storeAction() == MTL::StoreActionUnknown)
-                {
-                    MTL::StoreAction Action = StencilStoreAction;
-                    check(Action != MTL::StoreActionUnknown);
-                    RenderCommandEncoder->setStencilStoreAction((MTL::StoreAction)Action);
-                }
-                // Recorded in case the epilogue pass renders to the same render targets
-                if (RenderPassDesc->stencilAttachment()->texture() != RenderPassDesc->depthAttachment()->texture())
-                {
-                    TransitionResources(RenderPassDesc->stencilAttachment()->texture());
-                }
-            }
+			
+			if(!bIsParallelEncoding)
+			{
+				MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc->colorAttachments();
+				for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
+				{
+					MTL::RenderPassColorAttachmentDescriptor* ColorAttachment = ColorAttachments->object(i);
+					if (ColorAttachment->texture())
+					{
+						if (ColorAttachment->storeAction() == MTL::StoreActionUnknown)
+						{
+							MTL::StoreAction Action = ColorStoreActions[i];
+							check(Action != MTL::StoreActionUnknown);
+							RenderCommandEncoder->setColorStoreAction((MTL::StoreAction)Action, i);
+						}
+						// Recorded in case the epilogue pass renders to the same render targets
+						TransitionResources(ColorAttachment->texture());
+					}
+				}
+				
+				if (RenderPassDesc->depthAttachment()->texture())
+				{
+					if (RenderPassDesc->depthAttachment()->storeAction() == MTL::StoreActionUnknown)
+					{
+						MTL::StoreAction Action = DepthStoreAction;
+						check(Action != MTL::StoreActionUnknown);
+						RenderCommandEncoder->setDepthStoreAction((MTL::StoreAction)Action);
+					}
+					// Recorded in case the epilogue pass renders to the same render targets
+					TransitionResources(RenderPassDesc->depthAttachment()->texture());
+				}
+				if (RenderPassDesc->stencilAttachment()->texture())
+				{
+					if (RenderPassDesc->stencilAttachment()->storeAction() == MTL::StoreActionUnknown)
+					{
+						MTL::StoreAction Action = StencilStoreAction;
+						check(Action != MTL::StoreActionUnknown);
+						RenderCommandEncoder->setStencilStoreAction((MTL::StoreAction)Action);
+					}
+					// Recorded in case the epilogue pass renders to the same render targets
+					if (RenderPassDesc->stencilAttachment()->texture() != RenderPassDesc->depthAttachment()->texture())
+					{
+						TransitionResources(RenderPassDesc->stencilAttachment()->texture());
+					}
+				}
+			}
+			else
+			{
+				check(!CommandBuffer);
+			}
 
             // Wait the prologue fence
             {
@@ -622,8 +716,73 @@ TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding(void)
             RenderCommandEncoder->endEncoding();
             RenderCommandEncoder.reset();
             EncoderFence = nullptr;
+			bIsParallelEncoding = false;
         }
     }
+	else if(IsParallelRenderCommandEncoderActive())
+	{
+		if (ParallelRenderCommandEncoder)
+		{
+			check(!bSupportsFences || EncoderFence);
+			check(RenderPassDesc);
+				
+			MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc->colorAttachments();
+			for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
+			{
+				MTL::RenderPassColorAttachmentDescriptor* ColorAttachment = ColorAttachments->object(i);
+				if (ColorAttachment->texture())
+				{
+					if (ColorAttachment->storeAction() == MTL::StoreActionUnknown)
+					{
+						MTL::StoreAction Action = ColorStoreActions[i];
+						check(Action != MTL::StoreActionUnknown);
+						ParallelRenderCommandEncoder->setColorStoreAction((MTL::StoreAction)Action, i);
+					}
+					// Recorded in case the epilogue pass renders to the same render targets
+					TransitionResources(ColorAttachment->texture());
+				}
+			}
+			
+			if (RenderPassDesc->depthAttachment()->texture())
+			{
+				if (RenderPassDesc->depthAttachment()->storeAction() == MTL::StoreActionUnknown)
+				{
+					MTL::StoreAction Action = DepthStoreAction;
+					check(Action != MTL::StoreActionUnknown);
+					ParallelRenderCommandEncoder->setDepthStoreAction((MTL::StoreAction)Action);
+				}
+				// Recorded in case the epilogue pass renders to the same render targets
+				TransitionResources(RenderPassDesc->depthAttachment()->texture());
+			}
+			if (RenderPassDesc->stencilAttachment()->texture())
+			{
+				if (RenderPassDesc->stencilAttachment()->storeAction() == MTL::StoreActionUnknown)
+				{
+					MTL::StoreAction Action = StencilStoreAction;
+					check(Action != MTL::StoreActionUnknown);
+					ParallelRenderCommandEncoder->setStencilStoreAction((MTL::StoreAction)Action);
+				}
+				// Recorded in case the epilogue pass renders to the same render targets
+				if (RenderPassDesc->stencilAttachment()->texture() != RenderPassDesc->depthAttachment()->texture())
+				{
+					TransitionResources(RenderPassDesc->stencilAttachment()->texture());
+				}
+			}
+
+			{
+				EMetalFenceWaitStage::Type FenceWaitStage = CommandEncoderFence.BarrierScope.GetFenceWaitStage();
+				check(!CommandEncoderFence.Fence);
+				CommandEncoderFence.Reset();
+			}
+
+			Fence = EncoderFence;
+			UpdateFence(EncoderFence);
+			
+			ParallelRenderCommandEncoder->endEncoding();
+			ParallelRenderCommandEncoder.reset();
+			EncoderFence = nullptr;
+		}
+	}
     else if(IsComputeCommandEncoderActive())
     {
         check(!bSupportsFences || EncoderFence);
@@ -706,11 +865,8 @@ TRefCountPtr<FMetalFence> FMetalCommandEncoder::EndEncoding(void)
 
 void FMetalCommandEncoder::UpdateFence(FMetalFence* Fence)
 {
-	check(IsRenderCommandEncoderActive() || IsComputeCommandEncoderActive() || IsBlitCommandEncoderActive()
-#if METAL_RHI_RAYTRACING
-		|| IsAccelerationStructureCommandEncoderActive()
-#endif // METAL_RHI_RAYTRACING
-	);
+	check(IsAnyCommandEncoderActive());
+	
 	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
 	if ((bSupportsFences METAL_DEBUG_OPTION(|| Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelValidation)) && Fence)
 	{
@@ -735,11 +891,8 @@ void FMetalCommandEncoder::UpdateFence(FMetalFence* Fence)
 
 void FMetalCommandEncoder::WaitForFence(FMetalFence* Fence)
 {
-	check(IsRenderCommandEncoderActive() || IsComputeCommandEncoderActive() || IsBlitCommandEncoderActive()
-#if METAL_RHI_RAYTRACING
-		|| IsAccelerationStructureCommandEncoderActive()
-#endif
-	);
+	check(IsAnyCommandEncoderActive());
+
 	static bool bSupportsFences = Device.SupportsFeature(EMetalFeaturesFences);
 	if ((bSupportsFences METAL_DEBUG_OPTION(|| Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelValidation)) && Fence)
 	{

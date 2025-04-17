@@ -28,8 +28,6 @@ static TAutoConsoleVariable<int32> CVarMetalRHIUseSubmissionThread(
 #define METAL_USE_INTERRUPT_THREAD 1
 #define METAL_USE_SUBMISSION_THREAD 1
 
-TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FMetalSyncPoint::MemoryPool;
-
 class FMetalThread final : private FRunnable
 {
 public:
@@ -154,9 +152,6 @@ void FMetalDynamicRHI::ShutdownSubmissionPipe()
 	}
 }
 
-struct FMetalFinalizedCommands final : public IRHIPlatformCommandList, public TArray<FMetalPayload*> 
-{};
-
 static TLockFreePointerListUnordered<FMetalRHIUploadContext, PLATFORM_CACHE_LINE_SIZE> MetalUploadContextPool;
 
 IRHIUploadContext* FMetalDynamicRHI::RHIGetUploadContext()
@@ -204,6 +199,20 @@ void FMetalDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 		
 		Output[Context->GetPipeline()] = new FMetalFinalizedCommands(MoveTemp(Commands));
 	}
+}
+
+IRHIPlatformCommandList* FMetalDynamicRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
+{
+	FMetalFinalizedCommands* Commands = new FMetalFinalizedCommands;
+	
+	FMetalRHICommandContext* CmdContext = static_cast<FMetalRHICommandContext*>(Context);
+	CmdContext->Finalize(*Commands);
+	
+	CmdContext->ResetContext();
+	
+	MetalCommandContextPool.Push(CmdContext);
+	
+	return Commands;
 }
 
 void FMetalDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)

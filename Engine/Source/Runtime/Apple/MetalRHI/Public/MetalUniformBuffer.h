@@ -43,12 +43,6 @@ public:
 
 	void Update(const void* Contents);
 
-    // Prepares this uniform buffer for binding.
-    // You MUST call this before binding it.
-    // If this is a UB that was created before the current frame the data on the GPU will
-    // not be correct until this function returns.
-    void PrepareToBind();
-
 private:
 	// Copies the RDG resources to a resource table for a deferred update on the RHI thread.
 	void CopyResourceTable(const void* Contents, TArray<TRefCountPtr<FRHIResource> >& OutResourceTable) const;

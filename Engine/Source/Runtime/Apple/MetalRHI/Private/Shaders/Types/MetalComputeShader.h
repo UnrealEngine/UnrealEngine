@@ -37,4 +37,6 @@ public:
 private:
 	// the state object for a compute shader
 	FMetalShaderPipelinePtr Pipeline;
+	
+	FCriticalSection PipelineCS;
 };

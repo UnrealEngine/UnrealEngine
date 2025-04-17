@@ -13,7 +13,6 @@
 
 #pragma mark - Metal RHI Compute Shader Class
 
-
 FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
 	: TMetalBaseShader<FRHIComputeShader, SF_Compute>(Device)
 	, NumThreadsX(0)
@@ -43,6 +42,8 @@ FMetalComputeShader::~FMetalComputeShader()
 
 FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 {
+	FScopeLock Lock(&PipelineCS);
+	
 	if (!Pipeline)
 	{
         MTL_SCOPED_AUTORELEASE_POOL;
@@ -116,6 +117,7 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 
 		Pipeline = FMetalShaderPipelinePtr(new FMetalShaderPipeline(Device));
 		Pipeline->ComputePipelineState = Kernel;
+		check(Pipeline->ComputePipelineState);
 #if METAL_DEBUG_OPTIONS
         if(Reflection)
         {
@@ -135,6 +137,7 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 		METAL_DEBUG_OPTION(FMemory::Memzero(Pipeline->ResourceMask, sizeof(Pipeline->ResourceMask)));
 	}
 	check(Pipeline);
+	check(Pipeline->ComputePipelineState);
 
 	return FMetalShaderPipelinePtr(Pipeline);
 }

@@ -123,7 +123,7 @@ public:
 		{
 			BeginEvent->CPUTimestamp = CPUTimestamp;
 		}
-
+		BeginEvents.Reset();
 		Destination.Append(MoveTemp(EventStream));
 	}
 #endif

@@ -46,6 +46,17 @@ static TAutoConsoleVariable<int32> CVarUseIOSRHIThread(
 													ECVF_Default | ECVF_RenderThreadSafe
 													);
 
+static TAutoConsoleVariable<int32> CVarMetalParallel(
+													TEXT("r.Metal.Parallel"),
+													0,
+													TEXT("Controls Parallel Translate support for MacOS/IOS:\n")
+													TEXT("\t0: No Parallel support.\n")
+													TEXT("\t1: Parallel enabled.\n")
+													TEXT("Default is 0."),
+													ECVF_Default | ECVF_RenderThreadSafe
+													);
+
+
 // If precaching is active we should not need the file cache.
 // however, precaching and filecache are compatible with each other, there maybe some scenarios in which both could be used.
 static TAutoConsoleVariable<bool> CVarEnableMetalPSOFileCacheWhenPrecachingActive(
@@ -589,7 +600,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	{
 		GRHISupportsRHIThread = FParse::Param(FCommandLine::Get(),TEXT("rhithread")) || (CVarUseIOSRHIThread.GetValueOnAnyThread() > 0);
 	}
-	GRHISupportsParallelRHIExecute = FParse::Param(FCommandLine::Get(),TEXT("rhiparallel"));
+	
+	bool bSupportsParallel = CVarMetalParallel.GetValueOnAnyThread() || FParse::Param(FCommandLine::Get(),TEXT("rhiparallel"));
+	
+	GRHISupportsParallelRHIExecute = bSupportsParallel;
+	GRHIParallelRHIExecuteChildWait = true;
+	GRHIParallelRHIExecuteParentWait = true;
+	GRHISupportsParallelRenderPasses = bSupportsParallel;
 	
 	if (FPlatformMisc::IsDebuggerPresent() && UE_BUILD_DEBUG)
 	{
@@ -920,8 +937,8 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
 	}
 	
-		GPixelFormats[PF_DepthStencil		].PlatformFormat	= (uint32)MTL::PixelFormatDepth32Float_Stencil8;
-		GPixelFormats[PF_DepthStencil		].BlockBytes		= 4;
+	GPixelFormats[PF_DepthStencil		].PlatformFormat	= (uint32)MTL::PixelFormatDepth32Float_Stencil8;
+	GPixelFormats[PF_DepthStencil		].BlockBytes		= 4;
 
 	GPixelFormats[PF_DepthStencil		].Supported			= true;
 	GPixelFormats[PF_ShadowDepth		].PlatformFormat	= (uint32)MTL::PixelFormatDepth16Unorm;
@@ -1599,6 +1616,22 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 	}
 	
 	Context->ResetContext();
+	
+	return static_cast<IRHIComputeContext*>(Context);
+}
+
+IRHIComputeContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+{
+	check(GRHISupportsParallelRHIExecute);
+	
+	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
+	if (!Context)
+	{
+		Context = new FMetalRHICommandContext(*Device, nullptr);
+	}
+	
+	Context->ResetContext();
+	Context->SetupParallelContext(&ParallelRenderPass);
 	
 	return static_cast<IRHIComputeContext*>(Context);
 }

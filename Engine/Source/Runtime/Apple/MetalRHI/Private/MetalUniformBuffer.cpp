@@ -6,10 +6,12 @@
 
 #include "MetalUniformBuffer.h"
 #include "MetalRHIPrivate.h"
+#include "MetalDynamicRHI.h"
 #include "MetalTempAllocator.h"
 #include "MetalDevice.h"
 #include "ShaderParameterStruct.h"
 #include "RHIUniformBufferDataShared.h"
+#include "Misc/ScopeLock.h"
 
 #pragma mark Suballocated Uniform Buffer Implementation
 
@@ -27,6 +29,7 @@ FMetalSuballocatedUniformBuffer::FMetalSuballocatedUniformBuffer(FMetalDevice& I
 	{
         UE::RHICore::UpdateUniformBufferConstants(Shadow, Contents, GetLayout());
 		CopyResourceTable(Contents, ResourceTable);
+		PushToGPUBacking(Shadow);
 	}
 }
 
@@ -34,7 +37,8 @@ FMetalSuballocatedUniformBuffer::~FMetalSuballocatedUniformBuffer()
 {
 	if(BackingBuffer)
 	{
-		BackingBuffer = nullptr;
+		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
+		BackingBuffer.Reset();
 	}
 	
 	FMemory::Free(Shadow);
@@ -54,7 +58,14 @@ void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
 {    
 	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();
 	
-	BackingBuffer = Allocator->Allocate(GetSize());
+	if(BackingBuffer)
+	{
+		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
+		BackingBuffer.Reset();
+	}
+	
+	FMetalPooledBufferArgs ArgsCPU(&Device, GetSize(), BUF_Static, MTL::StorageModeShared);
+	BackingBuffer = Device.CreatePooledBuffer(ArgsCPU);
 	
 	if(!BackingBuffer)
 	{
@@ -64,17 +75,6 @@ void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
 	uint8* ConstantSpace = reinterpret_cast<uint8*>(BackingBuffer->Contents());
 	FMemory::Memcpy(ConstantSpace, Contents, GetSize());
 	LastFrameUpdated = Device.GetFrameNumberRHIThread();
-}
-
-// Because we can create a uniform buffer on frame N and may not bind it until frame N+10
-// we need to keep a copy of the most recent data. Then when it's time to bind this
-// uniform buffer we can push the data into the GPU backing.
-void FMetalSuballocatedUniformBuffer::PrepareToBind()
-{
-    if(!LastFrameUpdated || LastFrameUpdated < Device.GetFrameNumberRHIThread())
-    {
-        PushToGPUBacking(Shadow);
-    }
 }
 
 void FMetalSuballocatedUniformBuffer::CopyResourceTable(const void* Contents, TArray<TRefCountPtr<FRHIResource> >& OutResourceTable) const

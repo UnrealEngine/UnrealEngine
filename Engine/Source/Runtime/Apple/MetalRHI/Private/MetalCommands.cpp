@@ -114,7 +114,6 @@ static void SetUniformBufferInternal(FMetalStateCache& StateCache, FMetalShaderD
     if ((Bindings.ConstantBuffers) & (1 << BufferIndex))
     {
         FMetalUniformBuffer* UB = ResourceCast(UBRHI);
-        UB->PrepareToBind();
 #if METAL_USE_METAL_SHADER_CONVERTER
         if (IsMetalBindlessEnabled())
         {
@@ -197,8 +196,10 @@ void FMetalRHICommandContext::RHISetComputePipelineState(FRHIComputePipelineStat
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 	
+	check(!bWithinRenderPass);
+	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
-	if(!bWithinRenderPass && IsMetalBindlessEnabled())
+	if(IsMetalBindlessEnabled())
 	{
 		Device.GetBindlessDescriptorManager()->UpdateDescriptorsWithGPU(this);
 	}
@@ -853,7 +854,6 @@ void FMetalRHICommandContext::PrepareToRender(uint32 PrimitiveType)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalPrepareToRenderTime);
 	
-	check(CurrentEncoder.GetCommandBuffer());
 	check(CurrentEncoder.IsRenderCommandEncoderActive());
 	
 	// Set raster state
@@ -994,7 +994,6 @@ void FMetalRHICommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffe
     
     if (Device.SupportsFeature(EMetalFeaturesIndirectBuffer))
     {
-		check(CurrentEncoder.GetCommandBuffer());
 		check(CurrentEncoder.IsRenderCommandEncoderActive());
 		
         SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
@@ -1088,7 +1087,6 @@ void FMetalRHICommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferRHI
 	SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
 	checkf(GRHISupportsBaseVertexIndex || BaseVertexIndex == 0, TEXT("BaseVertexIndex must be 0, see GRHISupportsBaseVertexIndex"));
 	checkf(GRHISupportsFirstInstance || FirstInstance == 0, TEXT("FirstInstance must be 0, see GRHISupportsFirstInstance"));
-	check(CurrentEncoder.GetCommandBuffer());
 	check(CurrentEncoder.IsRenderCommandEncoderActive());
 	
 	EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();
@@ -1194,7 +1192,6 @@ void FMetalRHICommandContext::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRHI,
 	if (Device.SupportsFeature(EMetalFeaturesIndirectBuffer))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
-		check(CurrentEncoder.GetCommandBuffer());
 		check(CurrentEncoder.IsRenderCommandEncoderActive());
 		
 		EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();
@@ -1262,7 +1259,6 @@ void FMetalRHICommandContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexB
 	if (Device.SupportsFeature(EMetalFeaturesIndirectBuffer))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MetalDrawCallTime);
-		check(CurrentEncoder.GetCommandBuffer());
 		check(CurrentEncoder.IsRenderCommandEncoderActive());
 		
 		EPrimitiveType PrimitiveType = StateCache.GetPrimitiveType();

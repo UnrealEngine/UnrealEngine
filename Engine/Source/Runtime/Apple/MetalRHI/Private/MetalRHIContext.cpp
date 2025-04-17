@@ -70,6 +70,23 @@ void FMetalRHICommandContext::ResetContext()
 	StateCache.InvalidateRenderTargets();	
 }
 
+void FMetalRHICommandContext::SetupParallelContext(const FRHIParallelRenderPassInfo* InRenderPassInfo)
+{
+	FMetalParallelRenderPassInfo* ParallelInfo = static_cast<FMetalParallelRenderPassInfo*>(InRenderPassInfo->RHIPlatformData);
+	
+	CurrentEncoder.BeginRenderCommandEncoding(ParallelInfo->RenderPassDesc, ParallelInfo->ParallelEncoder);
+	
+	RenderPassInfo = *static_cast<const FRHIRenderPassInfo*>(InRenderPassInfo);
+	RenderPassDesc = ParallelInfo->RenderPassDesc;
+	
+	StateCache.StartRenderPass(RenderPassInfo, nullptr, RenderPassDesc, true);
+
+	StateCache.SetRenderTargetsActive(true);
+	StateCache.SetRenderStoreActions(CurrentEncoder, false);
+	
+	bWithinRenderPass = true;
+}
+
 static uint32_t MAX_COLOR_RENDER_TARGETS_PER_DESC = 8;
 
 void FMetalRHICommandContext::BeginComputeEncoder()
@@ -160,6 +177,97 @@ void FMetalRHICommandContext::EndBlitEncoder()
 	StateCache.SetRenderTargetsActive(false);
 }
 
+void FMetalRHICommandContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName)
+{
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if(IsMetalBindlessEnabled())
+	{
+		check(!bWithinRenderPass);
+		Device.GetBindlessDescriptorManager()->UpdateDescriptorsWithGPU(this);
+	}
+#endif
+	
+	RenderPassInfo = *StaticCastSharedPtr<FRHIRenderPassInfo>(InInfo);
+	
+	ParallelRenderPassInfo = new FMetalParallelRenderPassInfo; 
+	InInfo->RHIPlatformData = ParallelRenderPassInfo;
+	
+	if (!CurrentEncoder.GetCommandBuffer())
+	{
+		StartCommandBuffer();
+		check(CurrentEncoder.GetCommandBuffer());
+	}
+	
+	check(CurrentEncoder.GetCommandBuffer());
+	
+	StateCache.SetStateDirty();
+	StateCache.SetRenderTargetsActive(true);
+	
+	FMetalQueryBuffer* VisBuffer = nullptr;
+	if(RenderPassInfo.NumOcclusionQueries > 0)
+	{
+		VisBuffer = QueryBuffer->AcquireQueryBuffer(RenderPassInfo.NumOcclusionQueries);
+	}
+		
+	StateCache.StartRenderPass(RenderPassInfo, VisBuffer, nullptr, false);
+	RenderPassDesc = StateCache.GetRenderPassDescriptor();
+	
+	check(!CurrentEncoder.IsAnyCommandEncoderActive());
+	check(IsInParallelRenderingThread());
+	
+	CurrentEncoder.SetRenderPassDescriptor(RenderPassDesc);
+	bool bUseStageCounterSamples = Device.SupportsFeature(EMetalFeaturesStageCounterSampling);
+	MTLParallelRenderCommandEncoderPtr Encoder = CurrentEncoder.BeginParallelRenderCommandEncoding(bUseStageCounterSamples ? Device.GetCounterSampler() : nullptr);
+	
+	ParallelRenderPassInfo->ParallelEncoder = Encoder;
+	ParallelRenderPassInfo->RenderPassDesc = RenderPassDesc;
+	
+	if (CurrentEncoderFence)
+	{
+		CurrentEncoder.WaitForFence(CurrentEncoderFence);
+		CurrentEncoderFence = nullptr;
+	}
+
+	StateCache.SetRenderStoreActions(CurrentEncoder);
+	
+	bWithinRenderPass = true;
+	
+	// Set the viewport to the full size of render target 0.
+	if (RenderPassInfo.ColorRenderTargets[0].RenderTarget)
+	{
+		const FRHIRenderPassInfo::FColorEntry& RenderTargetView = RenderPassInfo.ColorRenderTargets[0];
+		FMetalSurface* RenderTarget = GetMetalSurfaceFromRHITexture(RenderTargetView.RenderTarget);
+
+		uint32 Width = FMath::Max((uint32)(RenderTarget->Texture->width() >> RenderTargetView.MipIndex), (uint32)1);
+		uint32 Height = FMath::Max((uint32)(RenderTarget->Texture->height() >> RenderTargetView.MipIndex), (uint32)1);
+
+		RHISetViewport(0.0f, 0.0f, 0.0f, (float)Width, (float)Height, 1.0f);
+	}
+}
+
+void FMetalRHICommandContext::RHIEndParallelRenderPass()
+{
+	check(bWithinRenderPass);
+
+	StateCache.FlushVisibilityResults(CurrentEncoder);
+	
+	CurrentEncoder.EndEncoding();
+	
+	// Uses a Blit encoder so need to run after end encoding 
+	UE::RHICore::ResolveRenderPassTargets(RenderPassInfo, [this](UE::RHICore::FResolveTextureInfo Info)
+	{
+		ResolveTexture(Info);
+	});
+	
+	StateCache.SetRenderTargetsActive(false);
+	RenderPassDesc = nullptr;
+	bWithinRenderPass = false;
+	
+	delete ParallelRenderPassInfo;
+}
+
 void FMetalRHICommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 {	
     MTL_SCOPED_AUTORELEASE_POOL;
@@ -188,12 +296,10 @@ void FMetalRHICommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInf
 	{
 		VisBuffer = QueryBuffer->AcquireQueryBuffer(InInfo.NumOcclusionQueries);
 	}
-		
-	StateCache.StartRenderPass(InInfo, VisBuffer);
+	
+	StateCache.StartRenderPass(InInfo, VisBuffer, nullptr, false);
 	
 	RenderPassDesc = StateCache.GetRenderPassDescriptor();
-	
-	check(IsInParallelRenderingThread());
 	
 	if(!CurrentEncoder.IsRenderCommandEncoderActive())
 	{
@@ -237,7 +343,6 @@ void FMetalRHICommandContext::RHIEndRenderPass()
 	StateCache.FlushVisibilityResults(CurrentEncoder);
 	
 	CurrentEncoderFence = CurrentEncoder.EndEncoding();
-	bWithinRenderPass = false;
 	
 	// Uses a Blit encoder so need to run after end encoding 
 	UE::RHICore::ResolveRenderPassTargets(RenderPassInfo, [this](UE::RHICore::FResolveTextureInfo Info)
@@ -245,6 +350,9 @@ void FMetalRHICommandContext::RHIEndRenderPass()
 		ResolveTexture(Info);
 	});
 	
+	bWithinRenderPass = false;
+
+	StateCache.EndRenderPass();
 	StateCache.SetRenderTargetsActive(false);
 	RenderPassDesc = nullptr;
 }
@@ -425,9 +533,17 @@ void FMetalRHICommandContext::Finalize(TArray<FMetalPayload*>& OutPayloads)
 {
 	if(CurrentEncoder.IsAnyCommandEncoderActive())
 	{
-		CurrentEncoderFence = CurrentEncoder.EndEncoding();
+		if(CurrentEncoder.IsRenderCommandEncoderActive())
+		{
+			RHIEndRenderPass();
+		}
+		else
+		{
+			CurrentEncoder.EndEncoding();
+		}
 	}
 	
+	// No command buffer if we are running parallel
 	if (CurrentEncoder.GetCommandBuffer())
 	{
 		EndCommandBuffer();
@@ -495,7 +611,6 @@ void FMetalRHICommandContext::StartCommandBuffer()
 {
 	check(!CurrentEncoder.GetCommandBuffer());
 	
-	// Begin the render pass frame.
 	CurrentEncoder.StartCommandBuffer();
 	
 #if RHI_NEW_GPU_PROFILER
@@ -602,6 +717,41 @@ void FMetalRHICommandContext::FlushProfilerStats()
 	}
 }
 #endif
+
+void FMetalRHICommandContext::FlushCommands(EMetalFlushFlags FlushFlags)
+{
+	FMetalSyncPointRef SyncPoint;
+	if (EnumHasAnyFlags(FlushFlags, EMetalFlushFlags::WaitForCompletion))
+	{
+		SyncPoint = FMetalSyncPoint::Create(EMetalSyncPointType::GPUAndCPU);
+		SignalSyncPoint(SyncPoint);
+	}
+
+	FGraphEventRef SubmissionEvent;
+	if (EnumHasAnyFlags(FlushFlags, EMetalFlushFlags::WaitForSubmission))
+	{
+		SubmissionEvent = FGraphEvent::CreateGraphEvent();
+		GetPayload(EPhase::Signal)->SubmissionEvent = SubmissionEvent;
+	}
+
+	FMetalFinalizedCommands* FinalizedPayloads = new FMetalFinalizedCommands;
+	Finalize(*FinalizedPayloads);
+
+	FDynamicRHI::FRHISubmitCommandListsArgs Args;
+	Args.CommandLists.Add(FinalizedPayloads);
+	FMetalDynamicRHI::Get().RHISubmitCommandLists(MoveTemp(Args));
+
+	if (SyncPoint)
+	{
+		SyncPoint->Wait();
+	}
+
+	if (SubmissionEvent && !SubmissionEvent->IsComplete())
+	{
+		SCOPED_NAMED_EVENT_TEXT("Submission_Wait", FColor::Turquoise);
+		SubmissionEvent->Wait();
+	}
+}
 
 FMetalRHIUploadContext::FMetalRHIUploadContext(FMetalDevice& Device)
 {

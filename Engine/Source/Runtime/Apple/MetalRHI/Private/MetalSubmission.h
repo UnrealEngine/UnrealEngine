@@ -66,8 +66,6 @@ class FMetalSyncPoint final : public FThreadSafeRefCountedObject
 	friend FMetalCommandQueue;
 	friend FMetalRHICommandContext;
 	
-	static TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> MemoryPool;
-
 	// No copying or moving
 	FMetalSyncPoint(FMetalSyncPoint const&) = delete;
 	FMetalSyncPoint(FMetalSyncPoint&&) = delete;

@@ -31,4 +31,6 @@ void FMetalDynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, F
 	{
 		UniformBuffer->Update(SrcContents);
 	});
+	
+	RHICmdList.RHIThreadFence(true);
 }

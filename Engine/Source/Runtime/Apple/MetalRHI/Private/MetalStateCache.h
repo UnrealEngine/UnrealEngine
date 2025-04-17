@@ -147,26 +147,18 @@ public:
 	 * @param Index The index to modify.
 	 */
 	void SetShaderSamplerState(EMetalShaderStages const Frequency, FMetalSamplerState* const Sampler, NS::UInteger const Index);
-
+	
 	void SetShaderResourceView(EMetalShaderStages ShaderStage, uint32 BindIndex, FMetalShaderResourceView* SRV);
-	
 	void SetShaderUnorderedAccessView(EMetalShaderStages ShaderStage, uint32 BindIndex, FMetalUnorderedAccessView* UAV);
-
 	void SetStateDirty(void);
-	
 	void SetShaderBufferDirty(EMetalShaderStages const Frequency, NS::UInteger const Index);
-	
-	void SetRenderStoreActions(FMetalCommandEncoder& CommandEncoder, bool const bConditionalSwitch);
-	
+	void SetRenderStoreActions(FMetalCommandEncoder& CommandEncoder, bool const bConditionalSwitch = false);
 	void SetRenderState(FMetalCommandEncoder& CommandEncoder);
-
 	void CommitRenderResources(FMetalCommandEncoder* Raster);
-
 	void CommitComputeResources(FMetalCommandEncoder* Compute);
-	
 	void CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, FMetalCommandEncoder& CommandEncoder);
-	
-	bool StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBuffer* QueryBuffer);
+	void StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBuffer* QueryBuffer, MTL::RenderPassDescriptor* InDesc, bool bInIsParallelContext);
+	void EndRenderPass();
 	
 	FMetalShaderParameterCache& GetShaderParameters(EMetalShaderStages const Stage) { return ShaderParameters[Stage]; }
 	FLinearColor const& GetBlendFactor() const { return BlendFactor; }
@@ -188,6 +180,7 @@ public:
 	bool HasValidDepthStencilSurface() const { return IsValidRef(DepthStencilSurface); }
 
 	MTL::RenderPassDescriptor* GetRenderPassDescriptor(void) const { return RenderPassDesc; }
+	
 	uint32 GetSampleCount(void) const { return SampleCount; }
 	FMetalShaderPipeline* GetPipelineState() const;
 	EPrimitiveType GetPrimitiveType();
@@ -354,6 +347,7 @@ private:
 	bool bHasValidRenderTarget;
 	bool bHasValidColorTarget;
     bool bImmediate;
+	bool bIsParallelContext = false;
 };
 
 class FMetalRenderPassDescriptorPool

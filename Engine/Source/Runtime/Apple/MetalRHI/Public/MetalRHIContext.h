@@ -23,6 +23,24 @@ namespace MetalRHIVisionOS
 }
 #endif
 
+struct FMetalParallelRenderPassInfo
+{
+	MTLParallelRenderCommandEncoderPtr ParallelEncoder;
+	MTL::RenderPassDescriptor* RenderPassDesc = nullptr;
+};
+
+enum class EMetalFlushFlags
+{
+	None = 0,
+
+	// Block the calling thread until the submission thread has dispatched all work.
+	WaitForSubmission = 1,
+
+	// Both the calling thread until the GPU has signaled completion of all dispatched work.
+	WaitForCompletion = 2
+};
+ENUM_CLASS_FLAGS(EMetalFlushFlags)
+
 /** The interface RHI command context. */
 class FMetalRHICommandContext : public IRHICommandContext
 {
@@ -143,6 +161,9 @@ public:
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions);
 	virtual void RHIEndTransitions(TArrayView<const FRHITransition*> Transitions);
 
+	virtual void RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName) final override;
+	virtual void RHIEndParallelRenderPass() final override;
+	
 	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) final override;
 	virtual void RHIEndRenderPass() final override;
 	
@@ -188,7 +209,8 @@ public:
 	void PrepareToRender(uint32 PrimitiveType);
 	bool PrepareToDraw(uint32 PrimitiveType);
 	void PrepareToDispatch();
-
+	void SetupParallelContext(const FRHIParallelRenderPassInfo* ParallelRenderPassInfo);
+	
 	void Finalize(TArray<FMetalPayload*>& OutPayloads);
 	
 	enum class EPhase
@@ -312,6 +334,8 @@ public:
 	void FlushProfilerStats();
 #endif
 	
+	void FlushCommands(EMetalFlushFlags Flags);
+	
 protected:
 	FMetalDevice& Device;
 	
@@ -348,6 +372,8 @@ protected:
 
 	// A sync point signaled when all payloads in this context have completed.
 	FMetalSyncPointRef ContextSyncPoint;
+	
+	FMetalParallelRenderPassInfo* ParallelRenderPassInfo;
 	
 private:
 	void RHIClearMRT(bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);

@@ -242,7 +242,7 @@ void FMetalBindlessDescriptorManager::BindResource(FRHIDescriptorHandle Descript
 #if !USE_DESCRIPTOR_BUFFER_COPY && !USE_CPU_DESCRIPTOR_COPY
 	if(GIsRHIInitialized)
 	{
-		FScopeLock ScopeLock(&ComputeDescriptorCS);
+		FScopeLock ScopeLock(&StandardResources.UpdateCS);
 		
 		StandardResources.ComputeDescriptorEntries.Add(DescriptorData);
 		StandardResources.ComputeDescriptorIndices.Add(DescriptorHandle.GetIndex());
@@ -270,7 +270,7 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithGPU(FMetalRHICommandC
 void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCopy(FMetalRHICommandContext* Context)
 {
 #if !USE_CPU_DESCRIPTOR_COPY
-	FScopeLock ScopeLock(&ComputeDescriptorCS);
+	FScopeLock ScopeLock(&StandardResources.UpdateCS);
 	
 	if(!StandardResources.DescriptorsDirty)
 	{
@@ -311,7 +311,7 @@ void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCopy(FMetalRHICommand
 
 void FMetalBindlessDescriptorManager::UpdateDescriptorsWithCompute()
 {
-	FScopeLock ScopeLock(&ComputeDescriptorCS);
+	FScopeLock ScopeLock(&StandardResources.UpdateCS);
 	
 	TResourceArray<IRDescriptorTableEntry> ComputeDescriptorEntriesCopy = MoveTemp(StandardResources.ComputeDescriptorEntries);
 	TResourceArray<uint32_t> ComputeDescriptorIndicesCopy = MoveTemp(StandardResources.ComputeDescriptorIndices);
@@ -418,7 +418,7 @@ void FMetalBindlessDescriptorManager::BindTexture(FRHICommandListBase& RHICmdLis
 	
 	RHICmdList.EnqueueLambda([this, InUpdateType=UpdateType, Data=DescriptorData, Handle=DescriptorHandle](FRHICommandListBase&)
 	{
-		FScopeLock ScopeLock(&ComputeDescriptorCS);
+		FScopeLock ScopeLock(&StandardResources.UpdateCS);
 		if(InUpdateType == EDescriptorUpdateType_Immediate)
 		{
 			StandardResources.UpdateDescriptor(Handle, Data);
@@ -429,6 +429,8 @@ void FMetalBindlessDescriptorManager::BindTexture(FRHICommandListBase& RHICmdLis
 			StandardResources.ComputeDescriptorIndices.Add(Handle.GetIndex());
 		}
 	});
+	
+	RHICmdList.RHIThreadFence(true);
 }
 
 void FMetalBindlessDescriptorManager::BindDescriptorHeapsToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency)

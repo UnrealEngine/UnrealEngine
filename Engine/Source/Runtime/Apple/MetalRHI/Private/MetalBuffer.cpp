@@ -2096,7 +2096,9 @@ void FMetalResourceHeap::Compact(bool const bForce)
 					if (Data->NumCurrentAllocations() == 0 || bForce)
 					{
 						It.RemoveCurrent();
-						delete Data;
+						FMetalDynamicRHI::Get().DeferredDelete([Data](){
+							delete Data;
+						});
 					}
 				}
 			}
@@ -2112,7 +2114,9 @@ void FMetalResourceHeap::Compact(bool const bForce)
 					if (Data->NumCurrentAllocations() == 0 || bForce)
 					{
 						It.RemoveCurrent();
-						delete Data;
+						FMetalDynamicRHI::Get().DeferredDelete([Data](){
+							delete Data;
+						});
 					}
 				}
 			}

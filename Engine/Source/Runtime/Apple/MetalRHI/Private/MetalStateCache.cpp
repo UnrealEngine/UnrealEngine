@@ -1566,7 +1566,7 @@ void FMetalStateCache::IRMakeUAVResident(EMetalShaderStages const Frequency, FMe
     switch (UAV->GetMetalType())
     {
         case FMetalResourceViewBase::EMetalType::Null:
-            checkf(false, TEXT("Attempt to bind a null UAV."));
+            checkf(false, TEXT("Attempt to bind a null UAV. %s"), *UAV->GetOwnerName().ToString());
             break;
             
         case FMetalResourceViewBase::EMetalType::TextureView:
@@ -2117,8 +2117,10 @@ void FMetalStateCache::CommitComputeResources(FMetalCommandEncoder* Compute)
 #endif
 }
 
-bool FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQueryBuffer* QueryBuffer)
+void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQueryBuffer* QueryBuffer, MTL::RenderPassDescriptor* InDesc, bool bInIsParallelContext)
 {
+	bIsParallelContext = bInIsParallelContext;
+	
 	FRHIRenderPassInfo Info = InInfo;
 	
 	ERenderTargetActions DepthActions = GetDepthActions(Info.DepthStencilRenderTarget.Action);
@@ -2170,8 +2172,27 @@ bool FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQ
 		RenderTargetView.Action = MakeRenderTargetActions(LoadAction, StoreAction);
 	}
 	
+	check(!bIsParallelContext || InDesc);
+	
 	InvalidateRenderTargets();
-	return SetRenderPassInfo(Info, QueryBuffer);
+	if(InDesc)
+	{
+		RenderPassDesc = InDesc;
+	}
+	else
+	{
+		SetRenderPassInfo(Info, QueryBuffer);
+	}
+}
+
+void FMetalStateCache::EndRenderPass()
+{
+	// If we are running 
+	if(bIsParallelContext)
+	{
+		RenderPassDesc = nullptr;
+		bIsParallelContext = false;
+	}
 }
 
 void FMetalStateCache::SetStateDirty(void)
@@ -2193,7 +2214,7 @@ void FMetalStateCache::SetShaderBufferDirty(EMetalShaderStages const Frequency, 
 
 void FMetalStateCache::SetRenderStoreActions(FMetalCommandEncoder& CommandEncoder, bool const bConditionalSwitch)
 {
-	check(CommandEncoder.IsRenderCommandEncoderActive())
+	check(CommandEncoder.IsRenderCommandEncoderActive() || CommandEncoder.IsParallelRenderCommandEncoderActive())
 	{
 		if (bConditionalSwitch)
 		{

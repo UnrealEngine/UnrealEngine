@@ -317,6 +317,8 @@ TRefCountPtr<FMetalSurface> FMetalViewport::GetBackBuffer(EMetalViewportAccessFl
 
 CA::MetalDrawable* FMetalViewport::GetDrawable(EMetalViewportAccessFlag Accessor)
 {
+	FScopeLock Lock(&Mutex);
+	
 #if PLATFORM_VISIONOS
 	// no CAMetalDrawable in Swift mode
 	if (SwiftLayer != nullptr)

@@ -29,6 +29,7 @@ typedef NS::SharedPtr<MTL::Heap> MTLHeapPtr;
 typedef NS::SharedPtr<MTL::TextureDescriptor> MTLTextureDescriptorPtr;
 typedef NS::SharedPtr<MTL::VertexDescriptor> MTLVertexDescriptorPtr;
 typedef NS::SharedPtr<MTL::RenderCommandEncoder> MTLRenderCommandEncoderPtr;
+typedef NS::SharedPtr<MTL::ParallelRenderCommandEncoder> MTLParallelRenderCommandEncoderPtr;
 typedef NS::SharedPtr<MTL::ComputeCommandEncoder> MTLComputeCommandEncoderPtr;
 typedef NS::SharedPtr<MTL::BlitCommandEncoder> MTLBlitCommandEncoderPtr;
 typedef NS::SharedPtr<MTL::AccelerationStructureCommandEncoder> MTLAccelerationStructureCommandEncoderPtr;

@@ -101,6 +101,8 @@ FMetalShaderResourceView::FMetalShaderResourceView(FMetalDevice& InDevice, FRHIC
 		LinkHead(GetBaseResource()->LinkedViews);
 		UpdateView();
 	});
+	
+	RHICmdList.RHIThreadFence(true);
 }
 
 FMetalShaderResourceView::~FMetalShaderResourceView()
@@ -395,6 +397,8 @@ FMetalUnorderedAccessView::FMetalUnorderedAccessView(FMetalDevice& InDevice, FRH
 		LinkHead(GetBaseResource()->LinkedViews);
 		UpdateView();
 	});
+	
+	RHICmdList.RHIThreadFence(true);
 }
 
 FMetalUnorderedAccessView::~FMetalUnorderedAccessView()
