@@ -1,0 +1,32 @@
+CURRENT VERSION:
+built from (2025-03-18)
+https://github.com/ARM-software/libGPUCounters/releases/tag/2.3.0
+
+BUILD INSTRUCTIONS:
+- install Android SDK & NDK
+- install Java
+- install clang
+- install cmake
+- make sure environment variables are setup correctly, e.g.:
+	export ANDROID_HOME=$HOME/Android
+	export ANDROID_NDK_HOME=$HOME/android-ndk-r19c
+	export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/tools:$ANDROID_HOME/tools/bin:$ANDROID_HOME/cmdline-tools/latest:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+	export JAVA_HOME="/usr/lib/jvm/java-11-openjdk-amd64"
+- download or clone from https://github.com/ARM-software/libGPUCounters
+- change to the directory that contains the root CMakeLists.txt
+- then execute:
+	mkdir build
+	cd build
+	cmake -DANDROID_ABI:STRING=arm64-v8a -DANDROID_PLATFORM:STRING=android-19 -DANDROID_NDK:STRING=~/android-ndk-r19c -DCMAKE_TOOLCHAIN_FILE:STRING=cmake/toolchains/arm-android-clang.toolchain.cmake -DBUILD_SHARED_LIBS:BOOL=ON -DCMAKE_BUILD_TYPE=Release ..
+	make -j
+- to deploy:
+	- copy headers from BOTH 'device' and 'hwcpipe' sub directories, you need both
+	- copy libhwcpipe.so to proper target directory in ThirdParty
+	- copy libdevice.a to proper target directory in ThirdParty
+
+NOTES:
+- I built this with WSL successfully
+	- I used openjdk-11-jdk
+	- I used android-ndk-r19c
+	- I used clang 15 (15.0.7)
+	- I used cmake version 3.22.1

@@ -23,7 +23,7 @@ public class Core : ModuleRules
 
 			if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 			{
-				PrivateDependencyModuleNames.Add("HWCPipe");        // Performance counters for ARM CPUs and ARM Mali GPUs
+				PrivateDependencyModuleNames.Add("libGPUCounters");        // Performance counters for ARM CPUs and ARM Mali GPUs
 				PrivateDependencyModuleNames.Add("heapprofd");      // Exposes custom allocators to Google's Memory Profiler
 			}
 			string ModulePath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);

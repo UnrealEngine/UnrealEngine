@@ -21,6 +21,10 @@
 #include "VulkanRayTracing.h"
 #include "VulkanQuery.h"
 
+#if PLATFORM_ANDROID
+#include "Android/AndroidStats.h"
+#endif
+
 FVulkanDynamicRHI*	GVulkanRHI = nullptr;
 
 extern CORE_API bool GIsGPUCrashed;
@@ -911,7 +915,12 @@ namespace VulkanRHI
 		VKERRORCASE(VK_ERROR_OUT_OF_HOST_MEMORY); bDumpMemory = true; break;
 		VKERRORCASE(VK_ERROR_OUT_OF_DEVICE_MEMORY); bDumpMemory = true; break;
 		VKERRORCASE(VK_ERROR_INITIALIZATION_FAILED); break;
-		VKERRORCASE(VK_ERROR_DEVICE_LOST); GIsGPUCrashed = true; break;
+		VKERRORCASE(VK_ERROR_DEVICE_LOST); 
+			GIsGPUCrashed = true; 
+#if PLATFORM_ANDROID
+			FAndroidStats::LogGPUStats();
+#endif
+			break;
 		VKERRORCASE(VK_ERROR_MEMORY_MAP_FAILED); break;
 		VKERRORCASE(VK_ERROR_LAYER_NOT_PRESENT); break;
 		VKERRORCASE(VK_ERROR_EXTENSION_NOT_PRESENT); break;

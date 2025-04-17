@@ -740,7 +740,7 @@ int32 AndroidMain(struct android_app* state)
 	}
 #endif
 
-	FAndroidStats::Init(FParse::Param(FCommandLine::Get(), TEXT("hwcpipe")));
+	FAndroidStats::Init();
 
 	BootTimingPoint("Tick loop starting");
 	DumpBootTiming();

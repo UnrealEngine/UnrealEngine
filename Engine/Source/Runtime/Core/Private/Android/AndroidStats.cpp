@@ -8,6 +8,8 @@
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogAndroidStats, Log, Log);
+
 #if !UE_BUILD_SHIPPING && PLATFORM_ANDROID_ARM64
 #	define HWCPIPE_SUPPORTED 1
 #else
@@ -15,7 +17,9 @@
 #endif
 
 #if HWCPIPE_SUPPORTED
-#	include "hwcpipe.h"
+#	include "hwcpipe/counter_database.hpp"
+#	include "hwcpipe/gpu.hpp"
+#	include "hwcpipe/sampler.hpp"
 #endif
 #include "Android/AndroidPlatformThermal.h"
 #include "Tasks/Task.h"
@@ -96,38 +100,9 @@ FCsvDeclaredStat* GCPUFreqPercentageStats[] = {
 #define CSV_CUSTOM_STAT_DEFINED_BY_PTR(StatPtr,Value,Op)
 #endif
 
-
-#if HWCPIPE_SUPPORTED
-
-CSV_DEFINE_CATEGORY(AndroidGPU, true);
-CSV_DEFINE_STAT(AndroidGPU, GPUCyclesMln);
-CSV_DEFINE_STAT(AndroidGPU, VertexCyclesMln);
-CSV_DEFINE_STAT(AndroidGPU, FragmentCyclesMln);
-CSV_DEFINE_STAT(AndroidGPU, PixelsMln);
-CSV_DEFINE_STAT(AndroidGPU, ShaderCyclesMln);
-CSV_DEFINE_STAT(AndroidGPU, ShaderArithmeticCyclesMln);
-CSV_DEFINE_STAT(AndroidGPU, ShaderLoadStoreCyclesMln);
-CSV_DEFINE_STAT(AndroidGPU, ShaderTextureCyclesMln);
-CSV_DEFINE_STAT(AndroidGPU, ExternalMemoryReadMB);
-CSV_DEFINE_STAT(AndroidGPU, ExternalMemoryWriteMB);
-
-DECLARE_STATS_GROUP(TEXT("Android GPU stats"), STATGROUP_AndroidGPU, STATCAT_Advanced);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("GPU Cycles (Mln)"), STAT_GPUCycles, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("Vertex Cycles (Mln)"), STAT_VertexCycles, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("Fragment Cycles (Mln)"), STAT_FragmentCycles, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("Pixels (Mln)"), STAT_Pixels, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("Shader Cycles (Mln)"), STAT_ShaderCycles, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("Shader Arithmetic Cycles (Mln)"), STAT_ShaderArithmeticCycles, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("Shader Load\\Store Cycles (Mln)"), STAT_ShaderLoadStoreCycles, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("Shader Texture Cycles (Mln)"), STAT_ShaderTextureCycles, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("External Memory Read (MB)"), STAT_ExternalMemoryRead, STATGROUP_AndroidGPU);
-DECLARE_FLOAT_COUNTER_STAT(TEXT("External Memory Write (MB)"), STAT_ExternalMemoryWrite, STATGROUP_AndroidGPU);
-
-static hwcpipe::HWCPipe* GHWCPipe = nullptr;
-#endif
-
+static void InitGPUStats();
 static void UpdateGPUStats();
-
+static void LogGPUStats();
 
 static float GAndroidCPUStatsUpdateRate = 0.100f;
 static FAutoConsoleVariableRef CVarAndroidCollectCPUStatsRate(
@@ -136,6 +111,14 @@ static FAutoConsoleVariableRef CVarAndroidCollectCPUStatsRate(
 	TEXT("Update rate in seconds for collecting CPU Stats (Default: 0.1)\n")
 	TEXT("0 to disable."),
 	ECVF_Default);
+
+static int GAndroidHWCPipeStatsEnabled = 1;
+static FAutoConsoleVariableRef CVarAndroidHWCPipeStatsEnabled(
+	TEXT("Android.HWCPipeStatsEnabled"),
+	GAndroidHWCPipeStatsEnabled,
+	TEXT("Log GPU statistics using HWCPipe/libGPUCounters (Default: 1)"),
+	ECVF_Default);
+
 
 static int GThermalStatus = 0;
 static int GTrimMemoryBackgroundLevel = 0;
@@ -147,31 +130,6 @@ CSV_DEFINE_STAT(AndroidMemory, Mem_TotalUsed);
 
 static int GTrimMemoryForegroundLevel = 0;
 CSV_DEFINE_STAT(AndroidMemory, TrimMemoryForegroundLevel);
-
-void FAndroidStats::Init(bool bEnableHWCPipe)
-{
-	(void)bEnableHWCPipe;
-#if HWCPIPE_SUPPORTED
-	if (bEnableHWCPipe)
-	{
-		static hwcpipe::HWCPipe HWCPipe({}, {hwcpipe::GpuCounter::GpuCycles,
-											 hwcpipe::GpuCounter::VertexComputeCycles,
-											 hwcpipe::GpuCounter::FragmentCycles,
-											 hwcpipe::GpuCounter::Pixels,
-											 hwcpipe::GpuCounter::ShaderCycles,
-											 hwcpipe::GpuCounter::ShaderArithmeticCycles,
-											 hwcpipe::GpuCounter::ShaderLoadStoreCycles,
-											 hwcpipe::GpuCounter::ShaderTextureCycles,
-											 hwcpipe::GpuCounter::ExternalMemoryReadBytes,
-											 hwcpipe::GpuCounter::ExternalMemoryWriteBytes,});
-		if (hwcpipe::get_last_error() == nullptr)
-		{
-			GHWCPipe = &HWCPipe;
-			GHWCPipe->run();
-		}
-	}
-#endif
-}
 
 void FAndroidStats::OnThermalStatusChanged(int Status)
 {
@@ -228,9 +186,20 @@ void FAndroidStats::OnTrimMemory(int TrimLevel)
 
 static std::atomic<bool> GIsStatTaskActive = false;
 
+void FAndroidStats::Init()
+{
+	InitGPUStats();
+}
+
+void FAndroidStats::LogGPUStats()
+{
+	::LogGPUStats();
+}
+
 void FAndroidStats::UpdateAndroidStats()
 {
 #if CSV_PROFILER || STATS
+	UpdateGPUStats();
 	SCOPED_NAMED_EVENT(UpdateAndroidStats, FColor::Green);
 	
 	if (GAndroidCPUStatsUpdateRate <= 0.0f || GIsStatTaskActive.load())
@@ -424,78 +393,189 @@ void FAndroidStats::UpdateAndroidStats()
 #endif
 }
 
-static void UpdateGPUStats()
-{
+
 #if HWCPIPE_SUPPORTED
-	if (!GHWCPipe)
+
+static hwcpipe::counter_database* GHWCPipe_CounterDatabase = nullptr;
+static hwcpipe::gpu* GHWCPipe_Gpu = nullptr;
+static hwcpipe::sampler<>* GHWCPipe_Sampler = nullptr;
+static int64 GHWCPipe_LastFramePrimitiveCounts[3] = { -1, -1, -1 };	// size 3 assumed in code
+static double GHWCPipe_LastSampleDurationMicroSeconds = 0.0;
+
+template<typename T>
+static T GetSampleValue(const hwcpipe::counter_sample& Sample)
+{
+	switch (Sample.type) {
+	case hwcpipe::counter_sample::type::uint64:
+		return static_cast<T>(Sample.value.uint64);
+	case hwcpipe::counter_sample::type::float64:
+		return static_cast<T>(Sample.value.float64);
+	}
+	return -1;
+}
+
+static FString FormatSampleValue(const hwcpipe::counter_sample& Sample, hwcpipe_counter Counter)
+{
+	if (!GHWCPipe_CounterDatabase)
+	{
+		return {};
+	}
+
+	hwcpipe::counter_metadata Meta;
+	if (GHWCPipe_CounterDatabase->describe_counter(Counter, Meta))
+	{
+		return {};
+	}
+
+	// these are formatted in million
+	if (!FPlatformString::Stricmp(Meta.units, "cycles") ||
+		!FPlatformString::Stricmp(Meta.units, "pixels") ||
+		!FPlatformString::Stricmp(Meta.units, "quads") ||
+		!FPlatformString::Stricmp(Meta.units, "primitives"))
+	{
+		return FString::Printf(TEXT("%hs: %.2fMln"), Meta.name, static_cast<float>(GetSampleValue<uint64>(Sample)) / (1000.f * 1000.f));
+	}
+
+	// these are formatted in megabytes
+	if (!FPlatformString::Stricmp(Meta.units, "bytes"))
+	{
+		return FString::Printf(TEXT("%hs: %.1fMB"), Meta.name, static_cast<float>(GetSampleValue<uint64>(Sample)) / (1024.f * 1024.f));
+	}
+
+	// these are formatted in percentage
+	if (!FPlatformString::Stricmp(Meta.units, "percent"))
+	{
+		return FString::Printf(TEXT("%hs: %.1f%%"), Meta.name, static_cast<float>(GetSampleValue<double>(Sample) * 100.0));
+	}
+
+	// format the rest based on the data type
+	if (Sample.type == hwcpipe::counter_sample::type::uint64)
+	{
+		return FString::Printf(TEXT("%hs: %llu"), Meta.name, GetSampleValue<uint64>(Sample));
+	}
+	else
+	{
+		return FString::Printf(TEXT("%hs: %.3f"), Meta.name, static_cast<float>(GetSampleValue<double>(Sample)));
+	}
+}
+
+static void InitGPUStats()
+{
+	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: GAndroidHWCPipeStatsEnabled=%d (set on commandline)"), GAndroidHWCPipeStatsEnabled);
+	if (!GAndroidHWCPipeStatsEnabled)
 	{
 		return;
 	}
 
-	FFunctionGraphTask::CreateAndDispatchWhenReady([]()
+	static hwcpipe::gpu HWCPipe_Gpu(0);	// probe device 0
+	if (HWCPipe_Gpu.valid())
 	{
-		const double Mln = 1000000.0;
-		const double MB = 1024.0 * 1024.0;
-		hwcpipe::GpuMeasurements counters = GHWCPipe->gpu_profiler()->sample();
-		for (hwcpipe::GpuMeasurements::iterator it = counters.begin(); it != counters.end(); ++it)
-		{
-			float value;
-			switch (it->first)
+		static hwcpipe::counter_database CounterDatabase;
+
+		// list all available counters
+		hwcpipe::counter_metadata Meta;
+		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: ProfileGPU 0 Supported counters:"));
+		for (hwcpipe_counter counter : CounterDatabase.counters_for_gpu(HWCPipe_Gpu)) {
+			if (!CounterDatabase.describe_counter(counter, Meta))
 			{
-			case hwcpipe::GpuCounter::GpuCycles:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(GPUCyclesMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_GPUCycles, value);
-				break;
-			case hwcpipe::GpuCounter::VertexComputeCycles:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(VertexCyclesMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_VertexCycles, value);
-				break;
-			case hwcpipe::GpuCounter::FragmentCycles:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(FragmentCyclesMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_FragmentCycles, value);
-				break;
-			case hwcpipe::GpuCounter::Pixels:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(PixelsMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_Pixels, value);
-				break;
-			case hwcpipe::GpuCounter::ShaderCycles:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(ShaderCyclesMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_ShaderCycles, value);
-				break;
-			case hwcpipe::GpuCounter::ShaderArithmeticCycles:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(ShaderArithmeticCyclesMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_ShaderArithmeticCycles, value);
-				break;
-			case hwcpipe::GpuCounter::ShaderLoadStoreCycles:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(ShaderLoadStoreCyclesMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_ShaderLoadStoreCycles, value);
-				break;
-			case hwcpipe::GpuCounter::ShaderTextureCycles:
-				value = float(it->second.get<double>() / Mln);
-				CSV_CUSTOM_STAT_DEFINED(ShaderTextureCyclesMln, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_ShaderTextureCycles, value);
-				break;
-			case hwcpipe::GpuCounter::ExternalMemoryReadBytes:
-				value = float(it->second.get<double>() / MB);
-				CSV_CUSTOM_STAT_DEFINED(ExternalMemoryReadMB, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_ExternalMemoryRead, value);
-				break;
-			case hwcpipe::GpuCounter::ExternalMemoryWriteBytes:
-				value = float(it->second.get<double>() / MB);
-				CSV_CUSTOM_STAT_DEFINED(ExternalMemoryWriteMB, value, ECsvCustomStatOp::Set);
-				SET_FLOAT_STAT(STAT_ExternalMemoryWrite, value);
-				break;
-			default:
-				break;
+				UE_LOG(LogAndroidStats, Log, TEXT("   [%d] %hs (unit: '%hs')"), (int)counter, Meta.name, Meta.units);
 			}
 		}
-	}, TStatId(), nullptr, ENamedThreads::AnyThread);
-#endif
+
+		// setup a config to only add the counter we're interested in
+		static hwcpipe::sampler_config SamplerConfig(HWCPipe_Gpu);
+		if (SamplerConfig.add_counter(MaliGeomTotalPrim))
+		{
+			UE_LOG(LogAndroidStats, Error, TEXT("HWCPipe: Failed to add counter [%d] that supposedly supported"), (int)MaliGeomTotalPrim);
+		}
+		else
+		{
+			static hwcpipe::sampler<> Sampler(SamplerConfig);
+			if (!Sampler.start_sampling())
+			{
+				// all set! enable the system by setting the global pointers pointing to the local statics
+				GHWCPipe_Sampler = &Sampler;
+				GHWCPipe_Gpu = &HWCPipe_Gpu;
+				GHWCPipe_CounterDatabase = &CounterDatabase;
+			}
+			else
+			{
+				UE_LOG(LogAndroidStats, Error, TEXT("HWCPipe: Failed to start sampler"));
+			}
+		}
+	}
+	else
+	{
+		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: GPU 0 not valid"));
+	}
 }
+
+static void UpdateGPUStats()
+{
+	if (!GHWCPipe_Sampler)
+	{
+		return;
+	}
+
+	const double StartSampleTime = FPlatformTime::Seconds();
+	int64 TotalPrimitives = -1;	// -1 means sampling failed
+	if (!GHWCPipe_Sampler->sample_now())
+	{
+		hwcpipe::counter_sample Sample;
+		if (!GHWCPipe_Sampler->get_counter_value(MaliGeomTotalPrim, Sample))
+		{
+			TotalPrimitives = GetSampleValue<int64>(Sample);
+		}
+	}
+
+	GHWCPipe_LastFramePrimitiveCounts[2] = GHWCPipe_LastFramePrimitiveCounts[1];
+	GHWCPipe_LastFramePrimitiveCounts[1] = GHWCPipe_LastFramePrimitiveCounts[0];
+	GHWCPipe_LastFramePrimitiveCounts[0] = TotalPrimitives;
+
+	const double FinishedSampleTime = FPlatformTime::Seconds();
+	GHWCPipe_LastSampleDurationMicroSeconds = (FinishedSampleTime - StartSampleTime) * 1000000.0;
+}
+
+static void LogGPUStats()
+{
+	if (!GHWCPipe_Sampler)
+	{
+		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: not enabled, returning"), GAndroidHWCPipeStatsEnabled);
+		return;
+	}
+
+	if (GHWCPipe_Sampler->sample_now())
+	{
+		UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: sampling failed"));
+		return;
+	}
+
+	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: listing all supported counters"));
+	hwcpipe::counter_sample Sample;
+	for (hwcpipe_counter Counter : GHWCPipe_CounterDatabase->counters_for_gpu(*GHWCPipe_Gpu))
+	{
+		if (!GHWCPipe_Sampler->get_counter_value(Counter, Sample))
+		{
+			UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: [%d]: %s"), Counter, *FormatSampleValue(Sample, Counter));
+		}
+	}
+	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: list complete"));
+
+	int64 TotalPrimitives = -1;
+	if (!GHWCPipe_Sampler->get_counter_value(MaliGeomTotalPrim, Sample))
+	{
+		TotalPrimitives = GetSampleValue<int64>(Sample);
+	}
+	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: primitive counts [%lld] %lld %lld %lld"),
+		TotalPrimitives,
+		(long long)GHWCPipe_LastFramePrimitiveCounts[0],
+		(long long)GHWCPipe_LastFramePrimitiveCounts[1],
+		(long long)GHWCPipe_LastFramePrimitiveCounts[2]);
+	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: primitive sample duration: %.1f micro seconds"), (float)GHWCPipe_LastSampleDurationMicroSeconds);
+}
+
+#else
+static void InitGPUStats() {}
+static void UpdateGPUStats() {}
+static void LogGPUStats() {}
+#endif
