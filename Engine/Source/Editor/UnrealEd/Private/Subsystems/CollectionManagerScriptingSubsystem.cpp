@@ -108,7 +108,8 @@ bool UCollectionManagerScriptingSubsystem::CreateCollection(const FCollectionScr
 		return false;
 	}
 
-	if (const ECollectionShareType::Type CastShareType = CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(ShareType); CollectionContainer->CollectionExists(Collection, CastShareType))
+	const ECollectionShareType::Type CastShareType = CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(ShareType);
+	if (CollectionContainer->CollectionExists(Collection, CastShareType))
 	{
 		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().CollectionExistsInContainer, { CollectionContainer->GetCollectionSource()->GetTitle(), FText::FromName(Collection), CastShareType }));
 		return false;
@@ -121,7 +122,7 @@ bool UCollectionManagerScriptingSubsystem::CreateCollection(const FCollectionScr
 		return false;
 	}
 
-	if (!CollectionContainer->CreateCollection(Collection, CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(ShareType), ECollectionStorageMode::Static, &Error))
+	if (!CollectionContainer->CreateCollection(Collection, CastShareType, ECollectionStorageMode::Static, &Error))
 	{
 		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(Error);
 		return false;
@@ -130,6 +131,48 @@ bool UCollectionManagerScriptingSubsystem::CreateCollection(const FCollectionScr
 	OutNewCollection.Name = Collection;
 	OutNewCollection.ShareType = ShareType;
 	OutNewCollection.Container = CollectionContainer->GetCollectionSource()->GetName();
+
+	return true;
+}
+
+bool UCollectionManagerScriptingSubsystem::CreateOrEmptyCollection(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType, FCollectionScriptingRef& OutNewOrEmptyCollection)
+{
+	const TSharedPtr<ICollectionContainer> CollectionContainer = FCollectionManagerModule::GetModule().Get().FindCollectionContainer(Container.Name);
+	if (!CollectionContainer.IsValid())
+	{
+		CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(FText::Format(CollectionManagerScriptingSubsystemUtil::FConstants::Get().ContainerNotFound, FText::FromName(Container.Name)));
+		return false;
+	}
+
+	const ECollectionShareType::Type CastShareType = CollectionManagerScriptingSubsystemUtil::ECollectionScriptingShareType_To_ECollectionShareType(ShareType);
+	if (CollectionContainer->CollectionExists(Collection, CastShareType))
+	{
+		FText Error;
+		if (!CollectionContainer->EmptyCollection(Collection, CastShareType, &Error))
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(Error);
+			return false;
+		}
+	}
+	else
+	{
+		FText Error;
+		if (!CollectionContainer->IsValidCollectionName(Collection.ToString(), ECollectionShareType::CST_All, &Error))
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(Error);
+			return false;
+		}
+
+		if (!CollectionContainer->CreateCollection(Collection, CastShareType, ECollectionStorageMode::Static, &Error))
+		{
+			CollectionManagerScriptingSubsystemUtil::LogLastCollectionManagerError(Error);
+			return false;
+		}
+	}
+
+	OutNewOrEmptyCollection.Name = Collection;
+	OutNewOrEmptyCollection.ShareType = ShareType;
+	OutNewOrEmptyCollection.Container = CollectionContainer->GetCollectionSource()->GetName();
 
 	return true;
 }

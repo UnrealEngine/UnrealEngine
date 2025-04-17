@@ -68,6 +68,19 @@ public:
 	bool CreateCollection(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType, FCollectionScriptingRef& OutNewCollection);
 
 	/**
+	 * Create a new collection with the given name and share type in the provided collection container if it doesn't already exist, or empty the existing collection if it does.
+	 *
+	 * @param Container The container the collection should be created or found in. "None" defaults to the base game's container.
+	 * @param Collection Name of the collection to create or empty.
+	 * @param ShareType Whether the collection should be local, private, or shared?
+	 * @param OutNewOrEmptyCollection The collection that was created or emptied.
+	 *
+	 * @return True if the collection was created or emptied, false otherwise (see the output log for details on error).
+	 */
+	UFUNCTION(BlueprintCallable, Category="CollectionManager")
+	bool CreateOrEmptyCollection(const FCollectionScriptingContainerSource Container, const FName Collection, const ECollectionScriptingShareType ShareType, FCollectionScriptingRef& OutNewOrEmptyCollection);
+
+	/**
 	 * Get all available collections in the specified container.
 	 *
 	 * @param Container The container to retrieve collections from. "None" defaults to the base game's container.
