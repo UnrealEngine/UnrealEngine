@@ -4,7 +4,7 @@
 
 #include "Containers/UnrealString.h"
 
-class VIDEOLIVELINKDEVICECOMMON_API FVideoDeviceTokenParser
+class VIDEOLIVELINKDEVICECOMMON_API FTakeDiscoveryExpressionParser
 {
 public:
 
@@ -13,7 +13,7 @@ public:
 	static const FString NameToken;
 	static const FString AnyToken;
 
-	FVideoDeviceTokenParser(const FString& InFormat, const FString& InFormattedValue, const TArray<FString::ElementType>& InDelimiters);
+	FTakeDiscoveryExpressionParser(const FString& InFormat, const FString& InFormattedValue, const TArray<FString::ElementType>& InDelimiters);
 
 	bool Parse();
 
@@ -25,15 +25,15 @@ private:
 
 	using FComponentValueMap = TMap<FString, FString>;
 
-	TOptional<FComponentValueMap> ParseWithDelimiters() const;
+	TOptional<FComponentValueMap> ParseWithDelimiters(TArray<FString::ElementType> InDelimiters) const;
 	TOptional<FComponentValueMap> ParseWithoutDelimiters() const;
-	TArray<FString> ParseWithDelimiters(FString InString, int32 InDelimiterIndex = 0) const;
+	TArray<FString> ParseWithDelimiters(FString InString, const TArray<FString::ElementType>& InDelimiters, int32 InDelimiterIndex = 0) const;
 
 	bool DetermineValues(FComponentValueMap InComponentValueMap);
 
 	FString Format;
 	FString FormattedValue;
-	const TArray<FString::ElementType>& Delimiters;
+	const TArray<FString::ElementType>& AllowedDelimiters;
 
 	FString SlateName;
 	int32 TakeNumber = INDEX_NONE;

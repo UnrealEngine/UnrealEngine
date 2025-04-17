@@ -6,6 +6,7 @@
 
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "LiveLinkDeviceCapability_Connection.h"
+#include "Customizations/TakeDiscoveryExpressionCustomization.h"
 
 #include "Misc/Optional.h"
 
@@ -22,6 +23,12 @@ class UStereoVideoLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
+	UStereoVideoLiveLinkDeviceSettings()
+	{
+		VideoDiscoveryExpression = TEXT("<Auto>");
+		AudioDiscoveryExpression = TEXT("<Auto>");
+	}
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
 	FString DisplayName = TEXT("Stereo Video Device");
 
@@ -29,31 +36,53 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
 	FDirectoryPath TakeDirectory;
 
-	/** 
+	/**
 	 * Format of the file name that the device expects
-	 *		Available tokens:
-	 *			* {SlateName}
-	 *			* {TakeNumber}
-	 *			* {Name}
-	 *			* {Any}
+	 *		Available expressions:
+	 *			* <Slate> - slate name
+	 *			* <Name> - identifier for the camera in the stereo pair
+	 *			* <Take> - take number
+	 *			* <Any> - any string
+	 *			* <Auto> - used alone to automatically figure out takes based on directory structure
 	 *		Available delimiters: '_', '-', '.', '\'
+	 *
+	 * Examples:
+	 * Considering input video MyTakeFolder/MySlate_MyName_SomeString-005.mov
+	 *
+	 * Video File Name Pattern <Auto> - will set Slate to the containing folder “MyTakeFolder”, Name will be set to the video filename “MySlate_MyName_SomeString-005” and Take will be set to 1 by default
+	 *
+	 * Video File Name Pattern <Slate>_<Name>_<Any>-<Take> - will extract Slate as “MySlate”, Name as “MyName” and Take as 5. <Any> ensures that the “SomeString” part of the filename is ignored.
+	 *
+	 * In both cases, extension '.mov' is stripped out.
 	 * 
+	 * Note: when not using <Auto> expression, then both <Slate> and <Name> must be present in the pattern
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
-	FString VideoFileNameFormat = TEXT("{Any}");
+	FTakeDiscoveryExpression VideoDiscoveryExpression;
 
 	/**
 	 * Format of the file name that the device expects
-	 *		Available tokens:
-	 *			* {SlateName}
-	 *			* {TakeNumber}
-	 *			* {Name}
-	 *			* {Any}
+	 *		Available expressions:
+	 *			* <Slate> - slate name
+	 *			* <Name> - identifier for the camera in the stereo pair
+	 *			* <Take> - take number
+	 *			* <Any> - any string
+	 *			* <Auto> - used alone to automatically figure out takes based on directory structure
 	 *		Available delimiters: '_', '-', '.', '\'
 	 *
+	 * Examples:
+	 * Considering input audio MyTakeFolder/MySlate_MyName_SomeString-005.wav
+	 * 
+	  * Audio File Name Pattern <Auto> - will set Slate to the containing folder “MyTakeFolder”, Name will be set to the audio filename “MySlate_MyName_SomeString-005” and Take will be set to 1 by default
+	 *
+	 * Audio File Name Pattern <Slate>_<Name>_<Any>-<Take> - will extract Slate as “MySlate”, Name as “MyName” and Take as 5. <Any> ensures that the “SomeString” part of the filename is ignored.
+	 *
+	 * In both cases, extension '.wav' is stripped out.
+	 * 
+	 * Note: when not using <Auto> expression, then both <Slate> and <Name> must be present in the pattern
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
-	FString AudioFileNameFormat = TEXT("{Any}");
+	FTakeDiscoveryExpression AudioDiscoveryExpression;
 };
 
 

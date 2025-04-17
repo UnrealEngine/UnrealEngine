@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Utils/VideoDeviceTokenParser.h"
+#include "Utils/TakeDiscoveryExpressionParser.h"
 
 #include "Misc/AutomationTest.h"
 
@@ -12,10 +12,10 @@ static const TArray<FString::ElementType> Delimiters =
 	'/'
 };
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest1, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Success",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest1, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Success",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest1::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest1::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}_{TakeNumber}_{Name}");
 
@@ -25,7 +25,7 @@ bool FVideoDeviceTokenParserTest1::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { SlateName, TakeNumber, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 	TestEqual(TEXT("Take Number matches"), TakeNumber, Parser.GetTakeNumber());
@@ -34,10 +34,10 @@ bool FVideoDeviceTokenParserTest1::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest2, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Fail",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest2, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Fail",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest2::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest2::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{TakeNumber}_{Name}");
 
@@ -47,16 +47,16 @@ bool FVideoDeviceTokenParserTest2::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { SlateName, TakeNumber, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest3, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.SuccessAny",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest3, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.SuccessAny",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest3::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest3::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}_{Name}_{Any}");
 
@@ -65,7 +65,7 @@ bool FVideoDeviceTokenParserTest3::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_TestingAnythingHere"), { SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 	TestEqual(TEXT("Name matches"), Name, Parser.GetName());
@@ -73,10 +73,10 @@ bool FVideoDeviceTokenParserTest3::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest4, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.FailAny",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest4, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.FailAny",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest4::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest4::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}_{Name}_");
 
@@ -85,16 +85,16 @@ bool FVideoDeviceTokenParserTest4::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_TestingAnythingHere"), { SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest5, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.SuccessCustom",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest5, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.SuccessCustom",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest5::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest5::RunTest(const FString& Parameters)
 {
 	FString CustomString = TEXT("CustomString");
 
@@ -105,7 +105,7 @@ bool FVideoDeviceTokenParserTest5::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { SlateName, Name, CustomString });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 	TestEqual(TEXT("Name matches"), Name, Parser.GetName());
@@ -113,10 +113,10 @@ bool FVideoDeviceTokenParserTest5::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest6, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.FailCustom",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest6, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Postfix.FailCustom",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest6::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest6::RunTest(const FString& Parameters)
 {
 	FString CustomString = TEXT("CustomString");
 
@@ -128,16 +128,16 @@ bool FVideoDeviceTokenParserTest6::RunTest(const FString& Parameters)
 	FString InvalidCustomString = TEXT("InvalidCustomString");
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { SlateName, Name, InvalidCustomString });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse fail"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest7, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.SuccessAny",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest7, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.SuccessAny",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest7::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest7::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{Any}_{SlateName}_{Name}");
 
@@ -146,7 +146,7 @@ bool FVideoDeviceTokenParserTest7::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("TestingAnythingHere_{0}_{1}"), { SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 	TestEqual(TEXT("Name matches"), Name, Parser.GetName());
@@ -154,10 +154,10 @@ bool FVideoDeviceTokenParserTest7::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest8, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.FailAny",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest8, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.FailAny",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest8::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest8::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("_{SlateName}_{Name}");
 
@@ -166,16 +166,16 @@ bool FVideoDeviceTokenParserTest8::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("TestingAnythingHere_{0}_{1}"), { SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest9, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.SuccessCustom",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest9, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.SuccessCustom",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest9::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest9::RunTest(const FString& Parameters)
 {
 	FString CustomString = TEXT("CustomString");
 
@@ -186,7 +186,7 @@ bool FVideoDeviceTokenParserTest9::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { CustomString, SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 	TestEqual(TEXT("Name matches"), Name, Parser.GetName());
@@ -194,10 +194,10 @@ bool FVideoDeviceTokenParserTest9::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest10, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.FailCustom",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest10, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Prefix.FailCustom",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest10::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest10::RunTest(const FString& Parameters)
 {
 	FString CustomString = TEXT("CustomString");
 
@@ -209,16 +209,16 @@ bool FVideoDeviceTokenParserTest10::RunTest(const FString& Parameters)
 	FString InvalidCustomString = TEXT("InvalidCustomString");
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { InvalidCustomString, SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse fail"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest11, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.SuccessAny",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest11, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.SuccessAny",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest11::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest11::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}_{Any}_{Name}");
 
@@ -227,7 +227,7 @@ bool FVideoDeviceTokenParserTest11::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_TestingAnythingHere_{1}"), { SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 	TestEqual(TEXT("Name matches"), Name, Parser.GetName());
@@ -235,10 +235,10 @@ bool FVideoDeviceTokenParserTest11::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest12, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.FailAny",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest12, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.FailAny",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest12::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest12::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}_{Name}");
 
@@ -247,16 +247,16 @@ bool FVideoDeviceTokenParserTest12::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_TestingAnythingHere_{1}"), { SlateName, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest13, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.SuccessCustom",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest13, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.SuccessCustom",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest13::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest13::RunTest(const FString& Parameters)
 {
 	FString CustomString = TEXT("CustomString");
 
@@ -267,7 +267,7 @@ bool FVideoDeviceTokenParserTest13::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { SlateName, CustomString, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 	TestEqual(TEXT("Name matches"), Name, Parser.GetName());
@@ -275,10 +275,10 @@ bool FVideoDeviceTokenParserTest13::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest14, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.FailCustom",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest14, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.Mid.FailCustom",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest14::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest14::RunTest(const FString& Parameters)
 {
 	FString CustomString = TEXT("CustomString");
 
@@ -290,16 +290,16 @@ bool FVideoDeviceTokenParserTest14::RunTest(const FString& Parameters)
 	FString InvalidCustomString = TEXT("InvalidCustomString");
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}_{2}"), { SlateName, InvalidCustomString, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse fail"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest15, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.DifferentDelimiter1Success",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest15, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.DifferentDelimiter1Success",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest15::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest15::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}_{TakeNumber}-{Name}");
 
@@ -309,16 +309,16 @@ bool FVideoDeviceTokenParserTest15::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}-{2}"), { SlateName, TakeNumber, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest16, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.DifferentDelimiterFailure",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest16, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.DifferentDelimiterFailure",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest16::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest16::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}-{Name}");
 
@@ -328,16 +328,16 @@ bool FVideoDeviceTokenParserTest16::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}-{2}"), { SlateName, TakeNumber, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 	
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest17, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.SingleTokenValue",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest17, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.SingleTokenValue",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest17::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest17::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}");
 
@@ -346,24 +346,24 @@ bool FVideoDeviceTokenParserTest17::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}"), { SlateName });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestEqual(TEXT("Slate Name matches"), SlateName, Parser.GetSlateName());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest18, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.SingleValue",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest18, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.SingleValue",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest18::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest18::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("TestingString");
 	FString TestingString = TEXT("TestingString");
 
 	int32 NoTakeNumber = INDEX_NONE;
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(TestingString), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(TestingString), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 	TestTrue(TEXT("Slate Name empty"), Parser.GetSlateName().IsEmpty());
 	TestEqual(TEXT("Take Number invalid"), NoTakeNumber, Parser.GetTakeNumber());
@@ -372,10 +372,10 @@ bool FVideoDeviceTokenParserTest18::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest19, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.EmptyString",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest19, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.EmptyString",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest19::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest19::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("");
 
@@ -384,16 +384,16 @@ bool FVideoDeviceTokenParserTest19::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}"), { SlateName, TakeNumber });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest20, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.MultipleDelimiters",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest20, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.MultipleDelimiters",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest20::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest20::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("______");
 
@@ -402,16 +402,16 @@ bool FVideoDeviceTokenParserTest20::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}"), { SlateName, TakeNumber });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest21, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.SingleDelimiter",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest21, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.SingleDelimiter",
 								 EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest21::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest21::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("_");
 
@@ -420,16 +420,16 @@ bool FVideoDeviceTokenParserTest21::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}_{1}"), { SlateName, TakeNumber });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestFalse(TEXT("Parse failed"), Parser.Parse());
 
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVideoDeviceTokenParserTest22, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.DifferentDelimiter2Success",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTakeDiscoveryExpressionParserTest22, "CaptureManager.VideoLiveLinkDeviceCommon.TokenParser.DifferentDelimiter2Success",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 
-bool FVideoDeviceTokenParserTest22::RunTest(const FString& Parameters)
+bool FTakeDiscoveryExpressionParserTest22::RunTest(const FString& Parameters)
 {
 	FString InputFormat = TEXT("{SlateName}/{TakeNumber}-{Name}");
 
@@ -439,7 +439,7 @@ bool FVideoDeviceTokenParserTest22::RunTest(const FString& Parameters)
 
 	FString FormattedValue = FString::Format(TEXT("{0}/{1}-{2}"), { SlateName, TakeNumber, Name });
 
-	FVideoDeviceTokenParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
+	FTakeDiscoveryExpressionParser Parser(MoveTemp(InputFormat), MoveTemp(FormattedValue), Delimiters);
 	TestTrue(TEXT("Parse succeeded"), Parser.Parse());
 
 	return true;

@@ -18,7 +18,11 @@ public class VideoLiveLinkDeviceCommon : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"CaptureManagerMediaRW",
-			"Engine"
+			"Engine",
+			"Slate",
+			"SlateCore",
+			"CoreUObject",
+			"UnrealEd"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

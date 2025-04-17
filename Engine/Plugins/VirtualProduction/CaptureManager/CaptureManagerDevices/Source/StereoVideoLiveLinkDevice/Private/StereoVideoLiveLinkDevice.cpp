@@ -10,7 +10,8 @@
 #include "Misc/FileHelper.h"
 #include "Engine/Texture2D.h"
 
-#include "Utils/VideoDeviceTokenParser.h"
+#include "Misc/MessageDialog.h"
+#include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
 
 #include "VideoLiveLinkDeviceLog.h"
@@ -84,8 +85,8 @@ void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& I
 	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
 	if (GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, TakeDirectory) == PropertyName
-		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, VideoFileNameFormat) == PropertyName
-		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, AudioFileNameFormat) == PropertyName)
+		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, VideoDiscoveryExpression) == PropertyName
+		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, AudioDiscoveryExpression) == PropertyName)
 	{
 		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -97,7 +98,6 @@ void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& I
 			SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
 		}
 	}
-
 }
 
 FString UStereoVideoLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
@@ -185,21 +185,37 @@ TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveL
 {
 	TMap<FString, FTakeWithComponents> TakesWithComponentsCandidates;
 
+	int32 PathsInterrogatedCount = 0;
+	const int32 PathsToInterrogateInOneRun = 100000;
+
 	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InPath, bool bInIsDirectory)
 		{
-			FString Extension = FPaths::GetExtension(InPath);
+			if (++PathsInterrogatedCount > PathsToInterrogateInOneRun)
+			{
+				EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("StereoVideoDevice_ProceedWithTakesDiscovery", "Analyzed {0} paths in search for takes. Do you want to analyze {1} more?"), PathsToInterrogateInOneRun, PathsToInterrogateInOneRun));
+				if (Result == EAppReturnType::Ok)
+				{
+					PathsInterrogatedCount = 0;
+				}
+				else
+				{
+					return false;
+				}
+			}
 
+
+			FString Extension = FPaths::GetExtension(InPath);
 			if (UE::StereoVideoLiveLinkDevice::Private::SupportedVideoExtensions.Contains(Extension))
 			{
-				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::VIDEO, GetSettings()->VideoFileNameFormat, "UnknownVideoName", TakesWithComponentsCandidates);
+				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::VIDEO, GetSettings()->VideoDiscoveryExpression.Value, "UnknownVideoName", TakesWithComponentsCandidates);
 			}
 			else if (UE::StereoVideoLiveLinkDevice::Private::SupportedImageSequenceExtensions.Contains(Extension))
 			{
-				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::IMAGE_SEQUENCE, GetSettings()->VideoFileNameFormat, "UnknownImageSequenceName", TakesWithComponentsCandidates);
+				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::IMAGE_SEQUENCE, GetSettings()->VideoDiscoveryExpression.Value, "UnknownImageSequenceName", TakesWithComponentsCandidates);
 			}
 			else if (UE::StereoVideoLiveLinkDevice::Private::SupportedAudioExtensions.Contains(Extension))
 			{
-				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::AUDIO, GetSettings()->AudioFileNameFormat, "UnknownAudioName", TakesWithComponentsCandidates);
+				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::AUDIO, GetSettings()->AudioDiscoveryExpression.Value, "UnknownAudioName", TakesWithComponentsCandidates);
 			}
 
 			return true;
@@ -212,7 +228,7 @@ void UStereoVideoLiveLinkDevice::ExtractTakeComponents(FString ComponentPath, FS
 {
 	TOptional<FTakeWithComponents> TakeWithComponents;
 
-	if (Format == TEXT("{Any}"))
+	if (Format == TEXT("<Auto>"))
 	{
 		TakeWithComponents = ExtractTakeComponentsFromDirectoryStructure(ComponentPath, StoragePath, ComponentType);
 	}
@@ -238,21 +254,23 @@ TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkD
 {
 	FStringView InPathStringView(ComponentPath);
 	FString RelativePath = FString(InPathStringView.SubStr(StoragePath.Len(), InPathStringView.Len() - StoragePath.Len()));
+	FString Extension = FPaths::GetExtension(RelativePath);
+	FString RelativePathNoExtension = RelativePath.Mid(0, RelativePath.Len() - Extension.Len() - 1);
+	
+	FTakeDiscoveryExpressionParser TokenParser(Format, RelativePathNoExtension, UE::StereoVideoLiveLinkDevice::Private::Delimiters);
 
-	FVideoDeviceTokenParser TokenParser(Format, RelativePath, UE::StereoVideoLiveLinkDevice::Private::Delimiters);
-
-	FString StorageLeafWithRelativePath = FPaths::GetPathLeaf(StoragePath) + RelativePath;
-	FVideoDeviceTokenParser WithLeafTokenParser(Format, StorageLeafWithRelativePath, UE::StereoVideoLiveLinkDevice::Private::Delimiters);
+	FString StorageLeafWithRelativePath = FPaths::GetPathLeaf(StoragePath) + RelativePathNoExtension;
+	FTakeDiscoveryExpressionParser WithLeafTokenParser(Format, StorageLeafWithRelativePath, UE::StereoVideoLiveLinkDevice::Private::Delimiters);
 
 	FString TakePath;
-	FVideoDeviceTokenParser* SuccessfulParser = nullptr;
+	FTakeDiscoveryExpressionParser* SuccessfulParser = nullptr;
 	if (TokenParser.Parse())
 	{
 		SuccessfulParser = &TokenParser;
 		TArray<FString> RelativePathParts;
 		FPaths::NormalizeDirectoryName(RelativePath);
 		RelativePath.ParseIntoArray(RelativePathParts, TEXT("/"));
-		TakePath = StoragePath + RelativePathParts[0];
+		TakePath = StoragePath + TEXT("/") + RelativePathParts[0];
 	}
 	else if (WithLeafTokenParser.Parse())
 	{
@@ -329,17 +347,16 @@ TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkD
 	FString Name;
 
 	return FTakeWithComponents{ TakePath, SlateName, TakeNumber, { { Name, ComponentType, ComponentPath } } };
-
 };
 
 void UStereoVideoLiveLinkDevice::GroupFoundComponents(TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents>& TakesWithComponentsCandidates, FTakeWithComponents TakeWithComponents)
 {
-	FString SlateName = TakeWithComponents.SlateName;
+	FString TakeIdentifier = TakeWithComponents.SlateName + FString::FromInt(TakeWithComponents.TakeNumber);
 
-	FTakeWithComponents* TakeWithComponentsPtr = TakesWithComponentsCandidates.Find(SlateName);
+	FTakeWithComponents* TakeWithComponentsPtr = TakesWithComponentsCandidates.Find(TakeIdentifier);
 	if (TakeWithComponentsPtr == nullptr)
 	{
-		TakeWithComponentsPtr = &TakesWithComponentsCandidates.Add(SlateName, { TakeWithComponents.TakePath, TakeWithComponents.SlateName, TakeWithComponents.TakeNumber, {} });
+		TakeWithComponentsPtr = &TakesWithComponentsCandidates.Add(TakeIdentifier, { TakeWithComponents.TakePath, TakeWithComponents.SlateName, TakeWithComponents.TakeNumber, {} });
 	}
 
 	for (FTakeWithComponents::Component& Component : TakeWithComponents.Components)

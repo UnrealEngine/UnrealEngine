@@ -8,10 +8,13 @@
 
 #include "CaptureManagerMediaRWModule.h"
 
-#include "Utils/VideoDeviceTokenParser.h"
+#include "Misc/MessageDialog.h"
+#include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
 
 #include "VideoLiveLinkDeviceLog.h"
+
+#define LOCTEXT_NAMESPACE "MonoVideoDevice"
 
 DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
 
@@ -70,7 +73,7 @@ void UMonoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InP
 	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
 	if (GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, TakeDirectory) == PropertyName
-		|| GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, FileNameFormat) == PropertyName)
+		|| GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, VideoDiscoveryExpression) == PropertyName)
 	{
 		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
@@ -118,10 +121,25 @@ void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation()
 	RemoveAllTakes();
 
 	FString StoragePath = GetSettings()->TakeDirectory.Path;
-
+	int32 PathsInterrogatedCount = 0;
+	const int32 PathsToInterrogateInOneRun = 100000;
+	
 	TArray<FString> SupportedVideoFiles;
 	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
 	{
+		if (++PathsInterrogatedCount > PathsToInterrogateInOneRun)
+		{
+			EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, FText::Format(LOCTEXT("MonoVideoDevice_ProceedWithTakesDiscovery", "Analyzed {0} paths in search for takes. Do you want to analyze {1} more?"), PathsToInterrogateInOneRun, PathsToInterrogateInOneRun));
+			if (Result == EAppReturnType::Ok)
+			{
+				PathsInterrogatedCount = 0;
+			}
+			else 
+			{
+				return false;
+			}
+		}
+
 		if (!bInIsDirectory && IsVideoFile(InFileNameOrDirectory))
 		{			
 			SupportedVideoFiles.Add(InFileNameOrDirectory);
@@ -204,16 +222,16 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 
 	FFileStatData FileData = IFileManager::Get().GetStatData(*InCurrentTakeFile);
 
-	FString FileNameFormat = GetSettings()->FileNameFormat;
+	FString FileNameFormat = GetSettings()->VideoDiscoveryExpression.Value;
 	FString FileName = FPaths::GetBaseFilename(InCurrentTakeFile);
 
 	FString SlateName;
 	FString Name;
 	int32 TakeNumber = INDEX_NONE;
 
-	if (!FileNameFormat.IsEmpty())
+	if (FileNameFormat != "<Auto>")
 	{
-		FVideoDeviceTokenParser TokenParser(FileNameFormat, FileName, UE::MonoVideoLiveLinkDevice::Private::Delimiters);
+		FTakeDiscoveryExpressionParser TokenParser(FileNameFormat, FileName, UE::MonoVideoLiveLinkDevice::Private::Delimiters);
 		bool bParse = TokenParser.Parse();
 
 		if (!bParse)
@@ -304,3 +322,5 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 
 	return TakeMetadata;
 }
+
+#undef LOCTEXT_NAMESPACE

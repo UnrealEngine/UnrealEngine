@@ -6,6 +6,7 @@
 
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "LiveLinkDeviceCapability_Connection.h"
+#include "Customizations/TakeDiscoveryExpressionCustomization.h"
 
 #include "Misc/Optional.h"
 
@@ -22,6 +23,11 @@ class UMonoVideoLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
+	UMonoVideoLiveLinkDeviceSettings()
+	{
+		VideoDiscoveryExpression = TEXT("<Auto>");
+	}
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
 	FString DisplayName = TEXT("Mono Video Device");
 
@@ -29,19 +35,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
 	FDirectoryPath TakeDirectory;
 
-	/** 
+	/**
 	 * Format of the file name that the device expects
-	 *		Available tokens:
-	 *			* {SlateName}
-	 *			* {TakeNumber}
-	 *			* {Name}
-	 *			* {Any}
-	 *		Available delimiters: '_', '-', '.' 
-	 * 
-	 * Leave empty to parse every video file in the specified directory
+	 *		Available expressions:
+	 *			* <Slate> - slate name
+	 *			* <Name> - identifier for the camera
+	 *			* <Take> - take number
+	 *			* <Any> - any string
+	 *			* <Auto> - used alone to automatically figure out takes based on directory structure
+	 *		Available delimiters: '_', '-', '.'
+	 *
+	 * Examples:
+	 * Considering input video MyTakeFolder/MySlate_MyName_SomeString-005.mov
+	 *
+	 * Video File Name Pattern <Auto> - will set Slate to the video filename “MySlate_MyName_SomeString_005” (dash converted to underline), Name will be set to just "video" and Take will be set to 1 by default.
+	 *
+	 * Video File Name Pattern <Slate>_<Name>_<Any>-<Take> - will extract Slate as “MySlate”, Name as “MyName” and Take as 5. <Any> ensures that the “SomeString” part of the filename is ignored.
+	 *
+	 * In both cases, extension '.mov' is stripped out.
+	 *
+	 * Note: when not using <Auto> expression, then both <Slate> and <Name> must be present in the pattern.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
-	FString FileNameFormat = TEXT("{Any}");
+	FTakeDiscoveryExpression VideoDiscoveryExpression;
 };
 
 
