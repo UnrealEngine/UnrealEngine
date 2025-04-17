@@ -39,6 +39,9 @@ public:
 	void ShowResourceUsageTab();
 	void ShowCacheStatisticsTab();
 	void ShowZenServerStatusTab();
+	void StartZenServer();
+	void StopZenServer();
+	void RestartZenServer();
 
 private:
 

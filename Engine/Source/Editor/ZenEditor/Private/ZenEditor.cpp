@@ -161,4 +161,28 @@ TSharedRef<SDockTab> FZenEditor::CreateZenServerStatusTab(const FSpawnTabArgs& A
 		];
 }
 
+void FZenEditor::StartZenServer()
+{
+	UE::Zen::FZenLocalServiceRunContext RunContext;
+	if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+	{
+		UE::Zen::StartLocalService(RunContext);
+	}
+}
+
+void FZenEditor::StopZenServer()
+{
+	UE::Zen::FZenLocalServiceRunContext RunContext;
+	if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+	{
+		UE::Zen::StopLocalService(*RunContext.GetDataPath());
+	}
+}
+
+void FZenEditor::RestartZenServer()
+{
+	StopZenServer();
+	StartZenServer();
+}
+
 #undef LOCTEXT_NAMESPACE
