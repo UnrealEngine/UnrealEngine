@@ -927,37 +927,6 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		}
 	}
 
-	const bool bCombinedImportMaterials = bImportMaterials || bImportUnusedMaterial;
-	for (UInterchangeBaseMaterialFactoryNode* BaseMaterialFactoryNode : BaseMaterialFactoryNodes)
-	{
-		using namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private;
-
-		BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bCombinedImportMaterials);
-
-		// Disable all materials if the toggle is off
-		if (!bCombinedImportMaterials)
-		{
-			BaseMaterialFactoryNode->SetEnabled(false);
-		}
-
-		// See if we can assign an existing material from the search location
-		FString MaterialName = BaseMaterialFactoryNode->GetDisplayLabel();
-		if (UMaterialInterface* ExistingMaterial = FindExistingMaterialFromSearchLocation(MaterialName, ContentBasePath, SearchLocation))
-		{
-			// Make sure we have the correct type of material (can be material instance) before setting the custom object reference.
-			const bool bIsMaterial = BaseMaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>() && ExistingMaterial->IsA<UMaterial>();
-			const bool bIsMaterialinstance = BaseMaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>()
-											 && ExistingMaterial->IsA<UMaterialInstance>();
-
-			BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
-
-			// Reimport can only be done on material instances
-			const bool bEnableReimport = !bIsMaterial && bIsMaterialinstance;
-			BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bEnableReimport);
-			BaseMaterialFactoryNode->SetEnabled(bEnableReimport);
-		}
-	}
-
 	for (UInterchangeMaterialInstanceNode* MaterialNode : MaterialInstanceNodes)
 	{
 		FString ParentPath;
@@ -1085,6 +1054,37 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 	if (OverrideAssetName.IsEmpty() && IsStandAlonePipeline())
 	{
 		OverrideAssetName = AssetName;
+	}
+
+	const bool bCombinedImportMaterials = bImportMaterials || bImportUnusedMaterial;
+	for (UInterchangeBaseMaterialFactoryNode* BaseMaterialFactoryNode : BaseMaterialFactoryNodes)
+	{
+		using namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private;
+
+		BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bCombinedImportMaterials);
+
+		// Disable all materials if the toggle is off
+		if (!bCombinedImportMaterials)
+		{
+			BaseMaterialFactoryNode->SetEnabled(false);
+		}
+
+		// See if we can assign an existing material from the search location
+		FString MaterialName = BaseMaterialFactoryNode->GetDisplayLabel();
+		if (UMaterialInterface* ExistingMaterial = FindExistingMaterialFromSearchLocation(MaterialName, ContentBasePath, SearchLocation))
+		{
+			// Make sure we have the correct type of material (can be material instance) before setting the custom object reference.
+			const bool bIsMaterial = BaseMaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>() && ExistingMaterial->IsA<UMaterial>();
+			const bool bIsMaterialinstance = BaseMaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>()
+				&& ExistingMaterial->IsA<UMaterialInstance>();
+
+			BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
+
+			// Reimport can only be done on material instances
+			const bool bEnableReimport = !bIsMaterial && bIsMaterialinstance;
+			BaseMaterialFactoryNode->SetCustomIsMaterialImportEnabled(bEnableReimport);
+			BaseMaterialFactoryNode->SetEnabled(bEnableReimport);
+		}
 	}
 
 	if (IsStandAlonePipeline() && !OverrideAssetName.IsEmpty() && BaseMaterialFactoryNodes.Num() == 1)
