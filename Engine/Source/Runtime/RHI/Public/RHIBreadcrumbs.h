@@ -269,10 +269,18 @@ namespace UE::RHI::GPUProfiler
 		inline void EndCPU() const;
 
 		// Calls BeginCPU() on all the breadcrumb nodes between the root and the specified node.
-		static inline void WalkIn(FRHIBreadcrumbNode* Node);
+		// Only valid to call from the bottom-of-pipe, after the dispatch thread has fixed up the breadcrumb tree.
+		static inline void WalkIn(FRHIBreadcrumbNode const* Node);
+
+		// Same as WalkIn, but the root node is specified, allowing it to be called from the top-of-pipe.
+		static inline void WalkInRange(FRHIBreadcrumbNode const* Leaf, FRHIBreadcrumbNode const* Root);
 
 		// Calls EndCPU() on all the breadcrumb nodes between the specified node and the root.
-		static inline void WalkOut(FRHIBreadcrumbNode* Node);
+		// Only valid to call from the bottom-of-pipe, after the dispatch thread has fixed up the breadcrumb tree.
+		static inline void WalkOut(FRHIBreadcrumbNode const* Node);
+
+		// Same as WalkOut, but the root node is specified, allowing it to be called from the top-of-pipe.
+		static inline void WalkOutRange(FRHIBreadcrumbNode const* Leaf, FRHIBreadcrumbNode const* Root);
 
 		// ----------------------------------------------------
 		// Debug logging / crash reporting
@@ -287,6 +295,8 @@ namespace UE::RHI::GPUProfiler
 
 		static RHI_API FRHIBreadcrumbNode const* FindCommonAncestor(FRHIBreadcrumbNode const* Node0, FRHIBreadcrumbNode const* Node1);
 		static RHI_API uint32 GetLevel(FRHIBreadcrumbNode const* Node);
+
+		static RHI_API FRHIBreadcrumbNode const* GetNonNullRoot(FRHIBreadcrumbNode const* Node);
 
 		// A constant pointer value representing an undefined node. Used as the parent pointer for nodes in sub-trees
 		// that haven't been attached to the root yet, specifically to be distinct from nullptr which is the root.
@@ -665,25 +675,46 @@ namespace UE::RHI::GPUProfiler
 	#endif
 	}
 
-	inline void FRHIBreadcrumbNode::WalkIn(FRHIBreadcrumbNode* Node)
+	inline void FRHIBreadcrumbNode::WalkIn(FRHIBreadcrumbNode const* Node)
 	{
 	#if RHI_BREADCRUMBS_EMIT_CPU
 		if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
 		{
-			auto Recurse = [](FRHIBreadcrumbNode* Current, auto& Recurse) -> void
+			auto Recurse = [](auto const& Recurse, FRHIBreadcrumbNode const* Current) -> void
 			{
 				if (!Current || Current == Sentinel)
 					return;
 
-				Recurse(Current->GetParent(), Recurse);
+				Recurse(Recurse, Current->GetParent());
 				Current->BeginCPU();
 			};
-			Recurse(Node, Recurse);
+			Recurse(Recurse, Node);
 		}
 	#endif
 	}
 
-	inline void FRHIBreadcrumbNode::WalkOut(FRHIBreadcrumbNode* Node)
+	inline void FRHIBreadcrumbNode::WalkInRange(FRHIBreadcrumbNode const* Leaf, FRHIBreadcrumbNode const* Root)
+	{
+		check(Leaf && Root);
+
+	#if RHI_BREADCRUMBS_EMIT_CPU
+		if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
+		{
+			auto Recurse = [&](auto const& Recurse, FRHIBreadcrumbNode const* Current) -> void
+			{
+				if (Current != Root)
+				{
+					Recurse(Recurse, Current->GetParent());
+				}
+
+				Current->BeginCPU();
+			};
+			Recurse(Recurse, Leaf);
+		}
+	#endif
+	}
+
+	inline void FRHIBreadcrumbNode::WalkOut(FRHIBreadcrumbNode const* Node)
 	{
 	#if RHI_BREADCRUMBS_EMIT_CPU
 		if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
@@ -692,6 +723,25 @@ namespace UE::RHI::GPUProfiler
 			{
 				Node->EndCPU();
 				Node = Node->GetParent();
+			}
+		}
+	#endif
+	}
+
+	inline void FRHIBreadcrumbNode::WalkOutRange(FRHIBreadcrumbNode const* Leaf, FRHIBreadcrumbNode const* Root)
+	{
+		check(Leaf && Root);
+
+	#if RHI_BREADCRUMBS_EMIT_CPU
+		if (TRACE_CPUPROFILER_EVENT_MANUAL_IS_ENABLED())
+		{
+			while (true)
+			{
+				Leaf->EndCPU();
+				if (Leaf == Root)
+					break;
+
+				Leaf = Leaf->GetParent();
 			}
 		}
 	#endif

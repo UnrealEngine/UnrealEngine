@@ -229,7 +229,8 @@ struct FPSOCompilationDebugData
 {
 	FString PSOCompilationEventName;
 #if WITH_RHI_BREADCRUMBS
-	FRHIBreadcrumbNode* BreadcrumbNode = nullptr;
+	FRHIBreadcrumbNode const* BreadcrumbRoot = nullptr;
+	FRHIBreadcrumbNode const* BreadcrumbNode = nullptr;
 #endif // WITH_RHI_BREADCRUMBS
 };
 
@@ -3019,7 +3020,10 @@ public:
 #if WITH_RHI_BREADCRUMBS
 		if (PSOCompilationDebugData.BreadcrumbNode)
 		{
-			FRHIBreadcrumbNode::WalkIn(PSOCompilationDebugData.BreadcrumbNode);
+			FRHIBreadcrumbNode::WalkInRange(
+				PSOCompilationDebugData.BreadcrumbNode,
+				PSOCompilationDebugData.BreadcrumbRoot
+			);
 		}
 #endif // WITH_RHI_BREADCRUMBS
 
@@ -3204,7 +3208,10 @@ public:
 #if WITH_RHI_BREADCRUMBS
 		if (PSOCompilationDebugData.BreadcrumbNode)
 		{
-			FRHIBreadcrumbNode::WalkOut(PSOCompilationDebugData.BreadcrumbNode);
+			FRHIBreadcrumbNode::WalkOutRange(
+				PSOCompilationDebugData.BreadcrumbNode,
+				PSOCompilationDebugData.BreadcrumbRoot
+			);
 		}
 #endif // WITH_RHI_BREADCRUMBS
 		
@@ -3412,7 +3419,13 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 
 		FPSOCompilationDebugData PSOCompilationDebugData;
 #if WITH_RHI_BREADCRUMBS
-		PSOCompilationDebugData.BreadcrumbNode = DoAsyncCompile ? RHICmdList.GetCurrentBreadcrumbRef() : nullptr;
+		if (DoAsyncCompile)
+		{
+			PSOCompilationDebugData.BreadcrumbRoot = FRHIBreadcrumbNode::GetNonNullRoot(RHICmdList.GetCurrentBreadcrumbRef());
+			PSOCompilationDebugData.BreadcrumbNode = PSOCompilationDebugData.BreadcrumbRoot
+				? RHICmdList.GetCurrentBreadcrumbRef()
+				: nullptr;
+		}
 #endif // WITH_RHI_BREADCRUMBS
 		
 		FGraphEventRef GraphEvent = OutCachedState->GetCompletionEvent();
@@ -3966,7 +3979,13 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 
 		FPSOCompilationDebugData PSOCompilationDebugData;
 #if WITH_RHI_BREADCRUMBS
-		PSOCompilationDebugData.BreadcrumbNode = DoAsyncCompile ? RHICmdList.GetCurrentBreadcrumbRef() : nullptr;
+		if (DoAsyncCompile)
+		{
+			PSOCompilationDebugData.BreadcrumbRoot = FRHIBreadcrumbNode::GetNonNullRoot(RHICmdList.GetCurrentBreadcrumbRef());
+			PSOCompilationDebugData.BreadcrumbNode = PSOCompilationDebugData.BreadcrumbRoot
+				? RHICmdList.GetCurrentBreadcrumbRef()
+				: nullptr;
+		}
 #endif // WITH_RHI_BREADCRUMBS
 
 		bool bPSOPrecache = Initializer.bFromPSOFileCache;

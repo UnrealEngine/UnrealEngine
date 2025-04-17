@@ -34,6 +34,21 @@ RHI_API uint32 FRHIBreadcrumbNode::GetLevel(FRHIBreadcrumbNode const* Node)
 	return Result;
 }
 
+RHI_API FRHIBreadcrumbNode const* FRHIBreadcrumbNode::GetNonNullRoot(FRHIBreadcrumbNode const* Node)
+{
+	if (Node == nullptr || Node == Sentinel)
+	{
+		return nullptr;
+	}
+
+	while (Node->GetParent() != nullptr && Node->GetParent() != Sentinel)
+	{
+		Node = Node->GetParent();
+	}
+
+	return Node;
+}
+
 RHI_API FRHIBreadcrumbNode const* FRHIBreadcrumbNode::FindCommonAncestor(FRHIBreadcrumbNode const* Node0, FRHIBreadcrumbNode const* Node1)
 {
 	uint32 Level0 = GetLevel(Node0);
