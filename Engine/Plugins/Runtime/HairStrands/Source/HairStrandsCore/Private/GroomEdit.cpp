@@ -166,7 +166,7 @@ static void EditableGroomGroupToHairDescription(FHairDescription& OutHairDescrip
 }
 #endif // WITH_EDITORONLY_DATA
 
-void ConvertFromGroomAsset(UGroomAsset* InGroom, FEditableGroom* OutGroom, const bool bAllowCurveReordering)
+void ConvertFromGroomAsset(UGroomAsset* InGroom, FEditableGroom* OutGroom, const bool bAllowCurveReordering, const bool bApplyDecimation)
 {
 #if WITH_EDITORONLY_DATA
 	check(InGroom);
@@ -184,7 +184,7 @@ void ConvertFromGroomAsset(UGroomAsset* InGroom, FEditableGroom* OutGroom, const
 		FHairGroupInfo GroupInfo;
 		FHairStrandsDatas StrandsData;
 		FHairStrandsDatas GuidesData;
-		FGroomBuilder::BuildData(HairDescriptionGroups.HairGroups[GroupIndex], In.GetHairGroupsInterpolation()[GroupIndex], GroupInfo, StrandsData, GuidesData, bAllowCurveReordering);
+		FGroomBuilder::BuildData(HairDescriptionGroups.HairGroups[GroupIndex], In.GetHairGroupsInterpolation()[GroupIndex], GroupInfo, StrandsData, GuidesData, bAllowCurveReordering, bApplyDecimation);
 
 		Out.Groups[GroupIndex].GroupIndex = GroupIndex;
 		Out.Groups[GroupIndex].GroupID = GroupInfo.GroupID;

@@ -33,7 +33,7 @@ struct FCardsClumpsSettings
 	int32 NumFlyaways = 10;
 };
 
-/** Generate the textures used to build the cards from the strands */
+/** Generate the clumps used to build the cards from the strands */
 USTRUCT(meta = (DataflowGroom))
 struct FGenerateCardsClumpsNode : public FDataflowNode
 {

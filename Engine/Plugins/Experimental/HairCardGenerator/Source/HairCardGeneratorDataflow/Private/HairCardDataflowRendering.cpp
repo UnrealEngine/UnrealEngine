@@ -5,6 +5,7 @@
 #include "GenerateCardsClumpsNode.h"
 #include "GenerateCardsTexturesNode.h"
 #include "GroomCollectionFacades.h"
+#include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 
 namespace UE::CardGen::Private
 {
@@ -190,7 +191,7 @@ namespace UE::CardGen::Private
 
 			for(int32 TextureIndex = 0; TextureIndex < NumTextures; ++TextureIndex)
 			{
-				TextureColors[TextureIndex] = FLinearColor::MakeRandomColor();
+				TextureColors[TextureIndex] = FLinearColor::IntToDistinctColor(TextureIndex, 0.75f, 1.0f, 90.0f);
 			}
 
 			const int32 NumVertices = VertexCardsArray.Num();
@@ -207,6 +208,25 @@ namespace UE::CardGen::Private
 	}
 
 	Dataflow::FRenderKey FCardsClumpsRenderingCallbacks::RenderKey = { "ClumpsRender", FName("FCardsCollection") };
+	
+	int32 FCardsClumpsRenderingCallbacks::GetGroupAttribute(const UE::Groom::FGroomStrandsFacade& StrandsFacade, FString& GroupAttribute, FString& GroupName) const
+	{
+		GroupAttribute = FGenerateCardsClumpsNode::CurveClumpIndicesAttribute.ToString();
+		GroupAttribute.AppendInt(GGroomDataflowCardsLod);
+
+		FString NumClumpsLOD = FGenerateCardsClumpsNode::ObjectNumClumpsAttribute.ToString();
+		NumClumpsLOD.AppendInt(GGroomDataflowCardsLod);
+
+		GroupName = FString("Clump");
+
+		const FManagedArrayCollection& GroomCollection = StrandsFacade.GetManagedArrayCollection();
+		if(GroomCollection.HasAttribute(FName(NumClumpsLOD), UE::Groom::FGroomStrandsFacade::ObjectsGroup))
+		{
+			const TManagedArray<int32>& NumClumps = GroomCollection.GetAttribute<int32>(FName(NumClumpsLOD), UE::Groom::FGroomStrandsFacade::ObjectsGroup);
+			return (NumClumps.Num() > 0) ? NumClumps[0] : 0;
+		}
+		return 0;
+	}
 	
 	void FCardsClumpsRenderingCallbacks::ComputeVertexColors(const UE::Groom::FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors) const
 	{
@@ -229,7 +249,7 @@ namespace UE::CardGen::Private
 
 			for(int32 ClumpIndex = 0; ClumpIndex < NumClumps[0]; ++ClumpIndex)
 			{
-				ClumpsColors[ClumpIndex] = FLinearColor::MakeRandomColor();
+				ClumpsColors[ClumpIndex] = FLinearColor::IntToDistinctColor(ClumpIndex, 0.75f, 1.0f, 90.0f);
 			}
 
 			TArray<FLinearColor> StrandsColors;

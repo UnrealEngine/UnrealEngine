@@ -42,6 +42,9 @@ namespace UE::CardGen::Private
 		}
 		
 		virtual void ComputeVertexColors(const UE::Groom::FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors) const override;
+		
+		/** Get the group attribute used to create each geometry groups */
+		virtual int32 GetGroupAttribute(const UE::Groom::FGroomStrandsFacade& StrandsFacade, FString& GroupAttribute, FString& GroupName) const override;
 	};
 
 	class FCardsTextureRenderingCallbacks : public FCardsGeometryRenderingCallbacks

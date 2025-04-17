@@ -2338,7 +2338,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		// Sanity check
 		check(Group.Strands.GetNumCurves() == Group.Info.NumCurves);
 		check(Group.Guides.GetNumCurves() == Group.Info.NumGuides);
-
+		
 		// Update infos
 		Group.Info.NumCurveVertices = Group.Strands.GetNumPoints();
 		Group.Info.NumGuideVertices = Group.Guides.GetNumPoints();
@@ -2365,7 +2365,8 @@ void FGroomBuilder::BuildData(
 	const FHairGroupsInterpolation& InSettings,
 	FHairStrandsDatas& OutRen,
 	FHairStrandsDatas& OutSim,
-	bool bAllowCurveReordering)
+	const bool bAllowCurveReordering,
+	const bool bApplyDecimation)
 {
 	FHairGroupInfo DummyGroupInfo;
 	BuildData(
@@ -2374,7 +2375,8 @@ void FGroomBuilder::BuildData(
 		DummyGroupInfo, 
 		OutRen,
 		OutSim,
-		bAllowCurveReordering);
+		bAllowCurveReordering,
+		bApplyDecimation);
 }
 
 void FGroomBuilder::BuildData(
@@ -2383,14 +2385,15 @@ void FGroomBuilder::BuildData(
 	FHairGroupInfo& OutGroupInfo, 
 	FHairStrandsDatas& OutRen,
 	FHairStrandsDatas& OutSim,
-	bool bAllowCurveReordering)
+	const bool bAllowCurveReordering,
+	const bool bApplyDecimation)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGroomBuilder::BuildData);
 
 	// Sanitize decimation values. Do not update the 'InSettings' values directly as this would change 
 	// the groom asset and thus would change the DDC key
-	const float CurveDecimation		= FMath::Clamp(InSettings.DecimationSettings.CurveDecimation, 0.f, 1.f);
-	const float VertexDecimation	= FMath::Clamp(InSettings.DecimationSettings.VertexDecimation, 0.f, 1.f);
+	const float CurveDecimation		= bApplyDecimation ? FMath::Clamp(InSettings.DecimationSettings.CurveDecimation, 0.f, 1.f) : 1.0f;
+	const float VertexDecimation	= bApplyDecimation ? FMath::Clamp(InSettings.DecimationSettings.VertexDecimation, 0.f, 1.f) : 1.0f;
 	const float HairToGuideDensity	= FMath::Clamp(InSettings.InterpolationSettings.HairToGuideDensity, 0.f, 1.f);	
 	const bool bCurveReordering 	= bAllowCurveReordering;
 
@@ -2404,7 +2407,7 @@ void FGroomBuilder::BuildData(
 		if (InHairDescriptionGroup.Strands.IsValid())
 		{
 			OutRen = HairStrandsBuilder::BuildInternalData(InHairDescriptionGroup.Strands);
-
+			
 			// Decimate
 			if (CurveDecimation < 1 || VertexDecimation < 1 || bCurveReordering)
 			{
@@ -2412,6 +2415,7 @@ void FGroomBuilder::BuildData(
 				OutRen.Reset();
 				FHairStrandsDecimation::Decimate(FullData, CurveDecimation, VertexDecimation, bCurveReordering, OutRen);
 			}
+			
 			OutGroupInfo.NumCurves			= OutRen.GetNumCurves();
 			OutGroupInfo.NumCurveVertices	= OutRen.GetNumPoints();
 			OutGroupInfo.MaxCurveLength		= GetHairStrandsMaxLength(OutRen);

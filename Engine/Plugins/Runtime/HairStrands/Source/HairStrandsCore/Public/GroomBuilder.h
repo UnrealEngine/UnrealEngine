@@ -71,14 +71,16 @@ struct HAIRSTRANDSCORE_API FGroomBuilder
 		FHairGroupInfo& OutGroupInfo,
 		FHairStrandsDatas& OutStrands,
 		FHairStrandsDatas& OutGuides,
-		bool bAllowCurveReordering=true);
+		const bool bAllowCurveReordering = true,
+		const bool bApplyDecimation = true);
 
 	static void BuildData(
 		const FHairDescriptionGroup& InHairDescriptionGroup,
 		const FHairGroupsInterpolation& InSettings,
 		FHairStrandsDatas& OutStrands,
 		FHairStrandsDatas& OutGuides,
-		bool bAllowCurveReordering=true);
+		const bool bAllowCurveReordering = true,
+		const bool bApplyDecimation = true);
 
 	// 2.b Build FHairStrandsDatas from a FHairStrandsRawDatas (Strands / Guides)
 	UE_DEPRECATED(5.6, "Please, no longer use this build function, as it does not contains certain build steps (decimation/shuffling)")

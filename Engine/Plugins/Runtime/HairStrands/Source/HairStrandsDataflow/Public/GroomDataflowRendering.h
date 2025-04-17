@@ -34,6 +34,9 @@ protected:
 	//¬ End ICallbackInterface interface
 	
 	virtual void ComputeVertexColors(const FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors) const;
+
+	/** Get the group attribute used to create each geometry groups */
+	virtual int32 GetGroupAttribute(const FGroomStrandsFacade& StrandsFacade, FString& GroupAttribute, FString& GroupName) const;
 };
 
 /** Guides rendering callback for the dataflow editor */
@@ -58,6 +61,9 @@ protected:
 	virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State) override;
 	
 	virtual void ComputeVertexColors(const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors) const;
+	
+	/** Get the group attribute used to create each geometry groups */
+	virtual int32 GetGroupAttribute(const FGroomGuidesFacade& StrandsFacade, FString& GroupAttribute, FString& GroupName) const;
     	
 	//¬ End ICallbackInterface interface
 };

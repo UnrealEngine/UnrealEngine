@@ -19,7 +19,7 @@ namespace UE::Groom::Private
 		{
 			const int32 NextCurve = GuidesFacade.GetObjectCurveOffsets()[ObjectIndex];
 			Group.Guides.SetNum(NextCurve-PrevCurve);
-
+			
 			// Only rebuild the guides since the strands are the same
 			for (FEditableHairGuide& Guide : Group.Guides)
 			{
@@ -33,7 +33,7 @@ namespace UE::Groom::Private
 						FMath::Clamp(static_cast<float>(PointIndex-PrevPoint) / (NextPoint-PrevPoint-1), 0.f, 1.f)});
 				}
 						
-				if(StrandIndex != INDEX_NONE)
+				if((StrandIndex != INDEX_NONE) && (StrandIndex < Group.Strands.Num()))
 				{
 					Guide.GuideID = CurveIndex;
 					Guide.RootUV = Group.Strands[StrandIndex].RootUV;
@@ -132,12 +132,13 @@ void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 
 			// Build an editable groom asset for the strands
 			FEditableGroom EditGroom;
-			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false);
+			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false, false);
 
 			if(GuidesFacade.GetNumObjects() == EditGroom.Groups.Num())
 			{
 				// Build the editable guides
 				UE::Groom::Private::BuildEditableGuides(GuidesFacade,EditGroom);
+				 
 
 				// Ensure compilation dependent assets is done
 				FAssetCompilingManager::Get().FinishCompilationForObjects({ GroomAsset });
