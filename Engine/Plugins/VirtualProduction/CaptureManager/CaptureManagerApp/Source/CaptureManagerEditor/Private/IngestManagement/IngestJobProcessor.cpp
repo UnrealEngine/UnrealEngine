@@ -15,29 +15,41 @@ namespace UE::CaptureManager
 namespace Private
 {
 
-static void StopUnrealEndpointConnections()
-{
-	TSharedRef<FUnrealEndpointManager> UnrealEndpointManager = FModuleManager::LoadModuleChecked<FCaptureManagerUnrealEndpointModule>("CaptureManagerUnrealEndpoint").GetEndpointManager();
-	const TArray<TSharedRef<FUnrealEndpoint>> Endpoints = UnrealEndpointManager->GetEndpoints();
-
-	for (const TSharedRef<FUnrealEndpoint>& Endpoint : Endpoints)
+	static void StopUnrealEndpointConnections()
 	{
-		Endpoint->StopConnection();
-	}
-
-	// Wait for all the connections to actually close
-	for (const TSharedRef<FUnrealEndpoint>& Endpoint : Endpoints)
-	{
-		const bool bIsStopped = Endpoint->WaitForConnectionState(FUnrealEndpoint::EConnectionState::Disconnected, 3'000);
-
-		if (!bIsStopped)
+		FCaptureManagerUnrealEndpointModule* EndpointModule = FModuleManager::GetModulePtr<FCaptureManagerUnrealEndpointModule>("Settings");
+		if (!EndpointModule)
 		{
-			FString EndpointInfoString = UnrealEndpointInfoToString(Endpoint->GetInfo());
-			UE_LOG(LogCaptureManagerIngestJobProcessor, Warning, TEXT("Failed to stop unreal endpoint: %s"), *EndpointInfoString);
+			return;
 		}
-	}
-}
+		
+		TOptional<TSharedRef<FUnrealEndpointManager>> MaybeUnrealEndpointManager = EndpointModule->GetEndpointManagerIfValid();
+		if (!MaybeUnrealEndpointManager.IsSet())
+		{
+			return;
+		}
 
+		TSharedRef<FUnrealEndpointManager> UnrealEndpointManager = MaybeUnrealEndpointManager.GetValue();
+		const TArray<TSharedRef<FUnrealEndpoint>> Endpoints = UnrealEndpointManager->GetEndpoints();
+
+		for (const TSharedRef<FUnrealEndpoint>& Endpoint : Endpoints)
+		{
+			Endpoint->StopConnection();
+		}
+
+		// Wait for all the connections to actually close
+		for (const TSharedRef<FUnrealEndpoint>& Endpoint : Endpoints)
+		{
+			const bool bIsStopped = Endpoint->WaitForConnectionState(FUnrealEndpoint::EConnectionState::Disconnected, 3'000);
+
+			if (!bIsStopped)
+			{
+				FString EndpointInfoString = UnrealEndpointInfoToString(Endpoint->GetInfo());
+				UE_LOG(LogCaptureManagerIngestJobProcessor, Warning, TEXT("Failed to stop unreal endpoint: %s"), *EndpointInfoString);
+			}
+		}
+
+	}
 } // namespace Private
 
 TSharedRef<FIngestJobProcessor> FIngestJobProcessor::MakeInstance(int32 NumExecutors)

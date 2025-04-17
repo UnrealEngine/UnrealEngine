@@ -129,7 +129,11 @@ TWeakPtr<FUploader> FCommunicationManager::GetUploader(const FGuid& InCaptureSou
 void FCommunicationManager::RemoveUploader(FGuid InCaptureSourceId)
 {
 	FScopeLock Lock(&Mutex);
-	Uploaders.Remove(InCaptureSourceId);
+	TSharedPtr<FUploader> Uploader;
+	if (Uploaders.RemoveAndCopyValue(InCaptureSourceId, Uploader))
+	{
+		Uploader->SetUploadHandlers(nullptr, nullptr);
+	}
 }
 
 bool FCommunicationManager::IsConnected() const

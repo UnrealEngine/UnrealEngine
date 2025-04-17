@@ -17,4 +17,14 @@ TSharedRef<UE::CaptureManager::FUnrealEndpointManager> FCaptureManagerUnrealEndp
 	return EndpointManager.ToSharedRef();
 }
 
+TOptional<TSharedRef<UE::CaptureManager::FUnrealEndpointManager>> FCaptureManagerUnrealEndpointModule::GetEndpointManagerIfValid() const
+{
+	if (EndpointManager.IsValid())
+	{
+		return EndpointManager.ToSharedRef();
+	}
+
+	return {};
+}
+
 IMPLEMENT_MODULE(FCaptureManagerUnrealEndpointModule, CaptureManagerUnrealEndpoint);

@@ -30,6 +30,50 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 } // namespace UE::CaptureManager::Private
 
+class FTaskWaiter {
+public:
+	FTaskWaiter() : TaskCounter(0)
+	{
+
+	}
+
+	~FTaskWaiter()
+	{
+		check(TaskCounter.Load() <= CanCreateTaskFlag);
+	}
+
+	bool CreateTask()
+	{
+		uint32 OldCounter = TaskCounter.IncrementExchange();
+		
+		if ((OldCounter & CanCreateTaskFlag) > 0)
+		{
+			TaskCounter.DecrementExchange();
+			return false;
+		}
+		return true;
+	}
+
+	void FinishTask()
+	{
+		TaskCounter.DecrementExchange();
+	}
+	
+	void WaitForAll()
+	{
+		TaskCounter.AddExchange(CanCreateTaskFlag);
+
+		while (TaskCounter > CanCreateTaskFlag)
+		{
+			FPlatformProcess::Sleep(0.1f);
+		}
+	}
+
+
+private: 
+	TAtomic<uint32> TaskCounter;
+	const uint32 CanCreateTaskFlag = 0x80000000;
+};
 
 class UBaseIngestLiveLinkDevice::FImpl : public TSharedFromThis<UBaseIngestLiveLinkDevice::FImpl>
 {
@@ -39,6 +83,7 @@ public:
 
 	void IngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
 	void CancelIngest(int32 InTakeId);
+	void OnDeviceRemoved(TArray<int32> TakeIdentifiers);
 
 private:
 
@@ -59,6 +104,12 @@ private:
 	TStrongObjectPtr<UBaseIngestLiveLinkDevice> Owner;
 	TMap<int32, TSharedRef<FCaptureDataConverter>> Converters;
 	TMap<int32, FTakeUploadInfo> TakeUploads;
+
+	// Every invocation of `IngestTake` function will increase a counter in TaskWaiter, registering that task is running.
+	// Once function finishes it's work, counter is decremented.
+	// And if it happens that device is being removed before counter is equal to zero, TaskWaiter will busy wait for it to reach zero.
+	// Ensures that 'IngestTake' does not access potentially destroyed device.
+	FTaskWaiter TaskWaiter;
 };
 
 UBaseIngestLiveLinkDevice::FImpl::FImpl(UBaseIngestLiveLinkDevice* InOwner) :
@@ -66,8 +117,41 @@ UBaseIngestLiveLinkDevice::FImpl::FImpl(UBaseIngestLiveLinkDevice* InOwner) :
 {
 }
 
+void UBaseIngestLiveLinkDevice::FImpl::OnDeviceRemoved(TArray<int32> TakeIdentifiers)
+{	
+	for (const int32 TakeIdentifier : TakeIdentifiers)
+	{
+		CancelIngest(TakeIdentifier);
+	}
+
+	while (true)
+	{
+		FScopeLock TakeUploadsRemoveLock(&Mutex);
+		int32 TakesInProgressCount = TakeUploads.Num();
+		TakeUploadsRemoveLock.Unlock();
+
+		if (TakesInProgressCount == 0)
+		{
+			break;
+		}
+		FPlatformProcess::Sleep(0.1f);
+	}
+
+	TaskWaiter.WaitForAll();
+}
+
 void UBaseIngestLiveLinkDevice::FImpl::IngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions, TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress)
 {
+	if (!TaskWaiter.CreateTask())
+	{
+		return;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		TaskWaiter.FinishTask();
+	};
+
 	TStrongObjectPtr<const UIngestCapability_Options> IngestOptions(InIngestOptions);
 
 	using namespace UE::CaptureManager;
@@ -319,6 +403,8 @@ void UBaseIngestLiveLinkDevice::OnDeviceAdded()
 
 void UBaseIngestLiveLinkDevice::OnDeviceRemoved()
 {
+	Impl->OnDeviceRemoved(Execute_GetTakeIdentifiers(this));
+
 	RemoveAllTakes();
 
 	Super::OnDeviceRemoved();

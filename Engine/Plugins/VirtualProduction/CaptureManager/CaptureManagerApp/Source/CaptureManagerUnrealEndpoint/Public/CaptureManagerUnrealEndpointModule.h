@@ -14,6 +14,7 @@ public:
 	virtual void ShutdownModule() override;
 
 	TSharedRef<UE::CaptureManager::FUnrealEndpointManager> GetEndpointManager() const;
+	TOptional<TSharedRef<UE::CaptureManager::FUnrealEndpointManager>> GetEndpointManagerIfValid() const;
 
 private:
 	TSharedPtr<UE::CaptureManager::FUnrealEndpointManager> EndpointManager;
