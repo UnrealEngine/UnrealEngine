@@ -184,7 +184,7 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 	}
 
 #if WITH_EDITOR
-	for (FObjectThumbnail* Thumbnail : { &FaceThumbnail, &BodyThumbnail })
+	for (FObjectThumbnail* Thumbnail : { &FaceThumbnail, &BodyThumbnail, &CharacterFaceThumbnail })
 	{
 		if (Thumbnail->GetImageWidth() > 0 && Thumbnail->GetImageHeight() > 0 && Thumbnail->GetCompressedDataSize() > 0)
 		{
@@ -384,6 +384,11 @@ void UMetaHumanCharacter::ConfigureCollection()
 		InternalCollectionKey));
 
 	InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InternalCollectionKey);
+}
+
+FObjectThumbnail* UMetaHumanCharacter::GetCharacterFaceThumbnail()
+{
+	return &CharacterFaceThumbnail;
 }
 
 FObjectThumbnail* UMetaHumanCharacter::GetFaceThumbnail()

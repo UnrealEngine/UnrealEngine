@@ -19,7 +19,8 @@ enum class EMetaHumanCharacterThumbnailCameraPosition : uint8
 {
 	Face,
 	Body,
-	Character
+	Character_Body,
+	Character_Face
 };
 
 /**
@@ -38,6 +39,7 @@ protected:
 
 	//~Begin FThumbnailPreviewScene interface
 	virtual void GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const override;
+	virtual float GetFOV() const override;
 	//~End FThumbnailPreviewScene interface
 
 private:
@@ -49,7 +51,7 @@ private:
 	TWeakObjectPtr<UMetaHumanCharacter> Character;
 
 	/** Camera position for this scene */
-	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character;
+	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character_Body;
 };
 
 /**
@@ -74,7 +76,7 @@ public:
 	//~End UDefaultSizedThumbnailRenderer interface
 
 	/** Specifies the camera to be used for the next thumbnail capture */
-	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character;
+	EMetaHumanCharacterThumbnailCameraPosition CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character_Body;
 
 private:
 	/** Scene that we're rendering */

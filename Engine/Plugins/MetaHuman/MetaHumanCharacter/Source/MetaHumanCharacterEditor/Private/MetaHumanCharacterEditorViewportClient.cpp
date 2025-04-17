@@ -104,9 +104,10 @@ bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEve
 	const bool Success = FEditorViewportClient::InputKey(InEventArgs);
 	if (PreViewTransform && bUsingOrbitCamera)
 	{
+		// ensure mouse wheel scrolling stops at minimum distance
+		float MinDist = 35.0f;
 		float PreDist = (PreViewTransform->GetLookAt() - PreViewTransform->GetLocation()).Length();
 		float PostDist = (GetViewTransform().GetLookAt() - GetViewTransform().GetLocation()).Length();
-		float MinDist = 35.0f;
 		if (PostDist > PreDist || PostDist < MinDist)
 		{
 			GetViewTransform() = *PreViewTransform;
@@ -185,21 +186,21 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 	case EMetaHumanCharacterCameraFrame::Face:
 		if (bInRotate)
 		{
-			SetViewRotation(FRotator{ 3, 180, 0 });
+			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
-		FocusOnFace(0.8f, FVector{ 0, 0, 10 }, /*bInInstant*/false);
+		FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Body:
 		if (bInRotate)
 		{
-			SetViewRotation(FRotator{ 3, 180, 0 });
+			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
 		FocusOnBody(0.9f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Far:
 		if (bInRotate)
 		{
-			SetViewRotation(FRotator{ 3, 180, 0 });
+			SetViewRotation(FRotator{ 0, 180, 0 });
 		}
 		FocusOnBody(1.25f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
 		break;
@@ -296,8 +297,9 @@ void FMetaHumanCharacterViewportClient::FocusOnFace(float InDistanceScale, const
 	if (IMetaHumanCharacterEditorActorInterface* CharacterActor = WeakCharacterActor.Get())
 	{
 		FBoxSphereBounds FaceBounds = CharacterActor->GetFaceComponent()->Bounds;
-		FaceBounds.Origin += InOffset;
-		FocusViewportOnBox(FaceBounds.ExpandBy((InDistanceScale - 1.0f) * FaceBounds.SphereRadius).GetBox(), bInInstant);
+		FaceBounds.Origin += FaceBounds.BoxExtent * InOffset;
+		FaceBounds = FaceBounds.ExpandBy((InDistanceScale - 1.0f) * FaceBounds.SphereRadius);
+		FocusViewportOnBox(FaceBounds.GetBox(), bInInstant);
 	}
 }
 
@@ -306,8 +308,9 @@ void FMetaHumanCharacterViewportClient::FocusOnBody(float InDistanceScale, const
 	if (IMetaHumanCharacterEditorActorInterface* CharacterActor = WeakCharacterActor.Get())
 	{
 		FBoxSphereBounds BodyBounds = CharacterActor->GetBodyComponent()->Bounds;
-		BodyBounds.Origin += InOffset;
-		FocusViewportOnBox(BodyBounds.ExpandBy((InDistanceScale - 1.0f) * BodyBounds.SphereRadius).GetBox(), bInInstant);
+		BodyBounds.Origin += BodyBounds.BoxExtent * InOffset;
+		BodyBounds = BodyBounds.ExpandBy((InDistanceScale - 1.0f) * BodyBounds.SphereRadius);
+		FocusViewportOnBox(BodyBounds.GetBox(), bInInstant);
 	}
 }
 

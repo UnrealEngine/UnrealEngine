@@ -1300,6 +1300,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnRiggingStateChanged);
 	FOnRiggingStateChanged OnRiggingStateChanged;
 
+	/** Obtains a pointer to the character face thumbnail asset for modification */
+	FObjectThumbnail* GetCharacterFaceThumbnail();
+
 	/** Obtains a pointer to the face thumbnail asset for modification */
 	FObjectThumbnail* GetFaceThumbnail();
 
@@ -1315,10 +1318,13 @@ private:
 	 */
 	void ConfigureCollection();
 
-	// Representation of the face thumbnail object
+	// Representation of the character face thumbnail object (as visualized in preview)
+	FObjectThumbnail CharacterFaceThumbnail;
+
+	// Representation of the face thumbnail object (no groom, no clothing, clay mode)
 	FObjectThumbnail FaceThumbnail;
 
-	// Representation of the body thumbnail object
+	// Representation of the body thumbnail object (no groom, no clothing, clay mode)
 	FObjectThumbnail BodyThumbnail;
 #endif
 

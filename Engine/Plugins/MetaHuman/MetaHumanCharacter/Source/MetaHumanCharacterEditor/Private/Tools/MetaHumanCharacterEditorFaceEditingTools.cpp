@@ -166,7 +166,9 @@ void UMetaHumanCharacterEditorResetTool::Reset()
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(MetaHumanCharacter);
 
-	Subsystem->ResetCharacterFace(MetaHumanCharacter);
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> NewState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	NewState->Reset();
+	Subsystem->CommitFaceState(MetaHumanCharacter, NewState.ToSharedRef());
 
 	TUniquePtr<FMetaHumanCharacterEditorFaceToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceToolCommandChange>(OriginalState.ToSharedRef(), MetaHumanCharacter, GetToolManager());
 	GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), LOCTEXT("FaceResetCommandChange", "Reset Face"));

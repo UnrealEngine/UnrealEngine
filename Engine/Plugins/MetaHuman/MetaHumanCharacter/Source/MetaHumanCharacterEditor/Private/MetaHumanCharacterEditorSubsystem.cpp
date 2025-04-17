@@ -223,7 +223,8 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 	{
 		{ EMetaHumanCharacterThumbnailCameraPosition::Face, InCharacter->GetFaceThumbnail() },
 		{ EMetaHumanCharacterThumbnailCameraPosition::Body, InCharacter->GetBodyThumbnail() },
-		{ EMetaHumanCharacterThumbnailCameraPosition::Character, ThumbnailTools::GetThumbnailForObject(InCharacter) },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Face, InCharacter->GetCharacterFaceThumbnail() },
+		{ EMetaHumanCharacterThumbnailCameraPosition::Character_Body, ThumbnailTools::GetThumbnailForObject(InCharacter) },
 	};
 
 	for (const TPair<EMetaHumanCharacterThumbnailCameraPosition, FObjectThumbnail*>& ThumbnailIt : ThumbnailsToRender)
@@ -246,7 +247,7 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 	// Store character thumbnail in the package
 	ThumbnailTools::CacheThumbnail(
 		InCharacter->GetFullName(),
-		*ThumbnailsToRender.Find(EMetaHumanCharacterThumbnailCameraPosition::Character),
+		*ThumbnailsToRender.Find(EMetaHumanCharacterThumbnailCameraPosition::Character_Body),
 		InCharacter->GetPackage());
 }
 
