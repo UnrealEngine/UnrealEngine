@@ -35,6 +35,10 @@ public:
 	virtual void ClearWarning();
 
 private:
+
+	EVisibility GetCustomWarningVisibility() const;
+	FText GetCustomWarning() const;
+
 	/** Creates the toolbar widget used to display the subtools of the given tool. */
 	TSharedRef<SWidget> CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const;
 
@@ -46,6 +50,9 @@ private:
 
 	/** Creates the widget used to contain the active tool view. */
 	TSharedRef<SWidget> MakeActiveToolViewWidget();
+
+	/** Creates the widget used to display custom warnings. */
+	TSharedRef<SWidget> MakeCustomWarningsWidget();
 
 	/** Creates the widget used to display the face editing tools as an overlay in the viewport. */
 	TSharedRef<SWidget> MakeFaceEditingToolsOverlayWidget();
@@ -89,4 +96,7 @@ private:
 
 	/** Contains the widget container for the vertical toolbar with face editing tools */
 	TSharedPtr<SWidget> FaceEditingToolsOverlayWidget;
+
+	/** Custom warning */
+	FText CustomWarning;
 };

@@ -6,6 +6,7 @@
 
 struct FMetaHumanCharacterEditorToolkitSections : FToolkitSections
 {
+	TSharedPtr<SWidget> ToolCustomWarningsArea = nullptr;
 	TSharedPtr<SWidget> ToolViewArea = nullptr;
 };
 
@@ -34,6 +35,9 @@ protected:
 	//~End FToolElementRegistrationArgs interface
 
 private:
+	/** Reference to the custom Tool Warnings section */
+	TSharedPtr<SWidget> ToolCustomWarningsArea;
+
 	/** Reference to the Tool View area section */
 	TSharedPtr<SWidget> ToolViewArea;
 };

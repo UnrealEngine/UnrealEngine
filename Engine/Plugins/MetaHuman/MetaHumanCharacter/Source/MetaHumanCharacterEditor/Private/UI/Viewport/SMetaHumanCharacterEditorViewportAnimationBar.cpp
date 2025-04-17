@@ -12,7 +12,6 @@
 #include "Widgets/Images/SLayeredImage.h"
 #include "Math/Color.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Text/STextBlock.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
@@ -21,6 +20,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "SScrubControlPanel.h"
 #include "ITransportControl.h" 
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -115,11 +115,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportAnimationBar::MakeAnimation
 		.HAlign(HAlign_Center)
 		[
 			// warning
-			SNew(STextBlock)
-				.Text(LOCTEXT("AnimationDisableWhenUnrigged", "Preview Animation is disabled for unrigged Character"))
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.15f, 0.15f)))
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
-				.Visibility(this, &SMetaHumanCharacterEditorViewportAnimationBar::WarningVisibility)
+			SNew(SBox)
+				.Padding(2.f)
+				[
+					SNew(SWarningOrErrorBox)
+						.AutoWrapText(false)
+						.MessageStyle(EMessageStyle::Warning)
+						.Visibility(this, &SMetaHumanCharacterEditorViewportAnimationBar::WarningVisibility)
+						.Message(LOCTEXT("AnimationDisableWhenUnrigged", "Animation Preview requires a rig to play. Create a Rig to enable it."))
+				]
 		];
 
 

@@ -48,6 +48,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -58,8 +59,7 @@ FMetaHumanCharacterEditorModeToolkit::FMetaHumanCharacterEditorModeToolkit()
 	// create the widget here in constructor instead so its always ready to be used
 	SAssignNew(ToolWarningArea, STextBlock)
 		.AutoWrapText(true)
-		.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.15f, 0.15f)))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.75f, 0.75f)))
 		.Text(FText::GetEmpty())
 		.Visibility(EVisibility::Collapsed);
 
@@ -143,7 +143,7 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	FName ActiveToolIconName = ISlateStyle::Join(FMetaHumanCharacterEditorToolCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
 	ActiveToolIcon = FMetaHumanCharacterEditorStyle::Get().GetOptionalBrush(ActiveToolIconName);
 
-	// make the tool warning area visible only when not in any tool (as we are displaying our own warnings in the tools)
+	// make the standard tool warning area not visible (as we are using a custom warning area)
 	ToolWarningArea->SetVisibility(EVisibility::Collapsed);
 
 	
@@ -165,10 +165,6 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolEnded(UInteractiveToolManager* 
 
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
-
-	// make the tool warning area visible only when not in any tool (as we are displaying our own warnings in the tools)
-	ToolWarningArea->SetVisibility(EVisibility::Visible);
-
 
 	if (AcceptOrCancelOverlayWidget.IsValid() && IsHosted())
 	{
@@ -210,18 +206,32 @@ void FMetaHumanCharacterEditorModeToolkit::PostWarning(const FText& InMessage)
 	}
 	else
 	{
-		check(ToolWarningArea.IsValid());
-		ToolWarningArea->SetText(InMessage);
-		ToolWarningArea->SetVisibility(EVisibility::Visible);
+		CustomWarning = InMessage;
 	}
 }
 
 void FMetaHumanCharacterEditorModeToolkit::ClearWarning()
 {
-	check(ToolWarningArea.IsValid());
-	ToolWarningArea->SetText(FText::GetEmpty());
-	ToolWarningArea->SetVisibility(EVisibility::Collapsed);
+	CustomWarning = FText();
 }
+
+EVisibility FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility() const
+{
+	if (CustomWarning.IsEmpty() || GetScriptableEditorMode()->GetToolManager()->HasActiveTool(EToolSide::Left))
+	{
+		return EVisibility::Collapsed;
+	}
+	else
+	{
+		return EVisibility::Visible;
+	}
+}
+
+FText FMetaHumanCharacterEditorModeToolkit::GetCustomWarning() const
+{
+	return CustomWarning;
+}
+
 
 TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(TNotNull<UInteractiveTool*> Tool) const
 {
@@ -363,6 +373,21 @@ TSharedRef<IDetailsView> FMetaHumanCharacterEditorModeToolkit::CreateToolDetails
 	return ToolDetailsView;
 }
 
+TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeCustomWarningsWidget()
+{
+	return
+		SNew(SBox)
+			.Padding(4.f)
+			[
+				SNew(SWarningOrErrorBox)
+					.AutoWrapText(false)
+					.MessageStyle(EMessageStyle::Warning)
+					.Visibility(this, &FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility)
+					.Message_Lambda([this] { return GetCustomWarning(); })
+			];
+}
+
+
 TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::MakeActiveToolViewWidget()
 {
 	return
@@ -431,6 +456,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 
 	const TSharedRef<FMetaHumanCharacterEditorToolkitSections> Sections = MakeShared<FMetaHumanCharacterEditorToolkitSections>();
 	Sections->ToolViewArea = MakeActiveToolViewWidget();
+	Sections->ToolCustomWarningsArea = MakeCustomWarningsWidget();
 	ToolkitSections = Sections;
 
 	FToolkitBuilderArgs ToolkitBuilderArgs{ GetScriptableEditorMode()->GetModeInfo().ToolbarCustomizationName };

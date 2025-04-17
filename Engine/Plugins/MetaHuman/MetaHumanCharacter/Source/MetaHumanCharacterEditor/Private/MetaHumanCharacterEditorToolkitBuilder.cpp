@@ -13,6 +13,7 @@ FMetaHumanCharacterEditorToolkitBuilder::FMetaHumanCharacterEditorToolkitBuilder
 	const TSharedPtr<FMetaHumanCharacterEditorToolkitSections> Sections = StaticCastSharedPtr<FMetaHumanCharacterEditorToolkitSections>(InToolkitSections);
 	if (Sections.IsValid())
 	{
+		ToolCustomWarningsArea = Sections->ToolCustomWarningsArea;
 		ToolViewArea = Sections->ToolViewArea;
 	}
 }
@@ -23,6 +24,7 @@ FMetaHumanCharacterEditorToolkitBuilder::FMetaHumanCharacterEditorToolkitBuilder
 	const TSharedPtr<FMetaHumanCharacterEditorToolkitSections> Sections = StaticCastSharedPtr<FMetaHumanCharacterEditorToolkitSections>(Args.ToolkitSections);
 	if (Sections.IsValid())
 	{
+		ToolCustomWarningsArea = Sections->ToolCustomWarningsArea;
 		ToolViewArea = Sections->ToolViewArea;
 	}
 }
@@ -33,6 +35,12 @@ TSharedPtr<SWidget> FMetaHumanCharacterEditorToolkitBuilder::GenerateWidget()
 
 	if (MainContentVerticalBox.IsValid() && ToolViewArea.IsValid())
 	{
+		MainContentVerticalBox->AddSlot()
+			.AutoHeight()
+			[
+				ToolCustomWarningsArea.ToSharedRef()
+			];
+
 		MainContentVerticalBox->AddSlot()
 			[
 				ToolViewArea.ToSharedRef()

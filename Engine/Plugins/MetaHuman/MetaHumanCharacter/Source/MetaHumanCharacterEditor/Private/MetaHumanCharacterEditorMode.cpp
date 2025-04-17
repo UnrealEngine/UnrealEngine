@@ -85,11 +85,11 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 		EMetaHumanCharacterRigState State = MetaHumanCharacterSubsystem->GetRiggingState(Character);
 		if (State == EMetaHumanCharacterRigState::Rigged)
 		{
-			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigged", "You cannot edit Head or Body geometry, Skin properties or select Presets when the Character is in rigged state"));
+			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigged", "The Asset you're editing is rigged. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));
 		}
 		else if (State == EMetaHumanCharacterRigState::RigPending)
 		{
-			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigPending", "You cannot edit Head or Body geometry, Skin properties or select Presets when the Character is in pending rigged state"));	
+			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigPending", "The Asset you're editing is rig-pending. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));	
 		}
 		else
 		{			
@@ -101,7 +101,7 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 			// deactivate any tools which allow editting of the mesh in rigged state
 			if (GetInteractiveToolsContext()->HasActiveTool())
 			{
-				const TArray<FString> ToolsToDeactivate = { "BeginConformTools", "BeginConformImportDNATool", "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyFitTool", "BeginBodyBlendTool", "BeginLegacyBodyTool", "BeginHeadModelTools", "BeginFaceMoveTool", "BeginSkinTool" };
+				const TArray<FString> ToolsToDeactivate = { "BeginConformTools", "BeginConformImportDNATool", "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyFitTool", "BeginBodyBlendTool", "BeginLegacyBodyTool", "BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "ResetFaceTool"};
 				if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
 				{
 					GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
