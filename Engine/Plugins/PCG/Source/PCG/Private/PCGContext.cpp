@@ -97,6 +97,12 @@ UPCGBasePointData* FPCGContext::NewPointData_AnyThread(FPCGContext* Context)
 	}
 }
 
+TSubclassOf<UPCGBasePointData> FPCGContext::GetDefaultPointDataClass()
+{
+	return CVarPCGEnablePointArrayData.GetValueOnAnyThread() ? UPCGPointArrayData::StaticClass()
+		: UPCGPointData::StaticClass();
+}
+
 FPCGTaskId FPCGContext::GetGraphExecutionTaskId() const
 {
 	const FPCGStack* StackPtr = GetStack();

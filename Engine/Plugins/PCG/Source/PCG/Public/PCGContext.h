@@ -6,6 +6,7 @@
 #include "PCGNode.h" // IWYU pragma: keep
 #include "PCGGraphExecutionStateInterface.h"
 #include "Helpers/PCGAsyncState.h"
+#include "Templates/SubclassOf.h"
 #include "Utils/PCGExtraCapture.h"
 
 #include "UObject/GCObject.h"
@@ -154,6 +155,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Temporary so that we can toggle between UPCGPointData and UPCGPointArrayData with a CVar
 	static UPCGBasePointData* NewPointData_AnyThread(FPCGContext* Context);
+	// Like NewPointData_AnyThread, gets the class used for point data depending on the same CVar
+	static TSubclassOf<UPCGBasePointData> GetDefaultPointDataClass();
 
 	bool ContainsAsyncObject(const UObject* InAsyncObject) { return AsyncObjects.Contains(InAsyncObject); }
 
