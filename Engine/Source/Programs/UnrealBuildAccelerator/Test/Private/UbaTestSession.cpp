@@ -3,6 +3,7 @@
 #include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
+#include "UbaProcess.h"
 #include "UbaSessionServer.h"
 #include "UbaSessionClient.h"
 #include "UbaStorageServer.h"
@@ -83,6 +84,8 @@ namespace uba
 		auto ssg2 = MakeGuard([&]() { delete &sessionServer; });
 
 		auto sg = MakeGuard([&]() { server.DisconnectClients(); });
+
+		sessionServer.SetRemoteProcessReturnedEvent([](Process& p) { p.Cancel(true); });
 
 		Config clientConfig;
 		clientConfig.AddTable(TC("Storage")).AddValue(TC("CheckExistsOnServer"), true);
