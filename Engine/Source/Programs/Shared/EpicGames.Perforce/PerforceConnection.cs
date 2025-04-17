@@ -2540,6 +2540,14 @@ namespace EpicGames.Perforce
 			{
 				arguments.Add($"-m{maxFiles}");
 			}
+			if ((options & MergeOptions.Force) != 0)
+			{
+				arguments.Add("-F");
+			}
+			if ((options & MergeOptions.ReverseMapping) != 0)
+			{
+				arguments.Add("-r");
+			}
 			if ((options & MergeOptions.AsStreamSpec) != 0)
 			{
 				arguments.Add("-As");
@@ -2555,14 +2563,6 @@ namespace EpicGames.Perforce
 
 			arguments.Add(sourceFileSpec);
 
-			if ((options & MergeOptions.Force) != 0)
-			{
-				arguments.Add("-F");
-			}
-			if ((options & MergeOptions.ReverseMapping) != 0)
-			{
-				arguments.Add("-r");
-			}
 			if ((options & MergeOptions.Source) != 0)
 			{
 				arguments.Add("-s");
