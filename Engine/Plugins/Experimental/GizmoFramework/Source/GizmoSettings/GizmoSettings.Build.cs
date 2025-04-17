@@ -12,7 +12,11 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Core"
+					"Core",
+					"CoreUObject",
+                    "DeveloperSettings",
+                    "Engine",
+                    "EditorInteractiveToolsFramework"
 				}
 			);
 		}
