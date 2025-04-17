@@ -2393,21 +2393,20 @@ static void BuildErrorStringAndReport(const FShaderDiagnosticInfo& DiagInfo, FSt
 	}
 }
 
-bool FShaderCompilingManager::HandlePotentialRetryOnError(TMap<int32, FShaderMapFinalizeResults>& CompletedShaderMaps)
+bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinalizeResults>& CompletedShaderMaps)
 {
-	if (FApp::IsUnattended())
-	{
-		return false;
-	}
-
-	bool bRetryCompile = false;
-
 #if WITH_EDITORONLY_DATA
+	TArray<FShaderCommonCompileJobPtr> ReissueJobs;
+	TArray<int32> ReissueMapIds;
+
 	for (TMap<int32, FShaderMapFinalizeResults>::TIterator It(CompletedShaderMaps); It; ++It)
 	{
 		FShaderMapFinalizeResults& Results = It.Value();
 
-		if (!Results.bAllJobsSucceeded)
+		bool bRetryCompile = false;
+
+		// interactive retries - prompt for global/default shaders that have errors
+		if (!FApp::IsUnattended() && !Results.bAllJobsSucceeded)
 		{
 			bool bSpecialEngineMaterial = false;
 
@@ -2424,9 +2423,9 @@ bool FShaderCompilingManager::HandlePotentialRetryOnError(TMap<int32, FShaderMap
 				}
 			}
 
-			if (UE_LOG_ACTIVE(LogShaders, Log) 
+			if (UE_LOG_ACTIVE(LogShaders, Log)
 				// Always log detailed errors when a special engine material or global shader fails to compile, as those will be fatal errors
-				|| bSpecialEngineMaterial 
+				|| bSpecialEngineMaterial
 				|| It.Key() == GlobalShaderMapId)
 			{
 				TArray<FShaderCommonCompileJobPtr>& CompleteJobs = Results.FinishedJobs;
@@ -2467,87 +2466,95 @@ bool FShaderCompilingManager::HandlePotentialRetryOnError(TMap<int32, FShaderMap
 						}
 					}
 				}
-
-				if (bRetryCompile)
-				{
-					break;
-				}
 			}
+		}
+
+		int32 OriginalFinishedJobCount = Results.FinishedJobs.Num();
+		bool bAnyReissued = false;
+
+		// retries based on r.DumpShaderDebugInfo=2/3
+		for (int32 FinishedJobIndex = 0; FinishedJobIndex < Results.FinishedJobs.Num(); ++FinishedJobIndex)
+		{
+			FShaderCommonCompileJobPtr Job = Results.FinishedJobs[FinishedJobIndex];
+			bool bReissue = false;
+			Job->ForEachSingleShaderJob([&bReissue, bRetryCompile](FShaderCompileJob& SingleJob)
+				{
+					// this will set bReissue to true if any stage of a pipeline job failed, so the entire pipeline job will be 
+					// resubmitted, but only the failed stage(s) will have debug info enabled on the re-run.
+					bool bShouldRecompileForDebug = GShaderCompilingManager->ShouldRecompileToDumpShaderDebugInfo(SingleJob);
+					// reissue the job if either we want to dump debug info for it, or a retry was requested above for any failed jobs
+					bReissue = bShouldRecompileForDebug || (bRetryCompile && !SingleJob.bSucceeded);
+					if (bShouldRecompileForDebug)
+					{
+						SingleJob.Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(SingleJob.Input);
+						// Any reissued jobs due to this condition will dump debug information, so increment the dump count here
+						GShaderCompilingManager->IncrementNumDumpedShaderSources();
+					}
+				});
+			if (bReissue)
+			{
+				bAnyReissued = true;
+				ReissueJobs.Add(Job);
+				// remove the job we will reissue from the finished jobs list; no point in allowing shrinking as it will grow again below when the reissued jobs finish
+				Results.FinishedJobs.RemoveAt(FinishedJobIndex--, EAllowShrinking::No);
+			}
+		}
+
+		if (bAnyReissued)
+		{
+			ReissueMapIds.Add(It.Key());
 		}
 	}
 
-	if (bRetryCompile)
+	if (ReissueJobs.Num())
 	{
 		// Flush the shader file cache so that any changes will be propagated.
 		FlushShaderFileCache();
 
-		TArray<int32> MapsToRemove;
-
-		for (TMap<int32, FShaderMapFinalizeResults>::TIterator It(CompletedShaderMaps); It; ++It)
+		// Reset outputs
+		for (const FShaderCommonCompileJobPtr& CurrentJob : ReissueJobs)
 		{
-			FShaderMapFinalizeResults& Results = It.Value();
+			auto* SingleJob = CurrentJob->GetSingleShaderJob();
 
-			if (!Results.bAllJobsSucceeded)
+			// NOTE: Changes to MaterialTemplate.usf before retrying won't work, because the entry for Material.usf in CurrentJob.Environment.IncludeFileNameToContentsMap isn't reset
+			if (SingleJob)
 			{
-				MapsToRemove.Add(It.Key());
-
-				// Reset outputs
-				for (int32 JobIndex = 0; JobIndex < Results.FinishedJobs.Num(); JobIndex++)
-				{
-					FShaderCommonCompileJob& CurrentJob = *Results.FinishedJobs[JobIndex];
-					auto* SingleJob = CurrentJob.GetSingleShaderJob();
-
-					// NOTE: Changes to MaterialTemplate.usf before retrying won't work, because the entry for Material.usf in CurrentJob.Environment.IncludeFileNameToContentsMap isn't reset
-					if (SingleJob)
-					{
-						if (GShaderCompilingManager->ShouldRecompileToDumpShaderDebugInfo(*SingleJob))
-						{
-							SingleJob->Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(SingleJob->Input);
-						}
-						SingleJob->Output = FShaderCompilerOutput();
-						SingleJob->PreprocessOutput = FShaderPreprocessOutput();
-						SingleJob->JobStatusPtr->Reset();
-					}
-					else
-					{
-						auto* PipelineJob = CurrentJob.GetShaderPipelineJob();
-						for (auto CommonJob : PipelineJob->StageJobs)
-						{
-							CommonJob->Output = FShaderCompilerOutput();
-							CommonJob->PreprocessOutput = FShaderPreprocessOutput();
-							CommonJob->JobStatusPtr->Reset();
-							CommonJob->bFinalized = false;
-						}
-					}
-					
-					// Reset DDC query request owner
-					CurrentJob.RequestOwner.Reset();
-					CurrentJob.bFinalized = false;
-				}
-
-				// Send all the shaders from this shader map through the compiler again
-				SubmitJobs(Results.FinishedJobs, FString(""), FString(""));
+				SingleJob->Output = FShaderCompilerOutput();
+				SingleJob->PreprocessOutput = FShaderPreprocessOutput();
+				SingleJob->JobStatusPtr->Reset();
 			}
+			else
+			{
+				auto* PipelineJob = CurrentJob->GetShaderPipelineJob();
+				for (auto CommonJob : PipelineJob->StageJobs)
+				{
+					CommonJob->Output = FShaderCompilerOutput();
+					CommonJob->PreprocessOutput = FShaderPreprocessOutput();
+					CommonJob->JobStatusPtr->Reset();
+					CommonJob->bFinalized = false;
+				}
+			}
+			
+			// Reset DDC query request owner
+			CurrentJob->RequestOwner.Reset();
+			CurrentJob->bInputHashSet = false;
+			CurrentJob->bFinalized = false;
+			// Need to force reissued jobs to skip the cache queries otherwise jobs with warnings will just be cache hits and not actually recompile
+			// (since debug info being enabled for a job intentionally does not affect the cached key/cached results)
+			CurrentJob->bBypassCache = true;
 		}
 
-		const int32 OriginalNumShaderMaps = CompletedShaderMaps.Num();
+		// Submit all the jobs which we want to recompile
+		SubmitJobs(ReissueJobs, FString(""), FString(""));
 
-		// Remove the failed shader maps
-		for (int32 RemoveIndex = 0; RemoveIndex < MapsToRemove.Num(); RemoveIndex++)
-		{
-			CompletedShaderMaps.Remove(MapsToRemove[RemoveIndex]);
-		}
+		// Block until the shader maps with reissued jobs have been compiled again (this may include new jobs since submission could
+		// be occurring in parallel on other threads)
+		BlockOnShaderMapCompletion(ReissueMapIds, CompletedShaderMaps);
 
-		check(CompletedShaderMaps.Num() == OriginalNumShaderMaps - MapsToRemove.Num());
-
-		// Block until the failed shader maps have been compiled again
-		BlockOnShaderMapCompletion(MapsToRemove, CompletedShaderMaps);
-
-		check(CompletedShaderMaps.Num() == OriginalNumShaderMaps);
+		return true;
 	}
 #endif	//WITH_EDITORONLY_DATA
-
-	return bRetryCompile;
+	return false;
 }
 
 void FShaderMapCompileResults::CheckIfHung()
@@ -2663,7 +2670,7 @@ void FShaderCompilingManager::FinishCompilation(const TCHAR* MaterialName, const
 	bool bRetry = false;
 	do 
 	{
-		bRetry = HandlePotentialRetryOnError(CompiledShaderMaps);
+		bRetry = HandlePotentialRetry(CompiledShaderMaps);
 	} 
 	while (bRetry);
 
@@ -2695,7 +2702,7 @@ void FShaderCompilingManager::FinishAllCompilation()
 	bool bRetry = false;
 	do 
 	{
-		bRetry = HandlePotentialRetryOnError(CompiledShaderMaps);
+		bRetry = HandlePotentialRetry(CompiledShaderMaps);
 	} 
 	while (bRetry);
 
@@ -2785,7 +2792,7 @@ void FShaderCompilingManager::ProcessAsyncResults(float TimeSlice, bool bBlockOn
 		bool bRetry = false;
 		do 
 		{
-			bRetry = HandlePotentialRetryOnError(PendingFinalizeShaderMaps);
+			bRetry = HandlePotentialRetry(PendingFinalizeShaderMaps);
 		} 
 		while (bRetry);
 

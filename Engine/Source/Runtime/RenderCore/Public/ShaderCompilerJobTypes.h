@@ -186,6 +186,8 @@ public:
 	uint8 bIsDefaultMaterial : 1;
 	/** Whether or not we are a global shader. */
 	uint8 bIsGlobalShader : 1;
+	/** Whether or not to bypass the job/ddc caches when executing this job */
+	uint8 bBypassCache : 1;
 	/** Hash of all the job inputs */
 	FShaderCompilerInputHash InputHash;
 
@@ -283,8 +285,8 @@ protected:
 		bReleased(false),
 		bInputHashSet(false),
 		bIsDefaultMaterial(false),
-		bIsGlobalShader(false)
-
+		bIsGlobalShader(false),
+		bBypassCache(false)
 	{
 		check(InPriority != EShaderCompileJobPriority::None);
 

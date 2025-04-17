@@ -76,43 +76,6 @@ static void ModalErrorOrLog(const FString& Title, const FString& Text, int64 Cur
 	}
 }
 
-static void ReissueShaderCompileJobs(const TArray<FShaderCommonCompileJob*>& SourceJobs)
-{
-	if (SourceJobs.Num())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ReissueShaderCompileJobs);
-
-		TArray<FShaderCommonCompileJobPtr> ReissueJobs;
-		ReissueJobs.Reserve(SourceJobs.Num());
-		const uint32 JobId = FShaderCommonCompileJob::GetNextJobId();
-		for (const FShaderCommonCompileJob* SourceJob : SourceJobs)
-		{
-			if (const FShaderCompileJob* SingleSourceJob = SourceJob->GetSingleShaderJob())
-			{
-				if (FShaderCompileJob* ReissueJob = GShaderCompilingManager->PrepareShaderCompileJob(JobId, SingleSourceJob->Key, SingleSourceJob->Priority))
-				{
-					ReissueJob->Input = SingleSourceJob->Input;
-					ReissueJobs.Add(FShaderCommonCompileJobPtr(ReissueJob));
-				}
-			}
-			else if (const FShaderPipelineCompileJob* PipelineSourceJob = SourceJob->GetShaderPipelineJob())
-			{
-				if (FShaderPipelineCompileJob* ReissueJob = GShaderCompilingManager->PreparePipelineCompileJob(JobId, PipelineSourceJob->Key, PipelineSourceJob->Priority))
-				{
-					ReissueJob->StageJobs = PipelineSourceJob->StageJobs;
-					ReissueJobs.Add(FShaderCommonCompileJobPtr(ReissueJob));
-				}
-			}
-			else
-			{
-				checkf(0, TEXT("Reissued shader compile job is neither a single nor a pipeline job"));
-			}
-		}
-
-		GShaderCompilingManager->SubmitJobs(ReissueJobs, FString(""), FString(""));
-	}
-}
-
 // Make functions so the crash reporter can disambiguate the actual error because of the different callstacks
 namespace ShaderCompileWorkerError
 {
@@ -537,7 +500,7 @@ bool FShaderCompileUtilities::DoWriteTasks(const TArray<FShaderCommonCompileJobP
 	return DoWriteTasksInner(QueuedJobs, InTransferFile, BuildDistributionController, bUseRelativePaths, bCompressTaskFile);
 }
 
-static bool ReadSingleJob(FShaderCompileJob* CurrentJob, FArchive& WorkerOutputFileReader)
+static void ReadSingleJob(FShaderCompileJob* CurrentJob, FArchive& WorkerOutputFileReader)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ReadSingleJob);
 
@@ -549,23 +512,6 @@ static bool ReadSingleJob(FShaderCompileJob* CurrentJob, FArchive& WorkerOutputF
 
 	// The job should already have a non-zero output hash
 	checkf(CurrentJob->Output.OutputHash != FSHAHash() || !CurrentJob->bSucceeded, TEXT("OutputHash for a successful job was not set in the shader compile worker!"));
-
-
-	// Support dumping debug info for only failed compilations or those with warnings
-	if (GShaderCompilingManager->ShouldRecompileToDumpShaderDebugInfo(*CurrentJob))
-	{
-		// Build debug info path and create the directory if it doesn't already exist
-		CurrentJob->Input.DumpDebugInfoPath = GShaderCompilingManager->CreateShaderDebugInfoPath(CurrentJob->Input);
-		// Reset job status object to ensure both job state and "duplicate" flag are reset.
-		CurrentJob->JobStatusPtr->Reset();
-
-		// We failed to compile a shader, we will retry and dump the shader source. so increment the number of shader sources we've dumped so far.
-		GShaderCompilingManager->IncrementNumDumpedShaderSources();
-
-		return true;
-	}
-
-	return false;
 }
 
 static const TCHAR* GetCompileJobSuccessText(FShaderCompileJob* SingleJob)
@@ -826,7 +772,6 @@ FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FSh
 	TArray<FShaderCompileJob*> QueuedSingleJobs;
 	TArray<FShaderPipelineCompileJob*> QueuedPipelineJobs;
 	SplitJobsByType(QueuedJobs, QueuedSingleJobs, QueuedPipelineJobs);
-	TArray<FShaderCommonCompileJob*> ReissueSourceJobs;
 
 	// Read single jobs
 	{
@@ -848,10 +793,7 @@ FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FSh
 			for (int32 JobIndex = 0; JobIndex < NumJobs; JobIndex++)
 			{
 				auto* CurrentJob = QueuedSingleJobs[JobIndex];
-				if (ReadSingleJob(CurrentJob, OutputFile))
-				{
-					ReissueSourceJobs.Add(CurrentJob);
-				}
+				ReadSingleJob(CurrentJob, OutputFile);
 			}
 		}
 	}
@@ -902,7 +844,6 @@ FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FSh
 					for (int32 Index = 0; Index < NumStageJobs; Index++)
 					{
 						FShaderCompileJob* SingleJob = CurrentJob->StageJobs[Index];
-						// cannot reissue a single stage of a pipeline job
 						ReadSingleJob(SingleJob, OutputFile);
 					}
 				}
@@ -910,9 +851,6 @@ FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FSh
 		}
 	}
 	
-	// Requeue any jobs we wish to run again
-	ReissueShaderCompileJobs(ReissueSourceJobs);
-
 	return FSCWErrorCode::Success;
 }
 
