@@ -30,11 +30,13 @@ UE_TRACE_EVENT_END()
 UE_TRACE_EVENT_BEGIN(Misc, RegionBegin)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, RegionName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Category)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Misc, RegionBeginWithId)
 	UE_TRACE_EVENT_FIELD(uint64, CycleAndId)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, RegionName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Category)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Misc, RegionEnd)
@@ -87,19 +89,21 @@ void FMiscTrace::OutputBookmarkSpec(const void* BookmarkPoint, const ANSICHAR* F
 		<< BookmarkSpec.FileName(File, FileNameLen);
 }
 
-void FMiscTrace::OutputBeginRegion(const TCHAR* RegionName)
+void FMiscTrace::OutputBeginRegion(const TCHAR* RegionName, const TCHAR* Category)
 {
 	UE_TRACE_LOG(Misc, RegionBegin, RegionChannel)
 		<< RegionBegin.Cycle(FPlatformTime::Cycles64())
-		<< RegionBegin.RegionName(RegionName);
+		<< RegionBegin.RegionName(RegionName)
+		<< RegionBegin.Category(Category == nullptr ? TEXT("") : Category);
 }
 
-uint64 FMiscTrace::OutputBeginRegionWithId(const TCHAR* RegionName)
+uint64 FMiscTrace::OutputBeginRegionWithId(const TCHAR* RegionName, const TCHAR* Category)
 {
 	const uint64 CycleAndId = FPlatformTime::Cycles64();
 	UE_TRACE_LOG(Misc, RegionBeginWithId, RegionChannel)
 		<< RegionBeginWithId.CycleAndId(CycleAndId)
-		<< RegionBeginWithId.RegionName(RegionName);
+		<< RegionBeginWithId.RegionName(RegionName)
+		<< RegionBeginWithId.Category(Category == nullptr ? TEXT("") : Category);
 	return CycleAndId;
 }
 

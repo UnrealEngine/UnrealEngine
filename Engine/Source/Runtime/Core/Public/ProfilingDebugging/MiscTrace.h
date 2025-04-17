@@ -77,8 +77,8 @@ struct FMiscTrace
 		}
 	}
 
-	CORE_API static void OutputBeginRegion(const TCHAR* RegionName);
-	[[nodiscard]] CORE_API static uint64 OutputBeginRegionWithId(const TCHAR* RegionName);
+	CORE_API static void OutputBeginRegion(const TCHAR* RegionName, const TCHAR* Category = nullptr);
+	[[nodiscard]] CORE_API static uint64 OutputBeginRegionWithId(const TCHAR* RegionName, const TCHAR* Category = nullptr);
 	CORE_API static void OutputEndRegion(const TCHAR* RegionName);
 	CORE_API static void OutputEndRegionWithId(uint64 RegionId);
 
@@ -139,11 +139,32 @@ if (UE_TRACE_CHANNELEXPR_IS_ENABLED(BookmarkChannel)) \
 	FMiscTrace::OutputBookmarkCycles(CallstackTrace_GetCurrentId(), Cycles, &PREPROCESSOR_JOIN(__BookmarkPoint, __LINE__), ##__VA_ARGS__); \
 }
 
-#define TRACE_BEGIN_REGION(RegionName) \
-	FMiscTrace::OutputBeginRegion(RegionName);
+/**
+ * Start a Timing Region, identified by its name.
+ * Prefer the _WITH_ID variant of this macro since overlapping Regions with the same name cannot be uniquely identified
+ * Example Usage:
+ * @code
+ * TRACE_BEGIN_REGION(TEXT("MyRegion"))
+ * [...]
+ * TRACE_END_REGION(TEXT("MyRegion"))
+ * @endcode 
+ * 
+ */
+#define TRACE_BEGIN_REGION(RegionName, ...) \
+FMiscTrace::OutputBeginRegion(RegionName __VA_OPT__(,) __VA_ARGS__);
 
-#define TRACE_BEGIN_REGION_WITH_ID(RegionName) \
-	FMiscTrace::OutputBeginRegionWithId(RegionName);
+/**
+ * Start a Timing Region, identified by an Id
+ * Example Usage:
+ * @code
+ * uint64 OpenRegionId = TRACE_BEGIN_REGION_WITH_ID(TEXT("MyRegion"), TEXT("MyCategory"))
+ * [...]
+ * TRACE_END_REGION_WITH_ID(OpenRegionId)
+ * @endcode 
+ * 
+ */
+#define TRACE_BEGIN_REGION_WITH_ID(RegionName, ...) \
+FMiscTrace::OutputBeginRegionWithId(RegionName __VA_OPT__(,) __VA_ARGS__);
 
 #define TRACE_END_REGION(RegionName) \
 	FMiscTrace::OutputEndRegion(RegionName);

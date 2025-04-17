@@ -1364,7 +1364,7 @@ static void TraceRegionBegin(const TArray<FString>& Args)
 {
 	if (Args.Num() > 0)
 	{
-		TRACE_BEGIN_REGION(*FString::Join(Args, TEXT(" ")));
+		TRACE_BEGIN_REGION(*FString::Join(Args, TEXT(" ")), TEXT("ConsoleCommandRegion"));
 	}
 }
 
