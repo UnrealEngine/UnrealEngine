@@ -56,18 +56,6 @@ FString UPerformanceCaptureBPFunctionLibrary::SanitizePathString(FString InStrin
 	}
 }
 
-TArray<UObject*> UPerformanceCaptureBPFunctionLibrary::GetTakeRecorderSourceSettingsObjects(UTakeRecorderSource* InSource, bool& bSuccess)
-{
-	if(InSource)
-	{
-		bSuccess = true;
-		return InSource->GetAdditionalSettingsObjects();
-	}
-	TArray<UObject*> NullResult;
-	bSuccess = false;
-	return NullResult;
-}
-
 void UPerformanceCaptureBPFunctionLibrary::GetAllActorsWithComponent(const UObject* WorldContextObject, TSubclassOf<UActorComponent> Component, TArray<AActor*>& OutActors)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ITWBPFactory_GetAllActorsWithComponent);

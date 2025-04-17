@@ -34,15 +34,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Workflow")
 	static FString SanitizePathString(FString InString);
-
-	/**
-	 * 
-	 * @param InSource TakeRecorderSourceObject
-	 * @param bSuccess Whether the Settings objects were successfully retrieved 
-	 * @return 
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Workflow")
-	static TArray<UObject*> GetTakeRecorderSourceSettingsObjects(UTakeRecorderSource* InSource,bool& bSuccess);
 	
 	/** 
 	*	Find all Actors in the world containing at least one instance of the given component class. 
