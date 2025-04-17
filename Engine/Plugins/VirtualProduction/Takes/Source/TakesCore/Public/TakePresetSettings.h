@@ -15,7 +15,7 @@ struct FTakeRecorderTargetRecordClassProperty
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Take Recorder")
-	TSubclassOf<ULevelSequence> TargetRecordClass;
+	TSoftClassPtr<ULevelSequence> TargetRecordClass;
 };
 
 /**

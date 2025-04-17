@@ -64,7 +64,6 @@ void FTakePresetRecorderCustomization::CustomizeHeader(
 				UObject* ClassObject = nullptr;
 				TargetRecordClass->GetValue(ClassObject);
 				return Cast<UClass>(ClassObject);
-				
 			})
 			.ClassViewerFilters({ ClassFilter })
 			.OnSetClass_Lambda([this, TargetRecordClass](const UClass* Class)

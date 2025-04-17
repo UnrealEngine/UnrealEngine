@@ -22,6 +22,7 @@ UClass* UTakePresetSettings::GetTargetRecordClass() const
 void UTakePresetSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	UObject::PostEditChangeProperty(PropertyChangedEvent);
+	SaveConfig();
 	OnSettingsChangedDelegate.Broadcast();
 }
 #endif
