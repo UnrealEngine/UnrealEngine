@@ -199,7 +199,7 @@ bool UCollectionManagerScriptingSubsystem::GetCollections(const FCollectionScrip
 			};
 		});
 
-	return true;
+	return OutCollections.Num() > 0;
 }
 
 bool UCollectionManagerScriptingSubsystem::DestroyCollection(const FCollectionScriptingRef& Collection)
@@ -431,7 +431,7 @@ bool UCollectionManagerScriptingSubsystem::GetCollectionsByName(const FCollectio
 		};
 	});
 	
-	return true;
+	return OutCollections.Num() > 0;
 }
 
 bool UCollectionManagerScriptingSubsystem::GetAssetsInCollection(const FCollectionScriptingRef& Collection, TArray<FAssetData>& OutAssets)
