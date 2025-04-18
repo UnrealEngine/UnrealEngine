@@ -55,6 +55,7 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 		EndOfPathIntent = EMassMovementAction::Stand;
 		bPartialResult = false;
 		bDone = false;
+		bInitialized = false;
 	}
 
 	/** Returns true if we are done progressing on the short path. */
@@ -86,6 +87,9 @@ struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFra
 
 	/** True when path follow is completed. */
 	uint8 bDone : 1 = false;
+
+	/** True when the path has been initalized. */
+	uint8 bInitialized : 1 = false;
 };
 
 /** Current navmesh path */

@@ -67,5 +67,7 @@ bool FMassNavMeshShortPathFragment::RequestShortPath(const TSharedPtr<FNavCorrid
 	// Update ProgressDistance to account for leading points. 
 	MoveTargetProgressDistance = Points[InNumLeadingPoints].Distance.Get();
 	
+	bInitialized = true;
+	
 	return true;
 }
