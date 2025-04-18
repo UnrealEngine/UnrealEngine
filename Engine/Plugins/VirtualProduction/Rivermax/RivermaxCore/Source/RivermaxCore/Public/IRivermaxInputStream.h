@@ -80,11 +80,21 @@ namespace UE::RivermaxCore
 		}
 		enum class ESampleState : uint8
 		{
+			// Sample hasn't started receiving and is awaiting to be used. In this state it contains the data previously written into it.
+			Idle,
+
 			// Sample is ready to be written into.
 			ReadyForReception,
 
-			// Error receiving sample.
-			ReceptionError
+			// Sample has received the data. And ready to be used for rendering.
+			Received,
+
+			// Error receiving sample. Used at the same point as Received state.
+			ReceptionError,
+
+			// After sample is received and is ready to be rendered and until the GPU is done with the sample this is the state the sample is in. 
+			// Currently only used for debugging purposes.
+			Rendering
 		};
 
 		/**

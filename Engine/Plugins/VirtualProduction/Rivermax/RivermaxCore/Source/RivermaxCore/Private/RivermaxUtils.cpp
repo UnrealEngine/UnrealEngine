@@ -13,7 +13,7 @@ namespace UE::RivermaxCore::Private::Utils
 	{
 		using namespace UE::RivermaxCore::Private::Utils;
 		const double MediaFrameTime = Timestamp / MediaClockSampleRate;
-		const uint32 FrameNumber = FMath::Floor(MediaFrameTime * FrameRate.AsDecimal());
+		const uint32 FrameNumber = FMath::RoundToInt(MediaFrameTime * FrameRate.AsDecimal());
 		return FrameNumber;
 	}
 

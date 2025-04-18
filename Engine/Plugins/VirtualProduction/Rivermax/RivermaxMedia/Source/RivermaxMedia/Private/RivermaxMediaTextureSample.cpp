@@ -10,18 +10,16 @@
 
 namespace UE::RivermaxMedia
 {
-
 FRivermaxMediaTextureSample::FRivermaxMediaTextureSample()
 	: FMediaIOCoreTextureSampleBase()
+	, SampleReceivedEvent(FPlatformProcess::GetSynchEventFromPool(true))
 {
-	SampleReceivedEvent = FGenericPlatformProcess::GetSynchEventFromPool(false);
 }
 
 FRivermaxMediaTextureSample::~FRivermaxMediaTextureSample()
 {
 	FGenericPlatformProcess::ReturnSynchEventToPool(SampleReceivedEvent);
 }
-
 const FMatrix& FRivermaxMediaTextureSample::GetYUVToRGBMatrix() const
 {
 	return MediaShaders::YuvToRgbRec709Scaled;
@@ -81,6 +79,18 @@ bool FRivermaxMediaTextureSample::IsCacheable() const
 uint8* FRivermaxMediaTextureSample::GetVideoBufferRawPtr(uint32 VideoBufferSize)
 {
 	return reinterpret_cast<uint8*>(GetOrRequestBuffer(VideoBufferSize));
+}
+
+void FRivermaxMediaTextureSample::SetReceptionState(ESampleState NewState)
+{
+	if (UE_LOG_ACTIVE(LogRivermaxMedia, VeryVerbose))
+	{
+		const TCHAR*& PreviousStateString = SampleStateToStringRef(GetReceptionState());
+		const TCHAR*& NewStateString = SampleStateToStringRef(NewState);
+		UE_LOG(LogRivermaxMedia, VeryVerbose, TEXT("Changing state for frame number: %u , Preivous State: %s, New state: %s"), GetFrameNumber(), PreviousStateString, NewStateString);
+	}
+	
+	UE::RivermaxCore::IRivermaxVideoSample::SetReceptionState(NewState);
 }
 
 ERivermaxMediaSourcePixelFormat FRivermaxMediaTextureSample::GetInputFormat() const

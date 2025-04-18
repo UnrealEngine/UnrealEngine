@@ -8,6 +8,7 @@
 #include "MediaIOCoreTextureSampleBase.h"
 #include "MediaIOCoreSamples.h"
 #include "MediaShaders.h"
+#include "RivermaxMediaLog.h"
 #include "RivermaxMediaSource.h"
 #include "Templates/SharedPointer.h"
 
@@ -23,6 +24,16 @@ namespace UE::RivermaxMedia
 	public:
 		FRivermaxMediaTextureSample();
 		virtual ~FRivermaxMediaTextureSample() override;
+
+		/** A helper function that returns the string based on the provided state. */
+		static inline const TCHAR*& SampleStateToStringRef(ESampleState InState)
+		{
+			static const TCHAR* States[] = {
+				TEXT("Idle"), TEXT("ReadyForReception"), TEXT("Received"), TEXT("ReceptionError"), TEXT("Rendering")
+			};
+
+			return States[(uint8)InState];
+		}
 
 		//~ Begin IMediaTextureSample interface
 		virtual bool IsCacheable() const override;
@@ -48,8 +59,10 @@ namespace UE::RivermaxMedia
 		// Inherited via IRivermaxVideoSample
 		virtual TRefCountPtr<FRDGPooledBuffer> GetGPUBuffer() const override;
 		virtual uint8* GetVideoBufferRawPtr(uint32 VideoBufferSize) override;
+		virtual void SetReceptionState(ESampleState State) override;
 
 		virtual void InitializePoolable() override {};
+
 		virtual void ShutdownPoolable() override 
 		{
 			// When ShutdownPoolable is called, it means that that the sample is returned back to the pool or it is done being rendered.
@@ -58,9 +71,11 @@ namespace UE::RivermaxMedia
 			// This means that the sample is being held and managed by the Player
 			FScopeLock Lock(&StateChangeCriticalSecion);
 
+			// This sample is done and anything that waits for this sample from now on should wait until it is received again.
+			GetSampleReceivedEvent()->Reset();
 
 			// When this sample is returned back to the pool, it means that it is done rendering and is released from sample container.
-			SetReceptionState(IRivermaxSample::ESampleState::ReadyForReception);
+			SetReceptionState(IRivermaxSample::ESampleState::Idle);
 			if (SampleConversionFence.IsValid())
 			{
 				SampleConversionFence->Clear();
@@ -110,7 +125,7 @@ namespace UE::RivermaxMedia
 			return bIsPendingRendering;
 		};
 
-		FEvent* GetSampleReceivedEvent() 
+		FEvent* GetSampleReceivedEvent()
 		{
 			return SampleReceivedEvent;
 		}
