@@ -414,10 +414,32 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 
 	if (!bInCreateSplitDropTarget)
 	{
-		return SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+		TSharedRef<SWidget> PanelName = SNew(SBox)
+			.HAlign(Position == EMediaImageViewerPosition::First ? HAlign_Right : HAlign_Left)
+			.VAlign(VAlign_Top)
+			.Padding(5.f)
+			[
+				SNew(STextBlock)
+					.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
+					.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
+					.ShadowOffset(FVector2D(1.f, 1.f))
+					.Text(Position == EMediaImageViewerPosition::First ? INVTEXT("A") : INVTEXT("B"))
+			];
+
+		TSharedRef<SWidget> Overlay = SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
 			.Position(Position)
 			[
 				ImageViewerOverlay.IsValid() ? ImageViewerOverlay.ToSharedRef() : SNullWidget::NullWidget
+			];
+
+		return SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				Overlay
+			]
+			+ SOverlay::Slot()
+			[
+				PanelName
 			];
 	}
 
@@ -470,7 +492,7 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 		+ SOverlay::Slot()
 		[
 			ImageViewerOverlay.IsValid() ? ImageViewerOverlay.ToSharedRef() : SNullWidget::NullWidget
-		];		
+		];
 }
 
 TSharedRef<SWidget> SMediaImageViewerOverlay::CreateStatusBar(const TSharedRef<FMediaViewerDelegates>& InDelegates)
