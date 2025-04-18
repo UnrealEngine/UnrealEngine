@@ -2515,26 +2515,16 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 		// Reset outputs
 		for (const FShaderCommonCompileJobPtr& CurrentJob : ReissueJobs)
 		{
-			auto* SingleJob = CurrentJob->GetSingleShaderJob();
-
 			// NOTE: Changes to MaterialTemplate.usf before retrying won't work, because the entry for Material.usf in CurrentJob.Environment.IncludeFileNameToContentsMap isn't reset
-			if (SingleJob)
-			{
-				SingleJob->Output = FShaderCompilerOutput();
-				SingleJob->PreprocessOutput = FShaderPreprocessOutput();
-				SingleJob->JobStatusPtr->Reset();
-			}
-			else
-			{
-				auto* PipelineJob = CurrentJob->GetShaderPipelineJob();
-				for (auto CommonJob : PipelineJob->StageJobs)
+			CurrentJob->ForEachSingleShaderJob(
+				[](FShaderCompileJob& SingleJob)
 				{
-					CommonJob->Output = FShaderCompilerOutput();
-					CommonJob->PreprocessOutput = FShaderPreprocessOutput();
-					CommonJob->JobStatusPtr->Reset();
-					CommonJob->bFinalized = false;
+					SingleJob.Output = FShaderCompilerOutput();
+					SingleJob.PreprocessOutput = FShaderPreprocessOutput();
+					SingleJob.JobStatusPtr->Reset();
+					SingleJob.bFinalized = false;
 				}
-			}
+			);
 			
 			// Reset DDC query request owner
 			CurrentJob->RequestOwner.Reset();

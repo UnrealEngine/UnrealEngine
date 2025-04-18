@@ -95,13 +95,15 @@ class FShaderCompileJobStatus
 public:
 	void Reset()
 	{
+		// Unset status before the input hash since GetInputHash() uses it as a substitute for lock guards
+		Status.store(EShaderCompileJobStatus::Unset);
 		InputHash = nullptr;
 		IsDuplicate.store(false);
-		Status.store(EShaderCompileJobStatus::Unset);
 	}
 
 	void SetStatus(EShaderCompileJobStatus NewStatus)
 	{
+		checkf(NewStatus == EShaderCompileJobStatus::Unset || InputHash != nullptr, TEXT("Unless the job status is reset back to 'Unset', the input hash must be provided"));
 		Status.store(NewStatus);
 	}
 
