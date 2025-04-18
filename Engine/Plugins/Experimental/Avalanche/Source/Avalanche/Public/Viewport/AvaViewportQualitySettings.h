@@ -6,7 +6,6 @@
 
 class FString;
 class FText;
-
 struct FEngineShowFlags;
 
 USTRUCT(BlueprintType)
@@ -45,12 +44,11 @@ struct AVALANCHE_API FAvaViewportQualitySettings
 {
 	GENERATED_BODY()
 
-public:
 	static TArray<FAvaViewportQualitySettingsFeature> DefaultFeatures();
 	static TArray<FAvaViewportQualitySettingsFeature> AllFeatures(const bool bUseAllFeatures);
 
 	static FAvaViewportQualitySettings Default();
-	static FAvaViewportQualitySettings Preset(const FName& InPresetName);
+	static FAvaViewportQualitySettings Preset(const FText& InPresetName);
 	static FAvaViewportQualitySettings All(const bool bUseAllFeatures);
 
 	static void FeatureNameAndTooltipText(const FString& InFeatureName, FText& OutNameText, FText& OutTooltipText);
@@ -83,4 +81,29 @@ public:
 	/** Advanced viewport client engine features indexed by FEngineShowFlags names. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, EditFixedSize, Category = "Quality", meta = (EditFixedOrder))
 	TArray<FAvaViewportQualitySettingsFeature> Features;
+};
+
+USTRUCT(BlueprintType)
+struct AVALANCHE_API FAvaViewportQualitySettingsPreset
+{
+	GENERATED_BODY()
+
+	static const FText NoLumen;
+	static const FText Reduced;
+
+	FAvaViewportQualitySettingsPreset() {}
+	FAvaViewportQualitySettingsPreset(const FText& InPresetName, const FAvaViewportQualitySettings& InQualitySettings)
+		: PresetName(InPresetName), QualitySettings(InQualitySettings)
+	{}
+
+	bool operator==(const FAvaViewportQualitySettingsPreset& InOther) const
+	{
+		return PresetName.EqualTo(InOther.PresetName);
+	}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preset")
+	FText PresetName;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preset")
+	FAvaViewportQualitySettings QualitySettings;
 };

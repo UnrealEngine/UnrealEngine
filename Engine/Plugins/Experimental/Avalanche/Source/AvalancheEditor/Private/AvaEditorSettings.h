@@ -57,12 +57,21 @@ public:
 	FAvaViewportQualitySettings DefaultViewportQualitySettings = FAvaViewportQualitySettings(true);
 
 	/** Viewport quality settings user presets. */
+	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "This property type has changed. Use the updated ViewportQualityPresets instead."))
+	TMap<FName, FAvaViewportQualitySettings> ViewportQualityPresets_DEPRECATED;
+
+	/** Viewport quality settings user presets. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Quality")
-	TMap<FName, FAvaViewportQualitySettings> ViewportQualityPresets;
+	TArray<FAvaViewportQualitySettingsPreset> ViewportQualitySettingsPresets;
 
 	//~ Begin UObject
-	virtual void PostInitProperties() override;
+	virtual void PostLoad() override;
 	//~ End UObject
 
 	void OpenEditorSettingsWindow() const;
+
+private:
+	void EnsureDefaultViewportQualityPresets();
+
+	void MaintainViewportQualityPresetsIntegrity();
 };

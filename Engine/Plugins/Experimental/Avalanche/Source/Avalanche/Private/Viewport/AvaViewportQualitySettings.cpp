@@ -5,6 +5,9 @@
 
 #define LOCTEXT_NAMESPACE "AvaViewportQualitySettings"
 
+const FText FAvaViewportQualitySettingsPreset::NoLumen = LOCTEXT("PresetNoLumen", "No Lumen");
+const FText FAvaViewportQualitySettingsPreset::Reduced = LOCTEXT("PresetReduced", "Reduced");
+
 FAvaViewportQualitySettings::FAvaViewportQualitySettings()
 {
 	Features = DefaultFeatures();
@@ -137,11 +140,11 @@ FAvaViewportQualitySettings FAvaViewportQualitySettings::Default()
 	return FAvaViewportQualitySettings();
 }
 
-FAvaViewportQualitySettings FAvaViewportQualitySettings::Preset(const FName& InPresetName)
+FAvaViewportQualitySettings FAvaViewportQualitySettings::Preset(const FText& InPresetName)
 {
 	FAvaViewportQualitySettings PresetSettings(true);
 
-	if (InPresetName.IsEqual("No Lumen", ENameCase::IgnoreCase))
+	if (InPresetName.EqualTo(FAvaViewportQualitySettingsPreset::NoLumen))
 	{
 		PresetSettings.EnableFeaturesByName(false, 
 			{
@@ -156,7 +159,7 @@ FAvaViewportQualitySettings FAvaViewportQualitySettings::Preset(const FName& InP
 				"LumenReuseShadowMaps"
 			});
 	}
-	else if (InPresetName.IsEqual("Reduced", ENameCase::IgnoreCase))
+	else if (InPresetName.EqualTo(FAvaViewportQualitySettingsPreset::Reduced))
 	{
 		PresetSettings.EnableFeaturesByName(false,
 			{
@@ -236,11 +239,11 @@ void FAvaViewportQualitySettings::SortFeaturesByDisplayText(TArray<FAvaViewportQ
 		{
 			FText NameTextA;
 			FText TooltipTextA;
-			FAvaViewportQualitySettings::FeatureNameAndTooltipText(FeatureA.Name, NameTextA, TooltipTextA);
+			FeatureNameAndTooltipText(FeatureA.Name, NameTextA, TooltipTextA);
 
 			FText NameTextB;
 			FText TooltipTextB;
-			FAvaViewportQualitySettings::FeatureNameAndTooltipText(FeatureB.Name, NameTextB, TooltipTextB);
+			FeatureNameAndTooltipText(FeatureB.Name, NameTextB, TooltipTextB);
 
 			return NameTextA.CompareToCaseIgnored(NameTextB) < 0;
 		});

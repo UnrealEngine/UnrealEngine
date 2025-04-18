@@ -3,7 +3,6 @@
 #include "AvaEditorSettings.h"
 #include "ISettingsModule.h"
 #include "Modules/ModuleManager.h"
-#include "Viewport/AvaCineCameraActor.h"
 
 #define LOCTEXT_NAMESPACE "AvaEditorSettings"
 
@@ -31,31 +30,63 @@ void UAvaEditorSettings::OpenEditorSettingsWindow() const
 	SettingsModule.ShowViewer(GetContainerName(), CategoryName, SectionName);
 }
 
-void UAvaEditorSettings::PostInitProperties()
+void UAvaEditorSettings::PostLoad()
 {
-	Super::PostInitProperties();
+	Super::PostLoad();
 
-	if (const FName PresetNameNoLumen = TEXT("No Lumen");
-		!ViewportQualityPresets.Contains(PresetNameNoLumen))
+	if (!ViewportQualityPresets_DEPRECATED.IsEmpty())
 	{
-		ViewportQualityPresets.Add(PresetNameNoLumen, FAvaViewportQualitySettings::Preset(PresetNameNoLumen));
+		ViewportQualitySettingsPresets.Empty(ViewportQualityPresets_DEPRECATED.Num());
+
+		for (const TPair<FName, FAvaViewportQualitySettings>& Preset : ViewportQualityPresets_DEPRECATED)
+		{
+			const FString PresetName = Preset.Key.ToString();
+			const FText PresetText = FText::AsLocalizable_Advanced(TEXT(LOCTEXT_NAMESPACE), PresetName, PresetName);
+			ViewportQualitySettingsPresets.Add(FAvaViewportQualitySettingsPreset(PresetText, Preset.Value));
+		}
+
+		ViewportQualityPresets_DEPRECATED.Empty();
 	}
 
-	if (const FName PresetNameReduced = TEXT("Reduced");
-		!ViewportQualityPresets.Contains(PresetNameReduced))
+	EnsureDefaultViewportQualityPresets();
+	MaintainViewportQualityPresetsIntegrity();
+}
+
+void UAvaEditorSettings::EnsureDefaultViewportQualityPresets()
+{
+	auto AddPresetIfNotFound = [this](const FText& InPresetName)
 	{
-		ViewportQualityPresets.Add(PresetNameReduced, FAvaViewportQualitySettings::Preset(PresetNameReduced));
-	}
+		FAvaViewportQualitySettingsPreset* const FoundPreset = ViewportQualitySettingsPresets.FindByPredicate(
+			[InPresetName](const FAvaViewportQualitySettingsPreset& InPreset)
+			{
+				return InPreset.PresetName.EqualTo(InPresetName);
+			});
+		if (!FoundPreset)
+		{
+			ViewportQualitySettingsPresets.Add(FAvaViewportQualitySettingsPreset(InPresetName
+				, FAvaViewportQualitySettings::Preset(InPresetName)));
+		}
+	};
+
+	AddPresetIfNotFound(FAvaViewportQualitySettingsPreset::NoLumen);
+	AddPresetIfNotFound(FAvaViewportQualitySettingsPreset::Reduced);
+}
+
+void UAvaEditorSettings::MaintainViewportQualityPresetsIntegrity()
+{
+	ViewportQualitySettingsPresets.RemoveAll([](const FAvaViewportQualitySettingsPreset& InPreset)
+		{
+			return InPreset.PresetName.IsEmptyOrWhitespace();
+		});
 
 	// Verifying integrity and sorting will ensure any new/removed entries are handled correctly.
 	DefaultViewportQualitySettings.VerifyIntegrity();
 	DefaultViewportQualitySettings.SortFeaturesByDisplayText();
 
-	for (TPair<FName, FAvaViewportQualitySettings>& Preset : ViewportQualityPresets)
+	for (FAvaViewportQualitySettingsPreset& Preset : ViewportQualitySettingsPresets)
 	{
-		FAvaViewportQualitySettings& Settings = Preset.Value;
-		Settings.VerifyIntegrity();
-		Settings.SortFeaturesByDisplayText();
+		Preset.QualitySettings.VerifyIntegrity();
+		Preset.QualitySettings.SortFeaturesByDisplayText();
 	}
 }
 

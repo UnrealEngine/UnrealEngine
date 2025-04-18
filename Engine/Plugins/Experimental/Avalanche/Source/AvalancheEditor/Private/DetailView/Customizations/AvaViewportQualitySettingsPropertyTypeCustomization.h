@@ -6,11 +6,8 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/Layout/SWrapBox.h"
 
-class FName;
 class FReply;
-class FStructOnScope;
 struct FAvaViewportQualitySettings;
-struct FPropertyChangedEvent;
 
 class FAvaViewportQualitySettingsPropertyTypeCustomization : public IPropertyTypeCustomization
 {
@@ -30,12 +27,14 @@ protected:
 	FReply HandleDefaultsButtonClick();
 	FReply HandleEnableAllButtonClick();
 	FReply HandleDisableAllButtonClick();
-	FReply HandlePresetButtonClick(const FName InPresetName);
+	FReply HandlePresetButtonClick(const FText InPresetName);
 
 	bool IsDefaultsButtonEnabled() const;
 	bool IsAllButtonEnabled() const;
 	bool IsNoneButtonEnabled() const;
-	bool IsPresetButtonEnabled(const FName InPresetName) const;
+	bool IsPresetButtonEnabled(const FText InPresetName) const;
+
+	void OpenEditorSettings() const;
 
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;
 

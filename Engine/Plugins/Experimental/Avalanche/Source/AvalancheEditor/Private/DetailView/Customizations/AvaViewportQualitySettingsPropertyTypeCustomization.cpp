@@ -6,16 +6,21 @@
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "Internationalization/Text.h"
+#include "ISettingsModule.h"
+#include "Modules/ModuleManager.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 #include "Styling/AppStyle.h"
 #include "Templates/SharedPointer.h"
 #include "Viewport/AvaViewportQualitySettings.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SWrapBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "AvaViewportQualitySettingsPropertyTypeCustomization"
@@ -53,9 +58,32 @@ void FAvaViewportQualitySettingsPropertyTypeCustomization::CustomizeChildren(TSh
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush(TEXT("ToolPanel.GroupBorder")))
 				[
-					SAssignNew(PresetsWrapBox, SWrapBox)
-					.UseAllottedSize(true)
-					.Orientation(EOrientation::Orient_Horizontal)
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SComboButton)
+						.ToolTipText(LOCTEXT("EditorSettingToolTip", "Open the Motion Design editor settings to edit viewport quality presets"))
+						.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
+						.ContentPadding(FMargin(2.f))
+						.HasDownArrow(false)
+						.MenuPlacement(MenuPlacement_BelowAnchor)
+						.OnComboBoxOpened(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::OpenEditorSettings)
+						.ButtonContent()
+						[
+							SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Settings")))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(FMargin(3.f, 0.f, 0.f, 0.f))
+					[
+						SAssignNew(PresetsWrapBox, SWrapBox)
+						.UseAllottedSize(true)
+						.Orientation(Orient_Horizontal)
+					]
 				]
 			];
 
@@ -103,11 +131,12 @@ void FAvaViewportQualitySettingsPropertyTypeCustomization::RefreshPresets()
 
 	PresetsWrapBox->ClearChildren();
 
-	auto AddSlotToWrapBox = [this](const FName InName, FOnClicked InOnClicked = FOnClicked(), const TAttribute<bool>& InIsEnabled = true)
+	auto AddSlotToWrapBox = [this](const FText& InDisplayName
+		, FOnClicked InOnClicked = FOnClicked(), const TAttribute<bool>& InIsEnabled = true)
 	{
 		if (!InOnClicked.IsBound())
 		{
-			InOnClicked = FOnClicked::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::HandlePresetButtonClick, InName);
+			InOnClicked = FOnClicked::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::HandlePresetButtonClick, InDisplayName);
 		}
 		PresetsWrapBox->AddSlot()
 			[
@@ -115,27 +144,27 @@ void FAvaViewportQualitySettingsPropertyTypeCustomization::RefreshPresets()
 				.Padding(2.f)
 				[
 					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
 					.OnClicked(InOnClicked)
 					.IsEnabled(InIsEnabled)
 					[
 						SNew(STextBlock)
 						.TextStyle(FAppStyle::Get(), TEXT("SmallText"))
-						.Text(FText::FromName(InName))
+						.Text(InDisplayName)
 					]
 				]
 			];
 	};
 
-	AddSlotToWrapBox(TEXT("Defaults")
+	AddSlotToWrapBox(LOCTEXT("PresetDefaults", "Defaults")
 		, FOnClicked::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::HandleDefaultsButtonClick)
 		, TAttribute<bool>::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::IsDefaultsButtonEnabled));
 
-	AddSlotToWrapBox(TEXT("All")
+	AddSlotToWrapBox(LOCTEXT("PresetAll", "All")
 		, FOnClicked::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::HandleEnableAllButtonClick)
 		, TAttribute<bool>::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::IsAllButtonEnabled));
 
-	AddSlotToWrapBox(TEXT("None")
+	AddSlotToWrapBox(LOCTEXT("PresetNone", "None")
 		, FOnClicked::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::HandleDisableAllButtonClick)
 		, TAttribute<bool>::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::IsNoneButtonEnabled));
 
@@ -143,14 +172,14 @@ void FAvaViewportQualitySettingsPropertyTypeCustomization::RefreshPresets()
 		.Padding(5.f, 0.f)
 		[
 			SNew(SSeparator)
-			.Orientation(EOrientation::Orient_Vertical)
+			.Orientation(Orient_Vertical)
 		];
 
-	for (const TPair<FName, FAvaViewportQualitySettings>& Preset : UAvaEditorSettings::Get()->ViewportQualityPresets)
+	for (const FAvaViewportQualitySettingsPreset& Preset : UAvaEditorSettings::Get()->ViewportQualitySettingsPresets)
 	{
-		AddSlotToWrapBox(Preset.Key
+		AddSlotToWrapBox(Preset.PresetName
 			, FOnClicked()
-			, TAttribute<bool>::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::IsPresetButtonEnabled, Preset.Key));
+			, TAttribute<bool>::CreateSP(this, &FAvaViewportQualitySettingsPropertyTypeCustomization::IsPresetButtonEnabled, Preset.PresetName));
 	}
 }
 
@@ -191,15 +220,21 @@ FReply FAvaViewportQualitySettingsPropertyTypeCustomization::HandleDisableAllBut
 	return FReply::Handled();
 }
 
-FReply FAvaViewportQualitySettingsPropertyTypeCustomization::HandlePresetButtonClick(const FName InNewPresetName)
+FReply FAvaViewportQualitySettingsPropertyTypeCustomization::HandlePresetButtonClick(const FText InPresetName)
 {
 	UAvaEditorSettings* const EditorSettings = UAvaEditorSettings::Get();
-	if (!EditorSettings->ViewportQualityPresets.Contains(InNewPresetName))
+
+	FAvaViewportQualitySettingsPreset* const FoundPreset = EditorSettings->ViewportQualitySettingsPresets.FindByPredicate(
+		[InPresetName](const FAvaViewportQualitySettingsPreset& InPreset)
+		{
+			return InPreset.PresetName.EqualTo(InPresetName);
+		});
+	if (!FoundPreset)
 	{
 		return FReply::Unhandled();
 	}
 
-	GetStructRef() = EditorSettings->ViewportQualityPresets[InNewPresetName];
+	GetStructRef() = FoundPreset->QualitySettings;
 
 	return FReply::Handled();
 }
@@ -235,19 +270,31 @@ bool FAvaViewportQualitySettingsPropertyTypeCustomization::IsNoneButtonEnabled()
 	return false;
 }
 
-bool FAvaViewportQualitySettingsPropertyTypeCustomization::IsPresetButtonEnabled(const FName InPresetName) const
+bool FAvaViewportQualitySettingsPropertyTypeCustomization::IsPresetButtonEnabled(const FText InPresetName) const
 {
 	const FAvaViewportQualitySettings& StructRef = GetStructRef();
 
-	for (const TPair<FName, FAvaViewportQualitySettings>& Preset : UAvaEditorSettings::Get()->ViewportQualityPresets)
+	for (const FAvaViewportQualitySettingsPreset& Preset : UAvaEditorSettings::Get()->ViewportQualitySettingsPresets)
 	{
-		if (Preset.Key == InPresetName)
+		if (Preset.PresetName.EqualTo(InPresetName))
 		{
-			return Preset.Value != StructRef;
+			return Preset.QualitySettings != StructRef;
 		}
 	}
 
 	return true;
+}
+
+void FAvaViewportQualitySettingsPropertyTypeCustomization::OpenEditorSettings() const
+{
+	if (ISettingsModule* const SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>(TEXT("Settings")))
+	{
+		const UAvaEditorSettings* const Settings = GetDefault<UAvaEditorSettings>();
+		if (ensure(IsValid(Settings)))
+		{
+			SettingsModule->ShowViewer(Settings->GetContainerName(), Settings->GetCategoryName(), Settings->GetSectionName());
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
