@@ -107,7 +107,7 @@ HRESULT SampleGrabberCallback::OnProcessSample(REFGUID, DWORD, LONGLONG InSample
 			VideoSample.Data.SetNumUninitialized(InSampleSize);
 			FMemory::Memcpy(VideoSample.Data.GetData(), InSampleData, InSampleSize);
 
-			VideoSample.SampleTime = FPlatformTime::Seconds() - ((CurrentTime - InSampleTime) / 10000000.0); // TimeStamp is in 100 nanosecond units
+			VideoSample.SampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds() - ((CurrentTime - InSampleTime) / 10000000.0); // TimeStamp is in 100 nanosecond units
 
 			FScopeLock Lock(&VideoSampleMutex);
 			VideoSamples.Add(MoveTemp(VideoSample));

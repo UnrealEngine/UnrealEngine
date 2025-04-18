@@ -57,7 +57,7 @@ void FMetaHumanAudioBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	Timestamps.Reset();
 	Timestamps.Add(TEXT("Sample Timestamp"), CurrentSampleTime);
 	Timestamps.Add(TEXT("Processing Start"), InPipelineData->GetMarkerEndTime(AudioSource->Name));
-	Timestamps.Add(TEXT("Processing End"), FPlatformTime::Seconds());
+	Timestamps.Add(TEXT("Processing End"), FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
 }
 
 void FMetaHumanAudioBaseLiveLinkSubject::AddAudioSample(FAudioSample&& InAudioSample)

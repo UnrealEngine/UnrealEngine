@@ -95,7 +95,7 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 		if (VideoSample)
 		{
 			// TimeStamp variable is not in a common clock with UE, so just use current time
-			ImageSampleTime = FPlatformTime::Seconds();
+			ImageSampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 			break;
 		}

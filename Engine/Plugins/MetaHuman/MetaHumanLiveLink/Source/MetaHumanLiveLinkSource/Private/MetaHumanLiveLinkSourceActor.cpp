@@ -124,7 +124,7 @@ void AMetaHumanLiveLinkSourceActor::HandleFrameDataAdded(FLiveLinkSubjectKey InS
 		{
 #if WITH_EDITORONLY_DATA
 			TMap<FName, double> Timestamps = FrameDataPtr->Timestamps;
-			Timestamps.Add(TEXT("In Game Thread"), FPlatformTime::Seconds());
+			Timestamps.Add(TEXT("In Game Thread"), FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
 
 			double Now = FPlatformTime::Seconds();
 
@@ -138,7 +138,7 @@ void AMetaHumanLiveLinkSourceActor::HandleFrameDataAdded(FLiveLinkSubjectKey InS
 			{
 				FScopeLock Lock(&TimestampValuesMutex);
 
-				Timestamps.Add(TEXT("In Render Thread"), FPlatformTime::Seconds());
+				Timestamps.Add(TEXT("In Render Thread"), FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
 				
 				for (const TPair<FName, double>& TimestampElem : Timestamps)
 				{

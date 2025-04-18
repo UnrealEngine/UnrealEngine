@@ -111,7 +111,7 @@ bool FPipelineData::GetDropFrame() const
 
 void FPipelineData::SetMarkerTime(const FString& InMarkerName)
 {
-	SetData<double>(MarkerTimeID + "." + InMarkerName, FPlatformTime::Seconds());
+	SetData<double>(MarkerTimeID + "." + InMarkerName, FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
 }
 
 double FPipelineData::GetMarkerTime(const FString& InMarkerName) const

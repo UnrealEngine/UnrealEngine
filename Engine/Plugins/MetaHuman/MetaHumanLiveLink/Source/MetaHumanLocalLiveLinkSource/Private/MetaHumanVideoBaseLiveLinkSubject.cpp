@@ -144,7 +144,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	Timestamps.Reset();
 	Timestamps.Add(TEXT("Sample Timestamp"), CurrentSampleTime);
 	Timestamps.Add(TEXT("Processing Start"), InPipelineData->GetMarkerEndTime(VideoSource->Name));
-	Timestamps.Add(TEXT("Processing End"), FPlatformTime::Seconds());
+	Timestamps.Add(TEXT("Processing End"), FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::AddVideoSample(FVideoSample&& InVideoSample)

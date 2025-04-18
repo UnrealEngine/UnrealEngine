@@ -243,7 +243,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 	{ 
 		// VideoSample->GetTime().Time.GetTotalSeconds() is not in a common clock with UE, so just use current time.
 		// Maybe it is though for timecode locked sources. Needs testing.
-		ImageSampleTime = FPlatformTime::Seconds();
+		ImageSampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 		MHA_CPUPROFILER_EVENT_SCOPE_STR("Video Conversion");
 
@@ -266,7 +266,7 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 	{
 		// AudioSample->GetTime().Time.GetTotalSeconds() is not in a common clock with UE, so just use current time.
 		// Maybe it is though for timecode locked sources. Needs testing.
-		AudioSampleTime = FPlatformTime::Seconds();
+		AudioSampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 		Audio.NumChannels = AudioBufferNumChannels;
 		Audio.SampleRate = AudioBufferSampleRate;
