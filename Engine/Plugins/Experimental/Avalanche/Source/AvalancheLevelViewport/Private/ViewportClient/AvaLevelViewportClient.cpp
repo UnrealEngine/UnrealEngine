@@ -453,7 +453,7 @@ FSceneView* FAvaLevelViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily,
 		}
 	}
 
-	const bool bIsZoomPossible = FAvaCameraZoomController::IsCameraZoomPossible();
+	const bool bIsZoomPossible = ZoomController->CanZoom();
 
 	if (!bIsZoomPossible)
 	{
@@ -566,7 +566,7 @@ void FAvaLevelViewportClient::TrackingStopped()
 
 bool FAvaLevelViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
 {
-	const bool bIsZoomPossible = FAvaCameraZoomController::IsCameraZoomPossible();
+	const bool bIsZoomPossible = ZoomController->CanZoom();
 
 	if (bIsZoomPossible)
 	{

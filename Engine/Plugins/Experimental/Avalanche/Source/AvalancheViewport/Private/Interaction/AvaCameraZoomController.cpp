@@ -5,6 +5,7 @@
 #include "AvaViewportUtils.h"
 #include "AvaVisibleArea.h"
 #include "Camera/CameraComponent.h"
+#include "Editor/EditorEngine.h"
 #include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ViewportClient/IAvaViewportClient.h"
@@ -78,6 +79,23 @@ FAvaCameraZoomController::FAvaCameraZoomController(TSharedRef<IAvaViewportClient
 	CachedVisibleArea = FAvaVisibleArea();
 	CachedZoomedVisibleArea = FAvaVisibleArea();
 	Reset();
+}
+
+bool FAvaCameraZoomController::CanZoom() const
+{
+	if (IsCameraZoomPossible())
+	{
+		if (TSharedPtr<IAvaViewportClient> AvaViewportClient = GetViewportClient())
+		{
+			if (UWorld* World = AvaViewportClient->GetViewportWorld())
+			{
+				// Zoom should not be enabled during PIE.
+				return World->WorldType == EWorldType::Editor;
+			}
+		}
+	}
+
+	return false;
 }
 
 void FAvaCameraZoomController::SetZoomLevel(uint8 InZoomLevel)
@@ -429,7 +447,7 @@ float FAvaCameraZoomController::GetFOV() const
 {
 	const float DefaultFOV = GetDefaultFOV();
 
-	if (!IsCameraZoomPossible())
+	if (!CanZoom())
 	{
 		return DefaultFOV;
 	}
@@ -444,7 +462,7 @@ float FAvaCameraZoomController::GetFOV() const
 
 FVector2f FAvaCameraZoomController::GetCameraProjectionOffset() const
 {
-	if (!CachedZoomedVisibleArea.IsValid() || !IsCameraZoomPossible())
+	if (!CachedZoomedVisibleArea.IsValid() || !CanZoom())
 	{
 		return FVector2f::ZeroVector;
 	}
@@ -472,7 +490,7 @@ const FAvaVisibleArea& FAvaCameraZoomController::GetCachedVisibleArea() const
 
 const FAvaVisibleArea& FAvaCameraZoomController::GetCachedZoomedVisibleArea() const
 {
-	if (!IsCameraZoomPossible())
+	if (!CanZoom())
 	{
 		return CachedVisibleArea;
 	}

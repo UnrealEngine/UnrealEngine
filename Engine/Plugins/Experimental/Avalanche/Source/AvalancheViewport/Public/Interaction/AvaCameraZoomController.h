@@ -21,6 +21,8 @@ public:
 		return AvaViewportClientWeak.Pin();
 	}
 
+	AVALANCHEVIEWPORT_API bool CanZoom() const;
+
 	uint8 GetZoomLevel() const
 	{
 		return ZoomLevel;

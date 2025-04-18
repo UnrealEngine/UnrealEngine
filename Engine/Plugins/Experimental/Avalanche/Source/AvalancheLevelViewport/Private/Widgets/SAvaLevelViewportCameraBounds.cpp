@@ -3,6 +3,7 @@
 #include "Widgets/SAvaLevelViewportCameraBounds.h"
 #include "AvaViewportSettings.h"
 #include "AvaVisibleArea.h"
+#include "Editor/EditorEngine.h"
 #include "Interaction/AvaSnapOperation.h"
 #include "ViewportClient/AvaLevelViewportClient.h"
 
@@ -22,8 +23,14 @@ int32 SAvaLevelViewportCameraBounds::OnPaint(const FPaintArgs& InPaintArgs, cons
 	{
 		if (TSharedPtr<FAvaLevelViewportClient> AvaLevelViewportClient = AvaLevelViewportClientWeak.Pin())
 		{
-			DrawCameraBounds(InPaintArgs, InAllottedGeometry, InMyCullingRect, OutDrawElements, InLayerId,
-				AvaViewportSettings->CameraBoundsShadeColor);
+			UWorld* World = AvaLevelViewportClient->GetViewportWorld();
+
+			// Do not draw camera frames during PIE.
+			if (World && World->WorldType == EWorldType::Editor)
+			{
+				DrawCameraBounds(InPaintArgs, InAllottedGeometry, InMyCullingRect, OutDrawElements, InLayerId,
+					AvaViewportSettings->CameraBoundsShadeColor);
+			}
 		}
 	}
 
