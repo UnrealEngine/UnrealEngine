@@ -24,6 +24,9 @@ public:
 
 	TSharedPtr<FUICommandInfo> StopSelected;
 
+	/** Applies the current state of the sequence to the world by resetting the pre-animated state of the sequence */
+	TSharedPtr<FUICommandInfo> ApplyCurrentState;
+
 	TSharedPtr<FUICommandInfo> FixBindingPaths;
 
 	TSharedPtr<FUICommandInfo> FixInvalidBindings;

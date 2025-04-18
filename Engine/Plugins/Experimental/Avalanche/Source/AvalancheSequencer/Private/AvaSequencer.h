@@ -163,6 +163,9 @@ public:
  	 */
 	static UObject* FindObjectToPossess(UObject* InParentObject, const FMovieScenePossessable& InPossessable);
 
+	/** Resets the pre-animated state of the sequencer, keeping the current state of the world even when sequencer is saved/closed */
+	void ApplyCurrentState();
+
 	void FixBindingPaths();
 
 	void FixInvalidBindings();

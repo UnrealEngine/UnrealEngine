@@ -31,6 +31,7 @@
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Views/SOutlinerView.h"
+#include "Misc/MessageDialog.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/TextFilter.h"
 #include "MovieScene.h"
@@ -220,6 +221,9 @@ void FAvaSequencer::BindCommands()
 	{
 		SequencerAction->MapAction(CommandList);
 	}
+
+	CommandList->MapAction(AvaSequencerCommands.ApplyCurrentState
+		, FExecuteAction::CreateRaw(this, &FAvaSequencer::ApplyCurrentState));
 
 	CommandList->MapAction(AvaSequencerCommands.FixBindingPaths
 		, FExecuteAction::CreateRaw(this, &FAvaSequencer::FixBindingPaths));
@@ -1134,6 +1138,19 @@ UObject* FAvaSequencer::FindObjectToPossess(UObject* InParentObject, const FMovi
 	}
 
 	return nullptr;
+}
+
+void FAvaSequencer::ApplyCurrentState()
+{
+	const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo
+		, LOCTEXT("ApplyStateMessage", "Are you sure you want to discard the currently saved pre-animated state, and apply the current state? (This cannot be undone)")
+		, LOCTEXT("ApplyStateTitle", "Apply Current Animated State to World"));
+
+	if (Response == EAppReturnType::Yes)
+	{
+		TSharedRef<ISequencer> Sequencer = GetSequencer();
+		Sequencer->PreAnimatedState.DiscardPreAnimatedState();
+	}
 }
 
 void FAvaSequencer::FixBindingPaths()

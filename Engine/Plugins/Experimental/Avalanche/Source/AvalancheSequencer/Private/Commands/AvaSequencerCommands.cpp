@@ -24,6 +24,12 @@ void FAvaSequencerCommands::RegisterCommands()
 		, EUserInterfaceActionType::Button
 		, FInputChord());
 
+	UI_COMMAND(ApplyCurrentState
+		, "Apply Current State"
+		, "Applies the current state of the sequence to the world by resetting the pre-animated state of the sequence."
+		, EUserInterfaceActionType::Button
+		, FInputChord());
+
 	UI_COMMAND(FixBindingPaths
 		, "Fix Binding Paths"
 		, "Fixes the base path of the bindings, that typically breaks when duplicating or renaming an asset"
