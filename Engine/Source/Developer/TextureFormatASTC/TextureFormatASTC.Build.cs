@@ -8,6 +8,7 @@ public class TextureFormatASTC : ModuleRules
 	{
 		PrivateIncludePathModuleNames.AddRange(new string[]
 		{
+			"TargetPlatform",
 			"TextureCompressor",
 			"TextureFormat",
 		});

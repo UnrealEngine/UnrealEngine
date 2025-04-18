@@ -6,6 +6,7 @@
 #include "PixelFormat.h"
 #include "Serialization/CompactBinary.h"
 
+class ITargetPlatformSettings;
 struct FTextureBuildSettings;
 class FChildTextureFormat;
 
@@ -508,7 +509,7 @@ public:
 		Exposes whether the format supports the fast/final encode speed switching in project settings. 
 		Needs the Format so that we can thunk through the child texture formats correctly.
 	*/
-	virtual bool SupportsEncodeSpeed(FName Format) const
+	virtual bool SupportsEncodeSpeed(FName Format, const ITargetPlatformSettings* TargetPlatform) const
 	{
 		return false;
 	}

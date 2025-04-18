@@ -701,6 +701,12 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = TextureFormatPriorities, meta = (DisplayName = "ASTC texture format priority"))
 	float TextureFormatPriority_ASTC;
 
+	/** If enabled and using the ARM ASTC encoder this will cause the ASTC encoder to optimize the encode to LZ compression in the same manner as Oodle. 
+	Refer to the texture encoding settings (e.g. Final Uses RDO) for details on how this works and its benefits.
+	*/
+	UPROPERTY(Config, EditAnywhere, Category = MultiTextureFormats, meta = (DisplayName = "Enable ASTC RDO", ConfigHierarchyEditable))
+	bool bASTCUseRDO; // This name must match for all ASTC platforms so it's the same string in the ini
+
 	// Which SDK to package and compile Java with (a specific version or (without quotes) 'latest' for latest version on disk, or 'matchndk' to match the NDK API Level)
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Project SDK Override", Meta = (DisplayName = "SDK API Level (specific version, 'latest', or 'matchndk' - see tooltip)"))
 	FString SDKAPILevelOverride;

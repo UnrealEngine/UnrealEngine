@@ -165,9 +165,9 @@ public:
 		OutFormats.Append(SupportedFormatsCached);
 	}
 
-	virtual bool SupportsEncodeSpeed(FName Format) const override
+	virtual bool SupportsEncodeSpeed(FName Format, const ITargetPlatformSettings* TargetPlatform) const override
 	{
-		return GetBaseFormatObject(Format)->SupportsEncodeSpeed(Format);
+		return GetBaseFormatObject(Format)->SupportsEncodeSpeed(Format, TargetPlatform);
 	}
 
 	virtual bool CanAcceptNonF32Source(FName Format) const override

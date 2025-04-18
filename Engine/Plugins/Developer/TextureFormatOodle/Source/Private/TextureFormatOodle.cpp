@@ -847,7 +847,7 @@ public:
 		return true;
 	}
 
-	virtual bool SupportsEncodeSpeed(FName Format) const override
+	virtual bool SupportsEncodeSpeed(FName Format, const ITargetPlatformSettings* TargetPlatform) const override
 	{
 		return true;
 	}

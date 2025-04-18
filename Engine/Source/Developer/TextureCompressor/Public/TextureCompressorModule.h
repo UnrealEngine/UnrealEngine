@@ -226,6 +226,10 @@ struct FTextureBuildSettings
 	// which version of Oodle Texture to encode with
 	FName OodleTextureSdkVersion;
 
+	// If NAME_None, this encodes with the first non-versioned astcenc (4.2.0).
+	// This must not include "." since it's mixed in to the ddc key
+	FName AstcEncVersion;
+
 	/** If set to true, then Oodle encoder preserves 0 and 255 (0.0 and 1.0) values exactly in alpha channel for BC3/BC7 and in all channels for BC4/BC5. */
 	bool bOodlePreserveExtremes;
 

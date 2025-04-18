@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Async/TaskGraphInterfaces.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataBuildFunctionFactory.h"
 #include "HAL/IConsoleManager.h"
@@ -11,16 +12,30 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "ImageCore.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/ITextureFormat.h"
 #include "Interfaces/ITextureFormatModule.h"
 #include "Modules/ModuleManager.h"
 #include "PixelFormat.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Tasks/Task.h"
 #include "TextureBuildFunction.h"
 #include "TextureCompressorModule.h"
 
-#include "astcenc.h"
+#include "astc_thunk.h"
+
+static void* FMemory_AstcThunk_Malloc(size_t Size, size_t Alignment)
+{ 
+	return FMemory::Malloc( Size ? Size : 1, Alignment ); 
+}
+
+static void FMemory_AstcThunk_Free(void *Ptr)
+{
+	FMemory::Free( Ptr ); 
+}
+
 
 /****
 * 
@@ -47,6 +62,9 @@ static FAutoConsoleVariableRef CVarASTCCompressor(
 #endif
 
 // increment this if you change anything that will affect compression in this file
+// Avoid changing this! Rebuilding textures is usually because something changed in encoding
+// which causes a huge patch. Try and make the new code only affect textures that opt in to the new
+// behavior.
 #define BASE_ASTC_FORMAT_VERSION 48
 
 #define MAX_QUALITY_BY_SIZE 4
@@ -146,6 +164,31 @@ static bool IsNormalMapFormat(FName TextureFormatName)
 		TextureFormatName == GTextureFormatNameASTC_NormalLA ||
 		TextureFormatName == GTextureFormatNameASTC_NormalRG_Precise;
 }
+
+static bool IsHDRFormat(FName TextureFormatName)
+{
+	return TextureFormatName == GTextureFormatNameASTC_RGB_HDR;
+}
+
+static bool IsRDOEncode(const FTextureBuildSettings& InBuildSettings)
+{
+	if (InBuildSettings.AstcEncVersion == NAME_None)
+	{
+		// We don't support RDO until 5.0.1+
+		return false;
+	}
+
+	if (!IsHDRFormat(InBuildSettings.TextureFormatName))
+	{
+		// We use whatever settings they've specified for Oodle.
+		if (InBuildSettings.bOodleUsesRDO && InBuildSettings.OodleRDO != 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 
 static int32 GetDefaultCompressionBySizeValue(FCbObjectView InFormatConfigOverride)
 {
@@ -274,7 +317,7 @@ static EPixelFormat GetQualityFormat(const FTextureBuildSettings& BuildSettings)
 	// CompressionQuality value here is ETextureCompressionQuality minus 1
 	
 	bool bIsHQ = BuildSettings.TextureFormatName == GTextureFormatNameASTC_RGBA_HQ;
-	bool bHDRFormat = BuildSettings.TextureFormatName == GTextureFormatNameASTC_RGB_HDR;
+	bool bHDRFormat = IsHDRFormat(BuildSettings.TextureFormatName);
 	
 	if ( OverrideSizeValue < 0 )
 	{
@@ -334,49 +377,19 @@ static bool IsASTCPixelFormatHDR(EPixelFormat PF)
 }
 
 
-
-static astcenc_swizzle GetDecodeSwizzleForFormat(EPixelFormat InPixelFormat, FName InTextureFormatName)
+struct FAstcEncThunk
 {
-	astcenc_swizzle EncSwizzle{ ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_A };
+	UE::FMutex LoaderLock;
+	bool bHasAttemptedLoad = false;
+	void* LibHandle = nullptr;
 
-	if (IsASTCPixelFormatHDR(InPixelFormat))
-	{
-		// BC6H, our compressed HDR format on non-ASTC targets, does not support A
-		EncSwizzle.a = ASTCENC_SWZ_1;
-	}
-	else
-	{
-		// Check for the other variants individually here
-		// set everything up with normal (RGBA) swizzles
-		if (InTextureFormatName == GTextureFormatNameASTC_NormalAG)
-		{
-			EncSwizzle.r = ASTCENC_SWZ_A;
-			EncSwizzle.g = ASTCENC_SWZ_G;
-			EncSwizzle.b = ASTCENC_SWZ_0;
-			EncSwizzle.a = ASTCENC_SWZ_1;
-}
-		else if (InTextureFormatName == GTextureFormatNameASTC_NormalRG)
-		{
-			EncSwizzle.r = ASTCENC_SWZ_R;
-			EncSwizzle.g = ASTCENC_SWZ_G;
-			EncSwizzle.b = ASTCENC_SWZ_0;
-			EncSwizzle.a = ASTCENC_SWZ_1;
-}
-		else if (InTextureFormatName == GTextureFormatNameASTC_NormalLA || InTextureFormatName == GTextureFormatNameASTC_NormalRG_Precise)
-		{
-			EncSwizzle.r = ASTCENC_SWZ_R;
-			EncSwizzle.g = ASTCENC_SWZ_A;
-			EncSwizzle.b = ASTCENC_SWZ_0;
-			EncSwizzle.a = ASTCENC_SWZ_1;
-}
-
-		// Finally, last step, because ASTCEnc produces RGBA channel order and we want BGRA for 8-bit formats:
-		Swap(EncSwizzle.r, EncSwizzle.b);
-	}
-	return EncSwizzle;
-}
+	AstcThunk_CreateFnType* Create = nullptr;
+	AstcThunk_DoWorkFnType* DoWork = nullptr;
+	AstcThunk_DestroyFnType* Destroy = nullptr;
+};
 
 static bool ASTCEnc_Compress(
+	const FAstcEncThunk* Thunk,
 	const FImage& InImage,
 	const FTextureBuildSettings& BuildSettings,
 	const FIntVector3& InMip0Dimensions,
@@ -385,7 +398,7 @@ static bool ASTCEnc_Compress(
 	bool bImageHasAlphaChannel,
 	FCompressedImage2D& OutCompressedImage)
 {
-	bool bHDRImage = BuildSettings.TextureFormatName == GTextureFormatNameASTC_RGB_HDR;
+	bool bHDRImage = IsHDRFormat(BuildSettings.TextureFormatName);
 	// DestGamma is how the texture will be bound to GPU
 	bool bSRGB = BuildSettings.GetDestGammaSpace() == EGammaSpace::sRGB;
 	check( !bHDRImage || !bSRGB );
@@ -408,51 +421,43 @@ static bool ASTCEnc_Compress(
 	// Determine the compressed pixel format and compression parameters
 	EPixelFormat CompressedPixelFormat = GetQualityFormat(BuildSettings);
 
-	uint32 EncFlags = 0;
+	FAstcEncThunk_CreateParams CreateParams;
+
+	CreateParams.Flags = EAstcEncThunk_Flags::NONE;
 	if (bIsNormalMap)
 	{
-		EncFlags |= ASTCENC_FLG_MAP_NORMAL;
+		CreateParams.Flags |= EAstcEncThunk_Flags::NORMAL_MAP;
 	}
 
-	astcenc_profile EncProfile = (bHDRImage ? ASTCENC_PRF_HDR_RGB_LDR_A : (bSRGB ? ASTCENC_PRF_LDR_SRGB : ASTCENC_PRF_LDR));
-	float EncQuality = ASTCENC_PRE_FAST;
+	if (!bHDRImage &&
+		IsRDOEncode(BuildSettings))
+	{
+		CreateParams.Flags |= EAstcEncThunk_Flags::LZ_RDO;
+	}
+
+	CreateParams.Profile = (bHDRImage ? EAstcEncThunk_Profile::HDR_RGB_LDR_A : (bSRGB ? EAstcEncThunk_Profile::LDR_SRGB : EAstcEncThunk_Profile::LDR));
+
+	CreateParams.Quality = EAstcEncThunk_Quality::FAST;
 	switch (GetDefaultCompressionBySpeedValue(BuildSettings.FormatConfigOverride))
 	{
-		case 0:	EncQuality = ASTCENC_PRE_FASTEST; break;
-		case 1:	EncQuality = ASTCENC_PRE_FAST; break;
-		case 2:	EncQuality = ASTCENC_PRE_MEDIUM; break;
-		case 3:	EncQuality = ASTCENC_PRE_THOROUGH; break;
+		case 0:	CreateParams.Quality = EAstcEncThunk_Quality::FASTEST; break;
+		case 1:	CreateParams.Quality = EAstcEncThunk_Quality::FAST; break;
+		case 2:	CreateParams.Quality = EAstcEncThunk_Quality::MEDIUM; break;
+		case 3:	CreateParams.Quality = EAstcEncThunk_Quality::THOROUGH; break;
 		default: UE_LOG(LogTextureFormatASTC, Fatal, TEXT("ASTC speed quality higher than expected"));
 	}
 
-	uint32 BlockSizeX = GPixelFormats[CompressedPixelFormat].BlockSizeX;
-	uint32 BlockSizeY = GPixelFormats[CompressedPixelFormat].BlockSizeX;
-	uint32 BlockSizeZ = 1;
+	CreateParams.BlockSize = GPixelFormats[CompressedPixelFormat].BlockSizeX;
 
-	astcenc_config EncConfig;
-	{
-		astcenc_error EncStatus = astcenc_config_init(
-			EncProfile,
-			BlockSizeX,
-			BlockSizeX,
-			BlockSizeZ,
-			EncQuality,
-			EncFlags,
-			&EncConfig);
-
-		if (EncStatus != ASTCENC_SUCCESS)
-		{
-			UE_LOG(LogTextureFormatASTC, Error, TEXT("astcenc_config_init has failed: %s"), ANSI_TO_TCHAR(astcenc_get_error_string(EncStatus)));
-			return false;
-		}
-	}
-
-	astcenc_swizzle EncSwizzle { ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_A };
+	CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_R;
+	CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_G;
+	CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_B;
+	CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_A;
 
 	if (bHDRImage)
 	{
-		// BC6H does not support A
-		EncSwizzle.a = ASTCENC_SWZ_1;
+		// BC6H does not support A, so we remove it to match
+		CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_1;
 	}
 	else if (BuildSettings.TextureFormatName == GTextureFormatNameASTC_RGB ||
 		BuildSettings.TextureFormatName == GTextureFormatNameASTC_RGBA || 
@@ -466,113 +471,172 @@ static bool ASTCEnc_Compress(
 
 			// we need to set alpha to opaque here
 			// can do it using "1" in the bgra swizzle to astcenc
-			EncSwizzle.a = ASTCENC_SWZ_1;
+			CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_1;
 		}
 
 		// source is BGRA
-		EncSwizzle.r = ASTCENC_SWZ_B;
-		EncSwizzle.b = ASTCENC_SWZ_R;
+		CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_B;
+		CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_R;
 	}
 	else if (BuildSettings.TextureFormatName == GTextureFormatNameASTC_NormalAG)
 	{
 		// note that DXT5n processing does "1g0r"
-		EncSwizzle.r = ASTCENC_SWZ_1;
-		EncSwizzle.g = ASTCENC_SWZ_G;
-		EncSwizzle.b = ASTCENC_SWZ_0;
-		EncSwizzle.a = ASTCENC_SWZ_B; // source is BGRA
-		
-		EncConfig.tune_db_limit = FMath::Max(60.f, EncConfig.tune_db_limit);
-		EncConfig.cw_r_weight = 0.0f;
-		EncConfig.cw_g_weight = 1.0f;
-		EncConfig.cw_b_weight = 0.0f;
-		EncConfig.cw_a_weight = 1.0f;
+		CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_1;
+		CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_G;
+		CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_0;
+		CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_B; // source is BGRA
+
+		CreateParams.bDbLimitGreaterThan60 = true;
+
+		CreateParams.ErrorWeightR = 0.0f;
+		CreateParams.ErrorWeightG = 1.0f;
+		CreateParams.ErrorWeightB = 0.0f;
+		CreateParams.ErrorWeightA = 1.0f;
 	}
 	else if (BuildSettings.TextureFormatName == GTextureFormatNameASTC_NormalRG)
 	{
-		EncSwizzle.r = ASTCENC_SWZ_B; // source is BGRA
-		EncSwizzle.g = ASTCENC_SWZ_G;
-		EncSwizzle.b = ASTCENC_SWZ_0;
-		EncSwizzle.a = ASTCENC_SWZ_1;
+		CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_B; // source is BGRA
+		CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_G;
+		CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_0;
+		CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_1;
 
-		EncConfig.tune_db_limit = FMath::Max(60.f, EncConfig.tune_db_limit);
-		EncConfig.cw_r_weight = 1.0f;
-		EncConfig.cw_g_weight = 1.0f;
-		EncConfig.cw_b_weight = 0.0f;
-		EncConfig.cw_a_weight = 0.0f;
+		CreateParams.bDbLimitGreaterThan60 = true;
+
+		CreateParams.ErrorWeightR = 1.0f;
+		CreateParams.ErrorWeightG = 1.0f;
+		CreateParams.ErrorWeightB = 0.0f;
+		CreateParams.ErrorWeightA = 0.0f;
 	}
 	else if (BuildSettings.TextureFormatName == GTextureFormatNameASTC_NormalLA || BuildSettings.TextureFormatName == GTextureFormatNameASTC_NormalRG_Precise)
 	{
 		// L+A mode: rrrg
-		EncSwizzle.r = ASTCENC_SWZ_B;
-		EncSwizzle.g = ASTCENC_SWZ_B;
-		EncSwizzle.b = ASTCENC_SWZ_B;
-		EncSwizzle.a = ASTCENC_SWZ_G;
+		CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_B;
+		CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_B;
+		CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_B;
+		CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_G;
 
-		EncConfig.tune_db_limit = FMath::Max(60.f, EncConfig.tune_db_limit);
-		EncConfig.cw_r_weight = 1.0f;
-		EncConfig.cw_g_weight = 0.0f;
-		EncConfig.cw_b_weight = 0.0f;
-		EncConfig.cw_a_weight = 1.0f;
+		CreateParams.bDbLimitGreaterThan60 = true;
+
+		CreateParams.ErrorWeightR = 1.0f;
+		CreateParams.ErrorWeightG = 0.0f;
+		CreateParams.ErrorWeightB = 0.0f;
+		CreateParams.ErrorWeightA = 1.0f;
 	}
 	else
 	{
 		check(false);
 	}
 
-	astcenc_context* EncContext = nullptr;
+	if (CreateParams.Flags & EAstcEncThunk_Flags::LZ_RDO)
 	{
-		uint32 EncThreadCount = 1;
-		astcenc_error EncStatus = astcenc_context_alloc(&EncConfig, EncThreadCount, &EncContext);
-		if (EncStatus != ASTCENC_SUCCESS)
-		{
-			UE_LOG(LogTextureFormatASTC, Error, TEXT("astcenc_context_alloc has failed: %s"), ANSI_TO_TCHAR(astcenc_get_error_string(EncStatus)));
-			return false;
-		}
+		CreateParams.LZRdoLambda = BuildSettings.OodleRDO;
 	}
 
-	const int AlignedSizeX = AlignArbitrary(Image.SizeX, BlockSizeX);
-	const int AlignedSizeY = AlignArbitrary(Image.SizeY, BlockSizeY);
-	const int WidthInBlocks = AlignedSizeX / BlockSizeX;
-	const int HeightInBlocks = AlignedSizeY / BlockSizeY;
-	const int64 SizePerSlice = (int64)WidthInBlocks * HeightInBlocks * 16;
-	OutCompressedImage.RawData.AddUninitialized(SizePerSlice * Image.NumSlices);
-
-	TArray<uint8*, TInlineAllocator<1>> ImageSrcData;
-	ImageSrcData.Reserve(Image.NumSlices);
-
-	for (int32 SliceIdx = 0; SliceIdx < Image.NumSlices; SliceIdx++)
+	// Set up output image
 	{
-		FImageView Slice = Image.GetSlice(SliceIdx);
-		uint8* SliceData;
-		if (bHDRImage)
+		const int AlignedSizeX = AlignArbitrary(Image.SizeX, CreateParams.BlockSize);
+		const int AlignedSizeY = AlignArbitrary(Image.SizeY, CreateParams.BlockSize);
+		const int WidthInBlocks = AlignedSizeX / CreateParams.BlockSize;
+		const int HeightInBlocks = AlignedSizeY / CreateParams.BlockSize;
+		const int64 SizePerSlice = (int64)WidthInBlocks * HeightInBlocks * 16;
+		OutCompressedImage.RawData.AddUninitialized(SizePerSlice * Image.NumSlices);
+
+		CreateParams.OutputImageBuffer = OutCompressedImage.RawData.GetData();
+		CreateParams.OutputImageBufferSize = OutCompressedImage.RawData.Num();
+	}
+
+	// Set up input image.
+	TArray<uint8*, TInlineAllocator<6>> ImageSrcData;
+
+	{
+		ImageSrcData.Reserve(Image.NumSlices);
+
+		for (int32 SliceIdx = 0; SliceIdx < Image.NumSlices; SliceIdx++)
 		{
-			SliceData = (uint8*)Slice.AsRGBA16F().GetData();
+			FImageView Slice = Image.GetSlice(SliceIdx);
+			uint8* SliceData;
+			if (bHDRImage)
+			{
+				SliceData = (uint8*)Slice.AsRGBA16F().GetData();
+			}
+			else
+			{
+				SliceData = (uint8*)Slice.AsBGRA8().GetData();
+			}
+			ImageSrcData.Add(SliceData);
 		}
-		else
+	
+		CreateParams.SizeX = Image.SizeX;
+		CreateParams.SizeY = Image.SizeY;
+		CreateParams.NumSlices = Image.NumSlices;
+		CreateParams.ImageSlices = (void**)ImageSrcData.GetData();
+		CreateParams.ImageDataType = (bHDRImage ? EAstcEncThunk_Type::F16 : EAstcEncThunk_Type::U8);		
+	}
+
+	//
+	// Find a good number of tasks to divide the encode up. We try and make it so it's roughly 256x256 tiles per task,
+	// but we also don't want to go too high because these aren't exactly cheap w/r/t memory internally to astcenc.
+	//
+	{
+		uint32 ChunksX = FMath::DivideAndRoundUp(CreateParams.SizeX, 256U);
+		uint32 ChunksY = FMath::DivideAndRoundUp(CreateParams.SizeY, 256U);
+		uint32 ChunksZ = CreateParams.NumSlices;
+
+		CreateParams.TaskCount = ChunksX * ChunksY * ChunksZ;
+
+		uint32 WorkerThreadCount = FMath::Max(1, FTaskGraphInterface::Get().GetNumWorkerThreads());
+		CreateParams.TaskCount = FMath::Min(CreateParams.TaskCount, WorkerThreadCount);
+	}
+
+	AstcEncThunk_Context Context;
+	char const* ThunkError = Thunk->Create(CreateParams, &Context);
+	if (ThunkError)
+	{
+		UE_LOG(LogTextureFormatASTC, Error, TEXT("Failed to create astcenc thunk: %s"), ANSI_TO_TCHAR(ThunkError));
+		Thunk->Destroy(Context);
+		return false;
+	}
+
+	TArray<char const*, TInlineAllocator<8>> Results;
+	Results.SetNumZeroed(CreateParams.TaskCount);
+
+	TArray<UE::Tasks::FTask, TInlineAllocator<8>> EncodeTasks;
+	EncodeTasks.Reserve(CreateParams.TaskCount);
+	
+	// Launch the other tasks, but keep one to run inline.
+	for (uint32 TaskIndex = 1; TaskIndex < CreateParams.TaskCount; TaskIndex++)
+	{
+		UE::Tasks::FTask Task = UE::Tasks::Launch(TEXT("ASTCWorker"), [TaskIndex, &Context, Thunk, &Results]()
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(ASTCCompressWorker);
+				Results[TaskIndex] = Thunk->DoWork(Context, TaskIndex);
+			});
+
+		EncodeTasks.Add(Task);
+	}
+
+	// Do our own task, always index 0.
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ASTCCompressInline);
+		Results[0] = Thunk->DoWork(Context, 0);
+	}
+
+	UE::Tasks::Wait(EncodeTasks);
+
+	Thunk->Destroy(Context);
+	
+	bool bSucceeded = true;
+	for (uint32 TaskIndex = 0; TaskIndex < CreateParams.TaskCount; TaskIndex++)
+	{
+		if (Results[TaskIndex])
 		{
-			SliceData = (uint8*)Slice.AsBGRA8().GetData();
+			UE_LOG(LogTextureFormatASTC, Error, TEXT("Astcenc Thunk DoWork has failed: %s"), ANSI_TO_TCHAR(Results[TaskIndex]));
+			bSucceeded = false;
+			break;
 		}
-		ImageSrcData.Add(SliceData);
 	}
 	
-	astcenc_image EncImage;
-	EncImage.dim_x = Image.SizeX;
-	EncImage.dim_y = Image.SizeY;
-	EncImage.dim_z = Image.NumSlices;
-	EncImage.data = (void**)ImageSrcData.GetData();
-	EncImage.data_type = (bHDRImage ? ASTCENC_TYPE_F16 : ASTCENC_TYPE_U8);
-
-	astcenc_error EncStatus = astcenc_compress_image(
-			EncContext,
-			&EncImage,
-			&EncSwizzle,
-			OutCompressedImage.RawData.GetData(),
-			OutCompressedImage.RawData.Num(),
-			0);
-	
-	astcenc_context_free(EncContext);
-
-	if (EncStatus == ASTCENC_SUCCESS)
+	if (bSucceeded)
 	{
 		OutCompressedImage.SizeX = Image.SizeX;
 		OutCompressedImage.SizeY = Image.SizeY;
@@ -582,8 +646,6 @@ static bool ASTCEnc_Compress(
 	}
 	else
 	{
-		
-		UE_LOG(LogTextureFormatASTC, Error, TEXT("astcenc_compress_image has failed: %s"), ANSI_TO_TCHAR(astcenc_get_error_string(EncStatus)));
 		return false;
 	}
 }
@@ -612,6 +674,26 @@ public:
 			}
 		}
 #endif
+
+		// Make sure latest can be found up front.
+		const FAstcEncThunk* DecodeThunk = LoadAstcVersion(SupportedAstcEncVersions[SupportedAstcEncVersionCount-1]);
+		if (!DecodeThunk)
+		{
+			UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Couldn't find latest ASTC enc version lib: %s"), AstcEncVersionStrings[SupportedAstcEncVersionCount-1]);
+		}
+	}
+
+	virtual ~FTextureFormatASTC()
+	{
+		for (size_t i = 0; i < SupportedAstcEncVersionCount; i++)
+		{
+			if (AstcVersions[i].LibHandle)
+			{
+				FPlatformProcess::FreeDllHandle(AstcVersions[i].LibHandle);
+				AstcVersions[i].LibHandle = 0;
+			}
+		}
+
 	}
 
 	static FGuid GetDecodeBuildFunctionVersionGuid()
@@ -626,6 +708,48 @@ public:
 	virtual const FUtf8StringView GetDecodeBuildFunctionName() const override final
 	{
 		return GetDecodeBuildFunctionNameStatic();
+	}
+
+	virtual bool SupportsEncodeSpeed(FName, const ITargetPlatformSettings* TargetPlatform) const override
+	{
+		// We can't do this on construct because the target platforms aren't set up yet, so we have to do
+		// this once we need the info.
+		static bool bIsInitialized = [this]() mutable
+		{
+			// save off which platforms we use RDO for.
+			const TArray<ITargetPlatformSettings*>& TargetPlatforms = GetTargetPlatformManagerRef().GetTargetPlatformSettings();
+			for (const ITargetPlatformSettings* TargetPlatform : TargetPlatforms)
+			{
+				// Platforms get added multiple times due to different shader possibilities or whatnot.
+				if (!RDOEnabledByPlatform.Contains(TargetPlatform->IniPlatformName()))
+				{
+					bool bRDOEnabled = false;
+					const FString& SectionName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(TargetPlatform->IniPlatformName()).TargetSettingsIniSectionName;
+
+					TargetPlatform->GetConfigSystem()->GetBool(*SectionName, TEXT("bASTCUseRDO"), bRDOEnabled, GEngineIni);
+
+					RDOEnabledByPlatform.Add(TargetPlatform->IniPlatformName(), bRDOEnabled);
+
+					if (bRDOEnabled)
+					{
+						UE_LOG(LogTextureFormatASTC, Display, TEXT("ArmASTC RDO: %s from section %s on platform %s"), 
+							bRDOEnabled ? TEXT("enabled") : TEXT("disabled"), 
+							*SectionName, *WriteToString<40>(TargetPlatform->IniPlatformName()));
+					}
+				}
+			}
+
+			return true;
+		}();
+
+		// Returning true causes UE to resolve the RDO settings that we want for our own RDO, because the RDO settings
+		// happen to be stored in the encode speed block.
+		const bool* RDOEnabledPtr = RDOEnabledByPlatform.Find(TargetPlatform->IniPlatformName());
+		if (RDOEnabledPtr && *RDOEnabledPtr)
+		{
+			return true;
+		}
+		return false;
 	}
 
 	virtual bool AllowParallelBuild() const override
@@ -698,7 +822,25 @@ public:
 		EPixelFormat PixelFormat = GetQualityFormat(InBuildSettings);
 		int Speed = GetDefaultCompressionBySpeedValue(InBuildSettings.FormatConfigOverride);
 
- 		return FString::Printf(TEXT("ASTC_%d_%d"), (int)PixelFormat,Speed);
+		TStringBuilder<64> ASTCSuffix;
+		ASTCSuffix << TEXT("ASTC_");
+		ASTCSuffix << (int)PixelFormat;
+		ASTCSuffix << TEXT("_");
+		ASTCSuffix << Speed;
+
+		// we don't support RDO for HDR
+		if (IsRDOEncode(InBuildSettings))
+		{
+			ASTCSuffix << TEXT("RDO_") << InBuildSettings.OodleRDO;
+		}
+
+		// only add in the version if we aren't the first version (4.2.0)
+		if (InBuildSettings.AstcEncVersion != NAME_None)
+		{
+			ASTCSuffix << TEXT("V_") << InBuildSettings.AstcEncVersion;
+		}
+
+		return FString(ASTCSuffix);
 	}
 
 	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const override
@@ -719,85 +861,117 @@ public:
 
 	virtual bool DecodeImage(int32 InSizeX, int32 InSizeY, int32 InNumSlices, EPixelFormat InPixelFormat, bool bInSRGB, const FName& InTextureFormatName, FSharedBuffer InEncodedData, FImage& OutImage, FStringView InTextureName) const
 	{
-		astcenc_swizzle EncSwizzle = GetDecodeSwizzleForFormat(InPixelFormat, InTextureFormatName);
+		// We require the latest version to be available.
+		const FAstcEncThunk* DecodeThunk = LoadAstcVersion(SupportedAstcEncVersions[SupportedAstcEncVersionCount-1]);
+
+		FAstcEncThunk_CreateParams CreateParams;
+
 		bool bHDRImage = IsASTCPixelFormatHDR(InPixelFormat);
 
-		astcenc_profile EncProfile = (bHDRImage ? ASTCENC_PRF_HDR_RGB_LDR_A : (bInSRGB ? ASTCENC_PRF_LDR_SRGB : ASTCENC_PRF_LDR));
+		CreateParams.Profile = (bHDRImage ? EAstcEncThunk_Profile::HDR_RGB_LDR_A : (bInSRGB ? EAstcEncThunk_Profile::LDR_SRGB : EAstcEncThunk_Profile::LDR));
+		CreateParams.BlockSize = GPixelFormats[InPixelFormat].BlockSizeX;
+		CreateParams.Quality = EAstcEncThunk_Quality::THOROUGH;
+		CreateParams.Flags = EAstcEncThunk_Flags::DECOMPRESS_ONLY;
+		CreateParams.TaskCount = 1;
 
-		uint32 BlockSizeX = GPixelFormats[InPixelFormat].BlockSizeX;
-		uint32 BlockSizeY = GPixelFormats[InPixelFormat].BlockSizeX;
-		uint32 BlockSizeZ = 1;
-
-		astcenc_config EncConfig;
-		astcenc_error EncStatus = astcenc_config_init(
-			EncProfile,
-			BlockSizeX,
-			BlockSizeX,
-			BlockSizeZ,
-			ASTCENC_PRE_THOROUGH, // shouldn't be used?
-			ASTCENC_FLG_DECOMPRESS_ONLY,
-			&EncConfig);
-
-		if (EncStatus != ASTCENC_SUCCESS)
 		{
-			UE_LOG(LogTextureFormatASTC, Error, TEXT("astcenc_config_init has failed in DecodeImage: %s - texture %.*s"), ANSI_TO_TCHAR(astcenc_get_error_string(EncStatus)), InTextureName.Len(), InTextureName.GetData());
-			return false;
+			CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_R;
+			CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_G;
+			CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_B;
+			CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_A;
+
+			if (IsASTCPixelFormatHDR(InPixelFormat))
+			{
+				// BC6H, our compressed HDR format on non-ASTC targets, does not support A
+				CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_1;
+			}
+			else
+			{
+				// Check for the other variants individually here
+				// set everything up with normal (RGBA) swizzles
+				if (InTextureFormatName == GTextureFormatNameASTC_NormalAG)
+				{
+					CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_A;
+					CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_G;
+					CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_0;
+					CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_1;
+				}
+				else if (InTextureFormatName == GTextureFormatNameASTC_NormalRG)
+				{
+					CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_R;
+					CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_G;
+					CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_0;
+					CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_1;
+				}
+				else if (InTextureFormatName == GTextureFormatNameASTC_NormalLA || InTextureFormatName == GTextureFormatNameASTC_NormalRG_Precise)
+				{
+					CreateParams.SwizzleR = EAstcEncThunk_SwizzleComp::SELECT_R;
+					CreateParams.SwizzleG = EAstcEncThunk_SwizzleComp::SELECT_A;
+					CreateParams.SwizzleB = EAstcEncThunk_SwizzleComp::SELECT_0;
+					CreateParams.SwizzleA = EAstcEncThunk_SwizzleComp::SELECT_1;
+				}
+
+				// Finally, last step, because ASTCEnc produces RGBA channel order and we want BGRA for 8-bit formats:
+				Swap(CreateParams.SwizzleR, CreateParams.SwizzleB);
+			}
 		}
-
-		astcenc_context* EncContext = nullptr;
-		uint32 EncThreadCount = 1;
-		EncStatus = astcenc_context_alloc(&EncConfig, EncThreadCount, &EncContext);
-		if (EncStatus != ASTCENC_SUCCESS)
-		{
-			UE_LOG(LogTextureFormatASTC, Error, TEXT("astcenc_context_alloc has failed in DecodeImage: %s - texture %.*s"), ANSI_TO_TCHAR(astcenc_get_error_string(EncStatus)), InTextureName.Len(), InTextureName.GetData());
-			return false;
-		}
-
-
-		OutImage.Format = bHDRImage ? ERawImageFormat::RGBA16F : ERawImageFormat::BGRA8;
-		OutImage.GammaSpace = bInSRGB ? EGammaSpace::sRGB : EGammaSpace::Linear;
-		OutImage.SizeX = InSizeX;
-		OutImage.SizeY = InSizeY;
-		OutImage.NumSlices = InNumSlices;
-
-		const FPixelFormatInfo& OutputPF = GPixelFormats[bHDRImage ? PF_FloatRGBA : PF_B8G8R8A8];
-
-		uint64 SliceSizeBytes = OutputPF.Get2DImageSizeInBytes(InSizeX, InSizeY);
-
-		OutImage.RawData.AddUninitialized(SliceSizeBytes * InNumSlices);
 
 		// astc image basically wants views into the image but also wants them as an array of pointers
 		// to each slice.
 		TArray<uint8*, TInlineAllocator<6>> ImageSrcData;
-		ImageSrcData.Reserve(OutImage.NumSlices);
-		for (int32 SliceIdx = 0; SliceIdx < OutImage.NumSlices; SliceIdx++)
 		{
-			FImageView Slice = OutImage.GetSlice(SliceIdx);
-			uint8* SliceData;
-			if (bHDRImage)
+			OutImage.Format = bHDRImage ? ERawImageFormat::RGBA16F : ERawImageFormat::BGRA8;
+			OutImage.GammaSpace = bInSRGB ? EGammaSpace::sRGB : EGammaSpace::Linear;
+			OutImage.SizeX = InSizeX;
+			OutImage.SizeY = InSizeY;
+			OutImage.NumSlices = InNumSlices;
+
+			const FPixelFormatInfo& OutputPF = GPixelFormats[bHDRImage ? PF_FloatRGBA : PF_B8G8R8A8];
+
+			uint64 SliceSizeBytes = OutputPF.Get2DImageSizeInBytes(InSizeX, InSizeY);
+
+			OutImage.RawData.AddUninitialized(SliceSizeBytes * InNumSlices);
+
+			ImageSrcData.Reserve(OutImage.NumSlices);
+			for (int32 SliceIdx = 0; SliceIdx < OutImage.NumSlices; SliceIdx++)
 			{
-				SliceData = (uint8*)Slice.AsRGBA16F().GetData();
+				FImageView Slice = OutImage.GetSlice(SliceIdx);
+				uint8* SliceData;
+				if (bHDRImage)
+				{
+					SliceData = (uint8*)Slice.AsRGBA16F().GetData();
+				}
+				else
+				{
+					SliceData = (uint8*)Slice.AsBGRA8().GetData();
+				}
+				ImageSrcData.Add(SliceData);
 			}
-			else
-			{
-				SliceData = (uint8*)Slice.AsBGRA8().GetData();
-			}
-			ImageSrcData.Add(SliceData);
 		}
 
-		astcenc_image DecodedImage;
-		DecodedImage.dim_x = OutImage.SizeX;
-		DecodedImage.dim_y = OutImage.SizeY;
-		DecodedImage.dim_z = OutImage.NumSlices;
-		DecodedImage.data = (void**)ImageSrcData.GetData();
-		DecodedImage.data_type = (bHDRImage ? ASTCENC_TYPE_F16 : ASTCENC_TYPE_U8);
+		CreateParams.ImageSlices = (void**)ImageSrcData.GetData();
+		CreateParams.SizeX = OutImage.SizeX;
+		CreateParams.SizeY = OutImage.SizeY;
+		CreateParams.NumSlices = OutImage.NumSlices;
+		CreateParams.ImageDataType = (bHDRImage ? EAstcEncThunk_Type::F16 : EAstcEncThunk_Type::U8);
 
-		EncStatus = astcenc_decompress_image(EncContext, (uint8*)InEncodedData.GetData(), InEncodedData.GetSize(), &DecodedImage, &EncSwizzle, 0);
-		astcenc_context_free(EncContext);
+		CreateParams.OutputImageBuffer = (uint8_t*)InEncodedData.GetData();
+		CreateParams.OutputImageBufferSize = InEncodedData.GetSize();
 
-		if (EncStatus != ASTCENC_SUCCESS)
+
+		AstcEncThunk_Context Context;
+		const char* Error = DecodeThunk->Create(CreateParams, &Context);
+
+		if (!Error)
 		{
-			UE_LOG(LogTextureFormatASTC, Error, TEXT("astcenc_decompress_image has failed in DecodeImage: %s - texture %.*s"), ANSI_TO_TCHAR(astcenc_get_error_string(EncStatus)), InTextureName.Len(), InTextureName.GetData());
+			Error = DecodeThunk->DoWork(Context, 0);
+		}
+
+		DecodeThunk->Destroy(Context);
+
+		if (Error)
+		{
+			UE_LOG(LogTextureFormatASTC, Error, TEXT("Failed to decode astc image: %s - texture %.*s"), ANSI_TO_TCHAR(Error), InTextureName.Len(), InTextureName.GetData());
 			return false;
 		}
 
@@ -836,11 +1010,101 @@ public:
 			UE_LOG(LogTextureFormatASTC, Display, TEXT("TextureFormatASTC using astcenc"))
 		} );
 
-		return ASTCEnc_Compress(InImage, BuildSettings, InMip0Dimensions, InMip0NumSlicesNoDepth, DebugTexturePathName, bImageHasAlphaChannel, OutCompressedImage);
+		const FAstcEncThunk* Thunk = LoadAstcVersion(BuildSettings.AstcEncVersion);
+		// We can't fall back because we have the version in the DDC key.
+		if (!Thunk)
+		{
+			return false;
+		}
+
+		return ASTCEnc_Compress(Thunk, InImage, BuildSettings, InMip0Dimensions, InMip0NumSlicesNoDepth, DebugTexturePathName, bImageHasAlphaChannel, OutCompressedImage);
 	}
 
 private:
+
+	const FAstcEncThunk* LoadAstcVersion(FName Version) const
+	{
+		// None always maps to the first version we support with this.
+		if (Version == NAME_None)
+		{
+			Version = SupportedAstcEncVersions[0];
+		}
+
+		for (size_t i = 0; i < SupportedAstcEncVersionCount; i++)
+		{
+			if (SupportedAstcEncVersions[i] == Version)
+			{
+				FAstcEncThunk* ThunkVersion = (FAstcEncThunk*)&AstcVersions[i];
+
+				UE::TUniqueLock Lock(ThunkVersion->LoaderLock);
+				if (ThunkVersion->bHasAttemptedLoad)
+				{
+					return ThunkVersion->Create ? ThunkVersion : nullptr;
+				}
+				
+				ThunkVersion->bHasAttemptedLoad = true;
+
+				// Try to load.
+				TStringBuilder<128> DllName;
+				DllName << ASTCENC_DLL_PREFIX << AstcEncVersionStrings[i] << ASTCENC_DLL_SUFFIX;
+
+				ThunkVersion->LibHandle = FPlatformProcess::GetDllHandle(DllName.ToString());
+				if (!ThunkVersion->LibHandle)
+				{
+					if (i != SupportedAstcEncVersionCount-1)
+					{
+						UE_LOG(LogTextureFormatASTC, Warning, TEXT("ASTCEnc version %s requested but not found."), AstcEncVersionStrings[i]);
+					}
+					else
+					{
+						UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Latest ASTCEnc version %s required but not found."), AstcEncVersionStrings[i]);
+					}
+					return nullptr;
+				}
+
+				ThunkVersion->Create = (AstcThunk_CreateFnType*)FPlatformProcess::GetDllExport(ThunkVersion->LibHandle, TEXT("AstcEncThunk_Create"));
+				ThunkVersion->Destroy = (AstcThunk_DestroyFnType*)FPlatformProcess::GetDllExport(ThunkVersion->LibHandle, TEXT("AstcEncThunk_Destroy"));
+				ThunkVersion->DoWork = (AstcThunk_DoWorkFnType*)FPlatformProcess::GetDllExport(ThunkVersion->LibHandle, TEXT("AstcEncThunk_DoWork"));
+
+				AstcThunk_SetAllocatorsFnType* SetAllocators = (AstcThunk_SetAllocatorsFnType*)FPlatformProcess::GetDllExport(ThunkVersion->LibHandle, TEXT("AstcEncThunk_SetAllocators"));
+
+				// we require all function pointers - if we didn't get them all, it's a corrupted dll and
+				// we are bound to crash later.
+				if (!ThunkVersion->Create ||
+					!ThunkVersion->Destroy || 
+					!ThunkVersion->DoWork ||
+					!SetAllocators)
+				{
+					UE_LOG(LogTextureFormatASTC, Fatal, TEXT("ASTCEnc version %s library loaded but has missing exports"), AstcEncVersionStrings[i]);
+					return nullptr;
+				}
+
+				UE_LOG(LogTextureFormatASTC, Display, TEXT("ASTCEnc version %s library loaded"), AstcEncVersionStrings[i]);
+
+				SetAllocators(FMemory_AstcThunk_Malloc, FMemory_AstcThunk_Free);
+				return ThunkVersion;
+			}
+		}
+
+		return nullptr;
+	}
+
+	static constexpr size_t SupportedAstcEncVersionCount = 2;
+	FName SupportedAstcEncVersions[SupportedAstcEncVersionCount] = 
+	{
+		FName(TEXT("420")),
+		FName(TEXT("501"))
+	};
+	const TCHAR* AstcEncVersionStrings[SupportedAstcEncVersionCount] = 
+	{
+		TEXT("4.2.0"),
+		TEXT("5.0.1")
+	};
+
+	FAstcEncThunk AstcVersions[SupportedAstcEncVersionCount];
+
 	const ITextureFormat * IntelISPCTexCompFormat = nullptr;
+	mutable TMap<FString, bool> RDOEnabledByPlatform;
 };
 
 /**

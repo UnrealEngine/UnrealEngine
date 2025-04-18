@@ -88,6 +88,7 @@ set(CMAKE_CXX_COMPILER_TARGET "${UE_LINUX_TARGET}")
 
 set(CMAKE_C_COMPILER   "${CMAKE_SYSROOT}/bin/clang.exe"                      CACHE PATH "C Compiler")
 set(CMAKE_CXX_COMPILER "${CMAKE_SYSROOT}/bin/clang++.exe"                    CACHE PATH "C++ Compiler")
+set(CMAKE_CXX_COMPILER_RANLIB "${CMAKE_SYSROOT}/bin/${UE_LINUX_TARGET}-ranlib.exe"  CACHE PATH "Cxx Ranlib")
 
 set(CMAKE_AR           "${CMAKE_SYSROOT}/bin/llvm-ar.exe"                    CACHE PATH "Archive")
 set(CMAKE_AS           "${CMAKE_SYSROOT}/bin/${UE_LINUX_TARGET}-as.exe"      CACHE PATH "Assembler")
@@ -95,6 +96,7 @@ set(CMAKE_LINKER       "${CMAKE_SYSROOT}/bin/lld.exe"                        CAC
 set(CMAKE_NM           "${CMAKE_SYSROOT}/bin/${UE_LINUX_TARGET}-nm.exe"      CACHE PATH "NM")
 set(CMAKE_OBJCOPY      "${CMAKE_SYSROOT}/bin/${UE_LINUX_TARGET}-objcopy.exe" CACHE PATH "ObjCopy")
 set(CMAKE_OBJDUMP      "${CMAKE_SYSROOT}/bin/${UE_LINUX_TARGET}-objdump.exe" CACHE PATH "ObjDump")
+set(CMAKE_RANLIB       "${CMAKE_SYSROOT}/bin/${UE_LINUX_TARGET}-ranlib.exe"  CACHE PATH "Ranlib")
 
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)

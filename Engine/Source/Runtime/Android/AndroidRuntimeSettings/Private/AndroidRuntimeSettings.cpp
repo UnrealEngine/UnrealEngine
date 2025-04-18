@@ -46,6 +46,7 @@ UAndroidRuntimeSettings::UAndroidRuntimeSettings(const FObjectInitializer& Objec
 	, TextureFormatPriority_ETC2(0.2f)
 	, TextureFormatPriority_DXT(0.6f)
 	, TextureFormatPriority_ASTC(0.9f)
+	, bASTCUseRDO(false)
 	, bStreamLandscapeMeshLODs(false)
 {
 	bBuildForES31 = bBuildForES31 || !bSupportsVulkan;

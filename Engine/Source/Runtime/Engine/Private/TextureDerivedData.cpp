@@ -932,7 +932,8 @@ static void FinalizeBuildSettingsForLayer(
 	// Can be null with first finalize (at the end of GetTextureBuildSettings)
 	if (TextureFormat)
 	{
-		bSupportsEncodeSpeed = TextureFormat->SupportsEncodeSpeed(OutSettings.TextureFormatName);
+		bSupportsEncodeSpeed = TextureFormat->SupportsEncodeSpeed(OutSettings.TextureFormatName, TargetPlatform->GetTargetPlatformSettings());
+
 		const FChildTextureFormat* ChildTextureFormat = TextureFormat->GetChildFormat();
 
 		if (ChildTextureFormat)
@@ -1335,6 +1336,18 @@ static void GetTextureBuildSettings(
 
 	// do remap here before we send to TBW's which may not have access to config :
 	OutBuildSettings.OodleTextureSdkVersion = ConditionalRemapOodleTextureSdkVersion(Texture.OodleTextureSdkVersion,&TargetPlatform);
+
+	// figure out the default astcenc version for the platform. Leave as NAME_None
+	// if not specified
+	{
+		const FString& SectionName = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(TargetPlatform.IniPlatformName()).TargetSettingsIniSectionName;
+		FString ASTCVersion;
+		if (TargetPlatform.GetConfigSystem()->GetString(*SectionName, TEXT("ASTCVersion"), ASTCVersion, GEngineIni) &&
+			ASTCVersion.Len())
+		{
+			OutBuildSettings.AstcEncVersion = FName(ASTCVersion);
+		}
+	}
 
 	// if LossyCompressionAmount is Default, inherit from LODGroup :
 	if ( Texture.LossyCompressionAmount == TLCA_Default )
