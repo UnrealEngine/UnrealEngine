@@ -71,6 +71,69 @@ private:
 	bool TryApplyAutoLaunchOverride();
 };
 
+struct FZenWorkspaces
+{
+	struct Share
+	{
+		FString Id;
+		FString Dir;
+		FString Alias;
+	};
+
+	struct Workspace
+	{
+		FString Id;
+		FString BaseDir;
+		bool bDynamicShare;
+
+		TArray<Share> WorkspaceShares;
+	};
+
+	TArray<Workspace> ZenWorkspaces;
+	bool bIsValid = false;
+
+	bool operator==(const FZenWorkspaces& Other) const
+	{
+		if (ZenWorkspaces.Num() != Other.ZenWorkspaces.Num())
+		{
+			return false;
+		}
+
+		for (int32 Idx = 0; Idx < ZenWorkspaces.Num(); ++Idx)
+		{
+			const Workspace& CurrentWorkspace = ZenWorkspaces[Idx];
+			const Workspace& OtherWorkspace = Other.ZenWorkspaces[Idx];
+
+			if (CurrentWorkspace.WorkspaceShares.Num() != OtherWorkspace.WorkspaceShares.Num())
+			{
+				return false;
+			}
+
+			if (CurrentWorkspace.Id != OtherWorkspace.Id ||
+				CurrentWorkspace.BaseDir != OtherWorkspace.BaseDir ||
+				CurrentWorkspace.bDynamicShare != OtherWorkspace.bDynamicShare)
+			{
+				return false;
+			}
+
+			for (int32 ShareIdx = 0; ShareIdx < CurrentWorkspace.WorkspaceShares.Num(); ++ShareIdx)
+			{
+				const Share& CurrentShare = CurrentWorkspace.WorkspaceShares[ShareIdx];
+				const Share& OtherShare = OtherWorkspace.WorkspaceShares[ShareIdx];
+
+				if (CurrentShare.Id != OtherShare.Id ||
+					CurrentShare.Dir != OtherShare.Dir ||
+					CurrentShare.Alias != OtherShare.Alias)
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+};
+
 }
 
 #if UE_WITH_ZEN
@@ -202,6 +265,9 @@ public:
 	UE_API bool GetProjectStats(FZenProjectStats& Stats);
 	UE_API bool GatherAnalytics(TArray<FAnalyticsEventAttribute>& Attributes);
 
+	UE_API int32 GetWorkspaceCount() const;
+	UE_API bool GetWorkspaces(FZenWorkspaces& Workspaces) const;
+
 	UE_API bool GetGCStatus(FGCStatus& Status);
 	UE_API bool RequestGC(const bool* OverrideCollectSmallObjects = nullptr, const uint32* OverrideMaxCacheDuration = nullptr);
 
@@ -229,6 +295,8 @@ private:
 	mutable uint64 LastProjectStatsTime = 0;
 	mutable FMutex LastProjectStatsMutex;
 	mutable FZenProjectStats LastProjectStats;
+
+	mutable TFuture<FZenWorkspaces> WorkspacesRequest;
 
 	FServiceSettings Settings;
 	FString URL;

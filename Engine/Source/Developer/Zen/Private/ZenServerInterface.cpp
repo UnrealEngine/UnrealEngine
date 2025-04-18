@@ -29,6 +29,7 @@
 #include "Misc/PathViews.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/MemoryReader.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -2890,6 +2891,97 @@ FZenServiceInstance::GatherAnalytics(TArray<FAnalyticsEventAttribute>& Attribute
 	}
 
 	return true;
+}
+
+bool
+FZenServiceInstance::GetWorkspaces(FZenWorkspaces& Workspaces) const
+{
+	TStringBuilder<128> ZenDomain;
+	ZenDomain << HostName << TEXT(":") << Port;
+
+#if WITH_EDITOR
+	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
+#else
+	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
+#endif
+
+	WorkspacesRequest = Async(ThreadPool, [ZenDomain = FString(ZenDomain)]
+	{
+		UE::Zen::FZenHttpRequest Request(ZenDomain, false);
+
+		FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/ws"), nullptr, Zen::EContentType::CbObject);
+
+		FZenWorkspaces Workspaces;
+
+		if (Result == Zen::FZenHttpRequest::Result::Success && Request.GetResponseCode() == 200)
+		{
+			FMemoryReaderView Reader(Request.GetResponseBuffer());
+			FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
+
+			FCbArrayView WorkspacesArray = ResponseObj["workspaces"].AsArrayView();
+			for (FCbFieldView WorkspaceField : WorkspacesArray)
+			{
+				FCbObjectView WorkspaceObject = WorkspaceField.AsObjectView();
+
+				FZenWorkspaces::Workspace Workspace = {
+					.Id = *WriteToString<64>(WorkspaceObject["id"].AsObjectId()),
+					.BaseDir = FString(WorkspaceObject["root_path"].AsString()),
+					.bDynamicShare = WorkspaceObject["allow_share_creation_from_http"].AsBool()
+				};
+
+				if (!Workspace.Id.IsEmpty())
+				{
+					FCbArrayView WorkspaceShares = WorkspaceObject["shares"].AsArrayView();
+
+					UE_LOG(LogZenServiceInstance, Warning, TEXT("Number of shares %d"), WorkspaceShares.Num());
+
+					for (int32 Idx = 0; Idx < WorkspaceShares.Num(); ++Idx)
+					{
+						UE_LOG(LogZenServiceInstance, Warning, TEXT("Iterating through share %d"), Idx);
+					}
+
+					for (FCbFieldView ShareField : WorkspaceShares)
+					{
+						FCbObjectView ShareObject = ShareField.AsObjectView();
+
+						FZenWorkspaces::Share Share = {
+							.Id = *WriteToString<64>(ShareObject["id"].AsObjectId()),
+							.Dir = FString(ShareObject["share_path"].AsString()),
+							.Alias = FString(ShareObject["alias"].AsString())
+						};
+
+						if (!Share.Id.IsEmpty())
+						{
+							Workspace.WorkspaceShares.Add(Share);
+						}
+					}
+
+					Workspaces.ZenWorkspaces.Add(Workspace);
+				}
+			}
+
+			Workspaces.bIsValid = true;
+		}
+
+		return Workspaces;
+	});
+
+	WorkspacesRequest.Wait();
+
+	Workspaces = WorkspacesRequest.Get();
+	return Workspaces.bIsValid;
+}
+
+int32
+FZenServiceInstance::GetWorkspaceCount() const
+{
+	FZenWorkspaces Workspaces;
+	if (!GetWorkspaces(Workspaces))
+	{
+		return 0;
+	}
+
+	return Workspaces.ZenWorkspaces.Num();
 }
 
 #endif // UE_WITH_ZEN

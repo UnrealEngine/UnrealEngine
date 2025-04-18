@@ -13,9 +13,11 @@
 
 #define EDITOR_IMAGE_BRUSH(RelativePath, ...) IMAGE_BRUSH("../Editor/Slate/" RelativePath, __VA_ARGS__)
 #define EDITOR_IMAGE_BRUSH_SVG(RelativePath, ...) IMAGE_BRUSH_SVG("../Editor/Slate/" RelativePath, __VA_ARGS__)
+#define ENGINE_IMAGE_BRUSH_SVG(RelativePath, ...) IMAGE_BRUSH_SVG("../Slate/" RelativePath, __VA_ARGS__)
 #define EDITOR_BOX_BRUSH(RelativePath, ...) BOX_BRUSH("../Editor/Slate/" RelativePath, __VA_ARGS__)
 #define EDITOR_BORDER_BRUSH(RelativePath, ...) BORDER_BRUSH("../Editor/Slate/" RelativePath, __VA_ARGS__)
 #define RootToContentDir ContentFromEngine
+#define RootToCoreContentDir ContentFromEngine
 
 TSharedPtr< FSlateStyleSet > FZenDashboardStyle::StyleSet = nullptr;
 
@@ -54,6 +56,7 @@ TSharedRef< FSlateStyleSet > FZenDashboardStyle::Create()
 	const ISlateStyle* ParentStyle = FSlateStyleRegistry::FindSlateStyle("CoreStyle");
 	const FTextBlockStyle NormalText = ParentStyle->GetWidgetStyle<FTextBlockStyle>("NormalText");
 
+	const FVector2D Icon10x10(10.f, 10.f);
 	const FVector2D Icon12x12(12.0f, 12.0f);
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
@@ -62,6 +65,19 @@ TSharedRef< FSlateStyleSet > FZenDashboardStyle::Create()
 	Style.Set("Zen.Icons.WebBrowser", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/WebBrowser", Icon12x12));
 	Style.Set("Zen.Icons.FolderExplore", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/ContentBrowser", Icon12x12));
 	Style.Set("Zen.Icons.Clipboard", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Clipboard", Icon16x16));
+
+	Style.Set("Icons.ChevronRight", new CORE_IMAGE_BRUSH_SVG("Starship/Common/chevron-right", Icon16x16));
+	Style.Set("Icons.ChevronDown", new CORE_IMAGE_BRUSH_SVG("Starship/Common/chevron-down", Icon16x16));
+
+	Style.Set("GenericCommands.Delete", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Delete", Icon12x12));
+	Style.Set("Icons.Delete-small", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Delete", Icon10x10));
+	Style.Set("Icons.Cross", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon16x16));
+	Style.Set("Icons.XCircle", new CORE_IMAGE_BRUSH_SVG("Starship/Common/close-circle", Icon12x12));
+	Style.Set("Icons.ArrowLeft", new CORE_IMAGE_BRUSH_SVG("Starship/Common/arrow-left", Icon16x16));
+	Style.Set("Icons.FolderOpen", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-open", Icon16x16));
+	Style.Set("Icons.Check", new CORE_IMAGE_BRUSH_SVG("Starship/Common/check", Icon16x16));
+
+	Style.Set("Icons.Add", new CORE_IMAGE_BRUSH_SVG("Starship/Common/plus", Icon16x16));
 
 	const FTextBlockStyle DefaultText = FTextBlockStyle()
 		.SetFont(DEFAULT_FONT("Bold", 10))

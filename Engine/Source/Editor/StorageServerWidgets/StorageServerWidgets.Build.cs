@@ -18,6 +18,7 @@ public class StorageServerWidgets : ModuleRules
 				"Slate",
 				"SlateCore",
 				"Zen",
+				"DesktopPlatform"
 			});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

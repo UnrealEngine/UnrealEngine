@@ -22,6 +22,7 @@
 #include "SZenCidStoreStatistics.h"
 #include "SZenProjectStatistics.h"
 #include "SZenServiceStatus.h"
+#include "SZenWorkspaces.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SButton.h"
@@ -89,6 +90,7 @@ class FZenDashboardApp
 	TSharedPtr<SNotificationItem> CompileNotification;
 	TSharedPtr<UE::Zen::FServiceInstanceManager> ServiceInstanceManager;
 	TArray<FSimpleDelegate> MainThreadTasks;
+	TSharedPtr<SZenWorkspaces> ZenWorkspacesWidget;
 
 	std::atomic<bool> bLatentExclusiveOperationActive = false;
 
@@ -418,6 +420,17 @@ class FZenDashboardApp
 							NAME_None,
 							EUserInterfaceActionType::Button
 						);
+						SubMenuBuilder.AddMenuEntry(
+							LOCTEXT("ResetStats_ZenServer", "Reset stat counters"),
+							LOCTEXT("ResetStats_ZenServer_ToolTip", "Reset the cache stats"),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateRaw(this, &FZenDashboardApp::DeleteDataAndRestartZenServer),
+								FCanExecuteAction::CreateRaw(this, &FZenDashboardApp::CanExecuteExclusiveAction)
+							),
+							NAME_None,
+							EUserInterfaceActionType::Button
+						);
 
 						return SubMenuBuilder.MakeWidget();
 					})
@@ -443,6 +456,22 @@ class FZenDashboardApp
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("LaunchUtilityCommandPrompt", "Launch utility command prompt"),
 				LOCTEXT("LaunchUtilityCommandPrompt_ToolTip", "Launches command prompt for issuing zen server specific commands"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &FZenDashboardApp::LaunchUtilityCommandPrompt),
+					FCanExecuteAction()
+				),
+				NAME_None,
+				EUserInterfaceActionType::Button
+			);
+		}
+		MenuBuilder.EndSection();
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("Workspace", "Workspace"));
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("LaunchUtilityCommandPrompt", "Manage workspaces"),
+				LOCTEXT("LaunchUtilityCommandPrompt_ToolTip", "Manage Zen workspaces: list, create, delete"),
 				FSlateIcon(),
 				FUIAction(
 					FExecuteAction::CreateRaw(this, &FZenDashboardApp::LaunchUtilityCommandPrompt),
@@ -525,67 +554,10 @@ public:
 			.FocusWhenFirstShown(false)
 			.SupportsMaximize(false)
 			.SupportsMinimize(true)
-			.HasCloseButton(true)
-			[
-				SNew(SBorder)
-				.BorderImage(FCoreStyle::Get().GetBrush("ToolPanel.GroupBorder"))
-				[
-					SNew(SVerticalBox)
+			.HasCloseButton(true);
 
-					// Menu
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						MakeMainMenu()
-					]
-
-					// Status panel
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
-					.VAlign(VAlign_Top)
-					[
-						SNew(SZenServiceStatus)
-						.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-					]
-
-					// Stats panel
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
-					.VAlign(VAlign_Top)
-					[
-						SNew(SHorizontalBox)
-
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Top)
-						[
-							SNew(SZenCacheStatistics)
-							.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-						]
-
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Top)
-						[
-							SNew(SZenProjectStatistics)
-							.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-						]
-
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Top)
-						[
-							SNew(SZenCidStoreStatistics)
-							.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-						]
-					]
-				]
-			];
+		TSharedPtr<SWidget> WindowContent = CreateWindowContent();
+		Window->SetContent(WindowContent.ToSharedRef());
 
 		if (bSystemTrayMode)
 		{
@@ -675,6 +647,100 @@ private:
 	void RemoveMessageDialogOverride()
 	{
 		FCoreDelegates::ModalMessageDialog.Unbind();
+	}
+
+	TSharedPtr<SWidget> CreateWindowContent()
+	{
+		TSharedPtr<SWidget> WindowContent = 
+			SNew(SBorder)
+				.BorderImage(FCoreStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+				[
+					SNew(SVerticalBox)
+
+					// Menu
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						MakeMainMenu()
+					]
+
+					// Status panel
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
+					.VAlign(VAlign_Top)
+					[
+						SNew(SZenServiceStatus)
+						.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+					]
+
+					// Stats panel
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.0f, 10.0f, 0.0f, 0.0f)
+					.VAlign(VAlign_Top)
+					[
+						SNew(SHorizontalBox)
+
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Top)
+						[
+							SNew(SZenCacheStatistics)
+							.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+						]
+
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Top)
+						[
+							SNew(SZenProjectStatistics)
+							.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+						]
+
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Top)
+						[
+							SNew(SZenCidStoreStatistics)
+							.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+						]
+					]
+
+					// Workspaces panel
+					+ SVerticalBox::Slot()
+					.MaxHeight(300)
+					.Padding(4.f, 10.f, 4.f, 0.f)
+					.FillHeight(1.0f)
+					.VAlign(VAlign_Top)
+					[
+						SAssignNew(ZenWorkspacesWidget, SZenWorkspaces)
+						.ZenServiceInstance(ServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+						.UpdateFrequency(5.f)
+						.Visibility_Lambda([this]() -> EVisibility
+						{
+							static double LastTime = FPlatformTime::Seconds();
+							const double CurrentTime = FPlatformTime::Seconds();
+							const double DeltaTime = CurrentTime - LastTime;
+							LastTime = CurrentTime;
+
+							bool bShow = false;
+							if (ServiceInstanceManager->GetZenServiceInstance().IsValid()
+								&& ServiceInstanceManager->GetZenServiceInstance()->IsServiceRunning())
+							{
+								ZenWorkspacesWidget->UpdateWorkspaces(DeltaTime);
+								bShow = ZenWorkspacesWidget->GetWorkspaceCount() > 0;
+							}
+							
+							return bShow ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+					]
+				];
+
+		return WindowContent;
 	}
 };
 
