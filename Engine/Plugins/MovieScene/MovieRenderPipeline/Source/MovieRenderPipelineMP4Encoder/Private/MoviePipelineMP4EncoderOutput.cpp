@@ -87,6 +87,13 @@ void UMoviePipelineMP4EncoderOutput::BeginFinalize_EncodeThread(MovieRenderPipel
 		return;
 	}
 
+	// Nothing to do here if audio isn't being generated. The "invalid shot index" warning below is legitimate *if audio is being rendered*, but if
+	// no audio is being rendered (eg, with -nosound) then we don't want the warning to show up.
+	if (!FApp::CanEverRenderAudio())
+	{
+		return;
+	}
+
 	for (const TPair<int32, MovieRenderPipeline::IVideoCodecWriter::FLightweightSourceData>& SourceData : CodecWriter->LightweightSourceData)
 	{
 		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))

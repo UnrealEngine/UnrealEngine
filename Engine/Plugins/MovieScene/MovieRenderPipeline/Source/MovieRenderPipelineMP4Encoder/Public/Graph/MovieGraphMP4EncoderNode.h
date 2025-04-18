@@ -88,7 +88,7 @@ public:
 
 	/** If true, audio will be included in the video file. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "H.264", meta = (EditCondition = "bOverride_bIncludeAudio"))
-	bool bIncludeAudio;
+	bool bIncludeAudio = true;
 	
 	/**
 	* What is the average bitrate the encoder should target per second? Value is in Megabits per Second,
