@@ -19,7 +19,12 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "IStructureDetailsView.h"
+
+#include "SGraphEditorActionMenu.h"
 #include "SGraphPanel.h"
+
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
 
 #define LOCTEXT_NAMESPACE "DataflowGraphEditor"
 
@@ -117,6 +122,7 @@ namespace DataflowGraphEditor::Private
 
 TSharedPtr<FDataflowGraphEditorNodeFactory> SDataflowGraphEditor::NodeFactory;
 TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::SelectedGraphEditor;
+TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::LastActionMenuGraphEditor;
 
 void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetOwner)
 {
@@ -284,12 +290,16 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 	ensureMsgf(!Arguments._GraphEvents.OnSelectionChanged.IsBound(), TEXT("DataflowGraphEditor::OnSelectionChanged rebound during construction."));
 	Arguments._GraphEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &SDataflowGraphEditor::OnSelectedNodesChanged);
 
+	Arguments._GraphEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &SDataflowGraphEditor::OnCreateActionMenu);
+
+
 	SGraphEditor::Construct(Arguments);
 
 	SetNodeFactory( MakeShared<FDataflowGraphNodeFactory>(this) );
 	GetGraphPanel()->SetZoomLevelsContainer<DataflowGraphEditor::Private::FDataflowZoomLevelsContainer>();
 
 	InitGraphEditorMessageBar();
+	InitEvaluationProgressBar();
 
 	// Take the existing graph panel widget and add it to a new SOverlay so we can place the message bar over top of it
 	if (ChildSlot.Num() > 0)
@@ -307,6 +317,10 @@ void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetO
 				[
 					MessageBar.ToSharedRef()
 				]
+				+ SOverlay::Slot()
+				[
+					EvaluationProgressBar.ToSharedRef()
+				]
 		];
 	}
 }
@@ -317,6 +331,22 @@ SDataflowGraphEditor::~SDataflowGraphEditor()
 	{
 		ConsoleVar->OnChangedDelegate().Remove(CVarChangedDelegateHandle);
 	}
+}
+
+FActionMenuContent SDataflowGraphEditor::OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed)
+{
+	LastActionMenuGraphEditor = StaticCastSharedRef<SDataflowGraphEditor>(AsShared()).ToWeakPtr();
+
+	TSharedRef<SGraphEditorActionMenu> ActionMenu =
+		SNew(SGraphEditorActionMenu)
+		.GraphObj(EdGraphObj)
+		.NewNodePosition(FVector2f{ (float)Position.X, (float)Position.Y })
+		.DraggedFromPins(DraggedPins)
+		.AutoExpandActionMenu(bAutoExpandActionMenu)
+		.OnClosedCallback(OnClosed)
+		;
+
+	return FActionMenuContent(ActionMenu, ActionMenu->GetFilterTextBox());
 }
 
 TSharedPtr<UE::Dataflow::FContext> SDataflowGraphEditor::GetDataflowContext() const
@@ -358,8 +388,6 @@ void SDataflowGraphEditor::EvaluateNode()
 
 	using namespace UE::Dataflow;
 
-	TOptional<FContextThreaded> DefaultContext(EvaluateGraphCallback ? TOptional<FContextThreaded>() : TOptional<FContextThreaded>(FContextThreaded()));
-
 	for (UObject* Node : GetSelectedNodes())
 	{
 		if (UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(Node))
@@ -378,8 +406,8 @@ void SDataflowGraphEditor::EvaluateNode()
 						}
 						else
 						{
-							check(DefaultContext);
-							DefaultContext->Evaluate(DataflowNode.Get(), nullptr);
+							FContextThreaded DefaultContext;
+							DefaultContext.Evaluate(DataflowNode.Get(), nullptr);
 						}
 					}
 				}
@@ -1016,6 +1044,121 @@ void SDataflowGraphEditor::InitGraphEditorMessageBar()
 			UpdateGraphForEvalEnabled(bEvalEnabled);
 		});
 	}
+}
+
+void SDataflowGraphEditor::InitEvaluationProgressBar()
+{
+	const FSlateBrush* OverlayBrush = FAppStyle::Get().GetBrush("EditorViewport.OverlayBrush");
+
+	auto GetBarVisibility = [this]() ->EVisibility
+		{
+			bool bVisible = false;
+			if (TSharedPtr<UE::Dataflow::FContext> Context = GetDataflowContext())
+			{
+				bVisible = Context->IsAsyncEvaluating();
+			}
+			return bVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+		};
+
+	auto GetProgressText = [this]() -> FText
+		{
+			FText ProgressText;
+			if (TSharedPtr<UE::Dataflow::FContext> Context = GetDataflowContext())
+			{
+				int32 NumPendingTasks = 0;
+				int32 NumRunningTasks = 0;
+				int32 NumCompletedTasks = 0;
+				Context->GetAsyncEvaluationStats(NumPendingTasks, NumRunningTasks, NumCompletedTasks);
+
+				ProgressText = FText::Format(
+					LOCTEXT("DataflowGraphEditor_ProgressText", "Pending: {1} | Running: {0} | Completed: {2}"),
+					NumPendingTasks,
+					NumRunningTasks,
+					NumCompletedTasks
+				);
+			}
+			return ProgressText;
+		};
+
+	auto GetProgressPercent = [this]() -> float
+		{
+			float Percent = 0.f;
+			if (TSharedPtr<UE::Dataflow::FContext> Context = GetDataflowContext())
+			{
+				int32 NumPendingTasks = 0;
+				int32 NumRunningTasks = 0;
+				int32 NumCompletedTasks = 0;
+				Context->GetAsyncEvaluationStats(NumPendingTasks, NumRunningTasks, NumCompletedTasks);
+
+				const int32 TotalTasks = (NumPendingTasks + NumRunningTasks + NumCompletedTasks);
+				Percent = static_cast<float>(NumCompletedTasks) / static_cast<float>(TotalTasks);
+			}
+			return Percent;
+		};
+
+	auto OnCancel = [this]() -> FReply
+		{
+			if (TSharedPtr<UE::Dataflow::FContext> Context = GetDataflowContext())
+			{
+				Context->CancelAsyncEvaluation();
+			}
+			return FReply::Handled();
+		};
+
+	SAssignNew(EvaluationProgressBar, SHorizontalBox)
+	.Visibility_Lambda(GetBarVisibility)
+
+	+SHorizontalBox::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Bottom)
+		.FillWidth(1.0)
+		.Padding(FMargin(0.0f, 0.0f, 0.f, 15.f))
+		[
+			SNew(SBorder)
+			.BorderImage(OverlayBrush)
+			[
+				SNew(SHorizontalBox)
+				
+				// Text + progress bar 
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8)
+				[
+					SNew(SVerticalBox)
+
+					// Progress text
+					+ SVerticalBox::Slot()
+					.VAlign(VAlign_Center)
+					.Padding(4)
+					[
+						SNew(STextBlock)
+						.Text_Lambda(GetProgressText)
+					]
+
+					// Progress bar 
+					+ SVerticalBox::Slot()
+					.VAlign(VAlign_Center)
+					.Padding(4)
+					[
+						SNew(SProgressBar)
+						.Percent_Lambda(GetProgressPercent)
+					]
+				]
+
+				// Cancel button
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8)
+				[
+					SNew(SButton)
+					.Text(LOCTEXT("DataflowGraphEditor_CancelText", "Cancel"))
+					.ToolTipText(LOCTEXT("DataflowGraphEditor_CancelTooltip", "Cancel current evaluation"))
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.OnClicked_Lambda(OnCancel)
+				]
+			]
+		];
 }
 
 FText SDataflowGraphEditor::GetGraphEditorOverlayText() const

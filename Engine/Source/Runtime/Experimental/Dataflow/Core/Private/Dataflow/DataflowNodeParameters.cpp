@@ -6,13 +6,13 @@
 #include "Dataflow/DataflowContextCachingFactory.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowNode.h"
+#include "Dataflow/DataflowTerminalNode.h"
 #include "Serialization/Archive.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Modules/ModuleManager.h"
 
 namespace UE::Dataflow
 {
-
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void FContextPerfData::Reset()
@@ -106,6 +106,21 @@ namespace UE::Dataflow
 		}
 	}
 
+	bool FContext::IsAsyncEvaluating() const
+	{
+		return IsThreaded() && (AsyncEvaluator.GetNumRunningTasks() > 0);
+	}
+
+	void FContext::CancelAsyncEvaluation()
+	{
+		AsyncEvaluator.Cancel();
+	}
+
+	void FContext::GetAsyncEvaluationStats(int32& OutNumPendingTasks, int32& OutNumRunningTasks, int32& OutNumCompletedTasks) const
+	{
+		AsyncEvaluator.GetStats(OutNumPendingTasks, OutNumRunningTasks, OutNumCompletedTasks);
+	}
+
 	int32 FContext::GetKeys(TSet<FContextCacheKey>& InKeys) const
 	{ 
 		FScopedOptionalLock Lock(DataLock.Get());
@@ -115,20 +130,7 @@ namespace UE::Dataflow
 	void FContext::SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry)
 	{
 		FScopedOptionalLock Lock(DataLock.Get());
-		if (IsThreaded())
-		{
-			// Threaded evaluation can only set an output once per context evaluation. Otherwise
-				// downstream nodes that are extracting the data will get corrupted store entries. 
-			const TUniquePtr<FContextCacheElementBase>* const CurrentData = DataStore.Find(Key);
-			if (!CurrentData || !(*CurrentData) || (*CurrentData)->GetTimestamp() < DataStoreEntry->GetTimestamp())
-			{
-				DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
-			}
-		}
-		else
-		{
-			DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
-		}
+		DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
 	}
 
 	const TUniquePtr<FContextCacheElementBase>* FContext::GetDataImpl(FContextCacheKey Key) const
@@ -268,12 +270,14 @@ namespace UE::Dataflow
 
 	void FContext::Info(const FString& InInfo, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
 	{
-		if (OnContextHasInfo.IsBound())
+		if (!IsThreaded())
 		{
-			OnContextHasInfo.Broadcast(InNode, InOutput, InInfo);
+			if (OnContextHasInfo.IsBound())
+			{
+				OnContextHasInfo.Broadcast(InNode, InOutput, InInfo);
+			}
+			NodesWithInfo.Add(InNode);
 		}
-
-		NodesWithInfo.Add(InNode);
 	}
 
 	int32 FContext::GetNumInfo() const
@@ -283,12 +287,14 @@ namespace UE::Dataflow
 
 	void FContext::Warning(const FString& InWarning, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
 	{
-		if (OnContextHasWarning.IsBound())
+		if (!IsThreaded())
 		{
-			OnContextHasWarning.Broadcast(InNode, InOutput, InWarning);
+			if (OnContextHasWarning.IsBound())
+			{
+				OnContextHasWarning.Broadcast(InNode, InOutput, InWarning);
+			}
+			NodesWithWarning.Add(InNode);
 		}
-
-		NodesWithWarning.Add(InNode);
 	}
 
 	int32 FContext::GetNumWarnings() const
@@ -298,34 +304,36 @@ namespace UE::Dataflow
 
 	void FContext::Error(const FString& InError, const FDataflowNode* InNode, const FDataflowOutput* InOutput)
 	{
-		if (OnContextHasError.IsBound())
+		if (!IsThreaded())
 		{
-			OnContextHasError.Broadcast(InNode, InOutput, InError);
-		}
-	
-		NodesWithError.Add(InNode);
+			if (OnContextHasError.IsBound())
+			{
+				OnContextHasError.Broadcast(InNode, InOutput, InError);
+			}
+			NodesWithError.Add(InNode);
 
-		//
+			//
 		// Add all the connected nodes to NodesFailed set
 		//
 #if DATAFLOW_EDITOR_EVALUATION
-		const int32 NumNodesInCallStack = Callstack.Num();
-		if (NumNodesInCallStack > 1)
-		{
-			for (int32 Idx = NumNodesInCallStack - 2; Idx >= 0; --Idx)
+			const int32 NumNodesInCallStack = Callstack.Num();
+			if (NumNodesInCallStack > 1)
 			{
-				const FDataflowNode* OwningNode = Callstack[Idx]->GetOwningNode();
-				const FString WarningStr = FString(TEXT("Evaluation failed"));
-
-				if (OnContextHasWarning.IsBound())
+				for (int32 Idx = NumNodesInCallStack - 2; Idx >= 0; --Idx)
 				{
-					OnContextHasWarning.Broadcast(OwningNode, InOutput, WarningStr);
-				}
+					const FDataflowNode* OwningNode = Callstack[Idx]->GetOwningNode();
+					const FString WarningStr = FString(TEXT("Evaluation failed"));
 
-				NodesFailed.Add(OwningNode);
+					if (OnContextHasWarning.IsBound())
+					{
+						OnContextHasWarning.Broadcast(OwningNode, InOutput, WarningStr);
+					}
+
+					NodesFailed.Add(OwningNode);
+				}
 			}
-		}
 #endif
+		}
 	}
 
 	int32 FContext::GetNumErrors() const
@@ -473,34 +481,80 @@ namespace UE::Dataflow
 		}
 	}
 
+	void FContext::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output, FOnPostEvaluationFunction PostEvaluationFunction)
+	{
+		if (IsThreaded())
+		{
+			if (Output)
+			{
+				AsyncEvaluator.ScheduleOutputEvaluation(*Output, PostEvaluationFunction);
+			}
+			else if (Node)
+			{
+				AsyncEvaluator.ScheduleNodeEvaluation(*Node, PostEvaluationFunction);
+			}
+		}
+		else
+		{
+			Evaluate(Node, Output);
+			if (PostEvaluationFunction.IsSet())
+			{
+				PostEvaluationFunction(*this);
+			}
+		}
+	}
+
 	void FContext::Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 	{
-		BeginContextEvaluation(Node, Output);
+		ensureMsgf(!IsThreaded(), TEXT(
+			"WARNING: Trying to use no - asynchronous evaluation method in a threaded context "
+			"The node outputs will not be up to date when returning from this method"
+			"Please use the EValuation method that takes a PostEvaluation function"
+		));
+		if (IsThreaded())
+		{
+			Evaluate(Node, Output, {});
+		}
+		else
+		{
+			BeginContextEvaluation(Node, Output);
+		}
 	}
 
 	bool FContext::Evaluate(const FDataflowOutput& Connection)
 	{
 		CheckIntrinsicInputs(Connection);
 
-		if (!IsThreaded() && OnNodeBeginEvaluateMulticast.IsBound())
+		if (IsThreaded())
 		{
-			OnNodeBeginEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
+			if (!Connection.HasCachedValue(*this))
+			{
+				Connection.SetNullValue(*this);
+			}
+			return true;
 		}
-
-		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FContext::Evaluate(): Node [%s], Output [%s]"), *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
-		bool RetValue = false;
+		else
 		{
-			FScopedOptionalLock Lock(IsThreaded() ? Connection.OutputLock.Get() : nullptr);
-			RetValue = Connection.EvaluateImpl(*this);
-		}
-		if (!IsThreaded() && OnNodeFinishEvaluateMulticast.IsBound())
-		{
-			OnNodeFinishEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
-		}
+			if (OnNodeBeginEvaluateMulticast.IsBound())
+			{
+				OnNodeBeginEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
+			}
 
-		const bool bHasError = NodeHasError(Connection.GetOwningNode()) || NodeFailed(Connection.GetOwningNode());
+			UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FContext::Evaluate(): Node [%s], Output [%s]"), *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
+			bool RetValue = false;
+			{
+				FScopedOptionalLock Lock(IsThreaded() ? Connection.OutputLock.Get() : nullptr);
+				RetValue = Connection.EvaluateImpl(*this);
+			}
+			if (OnNodeFinishEvaluateMulticast.IsBound())
+			{
+				OnNodeFinishEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
+			}
 
-		return !bHasError && RetValue;
+			const bool bHasError = NodeHasError(Connection.GetOwningNode()) || NodeFailed(Connection.GetOwningNode());
+
+			return !bHasError && RetValue;
+		}
 	}
 
 	void FContextCache::Serialize(FArchive& Ar)

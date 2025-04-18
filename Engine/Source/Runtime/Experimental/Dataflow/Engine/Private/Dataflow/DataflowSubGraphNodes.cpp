@@ -19,7 +19,10 @@ namespace UE::Dataflow::SubGraphNodes::Private
 		FContextSubGraph(FContext& InParentContext, const ISubGraphContextCallback& InSubGraphCallback)
 			: ParentContext(InParentContext)
 			, SubGraphCallback(InSubGraphCallback)
-		{}
+		{
+			// make sure to match the threaded mode
+			SetThreaded(ParentContext.IsThreaded());
+		}
 
 		virtual void SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry) override
 		{

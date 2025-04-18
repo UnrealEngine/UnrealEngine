@@ -165,6 +165,8 @@ public:
 	/** Return the currently selected editor. Only valid for the duration of the OnSelectedNodesChanged callback where the property editor is updated. */
 	static const TWeakPtr<SDataflowGraphEditor>& GetSelectedGraphEditor() { return SelectedGraphEditor; }
 
+	static const TWeakPtr<SDataflowGraphEditor>& GetLastActionMenuGraphEditor() { return LastActionMenuGraphEditor; }
+
 private:
 	/** Add an additional option pin to all selected Dataflow nodes for those that overrides the AddPin function. */
 	void OnAddOptionPin();
@@ -186,6 +188,9 @@ private:
 	/** Create a widget to display an overlaid message in the graph editor panel */
 	void InitGraphEditorMessageBar();
 
+	/** Create a widget to display teh progress of the evaluation of the graph */
+	void InitEvaluationProgressBar();
+
 	/** Text for overlay message in graph editor panel */
 	FText GetGraphEditorOverlayText() const;
 
@@ -194,6 +199,8 @@ private:
 
 	FDataflowEditorCommands::FOnDragDropEventCallback OnDragDropEventCallback;
 	FDataflowEditorCommands::FGraphEvaluationCallback EvaluateGraphCallback;
+
+	FActionMenuContent OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed);
 
 	/** The asset that ownes this dataflow graph */
 	TWeakObjectPtr<UObject> AssetOwner;
@@ -213,6 +220,9 @@ private:
 	/** The current graph editor when the selection callback is invoked. */
 	static TWeakPtr<SDataflowGraphEditor> SelectedGraphEditor;
 
+	/** The last graph editor used when a action context  menu was brough up in the graph. */
+	static TWeakPtr<SDataflowGraphEditor> LastActionMenuGraphEditor;
+
 	/** Editor for the content */
 	UDataflowEditor* DataflowEditor = nullptr;
 
@@ -224,6 +234,7 @@ private:
 
 	FDelegateHandle CVarChangedDelegateHandle;
 	TSharedPtr<SWidget> MessageBar;
+	TSharedPtr<SWidget> EvaluationProgressBar;
 	FText MessageBarText;
 };
 

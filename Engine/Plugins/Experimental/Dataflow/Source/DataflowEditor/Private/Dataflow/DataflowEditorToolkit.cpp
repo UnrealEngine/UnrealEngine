@@ -786,6 +786,33 @@ bool FDataflowEditorToolkit::IsPerfDataEnabled() const
 	return false;
 }
 
+void FDataflowEditorToolkit::ToggleAsyncEvaluation()
+{
+	if (TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			if (DataflowContext->IsThreaded())
+			{
+				DataflowContext->CancelAsyncEvaluation();
+			}
+			DataflowContext->SetThreaded(!DataflowContext->IsThreaded());
+		}
+	}
+}
+
+bool FDataflowEditorToolkit::IsAsyncEvaluationEnabled() const
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			return DataflowContext->IsThreaded();
+		}
+	}
+	return false;
+}
+
 void FDataflowEditorToolkit::ClearGraphCache()
 {
 	if (TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
@@ -876,7 +903,12 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsPerfDataEnabled)
 	);
-
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().ToggleAsyncEvaluation,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ToggleAsyncEvaluation),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsAsyncEvaluationEnabled)
+	);
+	
 	InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
 		FDataflowEditorCommands::Get().EvaluateGraph,
 		TAttribute<FText>(),
@@ -913,6 +945,8 @@ TSharedRef<SWidget> FDataflowEditorToolkit::GenerateEvaluationOptionsMenu()
 	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().TogglePerfData);
 	MenuBuilder.AddSeparator();
 	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().ClearGraphCache);
+	MenuBuilder.AddSeparator();
+	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().ToggleAsyncEvaluation);
 	MenuBuilder.EndSection();
 	return MenuBuilder.MakeWidget();
 }
@@ -1937,11 +1971,22 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 		{
 			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
-				if (EditorContent->GetDataflowAsset())
+				if (ensure(Node))
 				{
+					// when evaluation completes, refresh the views
+					TWeakPtr<FDataflowEditorToolkit> WeakToolkit = SharedThis(this);
+					auto OnEvaluationCompleted = [WeakToolkit](UE::Dataflow::FContext& Context)
+						{
+							// refresh views 
+							if (TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin())
+							{
+								ToolKit->bViewsNeedRefresh = true;
+							}
+						};
+					
+
 					// If Node is null, the terminal node with the given name will be used instead
-					FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), InOutTimestamp, EditorContent->GetDataflowAsset(),
-						Node, Output, EditorContent->GetDataflowTerminal(), EditorContent->GetTerminalAsset());
+					FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), *Node, Output, EditorContent->GetTerminalAsset(), InOutTimestamp, OnEvaluationCompleted);
 				}
 			}
 		}

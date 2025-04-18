@@ -8,6 +8,7 @@
 #include "Templates/UniquePtr.h"
 #include "HAL/CriticalSection.h"
 #include "Dataflow/DataflowContextCache.h"
+#include "Dataflow/DataflowContextEvaluator.h"
 #include "Serialization/Archive.h"
 
 class  UDataflow;
@@ -128,8 +129,8 @@ namespace UE::Dataflow
 	class FContext: public IContextCacheStore
 	{
 	protected:
-		FContext(FContext&&) = default;
-		FContext& operator=(FContext&&) = default;
+		FContext(FContext&&) = delete;
+		FContext& operator=(FContext&&) = delete;
 		
 		FContext(const FContext&) = delete;
 		FContext& operator=(const FContext&) = delete;
@@ -137,8 +138,10 @@ namespace UE::Dataflow
 		FContextCache DataStore;
 		TUniquePtr<FCriticalSection> DataLock;
 
+		FContextEvaluator AsyncEvaluator;
+
 	public:
-		FContext() = default;
+		FContext() : AsyncEvaluator(*this) {}
 		virtual ~FContext() = default;
 
 		static FName StaticType() { return FName("FContext"); }
@@ -170,14 +173,20 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API bool IsThreaded() const { return DataLock.IsValid(); }
 		DATAFLOWCORE_API void SetThreaded(bool bValue);
 
+		DATAFLOWCORE_API bool IsAsyncEvaluating() const;
+		DATAFLOWCORE_API void CancelAsyncEvaluation();
+		DATAFLOWCORE_API void GetAsyncEvaluationStats(int32& OutNumPendingTasks, int32& OutNumRunningTasks, int32& OutNumCompletedTasks) const;
+
 		DATAFLOWCORE_API virtual void SetDataImpl(FContextCacheKey Key, TUniquePtr<FContextCacheElementBase>&& DataStoreEntry);
 		DATAFLOWCORE_API virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const;
 		DATAFLOWCORE_API virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const;
 		DATAFLOWCORE_API virtual bool IsEmptyImpl() const;
 		DATAFLOWCORE_API virtual int32 GetKeys(TSet<FContextCacheKey>& InKeys) const;
 
-		DATAFLOWCORE_API virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output);
-		DATAFLOWCORE_API virtual bool Evaluate(const FDataflowOutput& Connection);
+		DATAFLOWCORE_API void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output, FOnPostEvaluationFunction PostEvaluationFunction);
+
+		DATAFLOWCORE_API virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output );
+		DATAFLOWCORE_API virtual bool Evaluate(const FDataflowOutput& Connection );
 
 		DATAFLOWCORE_API void ClearAllData();
 

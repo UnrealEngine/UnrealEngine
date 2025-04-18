@@ -41,10 +41,6 @@ const FString FDataflowEditorCommandsImpl::PauseSimulationSceneIdentifier = TEXT
 const FString FDataflowEditorCommandsImpl::StartSimulationSceneIdentifier = TEXT("StartSimulationScene");
 const FString FDataflowEditorCommandsImpl::StepSimulationSceneIdentifier = TEXT("StepSimulationScene");
 
-// @todo(brice) Remove Example Tools
-//const FString FDataflowEditorCommandsImpl::BeginAttributeEditorToolIdentifier = TEXT("BeginAttributeEditorTool");
-//const FString FDataflowEditorCommandsImpl::BeginMeshSelectionToolIdentifier = TEXT("BeginMeshSelectionTool");
-
 FDataflowEditorCommandsImpl::FDataflowEditorCommandsImpl()
 	: TBaseCharacterFXEditorCommands<FDataflowEditorCommandsImpl>("DataflowEditor", 
 		LOCTEXT("ContextDescription", "Dataflow Editor"), 
@@ -63,6 +59,7 @@ void FDataflowEditorCommandsImpl::RegisterCommands()
 	UI_COMMAND(EvaluateGraphManual, "Manual Graph Evaluation", "Set the evaluation mode of the graph to Manual.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(ClearGraphCache, "Clear Graph Cache", "Clear the graph Data cache.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(TogglePerfData, "Performance Data", "Toggle the evaluation performance data for each node.", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(ToggleAsyncEvaluation, "Asynchronous Evaluation (Experimental)", "Toggle asynchronous evaluation of the graph. This is an experimental feature.", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(FreezeNodes, "FreezeNodes", "Freeze the evaluation of the selected nodes.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(UnfreezeNodes, "UnfreezeNodes", "Unfreeze the evaluation of the selected nodes.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CreateComment, "CreateComment", "Create a Comment node.", EUserInterfaceActionType::None, FInputChord());
@@ -188,20 +185,75 @@ const FDataflowNode* FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContex
 		// Note: If the node is deactivated and has any outputs, then these outputs might still need to be forwarded.
 		//       Therefore the Evaluate method has to be called for whichever value of bActive.
 		//       This however isn't the case of SetAssetValue() for which the active state needs to be checked before the call.
-		Context.Evaluate(Node, Output);
 
-		if (const FDataflowTerminalNode* const TerminalNode = Node->AsType<const FDataflowTerminalNode>())
-		{
-			if (TerminalNode->IsActive() && Asset)
+		TWeakPtr<const FDataflowNode> WeakNode{ Node->AsWeak() };
+		TWeakObjectPtr<UObject> WeakAsset{ Asset };
+		auto OnPostEvaluation =
+			[WeakNode, WeakAsset](UE::Dataflow::FContext& Context)
 			{
-				UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNode->GetName().ToString(), *Asset->GetName());
-				TerminalNode->SetAssetValue(Asset, Context);
-			}
-		}
+				if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
+				{
+					if (const FDataflowTerminalNode* const TerminalNode = Node->AsType<const FDataflowTerminalNode>())
+					{
+						if (TerminalNode->IsActive())
+						{
+							if (TStrongObjectPtr<UObject> Asset = WeakAsset.Pin())
+							{
+								UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNode->GetName().ToString(), *Asset->GetName());
+								TerminalNode->SetAssetValue(Asset.Get(), Context);
+							}
+						}
+					}
+				}
+			};
+
+		Context.Evaluate(Node, Output, OnPostEvaluation);
 
 		InOutLastNodeTimestamp = Node->GetTimestamp();
 	}
 	return Node;
+}
+
+void FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContext& Context, const FDataflowNode& Node, const FDataflowOutput* Output, UObject* Asset, UE::Dataflow::FTimestamp& InOutLastNodeTimestamp, UE::Dataflow::FOnPostEvaluationFunction OnEvaluationCompleted)
+{
+	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorCommands::EvaluateNode() : Node [%s], Output [%s]"), *Node.GetName().ToString(), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
+
+	if (InOutLastNodeTimestamp < Node.GetTimestamp())
+	{
+		// Note: If the node is deactivated and has any outputs, then these outputs might still need to be forwarded.
+		//       Therefore the Evaluate method has to be called for whichever value of bActive.
+		//       This however isn't the case of SetAssetValue() for which the active state needs to be checked before the call.
+
+		TWeakPtr<const FDataflowNode> WeakNode{ Node.AsWeak() };
+		TWeakObjectPtr<UObject> WeakAsset{ Asset };
+		auto OnPostEvaluation =
+			[WeakNode, WeakAsset, OnEvaluationCompleted](UE::Dataflow::FContext& Context)
+			{
+				if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
+				{
+					if (const FDataflowTerminalNode* const TerminalNode = Node->AsType<const FDataflowTerminalNode>())
+					{
+						if (TerminalNode->IsActive())
+						{
+							if (TStrongObjectPtr<UObject> Asset = WeakAsset.Pin())
+							{
+								UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNode->GetName().ToString(), *Asset->GetName());
+								TerminalNode->SetAssetValue(Asset.Get(), Context);
+							}
+						}
+					}
+				}
+				OnEvaluationCompleted(Context);
+			};
+
+		Context.Evaluate(&Node, Output, OnPostEvaluation);
+
+		InOutLastNodeTimestamp = Node.GetTimestamp();
+	}
+	else
+	{
+		OnEvaluationCompleted(Context);
+	}
 }
 
 bool FDataflowEditorCommands::OnNodeVerifyTitleCommit(const FText& NewText, UEdGraphNode* GraphNode, FText& OutErrorMessage)

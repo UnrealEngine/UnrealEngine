@@ -247,6 +247,8 @@ private:
 	bool CanClearGraphCache() const;
 	void TogglePerfData();
 	bool IsPerfDataEnabled() const;
+	void ToggleAsyncEvaluation();
+	bool IsAsyncEvaluationEnabled() const;
 
 	/** Create the simulation viewport client */
 	void CreateSimulationViewportClient();

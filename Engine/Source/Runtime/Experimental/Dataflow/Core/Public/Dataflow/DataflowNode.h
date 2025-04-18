@@ -11,6 +11,7 @@
 #include "Dataflow/DataflowSettings.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/StructOnScope.h"
+#include "Templates/SharedPointer.h"
 
 #include "DataflowNode.generated.h"
 
@@ -45,6 +46,9 @@ struct FDataflowFreezeActions final
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USTRUCT()
 struct FDataflowNode
+#if CPP
+	: public TSharedFromThis<FDataflowNode, ESPMode::ThreadSafe>
+#endif
 {
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	GENERATED_USTRUCT_BODY()
@@ -401,6 +405,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Evaluation
 	//
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput*) const { ensure(false); }
+
+	virtual bool EvaluateOnGameThreadOnly() const { return false; }
 
 	/** Freeze the node's outputs. */
 	DATAFLOWCORE_API void Freeze(UE::Dataflow::FContext& Context);
@@ -765,6 +771,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Check if any connection matching a specific type dependency group are connected */
 	DATAFLOWCORE_API bool IsAnytypeDependencyConnected(FName DependencyGroup, const FDataflowConnection* IgnoreConnection = nullptr) const;
 
+	DATAFLOWCORE_API bool IsAsyncEvaluating() const { return bIsAsyncEvaluating; }
+	DATAFLOWCORE_API void SetAsyncEvaluating(bool bValue) const { bIsAsyncEvaluating = bValue; }
+
 protected:
 	bool OnConnectionTypeChanged(const FDataflowConnection& Connection);
 
@@ -856,6 +865,8 @@ private:
 	bool bIsFrozen = false;
 
 	TWeakPtr<UE::Dataflow::FGraph> WeakDataflowGraph;
+
+	mutable TAtomic<bool> bIsAsyncEvaluating = false;
 
 protected:
 	bool bPauseInvalidations = false;

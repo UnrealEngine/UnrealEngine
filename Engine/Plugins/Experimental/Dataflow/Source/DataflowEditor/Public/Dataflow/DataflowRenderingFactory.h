@@ -40,6 +40,10 @@ namespace UE::Dataflow
 			{
 				if (const FDataflowOutput* Output = Node->FindOutput(OutputName))
 				{
+					if (Context.IsThreaded())
+					{
+						return Output->ReadValue<T>(Context, Default);
+					}
 					return Output->GetValue<T>(Context, Default);
 				}
 			}

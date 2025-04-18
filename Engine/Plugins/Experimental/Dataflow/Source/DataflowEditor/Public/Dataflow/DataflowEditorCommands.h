@@ -75,6 +75,7 @@ public:
 	TSharedPtr<FUICommandInfo> AddNewSubGraph;
 	TSharedPtr<FUICommandInfo> ConvertToBasicSubGraph;
 	TSharedPtr<FUICommandInfo> ConvertToForEachSubGraph;
+	TSharedPtr<FUICommandInfo> ToggleAsyncEvaluation;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
 
@@ -134,6 +135,8 @@ public:
 	static const FDataflowNode* EvaluateNode(UE::Dataflow::FContext& Context, UE::Dataflow::FTimestamp& InOutLastNodeTimestamp,
 		const UDataflow* Dataflow, const FDataflowNode* Node, const FDataflowOutput* Output = nullptr, 
 		const FString& NodeName = FString(), UObject* Asset = nullptr);
+
+	static void EvaluateNode(UE::Dataflow::FContext& Context, const FDataflowNode& Node, const FDataflowOutput* Output, UObject* Asset, UE::Dataflow::FTimestamp& InOutLastNodeTimestamp, UE::Dataflow::FOnPostEvaluationFunction OnEvaluationCompleted);
 
 	/*
 	*  DeleteNodes

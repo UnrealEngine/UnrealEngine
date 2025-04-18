@@ -248,7 +248,18 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 				if (TSharedPtr<const FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
 				{
 					UE::Dataflow::FContextPerfData::FData PerfData = Context->GetPerfDataForNode(*DataflowNode);
-					if (PerfData.ExclusiveTimeMs > 0 && PerfData.InclusiveTimeMs > 0)
+					if (DataflowNode->IsAsyncEvaluating())
+					{
+						constexpr double BlinkPeriod = 2000;
+						const double ElapsedMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
+						const double Fraction = FMath::Fractional(ElapsedMs / BlinkPeriod);
+						const double LerpFactor = FMath::Sin(Fraction * 2.0 * UE_PI) * 0.5 + 0.5;
+						const FLinearColor Color = FMath::Lerp(FLinearColor::Red, FLinearColor::White, LerpFactor);
+						PerfWidget->SetColorAndOpacity(Color);
+						PerfWidget->SetVisibility(EVisibility::Visible);
+						PerfWidget->SetText(LOCTEXT("DataflowNodeEvaluatingMessage", "Evaluating..."));
+					}
+					else if (PerfData.ExclusiveTimeMs > 0 && PerfData.InclusiveTimeMs > 0)
 					{
 						constexpr double FadeTimeMs = 5000;
 						const double MsSinceUpdate = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - PerfData.LastTimestamp.Value);
