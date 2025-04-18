@@ -284,7 +284,7 @@ namespace Turnkey
 
 			UEBuildPlatformSDK.GetSDKForPlatform(Platform.ToString()).ReactivateAutoSDK();
 
-			return true;
+			return AutomationPlatform.PostSDKSetup(TurnkeyContext, bUnattended);
 		}
 	}
 }

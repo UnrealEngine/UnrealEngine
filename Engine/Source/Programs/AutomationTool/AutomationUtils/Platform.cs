@@ -266,6 +266,11 @@ namespace AutomationTool
 			return false;
 		}
 
+		public virtual bool PostSDKSetup(ITurnkeyContext TurnkeyContext, bool bUnattended)
+		{
+			return true;
+		}
+
 		/// <summary>
 		/// Return a list of versions that will be used to create "fake" FileSource objects which are used
 		/// for install Sdks where no file downloads are needed

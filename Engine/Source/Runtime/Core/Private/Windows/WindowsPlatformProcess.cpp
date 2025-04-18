@@ -1324,6 +1324,25 @@ const TCHAR* FWindowsPlatformProcess::UserSettingsDir()
 	return *WindowsUserSettingsDir;
 }
 
+const TCHAR *FWindowsPlatformProcess::UserHomeDir()
+{
+	static FString WindowsUserHomeDir = [&]() -> FString 
+	{
+		if (TCHAR* UserPath; SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &UserPath)))
+		{
+			FString Directory = UserPath;
+			Directory.ReplaceInline(TEXT("\\"), TEXT("/"));
+			Directory.Append(TEXT("/"));
+			Directory.Shrink();
+			CoTaskMemFree(UserPath);
+			return Directory;
+		}
+
+		return {};
+	}();
+	return *WindowsUserHomeDir;
+}
+
 const TCHAR* FWindowsPlatformProcess::UserSettingsDirMediumIntegrity()
 {
 	static FString WindowsUserSettingsDir;

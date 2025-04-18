@@ -417,7 +417,14 @@ namespace Turnkey
 			}
 
 			// let the platform decide how to install
-			return AutomationTool.Platform.GetPlatform(Platform).InstallSDK(TurnkeyUtils.CommandUtilHelper, TurnkeyContext, Device, bUnattended, bSdkAlreadyInstalled);
+			Platform AutomationPlatform = AutomationTool.Platform.GetPlatform(Platform);
+
+			if (!AutomationPlatform.InstallSDK(TurnkeyUtils.CommandUtilHelper, TurnkeyContext, Device, bUnattended, bSdkAlreadyInstalled))
+			{
+				return false;
+			}
+
+			return AutomationPlatform.PostSDKSetup(TurnkeyContext, bUnattended);
 		}
 
 

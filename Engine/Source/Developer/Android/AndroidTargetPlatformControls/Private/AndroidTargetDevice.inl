@@ -42,14 +42,27 @@ inline bool FAndroidTargetDevice::Reboot( bool bReconnect )
 	return true;
 }
 
-inline bool FAndroidTargetDevice::PowerOff( bool Force )
+inline bool FAndroidTargetDevice::PowerOn()
 {
-	if (!ExecuteAdbCommand(TEXT("reboot --poweroff"), NULL, NULL))
+	check(DeviceId.StartsWith(TEXT("avd-")));
+
+	if (FString AndroidHomeDirectory = FPlatformMisc::GetEnvironmentVariable(TEXT("ANDROID_HOME")); !AndroidHomeDirectory.IsEmpty())
 	{
-		return false;
+		FProcHandle Process = FPlatformProcess::CreateProc(*FPaths::Combine(AndroidHomeDirectory, TEXT("emulator"), TEXT("emulator")), *(TEXT("-avd ") + DeviceId.RightChop(4)), false, false, true, nullptr, 0, nullptr, nullptr);
+
+		if (Process.IsValid())
+		{
+			FPlatformProcess::CloseProc(Process);
+			return true;
+		}
 	}
 
-	return true;
+	return false;
+}
+
+inline bool FAndroidTargetDevice::PowerOff(bool Force)
+{
+	return ExecuteAdbCommand(TEXT("reboot -p"), nullptr, nullptr);
 }
 
 inline FString FAndroidTargetDevice::GetAllDevicesName() const
@@ -64,18 +77,18 @@ inline bool FAndroidTargetDevice::TerminateLaunchedProcess(const FString& Proces
 	return ExecuteAdbCommand(AdbCommand, nullptr, nullptr);
 }
 
-inline bool FAndroidTargetDevice::SupportsFeature( ETargetDeviceFeatures Feature ) const
+inline bool FAndroidTargetDevice::SupportsFeature(ETargetDeviceFeatures Feature) const
 {
 	switch (Feature)
 	{
 	case ETargetDeviceFeatures::PowerOff:
-		return true;
+		return bIsDeviceAuthorized;
 
 	case ETargetDeviceFeatures::PowerOn:
-		return false;
+		return SerialNumber.IsEmpty() && DeviceId.StartsWith(TEXT("avd-"));
 
 	case ETargetDeviceFeatures::Reboot:
-		return true;
+		return bIsDeviceAuthorized;
 
 	default:
 		return false;

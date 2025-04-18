@@ -9,10 +9,14 @@
 #include "Containers/UnrealString.h"
 #include "HAL/CriticalSection.h"
 
-template<typename KeyType,typename ValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
+template<typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs> class TMap;
 
 struct FAndroidDeviceInfo
 {
+	FString DeviceId;
+	
+	FString AvdName;
+	
 	// Device serial number, used to route ADB commands to a specific device
 	FString SerialNumber;
 
@@ -26,19 +30,19 @@ struct FAndroidDeviceInfo
 	FString HumanAndroidVersion;
 
 	// Android SDK version supported by the device (ro.build.version.sdk - note: deprecated in 4 according to docs, but version 4 devices return an empty string when querying the 'replacement' SDK_INT)
-	int32 SDKVersion;
+	int32 SDKVersion = INDEX_NONE;
 
 	// List of supported OpenGL extensions (retrieved via SurfaceFlinger)
 	FString GLESExtensions;
 
 	// Supported GLES version (ro.opengles.version)
-	int32 GLESVersion;
+	int32 GLESVersion = INDEX_NONE;
 
 	// Is the device authorized for USB communication?  If not, then none of the other properties besides the serial number will be valid
-	bool bAuthorizedDevice;
+	bool bAuthorizedDevice = true;
 
 	// TCP port number on our local host forwarded over adb to the device
-	uint16 HostMessageBusPort;
+	uint16 HostMessageBusPort = 0;
 
 	// Holds pixel per inch value.
 	int32 DeviceDPI = 0;
@@ -73,14 +77,6 @@ struct FAndroidDeviceInfo
 
 	// device BuildNumber field
 	FString BuildNumber;
-
-	FAndroidDeviceInfo()
-		: SDKVersion(INDEX_NONE)
-		, GLESVersion(INDEX_NONE)
-		, bAuthorizedDevice(true)
-		, HostMessageBusPort(0)
-	{
-	}
 };
 
 

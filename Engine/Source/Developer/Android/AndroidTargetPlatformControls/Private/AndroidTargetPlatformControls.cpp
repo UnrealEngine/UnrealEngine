@@ -385,33 +385,28 @@ bool FAndroidTargetPlatformControls::HandleTicker( float DeltaTime )
 		checkf(DeviceDetection != nullptr, TEXT("A target platform didn't create a device detection object in InitializeDeviceDetection()!"));
 	}
 
-	TArray<FString> ConnectedDeviceIds;
+	TArray<FStringView> ConnectedDeviceIds;
 
 	{
 		FScopeLock ScopeLock(DeviceDetection->GetDeviceMapLock());
 
-		auto DeviceIt = DeviceDetection->GetDeviceMap().CreateConstIterator();
-
-		for (; DeviceIt; ++DeviceIt)
+		for (const auto& Pair : DeviceDetection->GetDeviceMap())
 		{
-			ConnectedDeviceIds.Add(DeviceIt.Key());
-
-			const FAndroidDeviceInfo& DeviceInfo = DeviceIt.Value();
+			const FAndroidDeviceInfo& DeviceInfo = Pair.Value;
 
 			// see if this device is already known
-			if (Devices.Contains(DeviceIt.Key()))
+			if (FAndroidTargetDevicePtr TestDevice = Devices.FindRef(Pair.Key))
 			{
-				FAndroidTargetDevicePtr TestDevice = Devices[DeviceIt.Key()];
-
 				// ignore if authorization didn't change
-				if (DeviceInfo.bAuthorizedDevice == TestDevice->IsAuthorized())
+				if (DeviceInfo.bAuthorizedDevice == TestDevice->IsAuthorized() && DeviceInfo.SerialNumber == TestDevice->GetSerialNumber())
 				{
+					ConnectedDeviceIds.Add(TestDevice->GetDeviceId());
 					continue;
 				}
 
 				// remove it to add again
 				TestDevice->SetConnected(false);
-				Devices.Remove(DeviceIt.Key());
+				Devices.Remove(Pair.Key);
 
 				OnDeviceLost().Broadcast(TestDevice.ToSharedRef());
 			}
@@ -423,17 +418,39 @@ bool FAndroidTargetPlatformControls::HandleTicker( float DeltaTime )
 			}
 
 			// create target device
-			FAndroidTargetDevicePtr& Device = Devices.Add(DeviceInfo.SerialNumber);
+			FAndroidTargetDevicePtr& Device = Devices.Add(Pair.Key);
 
-			Device = CreateTargetDevice(*this, DeviceInfo.SerialNumber, GetAndroidVariantName());
+			Device = CreateTargetDevice(*this, DeviceInfo.DeviceId, GetAndroidVariantName());
 
-			Device->SetConnected(true);
+			// we need a unique name for all devices, so use human usable display name and the unique id
+			if (!DeviceInfo.SerialNumber.IsEmpty())
+			{
+				if (!DeviceInfo.Model.IsEmpty())
+				{
+					Device->SetName((!DeviceInfo.AvdName.IsEmpty() ? DeviceInfo.AvdName : DeviceInfo.Model) + TEXT(" (") + DeviceInfo.SerialNumber + TEXT(")"));
+				}
+				else
+				{
+					Device->SetName(DeviceInfo.SerialNumber + TEXT(" [UNAUTHORIZED]"));
+				}
+				
+				Device->SetConnected(true);
+			}
+			else
+			{
+				Device->SetName(DeviceInfo.AvdName + TEXT(" [OFFLINE]"));
+				Device->SetConnected(false);
+			}
+
 			Device->SetModel(DeviceInfo.Model);
 			Device->SetDeviceName(DeviceInfo.DeviceName);
 			Device->SetAuthorized(DeviceInfo.bAuthorizedDevice);
 			Device->SetVersions(DeviceInfo.SDKVersion, DeviceInfo.HumanAndroidVersion);
+			Device->SetSerialNumber(DeviceInfo.SerialNumber);
 
 			ITargetPlatformControls::OnDeviceDiscovered().Broadcast(Device.ToSharedRef());
+			
+			ConnectedDeviceIds.Add(Device->GetDeviceId());
 		}
 	}
 
@@ -456,12 +473,12 @@ bool FAndroidTargetPlatformControls::HandleTicker( float DeltaTime )
 
 FAndroidTargetDeviceRef FAndroidTargetPlatformControls::CreateNewDevice(const FAndroidDeviceInfo &DeviceInfo)
 {
-	return MakeShareable(new FAndroidTargetDevice(*this, DeviceInfo.SerialNumber, GetAndroidVariantName()));
+	return MakeShareable(new FAndroidTargetDevice(*this, DeviceInfo.DeviceId, GetAndroidVariantName()));
 }
 
-FAndroidTargetDevicePtr FAndroidTargetPlatformControls::CreateTargetDevice(const ITargetPlatformControls& InTargetPlatform, const FString& InSerialNumber, const FString& InAndroidVariant) const
+FAndroidTargetDevicePtr FAndroidTargetPlatformControls::CreateTargetDevice(const ITargetPlatformControls& InTargetPlatform, const FString& InDeviceId, const FString& InAndroidVariant) const
 {
-	return MakeShareable(new FAndroidTargetDevice(InTargetPlatform, InSerialNumber, InAndroidVariant));
+	return MakeShareable(new FAndroidTargetDevice(InTargetPlatform, InDeviceId, InAndroidVariant));
 }
 
 #if WITH_ENGINE

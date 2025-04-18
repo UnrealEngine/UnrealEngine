@@ -147,6 +147,7 @@ public:
 	static CORE_API const TCHAR* UserDir();
 	static CORE_API const TCHAR* UserTempDir();
 	static CORE_API const TCHAR* UserSettingsDir();
+	static CORE_API const TCHAR* UserHomeDir();
 	static CORE_API const TCHAR* UserSettingsDirMediumIntegrity();
 	static CORE_API const TCHAR* ApplicationSettingsDir();
 	static CORE_API FString GetApplicationSettingsDir(const ApplicationSettingsContext& Settings);

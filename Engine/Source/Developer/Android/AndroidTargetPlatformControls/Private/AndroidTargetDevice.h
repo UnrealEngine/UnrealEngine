@@ -50,19 +50,20 @@ public:
 	 * @param InSerialNumber - The ADB serial number of the target device.
 	 * @param InAndroidVariant - The variant of the Android platform, i.e. ETC2, DXT or ASTC.
 	 */
-	FAndroidTargetDevice(const ITargetPlatformControls& InTargetPlatformControls, const FString& InSerialNumber, const FString& InAndroidVariant)
-		: AndroidVariant(InAndroidVariant)
-		, bConnected(false)
+	FAndroidTargetDevice(const ITargetPlatformControls& InTargetPlatformControls, const FString& InDeviceId, const FString& InAndroidVariant)
+		: DeviceId{InDeviceId}
+		, AndroidVariant(InAndroidVariant)
 		, bIsDeviceAuthorized(false)
 		, AndroidSDKVersion(INDEX_NONE)
-		, DeviceName(InSerialNumber)
-		, Model(InSerialNumber)
-		, SerialNumber(InSerialNumber)
 		, TargetPlatformControls(InTargetPlatformControls)
 	{ }
 
 public:
-
+	const FString& GetDeviceId() const
+	{
+		return DeviceId;
+	}
+	
 	/**
 	 * Sets the device's connection state.
 	 *
@@ -96,6 +97,16 @@ public:
 	}
 
 	/**
+	 * Sets the name.
+	 *
+	 * @param InName - The name to set.
+	 */
+	void SetName(FString InName)
+	{
+		Name = MoveTemp(InName);
+	}
+
+	/**
 	 * Sets the device name.
 	 *
 	 * @param InDeviceName - The device name to set.
@@ -108,14 +119,24 @@ public:
 	/**
 	 * Sets the device name.
 	 *
-	 * @param InDeviceName - The device name to set.
+	 * @param InModel - The device name to set.
 	 */
-	void SetModel(const FString& InNodel)
+	void SetModel(const FString& InModel)
 	{
-		Model = InNodel;
+		Model = InModel;
 	}
 
-	FString GetSerialNumber() const
+	/**
+	 * Sets the serial number
+	 *
+	 * @param InSerialNumber - The serial number to set.
+	 */
+	void SetSerialNumber(FString InSerialNumber)
+	{
+		SerialNumber = MoveTemp(InSerialNumber);
+	}
+
+	const FString& GetSerialNumber() const
 	{
 		return SerialNumber;
 	}
@@ -140,13 +161,13 @@ public:
 
 	virtual FTargetDeviceId GetId() const override
 	{
-		return FTargetDeviceId(TargetPlatformControls.PlatformName(), SerialNumber);
+		return FTargetDeviceId(TargetPlatformControls.PlatformName(), DeviceId);
 	}
 
 	virtual FString GetName() const override
 	{
 		// we need a unique name for all devices, so use human usable model name and the unique id
-		return FString::Printf(TEXT("%s (%s)"), *Model, *SerialNumber);
+		return Name;
 	}
 
 	virtual FString GetModelId() const override
@@ -187,12 +208,8 @@ public:
 		return bIsDeviceAuthorized;
 	}
 
+	virtual bool PowerOn() override;
 	virtual bool PowerOff(bool Force) override;
-
-	virtual bool PowerOn() override
-	{
-		return true;
-	}
 
 	// Return true if the devices can be grouped in an aggregate (All_<platform>_devices_on_<host>) proxy
 	virtual bool IsPlatformAggregated() const override
@@ -239,6 +256,8 @@ protected:
 
 protected:
 
+	FString DeviceId;
+	
 	// The variant of the Android platform, i.e. ETC2, DXT or ASTC.
 	FString AndroidVariant;
 
@@ -254,6 +273,9 @@ protected:
 	// Holds the Android Release version string (e.g., "2.3" or "4.2.2")
 	FString AndroidVersionString;
 
+	// Holds the name.
+	FString Name;
+	
 	// Holds the device name.
 	FString DeviceName;
 
