@@ -88,6 +88,8 @@ void UEditorDataStorageCompatibility::Initialize(UEditorDataStorage* InStorage)
 	// Used to get all the worlds and register the actor create/destroy handles on them.
 	PostWorldInitializationDelegateHandle = FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &UEditorDataStorageCompatibility::OnPostWorldInitialization);
 	PreWorldFinishDestroyDelegateHandle = FWorldDelegates::OnPreWorldFinishDestroy.AddUObject(this, &UEditorDataStorageCompatibility::OnPreWorldFinishDestroy);
+
+	ActorOuterChangedDelegateHandle = GEngine->OnLevelActorOuterChanged().AddUObject(this, &UEditorDataStorageCompatibility::OnActorOuterChanged);
 }
 
 void UEditorDataStorageCompatibility::Deinitialize()
@@ -100,6 +102,8 @@ void UEditorDataStorageCompatibility::Deinitialize()
 	{
 		It.Key->RemoveOnActorDestroyedHandler(It.Value);
 	}
+
+	GEngine->OnLevelActorOuterChanged().RemoveAll(this);
 
 	FWorldDelegates::OnPreWorldFinishDestroy.Remove(PreWorldFinishDestroyDelegateHandle);
 	FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitializationDelegateHandle);
@@ -1188,6 +1192,19 @@ void UEditorDataStorageCompatibility::OnActorDestroyed(AActor* Actor)
 {
 	// The only function called is already thread safe.
 	RemoveCompatibleObjectExplicit(Actor);
+}
+
+void UEditorDataStorageCompatibility::OnActorOuterChanged(AActor* Actor, UObject* Outer)
+{
+	// We only want to register actors outer'd to a level in TEDS - so if the outer changes we add/remove the object based on that status
+	if (Actor->GetLevel())
+	{
+		AddCompatibleObjectExplicit(Actor);
+	}
+	else
+	{
+		RemoveCompatibleObjectExplicit(Actor);
+	}
 }
 
 SIZE_T GetTypeHash(const UEditorDataStorageCompatibility::FSyncTagInfo& Column)

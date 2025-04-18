@@ -133,6 +133,7 @@ private:
 	void OnPreWorldFinishDestroy(UWorld* World);
 
 	void OnActorDestroyed(AActor* Actor);
+	void OnActorOuterChanged(AActor* Actor, UObject* Outer);
 
 	struct FPendingTypeInformationUpdate
 	{
@@ -235,6 +236,7 @@ private:
 	FDelegateHandle PreWorldFinishDestroyDelegateHandle;
 	FDelegateHandle ObjectReinstancedDelegateHandle;
 	FDelegateHandle PostGcUnreachableAnalysisHandle;
+	FDelegateHandle ActorOuterChangedDelegateHandle;
 	
 	TSharedPtr<UE::Editor::DataStorage::FEnvironment> Environment;
 	UE::Editor::DataStorage::QueryHandle ClassTypeInfoQuery;
