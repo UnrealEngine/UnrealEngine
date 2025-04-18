@@ -340,11 +340,11 @@ public:
 	/** Turns snapping on and off. */
 	TSharedPtr< FUICommandInfo > ToggleIsSnapEnabled;
 
-	/** Toggles whether or not keys should snap to other keys in the section. */
-	TSharedPtr< FUICommandInfo > ToggleSnapKeyTimesToKeys;
+	/** Toggles whether or not keys should snap to other elements. */
+	TSharedPtr< FUICommandInfo > ToggleSnapKeyTimesToElements;
 
-	/** Toggles whether or not sections should snap to other sections. */
-	TSharedPtr< FUICommandInfo > ToggleSnapSectionTimesToSections;
+	/** Toggles whether or not sections should snap to other elements. */
+	TSharedPtr< FUICommandInfo > ToggleSnapSectionTimesToElements;
 
 	/** Toggle constraining keys and sections in the play range */
 	TSharedPtr< FUICommandInfo > ToggleSnapKeysAndSectionsToPlayRange;

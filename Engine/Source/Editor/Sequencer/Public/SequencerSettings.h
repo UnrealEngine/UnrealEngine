@@ -183,15 +183,15 @@ public:
 	/** Sets whether or not snapping is enabled. */
 	void SetIsSnapEnabled(bool InbIsSnapEnabled);
 
-	/** Gets whether or not to snap keys to other keys. */
-	bool GetSnapKeyTimesToKeys() const;
-	/** Sets whether or not to snap keys to other keys. */
-	void SetSnapKeyTimesToKeys(bool InbSnapKeyTimesToKeys);
+	/** Gets whether or not to snap keys to other elements. */
+	bool GetSnapKeyTimesToElements() const;
+	/** Sets whether or not to snap keys to other elements. */
+	void SetSnapKeyTimesToElements(bool InbSnapKeyTimesToElements);
 
-	/** Gets whether or not to snap sections to other sections. */
-	bool GetSnapSectionTimesToSections() const;
-	/** sets whether or not to snap sections to other sections. */
-	void SetSnapSectionTimesToSections( bool InbSnapSectionTimesToSections );
+	/** Gets whether or not to snap sections to other elements. */
+	bool GetSnapSectionTimesToElements() const;
+	/** sets whether or not to snap sections to other elements. */
+	void SetSnapSectionTimesToElements( bool InbSnapSectionTimesToElements );
 
 	/** @return true if keys and sections should be kept within the playback range when moving them */
 	bool GetSnapKeysAndSectionsToPlayRange() const;
@@ -591,13 +591,13 @@ protected:
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
 	bool bIsSnapEnabled;
 
-	/** Enable or disable snapping keys to other keys. */
+	/** Enable or disable snapping keys to other elements. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
-	bool bSnapKeyTimesToKeys;
+	bool bSnapKeyTimesToElements;
 	
-	/** Enable or disable snapping sections to other sections. */
+	/** Enable or disable snapping sections to other elements. */
 	UPROPERTY( config, EditAnywhere, Category=Snapping )
-	bool bSnapSectionTimesToSections;
+	bool bSnapSectionTimesToElements;
 
 	/** Enable or disable keeping keys and sections in the playback range. */
 	UPROPERTY(config, EditAnywhere, Category = Timeline)

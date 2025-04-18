@@ -19,8 +19,8 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bCreateSpawnableCameras = true;
 	bShowRangeSlider = false;
 	bIsSnapEnabled = true;
-	bSnapKeyTimesToKeys = false;
-	bSnapSectionTimesToSections = false;
+	bSnapKeyTimesToElements = false;
+	bSnapSectionTimesToElements = false;
 	bSnapPlayTimeToKeys = false;
 	bSnapPlayTimeToSections = false;
 	bSnapPlayTimeToMarkers = false;
@@ -205,16 +205,16 @@ void USequencerSettings::SetIsSnapEnabled(bool InbIsSnapEnabled)
 	}
 }
 
-bool USequencerSettings::GetSnapKeyTimesToKeys() const
+bool USequencerSettings::GetSnapKeyTimesToElements() const
 {
-	return bSnapKeyTimesToKeys;
+	return bSnapKeyTimesToElements;
 }
 
-void USequencerSettings::SetSnapKeyTimesToKeys(bool InbSnapKeyTimesToKeys)
+void USequencerSettings::SetSnapKeyTimesToElements(bool InbSnapKeyTimesToElements)
 {
-	if ( bSnapKeyTimesToKeys != InbSnapKeyTimesToKeys )
+	if ( bSnapKeyTimesToElements != InbSnapKeyTimesToElements)
 	{
-		bSnapKeyTimesToKeys = InbSnapKeyTimesToKeys;
+		bSnapKeyTimesToElements = InbSnapKeyTimesToElements;
 		SaveConfig();
 	}
 }
@@ -232,16 +232,16 @@ void USequencerSettings::SetLeftMouseDragDoesMarque(bool bDoMarque)
 	}
 }
 
-bool USequencerSettings::GetSnapSectionTimesToSections() const
+bool USequencerSettings::GetSnapSectionTimesToElements() const
 {
-	return bSnapSectionTimesToSections;
+	return bSnapSectionTimesToElements;
 }
 
-void USequencerSettings::SetSnapSectionTimesToSections( bool InbSnapSectionTimesToSections )
+void USequencerSettings::SetSnapSectionTimesToElements( bool InbSnapSectionTimesToElements )
 {
-	if ( bSnapSectionTimesToSections != InbSnapSectionTimesToSections )
+	if (bSnapSectionTimesToElements != InbSnapSectionTimesToElements)
 	{
-		bSnapSectionTimesToSections = InbSnapSectionTimesToSections;
+		bSnapSectionTimesToElements = InbSnapSectionTimesToElements;
 		SaveConfig();
 	}
 }

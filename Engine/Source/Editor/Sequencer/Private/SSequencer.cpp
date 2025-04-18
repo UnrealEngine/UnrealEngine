@@ -2523,8 +2523,8 @@ TSharedRef<SWidget> SSequencer::MakeSnapMenu()
 		Toolbar->bSearchable = false;
 		{
 			FToolMenuSection& Section = Toolbar->AddSection( "KeyAndSectionsSnapping", LOCTEXT( "SnappingMenuKeyAndSectionsHeader", "Key and Sections Snapping" ) );
-			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapKeyTimesToKeys );
-			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapSectionTimesToSections );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapKeyTimesToElements );
+			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapSectionTimesToElements);
 			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapKeysAndSectionsToPlayRange );
 		}
 
