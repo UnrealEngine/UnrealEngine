@@ -38,15 +38,15 @@ struct FMediaStreamPlayerConfig
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player")
 	bool bShuffle = false;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player", AdvancedDisplay, 
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player", 
 		meta = (Units = "s", UIMin = 0.1, ClampMin = 0.01, UIMax = 5, ClampMax = 60))
 	float CacheAhead = 0.1f;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player", AdvancedDisplay,
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player",
 		meta = (Units = "s", UIMin = 0.1, ClampMin = 0.01, UIMax = 5, ClampMax = 60))
 	float CacheBehind = 3.0f;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player", AdvancedDisplay,
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Player",
 		meta = (Units = "s", UIMin = 0.1, ClampMin = 0.01, UIMax = 5, ClampMax = 60))
 	float CacheBehindGame = 0.1f;
 

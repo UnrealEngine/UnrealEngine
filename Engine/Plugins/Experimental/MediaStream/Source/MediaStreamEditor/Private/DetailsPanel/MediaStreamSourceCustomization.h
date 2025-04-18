@@ -4,13 +4,10 @@
 
 #include "IPropertyTypeCustomization.h"
 
+#include "IMediaStreamSchemeHandler.h"
 #include "Templates/SharedPointer.h"
 
 class FReply;
-class IDetailCategoryBuilder;
-class IDetailGroup;
-class IDetailLayoutBuilder;
-class IPropertyHandle;
 class SGridPanel;
 class SWidget;
 class UMediaPlayer;
@@ -18,41 +15,39 @@ class UMediaStream;
 enum class ECheckBoxState : uint8;
 struct FMediaStreamSource;
 
+namespace UE::MediaStreamEditor
+{
+
 /**
- * Implements a details view customization for the UMediaStreamComponent class.
+ * Generates custom widgets for source scheme types.
+ * Object should not last behind the local scope.
  */
-class FMediaStreamSourceCustomization : public IPropertyTypeCustomization
+class FMediaStreamSourceCustomization : public TSharedFromThis<FMediaStreamSourceCustomization>
 {
 public:
-	/**
-	 * Creates an instance of this class.
-	 *
-	 * @return The new instance.
-	 */
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
-	{
-		return MakeShared<FMediaStreamSourceCustomization>();
-	}
+	virtual ~FMediaStreamSourceCustomization() = default;
 
-	FMediaStreamSourceCustomization();
-	virtual ~FMediaStreamSourceCustomization() override = default;
-
-	//~ Begin IPropertyTypeCustomization
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
-	//~ End IPropertyTypeCustomization
+	/** Produces widgets for scheme customizations */
+	IMediaStreamSchemeHandler::FCustomWidgets Customize(UMediaStream* InMediaStream);
 
 private:
-	TSharedPtr<IPropertyHandle> PropertyHandle;
+	/** Whether a particular scheme is active. */
+	static ECheckBoxState GetSourceCheckBoxState(TWeakObjectPtr<UMediaStream> InMediaStreamWeak, FName InSourceScheme);
 
-	void AddSourceSchemeSelector(IDetailGroup& InSourceGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils);
+	/** Changes the source to a new scheme. */
+	static void OnSourceCheckBoxStateChanged(ECheckBoxState InState, TWeakObjectPtr<UMediaStream> InMediaStreamWeak, FName InSourceScheme);
 
+	/** Temporarily stored media stream. */
+	UMediaStream* MediaStream = nullptr;
+
+	/** Adds the scheme selector widget. @see AddSourceSchemeSelectRow. */
+	void AddSourceSchemeSelector(IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets);
+
+	/** Adds the widget for a particular scheme type. */
 	void AddSourceSchemeSelectRow(TSharedRef<SGridPanel> InContainer, int32 InRow, const FName& InName);
 
-	ECheckBoxState GetSourceCheckBoxState(FName InSourceScheme) const;
-	void OnSourceCheckBoxStateChanged(ECheckBoxState InState, FName InSourceScheme);
-
-	FReply OnSourceSchemeButtonClicked(const FName& InSourceScheme);
-
-	void AddSchemeCustomizations(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InSourceGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils);
+	/** Adds a customization for a particular scheme. */
+	void AddSchemeCustomizations(IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets);
 };
+
+} // UE::MediaStreamEditor

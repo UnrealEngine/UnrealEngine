@@ -13,7 +13,7 @@ struct FMediaStreamTextureConfig
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Texture")
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "Media Stream|Texture", DisplayName = "Enable Real Time Mips")
 	bool bEnableMipGen = false;
 
 	MEDIASTREAM_API bool operator==(const FMediaStreamTextureConfig& InOther) const;

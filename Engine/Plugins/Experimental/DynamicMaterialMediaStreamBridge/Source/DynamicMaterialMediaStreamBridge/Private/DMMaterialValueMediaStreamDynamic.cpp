@@ -6,6 +6,10 @@
 #include "IMediaStreamPlayer.h"
 #include "MediaStream.h"
 
+#if WITH_EDITOR
+#include "Styling/SlateIconFinder.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "DMMaterialValueMediaStreamDynamic"
 
 UDMMaterialValueMediaStreamDynamic::UDMMaterialValueMediaStreamDynamic()
@@ -120,6 +124,11 @@ void UDMMaterialValueMediaStreamDynamic::PostEditorDuplicate(UDynamicMaterialMod
 	Super::PostEditorDuplicate(InMaterialModel, InParent);
 
 	UpdatePlayer();
+}
+
+FSlateIcon UDMMaterialValueMediaStreamDynamic::GetComponentIcon() const
+{
+	return FSlateIconFinder::FindIcon("ClassIcon.MediaPlayer");
 }
 
 void UDMMaterialValueMediaStreamDynamic::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)

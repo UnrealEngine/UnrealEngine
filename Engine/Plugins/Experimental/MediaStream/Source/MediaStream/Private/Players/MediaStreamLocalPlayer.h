@@ -118,7 +118,7 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = BP_SetPlaybackState, Getter, BlueprintSetter = BP_SetPlaybackState,
 		Category = "Media Stream|Player", Interp, meta = (AllowPrivateAccess = true))
-	EMediaStreamPlaybackState PlaybackState = EMediaStreamPlaybackState::Play;
+	EMediaStreamPlaybackState PlaybackState = EMediaStreamPlaybackState::Pause;
 
 	/** The index playing in the playlist. -1 to ignore. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = BP_SetPlaylistIndex, Getter, BlueprintSetter = BP_SetPlaylistIndex,

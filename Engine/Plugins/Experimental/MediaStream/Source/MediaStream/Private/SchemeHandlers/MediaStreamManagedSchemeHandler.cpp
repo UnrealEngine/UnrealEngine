@@ -39,7 +39,7 @@ UMediaPlayer* FMediaStreamManagedSchemeHandler::CreateOrUpdatePlayer(const FMedi
 }
 
 #if WITH_EDITOR
-void FMediaStreamManagedSchemeHandler::CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamManagedSchemeHandler::CreatePropertyCustomization(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
 	// TODO Implement proper customisation
 }

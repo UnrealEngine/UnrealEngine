@@ -6,6 +6,7 @@
 
 #if WITH_EDITOR
 #include "MediaStreamSchemeHandlerManager.h"
+#include "MediaStream.h"
 #include "MediaStreamSource.h"
 #include "PropertyHandle.h"
 #endif
@@ -62,6 +63,21 @@ FName FMediaStreamSchemeHandlerLibrary::GetScheme(TWeakPtr<IPropertyHandle> InPr
 	return NAME_None;
 }
 
+FName FMediaStreamSchemeHandlerLibrary::GetScheme(UMediaStream* InMediaStream)
+{
+	if (InMediaStream)
+	{
+		return InMediaStream->GetSource().Scheme;
+	}
+
+	return NAME_None;
+}
+
+FName FMediaStreamSchemeHandlerLibrary::GetScheme(TWeakObjectPtr<UMediaStream> InMediaStreamWeak)
+{
+	return GetScheme(InMediaStreamWeak.Get());
+}
+
 FString FMediaStreamSchemeHandlerLibrary::GetPath(TWeakPtr<IPropertyHandle> InPropertyHandleWeak)
 {
 	if (TSharedPtr<IPropertyHandle> PropertyHandle = InPropertyHandleWeak.Pin())
@@ -72,7 +88,22 @@ FString FMediaStreamSchemeHandlerLibrary::GetPath(TWeakPtr<IPropertyHandle> InPr
 		}
 	}
 
-	return "";
+	return FString();
+}
+
+FString FMediaStreamSchemeHandlerLibrary::GetPath(UMediaStream* InMediaStream)
+{
+	if (InMediaStream)
+	{
+		return InMediaStream->GetSource().Path;
+	}
+
+	return FString();
+}
+
+FString FMediaStreamSchemeHandlerLibrary::GetPath(TWeakObjectPtr<UMediaStream> InMediaStreamWeak)
+{
+	return GetPath(InMediaStreamWeak.Get());
 }
 
 void FMediaStreamSchemeHandlerLibrary::SetSource(TSharedRef<IPropertyHandle> InPropertyHandle, const FName& InScheme, const FString& InPath)
@@ -99,6 +130,28 @@ void FMediaStreamSchemeHandlerLibrary::SetSource(TSharedRef<IPropertyHandle> InP
 
 	FPropertyChangedEvent Event(Property, EPropertyChangeType::Interactive, Outers);
 	Outers[0]->PostEditChangeProperty(Event);
+}
+
+void FMediaStreamSchemeHandlerLibrary::SetSource(UMediaStream* InMediaStream, const FName& InScheme, const FString& InPath)
+{
+	if (!IsValid(InMediaStream))
+	{
+		return;
+	}
+
+	FProperty* Property = InMediaStream->GetClass()->FindPropertyByName( UMediaStream::GetSourcePropertyName() );
+
+	InMediaStream->PreEditChange(Property);
+
+	InMediaStream->SetSource(FMediaStreamSchemeHandlerManager::Get().CreateSource(InMediaStream, InScheme, InPath));
+
+	FPropertyChangedEvent Event(Property, EPropertyChangeType::Interactive, {InMediaStream});
+	InMediaStream->PostEditChangeProperty(Event);
+}
+
+void FMediaStreamSchemeHandlerLibrary::SetSource(TWeakObjectPtr<UMediaStream> InMediaStreamWeak, const FName& InScheme, const FString& InPath)
+{
+	SetSource(InMediaStreamWeak.Get(), InScheme, InPath);
 }
 
 #endif

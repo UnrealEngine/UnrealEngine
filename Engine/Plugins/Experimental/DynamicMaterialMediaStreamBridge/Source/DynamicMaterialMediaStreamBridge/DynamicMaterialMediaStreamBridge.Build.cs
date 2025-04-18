@@ -25,6 +25,14 @@ public class DynamicMaterialMediaStreamBridge : ModuleRules
 			}
 		);
 
+		if (Target.Type == TargetRules.TargetType.Editor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"SlateCore"
+			});
+		}
+
 		ShortName = "DMMSBridge";
 	}
 }

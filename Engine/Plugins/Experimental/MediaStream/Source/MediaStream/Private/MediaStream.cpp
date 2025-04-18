@@ -10,6 +10,16 @@
 #include "Players/MediaStreamLocalPlayer.h"
 #include "Players/MediaStreamProxyPlayer.h"
 
+FName UMediaStream::GetSourcePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UMediaStream, Source);
+}
+
+FName UMediaStream::GetPlayerPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UMediaStream, PlayerObject);
+}
+
 bool UMediaStream::HasValidSource() const
 {
 	return UMediaStreamSourceBlueprintLibrary::IsValidMediaSource(Source);

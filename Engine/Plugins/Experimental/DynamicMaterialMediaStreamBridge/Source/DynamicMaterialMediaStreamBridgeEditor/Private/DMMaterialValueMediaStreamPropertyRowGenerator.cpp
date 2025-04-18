@@ -8,10 +8,13 @@
 #include "IDynamicMaterialEditorModule.h"
 #include "IMediaStreamPlayer.h"
 #include "MediaStream.h"
+#include "MediaStreamWidgets.h"
 #include "Model/DynamicMaterialModelBase.h"
 #include "UI/Utils/IDMWidgetLibrary.h"
 #include "UObject/Object.h"
 #include "Utils/DMMaterialModelFunctionLibrary.h"
+
+#define LOCTEXT_NAMESPACE "DMMaterialValueMediaStreamPropertyRowGenerator"
 
 const TSharedRef<FDMMaterialValueMediaStreamPropertyRowGenerator>& FDMMaterialValueMediaStreamPropertyRowGenerator::Get()
 {
@@ -50,84 +53,197 @@ void FDMMaterialValueMediaStreamPropertyRowGenerator::AddComponentProperties(FDM
 	FDMComponentPropertyRowGeneratorParams MediaStreamParams = InParams;
 	MediaStreamParams.Object = MediaStream;
 
-	AddSourceProperty(MediaStreamParams);
-	AddPlayerProperty(MediaStreamParams);
+	const bool bHasPlayer = !!MediaStream->GetPlayer().GetInterface();
+
+	if (bHasPlayer)
+	{
+		AddControlCategory(MediaStreamParams, /* Preview */ true);
+	}
+
+	AddSourceCategory(MediaStreamParams);
+
+	if (bHasPlayer)
+	{
+		AddDetailsCategory(MediaStreamParams);
+		AddTextureCategory(MediaStreamParams, /* Preview */ true);
+		AddCacheCategory(MediaStreamParams);
+		AddPlayerProperty(MediaStreamParams);
+
+		AddControlCategory(MediaStreamParams, /* Preview */ false);
+		AddTextureCategory(MediaStreamParams, /* Preview */ false);
+	}
 }
 
-void FDMMaterialValueMediaStreamPropertyRowGenerator::AddSourceProperty(FDMComponentPropertyRowGeneratorParams& InParams)
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddControlCategory(FDMComponentPropertyRowGeneratorParams& InParams, 
+	bool bInPreview)
 {
-	FDMPropertyHandle& NewHandle = InParams.PropertyRows->Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("Source")))
+	FDMComponentPropertyRowGeneratorParams* Params = &InParams;
+	UMediaStream* MediaStream = nullptr;
+	FDMComponentPropertyRowGeneratorParams OriginalParams = InParams;
+	
+	if (bInPreview)
+	{
+		MediaStream = Cast<UMediaStream>(InParams.Object);
+	}
+	else
+	{
+		const FString RelativePath = InParams.Object->GetPathName(InParams.PreviewMaterialModelBase);
+		MediaStream = UDMMaterialModelFunctionLibrary::FindSubobject<UMediaStream>(InParams.OriginalMaterialModelBase, RelativePath);
+		OriginalParams.Object = MediaStream;
+		Params = &OriginalParams;
+	}
+
+	if (!MediaStream)
+	{
+		return;
+	}
+	
+	const FName CategoryName = bInPreview
+		? "Preview Media Controls"
+		: "Source Media Controls";
+
+	FDMPropertyHandle& TrackHandle = Params->PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(Params->CreatePropertyHandleParams(TEXT("Track")))
 	);
-	NewHandle.CategoryOverrideName = TEXT("Media Stream");
+	TrackHandle.CategoryOverrideName = CategoryName;
+	TrackHandle.ValueWidget = UE::MediaStreamEditor::FMediaStreamWidgets::CreateTrackWidget(MediaStream);
+	TrackHandle.ValueName = bInPreview ? "PreviewTrack" : "SourceTrack";
+
+	FDMPropertyHandle& ControlHandle = Params->PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(Params->CreatePropertyHandleParams(TEXT("Controls")))
+	);
+	ControlHandle.CategoryOverrideName = CategoryName;
+	ControlHandle.ValueWidget = UE::MediaStreamEditor::FMediaStreamWidgets::CreateControlsWidget(MediaStream);
+	ControlHandle.ValueName = bInPreview ? "PreviewControls" : "SourceControls";
+
+	if (bInPreview)
+	{
+		FDMPropertyHandle& PlayOnOpenHandle = Params->PropertyRows->Add_GetRef(
+			IDMWidgetLibrary::Get().GetPropertyHandle(Params->CreatePropertyHandleParams(TEXT("bPlayOnOpen")))
+		);
+		PlayOnOpenHandle.CategoryOverrideName = CategoryName;
+
+		FDMPropertyHandle& LoopingHandle = Params->PropertyRows->Add_GetRef(
+			IDMWidgetLibrary::Get().GetPropertyHandle(Params->CreatePropertyHandleParams(TEXT("bLooping")))
+		);
+		LoopingHandle.CategoryOverrideName = CategoryName;
+	}
 }
 
-void FDMMaterialValueMediaStreamPropertyRowGenerator::AddPlayerProperty(FDMComponentPropertyRowGeneratorParams& InParams)
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddSourceCategory(FDMComponentPropertyRowGeneratorParams& InParams)
 {
+	const FName CategoryName = "Media Source";
+
 	UMediaStream* MediaStream = Cast<UMediaStream>(InParams.Object);
 
-	IMediaStreamPlayer* Player = MediaStream->GetPlayer().GetInterface();
-
-	if (!Player || Player->IsReadOnly())
+	if (!MediaStream)
 	{
 		return;
 	}
 
-	const FName PreviewCategory = TEXT("Preview Controls");
-	const FName SourceCategory = TEXT("Source Controls");
-	const FName VideoPlayerCategory = TEXT("Media Stream");
+	IMediaStreamSchemeHandler::FCustomWidgets Widgets = UE::MediaStreamEditor::FMediaStreamWidgets::GenerateSourceSchemeRows(MediaStream);
 
-	const FString RelativePath = InParams.Object->GetPathName(InParams.PreviewMaterialModelBase);
-	UMediaStream* OriginalMediaStream = UDMMaterialModelFunctionLibrary::FindSubobject<UMediaStream>(InParams.OriginalMaterialModelBase, RelativePath);
-
-	FDMPropertyHandle& ControlHandle = InParams.PropertyRows->Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("Control")))
-	);
-	ControlHandle.CategoryOverrideName = PreviewCategory;
-
-	if (OriginalMediaStream)
+	for (const IMediaStreamSchemeHandler::FWidgetRow& WidgetRow : Widgets.CustomRows)
 	{
-		FDMComponentPropertyRowGeneratorParams SourceParams = InParams;
-		SourceParams.Object = OriginalMediaStream;
+		if (WidgetRow.Visibility.Get() != EVisibility::Visible)
+		{
+			continue;
+		}
 
-		FDMPropertyHandle& SourceControlHandle = InParams.PropertyRows->Add_GetRef(
-				IDMWidgetLibrary::Get().GetPropertyHandle(SourceParams.CreatePropertyHandleParams(TEXT("Control")))
-			);
-		SourceControlHandle.CategoryOverrideName = SourceCategory;
+		FDMPropertyHandle& Handle = InParams.PropertyRows->AddDefaulted_GetRef();
+		Handle.bEnabled = WidgetRow.Enabled.Get();
+		Handle.bKeyframeable = false;
+		Handle.ValueName = *WidgetRow.Name.ToString();
+		Handle.ValueWidget = WidgetRow.Widget;
+		Handle.CategoryOverrideName = CategoryName;
+	}
+}
+
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddDetailsCategory(FDMComponentPropertyRowGeneratorParams& InParams)
+{
+	const FName CategoryName = "Media Details";
+
+	UMediaStream* MediaStream = Cast<UMediaStream>(InParams.Object);
+
+	FDMPropertyHandle& DetailsHandle = InParams.PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("Details")))
+	);
+	DetailsHandle.CategoryOverrideName = CategoryName;
+	DetailsHandle.ValueWidget = UE::MediaStreamEditor::FMediaStreamWidgets::CreateTextureDetailsWidget(MediaStream);
+	DetailsHandle.ValueName = "Details";
+}
+
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddTextureCategory(FDMComponentPropertyRowGeneratorParams& InParams, 
+	bool bInPreview)
+{
+	FDMComponentPropertyRowGeneratorParams* Params = &InParams;
+	UMediaStream* MediaStream = nullptr;
+	FDMComponentPropertyRowGeneratorParams OriginalParams = InParams;
+	
+	if (bInPreview)
+	{
+		MediaStream = Cast<UMediaStream>(InParams.Object);
+	}
+	else
+	{
+		const FString RelativePath = InParams.Object->GetPathName(InParams.PreviewMaterialModelBase);
+		MediaStream = UDMMaterialModelFunctionLibrary::FindSubobject<UMediaStream>(InParams.OriginalMaterialModelBase, RelativePath);
+		OriginalParams.Object = MediaStream;
+		Params = &OriginalParams;
 	}
 
+	if (!MediaStream)
 	{
-		FDMComponentPropertyRowGeneratorParams PlayerParams = InParams;
-		PlayerParams.Object = Player->_getUObject();
-
-		FDMPropertyHandle& PlaylistIndexHandle = InParams.PropertyRows->Add_GetRef(
-			IDMWidgetLibrary::Get().GetPropertyHandle(PlayerParams.CreatePropertyHandleParams(TEXT("PlaylistIndex")))
-		);
-		PlaylistIndexHandle.CategoryOverrideName = VideoPlayerCategory;
-
-		FDMPropertyHandle& PlaybackStateHandle = InParams.PropertyRows->Add_GetRef(
-			IDMWidgetLibrary::Get().GetPropertyHandle(PlayerParams.CreatePropertyHandleParams(TEXT("PlaybackState")))
-		);
-		PlaybackStateHandle.CategoryOverrideName = VideoPlayerCategory;
-
-		FDMPropertyHandle& RequestedSeekFrameHandle = InParams.PropertyRows->Add_GetRef(
-			IDMWidgetLibrary::Get().GetPropertyHandle(PlayerParams.CreatePropertyHandleParams(TEXT("RequestedSeekFrame")))
-		);
-		RequestedSeekFrameHandle.CategoryOverrideName = VideoPlayerCategory;
+		return;
 	}
+	
+	const FName CategoryName = bInPreview
+		? "Preview Media Texture"
+		: "Source Media Texture";
 
-	FDMPropertyHandle& TextureHandle = InParams.PropertyRows->Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("MediaTexture")))
+	FDMPropertyHandle& MediaTextureHandle = Params->PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(Params->CreatePropertyHandleParams(TEXT("MediaTexture")))
 	);
-	TextureHandle.CategoryOverrideName = VideoPlayerCategory;
+	MediaTextureHandle.CategoryOverrideName = CategoryName;
+	MediaTextureHandle.ValueName = bInPreview ? "MediaTexturePreview" : "MediaTextureSource";
 
-	FDMPropertyHandle& TextureConfigHandle = InParams.PropertyRows->Add_GetRef(
-		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("TextureConfig")))
+	if (bInPreview)
+	{
+		FDMPropertyHandle& TextureConfigHandle = Params->PropertyRows->Add_GetRef(
+			IDMWidgetLibrary::Get().GetPropertyHandle(Params->CreatePropertyHandleParams(TEXT("TextureConfig")))
+		);
+		TextureConfigHandle.CategoryOverrideName = CategoryName;
+	}
+}
+
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddCacheCategory(FDMComponentPropertyRowGeneratorParams& InParams)
+{
+	const FName CategoryName = "Media Cache";
+
+	FDMPropertyHandle& CacheAheadHandle = InParams.PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("CacheAhead")))
 	);
-	TextureConfigHandle.CategoryOverrideName = VideoPlayerCategory;
+	CacheAheadHandle.CategoryOverrideName = CategoryName;
+
+	FDMPropertyHandle& CacheBehindHandle = InParams.PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("CacheBehind")))
+	);
+	CacheBehindHandle.CategoryOverrideName = CategoryName;
+
+	FDMPropertyHandle& CacheBehindGameHandle = InParams.PropertyRows->Add_GetRef(
+		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("CacheBehindGame")))
+	);
+	CacheBehindGameHandle.CategoryOverrideName = CategoryName;
+}
+
+void FDMMaterialValueMediaStreamPropertyRowGenerator::AddPlayerProperty(FDMComponentPropertyRowGeneratorParams& InParams)
+{
+	const FName CategoryName = "Media Player";
 
 	FDMPropertyHandle& PlayerConfigHandle = InParams.PropertyRows->Add_GetRef(
 		IDMWidgetLibrary::Get().GetPropertyHandle(InParams.CreatePropertyHandleParams(TEXT("PlayerConfig")))
 	);
-	PlayerConfigHandle.CategoryOverrideName = VideoPlayerCategory;
+	PlayerConfigHandle.CategoryOverrideName = CategoryName;
 }
+
+#undef LOCTEXT_NAMESPACE

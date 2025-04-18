@@ -7,16 +7,13 @@
 #include "Containers/Array.h"
 #include "UObject/WeakObjectPtr.h"
 
-class IDetailCategoryBuilder;
 class IDetailLayoutBuilder;
-class IPropertyHandle;
-class SWidget;
-class ULevelSequence;
-class UMediaPlayer;
 class UMediaStream;
-enum class EMediaStreamPlaybackDirection : uint8;
-enum class EMediaStreamPlaybackSeek : uint8;
-enum class EMediaStreamPlaybackState : uint8;
+
+namespace UE::MediaStreamEditor
+{
+
+class FMediaStreamSourceCustomization;
 
 /**
  * Implements a details view customization for the UMediaStreamComponent class.
@@ -26,7 +23,6 @@ class FMediaStreamCustomization : public IDetailCustomization
 public:
 	/**
 	 * Creates an instance of this class.
-	 *
 	 * @return The new instance.
 	 */
 	static TSharedRef<IDetailCustomization> MakeInstance()
@@ -34,7 +30,6 @@ public:
 		return MakeShared<FMediaStreamCustomization>();
 	}
 
-	FMediaStreamCustomization();
 	virtual ~FMediaStreamCustomization() override = default;
 
 	//~ Begin IDetailCustomization
@@ -45,31 +40,26 @@ private:
 	/** List of the media streams we are editing. */
 	TArray<TWeakObjectPtr<UMediaStream>> MediaStreamsList;
 
-	/**
-	 * Adds the control... controls.
-	 */
-	void AddControlControls(IDetailCategoryBuilder& InMediaStreamCategory);
-
-	/**
-	* Changes the state of selected media streams.
-	*/
-	void OnChangePlaybackState(EMediaStreamPlaybackState InState);
-
-	/**
-	* Changes the state of selected media streams.
-	*/
-	void OnChangePlaybackDirection(EMediaStreamPlaybackDirection InDirection);
-
-	/**
-	* Changes the state of selected media streams.
-	*/
-	void OnPlaybackSeek(EMediaStreamPlaybackSeek InPosition);
-
+	/** Returns the first media stream being edited. */
 	UMediaStream* GetMediaStream() const;
 
-	UMediaPlayer* GetMediaPlayer() const;
+	/** Adds a scrubbable track and media control buttons */
+	void AddControlCategory(IDetailLayoutBuilder& InDetailBuilder);
 
-	TArray<TWeakObjectPtr<UMediaPlayer>> GetMediaPlayers() const;
+	/** Adds options for the media source. */
+	void AddSourceCategory(IDetailLayoutBuilder& InDetailBuilder);
 
-	bool IsRateSupported(float InRate) const;
+	/** Adds media and player details. */
+	void AddDetailsCategory(IDetailLayoutBuilder& InDetailBuilder);
+
+	/** Adds media texture object and options. */
+	void AddTextureCategory(IDetailLayoutBuilder& InDetailBuilder);
+
+	/** Adds media cache settings. */
+	void AddCacheCategory(IDetailLayoutBuilder& InDetailBuilder);
+
+	/** Adds player config options. */
+	void AddPlayerCategory(IDetailLayoutBuilder& InDetailBuilder);
 };
+
+} // UE::MediaStreamEditor

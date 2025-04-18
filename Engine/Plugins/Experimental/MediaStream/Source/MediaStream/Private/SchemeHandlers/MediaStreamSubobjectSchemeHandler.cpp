@@ -61,7 +61,7 @@ UObject* FMediaStreamSubobjectSchemeHandler::ResolveSubobjectPath(UObject* InOut
 }
 
 #if WITH_EDITOR
-void FMediaStreamSubobjectSchemeHandler::CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamSubobjectSchemeHandler::CreatePropertyCustomization(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
 	// TODO Implement proper customisation
 }

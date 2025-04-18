@@ -9,6 +9,10 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
+#if WITH_EDITOR
+#include "Styling/SlateIconFinder.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "DMMaterialValueMediaStream"
 
 namespace UE::DynamicMaterialMediaStreamBridge::Private
@@ -169,6 +173,11 @@ void UDMMaterialValueMediaStream::PostEditorDuplicate(UDynamicMaterialModel* InM
 	}
 
 	UpdatePlayer();
+}
+
+FSlateIcon UDMMaterialValueMediaStream::GetComponentIcon() const
+{
+	return FSlateIconFinder::FindIcon("ClassIcon.MediaPlayer");
 }
 
 void UDMMaterialValueMediaStream::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)

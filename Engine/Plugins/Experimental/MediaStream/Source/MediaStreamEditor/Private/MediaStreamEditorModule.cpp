@@ -3,7 +3,6 @@
 #include "MediaStreamEditorModule.h"
 
 #include "DetailsPanel/MediaStreamCustomization.h"
-#include "DetailsPanel/MediaStreamSourceCustomization.h"
 #include "MediaStream.h"
 #include "MediaStreamEditorStyle.h"
 #include "MediaStreamEditorToolbar.h"
@@ -18,10 +17,7 @@ void FMediaStreamEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	PropertyModule.RegisterCustomClassLayout(UMediaStream::StaticClass()->GetFName(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FMediaStreamCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(FMediaStreamSource::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMediaStreamSourceCustomization::MakeInstance));
+		FOnGetDetailCustomizationInstance::CreateStatic(&UE::MediaStreamEditor::FMediaStreamCustomization::MakeInstance));
 
 	FMediaStreamEditorToolbar::Get().Integrate();
 }

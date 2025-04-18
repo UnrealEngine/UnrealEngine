@@ -17,7 +17,15 @@ public:
 	virtual void AddComponentProperties(FDMComponentPropertyRowGeneratorParams& InParams) override;
 	//~ End FDMComponentPropertyRowGenerator
 
-	void AddSourceProperty(FDMComponentPropertyRowGeneratorParams& InParams);
+	void AddControlCategory(FDMComponentPropertyRowGeneratorParams& InParams, bool bInPreview);
+
+	void AddSourceCategory(FDMComponentPropertyRowGeneratorParams& InParams);
+
+	void AddDetailsCategory(FDMComponentPropertyRowGeneratorParams& InParams);
+
+	void AddTextureCategory(FDMComponentPropertyRowGeneratorParams& InParams, bool bInPreview);
+
+	void AddCacheCategory(FDMComponentPropertyRowGeneratorParams& InParams);
 
 	void AddPlayerProperty(FDMComponentPropertyRowGeneratorParams& InParams);
 };

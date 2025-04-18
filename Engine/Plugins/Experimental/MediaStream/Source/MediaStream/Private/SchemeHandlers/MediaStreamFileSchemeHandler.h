@@ -17,7 +17,7 @@ public:
 	virtual UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) override;
 
 #if WITH_EDITOR
-	virtual void CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
+	virtual void CreatePropertyCustomization(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets) override;
 #endif
 	//~ End IMediaStreamSchemeHandler
 
@@ -27,10 +27,10 @@ protected:
 	UMediaSource* CreateMediaSource(UObject* InOuter, const FString& InPath);
 
 #if WITH_EDITOR
-	void AddFileSelector(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InSourceGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils);
+	void AddFileSelector(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets);
 
-	EVisibility GetFileSelectorVisibility(TWeakPtr<IPropertyHandle> InPropertyHandleWeak) const;
+	EVisibility GetFileSelectorVisibility(TWeakObjectPtr<UMediaStream> InMediaStreamWeak) const;
 
-	void OnFilePicked(const FString& InFilePath, TWeakPtr<IPropertyHandle> InPropertyHandleWeak);
+	void OnFilePicked(const FString& InFilePath, TWeakObjectPtr<UMediaStream> InMediaStreamWeak);
 #endif
 };

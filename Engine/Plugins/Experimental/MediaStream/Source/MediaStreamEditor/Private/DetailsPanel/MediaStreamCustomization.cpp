@@ -1,119 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MediaStreamCustomization.h"
+#include "DetailsPanel/MediaStreamCustomization.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "IDetailGroup.h"
-#include "IMediaStreamPlayer.h"
-#include "MediaPlayerEditorModule.h"
+#include "IDetailChildrenBuilder.h"
 #include "MediaStream.h"
 #include "MediaStreamEditorSequencerLibrary.h"
 #include "MediaStreamEditorStyle.h"
-#include "MediaStreamEnums.h"
-#include "MediaStreamPlayerConfig.h"
-#include "Modules/ModuleManager.h"
-#include "Styling/StyleColors.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Layout/SBox.h"
+#include "MediaStreamWidgets.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "MediaStreamCustomization"
 
-class SMediaStreamRefreshSliderWidget : public SCompoundWidget
+namespace UE::MediaStreamEditor
 {
-	SLATE_BEGIN_ARGS(SMediaStreamRefreshSliderWidget) {}
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs, UMediaStream* InMediaStream)
-	{
-		MediaStreamWeak = InMediaStream;
-
-		SetCanTick(true);
-
-		ChildSlot
-		[
-			SAssignNew(Content, SBox)
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			[
-				CreateSlider()
-			]
-		];
-	}
-
-	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
-	{
-		SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
-
-		UMediaPlayer* MediaPlayer = GetMediaPlayer();
-		UMediaPlayer* CurrentMediaPlayer = MediaPlayerWeak.Get();
-
-		if (MediaPlayer != CurrentMediaPlayer)
-		{
-			Content->SetContent(CreateSlider());
-		}
-	}
-
-private:
-	TWeakObjectPtr<UMediaStream> MediaStreamWeak;
-	TWeakObjectPtr<UMediaPlayer> MediaPlayerWeak;
-	TSharedPtr<SBox> Content;
-
-	UMediaPlayer* GetMediaPlayer() const
-	{
-		UMediaStream* MediaStream = MediaStreamWeak.Get();
-
-		if (!MediaStream)
-		{
-			return nullptr;
-		}
-
-		IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface();
-
-		if (!MediaStreamPlayer)
-		{
-			return nullptr;
-		}
-
-		return MediaStreamPlayer->GetPlayer();
-	}
-
-	TSharedRef<SWidget> CreateSlider()
-	{
-		UMediaPlayer* MediaPlayer = GetMediaPlayer();
-
-		if (!MediaPlayer)
-		{
-			return SNullWidget::NullWidget;
-		}
-
-		IMediaPlayerEditorModule* MediaPlayerEditorModule = FModuleManager::LoadModulePtr<IMediaPlayerEditorModule>("MediaPlayerEditor");
-
-		if (!MediaPlayerEditorModule)
-		{
-			return SNullWidget::NullWidget;
-		}
-
-		MediaPlayerWeak = MediaPlayer;
-
-		TArray<TWeakObjectPtr<UMediaPlayer>> MediaPlayerList;
-		MediaPlayerList.Add(MediaPlayer);
-
-		const TSharedRef<IMediaPlayerSlider> MediaPlayerSlider = MediaPlayerEditorModule->CreateMediaPlayerSliderWidget(MediaPlayerList);
-
-		MediaPlayerSlider->SetSliderHandleColor(FSlateColor(EStyleColor::AccentBlue));
-		MediaPlayerSlider->SetVisibleWhenInactive(EVisibility::Visible);
-
-		return MediaPlayerSlider;
-	}
-};
-
-FMediaStreamCustomization::FMediaStreamCustomization()
-{
-}
 
 void FMediaStreamCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
@@ -136,20 +38,50 @@ void FMediaStreamCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailB
 		return;
 	}
 
-	IDetailCategoryBuilder& MediaStreamCategory = InDetailBuilder.EditCategory("Media Stream");
+	bool bHasValidPlayer = false;
 
-	AddControlControls(MediaStreamCategory);
+	if (TSharedPtr<IPropertyHandle> PlayerHandle = InDetailBuilder.GetProperty(UMediaStream::GetPlayerPropertyName()))
+	{
+		UObject* Player;
+
+		if (PlayerHandle->GetValue(Player) != FPropertyAccess::Result::Fail)
+		{
+			if (Player)
+			{
+				bHasValidPlayer = true;
+			}
+		}
+	}
+
+	if (bHasValidPlayer)
+	{
+		AddControlCategory(InDetailBuilder);
+	}
+
+	AddSourceCategory(InDetailBuilder);
+
+	if (bHasValidPlayer)
+	{
+		AddDetailsCategory(InDetailBuilder);
+		AddTextureCategory(InDetailBuilder);
+		AddCacheCategory(InDetailBuilder);
+		AddPlayerCategory(InDetailBuilder);
+	}
 }
 
-void FMediaStreamCustomization::AddControlControls(IDetailCategoryBuilder& InMediaStreamCategory)
+void FMediaStreamCustomization::AddControlCategory(IDetailLayoutBuilder& InDetailBuilder)
 {
-	IDetailGroup& ControlGroup = InMediaStreamCategory.AddGroup(TEXT("Control"), LOCTEXT("Control", "Control"));
+	UMediaStream* MediaStream = GetMediaStream();
 
-	TWeakPtr<FMediaStreamCustomization> WeakSelf = StaticCastWeakPtr<FMediaStreamCustomization>(AsWeak());
-	const ISlateStyle* Stream = &FMediaStreamEditorStyle::Get().Get();
+	if (!MediaStream)
+	{
+		return;
+	}
+
+	IDetailCategoryBuilder& ControlsCategory = InDetailBuilder.EditCategory("Media Controls");
 
 	// Add media player playback slider
-	ControlGroup.AddWidgetRow()
+	ControlsCategory.AddCustomRow(LOCTEXT("Track", "Track"))
 		.IsEnabled(TAttribute<bool>::CreateSPLambda(this, 
 			[this]()
 			{
@@ -161,523 +93,184 @@ void FMediaStreamCustomization::AddControlControls(IDetailCategoryBuilder& InMed
 				return false;
 			}))
 		[
-			SNew(SMediaStreamRefreshSliderWidget, GetMediaStream())
+			FMediaStreamWidgets::CreateTrackWidget(MediaStream)
 		];
 
 	// Add media control buttons.
-	ControlGroup.AddWidgetRow()
+	ControlsCategory.AddCustomRow(LOCTEXT("Controls", "Controls"))
 	[
-		SNew(SHorizontalBox)
+		FMediaStreamWidgets::CreateControlsWidget(MediaStream)
+	];
 
-		// Open button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.Visibility_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (MediaStream->HasValidSource())
-							{
-								if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-								{
-									if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
-									{
-										if (MediaPlayer->IsClosed())
-										{
-											return EVisibility::Visible;
-										}
+	TSharedPtr<IPropertyHandle> PlayerHandle = InDetailBuilder.GetProperty(UMediaStream::GetPlayerPropertyName());
+	TSharedPtr<IPropertyHandle> PlayerConfigHandle = PlayerHandle->GetChildHandle("PlayerConfig");
 
-										return EVisibility::Collapsed;
-									}
-								}
+	if (!PlayerConfigHandle.IsValid())
+	{
+		return;
+	}
 
-								return EVisibility::Visible;
-							}
-						}
-					}
+	if (TSharedPtr<IPropertyHandle> PlayerOnOpenHandle = PlayerHandle->GetChildHandle("bPlayOnOpen"))
+	{
+		ControlsCategory.AddProperty(PlayerOnOpenHandle);
+	}
 
-					return EVisibility::Collapsed;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-							{
-								MediaStreamPlayer->OpenSource();
-							}
-						}
+	if (TSharedPtr<IPropertyHandle> LoopingHandle = PlayerHandle->GetChildHandle("bLooping"))
+	{
+		ControlsCategory.AddProperty(LoopingHandle);
+	}
+}
 
-						return FReply::Handled();
-					}
+void FMediaStreamCustomization::AddSourceCategory(IDetailLayoutBuilder& InDetailBuilder)
+{
+	TSharedPtr<IPropertyHandle> SourceHandle = InDetailBuilder.GetProperty(UMediaStream::GetSourcePropertyName());
 
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(Stream->GetBrush("MediaStreamEditor.OpenMedia.Small"))
-				.ToolTipText(LOCTEXT("Open Media", "Opens the current media, if the source is valid."))
-			]
-		]
+	if (!SourceHandle.IsValid())
+	{
+		return;
+	}
 
-		// Close button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.Visibility_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (MediaStream->HasValidSource())
-							{
-								if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-								{
-									if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
-									{
-										if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
-										{
-											if (!MediaPlayer->IsClosed())
-											{
-												return EVisibility::Visible;
-											}
-										}
-									}
-								}
-							}
-						}
-					}
+	SourceHandle->MarkHiddenByCustomization();
 
-					return EVisibility::Collapsed;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-							{
-								MediaStreamPlayer->Close();
-							}
-						}
+	IDetailCategoryBuilder& SourceCategory = InDetailBuilder.EditCategory("Media Source");
 
-						return FReply::Handled();
-					}
+	TArray<UObject*> Outers;
+	SourceHandle->GetOuterObjects(Outers);
 
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(Stream->GetBrush("MediaStreamEditor.CloseMedia.Small"))
-				.ToolTipText(LOCTEXT("Close Media", "Closes the currently opened media."))
-			]
-		]
+	if (Outers.IsEmpty())
+	{
+		return;
+	}
 
-		// Rewind button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.IsEnabled_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
-							{
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->IsReady() &&
-										MediaPlayer->SupportsSeeking() &&
-										MediaPlayer->GetTime() > FTimespan::Zero();
-								}
-							}
-						}
-					}
+	UMediaStream* MediaStream = Cast<UMediaStream>(Outers[0]);
 
-					return false;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						Self->OnPlaybackSeek(EMediaStreamPlaybackSeek::Previous);
-						return FReply::Handled();
-					}
+	if (!MediaStream)
+	{
+		return;
+	}
 
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(Stream->GetBrush("MediaStreamEditor.RewindMedia.Small"))
-				.ToolTipText(LOCTEXT("Rewind", "Rewind the media to the beginning"))
-			]
-		]
+	const IMediaStreamSchemeHandler::FCustomWidgets WidgetRows = FMediaStreamWidgets::GenerateSourceSchemeRows(MediaStream);
 
-		// Reverse button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.IsEnabled_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
-							{
-								if (UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									const float Rate = FMath::Abs(MediaPlayer->GetRate());
+	if (WidgetRows.CustomRows.IsEmpty())
+	{
+		return;
+	}
 
-									return MediaPlayer->IsReady() && Self->IsRateSupported(Rate > 0 ? -Rate : -1.f);
-								}
-							}
-						}
-					}
-
-					return false;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						Self->OnChangePlaybackDirection(EMediaStreamPlaybackDirection::Backward);
-						return FReply::Handled();
-					}
-
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(Stream->GetBrush("MediaStreamEditor.ReverseMedia.Small"))
-				.ToolTipText(LOCTEXT("Reverse", "Reverse media playback"))
-			]
-		]
-
-		// Play button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.IsEnabled_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
-							{
-								// Is the player paused or fast forwarding/rewinding?
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->IsReady()
-										&& (!MediaPlayer->IsPlaying() || (MediaPlayer->GetRate() != 1.0f));
-								}
-							}
-						}
-					}
-
-					return false;
-				})
-			.Visibility_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-						{
-							return MediaPlayer->IsPlaying() ? EVisibility::Collapsed : EVisibility::Visible;
-						}
-					}
-
-					return EVisibility::Visible;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						Self->OnChangePlaybackState(EMediaStreamPlaybackState::Play);
-						return FReply::Handled();
-					}
-
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(Stream->GetBrush("MediaStreamEditor.PlayMedia.Small"))
-				.ToolTipText(LOCTEXT("Play", "Start media playback"))
-			]
-		]
-
-		// Pause button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.IsEnabled_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
-							{
-								if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
-								}
-							}
-						}
-					}
-
-					return false;
-				})
-			.Visibility_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (const UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-						{
-							const bool bIsVisible = MediaPlayer->CanPause() && !MediaPlayer->IsPaused();
-							return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
-						}
-					}
-
-					return EVisibility::Collapsed;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						Self->OnChangePlaybackState(EMediaStreamPlaybackState::Pause);
-						return FReply::Handled();
-					}
-
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(Stream->GetBrush("MediaStreamEditor.PauseMedia.Small"))
-				.ToolTipText(LOCTEXT("Pause", "Pause media playback"))
-			]
-		]
-
-		// Forward button.
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.IsEnabled_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							if (!FMediaStreamEditorSequencerLibrary::HasTrack(MediaStream))
-							{
-								if (UMediaPlayer* MediaPlayer = Self->GetMediaPlayer())
-								{
-									return MediaPlayer->IsReady();
-								}
-							}
-						}
-					}
-
-					return false;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						Self->OnPlaybackSeek(EMediaStreamPlaybackSeek::End);
-						return FReply::Handled();
-					}
-
-					return FReply::Unhandled();
-				})
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(Stream->GetBrush("MediaStreamEditor.ForwardMedia.Small"))
-				.RenderTransform(FSlateRenderTransform(TTransform2<float>(TQuat2<float>(PI), FVector2f(20.f, 20.f))))
-				.ToolTipText(LOCTEXT("Forward", "Fast forward media playback"))
-			]
-		]
-
-		// Add Media Track
-		+ SHorizontalBox::Slot()
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.IsEnabled_Lambda([WeakSelf]
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (UMediaStream* MediaStream = Self->GetMediaStream())
-						{
-							return FMediaStreamEditorSequencerLibrary::CanAddTrack(MediaStream);
-						}
-					}
-
-					return false;
-				})
-			.OnClicked_Lambda([WeakSelf]() -> FReply
-				{
-					if (const TSharedPtr<FMediaStreamCustomization> Self = WeakSelf.Pin())
-					{
-						if (Self->MediaStreamsList.Num() == 1)
-						{
-							if (UMediaStream* MediaStream = Self->MediaStreamsList[0].Get())
-							{
-								FMediaStreamEditorSequencerLibrary::AddTrack(MediaStream);
-							}
-						}
-					}
-
-					return FReply::Unhandled();
-				})
+	for (const IMediaStreamSchemeHandler::FWidgetRow& WidgetRow : WidgetRows.CustomRows)
+	{
+		SourceCategory.AddCustomRow(WidgetRow.Name)
+			.IsEnabled(WidgetRow.Enabled)
+			.Visibility(WidgetRow.Visibility)
+			.NameContent()
 			[
 				SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
-				.Text(LOCTEXT("AddTrack", "Add Track"))
+				.Text(WidgetRow.Name)
 			]
-		]
-	];
-}
-
-void FMediaStreamCustomization::OnChangePlaybackState(EMediaStreamPlaybackState InState)
-{
-	for (TWeakObjectPtr<UMediaStream>& MediaStreamPtr : MediaStreamsList)
-	{
-		if (UMediaStream* MediaStream = MediaStreamPtr.Get())
-		{
-			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-			{
-				if (MediaStreamPlayer->IsReadOnly())
-				{
-					continue;
-				}
-
-				switch (InState)
-				{
-					case EMediaStreamPlaybackState::Play:
-					{
-						const float RequestedRate = FMath::Abs(MediaStreamPlayer->GetPlayerConfig().Rate);
-
-						if (RequestedRate != MediaStreamPlayer->GetPlayerConfig().Rate)
-						{
-							FMediaStreamPlayerConfig PlayerConfig = MediaStreamPlayer->GetPlayerConfig();
-							PlayerConfig.Rate = RequestedRate;
-
-							MediaStreamPlayer->SetPlayerConfig(PlayerConfig);
-						}
-
-						MediaStreamPlayer->Play();
-						break;
-					}
-
-					case EMediaStreamPlaybackState::Pause:
-						MediaStreamPlayer->Pause();
-						break;
-				}
-			}
-		}
+			.ValueContent()
+			[
+				WidgetRow.Widget
+			];
 	}
 }
 
-void FMediaStreamCustomization::OnChangePlaybackDirection(EMediaStreamPlaybackDirection InDirection)
+void FMediaStreamCustomization::AddDetailsCategory(IDetailLayoutBuilder& InDetailBuilder)
 {
-	for (TWeakObjectPtr<UMediaStream>& MediaStreamPtr : MediaStreamsList)
+	IDetailCategoryBuilder& MediaDetailsCategory = InDetailBuilder.EditCategory("Media Details");
+
+	MediaDetailsCategory.AddCustomRow(LOCTEXT("Details", "Details"))
+		[
+			FMediaStreamWidgets::CreateTextureDetailsWidget(GetMediaStream())
+		];
+}
+
+void FMediaStreamCustomization::AddTextureCategory(IDetailLayoutBuilder& InDetailBuilder)
+{
+	TSharedPtr<IPropertyHandle> PlayerHandle = InDetailBuilder.GetProperty(UMediaStream::GetPlayerPropertyName());
+	TSharedPtr<IPropertyHandle> MediaTextureHandle = PlayerHandle->GetChildHandle("MediaTexture");
+	TSharedPtr<IPropertyHandle> TextureConfigHandle = PlayerHandle->GetChildHandle("TextureConfig");
+
+	if (!MediaTextureHandle.IsValid() && !TextureConfigHandle.IsValid())
 	{
-		if (UMediaStream* MediaStream = MediaStreamPtr.Get())
-		{
-			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-			{
-				if (MediaStreamPlayer->IsReadOnly())
-				{
-					continue;
-				}
+		return;
+	}
 
-				const float RequestedRate = FMath::Abs(MediaStreamPlayer->GetPlayerConfig().Rate)
-					* (InDirection == EMediaStreamPlaybackDirection::Forward ? 1.f : -1.f);
+	IDetailCategoryBuilder& MediaTextureCategory = InDetailBuilder.EditCategory("Media Texture");
 
-				if (RequestedRate != MediaStreamPlayer->GetPlayerConfig().Rate)
-				{
-					FMediaStreamPlayerConfig PlayerConfig = MediaStreamPlayer->GetPlayerConfig();
-					PlayerConfig.Rate = RequestedRate;
+	if (MediaTextureHandle.IsValid())
+	{
+		MediaTextureHandle->MarkHiddenByCustomization();
+		MediaTextureCategory.AddProperty(MediaTextureHandle);
+	}
 
-					MediaStreamPlayer->SetPlayerConfig(PlayerConfig);
-				}
-			}
-		}
+	if (TextureConfigHandle.IsValid())
+	{
+		TextureConfigHandle->MarkHiddenByCustomization();
+		MediaTextureCategory.AddProperty(TextureConfigHandle);
 	}
 }
 
-void FMediaStreamCustomization::OnPlaybackSeek(EMediaStreamPlaybackSeek InPosition)
+void FMediaStreamCustomization::AddCacheCategory(IDetailLayoutBuilder& InDetailBuilder)
 {
-	for (TWeakObjectPtr<UMediaStream>& MediaStreamPtr : MediaStreamsList)
+	TSharedPtr<IPropertyHandle> PlayerHandle = InDetailBuilder.GetProperty(UMediaStream::GetPlayerPropertyName());
+	TSharedPtr<IPropertyHandle> PlayerConfigHandle = PlayerHandle->GetChildHandle("PlayerConfig");
+
+	if (!PlayerConfigHandle.IsValid())
 	{
-		if (UMediaStream* MediaStream = MediaStreamPtr.Get())
+		return;
+	}
+
+	TSharedPtr<IPropertyHandle> CacheAheadHandle = PlayerConfigHandle->GetChildHandle("CacheAhead");
+	TSharedPtr<IPropertyHandle> CacheBehindHandle = PlayerConfigHandle->GetChildHandle("CacheBehind");
+	TSharedPtr<IPropertyHandle> CacheBehindGameHandle = PlayerConfigHandle->GetChildHandle("CacheBehindGame");
+
+	if (!CacheAheadHandle.IsValid() && !CacheBehindHandle.IsValid() && !CacheBehindGameHandle.IsValid())
+	{
+		return;
+	}
+
+	IDetailCategoryBuilder& MediaCacheCategory = InDetailBuilder.EditCategory("Media Cache");
+
+	if (CacheAheadHandle.IsValid())
+	{
+		CacheAheadHandle->MarkHiddenByCustomization();
+		MediaCacheCategory.AddProperty(CacheAheadHandle);
+	}
+
+	if (CacheBehindHandle.IsValid())
+	{
+		CacheBehindHandle->MarkHiddenByCustomization();
+		MediaCacheCategory.AddProperty(CacheBehindHandle);
+	}
+
+	if (CacheBehindGameHandle.IsValid())
+	{
+		CacheBehindGameHandle->MarkHiddenByCustomization();
+		MediaCacheCategory.AddProperty(CacheBehindGameHandle);
+	}
+}
+
+void FMediaStreamCustomization::AddPlayerCategory(IDetailLayoutBuilder& InDetailBuilder)
+{
+	TSharedPtr<IPropertyHandle> PlayerHandle = InDetailBuilder.GetProperty(UMediaStream::GetPlayerPropertyName());
+	PlayerHandle->MarkHiddenByCustomization();
+
+	IDetailCategoryBuilder& MediaPlayerCategory = InDetailBuilder.EditCategory("Media Player");
+
+	const TArray<FName> PropertyNames = {
+		"RequestedSeekFrame",
+		"PlaybackState",
+		"PlaylistIndex",
+		"PlayerConfig",
+		"bReadOnly"
+	};
+
+	for (const FName& PropertyName : PropertyNames)
+	{
+		if (TSharedPtr<IPropertyHandle> PropertyHandle = PlayerHandle->GetChildHandle(PropertyName))
 		{
-			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-			{
-				if (MediaStreamPlayer->IsReadOnly())
-				{
-					continue;
-				}
-
-				switch (InPosition)
-				{
-					case EMediaStreamPlaybackSeek::Previous:
-						MediaStreamPlayer->Previous();
-						break;
-
-					case EMediaStreamPlaybackSeek::Start:
-						MediaStreamPlayer->Rewind();
-						break;
-
-					case EMediaStreamPlaybackSeek::End:
-						MediaStreamPlayer->FastForward();
-						break;
-
-					case EMediaStreamPlaybackSeek::Next:
-						MediaStreamPlayer->Next();
-						break;
-				}
-			}
+			PropertyHandle->MarkHiddenByCustomization();
+			MediaPlayerCategory.AddProperty(PropertyHandle);
 		}
 	}
 }
@@ -695,57 +288,6 @@ UMediaStream* FMediaStreamCustomization::GetMediaStream() const
 	return nullptr;
 }
 
-UMediaPlayer* FMediaStreamCustomization::GetMediaPlayer() const
-{
-	for (const TWeakObjectPtr<UMediaStream>& MediaStreamPtr : MediaStreamsList)
-	{
-		if (UMediaStream* MediaStream = MediaStreamPtr.Get())
-		{
-			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-			{				
-				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
-				{
-					return MediaPlayer;
-				}
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-TArray<TWeakObjectPtr<UMediaPlayer>> FMediaStreamCustomization::GetMediaPlayers() const
-{
-	TArray<TWeakObjectPtr<UMediaPlayer>> MediaPlayers;
-	MediaPlayers.Reserve(MediaStreamsList.Num());
-
-	for (const TWeakObjectPtr<UMediaStream>& MediaStreamPtr : MediaStreamsList)
-	{
-		if (UMediaStream* MediaStream = MediaStreamPtr.Get())
-		{
-			if (IMediaStreamPlayer* MediaStreamPlayer = MediaStream->GetPlayer().GetInterface())
-			{
-				if (UMediaPlayer* MediaPlayer = MediaStreamPlayer->GetPlayer())
-				{
-					MediaPlayers.Add(MediaPlayer);
-				}
-			}
-		}
-	}
-
-	return MediaPlayers;
-}
-
-bool FMediaStreamCustomization::IsRateSupported(float InRate) const
-{
-	UMediaPlayer* MediaPlayer = GetMediaPlayer();
-
-	if (!MediaPlayer)
-	{
-		return false;
-	}
-
-	return MediaPlayer->SupportsRate(InRate, /* Unthinned */ true);
-}
+} // UE::MediaStreamEditor
 
 #undef LOCTEXT_NAMESPACE

@@ -11,10 +11,8 @@
 #include "MediaStreamSourceBlueprintLibrary.h"
 
 #if WITH_EDITOR
-#include "DetailLayoutBuilder.h"
-#include "DetailWidgetRow.h"
-#include "IDetailGroup.h"
 #include "PropertyCustomizationHelpers.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "Widgets/Text/STextBlock.h"
 #endif
 
@@ -102,55 +100,36 @@ UObject* FMediaStreamAssetSchemeHandler::ResolveAsset(const FString& InPath)
 }
 
 #if WITH_EDITOR
-void FMediaStreamAssetSchemeHandler::CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamAssetSchemeHandler::CreatePropertyCustomization(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
-	AddAssetSelector(InPropertyHandle, InDetailsGroup, InCustomizationUtils);
+	AddAssetSelector(InMediaStream, InOutCustomWidgets);
 }
 
-void FMediaStreamAssetSchemeHandler::AddAssetSelector(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InSourceGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamAssetSchemeHandler::AddAssetSelector(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
-	TWeakPtr<IPropertyHandle> PropertyHandleWeak = InPropertyHandle;
-
-	FMediaStreamSource* StreamSource = FMediaStreamSchemeHandlerLibrary::GetStreamSourcePtr(InPropertyHandle);
-
-	if (!StreamSource)
+	if (!IsValid(InMediaStream))
 	{
 		return;
 	}
 
-	TSharedPtr<IPropertyHandle> AssetProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaStreamSource, Object), /* Recurse */ false);
+	TWeakObjectPtr<UMediaStream> MediaStreamWeak = InMediaStream;
 
-	if (!AssetProperty.IsValid())
-	{
-		return;
-	}
-
-	FDetailWidgetRow& AssetSelectRow = InSourceGroup.AddWidgetRow();
-
-	AssetSelectRow.VisibilityAttr = TAttribute<EVisibility>::CreateSP(this, &FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility, PropertyHandleWeak);
-
-	AssetSelectRow.NameContent()
-	[
-		SNew(STextBlock)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Text(LOCTEXT("Asset", "Asset"))
-	];
-
-	AssetSelectRow.ValueContent()
-	[
+	InOutCustomWidgets.CustomRows.Add({
+		LOCTEXT("Asset", "Asset"),
 		SNew(SObjectPropertyEntryBox)
-		.ObjectPath_Static(&FMediaStreamSchemeHandlerLibrary::GetPath, PropertyHandleWeak)
-		.OnObjectChanged(this, &FMediaStreamAssetSchemeHandler::OnAssetSelected, PropertyHandleWeak)
-		.ThumbnailPool(InCustomizationUtils.GetThumbnailPool())
+		.ObjectPath_Static(&FMediaStreamSchemeHandlerLibrary::GetPath, MediaStreamWeak)
+		.OnObjectChanged(this, &FMediaStreamAssetSchemeHandler::OnAssetSelected, MediaStreamWeak)
+		.ThumbnailPool(UThumbnailManager::Get().GetSharedThumbnailPool())
 		.DisplayThumbnail(true)
-		.AllowedClass(UMediaSource::StaticClass())
-		.PropertyHandle(InPropertyHandle)
-	];
+		.AllowedClass(UMediaSource::StaticClass()),
+		/* Enabled */ true,
+		TAttribute<EVisibility>::CreateSP(this, &FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility, MediaStreamWeak)
+	});
 }
 
-EVisibility FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility(TWeakPtr<IPropertyHandle> InPropertyHandleWeak) const
+EVisibility FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility(TWeakObjectPtr<UMediaStream> InMediaStreamWeak) const
 {
-	if (FMediaStreamSchemeHandlerLibrary::GetScheme(InPropertyHandleWeak) == Scheme)
+	if (FMediaStreamSchemeHandlerLibrary::GetScheme(InMediaStreamWeak) == Scheme)
 	{
 		return EVisibility::Visible;
 	}
@@ -158,12 +137,9 @@ EVisibility FMediaStreamAssetSchemeHandler::GetAssetSelectorVisibility(TWeakPtr<
 	return EVisibility::Collapsed;
 }
 
-void FMediaStreamAssetSchemeHandler::OnAssetSelected(const FAssetData& InAssetData, TWeakPtr<IPropertyHandle> InPropertyHandleWeak)
+void FMediaStreamAssetSchemeHandler::OnAssetSelected(const FAssetData& InAssetData, TWeakObjectPtr<UMediaStream> InMediaStreamWeak)
 {
-	if (TSharedPtr<IPropertyHandle> PropertyHandle = InPropertyHandleWeak.Pin())
-	{
-		FMediaStreamSchemeHandlerLibrary::SetSource(PropertyHandle.ToSharedRef(), Scheme, InAssetData.GetSoftObjectPath().ToString());
-	}
+	FMediaStreamSchemeHandlerLibrary::SetSource(InMediaStreamWeak, Scheme, InAssetData.GetSoftObjectPath().ToString());
 }
 #endif
 

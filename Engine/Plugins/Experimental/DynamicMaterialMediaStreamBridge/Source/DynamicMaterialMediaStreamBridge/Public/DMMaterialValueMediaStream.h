@@ -41,6 +41,7 @@ public:
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual FString GetComponentPathComponent() const override;
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual FText GetComponentDescription() const override;
 	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual void PostEditorDuplicate(UDynamicMaterialModel* InMaterialModel, UDMMaterialComponent* InParent) override;
+	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual FSlateIcon GetComponentIcon() const override;
 	//~ End UDMMaterialComponent
 
 	//~ Begin UObject

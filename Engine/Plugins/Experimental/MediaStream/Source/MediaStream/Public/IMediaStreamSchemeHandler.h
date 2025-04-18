@@ -6,18 +6,19 @@
 
 #include "Containers/ContainersFwd.h"
 
+#if WITH_EDITOR
+#include "Layout/Visibility.h"
+#include "Misc/Attribute.h"
+#endif
+
 #include "IMediaStreamSchemeHandler.generated.h"
 
 class IPropertyHandle;
+class SWidget;
 class UMediaPlayer;
 class UMediaStream;
 struct FMediaStreamSource;
 struct FMediaStreamObjectHandlerCreatePlayerParams;
-
-#if WITH_EDITOR
-class IDetailGroup;
-class IPropertyTypeCustomizationUtils;
-#endif
 
 USTRUCT(BlueprintType)
 struct FMediaStreamSchemeHandlerCreatePlayerParams
@@ -42,7 +43,7 @@ struct FMediaStreamSchemeHandlerCreatePlayerParams
 	 * an existing player is not updated.
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Media Stream")
-	bool bCanOpenSource;
+	bool bCanOpenSource = true;
 
 	FMediaStreamObjectHandlerCreatePlayerParams operator<<(UObject* InMediaSource) const;
 };
@@ -72,7 +73,20 @@ public:
 	virtual UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) = 0;
 
 #if WITH_EDITOR
-	virtual void CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils) = 0;
+	struct FWidgetRow
+	{
+		FText Name;
+		TSharedRef<SWidget> Widget;
+		TAttribute<bool> Enabled = true;
+		TAttribute<EVisibility> Visibility = EVisibility::Visible;
+	};
+
+	struct FCustomWidgets
+	{
+		TArray<FWidgetRow> CustomRows;
+	};
+
+	virtual void CreatePropertyCustomization(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets) = 0;
 #endif
 };
 
@@ -83,9 +97,15 @@ public:
 	MEDIASTREAM_API static FMediaStreamSource* GetStreamSourcePtr(TWeakPtr<IPropertyHandle> InPropertyHandleWeak);
 
 	MEDIASTREAM_API static FName GetScheme(TWeakPtr<IPropertyHandle> InPropertyHandleWeak);
+	MEDIASTREAM_API static FName GetScheme(UMediaStream* InMediaStream);
+	MEDIASTREAM_API static FName GetScheme(TWeakObjectPtr<UMediaStream> InMediaStreamWeak);
 
 	MEDIASTREAM_API static FString GetPath(TWeakPtr<IPropertyHandle> InPropertyHandleWeak);
+	MEDIASTREAM_API static FString GetPath(UMediaStream* InMediaStream);
+	MEDIASTREAM_API static FString GetPath(TWeakObjectPtr<UMediaStream> InMediaStreamWeak);
 
 	MEDIASTREAM_API static void SetSource(TSharedRef<IPropertyHandle> InPropertyHandle, const FName& InScheme, const FString& InPath);
+	MEDIASTREAM_API static void SetSource(UMediaStream* InMediaStream, const FName& InScheme, const FString& InPath);
+	MEDIASTREAM_API static void SetSource(TWeakObjectPtr<UMediaStream> InMediaStreamWeak, const FName& InScheme, const FString& InPath);
 };
 #endif

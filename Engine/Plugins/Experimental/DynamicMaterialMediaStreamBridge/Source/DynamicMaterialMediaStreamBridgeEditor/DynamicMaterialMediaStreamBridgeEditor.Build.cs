@@ -24,6 +24,7 @@ public class DynamicMaterialMediaStreamBridgeEditor : ModuleRules
 				"DynamicMaterialEditor",
 				"DynamicMaterialMediaStreamBridge",
 				"MediaStream",
+				"MediaStreamEditor",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",

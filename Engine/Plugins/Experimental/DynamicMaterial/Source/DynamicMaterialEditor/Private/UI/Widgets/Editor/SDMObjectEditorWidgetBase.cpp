@@ -98,7 +98,7 @@ TSharedRef<SWidget> SDMObjectEditorWidgetBase::CreateWidget()
 
 	for (const FDMPropertyHandle& PropertyRow : PropertyRows)
 	{
-		const bool bHasValidCustomWidget = PropertyRow.ValueWidget.IsValid() && !PropertyRow.ValueName.IsNone() && PropertyRow.NameOverride.IsSet();
+		const bool bHasValidCustomWidget = PropertyRow.ValueWidget.IsValid() && !PropertyRow.ValueName.IsNone();
 
 		if (!PropertyRow.PreviewHandle.DetailTreeNode && !bHasValidCustomWidget)
 		{
@@ -266,10 +266,13 @@ void SDMObjectEditorWidgetBase::AddCustomRow(const TSharedRef<ICustomDetailsView
 	const TSharedRef<ICustomDetailsViewItem>& InParent, ECustomDetailsTreeInsertPosition InPosition, 
 	const FDMPropertyHandle& InPropertyRow)
 {
+	const FText RowDisplayName = InPropertyRow.NameOverride.Get(FText::GetEmpty());
+	const bool bIsWholeRow = !RowDisplayName.IsEmpty();
+
 	TSharedPtr<ICustomDetailsViewCustomItem> Item = InDetailsView->CreateCustomItem(
 		InParent,
 		InPropertyRow.ValueName,
-		InPropertyRow.NameOverride.GetValue(),
+		RowDisplayName,
 		InPropertyRow.NameToolTipOverride.Get(FText::GetEmpty())
 	);
 
@@ -278,24 +281,31 @@ void SDMObjectEditorWidgetBase::AddCustomRow(const TSharedRef<ICustomDetailsView
 		return;
 	}
 
-	Item->SetValueWidget(InPropertyRow.ValueWidget.ToSharedRef());
-
-	if (!InPropertyRow.bEnabled)
+	if (bIsWholeRow)
 	{
-		Item->AsItem()->SetEnabledOverride(false);
-
-		// Disable the expansion widgets (SNullWidget is treated as removing the override).
-		Item->SetExpansionWidget(SNew(SBox));
+		Item->SetWholeRowWidget(InPropertyRow.ValueWidget.ToSharedRef());
 	}
-
-	if (InPropertyRow.MaxWidth.IsSet())
+	else
 	{
-		Item->AsItem()->SetValueWidgetWidthOverride(InPropertyRow.MaxWidth);
-	}
+		Item->SetValueWidget(InPropertyRow.ValueWidget.ToSharedRef());
 
-	if (InPropertyRow.PreviewHandle.PropertyHandle.IsValid())
-	{
-		AddDetailTreeRowExtensionWidgets(InDetailsView, InPropertyRow, Item->AsItem(), InPropertyRow.PreviewHandle.PropertyHandle.ToSharedRef());
+		if (!InPropertyRow.bEnabled)
+		{
+			Item->AsItem()->SetEnabledOverride(false);
+
+			// Disable the expansion widgets (SNullWidget is treated as removing the override).
+			Item->SetExpansionWidget(SNew(SBox));
+		}
+
+		if (InPropertyRow.MaxWidth.IsSet())
+		{
+			Item->AsItem()->SetValueWidgetWidthOverride(InPropertyRow.MaxWidth);
+		}
+
+		if (InPropertyRow.PreviewHandle.PropertyHandle.IsValid())
+		{
+			AddDetailTreeRowExtensionWidgets(InDetailsView, InPropertyRow, Item->AsItem(), InPropertyRow.PreviewHandle.PropertyHandle.ToSharedRef());
+		}
 	}
 
 	InDetailsView->ExtendTree(InParent->GetItemId(), InPosition, Item->AsItem());

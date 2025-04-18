@@ -12,9 +12,6 @@
 #include "Misc/Paths.h"
 
 #if WITH_EDITOR
-#include "DetailLayoutBuilder.h"
-#include "DetailWidgetRow.h"
-#include "IDetailGroup.h"
 #include "Widgets/Input/SFilePathPicker.h"
 #include "Widgets/Text/STextBlock.h"
 #endif
@@ -105,7 +102,8 @@ FString FMediaStreamFileSchemeHandler::ResolveFilePath(const FString& InPath)
 	}
 
 	UE_LOG(LogMediaStream, Error, TEXT("Invalid File Path in FMediaStreamFileSchemeHandler::ResolveFilePath [%s]"), *InPath);
-	return "";
+
+	return FString();
 }
 
 UMediaSource* FMediaStreamFileSchemeHandler::CreateMediaSource(UObject* InOuter, const FString& InPath)
@@ -129,42 +127,38 @@ UMediaSource* FMediaStreamFileSchemeHandler::CreateMediaSource(UObject* InOuter,
 }
 
 #if WITH_EDITOR
-void FMediaStreamFileSchemeHandler::CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamFileSchemeHandler::CreatePropertyCustomization(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
-	AddFileSelector(InPropertyHandle, InDetailsGroup, InCustomizationUtils);
+	AddFileSelector(InMediaStream, InOutCustomWidgets);
 }
 
-void FMediaStreamFileSchemeHandler::AddFileSelector(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InSourceGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamFileSchemeHandler::AddFileSelector(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
-	TWeakPtr<IPropertyHandle> PropertyHandleWeak = InPropertyHandle;
+	if (!IsValid(InMediaStream))
+	{
+		return;
+	}
 
-	FDetailWidgetRow& FilePathRow = InSourceGroup.AddWidgetRow();
+	TWeakObjectPtr<UMediaStream> MediaStreamWeak = InMediaStream;
 
-	FilePathRow.VisibilityAttr = TAttribute<EVisibility>::CreateSP(this, &FMediaStreamFileSchemeHandler::GetFileSelectorVisibility, PropertyHandleWeak);
-
-	FilePathRow.NameContent()
-	[
-		SNew(STextBlock)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Text(LOCTEXT("FilePath", "File Path"))
-	];
-
-	FilePathRow.ValueContent()
-	[
+	InOutCustomWidgets.CustomRows.Add({
+		LOCTEXT("FilePath", "File Path"),
 		SNew(SFilePathPicker)
 		.BrowseButtonImage(FAppStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
 		.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 		.BrowseButtonToolTip(LOCTEXT("FileButtonToolTipText", "Choose a file from this computer"))
 		.BrowseTitle(LOCTEXT("PropertyEditorTitle", "File picker..."))
-		.FilePath_Static(&FMediaStreamSchemeHandlerLibrary::GetPath, PropertyHandleWeak)
+		.FilePath_Static(&FMediaStreamSchemeHandlerLibrary::GetPath, MediaStreamWeak)
 		.FileTypeFilter(TEXT("All files (*.*)|*.*"))
-		.OnPathPicked(this, &FMediaStreamFileSchemeHandler::OnFilePicked, PropertyHandleWeak)
-	];
+		.OnPathPicked(this, &FMediaStreamFileSchemeHandler::OnFilePicked, MediaStreamWeak),
+		/* Enabled */ true,
+		TAttribute<EVisibility>::CreateSP(this, &FMediaStreamFileSchemeHandler::GetFileSelectorVisibility, MediaStreamWeak)
+	});
 }
 
-EVisibility FMediaStreamFileSchemeHandler::GetFileSelectorVisibility(TWeakPtr<IPropertyHandle> InPropertyHandleWeak) const
+EVisibility FMediaStreamFileSchemeHandler::GetFileSelectorVisibility(TWeakObjectPtr<UMediaStream> InMediaStreamWeak) const
 {
-	if (FMediaStreamSchemeHandlerLibrary::GetScheme(InPropertyHandleWeak) == Scheme)
+	if (FMediaStreamSchemeHandlerLibrary::GetScheme(InMediaStreamWeak) == Scheme)
 	{
 		return EVisibility::Visible;
 	}
@@ -172,12 +166,9 @@ EVisibility FMediaStreamFileSchemeHandler::GetFileSelectorVisibility(TWeakPtr<IP
 	return EVisibility::Collapsed;
 }
 
-void FMediaStreamFileSchemeHandler::OnFilePicked(const FString& InFilePath, TWeakPtr<IPropertyHandle> InPropertyHandleWeak)
+void FMediaStreamFileSchemeHandler::OnFilePicked(const FString& InFilePath, TWeakObjectPtr<UMediaStream> InMediaStreamWeak)
 {
-	if (TSharedPtr<IPropertyHandle> PropertyHandle = InPropertyHandleWeak.Pin())
-	{
-		FMediaStreamSchemeHandlerLibrary::SetSource(PropertyHandle.ToSharedRef(), Scheme, InFilePath);
-	}
+	FMediaStreamSchemeHandlerLibrary::SetSource(InMediaStreamWeak, Scheme, InFilePath);
 }
 
 #endif

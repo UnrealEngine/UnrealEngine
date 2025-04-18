@@ -15,12 +15,16 @@ class IMediaStreamPlayer;
 /**
  * Media Stream. Provides an agnostic interface between controllers and players.
  */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, ClassGroup = "Media Stream", DefaultToInstanced)
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, ClassGroup = "Media Stream", DefaultToInstanced, 
+	PrioritizeCategories = (MediaStream, MediaControls, MediaSource, MediaDetails, MediaTexture, MediaCache, MediaPlayer))
 class UMediaStream : public UObject, public IMediaPlayerProxyInterface
 {
 	GENERATED_BODY()
 
 public:
+	MEDIASTREAM_API static FName GetSourcePropertyName();
+	MEDIASTREAM_API static FName GetPlayerPropertyName();
+
 	virtual ~UMediaStream() override = default;
 
 	/**
@@ -95,7 +99,7 @@ public:
 	//~ End IMediaPlayerProxyInterface
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media Stream")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media Source")
 	FMediaStreamSource Source;
 
 	/**

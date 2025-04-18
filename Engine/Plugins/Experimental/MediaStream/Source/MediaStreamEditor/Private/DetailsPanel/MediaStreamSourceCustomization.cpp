@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MediaStreamSourceCustomization.h"
+#include "DetailsPanel/MediaStreamSourceCustomization.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "IDetailGroup.h"
 #include "IMediaStreamSchemeHandler.h"
 #include "MediaStream.h"
@@ -16,42 +17,28 @@
 
 #define LOCTEXT_NAMESPACE "MediaStreamSourceCustomization"
 
-FMediaStreamSourceCustomization::FMediaStreamSourceCustomization()
+namespace UE::MediaStreamEditor
 {
-}
 
-void FMediaStreamSourceCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow,
-	IPropertyTypeCustomizationUtils& InCustomizationUtils)
+IMediaStreamSchemeHandler::FCustomWidgets FMediaStreamSourceCustomization::Customize(UMediaStream* InMediaStream)
 {
-}
-
-void FMediaStreamSourceCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder,
-	IPropertyTypeCustomizationUtils& InCustomizationUtils)
-{
-	PropertyHandle = InPropertyHandle;
-
-	if (!FMediaStreamSchemeHandlerLibrary::GetStreamSourcePtr(InPropertyHandle))
+	if (!IsValid(InMediaStream))
 	{
-		return;
+		return {};
 	}
 
-	IDetailGroup& SourceGroup = InChildBuilder.AddGroup(TEXT("Source"), LOCTEXT("Source", "Source"));
+	MediaStream = InMediaStream;
 
-	AddSourceSchemeSelector(SourceGroup, InCustomizationUtils);
-	AddSchemeCustomizations(InPropertyHandle, SourceGroup, InCustomizationUtils);
+	IMediaStreamSchemeHandler::FCustomWidgets CustomWidgets;
+
+	AddSourceSchemeSelector(CustomWidgets);
+	AddSchemeCustomizations(CustomWidgets);
+
+	return CustomWidgets;
 }
 
-void FMediaStreamSourceCustomization::AddSourceSchemeSelector(IDetailGroup& InSourceGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamSourceCustomization::AddSourceSchemeSelector(IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
-	FDetailWidgetRow& SourceSchemeRow = InSourceGroup.AddWidgetRow();
-
-	SourceSchemeRow.NameContent()
-	[
-		SNew(STextBlock)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Text(LOCTEXT("SourceSchemeName", "Source Scheme"))
-	];
-
 	TSharedRef<SGridPanel> SchemeSelector = MakeShared<SGridPanel>();
 
 	AddSourceSchemeSelectRow(SchemeSelector, 0, TEXT("None"));
@@ -71,14 +58,16 @@ void FMediaStreamSourceCustomization::AddSourceSchemeSelector(IDetailGroup& InSo
 	}
 	 */
 
-	SourceSchemeRow.ValueContent()
-	[
+	InOutCustomWidgets.CustomRows.Add({
+		LOCTEXT("SourceSchemeName", "Source Scheme"),
 		SchemeSelector
-	];
+	});
 }
 
 void FMediaStreamSourceCustomization::AddSourceSchemeSelectRow(TSharedRef<SGridPanel> InContainer, int32 InRow, const FName& InName)
 {
+	TWeakObjectPtr<UMediaStream> MediaStreamWeak = MediaStream;
+
 	InContainer->AddSlot(0, InRow)
 		.HAlign(EHorizontalAlignment::HAlign_Left)
 		.VAlign(EVerticalAlignment::VAlign_Center)
@@ -86,8 +75,8 @@ void FMediaStreamSourceCustomization::AddSourceSchemeSelectRow(TSharedRef<SGridP
 		[
 			SNew(SCheckBox)
 			.Style(FAppStyle::Get(), "Menu.RadioButton")
-			.IsChecked(this, &FMediaStreamSourceCustomization::GetSourceCheckBoxState, InName)
-			.OnCheckStateChanged(this, &FMediaStreamSourceCustomization::OnSourceCheckBoxStateChanged, InName)
+			.IsChecked_Static(&FMediaStreamSourceCustomization::GetSourceCheckBoxState, MediaStreamWeak, InName)
+			.OnCheckStateChanged_Static(&FMediaStreamSourceCustomization::OnSourceCheckBoxStateChanged, MediaStreamWeak, InName)
 		];
 
 	InContainer->AddSlot(1, InRow)
@@ -108,41 +97,38 @@ void FMediaStreamSourceCustomization::AddSourceSchemeSelectRow(TSharedRef<SGridP
 		];
 }
 
-ECheckBoxState FMediaStreamSourceCustomization::GetSourceCheckBoxState(FName InSourceScheme) const
+ECheckBoxState FMediaStreamSourceCustomization::GetSourceCheckBoxState(TWeakObjectPtr<UMediaStream> InMediaStreamWeak, FName InSourceScheme)
 {
-	return FMediaStreamSchemeHandlerLibrary::GetScheme(PropertyHandle) == InSourceScheme
-		? ECheckBoxState::Checked
-		: ECheckBoxState::Unchecked;
+	if (UMediaStream* MediaStream = InMediaStreamWeak.Get())
+	{
+		if (MediaStream->GetSource().Scheme == InSourceScheme )
+		{
+			return ECheckBoxState::Checked;
+		}
+	}
+
+	return ECheckBoxState::Unchecked;
 }
 
-void FMediaStreamSourceCustomization::OnSourceCheckBoxStateChanged(ECheckBoxState InState, FName InSourceScheme)
+void FMediaStreamSourceCustomization::OnSourceCheckBoxStateChanged(ECheckBoxState InState, TWeakObjectPtr<UMediaStream> InMediaStreamWeak, FName InSourceScheme)
 {
-	if (PropertyHandle.IsValid())
+	if (UMediaStream* MediaStream = InMediaStreamWeak.Get())
 	{
-		FMediaStreamSchemeHandlerLibrary::SetSource(PropertyHandle.ToSharedRef(), InSourceScheme, "");
+		FMediaStreamSchemeHandlerLibrary::SetSource(MediaStream, InSourceScheme, "");
 	}
 }
 
-FReply FMediaStreamSourceCustomization::OnSourceSchemeButtonClicked(const FName& InSourceScheme)
-{
-	if (PropertyHandle.IsValid())
-	{
-		FMediaStreamSchemeHandlerLibrary::SetSource(PropertyHandle.ToSharedRef(), InSourceScheme, "");
-	}
-
-	return FReply::Handled();
-}
-
-void FMediaStreamSourceCustomization::AddSchemeCustomizations(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InSourceGroup,
-	IPropertyTypeCustomizationUtils& InCustomizationUtils)
+void FMediaStreamSourceCustomization::AddSchemeCustomizations(IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets)
 {
 	const FMediaStreamSchemeHandlerManager& Manager = FMediaStreamSchemeHandlerManager::Get();
 	const TArray<FName> Schemes = Manager.GetSchemeHandlerNames();
 
 	for (const FName& Scheme : Schemes)
 	{
-		Manager.GetHandlerTypeForScheme(Scheme)->CreatePropertyCustomization(InPropertyHandle, InSourceGroup, InCustomizationUtils);
+		Manager.GetHandlerTypeForScheme(Scheme)->CreatePropertyCustomization(MediaStream, InOutCustomWidgets);
 	}
 }
+
+} // UE::MediaStreamEditor
 
 #undef LOCTEXT_NAMESPACE

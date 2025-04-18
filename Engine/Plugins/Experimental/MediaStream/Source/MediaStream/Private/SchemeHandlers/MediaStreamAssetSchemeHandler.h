@@ -21,7 +21,7 @@ public:
 	virtual UMediaPlayer* CreateOrUpdatePlayer(const FMediaStreamSchemeHandlerCreatePlayerParams& InParams) override;
 
 #if WITH_EDITOR
-	virtual void CreatePropertyCustomization(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InDetailsGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
+	virtual void CreatePropertyCustomization(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets) override;
 #endif
 	//~ End IMediaStreamSchemeHandler
 
@@ -29,10 +29,10 @@ protected:
 	UObject* ResolveAsset(const FString& InPath);
 
 #if WITH_EDITOR
-	void AddAssetSelector(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailGroup& InSourceGroup, IPropertyTypeCustomizationUtils& InCustomizationUtils);
+	void AddAssetSelector(UMediaStream* InMediaStream, IMediaStreamSchemeHandler::FCustomWidgets& InOutCustomWidgets);
 
-	EVisibility GetAssetSelectorVisibility(TWeakPtr<IPropertyHandle> InPropertyHandleWeak) const;
+	EVisibility GetAssetSelectorVisibility(TWeakObjectPtr<UMediaStream> InMediaStreamWeak) const;
 
-	void OnAssetSelected(const FAssetData& InAssetData, TWeakPtr<IPropertyHandle> InPropertyHandleWeak);
+	void OnAssetSelected(const FAssetData& InAssetData, TWeakObjectPtr<UMediaStream> InMediaStreamWeak);
 #endif
 };

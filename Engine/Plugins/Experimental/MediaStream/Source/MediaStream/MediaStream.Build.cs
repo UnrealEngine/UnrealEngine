@@ -36,7 +36,8 @@ public class MediaStream : ModuleRules
 					"DesktopWidgets",
 					"PropertyEditor",
 					"Slate",
-					"SlateCore"
+					"SlateCore",
+					"UnrealEd"
 				}
 			);
 		}

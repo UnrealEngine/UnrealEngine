@@ -9,7 +9,8 @@
 class IMediaStreamPlayer;
 class UMediaStream;
 
-UCLASS(BlueprintType, MinimalAPI)
+UCLASS(BlueprintType, MinimalAPI,
+	PrioritizeCategories = (MediaStream, MediaControls, MediaSource, MediaDetails, MediaTexture, MediaCache, MediaPlayer))
 class UMediaStreamComponent : public UStaticMeshComponent
 {
 	GENERATED_BODY()
