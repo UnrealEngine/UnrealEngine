@@ -682,7 +682,7 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 	ImmutableState.SkeletalMeshInfos = InArgs._SkelMeshInfos;
 	ImmutableState.DebugInfos = InArgs._DebugInfos;
 	
-	check(Trajectories.Num() == ImmutableState.SkeletalMeshInfos.Num() && ImmutableState.SkeletalMeshInfos.Num() == ImmutableState.DebugInfos.Num())	
+	check(Trajectories.Num() == ImmutableState.DebugInfos.Num())
 	
 	// Export configuration settings.
 	FName Name = FName("TrajectoryExportDetails");
@@ -973,7 +973,8 @@ TSharedRef<SWidget> SExportTrajectoriesWindow::OnGetTrajectoryPickerMenuContent(
 
 		UIAction.CanExecuteAction = FCanExecuteAction::CreateLambda([i, this]()
 		{
-			return Trajectories[i].IsValid();
+			const bool bHasAnyData = !Trajectories[i].Samples.IsEmpty() && !Trajectories[i].Poses.IsEmpty();
+			return Trajectories[i].IsValid() && bHasAnyData;
 		});
 		
 		UIAction.ExecuteAction = FExecuteAction::CreateLambda([i, this]()

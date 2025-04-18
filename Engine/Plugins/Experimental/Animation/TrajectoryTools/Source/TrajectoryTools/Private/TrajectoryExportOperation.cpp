@@ -342,6 +342,12 @@ void UTrajectoryExportOperation::ExportDataToAssets(const FTrajectoryExportConte
 			// Convert from component space to local space.
 			for (int32 BoneIndex = NumBones - 1; BoneIndex > 0; --BoneIndex)
 			{
+			    // @todo: temporary to avoid crashing due to VB not being taken into account since we are using raw parent indices. Need to properly handle this.
+				if (BoneIndex >= RefSkeleton.GetRawBoneNum())
+				{
+					continue;
+				}
+				
 				const int32 ParentIndex = RefSkeleton.GetRawParentIndex(BoneIndex);
 				if (ParentIndex != INDEX_NONE)
 				{
