@@ -397,15 +397,15 @@ void FillPlaybackMenu(UToolMenu* InMenu)
 
 	if (UAnimViewportContext* const AnimViewportContext = InMenu->FindContext<UAnimViewportContext>())
 	{
-		if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScenePinned =
-				AnimViewportContext->AnimationEditorPreviewScene.Pin())
+		if (TSharedPtr<IPersonaPreviewScene> PreviewScenePinned =
+				AnimViewportContext->PersonaPreviewScene.Pin())
 		{
 			TSharedPtr<SWidget> AnimSpeedWidget =
 				SNew(UE::AnimationEditor::SCustomAnimationSpeedSetting)
 					.CustomSpeed_Lambda(
 						[PreviewSceneWeak = PreviewScenePinned.ToWeakPtr()]()
 						{
-							if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScenePinned = PreviewSceneWeak.Pin())
+							if (TSharedPtr<IPersonaPreviewScene> PreviewScenePinned = PreviewSceneWeak.Pin())
 							{
 								return PreviewScenePinned->GetCustomAnimationSpeed();
 							}
@@ -416,7 +416,7 @@ void FillPlaybackMenu(UToolMenu* InMenu)
 					.OnCustomSpeedChanged_Lambda(
 						[PreviewSceneWeak = PreviewScenePinned.ToWeakPtr()](float InCustomSpeed)
 						{
-							if (TSharedPtr<FAnimationEditorPreviewScene> PreviewScenePinned = PreviewSceneWeak.Pin())
+							if (TSharedPtr<IPersonaPreviewScene> PreviewScenePinned = PreviewSceneWeak.Pin())
 							{
 								return PreviewScenePinned->SetCustomAnimationSpeed(InCustomSpeed);
 							}
@@ -1452,10 +1452,10 @@ void UE::AnimationEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
 	);
 }
 
-FText UE::AnimationEditor::GetPlaybackMenuLabel(const TWeakPtr<FAnimationEditorPreviewScene>& InAnimationEditorPreviewScene)
+FText UE::AnimationEditor::GetPlaybackMenuLabel(const TWeakPtr<IPersonaPreviewScene>& InPersonaPreviewScene)
 {
 	FText Label = LOCTEXT("PlaybackError", "Error");
-	if (const TSharedPtr<FAnimationEditorPreviewScene>& AnimationEditorPreviewScene = InAnimationEditorPreviewScene.Pin())
+	if (const TSharedPtr<IPersonaPreviewScene>& AnimationEditorPreviewScene = InPersonaPreviewScene.Pin())
 	{
 		for (int i = 0; i < EAnimationPlaybackSpeeds::NumPlaybackSpeeds; ++i)
 		{
@@ -1491,7 +1491,7 @@ FToolMenuEntry UE::AnimationEditor::CreatePlaybackSubmenu()
 				{
 					// Label updates based on currently selected LOD
 					const TAttribute<FText> Label = TAttribute<FText>::CreateLambda(
-						[PreviewSceneWeak = AnimViewportContext->AnimationEditorPreviewScene]()
+						[PreviewSceneWeak = AnimViewportContext->PersonaPreviewScene]()
 						{
 							return GetPlaybackMenuLabel(PreviewSceneWeak);
 						}
@@ -1550,7 +1550,7 @@ TSharedRef<SWidget> UE::AnimationEditor::GeneratePlaybackMenu(
 		if (TSharedPtr<FAnimationEditorPreviewScene> AnimationPreviewScenePinned = InAnimationEditorPreviewScene.Pin())
 		{
 			MenuContext.AppendCommandList(AnimationPreviewScenePinned->GetCommandList());
-			ContextObject->AnimationEditorPreviewScene = AnimationPreviewScenePinned;
+			ContextObject->PersonaPreviewScene = AnimationPreviewScenePinned;
 		}
 	}
 

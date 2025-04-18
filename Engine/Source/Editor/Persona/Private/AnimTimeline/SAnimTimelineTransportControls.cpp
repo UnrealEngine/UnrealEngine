@@ -72,7 +72,7 @@ void SAnimTimelineTransportControls::Construct(const FArguments& InArgs, const T
 		{
 			MenuContext.AppendCommandList(PreviewScene->GetCommandList());
 			UAnimViewportContext* const ContextObject = NewObject<UAnimViewportContext>();
-			ContextObject->AnimationEditorPreviewScene = PreviewScene;
+			ContextObject->PersonaPreviewScene = PreviewScene;
 			MenuContext.AddObject(ContextObject);
 		}
 

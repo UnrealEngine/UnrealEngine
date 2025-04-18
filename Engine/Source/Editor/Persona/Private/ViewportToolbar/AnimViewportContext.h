@@ -12,5 +12,5 @@ class UAnimViewportContext : public UObject
 
 public:
 	TWeakPtr<SAnimationEditorViewportTabBody> ViewportTabBody;
-	TWeakPtr<FAnimationEditorPreviewScene> AnimationEditorPreviewScene;
+	TWeakPtr<IPersonaPreviewScene> PersonaPreviewScene;
 };

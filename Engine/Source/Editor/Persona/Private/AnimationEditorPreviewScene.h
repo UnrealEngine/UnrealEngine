@@ -375,19 +375,19 @@ public:
 	TOptional<float> GetCurrentTime() const;
 
 	/** Set the current custom animation playback speed */
-	void SetCustomAnimationSpeed(float InAnimationSpeed);
+	virtual void SetCustomAnimationSpeed(float InAnimationSpeed) override;
 
 	/** Get the current custom animation playback speed */
-	float GetCustomAnimationSpeed() const;
+	virtual float GetCustomAnimationSpeed() const override;
 
 	/** Retrieve the current animation playback speed mode */
-	EAnimationPlaybackSpeeds::Type GetAnimationPlaybackSpeedMode() const;
+	virtual  EAnimationPlaybackSpeeds::Type GetAnimationPlaybackSpeedMode() const override;
 
 	/** Set the playback speed mode */
-	void SetAnimationPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode);
+	virtual void SetAnimationPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode) override;
 
 	/** Function to return whether the supplied playback speed is the current active one */
-	bool IsPlaybackSpeedSelected(int32 InPlaybackSpeedMode) const;
+	virtual bool IsPlaybackSpeedSelected(int32 InPlaybackSpeedMode) const override;
 
 	/** Return the list of commands of the preview scene which are bound to delegates */
 	TSharedPtr<FUICommandList_Pinnable> GetPinnedCommandList() const;

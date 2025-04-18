@@ -12,6 +12,9 @@
 #include "AnimationEditorPreviewScene.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/AnimSequenceHelpers.h"
+#include "ViewportToolbar/AnimationEditorMenus.h"
+#include "ViewportToolbar/AnimViewportContext.h"
+#include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "AnimationScrubPanel"
 
@@ -26,9 +29,11 @@ void SAnimationScrubPanel::Construct( const SAnimationScrubPanel::FArguments& In
 	
 	PreviewScenePtr = InPreviewScene;
 
+	TSharedPtr<SHorizontalBox> HorizontalBox;
+
 	this->ChildSlot
 	[
-		SNew(SHorizontalBox)
+		SAssignNew(HorizontalBox, SHorizontalBox)
 		.AddMetaData<FTagMetaData>(TEXT("AnimScrub.Scrub"))
 		+SHorizontalBox::Slot()
 		.HAlign(HAlign_Fill) 
@@ -69,6 +74,35 @@ void SAnimationScrubPanel::Construct( const SAnimationScrubPanel::FArguments& In
 			.IsRealtimeStreamingMode(this, &SAnimationScrubPanel::IsRealtimeStreamingMode)
 		]
 	];
+	
+	{
+		const FName MenuName = "AnimationEditor.Scrub.PlaybackMenu";
+		if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
+		{
+			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
+			Menu->MenuType = EMultiBoxType::SlimHorizontalToolBar;
+			
+			FToolMenuSection& UnnamedSection = Menu->AddSection(NAME_None);
+			UnnamedSection.AddEntry(UE::AnimationEditor::CreatePlaybackSubmenu());
+		}
+		
+		FToolMenuContext MenuContext;
+		{
+			MenuContext.AppendCommandList(InPreviewScene->GetCommandList());
+			UAnimViewportContext* const ContextObject = NewObject<UAnimViewportContext>();
+			ContextObject->PersonaPreviewScene = InPreviewScene;
+			MenuContext.AddObject(ContextObject);
+		}
+
+		// clang-format off
+		HorizontalBox->AddSlot()
+		.HAlign(HAlign_Right)
+		.AutoWidth()
+		[
+			UToolMenus::Get()->GenerateWidget(MenuName, MenuContext)
+		];
+		// clang-format on
+	}
 }
 
 FReply SAnimationScrubPanel::OnClick_Forward_Step()

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IPersonaPreviewScene.h"
 #include "Widgets/SCompoundWidget.h"
 #include "ToolMenuMisc.h"
 
@@ -54,5 +55,5 @@ void ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName);
 
 FToolMenuEntry CreatePlaybackSubmenu();
 TSharedRef<SWidget> GeneratePlaybackMenu(const TWeakPtr<FAnimationEditorPreviewScene>& InAnimationEditorPreviewScene, const TArray<TSharedPtr<FExtender>>& InExtenders);
-FText GetPlaybackMenuLabel(const TWeakPtr<FAnimationEditorPreviewScene>& InAnimationEditorPreviewScene);
+FText GetPlaybackMenuLabel(const TWeakPtr<IPersonaPreviewScene>& InPersonaPreviewScene);
 } // namespace UE::AnimationEditor

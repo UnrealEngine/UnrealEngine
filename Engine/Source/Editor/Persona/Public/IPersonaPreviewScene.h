@@ -8,6 +8,7 @@
 #include "Types/SlateEnums.h"
 #include "Animation/AnimBlueprint.h"
 #include "PersonaSelectionProxies.h"
+#include "AnimationEditorTypes.h"
 
 class UAnimationAsset;
 class UDebugSkelMeshComponent;
@@ -332,5 +333,20 @@ public:
 	 * detached from other Persona components (eg. skeleton list).
 	 */
 	virtual void SetEditableSkeleton(TSharedPtr<IEditableSkeleton> InEditableSkeleton) = 0;
+	
+	/** Set the current custom animation playback speed */
+	virtual void SetCustomAnimationSpeed(float InAnimationSpeed) = 0;
+
+	/** Get the current custom animation playback speed */
+	virtual float GetCustomAnimationSpeed() const = 0;
+
+	/** Retrieve the current animation playback speed mode */
+	virtual EAnimationPlaybackSpeeds::Type GetAnimationPlaybackSpeedMode() const = 0;
+
+	/** Set the playback speed mode */
+	virtual void SetAnimationPlaybackSpeedMode(EAnimationPlaybackSpeeds::Type InMode) = 0;
+
+	/** Function to return whether the supplied playback speed is the current active one */
+	virtual bool IsPlaybackSpeedSelected(int32 InPlaybackSpeedMode) const = 0;
 };
 
