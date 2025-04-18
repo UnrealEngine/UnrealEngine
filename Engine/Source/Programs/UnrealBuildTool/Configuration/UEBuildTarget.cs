@@ -2989,6 +2989,13 @@ namespace UnrealBuildTool
 			// Add any toolchain dependencies
 			TargetToolChain.GetExternalDependencies(Makefile.ExternalDependencies);
 
+			// Add any relevent platform sdk info
+			IEnumerable<UnrealTargetPlatform> SdkPlatforms = Rules.Type == TargetType.Editor || Rules.Type == TargetType.Program ? UnrealTargetPlatform.GetValidPlatforms() : [BuildHostPlatform.Current.Platform, Rules.Platform];
+			foreach (UnrealTargetPlatform platform in SdkPlatforms.Distinct())
+			{
+				Makefile.PlatformSDKInfo.Add(platform.ToString(), UEBuildPlatformSDK.GetSDKForPlatform(platform.ToString())?.GetAllSDKInfo().ToString() ?? String.Empty);
+			}
+
 			// Write a header containing public definitions for this target
 			if (Rules.ExportPublicHeader != null)
 			{
