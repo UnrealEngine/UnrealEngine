@@ -19,8 +19,10 @@ namespace OXRVisionOS
 
 		TEXT("GripL"),
 		TEXT("AimL"),
+		TEXT("GripSurfaceL"),
 		TEXT("GripR"),
 		TEXT("AimR"),
+		TEXT("GripSurfaceR"),
 		TEXT("HMDPose"),
 
 //		TEXT("GazePose"),

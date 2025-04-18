@@ -29,8 +29,10 @@ enum class EOXRVisionOSControllerButton : int32
 	/** Pose inputs, handled by OXRVisionOSTracker **/
 	GripL = TotalButtonCount,
 	AimL,
+	GripSurfaceL,
 	GripR,
 	AimR,
+	GripSurfaceR,
 	HMDPose,
 
 	/** The eye tracking input **/

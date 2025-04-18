@@ -30,6 +30,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "OpenXR visionOS", Meta = (DisplayName = "Grip Pose Adjustment"))
 	FRotator OXRVisionOSGripPoseAdjustment = FRotator(45.0f,0.0f,0.0f);
 
+	// Defines a rotation adjustment to the grip surface pose from the OpenXR visionOS native controller orientation.  We provide a default adjustment to grip surface.
+	UPROPERTY(config, EditAnywhere, Category = "OpenXR visionOS", Meta = (DisplayName = "Grip Surface Pose Adjustment"))
+	FRotator OXRVisionOSGripSurfacePoseAdjustment = FRotator(0.0f, 0.0f, 0.0f);
+
 	// Number of UI2D/quad layers supported by OpenXR visionOS, required at app startup time
 	UPROPERTY(config, EditAnywhere, Category = "OpenXR visionOS", Meta = (DeprecatedProperty, ClampMin = "0", ClampMax = "4", DisplayName = "Max Number UI Layers"))
 	int32 OXRVisionOSNumUILayers = 0;

@@ -325,6 +325,7 @@ void FOXRVisionOSTracker::GetActionStatePose(EOXRVisionOSControllerButton Button
 	{
 	case EOXRVisionOSControllerButton::GripL:
 	case EOXRVisionOSControllerButton::AimL:
+	case EOXRVisionOSControllerButton::GripSurfaceL:
 	{
 		FDeviceInfo* DeviceInfo = DeviceInfoMap.Find(TrackerDeviceType::DEVICE_VR_CONTROLLER_LEFT);
 		OutActive = DeviceInfo->bIsActive; //TODO is this correct?
@@ -332,6 +333,7 @@ void FOXRVisionOSTracker::GetActionStatePose(EOXRVisionOSControllerButton Button
 	}
 	case EOXRVisionOSControllerButton::GripR:
 	case EOXRVisionOSControllerButton::AimR:
+	case EOXRVisionOSControllerButton::GripSurfaceR:
 	{
 		FDeviceInfo* DeviceInfo = DeviceInfoMap.Find(TrackerDeviceType::DEVICE_VR_CONTROLLER_RIGHT);
 		OutActive = DeviceInfo->bIsActive; //TODO is this correct?

@@ -687,6 +687,8 @@ bool FOpenXRHMD::GetTrackingOriginTransform(TEnumAsByte<EHMDTrackingOrigin::Type
 		}
 		break;
 	case EHMDTrackingOrigin::LocalFloor:
+		// This fallback logic probably should not exist, but changing it could break exisitng project.  
+		// If we do a more comprehensive refactor of these api's we may want to eliminate this.
 		Space = bLocalFloorSpaceSupported? LocalFloorSpace : LocalSpace;
 		break;
 	case EHMDTrackingOrigin::Stage:
@@ -994,13 +996,17 @@ void FOpenXRHMD::Recenter(EOrientPositionSelector::Type Selector, float Yaw)
 	XrSpaceLocation DeviceLocation = { XR_TYPE_SPACE_LOCATION, nullptr };
 
 	XrSpace BaseSpace = XR_NULL_HANDLE;
-	if (bLocalFloorSpaceSupported && TrackingSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)
+	if (TrackingSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR)
 	{
 		BaseSpace = LocalFloorSpace;
 	}
+	else if (TrackingSpaceType == XR_REFERENCE_SPACE_TYPE_STAGE)
+	{
+		BaseSpace = StageSpace;
+	}
 	else
 	{
-		BaseSpace = TrackingSpaceType == XR_REFERENCE_SPACE_TYPE_STAGE ? StageSpace : LocalSpace;
+		BaseSpace = LocalSpace;
 	}
 	if (bUseCustomReferenceSpace)
 	{
@@ -1097,15 +1103,15 @@ void FOpenXRHMD::SetTrackingOrigin(EHMDTrackingOrigin::Type NewOrigin)
 		return;
 	}
 
-	if (NewOrigin == EHMDTrackingOrigin::LocalFloor && bLocalFloorSpaceSupported)
+	if (NewOrigin == EHMDTrackingOrigin::LocalFloor && (LocalFloorSpace != nullptr))
 	{
 		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
 	}
 	else if (NewOrigin == EHMDTrackingOrigin::Local)
 	{
-		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;  // Local space is always supported
+		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;  // Local space is always supported, but we only prefer it if it was requested.
 	}
-	else if (StageSpace) // Either stage is requested, or floor was requested but floor is not supported.
+	else if (StageSpace != nullptr) // Either stage is requested, or floor was requested but floor is not supported (stage meets the requirements for floor, and more).
 	{
 		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
 	}
@@ -2233,9 +2239,8 @@ bool FOpenXRHMD::OnStereoStartup()
 	SpaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
 	XR_ENSURE(xrCreateReferenceSpace(Session, &SpaceInfo, &LocalSpace));
 
-	if(bLocalFloorSpaceSupported)
+	if(ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR))
 	{
-		ensure(ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR));
 		SpaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
 		XR_ENSURE(xrCreateReferenceSpace(Session, &SpaceInfo, &LocalFloorSpace));
 	}
@@ -2269,9 +2274,8 @@ bool FOpenXRHMD::OnStereoStartup()
 	{
 		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_STAGE;
 	}
-	else if (bLocalFloorSpaceSupported)
+	else if (ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR))
 	{
-		ensure(ReferenceSpaces.Contains(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR));
 		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
 	}
 	else

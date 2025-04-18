@@ -104,6 +104,7 @@ FOXRVisionOSSession::FOXRVisionOSSession(const XrSessionCreateInfo* createInfo, 
 	const UOXRVisionOSRuntimeSettings* Settings = GetDefault<UOXRVisionOSRuntimeSettings>();
 	AimPoseAdjustment = FQuat(Settings->OXRVisionOSAimPoseAdjustment);
 	GripPoseAdjustment = FQuat(Settings->OXRVisionOSGripPoseAdjustment);
+	GripSurfacePoseAdjustment = FQuat(Settings->OXRVisionOSGripSurfacePoseAdjustment);
 
 	static_assert(OXRVisionOSSessionHelpers::ELayerIndex::Num <= OXRVisionOSSessionHelpers::MaxOXRVisionOSLayers);
 
@@ -1410,10 +1411,12 @@ void FOXRVisionOSSession::GetTransformForButton(EOXRVisionOSControllerButton But
 	{
 	case EOXRVisionOSControllerButton::GripL:
 	case EOXRVisionOSControllerButton::AimL:
+	case EOXRVisionOSControllerButton::GripSurfaceL:
 		DeviceHandle = Controllers->GetLeftControllerHandle();
 		break;
 	case EOXRVisionOSControllerButton::GripR:
 	case EOXRVisionOSControllerButton::AimR:
+	case EOXRVisionOSControllerButton::GripSurfaceR:
 		DeviceHandle = Controllers->GetRightControllerHandle();
 		break;
 	case EOXRVisionOSControllerButton::HMDPose:
@@ -1483,6 +1486,10 @@ void FOXRVisionOSSession::GetTransformForButton(EOXRVisionOSControllerButton But
 			else if (Button == EOXRVisionOSControllerButton::AimL || Button == EOXRVisionOSControllerButton::AimR)
 			{
 				OutTransform.SetRotation(OutTransform.TransformRotation(AimPoseAdjustment));
+			}
+			else if (Button == EOXRVisionOSControllerButton::GripSurfaceL || Button == EOXRVisionOSControllerButton::GripSurfaceR)
+			{
+				OutTransform.SetRotation(OutTransform.TransformRotation(GripSurfacePoseAdjustment));
 			}
 		}
 	}

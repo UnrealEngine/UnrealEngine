@@ -579,6 +579,8 @@ void FOXRVisionOSInstance::CreateInteractionProfiles()
 		Pairs.Add(StringToPath("/user/hand/right/input/grip/pose"), EOXRVisionOSControllerButton::GripR);
 		Pairs.Add(StringToPath("/user/hand/left/input/aim/pose"), EOXRVisionOSControllerButton::AimL);
 		Pairs.Add(StringToPath("/user/hand/right/input/aim/pose"), EOXRVisionOSControllerButton::AimR);
+		Pairs.Add(StringToPath("/user/hand/left/input/grip_surface/pose"), EOXRVisionOSControllerButton::GripSurfaceL);
+		Pairs.Add(StringToPath("/user/hand/right/input/grip_surface/pose"), EOXRVisionOSControllerButton::GripSurfaceR);
 
 		// Parent Paths  One can use the 'parent' path of a value or click and it should behave like click if there is one and value if there is not.  OpenXR spec 11.4.
 		Pairs.Add(StringToPath("/user/hand/left/input/select"), EOXRVisionOSControllerButton::PushL);			// stick click

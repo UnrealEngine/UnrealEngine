@@ -215,6 +215,7 @@ private:
 	TArray<TSharedPtr<FOXRVisionOSSpace, ESPMode::ThreadSafe>> Spaces;
 	FQuat GripPoseAdjustment;
 	FQuat AimPoseAdjustment;
+	FQuat GripSurfacePoseAdjustment;
 
 	FPlatformMemory::FPlatformVirtualMemoryBlock m_reprojectionData;
 	FPlatformMemory::FPlatformVirtualMemoryBlock m_displayData;
