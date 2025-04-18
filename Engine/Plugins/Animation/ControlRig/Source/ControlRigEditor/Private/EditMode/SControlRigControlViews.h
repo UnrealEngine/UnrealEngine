@@ -53,6 +53,8 @@ private:
 	void OnKeyPoseChecked(ECheckBoxState NewState);
 	ECheckBoxState IsMirrorPoseChecked() const;
 	void OnMirrorPoseChecked(ECheckBoxState NewState);
+	ECheckBoxState IsAdditivePoseChecked() const;
+	void OnAdditivePoseChecked(ECheckBoxState NewState);
 	bool IsMirrorEnabled() const;
 	void OnPoseBlendChanged(float ChangedVal);
 	void OnPoseBlendCommited(float ChangedVal, ETextCommit::Type Type);
@@ -68,6 +70,7 @@ private:
 
 	static bool bIsKey;
 	static bool bIsMirror;
+	static bool bIsAdditive;
 	float PoseBlendValue;
 	bool bIsBlending;
 	bool bSliderStartedTransaction;

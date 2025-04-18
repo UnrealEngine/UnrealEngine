@@ -121,7 +121,7 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 				{
 					if (bDoLocal) // -V547  
 					{
-						ControlRig->SetControlLocalTransform(ControlElement->GetFName(), CopyRigControl->LocalTransform, true,Context,bSetupUndo, true/* bFixEulerFlips*/);
+						ControlRig->SetControlLocalTransform(ControlElement->GetFName(), CopyRigControl->LocalTransform, true, Context, bSetupUndo, true/* bFixEulerFlips*/);
 					}
 					else
 					{
@@ -178,8 +178,32 @@ void FControlRigControlPose::PastePoseInternal(UControlRig* ControlRig, bool bDo
 	}
 }
 
-void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bDoMirror, float BlendValue)
+void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bDoMirror, float BlendValue, bool bDoAdditive)
 {
+
+	auto BlendTransforms = [bDoAdditive, BlendValue](FTransform& InitialVal, FTransform& Val) 
+	{ 
+		FVector Translation, Scale;
+		FQuat Rotation;
+		if (bDoAdditive == false)
+		{
+			Translation = FMath::Lerp(InitialVal.GetTranslation(), Val.GetTranslation(), BlendValue);
+			Rotation = FQuat::Slerp(InitialVal.GetRotation(), Val.GetRotation(), BlendValue); //doing slerp here not fast lerp, can be slow this is for content creation
+			Scale = FMath::Lerp(InitialVal.GetScale3D(), Val.GetScale3D(), BlendValue);
+		}
+		else
+		{
+			Translation = InitialVal.GetTranslation() + (Val.GetTranslation() * BlendValue);
+			//do additive as rotators
+			FRotator RotatorVal = Val.GetRotation().Rotator();
+			FRotator RotatorInitial = InitialVal.GetRotation().Rotator();
+			RotatorVal = RotatorInitial + (RotatorVal * BlendValue);
+			Rotation = FQuat(RotatorVal);
+			Scale = FMath::Lerp(InitialVal.GetScale3D(), Val.GetScale3D(), BlendValue); //scale is just blended
+		}
+		Val = FTransform(Rotation, Translation, Scale);
+	};
+
 	if (InitialPose.CopyOfControls.Num() == 0)
 	{
 		return;
@@ -237,25 +261,15 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 						{
 							FTransform Val = CopyRigControl->LocalTransform;
 							FTransform InitialVal = InitialFound->LocalTransform;
-							FVector Translation, Scale;
-							FQuat Rotation;
-							Translation = FMath::Lerp(InitialVal.GetTranslation(), Val.GetTranslation(), BlendValue);
-							Rotation = FQuat::Slerp(InitialVal.GetRotation(), Val.GetRotation(), BlendValue); //doing slerp here not fast lerp, can be slow this is for content creation
-							Scale = FMath::Lerp(InitialVal.GetScale3D(), Val.GetScale3D(), BlendValue);
-							Val = FTransform(Rotation, Translation, Scale);
-							ControlRig->SetControlLocalTransform(ControlElement->GetFName(), Val, bDoKey,Context,bSetupUndo, true/* bFixEulerFlips*/);
+							BlendTransforms(InitialVal, Val);
+							ControlRig->SetControlLocalTransform(ControlElement->GetFName(), Val, true,Context,bSetupUndo, true/* bFixEulerFlips*/);
 						}
 						else
 						{
 							FTransform Val = CopyRigControl->GlobalTransform;
 							FTransform InitialVal = InitialFound->GlobalTransform;
-							FVector Translation, Scale;
-							FQuat Rotation;
-							Translation = FMath::Lerp(InitialVal.GetTranslation(), Val.GetTranslation(), BlendValue);
-							Rotation = FQuat::Slerp(InitialVal.GetRotation(), Val.GetRotation(), BlendValue); //doing slerp here not fast lerp, can be slow this is for content creation
-							Scale = FMath::Lerp(InitialVal.GetScale3D(), Val.GetScale3D(), BlendValue);
-							Val = FTransform(Rotation, Translation, Scale);
-							ControlRig->SetControlGlobalTransform(ControlElement->GetFName(), Val, bDoKey,Context,bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
+							BlendTransforms(InitialVal, Val);
+							ControlRig->SetControlGlobalTransform(ControlElement->GetFName(), Val, true,Context,bSetupUndo, false /*bPrintPython*/, true/* bFixEulerFlips*/);
 						}
 					}
 					else
@@ -264,21 +278,9 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 						FTransform LocalTransform;
 						bool bIsMatched = MirrorTable.IsMatched(CopyRigControl->Name);
 						MirrorTable.GetMirrorTransform(*CopyRigControl, bDoLocal, bIsMatched, GlobalTransform, LocalTransform);
-						FVector InitialTranslation = InitialFound->GlobalTransform.GetTranslation();
-						FQuat InitialGlobalRotation = InitialFound->GlobalTransform.GetRotation();
-						FVector InitialGlobalScale = InitialFound->GlobalTransform.GetScale3D();
-
-						FVector InitialLocalTranslation = InitialFound->LocalTransform.GetTranslation();
-						FQuat InitialLocationRotation = InitialFound->LocalTransform.GetRotation();
-						FVector InitialLocalScale = InitialFound->LocalTransform.GetScale3D();
-
-						GlobalTransform.SetTranslation(FMath::Lerp(InitialTranslation, GlobalTransform.GetTranslation(), BlendValue));
-						GlobalTransform.SetRotation(FQuat::Slerp(InitialGlobalRotation, GlobalTransform.GetRotation(), BlendValue)); //doing slerp here not fast lerp, can be slow this is for content creation
-						GlobalTransform.SetScale3D(FMath::Lerp(InitialGlobalScale, GlobalTransform.GetScale3D(), BlendValue));
-
-						LocalTransform.SetTranslation(FMath::Lerp(InitialLocalTranslation, LocalTransform.GetTranslation(), BlendValue));
-						LocalTransform.SetRotation(FQuat::Slerp(InitialLocationRotation, LocalTransform.GetRotation(), BlendValue)); //doing slerp here not fast lerp, can be slow this is for content creation
-						LocalTransform.SetScale3D(FMath::Lerp(InitialLocalScale, LocalTransform.GetScale3D(), BlendValue));
+						
+						BlendTransforms(InitialFound->GlobalTransform, GlobalTransform);
+						BlendTransforms(InitialFound->LocalTransform, LocalTransform);
 
 						SetControlMirrorTransform(bDoLocal,ControlRig, ControlElement->GetFName(), bIsMatched, GlobalTransform,LocalTransform,bDoKey,Context,bSetupUndo);							
 					}
@@ -294,14 +296,14 @@ void FControlRigControlPose::BlendWithInitialPoses(FControlRigControlPose& Initi
 				{
 					float InitialVal = InitialFound->Value.Get<float>();
 					float Val = CopyRigControl->Value.Get<float>();
-					Val = FMath::Lerp(InitialVal, Val, BlendValue);
+					Val = bDoAdditive == false ? FMath::Lerp(InitialVal, Val, BlendValue) : InitialVal + (Val * BlendValue);
 					ControlRig->SetControlValue<float>(ControlElement->GetFName(), Val, true, Context, bSetupUndo);
 				}
 				else if (CopyRigControl->ControlType == ERigControlType::Vector2D)
 				{
 					FVector3f InitialVal = InitialFound->Value.Get<FVector3f>();
 					FVector3f Val = CopyRigControl->Value.Get<FVector3f>();
-					Val = FMath::Lerp(InitialVal, Val, BlendValue);
+					Val = bDoAdditive == false ? FMath::Lerp(InitialVal, Val, BlendValue) : InitialVal + (Val * BlendValue);
 					ControlRig->SetControlValue<FVector3f>(ControlElement->GetFName(), Val, true, Context, bSetupUndo);
 				}
 			}
@@ -365,13 +367,25 @@ void UControlRigPoseAsset::SavePose(UControlRig* InControlRig, bool bUseAll)
 	Pose.SavePose(InControlRig,bUseAll);
 }
 
-void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror)
+void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive)
 {
 #if WITH_EDITOR
 	FScopedTransaction ScopedTransaction(LOCTEXT("PastePoseTransaction", "Paste Pose"));
 	InControlRig->Modify();
 #endif
-	Pose.PastePose(InControlRig,bDoKey, bDoMirror);
+	if (bDoAdditive == false)
+	{
+		Pose.PastePose(InControlRig, bDoKey, bDoMirror);
+	}
+	else //if additive we blend with 1 since that uses current pose
+	{
+		FControlRigControlPose TempPose;
+		GetCurrentPose(InControlRig, TempPose);
+		Pose.BlendWithInitialPoses(TempPose, InControlRig, bDoKey, bDoMirror, 1.0, bDoAdditive);
+		InControlRig->Evaluate_AnyThread();
+		Pose.BlendWithInitialPoses(TempPose, InControlRig, bDoKey, bDoMirror, 1.0, bDoAdditive);
+
+	}
 }
 
 void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMirror, bool bClearSelection)
@@ -426,12 +440,9 @@ TArray<FRigControlCopy> UControlRigPoseAsset::GetCurrentPose(UControlRig* InCont
 	return TempPose.GetPoses();
 }
 
-void UControlRigPoseAsset::BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, float BlendValue)
+void UControlRigPoseAsset::BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, float BlendValue, bool bDoAdditive)
 {
-	if (BlendValue > 0.0f)
-	{
-		Pose.BlendWithInitialPoses(InitialPose, InControlRig, bDoKey, bDoMirror, BlendValue);
-	}
+	Pose.BlendWithInitialPoses(InitialPose, InControlRig, bDoKey, bDoMirror, BlendValue, bDoAdditive);
 }
 
 TArray<FName> UControlRigPoseAsset::GetControlNames() const

@@ -94,7 +94,7 @@ struct CONTROLRIG_API FControlRigControlPose
 	void SetControlMirrorTransform(bool bDoLocalSpace, UControlRig* ControlRig, const FName& Name, bool bIsMatched,
 		const FTransform& GlobalTrnnsform, const FTransform& LocalTransform, bool bNotify, const  FRigControlModifiedContext& Context, bool bSetupUndo);
 	void PastePoseInternal(UControlRig* ControlRig, bool bDoKey, bool bDoMirror, const TArray<FRigControlCopy>& ControlsToPaste);
-	void BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bDoMirror, float BlendValue);
+	void BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bDoMirror, float BlendValue, bool bDoAdditive = false);
 
 	bool ContainsName(const FName& Name) const;
 	void ReplaceControlName(const FName& Name, const FName& NewName);
@@ -129,7 +129,7 @@ public:
 	void SavePose(UControlRig* InControlRig, bool bUseAll);
 
 	UFUNCTION(BlueprintCallable, Category = "Pose")
-	void PastePose(UControlRig* InControlRig, bool bDoKey = false, bool bDoMirror = false);
+	void PastePose(UControlRig* InControlRig, bool bDoKey = false, bool bDoMirror = false, bool bDoAdditive = false);
 	
 	UFUNCTION(BlueprintCallable, Category = "Pose")
 	void SelectControls(UControlRig* InControlRig, bool bDoMirror = false, bool bClearSelection = true);
@@ -148,7 +148,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Pose")
 	bool DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName) const;
 
-	void BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bdoMirror, float BlendValue);
+	void BlendWithInitialPoses(FControlRigControlPose& InitialPose, UControlRig* ControlRig, bool bDoKey, bool bdoMirror, float BlendValue, bool bDoAdditive = false);
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Pose")
 	FControlRigControlPose Pose;
