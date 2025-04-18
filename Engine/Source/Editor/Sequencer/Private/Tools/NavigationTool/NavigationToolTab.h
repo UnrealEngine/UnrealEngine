@@ -20,6 +20,8 @@ class INavigationTool;
 class FNavigationToolTab : public TSharedFromThis<FNavigationToolTab>
 {
 public:
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisibilityChanged, const bool /*bInVisible*/);
+
 	/** @return Returns the auto generated tool tab id using the passed in ISequencer.
 	 * Tool tab ids are based on the sequencer instance settings name. */
 	static FName StaticToolTabId(const ISequencer& InSequencer);
@@ -40,6 +42,8 @@ public:
 
 	void ToggleToolTabVisible();
 
+	FOnVisibilityChanged& OnVisibilityChanged() { return VisibilityChangedDelegate; }
+
 protected:
 	TSharedPtr<IToolkitHost> GetToolkitHost() const;
 	TSharedPtr<FTabManager> GetTabManager() const;
@@ -57,6 +61,8 @@ protected:
 
 	/** State variable to help the dock tab know when it should save its visibility */
 	bool bShuttingDown = false;
+
+	FOnVisibilityChanged VisibilityChangedDelegate;
 };
 
 }

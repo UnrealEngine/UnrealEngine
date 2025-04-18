@@ -34,7 +34,7 @@ FNavigationToolExtender::~FNavigationToolExtender()
 	FNavigationToolCommands::Unregister();
 }
 
-FName FNavigationToolExtender::GetToolInstanceName(const INavigationTool& InTool)
+FName FNavigationToolExtender::GetToolInstanceId(const INavigationTool& InTool)
 {
 	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
 	{
@@ -47,239 +47,148 @@ FName FNavigationToolExtender::GetToolInstanceName(const INavigationTool& InTool
 	return NAME_None;
 }
 
-bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<INavigationTool>& InTool
+bool FNavigationToolExtender::RegisterToolProvider(const FName InToolId
 	, const TSharedRef<FNavigationToolProvider>& InProvider)
 {
-	FNavigationToolExtender& ThisInstance = Get();
-	INavigationTool& RawToolRef = *InTool;
-
-	// Check if provider already exists for this tool
-	const FName Identifier = InProvider->GetIdentifier();
-	if (const TSharedPtr<FNavigationToolProvider> Provider = FindToolProvider(RawToolRef, Identifier))
-	{
-		return false;
-	}
-
-	// Add the provider if an entry for this tool already exists
-	if (FNavigationToolProviderEntry* const Entry = FindToolProvidersEntry(RawToolRef))
-	{
-		Entry->WeakProviders.Add(InProvider);
-		UE_LOG(LogSequencer, Warning, TEXT("Found Registered Navigation Tool Provider: %s"), *InProvider->GetIdentifier().ToString());
-
-		if (const TSharedPtr<FUICommandList> BaseCommandList = InTool->GetBaseCommandList())
-		{
-			InProvider->BindCommands(BaseCommandList.ToSharedRef());
-		}
-		InProvider->OnRegistered();
-
-		ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, InProvider, ENavigationToolProvidersChangeType::Add);
-
-		return true;
-	}
-
-	// Find and verify the tool instance name
-	const FName ToolInstanceName = GetToolInstanceName(RawToolRef);
-
-	if (ToolInstanceName.IsNone())
+	if (InToolId.IsNone())
 	{
 		UE_LOG(LogSequencer, Error, TEXT("Invalid Navigation Tool Instance Name"));
 		return false;
 	}
 
-	// Add new tool entry
-	FNavigationToolProviderEntry NewEntry(InTool, { InProvider });
-
-	ThisInstance.ToolProviders.Add(MoveTemp(NewEntry));
-	UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Provider Registered: %s"), *ToolInstanceName.ToString());
-
-	if (const TSharedPtr<FUICommandList> BaseCommandList = InTool->GetBaseCommandList())
+	// Check if provider already exists for this tool
+	const FName Identifier = InProvider->GetIdentifier();
+	if (const TSharedPtr<FNavigationToolProvider> Provider = FindToolProvider(InToolId, Identifier))
 	{
-		InProvider->BindCommands(BaseCommandList.ToSharedRef());
+		// Unregister old tool provider and continue to register new provider
+		UnregisterToolProvider(InToolId, Identifier);
 	}
-	InProvider->OnRegistered();
 
-	ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, InProvider, ENavigationToolProvidersChangeType::Add);
+	FNavigationToolExtender& ThisInstance = Get();
+
+	// Add the provider if an entry for this tool already exists
+	if (TSet<TSharedRef<FNavigationToolProvider>>* const Providers = FindToolProviders(InToolId))
+	{
+		Providers->Add(InProvider);
+		UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Instance '%s' AND Provider '%s' Registered")
+			, *InToolId.ToString(), *InProvider->GetIdentifier().ToString());
+
+		ThisInstance.ProvidersChangedDelegate.Broadcast(InToolId, InProvider, ENavigationToolProvidersChangeType::Add);
+
+		return true;
+	}
+
+	// Add new tool entry
+	ThisInstance.ToolProviders.Add(InToolId, { InProvider });
+	UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Instance '%s' Provider '%s' Registered")
+		, *InToolId.ToString(), *InProvider->GetIdentifier().ToString());
+
+	ThisInstance.ProvidersChangedDelegate.Broadcast(InToolId, InProvider, ENavigationToolProvidersChangeType::Add);
 
 	return true;
 }
 
-bool FNavigationToolExtender::RegisterOnlyToolProvider(const TSharedRef<INavigationTool>& InTool,
-	const TSharedRef<FNavigationToolProvider>& InProvider)
+bool FNavigationToolExtender::UnregisterToolProvider(const FName InToolId, const FName InProviderId)
 {
-	UnregisterAllToolProviders(InTool);
+	TSet<TSharedRef<FNavigationToolProvider>>* const Providers = FindToolProviders(InToolId);
+	if (!Providers)
+	{
+		return false;
+	}
 
-	return RegisterToolProvider(InTool, InProvider);
-}
-
-bool FNavigationToolExtender::UnregisterToolProvider(const TSharedRef<INavigationTool>& InTool, const FName InProviderId)
-{
 	FNavigationToolExtender& ThisInstance = Get();
 
-	for (TSet<FNavigationToolProviderEntry>::TIterator EntryIter(ThisInstance.ToolProviders); EntryIter; ++EntryIter)
+	for (const TSharedRef<FNavigationToolProvider>& Provider : *Providers)
 	{
-		FNavigationToolProviderEntry& Entry = *EntryIter;
-
-		if (const TSharedPtr<INavigationTool> Tool = Entry.WeakTool.Pin())
+		if (Provider->GetIdentifier() == InProviderId)
 		{
-			if (Tool.ToSharedRef() == InTool)
-			{
-				for (TSet<TWeakPtr<FNavigationToolProvider>>::TIterator ProviderIter(Entry.WeakProviders); ProviderIter; ++ProviderIter)
-				{
-					if (const TSharedPtr<FNavigationToolProvider> Provider = ProviderIter->Pin())
-					{
-						if (Provider->GetIdentifier() == InProviderId)
-						{
-							Provider->OnUnregistered();
+			UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Provider Unregistered: %s"), *Provider->GetIdentifier().ToString());
 
-							ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, Provider.ToSharedRef(), ENavigationToolProvidersChangeType::Remove);
+			ThisInstance.ProvidersChangedDelegate.Broadcast(InToolId, Provider, ENavigationToolProvidersChangeType::Remove);
 
-							UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Provider Unregistered: %s"), *Provider->GetIdentifier().ToString());
+			ThisInstance.ToolProviders[InToolId].Remove(Provider);
 
-							ProviderIter.RemoveCurrent();
-
-							return true;
-						}
-					}
-					else
-					{
-						ProviderIter.RemoveCurrent();
-					}
-				}
-			}
+			return true;
 		}
 	}
 
 	return false;
 }
 
-void FNavigationToolExtender::UnregisterAllToolProviders(const TSharedRef<INavigationTool>& InTool)
+TSet<TSharedRef<FNavigationToolProvider>>* FNavigationToolExtender::FindToolProviders(const FName InToolId)
 {
 	FNavigationToolExtender& ThisInstance = Get();
 
-	for (TSet<FNavigationToolProviderEntry>::TIterator EntryIter(ThisInstance.ToolProviders); EntryIter; ++EntryIter)
+	if (!ThisInstance.ToolProviders.Contains(InToolId))
 	{
-		FNavigationToolProviderEntry& Entry = *EntryIter;
-
-		if (const TSharedPtr<INavigationTool> Tool = Entry.WeakTool.Pin())
-		{
-			if (Tool.ToSharedRef() == InTool)
-			{
-				for (TSet<TWeakPtr<FNavigationToolProvider>>::TIterator ProviderIter(Entry.WeakProviders); ProviderIter; ++ProviderIter)
-				{
-					if (const TSharedPtr<FNavigationToolProvider> Provider = ProviderIter->Pin())
-					{
-						Provider->OnUnregistered();
-
-						ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, Provider.ToSharedRef(), ENavigationToolProvidersChangeType::Remove);
-
-						UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Provider Unregistered: %s"), *Provider->GetIdentifier().ToString());
-					}
-
-					ProviderIter.RemoveCurrent();
-				}
-			}
-		}
+		return nullptr;
 	}
+
+	return &ThisInstance.ToolProviders[InToolId];
 }
 
-FNavigationToolExtender::FNavigationToolProviderEntry* FNavigationToolExtender::FindToolProvidersEntry(const INavigationTool& InTool)
+TSharedPtr<FNavigationToolProvider> FNavigationToolExtender::FindToolProvider(const FName InToolId, const FName InProviderId)
 {
 	FNavigationToolExtender& ThisInstance = Get();
 
-	for (TSet<FNavigationToolProviderEntry>::TIterator EntryIter(ThisInstance.ToolProviders); EntryIter; ++EntryIter)
+	if (!ThisInstance.ToolProviders.Contains(InToolId))
 	{
-		FNavigationToolProviderEntry& Entry = *EntryIter;
+		return nullptr;
+	}
 
-		if (const TSharedPtr<INavigationTool> Tool = Entry.WeakTool.Pin())
+	for (const TSharedRef<FNavigationToolProvider>& Provider : ThisInstance.ToolProviders[InToolId])
+	{
+		if (Provider->GetIdentifier() == InProviderId)
 		{
-			if (Tool.Get() == &InTool)
-			{
-				return &Entry;
-			}
+			return Provider;
 		}
 	}
 
 	return nullptr;
 }
 
-TSharedPtr<FNavigationToolProvider> FNavigationToolExtender::FindToolProvider(const INavigationTool& InTool, const FName InProviderId)
+bool FNavigationToolExtender::FindToolProviders(const FName InToolId
+	, TSet<TSharedRef<FNavigationToolProvider>>& OutProviders)
 {
-	if (FNavigationToolProviderEntry* const Entry = FindToolProvidersEntry(InTool))
+	if (TSet<TSharedRef<FNavigationToolProvider>>* const Providers = FindToolProviders(InToolId))
 	{
-		for (TSet<TWeakPtr<FNavigationToolProvider>>::TIterator ProviderIter(Entry->WeakProviders); ProviderIter; ++ProviderIter)
-		{
-			if (const TSharedPtr<FNavigationToolProvider> Provider = ProviderIter->Pin())
-			{
-				if (Provider->GetIdentifier() == InProviderId)
-				{
-					return Provider;
-				}
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-bool FNavigationToolExtender::FindToolProviders(const INavigationTool& InTool
-	, TSet<TWeakPtr<FNavigationToolProvider>>& OutProviders)
-{
-	if (const FNavigationToolProviderEntry* const Entry = FindToolProvidersEntry(InTool))
-	{
-		OutProviders.Append(Entry->WeakProviders);
+		OutProviders.Append(*Providers);
 		return true;
 	}
 	return false;
 }
 
-void FNavigationToolExtender::ForEachProvider(const TFunction<bool(INavigationTool& InTool
+void FNavigationToolExtender::ForEachProvider(const TFunction<bool(const FName InToolId
 	, const TSharedRef<FNavigationToolProvider>& InProvider)>& InPredicate)
 {
-	for (TSet<FNavigationToolProviderEntry>::TIterator EntryIter(Get().ToolProviders); EntryIter; ++EntryIter)
+	for (const TPair<FName, TSet<TSharedRef<FNavigationToolProvider>>>& ProviderPair : Get().ToolProviders)
 	{
-		FNavigationToolProviderEntry& Entry = *EntryIter;
-
-		const TSharedPtr<INavigationTool> Tool = Entry.WeakTool.Pin();
-		if (!Tool.IsValid())
+		for (const TSharedRef<FNavigationToolProvider>& Provider : ProviderPair.Value)
 		{
-			EntryIter.RemoveCurrent();
-			continue;
-		}
-
-		const TSharedRef<INavigationTool> ToolRef = Tool.ToSharedRef();
-
-		for (TSet<TWeakPtr<FNavigationToolProvider>>::TIterator ProviderIter(Entry.WeakProviders); ProviderIter; ++ProviderIter)
-		{
-			if (const TSharedPtr<FNavigationToolProvider> Provider = ProviderIter->Pin())
+			// Stop processing if the function returns false
+			if (!InPredicate(ProviderPair.Key, Provider))
 			{
-				// Stop processing if the function returns false
-				if (!InPredicate(*ToolRef, Provider.ToSharedRef()))
-				{
-					return;
-				}
+				return;
 			}
 		}
 	}
 }
 
-void FNavigationToolExtender::ForEachToolProvider(INavigationTool& InTool,
-	const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InProvider)>& InPredicate)
+void FNavigationToolExtender::ForEachToolProvider(const FName InToolId
+	, const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InProvider)>& InPredicate)
 {
-	FNavigationToolProviderEntry* const ToolEntry = Get().FindToolProvidersEntry(InTool);
-	if (!ToolEntry)
+	TSet<TSharedRef<FNavigationToolProvider>> const* Providers = Get().FindToolProviders(InToolId);
+	if (!Providers)
 	{
 		return;
 	}
 
-	for (TSet<TWeakPtr<FNavigationToolProvider>>::TIterator ProviderIter(ToolEntry->WeakProviders); ProviderIter; ++ProviderIter)
+	for (const TSharedRef<FNavigationToolProvider>& Provider : *Providers)
 	{
-		if (const TSharedPtr<FNavigationToolProvider> Provider = ProviderIter->Pin())
+		// Stop processing if the function returns false
+		if (!InPredicate(Provider))
 		{
-			// Stop processing if the function returns false
-			if (!InPredicate(Provider.ToSharedRef()))
-			{
-				return;
-			}
+			return;
 		}
 	}
 }

@@ -1,7 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Providers/NavigationToolProvider.h"
-#include "Tools/NavigationTool/INavigationTool.h"
+#include "SequencerLog.h"
+#include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
+#include "Tools/NavigationTool/NavigationTool.h"
+#include "Tools/NavigationTool/NavigationToolSettings.h"
+#include "Tools/NavigationTool/NavigationToolView.h"
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -31,7 +35,7 @@ void FNavigationToolProvider::OnExtendBuiltInFilters(TArray<FNavigationToolBuilt
 void FNavigationToolProvider::UpdateItemIdContexts(const INavigationTool& InTool)
 {
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
-	if (!ensure(SaveState))
+	if (!SaveState)
 	{
 		return;
 	}
@@ -85,13 +89,15 @@ void FNavigationToolProvider::UpdateItemIdContexts(const INavigationTool& InTool
 FNavigationToolViewSaveState* FNavigationToolProvider::GetViewSaveState(const INavigationTool& InTool, const int32 InToolViewId) const
 {
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
-	if (!ensure(SaveState))
+	if (!SaveState)
 	{
+		UE_LOG(LogSequencer, Warning, TEXT("GetViewSaveState(): Navigation Tool Save State is NULL!"));
 		return nullptr;
 	}
 
 	if (!SaveState->ToolViewSaveStates.IsValidIndex(InToolViewId))
 	{
+		UE_LOG(LogSequencer, Warning, TEXT("GetViewSaveState(): '%d' is in invalid saved tool view state index"), InToolViewId);
 		return nullptr;
 	}
 
@@ -101,8 +107,9 @@ FNavigationToolViewSaveState* FNavigationToolProvider::GetViewSaveState(const IN
 void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool, const int32 InToolViewId)
 {
 	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
-	if (!ensure(SaveState))
+	if (!SaveState)
 	{
+		UE_LOG(LogSequencer, Warning, TEXT("EnsureToolViewCount(): Navigation Tool Save State is NULL!"));
 		return;
 	}
 
@@ -113,16 +120,6 @@ void FNavigationToolProvider::EnsureToolViewCount(const INavigationTool& InTool,
 	{
 		SaveState->ToolViewSaveStates.AddDefaulted(MinViewCount - CurrentCount);
 	}
-}
-
-const TArray<FName>& FNavigationToolProvider::GetExtendedColumnViewNames() const
-{
-	return ExtendedColumnViewNames;
-}
-
-const TArray<FName>& FNavigationToolProvider::GetExtendedBuiltInFilterNames() const
-{
-	return ExtendedBuiltInFilterNames;
 }
 
 TOptional<EItemDropZone> FNavigationToolProvider::OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent
@@ -137,6 +134,183 @@ FReply FNavigationToolProvider::OnToolItemAcceptDrop(const FDragDropEvent& InDra
 	, const FNavigationToolItemPtr& InTargetItem)
 {
 	return FReply::Unhandled();
+}
+
+void FNavigationToolProvider::Activate(FNavigationTool& InTool)
+{
+	if (const TSharedPtr<FUICommandList> BaseCommandList = InTool.GetBaseCommandList())
+	{
+		BindCommands(BaseCommandList.ToSharedRef());
+	}
+
+	LoadState(InTool);
+
+	const TSharedRef<FNavigationToolProvider> SharedThisRef = SharedThis(this);
+
+	InTool.ForEachToolView([&SharedThisRef](const TSharedRef<FNavigationToolView>& InToolView)
+		{
+			//InToolView->LoadViewState(InProvider);
+
+			InToolView->CreateColumns(SharedThisRef);
+			InToolView->CreateDefaultColumnViews(SharedThisRef);
+		});
+
+	OnActivate();
+}
+
+void FNavigationToolProvider::Deactivate(FNavigationTool& InTool)
+{
+	CleanupExtendedColumnViews();
+
+	OnDeactivate();
+}
+
+void FNavigationToolProvider::CleanupExtendedColumnViews()
+{
+	UNavigationToolSettings* const Settings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ensure(IsValid(Settings)))
+	{
+		return;
+	}
+
+	TSet<FNavigationToolColumnView>& CustomColumnViews = Settings->GetCustomColumnViews();
+
+	for (const FName ColumnViewName : ExtendedColumnViewNames)
+	{
+		CustomColumnViews.Remove(ColumnViewName);
+	}
+
+	Settings->SaveConfig();
+}
+
+bool FNavigationToolProvider::IsSequenceSupported(UMovieSceneSequence* const InSequence) const
+{
+	if (IsValid(InSequence))
+	{
+		return GetSupportedSequenceClasses().Contains(InSequence->GetClass());
+	}
+	return false;
+}
+
+void FNavigationToolProvider::SaveState(FNavigationTool& InTool)
+{
+	SaveSerializedTree(InTool, /*bInResetTree*/true);
+
+	const TSharedRef<FNavigationToolProvider> SharedThisRef = SharedThis(this);
+
+	InTool.ForEachToolView([&SharedThisRef](const TSharedPtr<FNavigationToolView>& InToolView)
+		{
+			InToolView->SaveViewState(SharedThisRef);
+		});
+
+	if (FNavigationToolSaveState* const SaveState = GetSaveState(InTool))
+	{
+		// Remove any saved item colors that can no longer be found
+		TArray<FString> ItemIds;
+		SaveState->ItemColorMap.GetKeys(ItemIds);
+		for (const FString& ItemId : ItemIds)
+		{
+			if (!InTool.FindItem(ItemId).IsValid())
+			{
+				SaveState->ItemColorMap.Remove(ItemId);
+			}
+		}
+	}
+
+	UpdateItemIdContexts(InTool);
+}
+
+void FNavigationToolProvider::LoadState(FNavigationTool& InTool)
+{
+	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
+	if (!ensure(IsValid(ToolSettings)))
+	{
+		return;
+	}
+
+	UpdateItemIdContexts(InTool);
+
+	if (FNavigationToolSaveState* const SaveState = GetSaveState(InTool))
+	{
+		LoadSerializedTree(InTool.GetTreeRoot(), &SaveState->SerializedTree);
+	}
+
+	const TSharedRef<FNavigationToolProvider> SharedThisRef = SharedThis(this);
+
+	InTool.ForEachToolView([&SharedThisRef](const TSharedPtr<FNavigationToolView>& InToolView)
+		{
+			InToolView->LoadViewState(SharedThisRef);
+		});
+}
+
+void FNavigationToolProvider::SaveSerializedTree(FNavigationTool& InTool, const bool bInResetTree)
+{
+	FNavigationToolSaveState* const SaveState = GetSaveState(InTool);
+	if (!SaveState)
+	{
+		return;
+	}
+
+	if (bInResetTree)
+	{
+		SaveState->SerializedTree.Reset();
+	}
+
+	SaveSerializedTreeRecursive(InTool.GetTreeRoot(), SaveState->SerializedTree);
+}
+
+void FNavigationToolProvider::SaveSerializedTreeRecursive(const FNavigationToolItemPtr& InParentItem
+	, FNavigationToolSerializedTree& InSerializedTree)
+{
+	const TArray<FNavigationToolItemPtr>& Children = InParentItem->GetChildren();
+
+	const FNavigationToolSerializedItem ParentSceneItem = InParentItem->MakeSerializedItem();//MakeSerializedItemFromToolItem(InParentItem);
+
+	for (int32 Index = 0; Index < Children.Num(); ++Index)
+	{
+		if (const FNavigationToolItemPtr& ChildItem = Children[Index])
+		{
+			if (ChildItem->ShouldSort())
+			{
+				const FNavigationToolSerializedItem SceneItem = ChildItem->MakeSerializedItem();
+				if (SceneItem.IsValid())
+				{
+					InSerializedTree.GetOrAddTreeNode(SceneItem, ParentSceneItem);
+				}
+			}
+			SaveSerializedTreeRecursive(ChildItem, InSerializedTree);
+		}
+	}
+}
+
+void FNavigationToolProvider::LoadSerializedTree(const FNavigationToolItemPtr& InParentItem
+	, FNavigationToolSerializedTree* const InSerializedTree)
+{
+	TArray<FNavigationToolItemPtr>& Children = InParentItem->GetChildrenMutable();
+	
+	TArray<FNavigationToolItemPtr> Sortable;
+	TArray<FNavigationToolItemPtr> Unsortable;
+	SplitSortableAndUnsortableItems(Children, Sortable, Unsortable);
+
+	// If Scene Tree is valid, Item Sorting should be empty as this function only takes a valid Scene Tree if
+	// loaded version supports Scene Trees (i.e. when Item Sorting stops being loaded in)
+	if (InSerializedTree)
+	{
+		Sortable.Sort([InSerializedTree](const FNavigationToolItemPtr& InItemA, const FNavigationToolItemPtr& InItemB)
+			{
+				const FNavigationToolSerializedTreeNode* const NodeA = InSerializedTree->FindTreeNode(InItemA->MakeSerializedItem());
+				const FNavigationToolSerializedTreeNode* const NodeB = InSerializedTree->FindTreeNode(InItemB->MakeSerializedItem());
+				return FNavigationToolSerializedTree::CompareTreeItemOrder(NodeA, NodeB);
+			});
+	}
+
+	Children = MoveTemp(Unsortable);
+	Children.Append(MoveTemp(Sortable));
+
+	for (FNavigationToolItemPtr& Child : Children)
+	{
+		LoadSerializedTree(Child, InSerializedTree);
+	}
 }
 
 }

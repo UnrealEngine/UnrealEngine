@@ -2,13 +2,17 @@
 
 #pragma once
 
+#include "Tools/NavigationTool/NavigationToolDefines.h"
 #include "Tools/NavigationTool/Providers/INavigationToolProvider.h"
 
+class UMovieSceneSequence;
+struct FNavigationToolSerializedTree;
 struct FNavigationToolViewSaveState;
 
 namespace UE::Sequencer::NavigationTool
 {
 
+class FNavigationTool;
 class INavigationTool;
 
 /** Base Navigation Tool Provider to extend from */
@@ -36,12 +40,30 @@ public:
 	/** Ensure saved editor only data contains an entry for a specific view, creating it if necessary */
 	void EnsureToolViewCount(const INavigationTool& InTool, const int32 InToolViewId);
 
-	const TArray<FName>& GetExtendedColumnViewNames() const;
-	const TArray<FName>& GetExtendedBuiltInFilterNames() const;
+	bool IsSequenceSupported(UMovieSceneSequence* const InSequence) const;
 
 protected:
+	friend class FNavigationTool;
+
+	void Activate(FNavigationTool& InTool);
+	void Deactivate(FNavigationTool& InTool);
+
+	void CleanupExtendedColumnViews();
+
 	TArray<FName> ExtendedColumnViewNames;
 	TArray<FName> ExtendedBuiltInFilterNames;
+
+private:
+	void SaveState(FNavigationTool& InTool);
+	void LoadState(FNavigationTool& InTool);
+
+	void SaveSerializedTree(FNavigationTool& InTool, const bool bInResetTree);
+
+	void SaveSerializedTreeRecursive(const FNavigationToolItemPtr& InParentItem
+		, FNavigationToolSerializedTree& InSerializedTree);
+
+	void LoadSerializedTree(const FNavigationToolItemPtr& InParentItem
+		, FNavigationToolSerializedTree* const InSerializedTree);
 };
 
 }

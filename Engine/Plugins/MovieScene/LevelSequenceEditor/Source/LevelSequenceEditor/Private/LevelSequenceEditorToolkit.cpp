@@ -322,8 +322,14 @@ void FLevelSequenceEditorToolkit::Initialize(const EToolkitMode::Type Mode, cons
 	using namespace UE::Sequencer::NavigationTool;
 	if (const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool())
 	{
-		NavigationToolProvider = MakeShared<FLevelSequenceNavigationToolProvider>();
-		FNavigationToolExtender::RegisterOnlyToolProvider(Tool.ToSharedRef(), NavigationToolProvider.ToSharedRef());
+		const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Tool);
+
+		const TSharedPtr<FNavigationToolProvider> FoundProvider = FNavigationToolExtender::FindToolProvider(ToolId, FLevelSequenceNavigationToolProvider::Identifier);
+		if (!FoundProvider.IsValid())
+		{
+			NavigationToolProvider = MakeShared<FLevelSequenceNavigationToolProvider>();
+			FNavigationToolExtender::RegisterToolProvider(ToolId, NavigationToolProvider.ToSharedRef());
+		}
 	}
 }
 
@@ -995,7 +1001,8 @@ void FLevelSequenceEditorToolkit::OnClose()
 		using namespace UE::Sequencer::NavigationTool;
 		if (const TSharedPtr<INavigationTool> Tool = Sequencer->GetNavigationTool())
 		{
-			FNavigationToolExtender::UnregisterToolProvider(Tool.ToSharedRef(), NavigationToolProvider->GetIdentifier());
+			const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*Tool);
+			FNavigationToolExtender::UnregisterToolProvider(ToolId, NavigationToolProvider->GetIdentifier());
 		}
 		NavigationToolProvider.Reset();
 	}

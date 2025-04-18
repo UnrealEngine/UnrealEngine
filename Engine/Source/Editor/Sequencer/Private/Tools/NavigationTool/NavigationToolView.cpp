@@ -10,6 +10,7 @@
 #include "Misc/MessageDialog.h"
 #include "MVVM/Selection/Selection.h"
 #include "Sequencer.h"
+#include "SequencerLog.h"
 #include "Filters/Filters/NavigationToolBuiltInFilter.h"
 #include "Styling/SlateTypes.h"
 #include "Tools/NavigationTool/Columns/NavigationToolColumn.h"
@@ -470,8 +471,15 @@ void FNavigationToolView::SaveViewItemFlags(const FNavigationToolItemPtr& InItem
 	}
 
 	FNavigationToolSaveState* const SaveState = Provider->GetSaveState(*Tool);
-	if (!ensure(SaveState))
+	if (!SaveState)
 	{
+		UE_LOG(LogSequencer, Warning, TEXT("SaveViewItemFlags(): Navigation Tool Save State is NULL!"));
+		return;
+	}
+
+	if (!SaveState->ToolViewSaveStates.IsValidIndex(ToolViewId))
+	{
+		UE_LOG(LogSequencer, Warning, TEXT("SaveViewItemFlags(): '%d' is in invalid saved tool view state index"), ToolViewId);
 		return;
 	}
 
@@ -704,13 +712,13 @@ void FNavigationToolView::ClearItemSelection(bool bSignalSelectionChange)
 
 void FNavigationToolView::SetItemSelectionImpl(TArray<FNavigationToolItemPtr>&& InItems, bool bSignalSelectionChange)
 {
-	if (ShouldAutoExpandToSelection())
+	/*if (ShouldAutoExpandToSelection())
 	{
 		for (const FNavigationToolItemPtr& Item : InItems)
 		{
 			SetParentItemExpansions(Item, true);
 		}
-	}
+	}*/
 
 	SelectedItems = MoveTemp(InItems);
 
@@ -910,7 +918,7 @@ bool FNavigationToolView::ShouldShowItem(const FNavigationToolItemPtr& InItem, b
 
 	// Allow providers to determine whether the item should be hidden
 	bool bProviderShouldHideItem = false;
-	FNavigationToolExtender::ForEachToolProvider(*Tool, [&bProviderShouldHideItem, &InItem]
+	Tool->ForEachProvider([&bProviderShouldHideItem, &InItem]
 		(const TSharedRef<FNavigationToolProvider>& InToolProvider)
 		{
 			if (InToolProvider->ShouldHideItem(InItem))
@@ -1670,7 +1678,7 @@ void FNavigationToolView::EnsureToolViewCount(const int32 InToolViewId) const
 
 	FNavigationTool& ToolRef = *Tool;
 
-	FNavigationToolExtender::ForEachToolProvider(ToolRef, [&ToolRef, InToolViewId]
+	ToolRef.ForEachProvider([&ToolRef, InToolViewId]
 		(const TSharedRef<FNavigationToolProvider>& InToolProvider)
 		{
 			InToolProvider->EnsureToolViewCount(ToolRef, InToolViewId);

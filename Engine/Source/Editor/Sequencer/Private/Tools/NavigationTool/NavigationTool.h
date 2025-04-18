@@ -22,8 +22,6 @@ class FUICommandList;
 class ISequencer;
 class UMovieSceneSequence;
 class USequencerSettings;
-class USceneComponent;
-enum class EItemDropZone;
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -47,9 +45,6 @@ public:
 	void Init();
 	void Shutdown();
 
-	void ForEachProvider(const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InToolProvider)>& InPredicate);
-
-	void LoadAllProviderStates(const bool bInRefreshTool = true);
 	void SaveAllProviderStates();
 
 	bool CanProcessSequenceSpawn(UMovieSceneSequence* const InSequence) const;
@@ -68,6 +63,8 @@ public:
 	void HandleUndoRedoTransaction(const FTransaction* const InTransaction, const bool bInIsUndo);
 
 	//~ Begin INavigationTool
+
+	virtual void ForEachProvider(const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InToolProvider)>& InPredicate) const override;
 
 	virtual TSharedPtr<FUICommandList> GetBaseCommandList() const override;
 
@@ -100,7 +97,7 @@ public:
 
 	virtual void SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InFlag, const bool bInIgnore) override;
 
-	virtual void OnObjectSelectionChanged(const FNavigationToolEditorSelection& InEditorSelection) override;
+	virtual void OnSequencerSelectionChanged() override;
 	virtual TArray<FNavigationToolItemPtr> GetSelectedItems(const bool bInNormalizeToTopLevelSelections = false) const override;
 	virtual void SelectItems(const TArray<FNavigationToolItemPtr>& InItems
 		, const ENavigationToolItemSelectionFlags InFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange) const override;
@@ -142,7 +139,7 @@ public:
 	void UpdateRecentToolViews(const int32 InToolViewId);
 
 	/** Executes the given predicate for each Navigation Tool View registered */
-	void ForEachToolView(const TFunction<void(const TSharedPtr<FNavigationToolView>& InToolView)>& InPredicate) const;
+	void ForEachToolView(const TFunction<void(const TSharedRef<FNavigationToolView>& InToolView)>& InPredicate) const;
 
 	/** @return Number of actions that been added to the queue so far before triggering a refresh */
 	int32 GetPendingItemActionCount() const;
@@ -158,9 +155,6 @@ public:
 
 	/** Gets the closest item to all the given items while also being their common ancestor */
 	static FNavigationToolItemPtr FindLowestCommonAncestor(const TArray<FNavigationToolItemPtr>& Items);
-
-	/** Converts the given Navigation Tool Item to a Scene Item that can be serialized in the Scene Tree */
-	static FNavigationToolSerializedItem MakeSerializedItemFromToolItem(const FNavigationToolItemPtr& InItem);
 
 	/**
 	 * Sort the given array of items based on their ordering in the Navigation Tool
@@ -183,41 +177,37 @@ public:
 	/** Marks the Navigation Tool dirty. This triggers INavigationToolProvider::OnToolModified on next tick */
 	void SetToolModified();
 
+	bool DoesGlobalFilterExist(const FName InFilterId);
+	void RefreshGlobalFilters();
+
 private:
 	friend class FNavigationToolView;
 	friend class FNavigationToolToolbarMenu;
 
-	void OnProvidersChanged(const TSharedRef<INavigationTool>& InTool
-		, const TSharedRef<FNavigationToolProvider>& InProvider
-		, const ENavigationToolProvidersChangeType InChangeType);
+	void OnTabVisibilityChanged(const bool bInVisible);
+
+	void BindEvents();
+	void UnbindEvents();
 
 	void AddItem(const FNavigationToolItemPtr& InItem);
 	void RemoveItem(const FNavigationToolItemId& InItemId);
 	void ForEachItem(TFunctionRef<void(const FNavigationToolItemPtr&)> InFunc);
 
-	void SaveProviderState(const TSharedRef<FNavigationToolProvider>& InProvider);
-	void LoadProviderState(const TSharedRef<FNavigationToolProvider>& InProvider);
-
-	/** Save all Navigation Tool items */
-	void SaveSerializedTree(const bool bInResetTree);
-
-	/** Save a Navigation Tool item */
-	void SaveSerializedTreeRecursive(const FNavigationToolItemPtr& InParentItem
-		, FNavigationToolSerializedTree& InSerializedTree);
-
-	/** Load a Navigation Tool item */
-	void LoadSerializedTree(const FNavigationToolItemPtr& InParentItem
-		, FNavigationToolSerializedTree* const InSerializedTree);
-
 	USequencerSettings* GetSequencerSettings() const;
 
 	void OnTreeViewChanged();
 
-	void OnSequencerOutlinerSelectionChanged();
-	void OnSequencerTrackAreaSelectionChanged();
-
 	TArray<FNavigationToolItemPtr> FindItemsFromMovieSceneObject(UObject* const InObject) const;
 	TArray<FNavigationToolItemPtr> FindItemsFromObjectGuid(const FGuid& InObjectGuid) const;
+
+	bool AreAllViewsSyncingItemSelection() const;
+
+	void OnSequencerActivate(FMovieSceneSequenceIDRef InSequenceId);
+	void OnSequencerClose(const TSharedRef<ISequencer> InSequencer);
+
+	void OnProvidersChanged(const FName InToolId
+		, const TSharedRef<FNavigationToolProvider>& InProvider
+		, const ENavigationToolProvidersChangeType InChangeType);
 
 	TWeakPtr<ISequencer> WeakSequencer;
 
@@ -242,8 +232,8 @@ private:
 	/** The current pending actions before refresh is called */
 	TArray<TSharedPtr<INavigationToolAction>> PendingActions;
 
-	/** The list of objects pending selection processing. filled in when getting notifies from the USelection instances */
-	TSharedPtr<TArray<TWeakObjectPtr<UObject>>> ObjectsLastSelected;
+	/** The list of items pending selection processing, filled in when the Sequencer selection changes */
+	TSharedPtr<TArray<FNavigationToolItemWeakPtr>> ItemsLastSelected;
 
 	/** The map of registered outliner views */
 	TMap<int32, TSharedPtr<FNavigationToolView>> ToolViews;

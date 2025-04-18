@@ -46,6 +46,11 @@ FName FLevelSequenceNavigationToolProvider::GetIdentifier() const
 	return Identifier;
 }
 
+TSet<TSubclassOf<UMovieSceneSequence>> FLevelSequenceNavigationToolProvider::GetSupportedSequenceClasses() const
+{
+	return { ULevelSequence::StaticClass() };
+}
+
 FName FLevelSequenceNavigationToolProvider::GetDefaultColumnView() const
 {
 	return AnimationColumnViewId;
@@ -56,7 +61,7 @@ void FLevelSequenceNavigationToolProvider::BindCommands(const TSharedRef<FUIComm
 	InCommandList->Append(ToolCommands);
 }
 
-void FLevelSequenceNavigationToolProvider::OnRegistered()
+void FLevelSequenceNavigationToolProvider::OnActivate()
 {
 	// @TODO: Move from core Navigation Tool
 	/*ExtendToolToolBar();
@@ -66,7 +71,7 @@ void FLevelSequenceNavigationToolProvider::OnRegistered()
 		.AddSP(this, &FAvaNavigationToolProvider::ExtendToolItemDragDropOp);*/
 }
 
-void FLevelSequenceNavigationToolProvider::OnUnregistered()
+void FLevelSequenceNavigationToolProvider::OnDeactivate()
 {
 	// @TODO: Move from core Navigation Tool
 	/*RemoveToolToolBarExtension();

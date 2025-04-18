@@ -55,6 +55,8 @@ public:
 	SEQUENCER_API virtual void ShowHideToolTab(const bool bInVisible) = 0;
 	SEQUENCER_API virtual void ToggleToolTabVisible() = 0;
 
+	virtual void ForEachProvider(const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InToolProvider)>& InPredicate) const = 0;
+
 	/** Gets the Command List that the Navigation Tool Views will use to append their Command Lists to */
 	virtual TSharedPtr<FUICommandList> GetBaseCommandList() const = 0;
 
@@ -189,8 +191,8 @@ public:
  	 */
 	virtual void SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InFlag, const bool bInIgnore) = 0;
 
-	/** Called when the objects have been selected and notified through USelection Instances in Mode Tools */
-	virtual void OnObjectSelectionChanged(const FNavigationToolEditorSelection& InEditorSelection) = 0;
+	/** Called when the Sequencer selection has changed */
+	virtual void OnSequencerSelectionChanged() = 0;
 
 	/** Returns the currently selected items in the most recent outliner view (since this list can vary between outliner views) */
 	virtual TArray<FNavigationToolItemPtr> GetSelectedItems(const bool bInNormalizeToTopLevelSelections = false) const = 0;

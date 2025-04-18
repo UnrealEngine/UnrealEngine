@@ -2,13 +2,15 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/SubclassOf.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolBuiltInFilterParams.h"
 #include "Tools/NavigationTool/NavigationToolDefines.h"
 
 class FDragDropEvent;
 class FReply;
-class ISequencer;
+class UMovieSceneSequence;
 struct FNavigationToolColumnView;
 struct FNavigationToolSaveState;
 enum class EItemDropZone;
@@ -31,14 +33,20 @@ public:
 	/** @return Unique identifier name used to distinguish this provider from others */
 	virtual FName GetIdentifier() const = 0;
 
+	/** Gets the sequence classes that this provider is designed to support */
+	virtual TSet<TSubclassOf<UMovieSceneSequence>> GetSupportedSequenceClasses() const = 0;
+
 	/** @return Saved editor only state data to be restored */
 	virtual FNavigationToolSaveState* GetSaveState(const INavigationTool& InTool) const = 0;
 
 	/** Saves the editor only state data to be restored */
 	virtual void SetSaveState(const INavigationTool& InTool, const FNavigationToolSaveState& InSaveState) const = 0;
 
-	virtual void OnRegistered() {}
-	virtual void OnUnregistered() {}
+	/** Event called when this provider is activated. A provider is activated when a Sequencer opens a sequence. */
+	virtual void OnActivate() {}
+
+	/** Event called when this provider is deactivated. A provider is deactivated when a Sequencer closes. */
+	virtual void OnDeactivate() {}
 
 	virtual void BindCommands(const TSharedRef<FUICommandList>& InCommandList) {}
 

@@ -29,7 +29,6 @@
 #include "Tools/NavigationTool/Items/NavigationToolBinding.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Tools/NavigationTool/Items/NavigationToolTreeRoot.h"
-#include "Tools/NavigationTool/NavigationToolEditorSelection.h"
 #include "Tools/NavigationTool/NavigationToolScopedSelection.h"
 #include "Tools/NavigationTool/NavigationToolTab.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
@@ -55,168 +54,68 @@ void FNavigationTool::Init()
 	const TSharedPtr<INavigationToolView> ToolView = RegisterToolView(DefaultViewId);
 	check(ToolView.IsValid());
 
-	LoadAllProviderStates();
-
-	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
-	{
-		Sequencer->OnChannelChanged().AddSPLambda(this, [this](const FMovieSceneChannelMetaData*, UMovieSceneSection*)
-			{
-				OnTreeViewChanged();
-			});
-		Sequencer->OnMovieSceneBindingsChanged().AddSPLambda(this, [this]()
-			{
-				OnTreeViewChanged();
-			});
-		Sequencer->OnMovieSceneBindingsPasted().AddSPLambda(this, [this](const TArray<FMovieSceneBinding>&)
-			{
-				OnTreeViewChanged();
-			});
-		Sequencer->OnMovieSceneDataChanged().AddSPLambda(this, [this](const EMovieSceneDataChangeType)
-			{
-				OnTreeViewChanged();
-			});
-		Sequencer->OnTreeViewChanged().AddSP(this, &FNavigationTool::OnTreeViewChanged);
-		Sequencer->OnEndScrubbingEvent().AddSP(this, &FNavigationTool::OnTreeViewChanged);
-		Sequencer->OnCloseEvent().AddSPLambda(this, [this](const TSharedRef<ISequencer> InSequencer)
-			{
-				if (InSequencer == WeakSequencer.Pin())
-				{
-					Shutdown();
-				}
-			});
-		Sequencer->GetSelection().Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerOutlinerSelectionChanged);
-		Sequencer->GetSelection().TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerTrackAreaSelectionChanged);
-	}
-
-	// Listen to object replacement changes
-	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &FNavigationTool::OnObjectsReplaced);
-	FEditorDelegates::OnEditorActorReplaced.AddSP(this, &FNavigationTool::OnActorReplaced);
+	ToolTab->OnVisibilityChanged().AddSP(this, &FNavigationTool::OnTabVisibilityChanged);
 
 	FNavigationToolExtender::OnProvidersChanged().AddSP(this, &FNavigationTool::OnProvidersChanged);
 
-	// ToolTab uses the most recent tool view as content, so must call after view registration
-	ToolTab->Init();
-
-	if (GEditor)
+	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
 	{
-		GEditor->RegisterForUndo(this);
+		Sequencer->OnActivateSequence().AddSP(this, &FNavigationTool::OnSequencerActivate);
+		Sequencer->OnCloseEvent().AddSP(this, &FNavigationTool::OnSequencerClose);
 	}
 }
 
 void FNavigationTool::Shutdown()
 {
+	UnbindEvents();
+
 	SaveAllProviderStates();
 
-	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
-	{
-		Sequencer->OnChannelChanged().RemoveAll(this);
-		Sequencer->OnMovieSceneBindingsChanged().RemoveAll(this);
-		Sequencer->OnMovieSceneBindingsPasted().RemoveAll(this);
-		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
-		Sequencer->OnTreeViewChanged().RemoveAll(this);
-		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
-		Sequencer->OnCloseEvent().RemoveAll(this);
-		Sequencer->GetSelection().Outliner.OnChanged.RemoveAll(this);
-		Sequencer->GetSelection().TrackArea.OnChanged.RemoveAll(this);
-	}
-
-	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
-	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
+	ToolTab->OnVisibilityChanged().RemoveAll(this);
 
 	FNavigationToolExtender::OnProvidersChanged().RemoveAll(this);
 
-	ToolTab->Shutdown();
-
-	if (GEditor)
+	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
 	{
-		GEditor->UnregisterForUndo(this);
+		Sequencer->OnActivateSequence().RemoveAll(this);
+		Sequencer->OnCloseEvent().RemoveAll(this);
 	}
 }
 
-void FNavigationTool::ForEachProvider(const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InToolProvider)>& InPredicate)
+void FNavigationTool::ForEachProvider(const TFunction<bool(const TSharedRef<FNavigationToolProvider>& InToolProvider)>& InPredicate) const
 {
-	FNavigationToolExtender::ForEachToolProvider(*this, InPredicate);
-}
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
 
-void FNavigationTool::LoadAllProviderStates(const bool bInRefreshTool)
-{
-	GlobalFilters.Reset();
+	UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
+	if (!IsValid(RootSequence))
+	{
+		return;
+	}
 
-	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
+	const FName ToolId = FNavigationToolExtender::GetToolInstanceId(*this);
+
+	FNavigationToolExtender::ForEachToolProvider(ToolId, [&InPredicate, RootSequence]
+		(const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
-			LoadProviderState(InProvider);
-			return true;
+			if (InProvider->IsSequenceSupported(RootSequence))
+			{
+				return InPredicate(InProvider);
+			}
+			return true; // Continue processing providers
 		});
-
-	if (bInRefreshTool)
-	{
-		Refresh();
-	}
 }
 
 void FNavigationTool::SaveAllProviderStates()
 {
 	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
-			SaveProviderState(InProvider);
+			InProvider->SaveState(*this);
 			return true;
 		});
-}
-
-void FNavigationTool::OnProvidersChanged(const TSharedRef<INavigationTool>& InTool
-	, const TSharedRef<FNavigationToolProvider>& InProvider
-	, const ENavigationToolProvidersChangeType InChangeType)
-{
-	if (&InTool.Get() != this)
-	{
-		return;
-	}
-
-	LoadAllProviderStates(false);
-
-	if (InChangeType == ENavigationToolProvidersChangeType::Add)
-	{
-		const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-		if (ensure(IsValid(ToolSettings)))
-		{
-			//LoadProviderState(InProvider);
-
-			ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
-				{
-					//InToolView->LoadViewState(InProvider);
-
-					InToolView->CreateColumns(InProvider);
-					InToolView->CreateDefaultColumnViews(InProvider);
-				});
-
-			// We apply default views *after* all columns have been created for all providers
-			if (ToolSettings->ShouldApplyDefaultColumnView())
-			{
-				ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
-					{
-						InToolView->ApplyCustomColumnView(InProvider->GetDefaultColumnView());
-					});
-			}
-		}
-	}
-	else if (InChangeType == ENavigationToolProvidersChangeType::Remove)
-	{
-		// Remove extended column views
-		UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-		if (ensure(IsValid(ToolSettings)))
-		{
-			TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
-
-			for (const FName ColumnViewName : InProvider->GetExtendedColumnViewNames())
-			{
-				CustomColumnViews.Remove(ColumnViewName);
-			}
-
-			ToolSettings->SaveConfig();
-		}
-	}
-
-	Refresh();
 }
 
 USequencerSettings* FNavigationTool::GetSequencerSettings() const
@@ -302,9 +201,7 @@ bool FNavigationTool::IsToolLocked() const
 {
 	bool bOutShouldLock = false;
 
-	FNavigationTool& SharedThisRef = const_cast<FNavigationTool&>(*this);
-
-	FNavigationToolExtender::ForEachToolProvider(SharedThisRef, [&bOutShouldLock]
+	ForEachProvider([&bOutShouldLock]
 		(const TSharedRef<FNavigationToolProvider>& InToolProvider)
 		{
 			if (InToolProvider->ShouldLockTool())
@@ -333,33 +230,19 @@ void FNavigationTool::SetBaseCommandList(const TSharedPtr<FUICommandList>& InBas
 	WeakBaseCommandList = InBaseCommandList;
 }
 
-void FNavigationTool::SaveProviderState(const TSharedRef<FNavigationToolProvider>& InProvider)
+bool FNavigationTool::DoesGlobalFilterExist(const FName InFilterId)
 {
-	SaveSerializedTree(/*bInResetTree*/true);
-
-	/*ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
-		{
-			InToolView->SaveViewState(InProvider);
-		});*/
-
-	if (FNavigationToolSaveState* const SaveState = InProvider->GetSaveState(*this))
+	for (const TSharedPtr<FNavigationToolBuiltInFilter>& GlobalFilter : GlobalFilters)
 	{
-		// Remove any saved item colors that can no longer be found
-		TArray<FString> ItemIds;
-		SaveState->ItemColorMap.GetKeys(ItemIds);
-		for (const FString& ItemId : ItemIds)
+		if (GlobalFilter->GetName().Equals(InFilterId.ToString()))
 		{
-			if (!FindItem(ItemId).IsValid())
-			{
-				SaveState->ItemColorMap.Remove(ItemId);
-			}
+			return true;
 		}
 	}
-
-	InProvider->UpdateItemIdContexts(*this);
+	return false;
 }
 
-void FNavigationTool::LoadProviderState(const TSharedRef<FNavigationToolProvider>& InProvider)
+void FNavigationTool::RefreshGlobalFilters()
 {
 	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
 	if (!ensure(IsValid(ToolSettings)))
@@ -367,33 +250,15 @@ void FNavigationTool::LoadProviderState(const TSharedRef<FNavigationToolProvider
 		return;
 	}
 
-	InProvider->UpdateItemIdContexts(*this);
-	
-	if (FNavigationToolSaveState* const SaveState = InProvider->GetSaveState(*this))
-	{
-		LoadSerializedTree(RootItem, &SaveState->SerializedTree);
-	}
+	TArray<FNavigationToolBuiltInFilterParams> NewGlobalFilterParams;
 
-	ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
+	ForEachProvider([&NewGlobalFilterParams](const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
-			InToolView->LoadViewState(InProvider);
+			InProvider->OnExtendBuiltInFilters(NewGlobalFilterParams);
+			return true;
 		});
 
-	// Extend built in filters, make sure to not add any duplicates
-	TArray<FNavigationToolBuiltInFilterParams> NewGlobalFilterParams;
-	InProvider->OnExtendBuiltInFilters(NewGlobalFilterParams);
-
-	auto DoesGlobalFilterExist = [this](const FName InFilterId)
-	{
-		for (const TSharedPtr<FNavigationToolBuiltInFilter>& GlobalFilter : GlobalFilters)
-		{
-			if (GlobalFilter->GetName().Equals(InFilterId.ToString()))
-			{
-				return true;
-			}
-		}
-		return false;
-	};
+	GlobalFilters.Reset(NewGlobalFilterParams.Num());
 
 	for (const FNavigationToolBuiltInFilterParams& NewFilterParams : NewGlobalFilterParams)
 	{
@@ -409,80 +274,6 @@ void FNavigationTool::LoadProviderState(const TSharedRef<FNavigationToolProvider
 			}
 
 			GlobalFilters.Add(NewFilter);
-		}
-	}
-}
-
-void FNavigationTool::LoadSerializedTree(const FNavigationToolItemPtr& InParentItem
-	, FNavigationToolSerializedTree* const InSerializedTree)
-{
-	TArray<FNavigationToolItemPtr>& Children = InParentItem->GetChildrenMutable();
-	
-	TArray<FNavigationToolItemPtr> Sortable;
-	TArray<FNavigationToolItemPtr> Unsortable;
-	SplitSortableAndUnsortableItems(Children, Sortable, Unsortable);
-
-	// If Scene Tree is valid, Item Sorting should be empty as this function only takes a valid Scene Tree if
-	// loaded version supports Scene Trees (i.e. when Item Sorting stops being loaded in)
-	if (InSerializedTree)
-	{
-		Sortable.Sort([InSerializedTree](const FNavigationToolItemPtr& InA, const FNavigationToolItemPtr& InB)
-			{
-				const FNavigationToolSerializedTreeNode* const NodeA = InSerializedTree->FindTreeNode(MakeSerializedItemFromToolItem(InA));
-				const FNavigationToolSerializedTreeNode* const NodeB = InSerializedTree->FindTreeNode(MakeSerializedItemFromToolItem(InB));
-				return FNavigationToolSerializedTree::CompareTreeItemOrder(NodeA, NodeB);
-			});
-	}
-
-	Children = MoveTemp(Unsortable);
-	Children.Append(MoveTemp(Sortable));
-
-	for (FNavigationToolItemPtr& Child : Children)
-	{
-		LoadSerializedTree(Child, InSerializedTree);
-	}
-}
-
-void FNavigationTool::SaveSerializedTree(const bool bInResetTree)
-{
-	ForEachProvider([this, bInResetTree](const TSharedRef<FNavigationToolProvider>& InProvider)
-		{
-			FNavigationToolSaveState* const SaveState = InProvider->GetSaveState(*this);
-			if (!SaveState)
-			{
-				return true;
-			}
-
-			if (bInResetTree)
-			{
-				SaveState->SerializedTree.Reset();
-			}
-
-			SaveSerializedTreeRecursive(RootItem, SaveState->SerializedTree);
-			return true;
-		});
-}
-
-void FNavigationTool::SaveSerializedTreeRecursive(const FNavigationToolItemPtr& InParentItem
-	, FNavigationToolSerializedTree& InSerializedTree)
-{
-	const TArray<FNavigationToolItemPtr>& Children = InParentItem->GetChildren();
-
-	const FNavigationToolSerializedItem ParentSceneItem = MakeSerializedItemFromToolItem(InParentItem);
-
-	for (int32 Index = 0; Index < Children.Num(); ++Index)
-	{
-		if (const FNavigationToolItemPtr& ChildItem = Children[Index])
-		{
-			if (ChildItem->ShouldSort())
-			{
-				const FNavigationToolSerializedItem SceneItem = MakeSerializedItemFromToolItem(ChildItem);
-				if (SceneItem.IsValid())
-				{
-					InSerializedTree.GetOrAddTreeNode(SceneItem, ParentSceneItem);
-				}
-			}
-			SaveSerializedTreeRecursive(ChildItem, InSerializedTree);
 		}
 	}
 }
@@ -624,7 +415,11 @@ void FNavigationTool::Refresh()
 	// Save the Current Item ordering before Refreshing Children
 	// Do not reset tree just yet as there might be actors that still need to be discovered on the next pass
 	// This is done to save the items added from the Queued Actions and be considered when adding new items from Discovery
-	SaveSerializedTree(/*bInResetTree*/false);
+	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
+		{
+			InProvider->SaveSerializedTree(*this, /*bInResetTree*/false);
+			return true;
+		});
 
 	// Refresh each item's children. This also Updates each Child's parent var
 	ForEachItem([](const FNavigationToolItemPtr& InItem)
@@ -640,7 +435,11 @@ void FNavigationTool::Refresh()
 		});
 
 	// Save so that the Tree is updated to the latest Navigation Tool State
-	SaveSerializedTree(/*bInResetTree*/false);
+	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
+		{
+			InProvider->SaveSerializedTree(*this, /*bInResetTree*/false);
+			return true;
+		});
 }
 
 TSharedRef<FNavigationToolItem> FNavigationTool::GetTreeRoot() const
@@ -744,26 +543,23 @@ void FNavigationTool::Tick(const float InDeltaTime)
 		bToolDirty = false;
 	}
 
-	// Select Objects Pending Selection
-	if (ObjectsLastSelected.IsValid())
+	// Select Items Pending Selection
+	if (ItemsLastSelected.IsValid())
 	{
 		TArray<FNavigationToolItemPtr> ItemsToSelect;
 
-		if (ObjectsLastSelected->Num() > 0)
+		for (const TWeakPtr<INavigationToolItem>& WeakItem : *ItemsLastSelected)
 		{
-			ItemsToSelect.Reserve(ObjectsLastSelected->Num());
-			for (TWeakObjectPtr<UObject> Object : *ObjectsLastSelected)
+			if (const TSharedPtr<INavigationToolItem> Item = WeakItem.Pin())
 			{
-				if (Object.IsValid())
-				{
-					ItemsToSelect = FindItemsFromMovieSceneObject(Object.Get());
-				}
+				ItemsToSelect.Add(Item);
 			}
 		}
 
-		// Only Scroll Into View, don't signal selection since we just come from the selection notify itself
+		// Only Scroll Into View, don't signal selection since we just came from the selection notify itself
 		SelectItems(ItemsToSelect, ENavigationToolItemSelectionFlags::ScrollIntoView);
-		ObjectsLastSelected.Reset();
+
+		ItemsLastSelected.Reset();
 	}
 
 	ForEachToolView([InDeltaTime](const TSharedPtr<FNavigationToolView>& InToolView)
@@ -831,7 +627,7 @@ TSharedPtr<INavigationToolView> FNavigationTool::GetMostRecentToolView() const
 	return nullptr;
 }
 
-void FNavigationTool::ForEachToolView(const TFunction<void(const TSharedPtr<FNavigationToolView>& InToolView)>& InPredicate) const
+void FNavigationTool::ForEachToolView(const TFunction<void(const TSharedRef<FNavigationToolView>& InToolView)>& InPredicate) const
 {
 	FNavigationTool* const MutableThis = const_cast<FNavigationTool*>(this);
 	for (TMap<int32, TSharedPtr<FNavigationToolView>>::TIterator Iter(MutableThis->ToolViews); Iter; ++Iter)
@@ -839,7 +635,7 @@ void FNavigationTool::ForEachToolView(const TFunction<void(const TSharedPtr<FNav
 		const TSharedPtr<FNavigationToolView>& ToolView = Iter.Value();
 		if (ToolView.IsValid())
 		{
-			InPredicate(ToolView);
+			InPredicate(ToolView.ToSharedRef());
 		}
 		else
 		{
@@ -1113,22 +909,12 @@ FNavigationToolItemPtr FNavigationTool::FindLowestCommonAncestor(const TArray<FN
 	return LowestCommonAncestor;
 }
 
-FNavigationToolSerializedItem FNavigationTool::MakeSerializedItemFromToolItem(const FNavigationToolItemPtr& InItem)
-{
-	if (!InItem.IsValid())
-	{
-		return FNavigationToolSerializedItem();
-	}
-
-	return FNavigationToolSerializedItem(InItem->GetItemId().GetStringId());
-}
-
 void FNavigationTool::SortItems(TArray<FNavigationToolItemPtr>& OutToolItems, const bool bInReverseOrder)
 {
-	OutToolItems.Sort([bInReverseOrder](const FNavigationToolItemPtr& ItemA, const FNavigationToolItemPtr& ItemB)
-	{
-		return UE::Sequencer::NavigationTool::CompareToolItemOrder(ItemA, ItemB) != bInReverseOrder;
-	});
+	OutToolItems.Sort([bInReverseOrder](const FNavigationToolItemPtr& InItemA, const FNavigationToolItemPtr& InItemB)
+		{
+			return CompareToolItemOrder(InItemA, InItemB) != bInReverseOrder;
+		});
 }
 
 void FNavigationTool::NormalizeToTopLevelSelections(TArray<FNavigationToolItemPtr>& InOutItems)
@@ -1172,36 +958,6 @@ void FNavigationTool::SyncSequencerSelection(const TArray<FNavigationToolItemPtr
 	}
 }
 
-void FNavigationTool::OnObjectSelectionChanged(const FNavigationToolEditorSelection& InEditorSelection)
-{
-	bool bIsSyncingItemSelection = false;
-
-	// find if any outliner view is syncing item selection
-	// if we are, ignore object selection or it will cause another round of selections next tick
-	ForEachToolView([&bIsSyncingItemSelection](const TSharedPtr<FNavigationToolView>& InToolView)
-		{
-			bIsSyncingItemSelection |= InToolView->IsSyncingItemSelection();
-		});
-
-	if (bIsSyncingItemSelection)
-	{
-		return;
-	}
-	
-	if (!ObjectsLastSelected.IsValid())
-	{
-		ObjectsLastSelected = MakeShared<TArray<TWeakObjectPtr<UObject>>>();
-	}
-
-	TArray<UObject*> SelectedObjects = InEditorSelection.GetSelectedObjects<UObject, ENavigationToolSelectionSource::All>();
-	ObjectsLastSelected->Reserve(ObjectsLastSelected->Num() + SelectedObjects.Num());
-
-	for (UObject* const Object : SelectedObjects)
-	{
-		ObjectsLastSelected->AddUnique(Object);
-	}
-}
-
 const FNavigationToolItemProxyRegistry& FNavigationTool::GetItemProxyRegistry() const
 {
 	return ItemProxyRegistry;
@@ -1220,20 +976,9 @@ void FNavigationTool::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplac
 			InItem->OnObjectsReplaced(InReplacementMap, /*bRecursive*/false);
 		});
 
-	if (ObjectsLastSelected.IsValid())
-	{
-		for (TWeakObjectPtr<UObject>& Object : *ObjectsLastSelected)
-		{
-			if (Object.IsValid() && InReplacementMap.Contains(Object.Get()))
-			{
-				Object = InReplacementMap[Object.Get()];
-			}
-		}
-	}
-
 	for (const TSharedPtr<INavigationToolAction>& Action : PendingActions)
 	{
-		//Recursive needed since we only have direct reference to the underlying item in the Action, not its children
+		// Recursive needed since we only have direct reference to the underlying item in the Action, not its children
 		if (Action.IsValid())
 		{
 			Action->OnObjectsReplaced(InReplacementMap, true);
@@ -1272,20 +1017,93 @@ void FNavigationTool::ShowHideToolTab(const bool bInVisible)
 {
 	ToolTab->ShowHideToolTab(bInVisible);
 
-	if (!bInVisible)
+	if (bInVisible)
 	{
+		BindEvents();
+	}
+	else
+	{
+		UnbindEvents();
+
 		SaveAllProviderStates();
 	}
 }
 
 void FNavigationTool::ToggleToolTabVisible()
 {
-	ToolTab->ToggleToolTabVisible();
+	ShowHideToolTab(!IsToolTabVisible());
+}
 
-	if (!ToolTab->IsToolTabVisible())
+void FNavigationTool::OnTabVisibilityChanged(const bool bInVisible)
+{
+	if (bInVisible)
 	{
-		SaveAllProviderStates();
+		BindEvents();
+	
+		if (GEditor)
+		{
+			GEditor->RegisterForUndo(this);
+		}
 	}
+	else
+	{
+		UnbindEvents();
+
+		if (GEditor)
+		{
+			GEditor->UnregisterForUndo(this);
+		}
+	}
+}
+
+void FNavigationTool::BindEvents()
+{
+	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
+	{
+		Sequencer->OnChannelChanged().AddSPLambda(this, [this](const FMovieSceneChannelMetaData*, UMovieSceneSection*)
+			{
+				OnTreeViewChanged();
+			});
+		Sequencer->OnMovieSceneBindingsChanged().AddSP(this, &FNavigationTool::OnTreeViewChanged);
+		Sequencer->OnMovieSceneBindingsPasted().AddSPLambda(this, [this](const TArray<FMovieSceneBinding>&)
+			{
+				OnTreeViewChanged();
+			});
+		Sequencer->OnMovieSceneDataChanged().AddSPLambda(this, [this](const EMovieSceneDataChangeType)
+			{
+				OnTreeViewChanged();
+			});
+
+		Sequencer->OnTreeViewChanged().AddSP(this, &FNavigationTool::OnTreeViewChanged);
+		Sequencer->OnEndScrubbingEvent().AddSP(this, &FNavigationTool::OnTreeViewChanged);
+
+		Sequencer->GetSelection().Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+		Sequencer->GetSelection().TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+	}
+
+	// Listen to object replacement changes
+	FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &FNavigationTool::OnObjectsReplaced);
+	FEditorDelegates::OnEditorActorReplaced.AddSP(this, &FNavigationTool::OnActorReplaced);
+}
+
+void FNavigationTool::UnbindEvents()
+{
+	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
+	{
+		Sequencer->OnChannelChanged().RemoveAll(this);
+		Sequencer->OnMovieSceneBindingsChanged().RemoveAll(this);
+		Sequencer->OnMovieSceneBindingsPasted().RemoveAll(this);
+		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
+
+		Sequencer->OnTreeViewChanged().RemoveAll(this);
+		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
+
+		Sequencer->GetSelection().Outliner.OnChanged.RemoveAll(this);
+		Sequencer->GetSelection().TrackArea.OnChanged.RemoveAll(this);
+	}
+
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+	FEditorDelegates::OnEditorActorReplaced.RemoveAll(this);
 }
 
 void FNavigationTool::AddItem(const FNavigationToolItemPtr& InItem)
@@ -1355,10 +1173,16 @@ void FNavigationTool::OnTreeViewChanged()
 	RequestRefresh();
 }
 
-void FNavigationTool::OnSequencerOutlinerSelectionChanged()
+void FNavigationTool::OnSequencerSelectionChanged()
 {
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
 	if (!ToolSettings->ShouldSyncSelectionToNavigationTool())
+	{
+		return;
+	}
+
+	// If any view is syncing item selection, ignore item selection or it will cause another round of selections next tick
+	if (AreAllViewsSyncingItemSelection())
 	{
 		return;
 	}
@@ -1371,67 +1195,17 @@ void FNavigationTool::OnSequencerOutlinerSelectionChanged()
 
 	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
 
-	// Unbind to avoid circular loop
-	SequencerSelection.Outliner.OnChanged.RemoveAll(this);
+	if (!ItemsLastSelected.IsValid())
+	{
+		ItemsLastSelected = MakeShared<TArray<FNavigationToolItemWeakPtr>>();
+	}
 
-	// Temporarily stop syncing selection to sequencer to avoid circular loop
-	// Calling SaveConfig() here will cause a massive slowdown and throw a log about "DeleteFile"
-	// in some cases. Not able to reproduce this locally.
-	const bool bPreviouslySyncingSelectionToSequencer = ToolSettings->ShouldSyncSelectionToSequencer();
-	ToolSettings->SetSyncSelectionToSequencer(/*bInSync=*/false, /*bInSaveConfig=*/false);
-
-	TArray<FNavigationToolItemPtr> ItemsToSelect;
+	ItemsLastSelected->Reserve(ItemsLastSelected->Num() + SequencerSelection.Outliner.Num());
 
 	for (const FViewModelPtr OutlinerItem : SequencerSelection.Outliner)
 	{
-		ItemsToSelect.Append(TryFindItems(OutlinerItem));
+		ItemsLastSelected->Append(TryFindItems(OutlinerItem));
 	}
-
-	SelectItems(ItemsToSelect);
-
-	// Bind from avoiding circular loop
-	SequencerSelection.Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerOutlinerSelectionChanged);
-
-	ToolSettings->SetSyncSelectionToSequencer(bPreviouslySyncingSelectionToSequencer, /*bInSaveConfig=*/false);
-}
-
-void FNavigationTool::OnSequencerTrackAreaSelectionChanged()
-{
-	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-	if (!ToolSettings->ShouldSyncSelectionToNavigationTool())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin());
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
-
-	// Unbind to avoid circular loop
-	SequencerSelection.TrackArea.OnChanged.RemoveAll(this);
-
-	// Calling SaveConfig() here will cause a massive slowdown and throw a log about "DeleteFile"
-	// in some cases. Not able to reproduce this locally.
-	const bool bPreviouslySyncingSelectionToSequencer = ToolSettings->ShouldSyncSelectionToSequencer();
-	ToolSettings->SetSyncSelectionToSequencer(/*bInSync=*/false, /*bInSaveConfig=*/false);
-
-	TArray<FNavigationToolItemPtr> ItemsToSelect;
-
-	for (const FViewModelPtr TrackAreaItem : SequencerSelection.TrackArea)
-	{
-		ItemsToSelect.Append(TryFindItems(TrackAreaItem));
-	}
-
-	SelectItems(ItemsToSelect);
-
-	// Bind from avoiding circular loop
-	SequencerSelection.TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerTrackAreaSelectionChanged);
-
-	ToolSettings->SetSyncSelectionToSequencer(bPreviouslySyncingSelectionToSequencer, /*bInSaveConfig=*/false);
 }
 
 TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromMovieSceneObject(UObject* const InObject) const
@@ -1467,6 +1241,119 @@ TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromObjectGuid(const FG
 		}
 	}
 	return OutItems;
+}
+
+bool FNavigationTool::AreAllViewsSyncingItemSelection() const
+{
+	bool bIsSyncingItemSelection = false;
+
+	ForEachToolView([&bIsSyncingItemSelection](const TSharedPtr<FNavigationToolView>& InView)
+		{
+			bIsSyncingItemSelection |= InView->IsSyncingItemSelection();
+		});
+
+	return bIsSyncingItemSelection;
+}
+
+void FNavigationTool::OnSequencerActivate(FMovieSceneSequenceIDRef InSequenceId)
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid() || InSequenceId != Sequencer->GetRootTemplateID())
+	{
+		return;
+	}
+
+	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
+	if (!ensure(IsValid(ToolSettings)))
+	{
+		return;
+	}
+
+	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
+		{
+			InProvider->Activate(*this);
+			return true;
+		});
+
+	// We apply default views *after* all columns have been created for all providers
+	if (ToolSettings->ShouldApplyDefaultColumnView())
+	{
+		TArray<FName> DefaultColumnViews;
+
+		ForEachProvider([&DefaultColumnViews](const TSharedRef<FNavigationToolProvider>& InProvider)
+			{
+				const FName DefaultColumnView = InProvider->GetDefaultColumnView();
+				if (!DefaultColumnView.IsNone())
+				{
+					DefaultColumnViews.AddUnique(DefaultColumnView);
+				}
+				return true;
+			});
+
+		// @TODO: priority int to better find a default priority view instead of just using the first index?
+		if (!DefaultColumnViews.IsEmpty())
+		{
+			ForEachToolView([&DefaultColumnViews](const TSharedPtr<FNavigationToolView>& InToolView)
+				{
+					InToolView->ApplyCustomColumnView(DefaultColumnViews[0]);
+				});
+		}
+	}
+
+	RefreshGlobalFilters();
+
+	ToolTab->Init();
+
+	OnTreeViewChanged();
+}
+
+void FNavigationTool::OnSequencerClose(const TSharedRef<ISequencer> InSequencer)
+{
+	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid() || InSequencer != Sequencer)
+	{
+		return;
+	}
+
+	ForEachProvider([this](const TSharedRef<FNavigationToolProvider>& InProvider)
+		{
+			InProvider->Deactivate(*this);
+			return true;
+		});
+
+	ToolTab->Shutdown();
+
+	Shutdown();
+}
+
+void FNavigationTool::OnProvidersChanged(const FName InToolId
+	, const TSharedRef<FNavigationToolProvider>& InProvider
+	, const ENavigationToolProvidersChangeType InChangeType)
+{
+	if (InToolId != FNavigationToolExtender::GetToolInstanceId(*this))
+	{
+		return;
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid()
+		|| !InProvider->IsSequenceSupported(Sequencer->GetRootMovieSceneSequence()))
+	{
+		return;
+	}
+
+	if (InChangeType == ENavigationToolProvidersChangeType::Add)
+	{
+		InProvider->Activate(*this);
+	}
+	else if (InChangeType == ENavigationToolProvidersChangeType::Remove)
+	{
+		InProvider->Deactivate(*this);
+	}
+
+	RefreshGlobalFilters();
+
+	OnTreeViewChanged();
 }
 
 }

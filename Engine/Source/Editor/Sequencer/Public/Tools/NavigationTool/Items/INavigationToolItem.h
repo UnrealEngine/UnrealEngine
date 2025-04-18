@@ -53,6 +53,9 @@ public:
 	/** Gets the module provider responsible for the creation of this item */
 	virtual TSharedPtr<FNavigationToolProvider> GetProvider() const = 0;
 
+	/** Gets the providers saved state */
+	virtual FNavigationToolSaveState* GetProviderSaveState() const = 0;
+
 	/** Used to signal the Scoped Selection that this Item should be Selected */
 	virtual void Select(FNavigationToolScopedSelection& InSelection) const {}
 
@@ -544,6 +547,12 @@ public:
 
 	/** Sets the expansion state of this item */
 	virtual void SetExpansion(const bool bInIsExpanded) = 0;
+
+	/** Converts this Navigation Tool item to a serialized item that can be saved in the sequence */
+	virtual FNavigationToolSerializedItem MakeSerializedItem()
+	{
+		return FNavigationToolSerializedItem(GetItemId().GetStringId());
+	}
 };
 
 /** Adds Scoped Item Flags, removes them when out of scope. Useful for temp checks like IgnorePendingKill */

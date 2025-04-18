@@ -182,6 +182,8 @@ TSharedRef<SDockTab> FNavigationToolTab::SpawnToolTab(const FSpawnTabArgs& InArg
 				{
 					Settings->SetNavigationToolVisible(false);
 				}
+
+				VisibilityChangedDelegate.Broadcast(false);
 			})
 		[
 			ToolWidget.ToSharedRef()
@@ -192,6 +194,8 @@ TSharedRef<SDockTab> FNavigationToolTab::SpawnToolTab(const FSpawnTabArgs& InArg
 	{
 		SequencerSettings->SetNavigationToolVisible(true);
 	}
+
+	VisibilityChangedDelegate.Broadcast(true);
 
 	OwnerTool.Refresh();
 

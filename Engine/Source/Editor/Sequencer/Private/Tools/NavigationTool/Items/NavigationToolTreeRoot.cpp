@@ -22,7 +22,7 @@ void FNavigationToolTreeRoot::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 	const TSharedRef<FNavigationToolTreeRoot> SharedThisRef = SharedThis(this);
 
 	// Get items to add from providers
-	FNavigationToolExtender::ForEachToolProvider(GetOwnerTool(), [this, &OutChildren, bInRecursive, &SharedThisRef]
+	GetOwnerTool().ForEachProvider([this, &OutChildren, bInRecursive, &SharedThisRef]
 		(const TSharedRef<FNavigationToolProvider>& InToolProvider)
 		{
 			TArray<FNavigationToolItemPtr> ThisProviderItems;

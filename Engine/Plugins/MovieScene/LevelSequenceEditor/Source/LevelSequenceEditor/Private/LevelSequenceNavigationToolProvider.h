@@ -30,12 +30,14 @@ public:
 
 	virtual FName GetIdentifier() const override;
 
+	virtual TSet<TSubclassOf<UMovieSceneSequence>> GetSupportedSequenceClasses() const override;
+
 	virtual FName GetDefaultColumnView() const override;
 
 	virtual void BindCommands(const TSharedRef<FUICommandList>& InCommandList) override;
 
-	virtual void OnRegistered() override;
-	virtual void OnUnregistered() override;
+	virtual void OnActivate() override;
+	virtual void OnDeactivate() override;
 
 	virtual void OnExtendColumns(FNavigationToolColumnExtender& OutExtender) override;
 	virtual void OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews) override;

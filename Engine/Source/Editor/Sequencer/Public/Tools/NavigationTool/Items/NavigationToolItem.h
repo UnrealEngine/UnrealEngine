@@ -34,6 +34,7 @@ public:
 	//~ Begin INavigationToolItem
 	virtual INavigationTool& GetOwnerTool() const final override;
 	virtual TSharedPtr<FNavigationToolProvider> GetProvider() const final override;
+	virtual FNavigationToolSaveState* GetProviderSaveState() const override;
 	virtual bool IsItemValid() const override;
 	virtual void RefreshChildren() override;
 	virtual void ResetChildren() override;

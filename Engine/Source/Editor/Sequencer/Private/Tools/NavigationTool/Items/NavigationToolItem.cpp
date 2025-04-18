@@ -297,8 +297,7 @@ TOptional<EItemDropZone> FNavigationToolItem::CanAcceptDrop(const FDragDropEvent
 
 	TOptional<EItemDropZone> OutDropZone;
 
-	FNavigationToolExtender::ForEachToolProvider(GetOwnerTool(),
-		[this, &InDragDropEvent, InDropZone, &SharedThisRef, &OutDropZone]
+	GetOwnerTool().ForEachProvider([this, &InDragDropEvent, InDropZone, &SharedThisRef, &OutDropZone]
 		(const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
 			OutDropZone = InProvider->OnToolItemCanAcceptDrop(InDragDropEvent, InDropZone, SharedThisRef);
@@ -327,8 +326,7 @@ FReply FNavigationToolItem::AcceptDrop(const FDragDropEvent& InDragDropEvent, EI
 
 	FReply OutReply = FReply::Unhandled();
 
-	FNavigationToolExtender::ForEachToolProvider(GetOwnerTool(),
-		[this, &InDragDropEvent, InDropZone, &SharedThisRef, &OutReply]
+	GetOwnerTool().ForEachProvider([this, &InDragDropEvent, InDropZone, &SharedThisRef, &OutReply]
 		(const TSharedRef<FNavigationToolProvider>& InProvider)
 		{
 			OutReply = InProvider->OnToolItemAcceptDrop(InDragDropEvent, InDropZone, SharedThisRef);
@@ -405,7 +403,9 @@ void FNavigationToolItem::AddChildChecked(const FNavigationToolAddItemParams& In
 		}
 	}
 
-	if (InAddItemParams.RelativeItem.IsValid() && InAddItemParams.RelativeDropZone.IsSet() && InAddItemParams.RelativeDropZone != EItemDropZone::OntoItem)
+	if (InAddItemParams.RelativeItem.IsValid()
+		&& InAddItemParams.RelativeDropZone.IsSet()
+		&& InAddItemParams.RelativeDropZone != EItemDropZone::OntoItem)
 	{
 		const int32 RelativeItemIndex = Children.Find(InAddItemParams.RelativeItem);
 		if (RelativeItemIndex != INDEX_NONE)
@@ -437,31 +437,38 @@ bool FNavigationToolItem::RemoveChildChecked(const FNavigationToolRemoveItemPara
 
 void FNavigationToolItem::HandleNewSortableChildren(TArray<FNavigationToolItemPtr> InSortableChildren)
 {
-	const TSharedPtr<FNavigationToolProvider> Provider = GetProvider();
-	if (!Provider.IsValid())
-	{
-		return;
-	}
+	InSortableChildren.Sort([this](const FNavigationToolItemPtr& InItemA, const FNavigationToolItemPtr& InItemB)
+		{
+			const FNavigationToolSaveState* const SaveStateA = InItemA->GetProviderSaveState();
+			if (!SaveStateA)
+			{
+				return false;
+			}
 
-	const FNavigationToolSaveState* const SaveState = Provider->GetSaveState(Tool);
-	if (!SaveState)
-	{
-		return;
-	}
+			const FNavigationToolSaveState* const SaveStateB = InItemB->GetProviderSaveState();
+			if (!SaveStateB)
+			{
+				return false;
+			}
 
-	InSortableChildren.Sort([SaveState](const FNavigationToolItemPtr& A, const FNavigationToolItemPtr& B)
-	{
-		const FNavigationToolSerializedTreeNode* const NodeA = SaveState->SerializedTree.FindTreeNode(FNavigationTool::MakeSerializedItemFromToolItem(A));
-		const FNavigationToolSerializedTreeNode* const NodeB = SaveState->SerializedTree.FindTreeNode(FNavigationTool::MakeSerializedItemFromToolItem(B));
-		return FNavigationToolSerializedTree::CompareTreeItemOrder(NodeA, NodeB);
-	});
+			const FNavigationToolSerializedTreeNode* const NodeA = SaveStateA->SerializedTree.FindTreeNode(InItemA->MakeSerializedItem());
+			const FNavigationToolSerializedTreeNode* const NodeB = SaveStateB->SerializedTree.FindTreeNode(InItemB->MakeSerializedItem());
+
+			return FNavigationToolSerializedTree::CompareTreeItemOrder(NodeA, NodeB);
+		});
 
 	FNavigationToolAddItemParams AddItemParams;
 	for (const FNavigationToolItemPtr& NewChild : InSortableChildren)
 	{
+		const FNavigationToolSaveState* const SaveState = NewChild->GetProviderSaveState();
+		if (!SaveState)
+		{
+			continue;
+		}
+
 		AddItemParams.Item = NewChild;
 
-		const FNavigationToolSerializedTreeNode* const TreeNode = SaveState->SerializedTree.FindTreeNode(FNavigationTool::MakeSerializedItemFromToolItem(NewChild));
+		const FNavigationToolSerializedTreeNode* const TreeNode = SaveState->SerializedTree.FindTreeNode(NewChild->MakeSerializedItem());
 		if (TreeNode && Children.IsValidIndex(TreeNode->GetLocalIndex()))
 		{
 			// Add Before the Child at Index, so this Item is at the specific Index
@@ -477,6 +484,15 @@ void FNavigationToolItem::HandleNewSortableChildren(TArray<FNavigationToolItemPt
 
 		AddChild(AddItemParams);
 	}
+}
+
+FNavigationToolSaveState* FNavigationToolItem::GetProviderSaveState() const
+{
+	if (const TSharedPtr<FNavigationToolProvider> Provider = GetProvider())
+	{
+		return Provider->GetSaveState(Tool);
+	}
+	return nullptr;
 }
 
 }

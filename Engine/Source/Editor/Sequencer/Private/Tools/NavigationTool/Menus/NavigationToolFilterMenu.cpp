@@ -18,7 +18,7 @@ namespace UE::Sequencer::NavigationTool
 
 TSharedRef<SWidget> FNavigationToolFilterMenu::CreateMenu(const TSharedRef<INavigationToolFilterBar>& InFilterBar)
 {
-	const FName FilterMenuName = TEXT("NavigationTool.FilterMenu");
+	const FName FilterMenuName = TEXT("Sequencer.NavigationTool.FilterMenu");
 	if (!UToolMenus::Get()->IsMenuRegistered(FilterMenuName))
 	{
 		UToolMenu* const Menu = UToolMenus::Get()->RegisterMenu(FilterMenuName);
