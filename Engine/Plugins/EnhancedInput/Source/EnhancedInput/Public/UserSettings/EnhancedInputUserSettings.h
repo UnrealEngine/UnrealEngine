@@ -323,7 +323,6 @@ public:
 	virtual void SetDisplayName(const FText& NewDisplayName);
 
 	UE_DEPRECATED(5.6, "Use GetProfileIdString instead")
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings", meta=(DeprecatedFunction, DeprecationMessage = "Use GetProfileIdString instead"))
 	const FGameplayTag& GetProfileIdentifer() const;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
@@ -684,7 +683,6 @@ public:
 	 * Changes the currently active key profile to the one with the given name. Returns true if the operation was successful.
 	 */
 	UE_DEPRECATED(5.6, "Use the version that takes an FString instead.")
-	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(ReturnDisplayName = "Was Successful", DeprecatedFunction, DeprecationMessage="Use the version that takes an FString instead."))
 	virtual bool SetKeyProfile(const FGameplayTag& InProfileId) final;
 
 	/**
@@ -695,7 +693,6 @@ public:
 	
 	/** Gets the currently selected key profile */
 	UE_DEPRECATED(5.6, "Use GetActiveKeyProfileId instead ")
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
 	virtual const FGameplayTag& GetCurrentKeyProfileIdentifier() const final;
 
 	/** Gets the currently selected key profile */
@@ -741,7 +738,6 @@ public:
 
 	/** Returns the key profile with the given name if one exists. Null if one doesn't exist */
 	UE_DEPRECATED(5.6, "Use the version which takes an FString instead")
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings", meta=(DeprecatedFunction, DeprecationMessage="Use the version which takes a String instead"))
 	virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithIdentifier(const FGameplayTag& ProfileId) const final;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
