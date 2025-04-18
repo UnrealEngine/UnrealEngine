@@ -102,6 +102,9 @@ void UMassApplyMovementProcessor::Execute(FMassEntityManager& EntityManager,
 			{
 				Velocity.Value = FVector::ZeroVector;
 			}
+
+			// Keep as "expected value" for next frame.
+			Velocity.DebugPreviousValue = Velocity.Value;
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 			FVector CurrentLocation = CurrentTransform.GetLocation();
