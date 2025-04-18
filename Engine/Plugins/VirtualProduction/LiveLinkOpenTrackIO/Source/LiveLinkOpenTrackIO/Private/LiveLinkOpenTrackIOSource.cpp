@@ -227,7 +227,7 @@ void FLiveLinkOpenTrackIOSource::InitializeSettings(ULiveLinkSourceSettings* Set
 
 void FLiveLinkOpenTrackIOSource::ResetSockets()
 {
-	SourceStatus = LOCTEXT("Resetting", "Resetting...");
+	SourceStatus = LOCTEXT("Resetting", "Resetting source.");
 	ConnectionState = ELiveLinkOpenTrackIOState::ResetRequested;
 	if (IsValid(SavedSourceSettings))
 	{
