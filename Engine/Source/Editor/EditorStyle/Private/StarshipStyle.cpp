@@ -2168,12 +2168,12 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 	{
 		FToolBarStyle SequencerToolbar = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("AssetEditorToolbar");
 
-		SequencerToolbar.SetButtonPadding(       FMargin(0.0f, 0.0f));
+		SequencerToolbar.SetButtonPadding(       FMargin(2.0f, 0.0f));
 		SequencerToolbar.SetCheckBoxPadding(     FMargin(0.0f, 0.0f));
 		SequencerToolbar.SetComboButtonPadding(  FMargin(0.0f, 0.0f));
 		SequencerToolbar.SetIndentedBlockPadding(FMargin(0.0f, 0.0f));
 		SequencerToolbar.SetBlockPadding(        FMargin(0.0f, 0.0f));
-		SequencerToolbar.SetSeparatorPadding(    FMargin(6.0f, 0.0f));
+		SequencerToolbar.SetSeparatorPadding(    FMargin(2.0f, 0.0f));
 
 		Set("SequencerToolBar", SequencerToolbar);
 
@@ -2354,6 +2354,7 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.SetKeyGroup", new IMAGE_BRUSH_SVG("Starship/Sequencer/KeyGroup", Icon20x20));
 		Set("Sequencer.SetKeyChanged", new IMAGE_BRUSH_SVG("Starship/Sequencer/KeyChanged", Icon20x20));
 		Set("Sequencer.ToggleIsSnapEnabled", new IMAGE_BRUSH_SVG("Starship/Sequencer/Snap", Icon20x20));
+		Set("Sequencer.ToggleForceWholeFrames", new IMAGE_BRUSH_SVG("Starship/Sequencer/ForceWholeFrames", Icon20x20));
 		Set("Sequencer.ToggleLimitViewportSelection",
 			new IMAGE_BRUSH_SVG("Starship/Sequencer/SelectOnlyInSequence_16", Icon20x20));
 

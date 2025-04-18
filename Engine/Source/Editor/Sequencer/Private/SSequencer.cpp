@@ -1643,6 +1643,11 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		SnapOptionsEntry.StyleNameOverride = SequencerToolbarStyleName;
 		SnappingSection.AddEntry(SnapOptionsEntry);
 
+		FToolMenuEntry ToggleWholeFramesEntry =
+			FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().ToggleForceWholeFrames);
+		ToggleWholeFramesEntry.StyleNameOverride = SequencerToolbarStyleName;
+		SnappingSection.AddEntry(ToggleWholeFramesEntry);
+
 		SnappingSection.AddSeparator("PlayRate");
 
 		FToolMenuEntry PlayRateEntry = FToolMenuEntry::InitWidget(
@@ -2510,8 +2515,7 @@ TSharedRef<SWidget> SSequencer::MakeRenderMovieMenu()
 }
 
 TSharedRef<SWidget> SSequencer::MakeSnapMenu()
-{
-	
+{	
 	static const FName MenuName("Sequencer.SnapOptions");
 	if (!UToolMenus::Get()->IsMenuRegistered(MenuName))
 	{
@@ -2536,11 +2540,6 @@ TSharedRef<SWidget> SSequencer::MakeSnapMenu()
 		{
 			FToolMenuSection& Section = Toolbar->AddSection( "CurveSnapping", LOCTEXT( "SnappingMenuCurveHeader", "Curve Snapping" ) );
 			Section.AddMenuEntry( FSequencerCommands::Get().ToggleSnapCurveValueToInterval );
-		}
-		
-		{
-			FToolMenuSection& Section = Toolbar->AddSection( "IntervalSnapping", LOCTEXT("SnappingMenuIntervalHeader", "Force Whole Frames") );
-			Section.AddMenuEntry(FSequencerCommands::Get().ToggleForceWholeFrames);
 		}
 	}
 
