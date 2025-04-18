@@ -72,12 +72,45 @@ public:
 
 namespace MoviePipeline
 {
+	/** Describes the data required to clear the letterbox pixels outside the active pixel area */
+	struct FLetterboxData
+	{
+		/** Active pixel area of the full frame within channel plane dimensions. i.e. Region not letterboxed */
+		FIntRect FrameActiveArea;
+
+		/** True if letterboxing is active and drawing the border was deferred */
+		bool bDrawLetterboxBorder;
+
+		/** Left sample pixels already cleared that should therefore not be sampled */
+		int32 LeftSamplePixelsClearedBeforeAccumulation;
+
+		/** Right sample pixels already cleared that should therefore not be sampled */
+		int32 RightSamplePixelsClearedBeforeAccumulation;
+
+		/** Top sample pixels already cleared that should therefore not be sampled */
+		int32 TopSamplePixelsClearedBeforeAccumulation;
+
+		/** Bottom sample pixels already cleared that should therefore not be sampled */
+		int32 BottomSamplePixelsClearedBeforeAccumulation;
+
+		FLetterboxData() :
+			  bDrawLetterboxBorder(false)
+			, LeftSamplePixelsClearedBeforeAccumulation(0)
+			, RightSamplePixelsClearedBeforeAccumulation(0)
+			, TopSamplePixelsClearedBeforeAccumulation(0)
+			, BottomSamplePixelsClearedBeforeAccumulation(0)
+		{};
+	};
+
 	struct FImageSampleAccumulationArgs
 	{
 	public:
 		TWeakPtr<FImageOverlappedAccumulator, ESPMode::ThreadSafe> ImageAccumulator;
 		TWeakPtr<IMoviePipelineOutputMerger, ESPMode::ThreadSafe> OutputMerger;
 		bool bAccumulateAlpha;
+
+		/** Contains the data needed for clearing the letterbox area */
+		FLetterboxData LetterboxData;
 	};
 
 	void MOVIERENDERPIPELINERENDERPASSES_API AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, const MoviePipeline::FImageSampleAccumulationArgs& InParams);

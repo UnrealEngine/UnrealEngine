@@ -946,6 +946,115 @@ void FAccumulatorPool::FAccumulatorInstance::SetIsActive(const bool bInIsActive)
 
 namespace MoviePipeline
 {
+	/**
+	 * Clears the letterbox border that was not already cleared in GPU.
+	 * Note: It was left this way for proper anti-aliasing at the edges of the frame.
+	 * 
+	 * @param LetterboxData - Data about the border, including whether it is enabled or not.
+	 * @param ImageData     - Pixel data to draw on.
+	 */
+	void DrawLetterboxBorder(const FLetterboxData& LetterboxData, FImagePixelData* ImageData)
+	{
+		if (!ImageData || !LetterboxData.bDrawLetterboxBorder)
+		{
+			return;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(MoviePipeline::DrawLetterboxBorder);
+
+		constexpr int32 BorderThickness = 2;
+		const FIntRect& FrameActiveArea = LetterboxData.FrameActiveArea;
+
+		// Get the overall image dimensions.
+		const FIntPoint ImageSize = ImageData->GetSize();
+		const int32 FullWidth = ImageSize.X;
+		const int32 FullHeight = ImageSize.Y;
+
+		// Generic lambda to clear a rectangular region within a pixel array.
+		auto ClearRegion = [FullWidth](auto& Pixels, int32 X0, int32 X1, int32 Y0, int32 Y1)
+			{
+				if (X0 >= X1 || Y0 >= Y1)
+				{
+					return;
+				}
+
+				for (int32 Y = Y0; Y < Y1; ++Y)
+				{
+					for (int32 X = X0; X < X1; ++X)
+					{
+						Pixels[Y * FullWidth + X] = {}; // Transparent black
+					}
+				}
+			};
+
+		// Lambda to draw all four borders using the ClearRegion helper.
+		auto DrawBorders = [&](auto& Pixels)
+			{
+				// Top border (includes top-left and top-right corners)
+				{
+					const int32 X0 = FMath::Max(FrameActiveArea.Min.X - BorderThickness, 0);
+					const int32 X1 = FMath::Min(FrameActiveArea.Max.X + BorderThickness, FullWidth);
+					const int32 Y0 = FMath::Max(FrameActiveArea.Min.Y - BorderThickness, 0);
+					const int32 Y1 = FrameActiveArea.Min.Y;
+
+					ClearRegion(Pixels, X0, X1, Y0, Y1);
+				}
+
+				// Bottom border (includes bottom-left and bottom-right corners)
+				{
+					const int32 X0 = FMath::Max(FrameActiveArea.Min.X - BorderThickness, 0);
+					const int32 X1 = FMath::Min(FrameActiveArea.Max.X + BorderThickness, FullWidth);
+					const int32 Y0 = FrameActiveArea.Max.Y;
+					const int32 Y1 = FMath::Min(FrameActiveArea.Max.Y + BorderThickness, FullHeight);
+
+					ClearRegion(Pixels, X0, X1, Y0, Y1);
+				}
+
+				// Left border
+				{
+					const int32 X0 = FMath::Max(FrameActiveArea.Min.X - BorderThickness, 0);
+					const int32 X1 = FrameActiveArea.Min.X;
+					const int32 Y0 = FrameActiveArea.Min.Y;
+					const int32 Y1 = FrameActiveArea.Max.Y;
+
+					ClearRegion(Pixels, X0, X1, Y0, Y1);
+				}
+
+				// Right border
+				{
+					const int32 X0 = FrameActiveArea.Max.X;
+					const int32 X1 = FMath::Min(FrameActiveArea.Max.X + BorderThickness, FullWidth);
+					const int32 Y0 = FrameActiveArea.Min.Y;
+					const int32 Y1 = FrameActiveArea.Max.Y;
+
+					ClearRegion(Pixels, X0, X1, Y0, Y1);
+				}
+			};
+
+		// Dispatch based on the pixel type.
+		switch (ImageData->GetType())
+		{
+		case EImagePixelType::Color:
+		{
+			DrawBorders(static_cast<TImagePixelData<FColor>*>(ImageData)->Pixels);
+			break;
+		}
+		case EImagePixelType::Float16:
+		{
+			DrawBorders(static_cast<TImagePixelData<FFloat16Color>*>(ImageData)->Pixels);
+			break;
+		}
+		case EImagePixelType::Float32:
+		{
+			DrawBorders(static_cast<TImagePixelData<FLinearColor>*>(ImageData)->Pixels);
+			break;
+		}
+		default:
+			checkNoEntry();
+			break;
+		}
+	}
+
 	void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, const MoviePipeline::FImageSampleAccumulationArgs& InParams)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_AccumulateSample_TaskThread);
@@ -991,18 +1100,25 @@ namespace MoviePipeline
 			InParams.OutputMerger.Pin()->OnSingleSampleDataAvailable_AnyThread(MoveTemp(SampleData));
 		}
 
-		// Optimization! If we don't need the accumulator (no tiling, no supersampling) then we'll skip it and just send it straight to the output stage.
-		// This significantly improves performance in the baseline case.
-		const bool bOneTile = NewPayload->IsFirstTile() && NewPayload->IsLastTile();
-		const bool bOneTS = NewPayload->IsFirstTemporalSample() && NewPayload->IsLastTemporalSample();
-		const bool bOneSS = NewPayload->SampleState.SpatialSampleCount == 1;
+		const bool bHasOverlap = NewPayload->SampleState.OverlappedPad != FIntPoint::ZeroValue;
 
-		if (bOneTile && bOneTS && bOneSS)
+		// Optimization! If we don't need the accumulator (no tiling, no supersampling, no overlap) then we'll skip it 
+		// and just send it straight to the output stage, significantly improving performance in the baseline case.
 		{
-			// Send the data directly to the Output Builder and skip the accumulator.
-			ensure(InParams.OutputMerger.IsValid());
-			InParams.OutputMerger.Pin()->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(SamplePixelData));
-			return;
+			const bool bOneTile = NewPayload->IsFirstTile() && NewPayload->IsLastTile();
+			const bool bOneTS = NewPayload->IsFirstTemporalSample() && NewPayload->IsLastTemporalSample();
+			const bool bOneSS = NewPayload->SampleState.SpatialSampleCount == 1;
+
+			if (bOneTile && bOneTS && bOneSS && !bHasOverlap)
+			{
+				// We do not expect deferred letterbox drawing without tile overlap present.
+				check(!InParams.LetterboxData.bDrawLetterboxBorder);
+
+				// Send the data directly to the Output Builder and skip the accumulator.
+				ensure(InParams.OutputMerger.IsValid());
+				InParams.OutputMerger.Pin()->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(SamplePixelData));
+				return;
+			}
 		}
 
 		// Allocate memory if the ImageAccumulator has not been initialized yet for this output
@@ -1010,6 +1126,26 @@ namespace MoviePipeline
 		MoviePipeline::FTileWeight1D WeightFunctionX;
 		MoviePipeline::FTileWeight1D WeightFunctionY;
 		NewPayload->GetWeightFunctionParams(/*Out*/ WeightFunctionX, /*Out*/ WeightFunctionY);
+
+		// Adjust the weights to account for the pixels that were cleared before accumulation,
+		// and should therefore not be sampled.
+		// 
+		// Note: We exclude overlap cases which should have the anti-aliasing margin with real pixels
+		// already and do not really need this sampling protection. Doing so is slightly more complicated
+		// because they will have the finite slopes in the _/-\_ weights 1D curve and would probably need
+		// to add MinX and MaxX limit notions to FTileWeight1D and use that instead to keep the slopes intact.
+		if (!bHasOverlap)
+		{
+			WeightFunctionX.X0 = FMath::Max(WeightFunctionX.X0, InParams.LetterboxData.LeftSamplePixelsClearedBeforeAccumulation);
+			WeightFunctionX.X1 = FMath::Max(WeightFunctionX.X1, InParams.LetterboxData.LeftSamplePixelsClearedBeforeAccumulation);
+			WeightFunctionX.X2 = FMath::Min(WeightFunctionX.X2, SamplePixelData->GetSize().X - InParams.LetterboxData.RightSamplePixelsClearedBeforeAccumulation);
+			WeightFunctionX.X3 = FMath::Min(WeightFunctionX.X3, SamplePixelData->GetSize().X - InParams.LetterboxData.RightSamplePixelsClearedBeforeAccumulation);
+
+			WeightFunctionY.X0 = FMath::Max(WeightFunctionY.X0, InParams.LetterboxData.TopSamplePixelsClearedBeforeAccumulation);
+			WeightFunctionY.X1 = FMath::Max(WeightFunctionY.X1, InParams.LetterboxData.TopSamplePixelsClearedBeforeAccumulation);
+			WeightFunctionY.X2 = FMath::Min(WeightFunctionY.X2, SamplePixelData->GetSize().Y - InParams.LetterboxData.BottomSamplePixelsClearedBeforeAccumulation);
+			WeightFunctionY.X3 = FMath::Min(WeightFunctionY.X3, SamplePixelData->GetSize().Y - InParams.LetterboxData.BottomSamplePixelsClearedBeforeAccumulation);
+		}
 
 		TSharedPtr<FImageOverlappedAccumulator> PinnedImageAccumulator = InParams.ImageAccumulator.Pin();
 		TSharedPtr<IMoviePipelineOutputMerger> PinnedOutputMerger = InParams.OutputMerger.Pin();
@@ -1132,6 +1268,9 @@ namespace MoviePipeline
 				TUniquePtr<TImagePixelData<FLinearColor> > FinalPixelData = MakeUnique<TImagePixelData<FLinearColor>>(FIntPoint(FullSizeX, FullSizeY), NewPayload);
 				PinnedImageAccumulator->FetchFinalPixelDataLinearColor(FinalPixelData->Pixels);
 
+				// Apply letterbox outline. Will only do any work if enabled.
+				DrawLetterboxBorder(InParams.LetterboxData, FinalPixelData.Get());
+
 				// Send the data to the Output Builder
 				PinnedOutputMerger->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(FinalPixelData));
 			}
@@ -1141,6 +1280,9 @@ namespace MoviePipeline
 				TUniquePtr<TImagePixelData<FFloat16Color> > FinalPixelData = MakeUnique<TImagePixelData<FFloat16Color>>(FIntPoint(FullSizeX, FullSizeY), NewPayload);
 				PinnedImageAccumulator->FetchFinalPixelDataHalfFloat(FinalPixelData->Pixels);
 
+				// Apply letterbox outline. Will only do any work if enabled.
+				DrawLetterboxBorder(InParams.LetterboxData, FinalPixelData.Get());
+
 				// Send the data to the Output Builder
 				PinnedOutputMerger->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(FinalPixelData));
 			}
@@ -1149,6 +1291,9 @@ namespace MoviePipeline
 				// 8bit FColors
 				TUniquePtr<TImagePixelData<FColor>> FinalPixelData = MakeUnique<TImagePixelData<FColor>>(FIntPoint(FullSizeX, FullSizeY), NewPayload);
 				PinnedImageAccumulator->FetchFinalPixelDataByte(FinalPixelData->Pixels);
+
+				// Apply letterbox outline. Will only do any work if enabled.
+				DrawLetterboxBorder(InParams.LetterboxData, FinalPixelData.Get());
 
 				// Send the data to the Output Builder
 				PinnedOutputMerger->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(FinalPixelData));

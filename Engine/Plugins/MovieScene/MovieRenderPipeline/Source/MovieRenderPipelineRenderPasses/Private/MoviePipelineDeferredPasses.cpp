@@ -1040,8 +1040,12 @@ void UMoviePipelineDeferredPassBase::PostRendererSubmission(const FMoviePipeline
 	{
 		return;
 	}
-	
-	// Draw letterboxing
+
+	// Draw letterboxing, except for 1 pixel outline for anti-aliasing purposes.
+	// This extra pixel thickness will be done later after accumulating the last tile.
+
+	MoviePipeline::FLetterboxData LetterboxData;
+
 	APlayerCameraManager* PlayerCameraManager = GetPipeline()->GetWorld()->GetFirstPlayerController()->PlayerCameraManager;
 	if(PlayerCameraManager && PlayerCameraManager->GetCameraCacheView().bConstrainAspectRatio)
 	{
@@ -1062,40 +1066,69 @@ void UMoviePipelineDeferredPassBase::PostRendererSubmission(const FMoviePipeline
 		const FIntPoint TileViewMin = InSampleState.OverlappedOffset;
 		const FIntPoint TileViewMax = TileViewMin + InSampleState.BackbufferSize;
 
-		// Camera ratio constrained rect, clipped by the tile rect
+		// Calculate camera ratio constrained rect.
+
 		FIntPoint ConstrainedViewMin = (FullOutputSize - ConstrainedFullSize) / 2;
 		FIntPoint ConstrainedViewMax = ConstrainedViewMin + ConstrainedFullSize;
+
+		// When there is overlap, adjust the offsets to leave a 1-pixel margin around the active pixel area, so that
+		// anti-aliasing is able to sample the original pixel during accumulation, instead of 
+		// the letterbox pixel which would otherwise darken the edges of the active area.
+		LetterboxData.bDrawLetterboxBorder = InSampleState.OverlappedPad != FIntPoint::ZeroValue;
+		LetterboxData.FrameActiveArea = FIntRect(ConstrainedViewMin, ConstrainedViewMax);
+
+		// Clip it by the tile rect.
+
 		ConstrainedViewMin = FIntPoint(FMath::Clamp(ConstrainedViewMin.X, TileViewMin.X, TileViewMax.X),
 			FMath::Clamp(ConstrainedViewMin.Y, TileViewMin.Y, TileViewMax.Y));
+
 		ConstrainedViewMax = FIntPoint(FMath::Clamp(ConstrainedViewMax.X, TileViewMin.X, TileViewMax.X),
 			FMath::Clamp(ConstrainedViewMax.Y, TileViewMin.Y, TileViewMax.Y));
 
 		// Difference between the clipped constrained rect and the tile rect
+
 		const FIntPoint OffsetMin = ConstrainedViewMin - TileViewMin;
 		const FIntPoint OffsetMax = TileViewMax - ConstrainedViewMax;
 
+		const int32 AntiAliasMargin = LetterboxData.bDrawLetterboxBorder ? 1 : 0;
+
+		const int32 LeftThickness   = FMath::Max(OffsetMin.X - AntiAliasMargin, 0);
+		const int32 RightThickness  = FMath::Max(OffsetMax.X - AntiAliasMargin, 0);
+		const int32 TopThickness    = FMath::Max(OffsetMin.Y - AntiAliasMargin, 0);
+		const int32 BottomThickness = FMath::Max(OffsetMax.Y - AntiAliasMargin, 0);
+
+		// These thicknesses will inform a later stage which pixels have been cleared out and that 
+		// should not be sampled.
+		LetterboxData.LeftSamplePixelsClearedBeforeAccumulation = LeftThickness;
+		LetterboxData.RightSamplePixelsClearedBeforeAccumulation = RightThickness;
+		LetterboxData.TopSamplePixelsClearedBeforeAccumulation = TopThickness;
+		LetterboxData.BottomSamplePixelsClearedBeforeAccumulation = BottomThickness;
+
 		// Clear left
-		if (OffsetMin.X > 0)
+		if (LeftThickness > 0)
 		{
-			InCanvas.DrawTile(0, 0, OffsetMin.X, InSampleState.BackbufferSize.Y,
+			InCanvas.DrawTile(0, 0, LeftThickness, InSampleState.BackbufferSize.Y,
 				0.0f, 0.0f, 1.0f, 1.0f, FLinearColor::Black, nullptr, false);
 		}
+
 		// Clear right
-		if (OffsetMax.X > 0)
+		if (RightThickness > 0)
 		{
-			InCanvas.DrawTile(InSampleState.BackbufferSize.X - OffsetMax.X, 0, InSampleState.BackbufferSize.X, InSampleState.BackbufferSize.Y,
+			InCanvas.DrawTile(InSampleState.BackbufferSize.X - RightThickness, 0, InSampleState.BackbufferSize.X, InSampleState.BackbufferSize.Y,
 				0.0f, 0.0f, 1.0f, 1.0f, FLinearColor::Black, nullptr, false);
 		}
+
 		// Clear top
-		if (OffsetMin.Y > 0)
+		if (TopThickness > 0)
 		{
-			InCanvas.DrawTile(0, 0, InSampleState.BackbufferSize.X, OffsetMin.Y,
+			InCanvas.DrawTile(0, 0, InSampleState.BackbufferSize.X, TopThickness,
 				0.0f, 0.0f, 1.0f, 1.0f, FLinearColor::Black, nullptr, false);
 		}
+
 		// Clear bottom
-		if (OffsetMax.Y > 0)
+		if (BottomThickness > 0)
 		{
-			InCanvas.DrawTile(0, InSampleState.BackbufferSize.Y - OffsetMax.Y, InSampleState.BackbufferSize.X, InSampleState.BackbufferSize.Y,
+			InCanvas.DrawTile(0, InSampleState.BackbufferSize.Y - BottomThickness, InSampleState.BackbufferSize.X, InSampleState.BackbufferSize.Y,
 				0.0f, 0.0f, 1.0f, 1.0f, FLinearColor::Black, nullptr, false);
 		}
 
@@ -1124,6 +1157,7 @@ void UMoviePipelineDeferredPassBase::PostRendererSubmission(const FMoviePipeline
 		AccumulationArgs.OutputMerger = GetPipeline()->OutputBuilder;
 		AccumulationArgs.ImageAccumulator = StaticCastSharedPtr<FImageOverlappedAccumulator>(SampleAccumulator->Accumulator);
 		AccumulationArgs.bAccumulateAlpha = bAccumulatorIncludesAlpha;
+		AccumulationArgs.LetterboxData = LetterboxData;
 	}
 
 	auto Callback = [this, FramePayload, AccumulationArgs, SampleAccumulator](TUniquePtr<FImagePixelData>&& InPixelData)
@@ -1139,6 +1173,7 @@ void UMoviePipelineDeferredPassBase::PostRendererSubmission(const FMoviePipeline
 		{
 			// Enqueue a encode for this frame onto our worker thread.
 			MoviePipeline::AccumulateSample_TaskThread(MoveTemp(PixelData), AccumulationArgs);
+
 			if (bFinalSample)
 			{
 				// Final sample has now been executed, break the pre-req chain and free the accumulator for reuse.
