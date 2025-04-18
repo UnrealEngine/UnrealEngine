@@ -780,6 +780,12 @@ namespace UnrealBuildTool
 		public string? CrashDiagnosticDirectory;
 
 		/// <summary>
+		/// File to use as an LLVM FPass Plugin:
+		///    'clang -fpass-plugin=[FPassPlugin]' 
+		/// </summary>
+		public List<string> FPassPlugins = new();
+
+		/// <summary>
 		/// Default constructor.
 		/// </summary>
 		public CppCompileEnvironment(UnrealTargetPlatform Platform, CppConfiguration Configuration, UnrealArchitectures Architectures, SourceFileMetadataCache MetadataCache)
@@ -899,6 +905,7 @@ namespace UnrealBuildTool
 			bValidateFormatStrings = Other.bValidateFormatStrings;
 			bValidateInternalApi = Other.bValidateInternalApi;
 			bValidateExperimentalApi = Other.bValidateExperimentalApi;
+			FPassPlugins = Other.FPassPlugins;
 		}
 
 		public CppCompileEnvironment(CppCompileEnvironment Other, UnrealArch OverrideArchitecture)

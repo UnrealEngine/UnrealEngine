@@ -2325,6 +2325,7 @@ namespace UnrealBuildTool
 			Result.bValidateInternalApi = Rules.bValidateInternalApi;
 			Result.bValidateExperimentalApi = Rules.bValidateExperimentalApi;
 			Result.bUseAutoRTFMCompiler = Target.bUseAutoRTFMCompiler;
+			Result.FPassPlugins = Rules.FPassPlugins;
 
 			CompileEnvironmentDebugInfoSettings(Target, Result);
 

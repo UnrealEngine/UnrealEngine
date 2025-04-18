@@ -1571,6 +1571,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string? SwiftInteropHeader = null;
 
+		/// <summary>
+		/// A List of files to be used as a LLVM FPass-Plugins for all clang compilation units of the current module.
+		///    'clang -fpass-plugin=[FPassPlugin]' 
+		/// </summary>
+		public List<string> FPassPlugins = new();
+
 #nullable disable
 		/// <summary>
 		/// Constructor. For backwards compatibility while the parameterless constructor is being phased out, initialization which would happen here is done by 
