@@ -52,6 +52,15 @@ FMovieSceneDynamicBindingResolveResult FMovieSceneDynamicBindingInvoker::Resolve
 		return FMovieSceneDynamicBindingResolveResult();
 	}
 
+	if (!DynamicBindingFunc->IsIn(DirectorInstance->GetClass()))
+	{
+		UE_LOG(LogMovieScene, Warning,
+			TEXT("%s: Failed to resolve dynamic binding '%s' because the function is not contained within the director instance."),
+			*Sequence->GetName(), *DynamicBindingFunc->GetName());
+
+		return FMovieSceneDynamicBindingResolveResult();
+	}
+
 #if WITH_EDITOR
 	const static FName NAME_CallInEditor(TEXT("CallInEditor"));
 
