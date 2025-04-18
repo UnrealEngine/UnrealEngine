@@ -55,7 +55,7 @@ class UPCGComputeKernel : public UComputeKernel
 public:
 #if WITH_EDITOR
 	/** Initialize kernel. Editor only as shader compilation only available in editor. */
-	virtual void Initialize(const UPCGSettings* InSettings, bool bLogDescriptions);
+	void Initialize(const UPCGSettings* InSettings, bool bLogDescriptions);
 #endif
 
 	/** Get/set index of kernel in kernels array on owning compute graph. */
@@ -130,6 +130,9 @@ public:
 
 protected:
 #if WITH_EDITOR
+	/** Implement to do any additional initialization specific to your kernel. */
+	virtual void InitializeInternal() {}
+
 	/** Performs validation on compile time information (e.g. Node, Settings, etc.). Caches validation errors/warnings. */
 	virtual bool PerformStaticValidation();
 

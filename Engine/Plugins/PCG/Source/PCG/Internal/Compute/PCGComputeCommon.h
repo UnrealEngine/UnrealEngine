@@ -190,3 +190,23 @@ struct FPCGKernelEdge
 	FPCGPinReference UpstreamPin;
 	FPCGPinReference DownstreamPin;
 };
+
+/** Helper struct for serializing data labels. */
+USTRUCT()
+struct FPCGDataLabels
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FString> Labels;
+};
+
+/** Helper struct for serializing map of pin name to data labels. */
+USTRUCT()
+struct FPCGPinDataLabels
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TMap</*PinLabel*/FName, FPCGDataLabels> PinToDataLabels;
+};

@@ -2,13 +2,12 @@
 
 #pragma once
 
+#include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeKernel.h"
 
 #include "Compute/PCGPinPropertiesGPU.h"
 
 #include "PCGCustomHLSLKernel.generated.h"
-
-class UPCGCustomHLSLSettings;
 
 USTRUCT()
 struct FPCGParsedAttributeFunction
@@ -60,17 +59,85 @@ public:
 	FString TargetPin;
 };
 
+/** Helper struct for serializing attribute info. */
+USTRUCT()
+struct FPCGCustomHLSLAttributeInfo
+{
+	GENERATED_BODY()
+
+	FPCGCustomHLSLAttributeInfo() {}
+	FPCGCustomHLSLAttributeInfo(uint32 InIndex, bool bInCreatedOnGPU)
+		: Index(InIndex)
+		, bCreatedOnGPU(bInCreatedOnGPU)
+	{}
+
+	bool operator==(const FPCGCustomHLSLAttributeInfo& Other) const { return Index == Other.Index && bCreatedOnGPU == Other.bCreatedOnGPU; }
+
+	/** Index into KernelAttributeKeys. */
+	UPROPERTY()
+	uint32 Index = INDEX_NONE;
+
+	/** Whether or not this attribute was created on the GPU. */
+	UPROPERTY()
+	bool bCreatedOnGPU = false;
+};
+
+/** Helper struct for serializing map of pin name to attribute infos. */
+USTRUCT()
+struct FPCGCustomHLSLAttributeInfos
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FPCGCustomHLSLAttributeInfo> Infos;
+};
+
+/** Holds the results of parsing for some HLSL source. */
+USTRUCT()
+struct FPCGCustomHLSLParsedSource
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FPCGParsedAttributeFunction> AttributeFunctions;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<FPCGParsedCopyElementFunction> CopyElementFunctions;
+
+	enum class ETokenType : uint8
+	{
+		Normal,
+		Keyword,
+		PreProcessorKeyword,
+		Operator,
+		DoubleQuotedString,
+		SingleQuotedString,
+		Comment,
+		Whitespace
+	};
+
+	struct FToken
+	{
+		ETokenType Type = ETokenType::Normal;
+		FTextRange Range;
+	};
+
+	FString Source;
+	TArray<FToken> Tokens;
+
+	/** Pins identified as being written to. Used to validate that output pins are initialized in some way. */
+	TArray<FString> InitializedOutputPins;
+#endif
+};
+
 UCLASS()
 class UPCGCustomHLSLKernel : public UPCGComputeKernel
 {
 	GENERATED_BODY()
 
+	// ~Begin UPCGComputeKernel interface
 public:
-#if WITH_EDITOR
-	virtual void Initialize(const UPCGSettings* InSettings, bool bLogDescriptions) override;
-#endif
-
-	virtual const UPCGSettings* GetSettings() const override;
 	virtual bool IsKernelDataValid(FPCGContext* InContext) const override;
 	virtual bool ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutDataDesc) const override;
 #if WITH_EDITOR
@@ -87,8 +154,14 @@ public:
 
 protected:
 #if WITH_EDITOR
-	void InitEntryPoint();
+	virtual void InitializeInternal() override;
 	virtual bool PerformStaticValidation() override;
+	// ~End UPCGComputeKernel interface
+
+	void InitEntryPoint();
+	void ParseShaderSource();
+	void CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource);
+
 	bool ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
 	bool AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
 
@@ -113,19 +186,19 @@ public:
 #endif
 
 protected:
-	/** Attribute functions parsed and cached from HLSL shader source. */
+	// @todo_pcg: To support additional external sources, we should probably have an array/map of parsed sources instead.
 	UPROPERTY()
-	TArray<FPCGParsedAttributeFunction> SourceParsedAttributeFunctions;
+	FPCGCustomHLSLParsedSource ParsedSource;
 
-	/** Attribute functions parsed and cached from HLSL shader functions source. */
 	UPROPERTY()
-	TArray<FPCGParsedAttributeFunction> FunctionsParsedAttributeFunctions;
+	FPCGCustomHLSLParsedSource ParsedFunctions;
 
-	/** CopyElementFrom functions parsed and cached from HLSL shader source. */
 	UPROPERTY()
-	TArray<FPCGParsedCopyElementFunction> SourceParsedCopyElementFunctions;
+	TArray<FPCGKernelAttributeKey> KernelAttributeKeys;
 
-	/** CopyElementFrom functions parsed and cached from HLSL shader functions source. */
 	UPROPERTY()
-	TArray<FPCGParsedCopyElementFunction> FunctionsParsedCopyElementFunctions;
+	TMap<FName, FPCGCustomHLSLAttributeInfos> PinToAttributeInfos;
+
+	UPROPERTY()
+	FPCGPinDataLabels PinDataLabels;
 };

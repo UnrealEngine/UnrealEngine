@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataForGPU.h"
 
 #include "ComputeFramework/ComputeGraph.h"
@@ -17,26 +18,6 @@ class UPCGDataBinding;
 class UPCGNode;
 class UPCGPin;
 class UPCGStaticMeshSpawnerKernel;
-
-/** Helper struct for serializing data labels. */
-USTRUCT()
-struct FPCGDataLabels
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TArray<FString> Labels;
-};
-
-/** Helper struct for serializing map of pin name to data labels. */
-USTRUCT()
-struct FPCGPinDataLabels
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TMap</*PinLabel*/FName, FPCGDataLabels> PinToDataLabels;
-};
 
 /** An input or output pin of a kernel. Compute graph does not internally have 'pins' so this is useful for mapping between kernel data and PCG pins. */
 USTRUCT()

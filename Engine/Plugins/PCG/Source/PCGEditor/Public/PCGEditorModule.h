@@ -34,6 +34,7 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const { return NodeVisualLogs; }
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() { return NodeVisualLogs; }
 	virtual bool CanSelectPartitionActors() const override;
+	virtual TSharedPtr<class ISyntaxTokenizer> CreateHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams) const override;
 
 protected:
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext);

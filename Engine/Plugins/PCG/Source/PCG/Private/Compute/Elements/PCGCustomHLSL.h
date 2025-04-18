@@ -41,10 +41,12 @@ class UPCGCustomHLSLSettings
 public:
 	UPCGCustomHLSLSettings();
 
+#if WITH_EDITOR
 	//~Begin UObject interface
 	virtual void PostLoad() override;
 	virtual void PostInitProperties() override;
 	//~End UObject interface
+#endif
 
 	//~Begin UPCGSettings interface
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override { return InputPins; }
@@ -94,19 +96,15 @@ protected:
 	/** Gets the GPU pin properties for the output pin with the given label. */
 	const FPCGPinPropertiesGPU* GetOutputPinPropertiesGPU(const FName& InPinLabel) const;
 
-	/** Enforce required pin settings and set display toggles to drive UI. */
-	void UpdatePinSettings();
-
-	/** Update the kernel keys read/written/created by this node. In a pure sense this could register only the created attributes and instead let
-	* read/written attributes get registered by upstream nodes or initialized from input data, but this way we can statically know the attribute IDs
-	* and we can avoid resolving them at execution time. */
-	void UpdateAttributeKeys();
-
 #if WITH_EDITOR
 	void UpdateDeclarations();
 	void UpdateInputDeclarations();
 	void UpdateOutputDeclarations();
 	void UpdateHelperDeclarations();
+
+	/** Enforce required pin settings and set display toggles to drive UI. */
+	void UpdatePinSettings();
+	void UpdateAttributeKeys();
 
 	/** List of all non-advanced input pin names. */
 	UFUNCTION()
@@ -163,6 +161,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bMuteUnwrittenPinDataErrors = false;
 
+#if WITH_EDITORONLY_DATA
+	// Shader source and declarations are entirely editor-only, and should never be serialized outside of the editor.
+
 	/** Optional functions that can be called from the source. Intended to be edited using the Node Source Editor window. */
 	UPROPERTY(EditAnywhere, Category = "Settings", AdvancedDisplay, meta = (MultiLine = true))
 	FString ShaderFunctions = "/** CUSTOM SHADER FUNCTIONS **/\n";
@@ -182,12 +183,7 @@ protected:
 	/** Helper data and functions that can be used from the shader code. Intended to be viewed using the Node Source Editor window. */
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Settings", AdvancedDisplay, meta = (MultiLine = true))
 	FString HelperDeclarations;
-
-	/** Attributes statically detected as being read, written, or created by this node. */
-	TArray<FPCGKernelAttributeKey> KernelAttributeKeys;
-
-	/** Maps pins to their attribute keys and whether or not they were created on the GPU. */
-	TMap<FName, TArray<TTuple<FPCGKernelAttributeKey, bool /*bCreatedOnGPU*/>>> PinToAttributeKeys;
+#endif
 
 	friend class UPCGCustomHLSLKernel;
 };
@@ -198,23 +194,3 @@ protected:
 	// This will only be called if the custom HLSL node is not set up correctly (valid nodes are replaced with a compute graph element).
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };
-
-namespace PCGHLSLElement
-{
-	const FString PinDeclTemplateStr = TEXT("{pin}");
-
-	/** First capture: Pin name (supports a - z, A - Z, and 0 - 9) */
-	constexpr int AttributePinCaptureGroup = 1;
-
-	/** Second capture: Function name (Get or Set) */
-	constexpr int AttributeFunctionCaptureGroup = 2;
-
-	/** Third capture: Attribute type (e.g. Int, Float, Rotator, etc.) */
-	constexpr int AttributeTypeCaptureGroup = 3;
-
-	/** Fourth capture: Attribute name (supports a-z, A-Z, 0-9, ' ', '-', '_', and '/') */
-	constexpr int AttributeNameCaptureGroup = 4;
-
-	/** Regex pattern used to detect and parse attribute function usage in kernels. */
-	constexpr TCHAR AttributeFunctionPattern[] = { TEXT("([a-zA-Z0-9]+)_(Get|Set)(.*?)[\\s]*?\\(.*?,.*?,.*?'([a-zA-Z0-9 -_\\/]*?)'") };
-}

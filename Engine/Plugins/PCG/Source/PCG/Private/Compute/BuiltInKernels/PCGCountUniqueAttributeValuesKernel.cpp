@@ -21,11 +21,11 @@
 #define LOCTEXT_NAMESPACE "PCGCountUniqueAttributeValuesKernel"
 
 #if WITH_EDITOR
-void UPCGCountUniqueAttributeValuesKernel::Initialize(const UPCGSettings* InSettings, bool bLogDescriptions)
+void UPCGCountUniqueAttributeValuesKernel::InitializeInternal()
 {
-	Super::Initialize(InSettings, bLogDescriptions);
+	Super::InitializeInternal();
 
-	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(InSettings);
+	const UPCGStaticMeshSpawnerSettings* SMSettings = CastChecked<UPCGStaticMeshSpawnerSettings>(Settings);
 	const UPCGMeshSelectorByAttribute* Selector = CastChecked<UPCGMeshSelectorByAttribute>(SMSettings->MeshSelectorParameters);
 	AttributeName = Selector->AttributeName;
 }

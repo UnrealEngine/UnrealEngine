@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Editor/IPCGEditorProgressNotification.h"
+#include "Editor/PCGSyntaxTokenizerParams.h"
 #include "Utils/PCGNodeVisualLogs.h"
 
 #include "Internationalization/Text.h"
@@ -24,6 +25,7 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const = 0;
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() = 0;
 	virtual bool CanSelectPartitionActors() const = 0;
+	virtual TSharedPtr<class ISyntaxTokenizer> CreateHLSLSyntaxTokenizer(const FPCGSyntaxTokenizerParams& InParams) const = 0;
 #endif
 
 protected:

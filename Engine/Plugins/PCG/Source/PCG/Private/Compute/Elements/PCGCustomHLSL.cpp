@@ -23,11 +23,17 @@
 
 #define LOCTEXT_NAMESPACE "PCGCustomHLSLElement"
 
+namespace PCGHLSLElement
+{
+	const FString PinDeclTemplateStr = TEXT("{pin}");
+}
+
 UPCGCustomHLSLSettings::UPCGCustomHLSLSettings()
 {
 	bExecuteOnGPU = true;
 }
 
+#if WITH_EDITOR
 void UPCGCustomHLSLSettings::PostLoad()
 {
 	Super::PostLoad();
@@ -35,10 +41,7 @@ void UPCGCustomHLSLSettings::PostLoad()
 	// Note: We update here so that Custom HLSL nodes will have the correct pin settings & declarations on load.
 	UpdatePinSettings();
 	UpdateAttributeKeys();
-
-#if WITH_EDITOR
 	UpdateDeclarations();
-#endif
 }
 
 void UPCGCustomHLSLSettings::PostInitProperties()
@@ -47,11 +50,10 @@ void UPCGCustomHLSLSettings::PostInitProperties()
 
 	// Note: We update here so that Custom HLSL nodes will have the correct pin settings & declarations on creation.
 	UpdatePinSettings();
-
-#if WITH_EDITOR
+	UpdateAttributeKeys();
 	UpdateDeclarations();
-#endif
 }
+#endif
 
 TArray<FPCGPinProperties> UPCGCustomHLSLSettings::OutputPinProperties() const
 {
@@ -81,6 +83,7 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 {
 	// Apply any pin setup before refreshing the node.
 	UpdatePinSettings();
+	UpdateAttributeKeys();
 
 	const FName MemberProperty = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 	const FName Property = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
@@ -130,7 +133,6 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	UpdateDeclarations();
-	UpdateAttributeKeys();
 }
 #endif
 
@@ -808,7 +810,6 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 
 	HelperDeclarations.TrimStartAndEndInline();
 }
-#endif // WITH_EDITOR
 
 void UPCGCustomHLSLSettings::UpdatePinSettings()
 {
@@ -829,24 +830,18 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			// compute kernel.
 			Properties.bAllowMultipleData = false;
 
-#if WITH_EDITOR
 			Properties.bAllowEditMultipleData = false;
-#endif
 		}
 		else
 		{
-#if WITH_EDITOR
 			Properties.bAllowEditMultipleData = true;
-#endif
 		}
 
 		// TODO: We have work to do to allow dynamic merging of data. Also we will likely inject Gather
 		// nodes on the CPU side so that merging is handled CPU side where possible.
 		Properties.SetAllowMultipleConnections(false);
 
-#if WITH_EDITOR
 		Properties.bAllowEditMultipleConnections = false;
-#endif
 	}
 
 	// Setup output pins.
@@ -860,7 +855,6 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			Properties.AllowedTypes = EPCGDataType::Point;
 		}
 
-#if WITH_EDITOR
 		// Only allow editing the initialization mode if it's not driven by the kernel type.
 		const bool bInitModeDrivenByKernel = PinIndex == 0 && (KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator);
 		Properties.PropertiesGPU.bAllowEditInitMode = !bInitModeDrivenByKernel;
@@ -869,21 +863,15 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		// Output pins should always allow multiple connections.
 		// TODO this could be hoisted up somewhere in the future.
 		Properties.bAllowEditMultipleConnections = false;
-#endif
 
-#if WITH_EDITOR
 		Properties.bAllowEditMultipleData = true;
 		Properties.PropertiesGPU.bAllowEditDataCount = true;
-#endif
 	}
 }
 
 void UPCGCustomHLSLSettings::UpdateAttributeKeys()
 {
 	// Make sure all the output attributes are up-to-date on their identifiers.
-	// Need to modify it if it ever changes for undo/redo support.
-	
-	Modify(/*bAlwaysMarkDirty=*/false);
 	bool bMarkedDirty = false;
 	for (FPCGPinPropertiesGPU& OutputPin : OutputPins)
 	{
@@ -896,86 +884,8 @@ void UPCGCustomHLSLSettings::UpdateAttributeKeys()
 			}
 		}
 	}
-	
-	KernelAttributeKeys.Reset();
-	PinToAttributeKeys.Reset();
-
-	const FString Source = ShaderFunctions + ShaderSource;
-	FRegexMatcher ModuleMatcher(FRegexPattern(PCGHLSLElement::AttributeFunctionPattern), Source);
-
-	while (ModuleMatcher.FindNext())
-	{
-		const FString PinStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributePinCaptureGroup);
-		const FString FuncStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeFunctionCaptureGroup);
-		const FString TypeStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeTypeCaptureGroup);
-		const FString NameStr = ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeNameCaptureGroup);
-
-		const int LineStartIndex = ModuleMatcher.GetMatchBeginning();
-		int CurrentSourceIndex = Source.Find("\n", ESearchCase::IgnoreCase, ESearchDir::FromStart, 0);
-		int LineNumber = 0;
-
-		while (CurrentSourceIndex < LineStartIndex && CurrentSourceIndex != INDEX_NONE)
-		{
-			++LineNumber;
-			CurrentSourceIndex = Source.Find("\n", ESearchCase::IgnoreCase, ESearchDir::FromStart, CurrentSourceIndex + 1);
-		}
-
-		if (PinStr.IsEmpty() || FuncStr.IsEmpty() || TypeStr.IsEmpty() || NameStr.IsEmpty())
-		{
-			UE_LOG(LogPCG, Error, TEXT("Invalid attribute usage in shader source, line %d."), LineNumber);
-			continue;
-		}
-
-		const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-		check(AttributeTypeEnum);
-
-		const int64 AttributeType = AttributeTypeEnum->GetValueByName(FName(*TypeStr));
-
-		if (AttributeType == INDEX_NONE)
-		{
-			UE_LOG(LogPCG, Error, TEXT("Invalid attribute type in shader source, line %d."), LineNumber);
-			continue;
-		}
-
-		// Add the attribute if it hasn't already been referenced.
-		FPCGKernelAttributeKey Key;
-		Key.Type = static_cast<EPCGKernelAttributeType>(AttributeType);
-		Key.SetSelector(FPCGAttributePropertySelector::CreateSelectorFromString(NameStr));
-		
-		if (Key.IsValid())
-		{
-			KernelAttributeKeys.AddUnique(Key);
-
-			// Add an entry mapping this pin to the referenced attribute, if the entry doesn't already exist.
-			TArray<TTuple<FPCGKernelAttributeKey, bool>>& Keys = PinToAttributeKeys.FindOrAdd(FName(*PinStr));
-			Keys.AddUnique(MakeTuple(Key, false));
-		}
-	}
-
-	// Process each output pin for any new attributes they want to create.
-	for (const FPCGPinPropertiesGPU& OutputPin : OutputPins)
-	{
-		for (const FPCGKernelAttributeKey& Key : OutputPin.PropertiesGPU.CreatedKernelAttributeKeys)
-		{
-			KernelAttributeKeys.AddUnique(Key);
-
-			TArray<TTuple<FPCGKernelAttributeKey, bool>>& Keys = PinToAttributeKeys.FindOrAdd(OutputPin.Label);
-			TTuple<FPCGKernelAttributeKey, bool>* Pair = Keys.FindByPredicate([Key](const TTuple<FPCGKernelAttributeKey, bool>& Pair) { return Pair.Key == Key; });
-
-			// Mark as created on GPU
-			if (Pair)
-			{
-				Pair->Value = true;
-			}
-			else
-			{
-				Keys.Add(MakeTuple(Key, /*bCreatedOnGPU=*/true));
-			}
-		}
-	}
 }
 
-#if WITH_EDITOR
 TArray<FName> UPCGCustomHLSLSettings::GetInputPinNames() const
 {
 	TArray<FName> PinNames;

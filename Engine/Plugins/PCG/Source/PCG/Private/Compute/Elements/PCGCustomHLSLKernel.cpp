@@ -13,14 +13,31 @@
 #include "Containers/StaticArray.h"
 #include "Internationalization/Regex.h"
 
+#if WITH_EDITOR
+#include "Editor/IPCGEditorModule.h"
+#include "Framework/Text/SyntaxTokenizer.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCustomHLSLKernel)
 
 #define LOCTEXT_NAMESPACE "PCGCustomHLSLKernel"
 
 namespace PCGCustomHLSLKernel
 {
-	constexpr TCHAR AttributeFunctionGet[] = { TEXT("Get") };
-	constexpr TCHAR AttributeFunctionSet[] = { TEXT("Set") };
+	constexpr TCHAR AttributeFunctionGetKeyword[] = { TEXT("Get") };
+	constexpr TCHAR AttributeFunctionSetKeyword[] = { TEXT("Set") };
+	constexpr TCHAR CopyElementFunctionKeyword[] = { TEXT("CopyElementFrom") };
+	constexpr TCHAR InitializeFunctionKeyword[] = { TEXT("Initialize") };
+
+#if WITH_EDITOR
+	enum class EParseState : uint8
+	{
+		None,
+		LookingForDoubleQuotedString,
+		LookingForSingleQuotedString,
+		LookingForSingleLineComment,
+		LookingForMultiLineComment,
+	};
 
 	FString GetDataTypeString(EPCGDataType Type)
 	{
@@ -29,68 +46,155 @@ namespace PCGCustomHLSLKernel
 
 		return DataTypeEnum->GetValueOrBitfieldAsString(static_cast<int64>(Type));
 	}
+
+	// Reference implementation in FHLSLSyntaxHighlighterMarshaller::ProcessTokenizedLine()
+	void ProcessTokenizedLine(const FString& InSourceString, const ISyntaxTokenizer::FTokenizedLine& InTokenizedLine, EParseState& InOutParseState, TArray<FPCGCustomHLSLParsedSource::FToken>& OutTokens)
+	{
+		for(const ISyntaxTokenizer::FToken& Token : InTokenizedLine.Tokens)
+		{
+			FPCGCustomHLSLParsedSource::FToken& Run = OutTokens.Emplace_GetRef();
+			Run.Range = Token.Range;
+	
+			const FString TokenText = InSourceString.Mid(Token.Range.BeginIndex, Token.Range.Len());
+			const bool bIsWhitespace = TokenText.TrimEnd().IsEmpty();
+
+			if(!bIsWhitespace)
+			{
+				bool bHasMatchedSyntax = false;
+				if(Token.Type == ISyntaxTokenizer::ETokenType::Syntax)
+				{
+					if(InOutParseState == EParseState::None && TokenText == TEXT("\""))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::DoubleQuotedString;
+						InOutParseState = EParseState::LookingForDoubleQuotedString;
+						bHasMatchedSyntax = true;
+					}
+					else if(InOutParseState == EParseState::LookingForDoubleQuotedString && TokenText == TEXT("\""))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Normal;
+						InOutParseState = EParseState::None;
+					}
+					else if(InOutParseState == EParseState::None && TokenText == TEXT("\'"))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::SingleQuotedString;
+						InOutParseState = EParseState::LookingForSingleQuotedString;
+						bHasMatchedSyntax = true;
+					}
+					else if(InOutParseState == EParseState::LookingForSingleQuotedString && TokenText == TEXT("\'"))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Normal;
+						InOutParseState = EParseState::None;
+					}
+					else if(InOutParseState == EParseState::None && TokenText.StartsWith(TEXT("#")))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::PreProcessorKeyword;
+						InOutParseState = EParseState::None;
+					}
+					else if(InOutParseState == EParseState::None && TokenText == TEXT("//"))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Comment;
+						InOutParseState = EParseState::LookingForSingleLineComment;
+					}
+					else if(InOutParseState == EParseState::None && TokenText == TEXT("/*"))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Comment;
+						InOutParseState = EParseState::LookingForMultiLineComment;
+					}
+					else if(InOutParseState == EParseState::LookingForMultiLineComment && TokenText == TEXT("*/"))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Comment;
+						InOutParseState = EParseState::None;
+					}
+					else if(InOutParseState == EParseState::None && TChar<TCHAR>::IsIdentifier(TokenText[0]))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Keyword;
+						InOutParseState = EParseState::None;
+					}
+					else if(InOutParseState == EParseState::None && !TChar<TCHAR>::IsIdentifier(TokenText[0]))
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Operator;
+						InOutParseState = EParseState::None;
+					}
+				}
+				
+				// It's possible that we fail to match a syntax token if we're in a state where it isn't parsed
+				// In this case, we treat it as a literal token
+				if(Token.Type == ISyntaxTokenizer::ETokenType::Literal || !bHasMatchedSyntax)
+				{
+					if(InOutParseState == EParseState::LookingForDoubleQuotedString)
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::DoubleQuotedString;
+					}
+					else if(InOutParseState == EParseState::LookingForSingleQuotedString)
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::SingleQuotedString;
+					}
+					else if(InOutParseState == EParseState::LookingForSingleLineComment)
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Comment;
+					}
+					else if(InOutParseState == EParseState::LookingForMultiLineComment)
+					{
+						Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Comment;
+					}
+				}
+			}
+			else
+			{
+				Run.Type = FPCGCustomHLSLParsedSource::ETokenType::Whitespace;
+			}
+		}
+	
+		if (InOutParseState != EParseState::LookingForMultiLineComment)
+		{
+			InOutParseState = EParseState::None;
+		}
+	}
+
+	void ParseTokens(const FString& InSourceString, const TArray<ISyntaxTokenizer::FTokenizedLine>& InTokenizedLines, TArray<FPCGCustomHLSLParsedSource::FToken>& OutTokens)
+	{
+		EParseState ParseState = EParseState::None;
+
+		for(const ISyntaxTokenizer::FTokenizedLine& TokenizedLine : InTokenizedLines)
+		{
+			ProcessTokenizedLine(InSourceString, TokenizedLine, ParseState, OutTokens);
+		}
+	}
+#endif
 }
 
 #if WITH_EDITOR
-void UPCGCustomHLSLKernel::Initialize(const UPCGSettings* InSettings, bool bLogDescriptions)
+void UPCGCustomHLSLKernel::InitializeInternal()
 {
-	Super::Initialize(InSettings, bLogDescriptions);
+	Super::InitializeInternal();
 
 	InitEntryPoint();
+	ParseShaderSource();
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
-	FRegexMatcher FunctionsModuleMatcher(FRegexPattern(PCGHLSLElement::AttributeFunctionPattern), CustomHLSLSettings->ShaderFunctions);
-
-	auto ParseAttributeFunctions = [](const FString& SourceToParse, TArray<FPCGParsedAttributeFunction>& OutParsedAttributeFunctions)
+	// Process each output pin for any new attributes they want to create.
+	for (const FPCGPinPropertiesGPU& OutputPin : CustomHLSLSettings->OutputPins)
 	{
-		const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-		check(AttributeTypeEnum);
-
-		FRegexMatcher ModuleMatcher(FRegexPattern(PCGHLSLElement::AttributeFunctionPattern), SourceToParse);
-
-		while (ModuleMatcher.FindNext())
+		for (const FPCGKernelAttributeKey& AuthoredKey : OutputPin.PropertiesGPU.CreatedKernelAttributeKeys)
 		{
-			const int64 AttributeType = AttributeTypeEnum->GetValueByNameString(ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeTypeCaptureGroup));
+			const uint32 AttributeKeyIndex = KernelAttributeKeys.AddUnique(AuthoredKey);
+			TArray<FPCGCustomHLSLAttributeInfo>& Infos = PinToAttributeInfos.FindOrAdd(OutputPin.Label).Infos;
+			FPCGCustomHLSLAttributeInfo* Info = Infos.FindByPredicate([AttributeKeyIndex](const FPCGCustomHLSLAttributeInfo& Info) { return Info.Index == AttributeKeyIndex; });
 
-			OutParsedAttributeFunctions.Emplace(
-				ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributePinCaptureGroup),
-				ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeFunctionCaptureGroup),
-				AttributeType,
-				ModuleMatcher.GetCaptureGroup(PCGHLSLElement::AttributeNameCaptureGroup),
-				ModuleMatcher.GetMatchBeginning());
+			// Mark as created on GPU.
+			if (Info)
+			{
+				Info->bCreatedOnGPU = true;
+			}
+			else
+			{
+				Infos.Emplace(AttributeKeyIndex, /*bCreatedOnGPU=*/true);
+			}
 		}
-	};
-
-	ParseAttributeFunctions(CustomHLSLSettings->ShaderSource, SourceParsedAttributeFunctions);
-	ParseAttributeFunctions(CustomHLSLSettings->ShaderFunctions, FunctionsParsedAttributeFunctions);
-
-	auto ParseCopyElementFunctions = [](const FString& SourceToParse, TArray<FPCGParsedCopyElementFunction>& OutParsedCopyElementFunctions)
-	{
-		/** Regex for parsing usages of CopyElementFrom function. */
-		constexpr TCHAR CopyElementPattern[] = { TEXT(/*TargetPin*/"([a-zA-Z0-9]+)" "_CopyElementFrom_" /*SourcePin*/"([a-zA-Z0-9]+)\\s*\\(") };
-		constexpr int CopyElementTargetPinCaptureGroup = 1;
-		constexpr int CopyElementSourcePinCaptureGroup = 2;
-
-		FRegexMatcher ModuleMatcher(FRegexPattern(CopyElementPattern), SourceToParse);
-
-		while (ModuleMatcher.FindNext())
-		{
-			OutParsedCopyElementFunctions.Emplace(
-				ModuleMatcher.GetCaptureGroup(CopyElementSourcePinCaptureGroup),
-				ModuleMatcher.GetCaptureGroup(CopyElementTargetPinCaptureGroup));
-		}
-	};
-
-	ParseCopyElementFunctions(CustomHLSLSettings->ShaderSource, SourceParsedCopyElementFunctions);
-	ParseCopyElementFunctions(CustomHLSLSettings->ShaderFunctions, FunctionsParsedCopyElementFunctions);
+	}
 }
 #endif // WITH_EDITOR
-
-const UPCGSettings* UPCGCustomHLSLKernel::GetSettings() const
-{
-	return Settings;
-}
 
 bool UPCGCustomHLSLKernel::IsKernelDataValid(FPCGContext* InContext) const
 {
@@ -168,26 +272,24 @@ bool UPCGCustomHLSLKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* 
 		ComputeDataDescFromPinProperties(*OutputPinProperties, MakeArrayView(CustomHLSLSettings->InputPins), InBinding, OutputDataDesc);
 	}
 
-	for (const FPCGKernelAttributeKey& AttributeKey : CustomHLSLSettings->KernelAttributeKeys)
+	// Add attributes that will be created for this pin on the GPU.
+	if (const FPCGCustomHLSLAttributeInfos* Infos = PinToAttributeInfos.Find(InOutputPinLabel))
 	{
-		// Add attributes that will be created for this pin on the GPU.
-		if (const TArray<TTuple<FPCGKernelAttributeKey, bool>>* Keys = CustomHLSLSettings->PinToAttributeKeys.Find(InOutputPinLabel))
+		for (const FPCGCustomHLSLAttributeInfo& Info : Infos->Infos)
 		{
-			const TTuple<FPCGKernelAttributeKey, bool>* Pair = Keys->FindByPredicate([AttributeKey](const TTuple<FPCGKernelAttributeKey, bool>& Pair) { return Pair.Key == AttributeKey; });
-			if (!Pair || !Pair->Value)
+			if (Info.bCreatedOnGPU && KernelAttributeKeys.IsValidIndex(Info.Index))
 			{
-				// Not created on GPU.
-				continue;
-			}
+				const FPCGKernelAttributeKey& AttributeKey = KernelAttributeKeys[Info.Index];
 
-			for (FPCGDataDesc& DataDesc : OutputDataDesc.DataDescs)
-			{
-				const int32 AttributeId = InBinding->GetAttributeId(AttributeKey);
-
-				if (AttributeId != INDEX_NONE)
+				for (FPCGDataDesc& DataDesc : OutputDataDesc.DataDescs)
 				{
-					const FPCGKernelAttributeDesc AttributeDesc(AttributeId, AttributeKey.Type, AttributeKey.Identifier);
-					DataDesc.AttributeDescs.AddUnique(AttributeDesc);
+					const int32 AttributeId = InBinding->GetAttributeId(AttributeKey);
+
+					if (AttributeId != INDEX_NONE)
+					{
+						const FPCGKernelAttributeDesc AttributeDesc(AttributeId, AttributeKey.Type, AttributeKey.Identifier);
+						DataDesc.AttributeDescs.AddUnique(AttributeDesc);
+					}
 				}
 			}
 		}
@@ -313,8 +415,8 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 
 	// @todo_pcg: Allow overriding kernel source from an external kernel source
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
-	FString Source = CustomHLSLSettings->ShaderSource;
-	FString Functions = TEXT("\n\n// User kernel functions\n") + CustomHLSLSettings->ShaderFunctions;
+	FString Source = ParsedSource.Source;
+	FString Functions = TEXT("\n\n// User kernel functions\n") + ParsedFunctions.Source;
 
 	// @todo_pcg: Include additional source files in custom HLSL parsing pass, so that they support attribute names, data labels, etc.
 	ProcessShaderSource(InComputeGraph, Source, Functions);
@@ -495,26 +597,15 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 
 void UPCGCustomHLSLKernel::GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
-
-	// Matches against {PinName}_AnyFunction('{DataLabel}'...
-	const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?'([a-zA-Z0-9_].*?)'"), { *InPinLabel.ToString() });
-	const FString Source = CustomHLSLSettings->ShaderFunctions + TEXT("\n") + CustomHLSLSettings->ShaderSource;
-
-	// First capture: Data label (supports a - z, A - Z, 0 - 9, and underscores).
-	constexpr int LabelCaptureGroup = 1;
-
-	FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), Source);
-	while (ModuleMatcher.FindNext())
+	if (const FPCGDataLabels* DataLabels = PinDataLabels.PinToDataLabels.Find(InPinLabel))
 	{
-		OutDataLabels.AddUnique(ModuleMatcher.GetCaptureGroup(LabelCaptureGroup));
+		OutDataLabels = DataLabels->Labels;
 	}
 }
 
 void UPCGCustomHLSLKernel::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
-	OutKeys.Append(CustomHLSLSettings->KernelAttributeKeys);
+	OutKeys.Append(KernelAttributeKeys);
 }
 
 uint32 UPCGCustomHLSLKernel::GetThreadCountMultiplier() const
@@ -581,6 +672,301 @@ void UPCGCustomHLSLKernel::InitEntryPoint()
 	for (TCHAR Char : InvalidCharacters)
 	{
 		EntryPoint.ReplaceCharInline(Char, TCHAR('_'));
+	}
+}
+
+void UPCGCustomHLSLKernel::ParseShaderSource()
+{
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	ParsedSource.Source = CustomHLSLSettings->ShaderSource;
+	ParsedFunctions.Source = CustomHLSLSettings->ShaderFunctions;
+
+	static const TArray<FString> AttributeTypeStrings =
+	{
+		TEXT("Bool"),
+		TEXT("Int"),
+		TEXT("Uint"),
+		TEXT("Float"),
+		TEXT("Float2"),
+		TEXT("Float3"),
+		TEXT("Float4"),
+		TEXT("Rotator"),
+		TEXT("Quat"),
+		TEXT("Transform"),
+		TEXT("StringKey"),
+		TEXT("Name"),
+	};
+
+	// Collect additional keywords, such as function getters and setters.
+	TArray<FString> AdditionalKeywords;
+	TArray<FString> AttributeKeywords;
+	TArray<FString> CopyElementKeywords;
+	TArray<FString> InitializeKeywords;
+
+	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
+	{
+		if (!!(PinProps.AllowedTypes & (EPCGDataType::Point | EPCGDataType::Param)))
+		{
+			for (const FString& AttributeTypeString : AttributeTypeStrings)
+			{
+				AttributeKeywords.Add(PinProps.Label.ToString() + "_" + PCGCustomHLSLKernel::AttributeFunctionGetKeyword + AttributeTypeString);
+			}
+		}
+	}
+
+	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->OutputPins)
+	{
+		const FString PinStr = *PinProps.Label.ToString();
+
+		for (const FString& AttributeTypeString : AttributeTypeStrings)
+		{
+			AttributeKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::AttributeFunctionSetKeyword + AttributeTypeString);
+		}
+
+		for (const FPCGPinProperties& InputPinProps : CustomHLSLSettings->InputPins)
+		{
+			if (InputPinProps.AllowedTypes == PinProps.AllowedTypes)
+			{
+				CopyElementKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::CopyElementFunctionKeyword + "_" + InputPinProps.Label.ToString());
+			}
+		}
+
+		InitializeKeywords.Add(PinStr + "_" + PCGCustomHLSLKernel::InitializeFunctionKeyword);
+	}
+
+	AdditionalKeywords.Append(AttributeKeywords);
+	AdditionalKeywords.Append(CopyElementKeywords);
+	AdditionalKeywords.Append(InitializeKeywords);
+
+	IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get();
+	check(PCGEditorModule);
+
+	FPCGSyntaxTokenizerParams TokenizerParams;
+	TokenizerParams.AdditionalKeywords = MoveTemp(AdditionalKeywords);
+	TSharedPtr<ISyntaxTokenizer> Tokenizer = PCGEditorModule->CreateHLSLSyntaxTokenizer(TokenizerParams);
+	check(Tokenizer.IsValid());
+
+	auto ParseHelper = [&](FPCGCustomHLSLParsedSource& InOutParsedSource)
+	{
+		TArray<ISyntaxTokenizer::FTokenizedLine> TokenizedLines;
+		Tokenizer->Process(TokenizedLines, InOutParsedSource.Source);
+		PCGCustomHLSLKernel::ParseTokens(InOutParsedSource.Source, TokenizedLines, InOutParsedSource.Tokens);
+
+		// Information about an attribute function looking for a match.
+		struct FAttributeFunctionMatch
+		{
+			FString PinStr;
+			FString FuncStr;
+			FString TypeStr;
+			FString NameStr;
+			int32 MatchBeginning = INDEX_NONE;
+			int32 EncounteredCommas = 0;
+			const int32 RequiredCommas = 2;
+
+			void Reset()
+			{
+				PinStr = "";
+				FuncStr = "";
+				TypeStr = "";
+				NameStr = "";
+				MatchBeginning = INDEX_NONE;
+				EncounteredCommas = 0;
+			}
+		};
+
+		FAttributeFunctionMatch AttributeFunctionMatch;
+		bool bLookingForAttributeFunctionMatch = false;
+
+		FString SingleQuoteString = "";
+		bool bLookingForSingleQuoteMatch = false;
+
+		auto AddCompletedAttributeFunction = [&KernelAttributeKeys=KernelAttributeKeys, &PinToAttributeInfos=PinToAttributeInfos, &AttributeFunctions=InOutParsedSource.AttributeFunctions](const FAttributeFunctionMatch& InAttributeFunction)
+		{
+			if (InAttributeFunction.EncounteredCommas != InAttributeFunction.RequiredCommas)
+			{
+				return;
+			}
+
+			// @todo_pcg: Validate NameStr in [a-zA-Z0-9 -_\/] ?
+			const FString& PinStr = InAttributeFunction.PinStr;
+			const FString& FuncStr = InAttributeFunction.FuncStr;
+			const FString& TypeStr = InAttributeFunction.TypeStr;
+			const FString& NameStr = InAttributeFunction.NameStr;
+			const FString UsageString = PinStr + "_" + FuncStr + TypeStr;
+
+			if (PinStr.IsEmpty() || FuncStr.IsEmpty() || TypeStr.IsEmpty() || NameStr.IsEmpty())
+			{
+				UE_LOG(LogPCG, Error, TEXT("Invalid attribute usage in shader source: '%s' on attribute name '%s'."), *UsageString, *NameStr);
+				return;
+			}
+
+			const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+			check(AttributeTypeEnum);
+
+			const int64 AttributeType = AttributeTypeEnum->GetValueByName(FName(*TypeStr));
+
+			if (AttributeType == INDEX_NONE)
+			{
+				UE_LOG(LogPCG, Error, TEXT("Invalid attribute type in shader source: '%s' on attribute name '%s'."), *UsageString, *NameStr);
+				return;
+			}
+
+			// Add the attribute if it hasn't already been referenced.
+			FPCGKernelAttributeKey Key;
+			Key.Type = static_cast<EPCGKernelAttributeType>(AttributeType);
+			Key.SetSelector(FPCGAttributePropertySelector::CreateSelectorFromString(NameStr));
+
+			if (Key.IsValid())
+			{
+				const uint32 AttributeKeyIndex = KernelAttributeKeys.AddUnique(Key);
+
+				// Add an entry mapping this pin to the referenced attribute, if the entry doesn't already exist.
+				FPCGCustomHLSLAttributeInfos& Infos = PinToAttributeInfos.FindOrAdd(FName(*PinStr));
+				Infos.Infos.AddUnique({ AttributeKeyIndex, /*bCreatedOnGPU=*/false });
+			
+				AttributeFunctions.Emplace(PinStr, FuncStr, AttributeType, NameStr, InAttributeFunction.MatchBeginning);
+			}
+		};
+
+		const int32 NumTokens = InOutParsedSource.Tokens.Num();
+
+		for (int32 TokenIndex = 0; TokenIndex < NumTokens; ++TokenIndex)
+		{
+			const FPCGCustomHLSLParsedSource::FToken& Token = InOutParsedSource.Tokens[TokenIndex];
+			const FString TokenString = InOutParsedSource.Source.Mid(Token.Range.BeginIndex, Token.Range.Len());
+
+			if (Token.Type == FPCGCustomHLSLParsedSource::ETokenType::Keyword)
+			{
+				if (AttributeKeywords.Contains(TokenString))
+				{
+					AttributeFunctionMatch.Reset();
+
+					const int32 DelimiterIndex = TokenString.Find("_");
+					AttributeFunctionMatch.PinStr = TokenString.Left(DelimiterIndex);
+					AttributeFunctionMatch.FuncStr = TokenString.Mid(DelimiterIndex + 1, 3);
+					AttributeFunctionMatch.TypeStr = TokenString.Mid(DelimiterIndex + 4, Token.Range.Len() - DelimiterIndex + 1);
+					AttributeFunctionMatch.MatchBeginning = Token.Range.BeginIndex;
+					bLookingForAttributeFunctionMatch = true;
+
+					if (AttributeFunctionMatch.FuncStr == PCGCustomHLSLKernel::AttributeFunctionSetKeyword)
+					{
+						InOutParsedSource.InitializedOutputPins.Add(AttributeFunctionMatch.PinStr);
+					}
+				}
+				else if (CopyElementKeywords.Contains(TokenString))
+				{
+					const int32 FirstDelimiterIndex = TokenString.Find("_");
+					const int32 SecondDelimiterIndex = TokenString.Find("_", ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+					
+					FString TargetPin = TokenString.Left(FirstDelimiterIndex);
+					FString SourcePin = TokenString.RightChop(SecondDelimiterIndex + 1);
+
+					InOutParsedSource.InitializedOutputPins.Add(TargetPin);
+					InOutParsedSource.CopyElementFunctions.Emplace(MoveTemp(SourcePin), MoveTemp(TargetPin));
+				}
+				else if (InitializeKeywords.Contains(TokenString))
+				{
+					const int32 DelimiterIndex = TokenString.Find("_");
+					FString PinStr = TokenString.Left(DelimiterIndex);
+
+					InOutParsedSource.InitializedOutputPins.Add(MoveTemp(PinStr));
+				}
+			}
+			else if (Token.Type == FPCGCustomHLSLParsedSource::ETokenType::Normal)
+			{
+				if (bLookingForSingleQuoteMatch && TokenString == "\'")
+				{
+					if (bLookingForAttributeFunctionMatch && AttributeFunctionMatch.EncounteredCommas == AttributeFunctionMatch.RequiredCommas)
+					{
+						AttributeFunctionMatch.NameStr = SingleQuoteString;
+						AddCompletedAttributeFunction(AttributeFunctionMatch);
+						bLookingForAttributeFunctionMatch = false;
+					}
+
+					SingleQuoteString = "";
+					bLookingForSingleQuoteMatch = false;
+				}
+				else if (bLookingForAttributeFunctionMatch && TokenString == ",")
+				{
+					++AttributeFunctionMatch.EncounteredCommas;
+
+					if (AttributeFunctionMatch.EncounteredCommas > AttributeFunctionMatch.RequiredCommas)
+					{
+						AttributeFunctionMatch.Reset();
+						bLookingForAttributeFunctionMatch = false;
+					}
+				}
+			}
+			else if (Token.Type == FPCGCustomHLSLParsedSource::ETokenType::SingleQuotedString)
+			{
+				if (!bLookingForSingleQuoteMatch)
+				{
+					bLookingForSingleQuoteMatch = true;
+
+					// Chop the leading single quote.
+					SingleQuoteString = TokenString.RightChop(1);
+				}
+				else
+				{
+					SingleQuoteString += TokenString;
+				}
+			}
+		}
+
+		// @todo_pcg: Maybe this should also be parsed instead of regex'd, but it's not as trivial to create tokens to detect the data labels pattern.
+		CollectDataLabels(InOutParsedSource);
+
+		// Capture any pin inititialization that won't have been caught by parsing.
+		// @todo_pcg: We should just add the point property setters as keywords to the parsing.
+		for (const FPCGPinPropertiesGPU& Pin : CustomHLSLSettings->OutputPins)
+		{
+			if (Pin.Label == NAME_None)
+			{
+				continue;
+			}
+
+			const FString PinStr = Pin.Label.ToString();
+
+			if (InOutParsedSource.Source.Contains(PinStr + TEXT("_Set")))
+			{
+				InOutParsedSource.InitializedOutputPins.Add(PinStr);
+			}
+		}
+	};
+
+	ParseHelper(ParsedSource);
+	ParseHelper(ParsedFunctions);
+}
+
+void UPCGCustomHLSLKernel::CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource)
+{
+	auto CollectDataLabelsForPin = [&InParsedSource=InParsedSource, &PinDataLabels=PinDataLabels](FName InPinLabel)
+	{
+		FPCGDataLabels& DataLabels = PinDataLabels.PinToDataLabels.FindOrAdd(InPinLabel);
+
+		// Matches against {PinName}_AnyFunction('{DataLabel}'...
+		const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?'([a-zA-Z0-9_].*?)'"), { *InPinLabel.ToString() });
+
+		// First capture: Data label (supports a - z, A - Z, 0 - 9, and underscores).
+		constexpr int LabelCaptureGroup = 1;
+
+		FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), InParsedSource.Source);
+		while (ModuleMatcher.FindNext())
+		{
+			DataLabels.Labels.AddUnique(ModuleMatcher.GetCaptureGroup(LabelCaptureGroup));
+		}
+	};
+
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+
+	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
+	{
+		CollectDataLabelsForPin(PinProps.Label);
+	}
+
+	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->OutputPins)
+	{
+		CollectDataLabelsForPin(PinProps.Label);
 	}
 }
 
@@ -864,7 +1250,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		}
 	}
 
-	for (const FPCGKernelAttributeKey& AttributeKey : CustomHLSLSettings->KernelAttributeKeys)
+	for (const FPCGKernelAttributeKey& AttributeKey : KernelAttributeKeys)
 	{
 		if (AttributeKey.Type == EPCGKernelAttributeType::Invalid)
 		{
@@ -887,64 +1273,19 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		return false;
 	}
 
-	if (!CustomHLSLSettings->bMuteUnwrittenPinDataErrors && !AreAllOutputPinsWritten(StaticLogEntries))
-	{
-		return false;
-	}
-
 	return true;
 }
 
 bool UPCGCustomHLSLKernel::ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutLogEntries) const
 {
-	auto ParseCopyElementFunctions = [Settings=Settings, &OutLogEntries](const TArray<FPCGParsedCopyElementFunction>& ParsedFunctions)
-	{
-		const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
 
-		for (const FPCGParsedCopyElementFunction& ParsedFunction : ParsedFunctions)
-		{
-			const FPCGPinProperties* SourcePinProps = CustomHLSLSettings->InputPins.FindByPredicate([Label=FName(*ParsedFunction.SourcePin)](const FPCGPinProperties& InProps) { return InProps.Label == Label; });
-			const FPCGPinPropertiesGPU* TargetPinProps = CustomHLSLSettings->OutputPins.FindByPredicate([Label=FName(*ParsedFunction.TargetPin)](const FPCGPinPropertiesGPU& InProps) { return InProps.Label == Label; });
-
-			if (!SourcePinProps)
-			{
-#if PCG_KERNEL_LOGGING_ENABLED
-				OutLogEntries.Emplace(FText::Format(LOCTEXT("InvalidCopySourcePin", "Invalid input pin '{0}' used in copy element expression."), FText::FromString(ParsedFunction.SourcePin)), EPCGKernelLogVerbosity::Error);
-#endif
-				return false;
-			}
-
-			if (!TargetPinProps)
-			{
-#if PCG_KERNEL_LOGGING_ENABLED
-				OutLogEntries.Emplace(FText::Format(LOCTEXT("InvalidCopyTargetPin", "Invalid output pin '{0}' used in copy element expression."), FText::FromString(ParsedFunction.TargetPin)), EPCGKernelLogVerbosity::Error);
-#endif
-				return false;
-			}
-
-			if (SourcePinProps && TargetPinProps && SourcePinProps->AllowedTypes != TargetPinProps->AllowedTypes)
-			{
-#if PCG_KERNEL_LOGGING_ENABLED
-				OutLogEntries.Emplace(LOCTEXT("InvalidCopyPinTypes", "CopyFromElement only allowed across pins of matching type."), EPCGKernelLogVerbosity::Error);
-#endif
-				return false;
-			}
-		}
-
-		return true;
-	};
-
-	if (!ParseCopyElementFunctions(SourceParsedCopyElementFunctions))
+	if (!CustomHLSLSettings->bMuteUnwrittenPinDataErrors && !AreAllOutputPinsWritten(OutLogEntries))
 	{
 		return false;
 	}
 
-	if (!ParseCopyElementFunctions(FunctionsParsedCopyElementFunctions))
-	{
-		return false;
-	}
-
-	// @todo_pcg: Validation of parsed attribute functions could be done here?
+	// @todo_pcg: Validation of parsed attribute functions could be done here instead of during parsing?
 
 	return true;
 }
@@ -992,8 +1333,8 @@ void UPCGCustomHLSLKernel::ProcessShaderSource(const UPCGComputeGraph* InCompute
 
 	// Implementation note: Attribute name replacement relies on precomputed indices into the source strings, therefore the attribute name replacement must take place
 	// before any other modifications. Otherwise, the indices will be incorrect and the source will become gibberish.
-	ReplaceAttributeNamesWithIds(OutShaderSource, SourceParsedAttributeFunctions);
-	ReplaceAttributeNamesWithIds(OutShaderFunctions, FunctionsParsedAttributeFunctions);
+	ReplaceAttributeNamesWithIds(OutShaderSource, ParsedSource.AttributeFunctions);
+	ReplaceAttributeNamesWithIds(OutShaderFunctions, ParsedFunctions.AttributeFunctions);
 
 #if PLATFORM_WINDOWS
 	// Remove old-school stuff.
@@ -1001,57 +1342,55 @@ void UPCGCustomHLSLKernel::ProcessShaderSource(const UPCGComputeGraph* InCompute
 	OutShaderFunctions.ReplaceInline(TEXT("\r"), TEXT(""));
 #endif
 
+	// @todo_pcg: Replace using token ranges instead of find/replace, similar to what we do with the parsed attribute functions.
 	auto ReplaceCopyElementFrom = [](FString& OutSource, const TArray<FPCGParsedCopyElementFunction>& ParsedFunctions)
 	{
 		// Replace function calls like Out_CopyElementFrom_In(...) with macro PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT(Out, In, ...).
 		for (const FPCGParsedCopyElementFunction& ParsedFunction : ParsedFunctions)
 		{
 			OutSource.ReplaceInline(
-				*FString::Format(TEXT("{1}_CopyElementFrom_{0}("), { ParsedFunction.SourcePin, ParsedFunction.TargetPin }),
+				*FString::Format(TEXT("{2}_{0}_{1}("), { PCGCustomHLSLKernel::CopyElementFunctionKeyword, ParsedFunction.SourcePin, ParsedFunction.TargetPin }),
 				*FString::Format(TEXT("PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, "), { ParsedFunction.SourcePin, ParsedFunction.TargetPin })
 			);
 		}
 	};
 
-	ReplaceCopyElementFrom(OutShaderSource, SourceParsedCopyElementFunctions);
-	ReplaceCopyElementFrom(OutShaderSource, FunctionsParsedCopyElementFunctions);
+	ReplaceCopyElementFrom(OutShaderSource, ParsedSource.CopyElementFunctions);
+	ReplaceCopyElementFrom(OutShaderSource, ParsedFunctions.CopyElementFunctions);
 
 	// We inject data IDs directly into the source. They will get remapped to data indices using a label resolver data interface.
-	if (const FPCGPinDataLabels* PinToDataLabels = InComputeGraph->GetStaticDataLabelsTable().Find(KernelIndex))
+	for (const TPair<FName, FPCGDataLabels>& Pair : PinDataLabels.PinToDataLabels)
 	{
-		for (const TPair<FName, FPCGDataLabels>& Pair : PinToDataLabels->PinToDataLabels)
+		const FName PinLabel = Pair.Key;
+		const TArray<FString>& DataLabels = Pair.Value.Labels;
+
+		for (int DataId = 0; DataId < DataLabels.Num(); ++DataId)
 		{
-			const FName PinLabel = Pair.Key;
-			const TArray<FString>& DataLabels = Pair.Value.Labels;
-
-			for (int DataId = 0; DataId < DataLabels.Num(); ++DataId)
+			const FString& DataLabel = DataLabels[DataId];
+			const FString ReplacementStr = FString::Format(TEXT("{0}_GetDataIndexFromIdInternal(/*DataId=*/{1})"),
 			{
-				const FString& DataLabel = DataLabels[DataId];
-				const FString ReplacementStr = FString::Format(TEXT("{0}_GetDataIndexFromIdInternal(/*DataId=*/{1})"),
+				PCGComputeHelpers::GetDataLabelResolverName(PinLabel),
+				FString::FromInt(DataId)
+			});
+
+			// Matches against {PinName}_AnyFunction('{DataLabel}'...
+			// First capture group is the data label, so that we can find & replace it by index.
+			const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { *PinLabel.ToString(), DataLabel });
+
+			auto ReplaceDataLabels = [&Pattern, &ReplacementStr](FString& InOutSource)
+			{
+				FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), InOutSource);
+				while (ModuleMatcher.FindNext())
 				{
-					PCGComputeHelpers::GetDataLabelResolverName(PinLabel),
-					FString::FromInt(DataId)
-				});
+					const int32 DataLabelCharIndexStart = ModuleMatcher.GetCaptureGroupBeginning(1);
+					const int32 DataLabelCharIndexEnd = ModuleMatcher.GetCaptureGroupEnding(1);
 
-				// Matches against {PinName}_AnyFunction('{DataLabel}'...
-				// First capture group is the data label, so that we can find & replace it by index.
-				const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { *PinLabel.ToString(), DataLabel });
+					InOutSource = InOutSource.Left(DataLabelCharIndexStart) + ReplacementStr + InOutSource.RightChop(DataLabelCharIndexEnd);
+				}
+			};
 
-				auto ReplaceDataLabels = [&Pattern, &ReplacementStr](FString& InOutSource)
-				{
-					FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), InOutSource);
-					while (ModuleMatcher.FindNext())
-					{
-						const int32 DataLabelCharIndexStart = ModuleMatcher.GetCaptureGroupBeginning(1);
-						const int32 DataLabelCharIndexEnd = ModuleMatcher.GetCaptureGroupEnding(1);
-
-						InOutSource = InOutSource.Left(DataLabelCharIndexStart) + ReplacementStr + InOutSource.RightChop(DataLabelCharIndexEnd);
-					}
-				};
-
-				ReplaceDataLabels(OutShaderSource);
-				ReplaceDataLabels(OutShaderFunctions);
-			}
+			ReplaceDataLabels(OutShaderSource);
+			ReplaceDataLabels(OutShaderFunctions);
 		}
 	}
 }
@@ -1060,48 +1399,34 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& O
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAllOutputPinsWritten);
 
-	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
-	const FString AllSource = CustomHLSLSettings->ShaderFunctions + CustomHLSLSettings->ShaderSource;
-
-	// Non-custom kernels initialize the first output pin data automatically.
-	if (CustomHLSLSettings->KernelType != EPCGKernelType::Custom && !CustomHLSLSettings->OutputPins.IsEmpty())
+	auto IsPinInitializedBySource = [](const FPCGCustomHLSLParsedSource& InParsedSource, const FString& PinStr)
 	{
-		const FName AutomaticallyInitializedPin = CustomHLSLSettings->OutputPins[0].Label;
+		return InParsedSource.InitializedOutputPins.Contains(PinStr);
+	};
 
-		for (const FPCGPinPropertiesGPU& Pin : CustomHLSLSettings->OutputPins)
+	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
+
+	// Processor/Generator kernels initialize the first output pin data automatically.
+	const bool bSkipFirstPin = CustomHLSLSettings->KernelType == EPCGKernelType::PointProcessor || CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator;
+
+	for (int32 I = 0; I < CustomHLSLSettings->OutputPins.Num(); ++I)
+	{
+		if (I == 0 && bSkipFirstPin)
 		{
-			if (Pin.Label == AutomaticallyInitializedPin || Pin.Label == NAME_None)
-			{
-				continue;
-			}
+			continue;
+		}
+		
+		const FString& PinStr = CustomHLSLSettings->OutputPins[I].Label.ToString();
 
-			const TStaticArray<FString, 3> WriteStrings = {
-				Pin.Label.ToString() + TEXT("_Set"),
-				Pin.Label.ToString() + TEXT("_CopyElementFrom_"),
-				Pin.Label.ToString() + TEXT("_Initialize"),
-			};
-
-			bool bFoundDataWrite = false;
-
-			for (const FString& WriteString : WriteStrings)
-			{
-				if (AllSource.Contains(WriteString))
-				{
-					bFoundDataWrite = true;
-					break;
-				}
-			}
-
-			if (!bFoundDataWrite)
-			{
+		if (!IsPinInitializedBySource(ParsedSource, PinStr) && !IsPinInitializedBySource(ParsedFunctions, PinStr))
+		{
 #if PCG_KERNEL_LOGGING_ENABLED
-				OutLogEntries.Emplace(FText::Format(
-					LOCTEXT("PinMayNotBeWritten", "Data on pin '{0}' may be uninitialized. Add code to write to this data, or mute this error in the node settings."),
-					{ FText::FromName(Pin.Label) }),
-					EPCGKernelLogVerbosity::Error);
+			OutLogEntries.Emplace(FText::Format(
+				LOCTEXT("PinMayNotBeWritten", "Data on pin '{0}' may be uninitialized. Add code to write to this data, or mute this error in the node settings."),
+				{ FText::FromString(PinStr) }),
+				EPCGKernelLogVerbosity::Error);
 #endif
-				return false;
-			}
+			return false;
 		}
 	}
 
@@ -1179,7 +1504,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 					return FText::FromString(ParsedFunction.PinLabel + TEXT("_") + ParsedFunction.FunctionName + TypeStr);
 				};
 
-				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSet)
+				if (FunctionName == PCGCustomHLSLKernel::AttributeFunctionSetKeyword)
 				{
 					if (const FPCGDataCollectionDesc** PinDescPtr = OutputPinDescs.Find(PinLabel))
 					{
@@ -1201,7 +1526,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 						return false;
 					}
 				}
-				else if (ensure(FunctionName == PCGCustomHLSLKernel::AttributeFunctionGet))
+				else if (ensure(FunctionName == PCGCustomHLSLKernel::AttributeFunctionGetKeyword))
 				{
 					if (const FPCGDataCollectionDesc** PinDescPtr = InputPinDescs.Find(PinLabel))
 					{
@@ -1293,12 +1618,12 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 			return true;
 		};
 
-		if (!ValidateParsedAttributeFunctions(SourceParsedAttributeFunctions))
+		if (!ValidateParsedAttributeFunctions(ParsedSource.AttributeFunctions))
 		{
 			return false;
 		}
 
-		if (!ValidateParsedAttributeFunctions(FunctionsParsedAttributeFunctions))
+		if (!ValidateParsedAttributeFunctions(ParsedFunctions.AttributeFunctions))
 		{
 			return false;
 		}

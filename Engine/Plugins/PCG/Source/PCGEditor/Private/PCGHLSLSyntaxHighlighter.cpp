@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGHLSLSyntaxHighlighter.h"
+#include "PCGHLSLSyntaxTokenizer.h"
 #include "PCGEditorStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Framework/Text/IRun.h"
@@ -9,7 +10,7 @@
 
 TSharedRef<FPCGHLSLSyntaxHighlighter> FPCGHLSLSyntaxHighlighter::Create(const FSyntaxTextStyle& InSyntaxTextStyle)
 {
-	return MakeShareable(new FPCGHLSLSyntaxHighlighter(CreateTokenizer(), InSyntaxTextStyle));
+	return MakeShareable(new FPCGHLSLSyntaxHighlighter(MakeShareable(new FPCGHLSLSyntaxTokenizer()), InSyntaxTextStyle));
 }
 
 void FPCGHLSLSyntaxHighlighter::SetCompilerMessages(const FPCGCompilerDiagnostics& InCompilerMessages)

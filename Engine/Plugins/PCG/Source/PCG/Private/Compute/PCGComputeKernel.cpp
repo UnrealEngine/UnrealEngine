@@ -34,6 +34,8 @@ void UPCGComputeKernel::Initialize(const UPCGSettings* InSettings, bool bLogDesc
 	bLogDataDescriptions = bLogDescriptions;
 	bInitialized = true;
 
+	InitializeInternal();
+
 	bHasStaticValidationErrors = !PerformStaticValidation();
 }
 #endif
