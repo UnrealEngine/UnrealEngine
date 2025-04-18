@@ -170,6 +170,8 @@ namespace ControlRigSelectionConstants
 	static const float BodyTraceDistance = 100000.0f;
 }
 
+bool FControlRigEditMode::bDoPostPoseUpdate = true;
+
 FControlRigEditMode::FControlRigEditMode()
 	: PendingFocus(FPendingWidgetFocus::MakeNoTextEdit())
 	, bIsChangingControlShapeTransform(false)
@@ -378,7 +380,6 @@ void FControlRigEditMode::SetUpDetailPanel() const
 		if (ModeTools.IsValid())
 		{
 			ModeTools->SetSequencer(WeakSequencer.Pin());
-			ModeTools->SetSettingsDetailsObject(GetMutableSettings());
 		}	
 	}
 }
@@ -6265,6 +6266,11 @@ void FControlRigEditMode::OnPoseInitialized()
 
 void FControlRigEditMode::PostPoseUpdate(const FEditorViewportClient* InViewportClient, const TArray<TWeakObjectPtr<UControlRig>>& InRigs) const
 {
+	if (bDoPostPoseUpdate == false)
+	{
+		return;
+	}
+
 	using namespace ControlRigEditMode::Shapes;
 
 	const bool bIsGameView = InViewportClient ? InViewportClient->IsInGameView() : false;

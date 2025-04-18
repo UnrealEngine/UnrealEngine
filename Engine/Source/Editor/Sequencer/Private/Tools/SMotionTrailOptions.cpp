@@ -78,6 +78,11 @@ void UMotionTrailToolOptions::ResetPinnedItems()
 
 void UMotionTrailToolOptions::AddPinned(const FPinnedTrail& InPinnedTrail)
 {
+	if (PinnedTrails.Num() >= MaxNumberPinned)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("MotionTrails: Cannot Pin trail %s Max number reached. Please delete pinned trail if you want to add this one."), *InPinnedTrail.TrailName.ToString());
+		return;
+	}
 	if (UMotionTrailToolOptions::FPinnedTrail* Trail = PinnedTrails.FindByKey(InPinnedTrail.TrailGuid))
 	{
 		return;
@@ -96,6 +101,11 @@ void UMotionTrailToolOptions::PinSelection() const
 	OnPinSelection.Broadcast(); //motion trails will handle this
 }
 
+void UMotionTrailToolOptions::UnPinSelection() 
+{
+	OnUnPinSelection.Broadcast(); 
+}
+
 void UMotionTrailToolOptions::PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const
 {
 	OnPinComponent.Broadcast(InSceneComponent, InSocketName);
@@ -109,6 +119,12 @@ void UMotionTrailToolOptions::DeletePinned(int32 Index)
 		PinnedTrails.RemoveAt(Index);
 		OnDeletePinned.Broadcast(Guid);
 	}
+}
+
+void UMotionTrailToolOptions::DeleteAllPinned() 
+{
+	PinnedTrails.SetNum(0);
+	OnDeleteAllPinned.Broadcast();
 }
 
 void UMotionTrailToolOptions::PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName)

@@ -65,7 +65,7 @@ void FFrameCalculator::SetUpFrameCalculator(const UE::AIE::FFrameTimeByIndex& In
 
 	Reset();
 	CalculateStartEndIndices();
-	NumOfBuckets = FMath::RoundToInt32((float)(CurrentRangeEndIndex + 1 - CurrentRangeStartIndex) / (float)(IndicesToCalculatePerBucket));
+	NumOfBuckets = FMath::FloorToInt32((float)(CurrentRangeEndIndex + 1 - CurrentRangeStartIndex) / (float)(IndicesToCalculatePerBucket)) + 1;
 }
 
 void FFrameCalculator::CalculateStartEndIndices()
@@ -86,7 +86,7 @@ void FFrameCalculator::AddMustHaveIndices(const TArray<int32>& InMustHaveIndices
 void FFrameCalculator::Reset()
 {
 	CurrentRange = 0;
-	CurrentBucket = -1; //-1 bucket is just MustHaveTimes
+	CurrentBucket = 0; //-1 bucket is just MustHaveTimes, only for mouse down
 	IndicesToCalculate.SetNum(0);
 }
 
@@ -103,6 +103,7 @@ bool FFrameCalculator::CalculateIndices()
 	{
 		CurrentBucket = -1;
 		CurrentRange = 0;
+		return true;
 	}
 	if (CurrentBucket >= 0)
 	{
@@ -151,7 +152,7 @@ void FCurrentFramesInfo::SetUpFrameTimes(const TRange<FFrameNumber>& InEvalFrame
 	TransformIndices.Reserve(CurrentFrameTimes.NumFrames);
 	TransformIndices.Reset();
 
-	FrameCalculator.SetUpFrameCalculator(CurrentFrameTimes, ViewRange);
+	FrameCalculator.SetUpFrameCalculator(CurrentFrameTimes, InEvalFrameRange);
 }
 
 void FCurrentFramesInfo::AddMustHaveTimes(const TSet<FFrameNumber>& InMustHaveTimes, const FFrameNumber& CurrentFrame)

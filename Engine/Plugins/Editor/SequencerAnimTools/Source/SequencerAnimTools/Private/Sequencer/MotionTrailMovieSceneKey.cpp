@@ -14,7 +14,7 @@
 #include "MovieSceneSection.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
-
+#include "Misc/Optional.h"
 
 namespace UE
 {
@@ -38,7 +38,7 @@ struct HMotionTrailMovieSceneKeyProxy : public HBaseTrailProxy
 };
 IMPLEMENT_HIT_PROXY(HMotionTrailMovieSceneKeyProxy, HBaseTrailProxy);
 
-void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI)
+void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, bool bTrailsIsEvaluating)
 {
 	const bool bIsVisible = (UMotionTrailToolOptions::GetTrailOptions()->bShowKeys);
 
@@ -47,16 +47,42 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 		ClearSelection();
 		return;
 	}
-	const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
+	const FTransform OffsetTransform = FTransform::Identity;//OwningTrail->GetOffsetTransform();
 	const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
 	const bool bHitTesting = PDI && PDI->IsHitTesting();
-	const float KeySize = UMotionTrailToolOptions::GetTrailOptions()->KeySize;
+	float KeySize = UMotionTrailToolOptions::GetTrailOptions()->KeySize;
+	TOptional<FVector> LastPoint;
+	const float TrailThickness = UMotionTrailToolOptions::GetTrailOptions()->TrailThickness;
+	const FLinearColor TrailColor = UMotionTrailToolOptions::GetTrailOptions()->DefaultColor;
+	//hack for PDI->DrawPoint not scaling perspective keys see FViewElementPDI::DrawPoint
+	const bool bIsPerspective = (View->ViewMatrices.GetProjectionMatrix().M[3][3] < 1.0f) ? true : false;
+	if (bIsPerspective)
+	{
+		const float ZoomFactor = FMath::Min<float>(View->ViewMatrices.GetProjectionMatrix().M[0][0], View->ViewMatrices.GetProjectionMatrix().M[1][1]);
+		KeySize = KeySize / ZoomFactor;
+	}
 	for (const TPair<FFrameNumber, TUniquePtr<FTrailKeyInfo>>& FrameKeyPair : Keys.Keys)
 	{
 		if (CachedViewFrameRange.Contains(FrameKeyPair.Value->FrameNumber))
 		{
+			
 			FLinearColor KeyColor = CachedSelection.Contains(FrameKeyPair.Value.Get()) ? UMotionTrailToolOptions::GetTrailOptions()->SelectedKeyColor :  UMotionTrailToolOptions::GetTrailOptions()->KeyColor;
 			const FTransform Transform = FrameKeyPair.Value->Transform * OffsetTransform * ParentSpaceTransform;
+			if (bTrailsIsEvaluating)
+			{
+				if (LastPoint.IsSet())
+				{
+					const FVector CurPoint = Transform.GetLocation();
+					PDI->DrawLine(LastPoint.GetValue(), CurPoint, TrailColor, SDPG_Foreground, TrailThickness);
+					LastPoint = CurPoint;
+				}
+				else
+				{
+					LastPoint = Transform.GetLocation();
+				}
+			}
+
+
 			if (bHitTesting)
 			{
 				PDI->SetHitProxy(new HMotionTrailMovieSceneKeyProxy(Guid, Transform, FrameKeyPair.Value.Get()));
@@ -75,43 +101,7 @@ void FMotionTraiMovieScenelKeyTool::Render(const FGuid& Guid, const FSceneView* 
 void FMotionTraiMovieScenelKeyTool::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
 	return;
-	/* no longer show frame number 
-	const bool bIsVisible = (UMotionTrailToolOptions::GetTrailOptions()->bShowKeys && UMotionTrailToolOptions::GetTrailOptions()->bShowFrameNumber);
-	if (!bIsVisible)
-	{
-		return;
-	}
-
-	FFrameRate TickResolution = OwningTrail->GetSequencer()->GetFocusedTickResolution();
-	FFrameRate DisplayRate = OwningTrail->GetSequencer()->GetFocusedDisplayRate();
-	const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
-	const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
-
-	const float KeySize = UMotionTrailToolOptions::GetTrailOptions()->KeySize;
-	for (const TPair<FFrameNumber, TUniquePtr<FTrailKeyInfo>>& FrameKeyPair : Keys.Keys)
-	{
-		if (CachedViewFrameRange.Contains(FrameKeyPair.Value->FrameNumber))
-		{
-			FLinearColor KeyColor = CachedSelection.Contains(FrameKeyPair.Value.Get()) ? FLinearColor(1.0, 1.0, 0.0f) : UMotionTrailToolOptions::GetTrailOptions()->KeyColor;
-
-
-			FVector2D PixelLocation;
-			const FTransform Transform = FrameKeyPair.Value->Transform * OffsetTransform * ParentSpaceTransform;
-
-			if (View->WorldToPixel(Transform.GetLocation(), PixelLocation))
-			{
-				PixelLocation /= Canvas->GetDPIScale();
-
-				int32 FrameNumber = FFrameRate::TransformTime(FFrameTime(FrameKeyPair.Value->FrameNumber), TickResolution, DisplayRate).RoundToFrame().Value;
-				FCanvasTextItem TextItem(PixelLocation, FText::FromString(FString::FromInt(FrameNumber)), GEngine->GetMediumFont(), KeyColor);
-				TextItem.Scale = FVector2D::UnitVector;
-				//TextItem.EnableShadow(FLinearColor::Black);
-				TextItem.Draw(Canvas);
-
-			}
-		}
-	}
-	*/
+	
 }
 
 bool FMotionTraiMovieScenelKeyTool::IsSelected(FVector& OutVectorPosition) const
@@ -129,7 +119,8 @@ void FMotionTraiMovieScenelKeyTool::GetSelectedKeyPositions(TArray<FVector>& Out
 {
 	if (CachedSelection.Num() > 0)
 	{
-		const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
+		//leaving this around in case we also want to add an extra additive offset to move the whole trail without worrying about rotation effects
+		const FTransform OffsetTransform = FTransform::Identity;//OwningTrail->GetOffsetTransform();
 		const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
 		for (FTrailKeyInfo* KeyInfo : CachedSelection)
 		{
@@ -194,7 +185,7 @@ void FMotionTraiMovieScenelKeyTool::UpdateSelectedKeysTransform() const
 {
 	if (CachedSelection.Num() > 0)
 	{
-		const FTransform OffsetTransform = OwningTrail->GetOffsetTransform();
+		const FTransform OffsetTransform = FTransform::Identity;//OwningTrail->GetOffsetTransform();
 		const FTransform ParentSpaceTransform = OwningTrail->GetParentSpaceTransform();
 		FVector NewGizmoLocation = FVector::ZeroVector;
 		for (FTrailKeyInfo* KeyInfo : CachedSelection)

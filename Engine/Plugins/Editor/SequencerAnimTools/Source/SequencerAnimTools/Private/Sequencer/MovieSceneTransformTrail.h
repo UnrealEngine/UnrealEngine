@@ -72,7 +72,7 @@ public:
 	// Begin FTrail interface
 	virtual FTrailCurrentStatus UpdateTrail(const FNewSceneContext& NewSceneContext) override;
 	virtual void Interp(const FFrameNumber& Time, FTransform& OutTransform, FTransform& OutParentTransform) override;
-	virtual void UpdateFinished(const TRange<FFrameNumber>& UpdatedRange, const TArray<int32>& IndicesToCalcluate) override;
+	virtual void UpdateFinished(const TRange<FFrameNumber>& UpdatedRange, const TArray<int32>& IndicesToCalcluate, bool bDoneCalculating) override;
 	virtual void AddImportantTimes(TSet<FFrameNumber>& InOutImportantTimes) override;
 	virtual FTransform GetOffsetTransform() const override { return OffsetTransform; }
 	virtual void ClearOffsetTransform();
@@ -86,7 +86,7 @@ public:
 	virtual void ActorChanged(AActor* InActor);
 	virtual void UpdateNeedsEvaluation(const FGuid& InTrailGuid, FSequencerTrailHierarchy* SequencerHierarchy);
 
-	virtual void Render(const FGuid& Guid, const FSceneView* View,  FPrimitiveDrawInterface* PDI) override;
+	virtual void Render(const FGuid& Guid, const FSceneView* View,  FPrimitiveDrawInterface* PDI, bool bTrailIsEvaluating) override;
 	virtual void RenderEvaluating(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) override;
 
@@ -98,6 +98,8 @@ public:
 	virtual bool StartTracking() override;
 	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) override;
 	virtual bool EndTracking() override;
+	virtual bool IsTracking() const override;
+
 	virtual void HasStartedEvaluating() override;
 	virtual void TranslateSelectedKeys(bool bRight) override;
 	virtual void DeleteSelectedKeys() override;
@@ -125,7 +127,7 @@ protected:
 	virtual bool HandleAltClick(FEditorViewportClient* InViewportClient, HNewMotionTrailProxy* Proxy, FInputClick Click);
 
 	//internal draw trail
-	void InternalDrawTrail(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FDrawCacheData& InDrawData, bool bHitTesting) const;
+	void InternalDrawTrail(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FDrawCacheData& InDrawData, bool bHitTesting, bool bTrailIsEvaluating) const;
 
 	//if selected or selected and offset mode we draw different colors
 	TOptional<FLinearColor> GetOverrideColor() const;
@@ -141,7 +143,6 @@ protected:
 	bool bIsOffsetMode;
 	FVector SelectedPos;
 	bool bIsTracking; 
-
 	//main tool for adjusting keys
 	TUniquePtr<FMotionTraiMovieScenelKeyTool> KeyTool;
 

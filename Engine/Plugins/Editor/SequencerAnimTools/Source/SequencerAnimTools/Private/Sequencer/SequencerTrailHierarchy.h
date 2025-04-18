@@ -35,18 +35,8 @@ enum class EBindingVisibilityState
 class FSequencerTrailHierarchy : public FTrailHierarchy
 {
 public:
-	FSequencerTrailHierarchy(TWeakPtr<ISequencer> InWeakSequencer)
-		: FTrailHierarchy()
-		, WeakSequencer(InWeakSequencer)
-		, ObjectsTracked()
-		, ControlsTracked()
-		, HierarchyRenderer(MakeUnique<FTrailHierarchyRenderer>(this))
-		, OnActorAddedToSequencerHandle()
-		, OnSelectionChangedHandle()
-		, OnViewOptionsChangedHandle()
-		, ControlRigDelegateHandles()
-	{
-	}
+	FSequencerTrailHierarchy(TWeakPtr<ISequencer> InWeakSequencer);
+	
 	//New
 	void EvaluateActor(const FGuid& InKey, FActorForWorldTransforms& InActor,TSharedPtr<UE::AIE::FArrayOfTransforms>& WorldTransforms, TSharedPtr<UE::AIE::FArrayOfTransforms>& ParentWorldTransforms);
 	void EvaluateControlRig(const FGuid& InKey, UControlRig* InControlRig, const FName& InControlName, TSharedPtr<UE::AIE::FArrayOfTransforms>& WorldTransforms);
@@ -134,10 +124,12 @@ private:
 	//cached guid to check for updates
 	FGuid LastValidMovieSceneGuid;
 protected: //callbacks
-
+	void ClearSelection(); 
 	void RegisterMotionTrailOptionDelegates();
 	void UnRegisterMotionTrailOptionDelegates();
 	void OnPinSelection();
+	void OnUnPinSelection();
+	void OnDeleteAllPinned();
 	void OnPinComponent(USceneComponent* InSceneComponent, FName SocketName);
 	void OnDeletePinned(FGuid InGuid);
 	void OnPutPinnedInSpace(FGuid InGuid, AActor* InActor, FName InComponentName);

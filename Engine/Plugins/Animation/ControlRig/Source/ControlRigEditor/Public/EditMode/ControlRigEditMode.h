@@ -265,6 +265,8 @@ public:
 		return FRigElementTypeHelper::ToMask(ERigElementType::Control);
 	}
 
+
+
 protected:
 
 	EControlRigInteractionTransformSpace GetTransformSpace() const;
@@ -723,6 +725,9 @@ private:
 
 	static void EvaluateRig(UControlRig* InControlRig);
 	
+	//to disable post pose update, needed for offfline evlauations
+	static bool bDoPostPoseUpdate;
+
 private:
 
 	// get default/mutable settings
@@ -754,4 +759,23 @@ private:
 	friend class FControlRigEditModeGenericDetails;
 	friend class UControlRigEditModeDelegateHelper;
 	friend class SControlRigEditModeTools;
+
+public:
+
+	class FTurnOffPosePoseUpdate
+	{
+	public:
+		FTurnOffPosePoseUpdate()
+		{
+			bLastVal = FControlRigEditMode::bDoPostPoseUpdate;
+			FControlRigEditMode::bDoPostPoseUpdate = false;
+		}
+		~FTurnOffPosePoseUpdate()
+		{
+			FControlRigEditMode::bDoPostPoseUpdate = bLastVal;
+		}
+	private:
+		bool bLastVal;
+	};
 };
+

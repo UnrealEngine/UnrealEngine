@@ -6,7 +6,8 @@
 
 class HHitProxy;
 struct FFrameNumber;
-
+class UMotionTrailToolOptions;
+class FTrailHierarchy;
 
 namespace UE
 {
@@ -15,9 +16,9 @@ namespace SequencerAnimTools
 
 struct FTrailVisibilityManager
 {
-	bool IsTrailVisible(const FGuid& Guid, const FTrail* Trail) const
+	bool IsTrailVisible(const FGuid& Guid, const FTrail* Trail, bool bShowSelected = true) const
 	{
-		return !InactiveMask.Contains(Guid) && !VisibilityMask.Contains(Guid) && (AlwaysVisible.Contains(Guid) || Selected.Contains(Guid) || ControlSelected.Contains(Guid)
+		return !InactiveMask.Contains(Guid) && !VisibilityMask.Contains(Guid) && (AlwaysVisible.Contains(Guid) || (bShowSelected == true && (Selected.Contains(Guid) || ControlSelected.Contains(Guid)))
 			|| Trail->IsAnythingSelected()) && Guid.IsValid();
 	}
 
@@ -64,15 +65,17 @@ public:
 class FTrailHierarchyRenderer : public ITrailHierarchyRenderer
 {
 public:
-	FTrailHierarchyRenderer(class FTrailHierarchy* InOwningHierarchy)
-		: OwningHierarchy(InOwningHierarchy)
+	FTrailHierarchyRenderer(FTrailHierarchy* InOwningHierarchy, UMotionTrailToolOptions* InOptions)
+		: OwningHierarchy(InOwningHierarchy), CachedOptions(InOptions)
 	{}
 
 	virtual void Render(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) override;
 
 private:
-	class FTrailHierarchy* OwningHierarchy;
+	FTrailHierarchy* OwningHierarchy;
+	UMotionTrailToolOptions* CachedOptions;
+
 };
 
 class FTrailHierarchy
@@ -147,6 +150,7 @@ protected:
 protected:
 	TRange<FFrameNumber> TickViewRange;
 	TRange<FFrameNumber> TickEvalRange;
+
 	FFrameNumber TicksPerSegment;
 	TRange<FFrameNumber> LastTickEvalRange = TRange<FFrameNumber>(0, 0);
 	FFrameNumber LastTicksPerSegment = FFrameNumber(1);

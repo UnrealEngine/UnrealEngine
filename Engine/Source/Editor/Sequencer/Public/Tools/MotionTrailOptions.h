@@ -32,7 +32,7 @@ class SEQUENCER_API UMotionTrailToolOptions : public UObject
 public:
 	UMotionTrailToolOptions()
 		: bShowTrails(false)
-		, bShowSelectedTrails(true)
+		, bShowSelectedTrails(false)
 		, TrailStyle(EMotionTrailTrailStyle::Default)
 		, DefaultColor(.22,0.15,1.0)
 		, TimePreColor(.22, 0.35, 0.8)
@@ -52,6 +52,7 @@ public:
 		, bShowMarks(false)
 		, MarkColor(0.25,1.0,0.15)
 		, MarkSize(5.0)
+		, MaxNumberPinned(10)
 		, bLockMarksToFrames_DEPRECATED(true)
 		, SecondsPerMark_DEPRECATED(0.1)
 	{}
@@ -139,6 +140,9 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
 	double MarkSize;
 
+	/** Max number of pinned trails*/
+	UPROPERTY(EditAnywhere, Config, Category = AdvancedDisplay)
+	int32 MaxNumberPinned;
 
 	/** Deprecated in 5.6 */
 	UPROPERTY()
@@ -178,9 +182,11 @@ public:
 
 	int32 GetIndexFromGuid(FGuid InGuid) const;
 	void PinSelection() const;
+	void UnPinSelection();
 	void AddPinned(const FPinnedTrail& InPinnedTrail);
 	void PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const;
 	void DeletePinned(int32 Index);
+	void DeleteAllPinned();
 	void PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName);
 	void SetLinearColor(int32 Index, const FLinearColor& Color);
 	void SetHasOffset(int32 Index, bool bHasOffset);
@@ -192,6 +198,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnPinSelection);
 	FOnPinSelection OnPinSelection;
 
+	DECLARE_MULTICAST_DELEGATE(FOnUnPinSelection);
+	FOnUnPinSelection OnUnPinSelection;
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddPinned, FGuid);
 	FOnAddPinned OnAddPinned;
 
@@ -200,6 +209,9 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDeletePinned, FGuid);
 	FOnDeletePinned OnDeletePinned;
+
+	DECLARE_MULTICAST_DELEGATE(FOnDeleteAllPinned);
+	FOnDeleteAllPinned OnDeleteAllPinned;
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPutPinnedInSpace, FGuid, AActor*, FName);
 	FOnPutPinnedInSpace OnPutPinnedInSpace;

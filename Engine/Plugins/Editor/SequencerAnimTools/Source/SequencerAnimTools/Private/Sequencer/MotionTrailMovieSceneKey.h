@@ -215,7 +215,7 @@ public:
 	{}
 	~FMotionTraiMovieScenelKeyTool() {};
 
-	void Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI);
+	void Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, bool bTrailIsEvaluating);
 	void DrawHUD(const FSceneView* View, FCanvas* Canvas);
 
 	bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click);

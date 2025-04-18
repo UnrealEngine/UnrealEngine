@@ -120,14 +120,14 @@ public:
 	virtual void Interp(const FFrameNumber& Time, FTransform& OutTransform, FTransform& OutParentTransform) { OutTransform = FTransform::Identity; OutParentTransform = FTransform::Identity;
 	}
 	//when multiple frame update is finally finished
-	virtual void UpdateFinished(const TRange<FFrameNumber>& UpdatedRange, const TArray<int32>& IndicesToCalcluate) { ClearCachedData();  CacheState = ETrailCacheState::UpToDate; }
+	virtual void UpdateFinished(const TRange<FFrameNumber>& UpdatedRange, const TArray<int32>& IndicesToCalcluate, bool bDoneCalcuating) { ClearCachedData();  CacheState = ETrailCacheState::UpToDate; }
 	virtual FText GetName() const = 0;
 
 	//add set of important times for this trail to be used by the incremental evaluations, usually these are the edited times
 	virtual void AddImportantTimes(TSet<FFrameNumber>& InOutImportantTimes) {};
 	
 	//Additional Render/HitTest event handling for specific trails, usually let default renderer handle it
-	virtual void Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI) {};
+	virtual void Render(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI, bool bTrailIsEvaluating) {};
 	virtual void RenderEvaluating(const FGuid& Guid, const FSceneView* View, FPrimitiveDrawInterface* PDI) {};
 	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) {};
 	virtual bool HandleClick(const FGuid& Guid, FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click) { return false; }
@@ -141,6 +141,7 @@ public:
 	virtual bool StartTracking() { return false; }
 	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset) { return false; }
 	virtual bool EndTracking() { return false; }
+	virtual bool IsTracking() const { return false; }
 	virtual void TranslateSelectedKeys(bool bRight) {};
 	virtual void DeleteSelectedKeys() {};
 	virtual void SelectNone() {};
@@ -159,20 +160,20 @@ public:
 	{
 		if (FTrajectoryDrawInfo* DI = GetDrawInfo())
 		{
-			DI->GetTrajectoryPointsForDisplay(GetOffsetTransform(), GetParentSpaceTransform(), InCurrentFramesInfo, bIsEvaluating, OutPoints, OutFrames);
+			DI->GetTrajectoryPointsForDisplay(FTransform::Identity, GetParentSpaceTransform(), InCurrentFramesInfo, bIsEvaluating, OutPoints, OutFrames);
 		}
 	}
 	virtual void GetTickPointsForDisplay(const FTrailScreenSpaceTransform& InScreenSpaceTransform, const FCurrentFramesInfo& InCurrentFramesInfo, bool bIsEvaluating, TArray<FVector2D>& OutTicks, TArray<FVector2D>& OutTickTangents)
 	{
 		if (FTrajectoryDrawInfo* DI = GetDrawInfo())
 		{
-			DI->GetTickPointsForDisplay(GetOffsetTransform(), GetParentSpaceTransform(), InScreenSpaceTransform, InCurrentFramesInfo, bIsEvaluating, OutTicks, OutTickTangents);
+			DI->GetTickPointsForDisplay(FTransform::Identity, GetParentSpaceTransform(), InScreenSpaceTransform, InCurrentFramesInfo, bIsEvaluating, OutTicks, OutTickTangents);
 		}
 	}
 
 	//offset the trail from current position
 	virtual FTransform GetOffsetTransform() const { return FTransform::Identity; }
-	virtual void ClearOffsetTransform() {};
+	virtual void ClearOffsetTransform() { ForceEvaluateNextTick(); };
 	virtual bool HasOffsetTransform() { return !GetOffsetTransform().Equals(FTransform::Identity); }
 	//set space and get space transform
 	virtual FTransform GetParentSpaceTransform() const { return FTransform::Identity; }

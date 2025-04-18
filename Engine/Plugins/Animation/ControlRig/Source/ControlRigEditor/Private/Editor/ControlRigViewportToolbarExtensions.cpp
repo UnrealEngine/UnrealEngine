@@ -219,13 +219,13 @@ TSharedRef<SWidget> CreateFramesBeforeWidget(UMotionTrailToolOptions* Settings)
 									}
 								)
 								.Value_Lambda(
-									[Settings]() -> float
+									[Settings]() -> int32
 									{
 										return Settings->FramesBefore;
 									}
 								)
 								.OnValueChanged_Lambda(
-									[Settings](float InValue)
+									[Settings](int32 InValue)
 									{
 										Settings->FramesBefore = InValue;
 									}
@@ -274,13 +274,13 @@ TSharedRef<SWidget> CreateFramesAfterWidget(UMotionTrailToolOptions* Settings)
 									}
 								)
 								.Value_Lambda(
-									[Settings]() -> float
+									[Settings]() -> int32
 									{
 										return Settings->FramesAfter;
 									}
 								)
 								.OnValueChanged_Lambda(
-									[Settings](float InValue)
+									[Settings](int32 InValue)
 									{
 										Settings->FramesAfter = InValue;
 									}
@@ -364,6 +364,59 @@ TSharedRef<SWidget> CreateTrailStyleWidget(UMotionTrailToolOptions* Settings)
 }
 
 
+TSharedRef<SWidget> CreateMaxNumberPinnedWidget(UMotionTrailToolOptions* Settings)
+{
+	// clang-format off
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+				.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+				.WidthOverride(100.0f)
+				[
+					SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+						.Padding(FMargin(1.0f))
+						[
+							SNew(SSpinBox<int32>)
+								.MinValue(5)
+								.MaxValue(100)
+								.MinDesiredWidth(50)
+								.ToolTipText_Lambda(
+									[Settings]() -> FText
+									{
+										return FText::AsNumber(
+											Settings->MaxNumberPinned
+										);
+									}
+								)
+								.Value_Lambda(
+									[Settings]() -> int32
+									{
+										return Settings->MaxNumberPinned;
+									}
+								)
+								.OnValueChanged_Lambda(
+									[Settings](int32 InValue)
+									{
+										Settings->MaxNumberPinned = InValue;
+									}
+								)
+						]
+				]
+		];
+
+	// clang-format on
+}
+
+FToolMenuEntry CreateMaxNumberPinned(UMotionTrailToolOptions* Settings)
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget("MaxNumberPinned", CreateMaxNumberPinnedWidget(Settings), LOCTEXT("MaxNumberPinned", "Max Number Pinned"));
+	return Entry;
+}
+
+
 FToolMenuEntry CreateTrailStyle(UMotionTrailToolOptions* Settings)
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitWidget("TrailStyle", CreateTrailStyleWidget(Settings), LOCTEXT("TrailStyle", "Trail Style"));
@@ -379,6 +432,12 @@ void CreatePinnedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settings
 	FUIAction PinSelectedAction(
 		FExecuteAction::CreateLambda([Settings]()
 			{
+				if (Settings->bShowTrails == false)
+				{
+					Settings->bShowTrails = true;
+					FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+					Settings->PostEditChangeProperty(ShowTrailEvent);
+				}
 				Settings->PinSelection();
 			}
 		),
@@ -424,6 +483,12 @@ void CreatePinnedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settings
 									.SceneComponent(Component)
 									.OnSocketChosen_Lambda([Settings, Component](FName InSocketName) mutable
 										{
+											if (Settings->bShowTrails == false)
+											{
+												Settings->bShowTrails = true;
+												FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
+												Settings->PostEditChangeProperty(ShowTrailEvent);
+											}
 											Settings->PinComponent(Component, InSocketName);
 										}
 									);
@@ -550,8 +615,8 @@ FToolMenuEntry CreateTrailColor(UMotionTrailToolOptions* Settings, FName Propert
 
 	return Entry;
 }
-
-TSharedRef<SWidget> CreateDoublePropertyWidget(UMotionTrailToolOptions* Settings, FName PropertyName)
+template<typename NumericType>
+TSharedRef<SWidget> CreatePropertyWidget(UObject* Settings, FName PropertyName)
 {
 	// clang-format off
 	return
@@ -566,7 +631,7 @@ TSharedRef<SWidget> CreateDoublePropertyWidget(UMotionTrailToolOptions* Settings
 						.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
 						.Padding(FMargin(1.0f))
 						[
-							SNew(SSpinBox<double>)
+							SNew(SSpinBox<NumericType>)
 								.MinValue(0)
 								.MaxValue(100)
 								.MinDesiredWidth(50)
@@ -574,25 +639,25 @@ TSharedRef<SWidget> CreateDoublePropertyWidget(UMotionTrailToolOptions* Settings
 									[Settings, PropertyName]() -> FText
 									{
 										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
-										double Value = Binding.GetCurrentValue<double>(*Settings);
+										NumericType Value = Binding.GetCurrentValue<NumericType>(*Settings);
 										return FText::AsNumber(
 											Value
 										);
 									}
 								)
 								.Value_Lambda(
-									[Settings, PropertyName]() -> double
+									[Settings, PropertyName]() -> NumericType
 									{
 										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
-										double Value = Binding.GetCurrentValue<double>(*Settings);
+										NumericType Value = Binding.GetCurrentValue<NumericType>(*Settings);
 										return Value;
 									}
 								)
 								.OnValueChanged_Lambda(
-									[Settings, PropertyName](double InValue)
+									[Settings, PropertyName](NumericType InValue)
 									{
 										FTrackInstancePropertyBindings Binding(PropertyName, PropertyName.ToString());
-										Binding.CallFunction<double>(*Settings, InValue);
+										Binding.CallFunction<NumericType>(*Settings, InValue);
 										FPropertyChangedEvent Event(Binding.GetProperty(*Settings));
 										Settings->PostEditChangeProperty(Event);
 									}
@@ -604,10 +669,11 @@ TSharedRef<SWidget> CreateDoublePropertyWidget(UMotionTrailToolOptions* Settings
 	// clang-format on
 }
 
-FToolMenuEntry CreateDoubleProperty(UMotionTrailToolOptions* Settings, FName PropertyName)
+template<typename NumericType>
+FToolMenuEntry CreateProperty(UObject* Settings, FName PropertyName)
 {
 	FText Text = FText::FromString(PropertyName.ToString());
-	FToolMenuEntry Entry = FToolMenuEntry::InitWidget(PropertyName, CreateDoublePropertyWidget(Settings, PropertyName), Text);
+	FToolMenuEntry Entry = FToolMenuEntry::InitWidget(PropertyName, CreatePropertyWidget<NumericType>(Settings, PropertyName), Text);
 
 	return Entry;
 }
@@ -678,16 +744,16 @@ void CreateAdvancedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settin
 	}
 	{
 		const FName DoubleProperty("KeySize");
-		TrailSettings.AddEntry(CreateDoubleProperty(Settings, DoubleProperty));
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty));
 	}
 
 	{
 		const FName DoubleProperty("MarkSize");
-		TrailSettings.AddEntry(CreateDoubleProperty(Settings, DoubleProperty));
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty));
 	}
 	{
 		const FName DoubleProperty("TrailThickness");
-		TrailSettings.AddEntry(CreateDoubleProperty(Settings, DoubleProperty));
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty));
 	}
 
 	FToolMenuSection& ColorSettings = InSubMenu->AddSection("ColorSettings", LOCTEXT("ColorSettings", "Color Settings"));
@@ -720,6 +786,10 @@ void CreateAdvancedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settin
 		ColorSettings.AddEntry(CreateTrailColor(Settings, ColorProperty));
 	}
 
+	FToolMenuSection& PinSettings = InSubMenu->AddSection("PinSettings", LOCTEXT("PinSettings", "Pin Settings"));
+	{
+		PinSettings.AddEntry(CreateMaxNumberPinned(Settings));
+	}
 
 }
 
@@ -796,7 +866,7 @@ void CreateMotionTrailMenu(UToolMenu* InMenu)
 	}
 	PathModeSection.AddEntry(CreateFramesBefore(Settings));
 	PathModeSection.AddEntry(CreateFramesAfter(Settings));
-
+	
 	CreatePinnedSubMenu(InMenu, Settings);
 	/* in case design wants to go back to a subment
 	FToolMenuSection& PinnedSection = InMenu->AddSection(TEXT("Pinned"), LOCTEXT("Pinned", "Pinned"));
@@ -842,7 +912,7 @@ void CreateMotionTrailMenu(UToolMenu* InMenu)
 	}
 	PathOptionsMenu.AddEntry(CreateTrailStyle(Settings));
 
-	PathOptionsMenu.AddSubMenu(TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), LOCTEXT("Advanced_tooltip", "Advanced display options"),
+	PathOptionsMenu.AddSubMenu(TEXT("Advanced"), LOCTEXT("Advanced", "Advanced"), LOCTEXT("Advanced_tooltip", "Advanced options"),
 		FNewToolMenuDelegate::CreateLambda([Settings](UToolMenu* InSubMenu)
 			{
 				CreateAdvancedSubMenu(InSubMenu, Settings);
@@ -1015,9 +1085,51 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 			CheckboxMenuAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
 				[Settings](const FToolMenuContext& Context) -> void
 				{
+					//if trails are already shown and we do a modifier we leave them on but do a specific action
+					const bool bAltDown = FSlateApplication::Get().GetModifierKeys().IsAltDown();
+					const bool bControlDown = FSlateApplication::Get().GetModifierKeys().IsControlDown();
+					const bool bShiftDown = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+					const bool bModifierDown = bAltDown || bControlDown || bShiftDown;
+					auto HandleModifier = [Settings, bAltDown, bControlDown, bShiftDown]() {
+
+						if (bAltDown)
+						{
+							Settings->UnPinSelection();
+							return;
+						}
+						if (bControlDown)
+						{
+							Settings->DeleteAllPinned();
+							Settings->PinSelection();
+							return;
+						}
+						if (bShiftDown)
+						{
+							Settings->PinSelection();
+							return;
+						}
+					};
+					//if we are on and we have a modifier we do the operations then bail out leaving them on
+					if (Settings->bShowTrails && bModifierDown)
+					{
+						HandleModifier();
+						return;
+					}
 					Settings->bShowTrails = !Settings->bShowTrails;
 					FPropertyChangedEvent ShowTrailEvent(UMotionTrailToolOptions::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMotionTrailToolOptions, bShowTrails)));
 					Settings->PostEditChangeProperty(ShowTrailEvent);
+					//if we are now on and we 1) Pin if no pinned trails  or 2) handle the modifier if there are pinned
+					if (Settings->bShowTrails)
+					{
+						if (Settings->GetNumPinned() == 0)
+						{
+							Settings->PinSelection();
+						}
+						else if (bModifierDown)
+						{
+							HandleModifier();
+						}
+					}
 				}
 			);
 			CheckboxMenuAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
@@ -1039,7 +1151,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 			"MotionPaths",
 			LOCTEXT("MotionPathsLabel", "Motion Paths"),
 			// TODO: Update this and other labels/tooltips in this file.
-			LOCTEXT("MotionPathsTooltip", "Check to enable motion paths. Submenu contains settings for motion paths."),
+			LOCTEXT("MotionPathsTooltip", "Check to enable motion paths. Submenu contains settings for motion paths.\nHotkeys:\nUse SHIFT to add selected items to pin list\nUse CTRL to reset pin list to just the selected item\nUse ALT to remove selected item from pin list"),
 			MakeMenuDelegate,
 			CheckboxMenuAction,
 			EUserInterfaceActionType::ToggleButton,
@@ -1088,6 +1200,50 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 	}
 }
 
+void CreateAxisOnSelectionMenu(UToolMenu* AnimationShowFlagsSubmenu, FToolMenuSection& UnnamedSection, UControlRigEditModeSettings* Settings)
+{
+	UUnrealEdViewportToolbarContext* Context = AnimationShowFlagsSubmenu->FindContext<UUnrealEdViewportToolbarContext>();
+
+	FNewToolMenuDelegate AxisOnSelectionMenuDelegate = FNewToolMenuDelegate::CreateLambda(
+		[Settings](UToolMenu* Submenu)
+		{
+			FToolMenuSection& AxisOnSelection =
+				Submenu->FindOrAddSection("AxisOnSelection", LOCTEXT("AxisOnSelectionLabel", "Axis On Selection"));
+
+			const FName DoubleProperty("AxisScale");
+			FToolMenuEntry NumericEntry = CreateProperty<float>(Settings, DoubleProperty);
+
+			AxisOnSelection.AddEntry(NumericEntry);
+		}
+	);
+
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"AxisOnSelection",
+		LOCTEXT("AxisOnSelectionLabel", "Axis On Selection"),
+		LOCTEXT("AxisOnSelectionTooltip", "Should we show axes for the selected elements"),
+		AxisOnSelectionMenuDelegate,
+		FToolUIAction(
+			FToolMenuExecuteAction::CreateLambda([Settings,Context](const FToolMenuContext& InContext)
+			{
+				Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
+				UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
+				if (Context)
+				{
+					Context->RefreshViewport();
+				}
+			}),
+			FToolMenuGetActionCheckState::CreateLambda([Settings](const FToolMenuContext& InContext)
+			{
+				return Settings->bDisplayAxesOnSelection ? ECheckBoxState::Checked
+								: ECheckBoxState::Unchecked;
+			})
+		),
+		EUserInterfaceActionType::ToggleButton
+	);
+
+	UnnamedSection.AddEntry(Entry);
+	
+}
 
 void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName InMenuName)
 {
@@ -1109,36 +1265,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 				if (UControlRigEditModeSettings* const Settings = GetMutableDefault<UControlRigEditModeSettings>())
 				{
 					{
-						FUIAction Action;
-						Action.ExecuteAction = FExecuteAction::CreateLambda(
-							[Settings, Context]() -> void
-							{
-								Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
-								UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
-								if (Context)
-								{
-									Context->RefreshViewport();
-								}
-							}
-						);
-						Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
-							[Settings]() -> ECheckBoxState
-							{
-								return Settings->bDisplayAxesOnSelection ? ECheckBoxState::Checked
-									: ECheckBoxState::Unchecked;
-							}
-						);
-
-						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-							"AxisOnSelection",
-							LOCTEXT("AxisOnSelectionLabel", "Axis On Selection"),
-							LOCTEXT("AxisOnSelectionTooltip", "Should we show axes for the selected elements"),
-							FSlateIcon(),
-							Action,
-							EUserInterfaceActionType::ToggleButton
-						);
-						UnnamedSection.AddEntry(Entry);
-
+						CreateAxisOnSelectionMenu(AnimationShowFlagsSubmenu, UnnamedSection, Settings);
 					}
 					{
 						FUIAction Action;
