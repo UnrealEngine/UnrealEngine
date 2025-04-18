@@ -360,10 +360,10 @@ namespace UE::Audio::Insights
 	{
 		const FColumnData& ColumnData = GetColumns()[InColumn];
 
-		const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
-
 		if (InColumn == "Name")
 		{
+			const FName IconName = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
+
 			// Custom color for root item icons
 			const auto GetIconColor = [](const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry)
 			{
@@ -392,8 +392,6 @@ namespace UE::Audio::Insights
 				}
 			};
 
-			const FSlateFontInfo BoldFontInfo = FCoreStyle::GetDefaultFontStyle("Bold", 10);
-
 			return SNew(SHorizontalBox)
 				// Tree expander arrow
 				+ SHorizontalBox::Slot()
@@ -416,9 +414,9 @@ namespace UE::Audio::Insights
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-						.Font(BoldFontInfo)
-						.Text(InValueText)
-						.ColorAndOpacity(FSlateColor::UseForeground())
+					.Font(FCoreStyle::Get().GetFontStyle("BoldFont"))
+					.Text(InValueText)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 				// Number of children text
 				+ SHorizontalBox::Slot()
@@ -483,7 +481,6 @@ namespace UE::Audio::Insights
 
 		const FText ValueText  = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 		const FName& ValueIcon = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
-		const FSlateColor ValueTextColor = ColumnData.GetTextColorValue.IsSet() ? ColumnData.GetTextColorValue(InRowData.Get()) : FSlateColor::UseForeground();
 
 		if (ValueText.IsEmpty() && ValueIcon.IsNone())
 		{
@@ -676,8 +673,8 @@ namespace UE::Audio::Insights
 					.IconName         = "AudioInsights.Icon.SoundDashboard.Mute",
 					.bShowDisplayName = false,
 					.bDefaultHidden   = false,
-					.FillWidth        = 0.04f,
-					.Alignment        = EHorizontalAlignment::HAlign_Left
+					.FillWidth        = 0.05f,
+					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
 			{
@@ -687,8 +684,8 @@ namespace UE::Audio::Insights
 					.IconName         = "AudioInsights.Icon.SoundDashboard.Solo",
 					.bShowDisplayName = false,
 					.bDefaultHidden   = false,
-					.FillWidth        = 0.04f,
-					.Alignment        = EHorizontalAlignment::HAlign_Left
+					.FillWidth        = 0.05f,
+					.Alignment        = EHorizontalAlignment::HAlign_Center
 				}
 			},
 #endif
@@ -699,7 +696,7 @@ namespace UE::Audio::Insights
 					.IconName         = NAME_None,
 					.bShowDisplayName = true,
 					.bDefaultHidden   = false,
-					.FillWidth        = 0.52f,
+					.FillWidth        = 0.5f,
 					.Alignment        = EHorizontalAlignment::HAlign_Left
 				}
 			},

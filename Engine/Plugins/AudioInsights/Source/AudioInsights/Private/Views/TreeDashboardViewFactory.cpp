@@ -23,7 +23,7 @@ namespace UE::Audio::Insights
 		Data = InData;
 		Factory = InFactory;
 
-		FSuperRowType::FArguments Args = FSuperRowType::FArguments().Style(&FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("SoundDashboard.TableViewRow"));
+		FSuperRowType::FArguments Args = FSuperRowType::FArguments().Style(&FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("TreeDashboard.TableViewRow"));
 
 		SMultiColumnTableRow<TSharedPtr<IDashboardDataTreeViewEntry>>::Construct(Args, InOwnerTable);
 	}
@@ -172,7 +172,7 @@ namespace UE::Audio::Insights
 					// Icon (optional)
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
-					.Padding(ColumnData.IconName != NAME_None ? 2.0f : 0.0f, 3.0f)
+					.Padding(ColumnData.IconName != NAME_None ? 4.0f : 0.0f, 3.0f)
 					[
 						ColumnData.IconName != NAME_None
 							? SNew(SImage).Image(FSlateStyle::Get().GetBrush(ColumnData.IconName)) 

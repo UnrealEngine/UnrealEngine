@@ -122,8 +122,11 @@ namespace UE::Audio::Insights
 			SetContentRoot(PluginsDir / TEXT("AudioInsights/Content"));
 			SetCoreContentRoot(PluginsDir / TEXT("Slate"));
 
+			/* Audio Insights */
+			// Colors
 			Set("AudioInsights.Analyzers.BackgroundColor", FLinearColor(0.0075f, 0.0075f, 0.0075f, 1.0f));
 
+			// Icons
 			const FVector2D Icon16(16.0f, 16.0f);
 			const FVector2D Icon20(20.0f, 20.0f);
 			const FVector2D Icon24(24.0f, 24.0f);
@@ -149,6 +152,17 @@ namespace UE::Audio::Insights
 
 			Set("AudioInsights.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_insights"), Icon16));
 
+
+			/* Tree Dashboard */
+			// Table style
+			Set("TreeDashboard.TableViewRow", FTableRowStyle(FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
+				.SetOddRowBackgroundBrush(FSlateColorBrush(FStyleColors::Recessed))
+				.SetEvenRowBackgroundBrush(FSlateColorBrush(FStyleColors::Background))
+				.SetOddRowBackgroundHoveredBrush(FSlateColorBrush(FStyleColors::SelectHover))
+				.SetEvenRowBackgroundHoveredBrush(FSlateColorBrush(FStyleColors::SelectHover))
+			);
+
+
 			/* Sound Dashboard */
 			// Icons
 			Set("AudioInsights.Icon.SoundDashboard.Browse",           new IMAGE_BRUSH_SVG(TEXT("Icons/SoundDashboard/browse"),           Icon16));
@@ -164,6 +178,7 @@ namespace UE::Audio::Insights
 			Set("AudioInsights.Icon.SoundDashboard.SoundCue",         new IMAGE_BRUSH_SVG(TEXT("Icons/SoundDashboard/soundcue"),         Icon16));
 			Set("AudioInsights.Icon.SoundDashboard.SoundWave",        new IMAGE_BRUSH_SVG(TEXT("Icons/SoundDashboard/soundwave"),        Icon16));
 			Set("AudioInsights.Icon.SoundDashboard.Tab",              new IMAGE_BRUSH_SVG(TEXT("Icons/SoundDashboard/tab"),              Icon16));
+			Set("AudioInsights.Icon.SoundDashboard.Transparent",      new IMAGE_BRUSH_SVG(TEXT("Icons/SoundDashboard/transparent"),      Icon16));
 			
 			// Category colors
 			Set("SoundDashboard.MetaSoundColor", FLinearColor(0.008f, 0.76f, 0.078f));
@@ -176,14 +191,6 @@ namespace UE::Audio::Insights
 
 			// Text colors
 			Set("SoundDashboard.TimingOutTextColor", FLinearColor(1.0f, 1.0f, 1.0f, 0.25f));
-
-			// Table style
-			Set("SoundDashboard.TableViewRow", FTableRowStyle(FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
-				.SetOddRowBackgroundBrush(FSlateColorBrush(FStyleColors::Recessed))
-				.SetEvenRowBackgroundBrush(FSlateColorBrush(FStyleColors::Background))
-				.SetOddRowBackgroundHoveredBrush(FSlateColorBrush(FStyleColors::SelectHover))
-				.SetEvenRowBackgroundHoveredBrush(FSlateColorBrush(FStyleColors::SelectHover))
-			);
 
 			FSlateStyleRegistry::RegisterSlateStyle(*this);
 		}
