@@ -401,7 +401,9 @@ bool LumenReflections::UseAsyncCompute(const FViewFamilyInfo& ViewFamily, EDiffu
 		}
 	}
 
-	return Lumen::UseAsyncCompute(ViewFamily) && CVarLumenReflectionsAsyncCompute.GetValueOnRenderThread() != 0;
+	return Lumen::UseAsyncCompute(ViewFamily) 
+		&& CVarLumenReflectionsAsyncCompute.GetValueOnRenderThread() != 0
+		&& CVarLumenAllowReflections.GetValueOnRenderThread() != 0;
 }
 
 void LumenReflections::SetupCompositeParameters(const FViewInfo& View, LumenReflections::FCompositeParameters& OutParameters)
