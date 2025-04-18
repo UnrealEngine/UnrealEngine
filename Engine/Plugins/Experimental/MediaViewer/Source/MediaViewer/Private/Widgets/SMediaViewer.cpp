@@ -155,6 +155,13 @@ void SMediaViewer::SetImageViewer(EMediaImageViewerPosition InPosition, const TS
 	InvalidateView();
 }
 
+void SMediaViewer::ClearImageViewer(EMediaImageViewerPosition InPosition)
+{
+	ImageViewers[static_cast<int32>(InPosition)] = FNullImageViewer::GetNullImageViewer();
+
+	InvalidateView();
+}
+
 void SMediaViewer::BindCommands()
 {
 	const FMediaViewerCommands& Commands = FMediaViewerCommands::Get();
@@ -496,6 +503,7 @@ void SMediaViewer::CreateDelegates()
 	// Per panel delegates
 	Delegates->GetImageViewer.BindSP(this, &SMediaViewer::GetImageViewer);
 	Delegates->SetImageViewer.BindSP(this, &SMediaViewer::SetImageViewer);
+	Delegates->ClearImageViewer.BindSP(this, &SMediaViewer::ClearImageViewer);
 	Delegates->GetPixelCoordinates.BindSP(this, &SMediaViewer::GetPixelCoordinates);
 	Delegates->IsOverImage.BindSP(this, &SMediaViewer::IsOverImage);
 	Delegates->CopyTransformToAll.BindSP(this, &SMediaViewer::CopyTransformToAll);

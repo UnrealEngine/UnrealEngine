@@ -68,6 +68,8 @@ public:
 	TSharedPtr<FMediaImageViewer> GetImageViewer(EMediaImageViewerPosition InPosition) const;
 
 	void SetImageViewer(EMediaImageViewerPosition InPosition, const TSharedRef<FMediaImageViewer>& InImageViewer);
+	
+	void ClearImageViewer(EMediaImageViewerPosition InPosition);
 
 	void SwapABImageViewers();
 

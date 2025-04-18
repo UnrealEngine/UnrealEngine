@@ -134,6 +134,9 @@ struct FMediaViewerDelegates
 	/** Sets the image viewer in the given position. */
 	FSetImageViewer SetImageViewer;
 
+	/** Sets the image viewer in the given position to the null viewer. */
+	FSimpleForPosition ClearImageViewer;
+
 	/** Gets the pixel coordinates hovered by the mouse for the image viewer in the given position. */
 	FGetLocationForPosition GetPixelCoordinates;
 

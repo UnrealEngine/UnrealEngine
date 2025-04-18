@@ -57,9 +57,18 @@ protected:
 	TSharedPtr<FMediaViewerLibraryItem> Item;
 	TSharedPtr<FSlateBrush> ThumbnailBrush;
 
-	FReply OnUseButtonClicked(EMediaImageViewerPosition InPosition);
-
 	EVisibility GetHoverVisibility() const;
+
+	bool IsActive(EMediaImageViewerPosition InPosition) const;
+
+	EVisibility GetHoveredOrActiveVisibility() const;
+
+	void SetImageViewer(EMediaImageViewerPosition InPosition);
+
+	void ClearImageViewer(EMediaImageViewerPosition InPosition);
+
+	ECheckBoxState IsActiveState(EMediaImageViewerPosition InPosition) const;
+	void OnUseButtonClicked(ECheckBoxState InCheckState, EMediaImageViewerPosition InPosition);
 
 	FReply OnRemoveButtonClicked();
 

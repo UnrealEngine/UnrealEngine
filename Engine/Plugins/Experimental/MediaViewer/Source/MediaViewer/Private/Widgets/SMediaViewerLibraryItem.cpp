@@ -6,16 +6,19 @@
 #include "Containers/ArrayView.h"
 #include "DetailLayoutBuilder.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "ImageViewer/MediaImageViewer.h"
 #include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "MediaViewer.h"
 #include "MediaViewerStyle.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
@@ -116,16 +119,19 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 		];
 
 	const FButtonStyle& ButtonStyle = FMediaViewerStyle::Get().GetWidgetStyle<FButtonStyle>("LibraryButtonStyle");
+	const FCheckBoxStyle& CheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("DetailsView.SectionButton");
 
 	Box->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(3.f, 5.f, 0.f, 5.f)
 		[
-			SNew(SButton)
-			.ContentPadding(5.f)
-			.OnClicked(this, &SMediaViewerLibraryItem::OnUseButtonClicked, EMediaImageViewerPosition::First)
-			.ButtonStyle(&ButtonStyle)
+			SNew(SCheckBox)
+			.Style(&CheckBoxStyle)
+			.Visibility(this, &SMediaViewerLibraryItem::GetHoveredOrActiveVisibility)
+			.Padding(FMargin(9.f, 5.f))
+			.IsChecked(this, &SMediaViewerLibraryItem::IsActiveState, EMediaImageViewerPosition::First)
+			.OnCheckStateChanged(this, &SMediaViewerLibraryItem::OnUseButtonClicked, EMediaImageViewerPosition::First)
 			[
 				SNew(STextBlock)
 				.Text(INVTEXT("A"))
@@ -139,10 +145,12 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 		.Padding(3.f, 5.f, 3.f, 5.f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SButton)
-			.ContentPadding(5.f)
-			.OnClicked(this, &SMediaViewerLibraryItem::OnUseButtonClicked, EMediaImageViewerPosition::Second)
-			.ButtonStyle(&ButtonStyle)
+			SNew(SCheckBox)
+			.Style(&CheckBoxStyle)
+			.Visibility(this, &SMediaViewerLibraryItem::GetHoveredOrActiveVisibility)
+			.Padding(FMargin(9.f, 5.f))
+			.IsChecked(this, &SMediaViewerLibraryItem::IsActiveState, EMediaImageViewerPosition::Second)
+			.OnCheckStateChanged(this, &SMediaViewerLibraryItem::OnUseButtonClicked, EMediaImageViewerPosition::Second)
 			[
 				SNew(STextBlock)
 				.Text(INVTEXT("B"))
@@ -159,6 +167,7 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 			.Padding(0.f, 5.f, 3.f, 5.f)
 			[
 				SNew(SButton)
+				.Visibility(this, &SMediaViewerLibraryItem::GetHoveredOrActiveVisibility)
 				.ContentPadding(FMargin(3.f, 5.f, 3.f, 6.f))
 				.OnClicked(this, &SMediaViewerLibraryItem::OnRemoveButtonClicked)
 				.ButtonStyle(&ButtonStyle)
@@ -194,32 +203,6 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 	);
 }
 
-FReply SMediaViewerLibraryItem::OnUseButtonClicked(EMediaImageViewerPosition InPosition)
-{
-	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
-
-	if (!Library.IsValid())
-	{
-		return FReply::Handled();
-	}
-
-	if (!Item.IsValid())
-	{
-		return FReply::Handled();
-	}
-
-	TSharedPtr<FMediaImageViewer> ImageViewer = Item->CreateImageViewer();
-	
-	if (!ImageViewer.IsValid())
-	{
-		return FReply::Handled();
-	}
-
-	Delegates->SetImageViewer.Execute(InPosition, ImageViewer.ToSharedRef());
-
-	return FReply::Handled();
-}
-
 EVisibility SMediaViewerLibraryItem::GetHoverVisibility() const
 {
 	if (IsHovered())
@@ -227,7 +210,85 @@ EVisibility SMediaViewerLibraryItem::GetHoverVisibility() const
 		return EVisibility::Visible;
 	}
 
-	return EVisibility::Hidden;
+	return EVisibility::Collapsed;
+}
+
+bool SMediaViewerLibraryItem::IsActive(EMediaImageViewerPosition InPosition) const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(InPosition))
+	{
+		return ImageViewer->GetInfo().Id == Item->GetId();
+	}
+
+	return false;
+}
+
+EVisibility SMediaViewerLibraryItem::GetHoveredOrActiveVisibility() const
+{
+	if (IsHovered())
+	{
+		return EVisibility::Visible;
+	}
+
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		if (IsActive(static_cast<EMediaImageViewerPosition>(Index)))
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+void SMediaViewerLibraryItem::SetImageViewer(EMediaImageViewerPosition InPosition)
+{
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	TSharedPtr<FMediaImageViewer> ImageViewer = Item->CreateImageViewer();
+
+	if (!ImageViewer.IsValid())
+	{
+		return;
+	}
+
+	Delegates->SetImageViewer.Execute(InPosition, ImageViewer.ToSharedRef());
+}
+
+void SMediaViewerLibraryItem::ClearImageViewer(EMediaImageViewerPosition InPosition)
+{
+	Delegates->ClearImageViewer.Execute(InPosition);
+}
+
+ECheckBoxState SMediaViewerLibraryItem::IsActiveState(EMediaImageViewerPosition InPosition) const
+{
+	if (IsActive(InPosition))
+	{
+		return ECheckBoxState::Checked;
+	}
+
+	return ECheckBoxState::Unchecked;
+}
+
+void SMediaViewerLibraryItem::OnUseButtonClicked(ECheckBoxState InCheckState, EMediaImageViewerPosition InPosition)
+{
+	switch (InCheckState)
+	{
+		case ECheckBoxState::Checked:
+			SetImageViewer(InPosition);
+			break;
+
+		case ECheckBoxState::Unchecked:
+			ClearImageViewer(InPosition);
+			break;
+
+		default:
+			// Do nothing
+			break;
+	}
 }
 
 FReply SMediaViewerLibraryItem::OnRemoveButtonClicked()

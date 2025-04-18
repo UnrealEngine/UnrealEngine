@@ -10,7 +10,6 @@
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryIni.h"
 #include "Library/MediaViewerLibraryItem.h"
-#include "Library/TextureRenderTarget2DGroup.h"
 #include "MediaViewer.h"
 #include "Misc/Optional.h"
 #include "Widgets/MediaViewerDelegates.h"
@@ -53,7 +52,6 @@ void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TShar
 	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibrary();
 
 	LibraryImpl->AddGroup(MakeShared<FMediaTextureGroup>(LibraryImpl));
-	LibraryImpl->AddGroup(MakeShared<FTextureRenderTarget2DGroup>(LibraryImpl));
 	LibraryImpl->AddGroup(MakeShared<FLevelEditorViewportGroup>(LibraryImpl));
 }
 
