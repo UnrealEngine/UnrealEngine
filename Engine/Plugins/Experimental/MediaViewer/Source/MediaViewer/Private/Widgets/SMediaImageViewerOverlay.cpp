@@ -412,6 +412,18 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 
 	TSharedPtr<SWidget> ImageViewerOverlay = ImageViewer.IsValid() ? ImageViewer->GetOverlayWidget(Position) : nullptr;
 
+	TSharedRef<SWidget> DisplayName = SNew(SBox)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Top)
+		.Padding(5.f)
+		[
+			SNew(STextBlock)
+			.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
+			.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
+			.ShadowOffset(FVector2D(1.f, 1.f))
+			.Text(ImageViewer->GetInfo().DisplayName)
+		];
+
 	if (!bInCreateSplitDropTarget)
 	{
 		TSharedRef<SWidget> PanelName = SNew(SBox)
@@ -420,10 +432,10 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 			.Padding(5.f)
 			[
 				SNew(STextBlock)
-					.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
-					.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
-					.ShadowOffset(FVector2D(1.f, 1.f))
-					.Text(Position == EMediaImageViewerPosition::First ? INVTEXT("A") : INVTEXT("B"))
+				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
+				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
+				.ShadowOffset(FVector2D(1.f, 1.f))
+				.Text(Position == EMediaImageViewerPosition::First ? INVTEXT("A") : INVTEXT("B"))
 			];
 
 		TSharedRef<SWidget> Overlay = SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
@@ -440,6 +452,10 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 			+ SOverlay::Slot()
 			[
 				PanelName
+			]
+			+ SOverlay::Slot()
+			[
+				DisplayName
 			];
 	}
 
@@ -492,6 +508,10 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 		+ SOverlay::Slot()
 		[
 			ImageViewerOverlay.IsValid() ? ImageViewerOverlay.ToSharedRef() : SNullWidget::NullWidget
+		]
+		+ SOverlay::Slot()
+		[
+			DisplayName
 		];
 }
 

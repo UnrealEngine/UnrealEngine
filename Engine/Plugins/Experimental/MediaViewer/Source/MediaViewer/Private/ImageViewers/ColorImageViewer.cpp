@@ -96,10 +96,10 @@ TSharedPtr<FMediaImageViewer> FColorImageViewer::FItem::CreateImageViewer() cons
 
 	if (Id.IsValid())
 	{
-		return MakeShared<FColorImageViewer>(Id, LoadFromString(StringValue));
+		return MakeShared<FColorImageViewer>(Id, LoadFromString(StringValue), Name);
 	}
 	
-	return MakeShared<FColorImageViewer>(LoadFromString(StringValue));
+	return MakeShared<FColorImageViewer>(LoadFromString(StringValue), Name);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FColorImageViewer::FItem::Clone() const
@@ -108,26 +108,21 @@ TSharedPtr<FMediaViewerLibraryItem> FColorImageViewer::FItem::Clone() const
 }
 
 FColorImageViewer::FColorImageViewer()
-	: FColorImageViewer(UE::MediaViewer::Private::MakeRandomColor())
+	: FColorImageViewer(UE::MediaViewer::Private::MakeRandomColor(), LOCTEXT("Color", "Color"))
 {
 }
 
-FColorImageViewer::FColorImageViewer(const FLinearColor& InColor)
-	: FColorImageViewer(FGuid::NewGuid(), InColor)
+FColorImageViewer::FColorImageViewer(const FLinearColor& InColor, const FText& InDisplayName)
+	: FColorImageViewer(FGuid::NewGuid(), InColor, InDisplayName)
 {
 }
 
-FColorImageViewer::FColorImageViewer(const FGuid& InId)
-	: FColorImageViewer(InId, UE::MediaViewer::Private::MakeRandomColor())
-{
-}
-
-FColorImageViewer::FColorImageViewer(const FGuid& InId, const FLinearColor& InColor)
+FColorImageViewer::FColorImageViewer(const FGuid& InId, const FLinearColor& InColor, const FText& InDisplayName)
 	: FMediaImageViewer({
 		InId,
 		{UE::MediaViewer::Private::BlockSize, UE::MediaViewer::Private::BlockSize},
 		1,
-		LOCTEXT("Color", "Color")
+		InDisplayName
 	})
 {
 	Brush = ColorBrush;

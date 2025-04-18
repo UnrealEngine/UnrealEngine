@@ -58,9 +58,8 @@ public:
 	static const FLazyName ItemTypeName;
 
 	FColorImageViewer();
-	FColorImageViewer(const FLinearColor& InColor);
-	FColorImageViewer(const FGuid& InId);
-	FColorImageViewer(const FGuid& InId, const FLinearColor& InColor);
+	FColorImageViewer(const FLinearColor& InColor, const FText& InDisplayName);
+	FColorImageViewer(const FGuid& InId, const FLinearColor& InColor, const FText& InDisplayName);
 
 	virtual ~FColorImageViewer() = default;
 
