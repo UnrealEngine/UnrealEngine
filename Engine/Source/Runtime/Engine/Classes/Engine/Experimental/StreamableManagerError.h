@@ -57,7 +57,7 @@ namespace UE::UnifiedError::StreamableManager
 		{
 			const FText InnerFormatString = GetInnerErrorDetails()->GetErrorFormatString(Error);
 
-			FText MyFormatString = NSLOCTEXT("StreamableManager", "DetailsFormatString", "{FStreamableManagerAdditionalContext}");
+			FText MyFormatString = NSLOCTEXT("StreamableManager", "DetailsFormatString", "(SoftObjectPath:{SoftObjectPath})");
 
 			return FText::Join(NSLOCTEXT("StreamableManager", "DetailsFormatStringDelimiter", " "), InnerFormatString, MyFormatString);
 		}
