@@ -377,7 +377,8 @@ namespace AutomationTool
 
 		private static void FilterIniFile(string SourceName, string TargetName, List<string> IniKeyDenyList, List<string> InSectionDenyList, List<string> InSectionAllowList)
 		{
-			string[] Lines = File.ReadAllLines(SourceName);
+			Encoding encoding = FileUtils.GetEncoding(SourceName);
+			string[] Lines = File.ReadAllLines(SourceName, encoding);
 			StringBuilder NewLines = new StringBuilder("");
 			bool bFilteringSection = false;
 
@@ -433,7 +434,7 @@ namespace AutomationTool
 			{
 				File.Delete(TargetName);
 			}
-			File.WriteAllText(TargetName, NewLines.ToString());
+			File.WriteAllText(TargetName, NewLines.ToString(), encoding);
 
 			// other code assumes same timestamp for source and dest
 			File.SetLastWriteTimeUtc(TargetName, File.GetLastWriteTimeUtc(SourceName));

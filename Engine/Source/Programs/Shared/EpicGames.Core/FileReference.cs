@@ -248,6 +248,60 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Get the encoding of a file by checking for BOM bytes
+		/// </summary>
+		/// <param name="location">Location of the file</param>
+		/// <param name="skipBytes">Number of bytes to skip</param>
+		/// <returns>The encoding</returns>
+		public static Encoding GetEncoding(FileReference location, out int skipBytes)
+		{
+			try
+			{
+				Span<byte> span = stackalloc byte[4];
+				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
+				{
+					stream.Read(span);
+				}
+				return FileUtils.GetEncoding(span, out skipBytes);
+			}
+			catch (IOException)
+			{
+			}
+			skipBytes = 0;
+			return Encoding.UTF8;
+		}
+
+		/// <summary>
+		/// Get the encoding of a file by checking for BOM bytes
+		/// </summary>
+		/// <param name="location">Location of the file</param>
+		/// <returns>The encoding</returns>
+		public static Encoding GetEncoding(FileReference location) => GetEncoding(location, out int _);
+
+        /// <summary>
+        /// Get the encoding of a file by checking for BOM bytes
+        /// </summary>
+        /// <param name="location">Location of the file</param>
+        /// <param name="cancellationToken">Cancellation token for the operation</param>
+        /// <returns>The encoding</returns>
+        public static async Task<Encoding> GetEncodingAsync(FileReference location, CancellationToken cancellationToken = default)
+		{
+			try
+			{
+				byte[] buffer = new byte[4];
+				using (FileStream stream = Open(location, FileMode.Open, FileAccess.Read, FileShare.Read))
+				{
+					await stream.ReadAsync(buffer, 0, 4, cancellationToken);
+				}
+				return FileUtils.GetEncoding(buffer);
+			}
+			catch (IOException)
+			{
+			}
+			return Encoding.UTF8;
+		}
+
+		/// <summary>
 		/// Finds the correct case to match the location of this file on disk. Uses the given case for parts of the path that do not exist.
 		/// </summary>
 		/// <param name="location">The path to find the correct case for</param>
@@ -774,7 +828,7 @@ namespace EpicGames.Core
 		/// <param name="contents">Contents to append to the file</param>
 		/// <param name="encoding">The encoding to use when parsing the file</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static Task AppendAllTextAsync(FileReference location, string contents, Encoding encoding, CancellationToken cancellationToken = default) => File.AppendAllTextAsync(location.FullName, contents, encoding, cancellationToken	);
+		public static Task AppendAllTextAsync(FileReference location, string contents, Encoding encoding, CancellationToken cancellationToken = default) => File.AppendAllTextAsync(location.FullName, contents, encoding, cancellationToken);
 
 		#endregion
 	}

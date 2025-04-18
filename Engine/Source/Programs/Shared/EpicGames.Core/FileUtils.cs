@@ -17,72 +17,45 @@ namespace EpicGames.Core
 	/// <summary>
 	/// Exception used to represent caught file/directory exceptions.
 	/// </summary>
-	public class WrappedFileOrDirectoryException : Exception
+	/// <param name="inner">Inner exception</param>
+	/// <param name="message">Message to display</param>
+	public class WrappedFileOrDirectoryException(Exception inner, string message) : Exception(message, inner)
 	{
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="inner">Inner exception</param>
-		/// <param name="message">Message to display</param>
-		public WrappedFileOrDirectoryException(Exception inner, string message) : base(message, inner)
-		{
-		}
-
-		/// <summary>
-		/// Returns the message to display for this exception
-		/// </summary>
-		/// <returns>Message to display</returns>
-		public override string ToString()
-		{
-			return Message;
-		}
+		/// <inheritdoc/>
+		public override string ToString() => Message;
 	}
 
 	/// <summary>
 	/// Information about a locked file
 	/// </summary>
-	public class FileLockInfoWin32
+	/// <param name="processId">Process id</param>
+	/// <param name="fileName">Path to the process holding the lock</param>
+	/// <param name="appName">Name of the application</param>
+	/// <param name="startTime">Time at which the process started</param>
+	public class FileLockInfoWin32(int processId, string? fileName, string appName, DateTime startTime)
 	{
 		/// <summary>
 		/// Process id
 		/// </summary>
-		public int ProcessId { get; }
+		public int ProcessId => processId;
 
 		/// <summary>
 		/// Path to the process holding the lock
 		/// </summary>
-		public string? FileName { get; }
+		public string? FileName => fileName;
 
 		/// <summary>
 		/// Name of the application
 		/// </summary>
-		public string AppName { get; }
+		public string AppName => appName;
 
 		/// <summary>
 		/// Time at which the process started
 		/// </summary>
-		public DateTime StartTime { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="processId">Process id</param>
-		/// <param name="fileName">Path to the process holding the lock</param>
-		/// <param name="appName">Name of the application</param>
-		/// <param name="startTime">Time at which the process started</param>
-		public FileLockInfoWin32(int processId, string? fileName, string appName, DateTime startTime)
-		{
-			ProcessId = processId;
-			FileName = fileName;
-			AppName = appName;
-			StartTime = startTime;
-		}
+		public DateTime StartTime => startTime;
 
 		/// <inheritdoc/>
-		public override string ToString()
-		{
-			return $"{ProcessId}: {FileName ?? AppName} (started {StartTime})";
-		}
+		public override string ToString() => $"{ProcessId}: {FileName ?? AppName} (started {StartTime})";
 	}
 
 	/// <summary>
@@ -435,6 +408,83 @@ namespace EpicGames.Core
 				throw new WrappedFileOrDirectoryException(ex, $"Unable to move {sourceLocation} to {targetLocation}: {ex.Message}");
 			}
 		}
+
+		/// <summary>
+		/// Get the encoding of a span and number of bytes to skip at the start of the buffer
+		/// </summary>
+		/// <param name="bytes">Bytes to scan for a BOM</param>
+		/// <param name="skipBytes">Number of bytes to skip</param>
+		/// <returns>The encoding</returns>
+		public static Encoding GetEncoding(ReadOnlySpan<byte> bytes, out int skipBytes)
+		{
+			// https://simple.wikipedia.org/wiki/Byte_order_mark
+			switch (bytes.Length)
+			{
+				// UTF-32, little-endian
+				case >= 4 when bytes[0] == 0xff && bytes[1] == 0xfe && bytes[2] == 0x00 && bytes[3] == 0x00:
+					skipBytes = 4;
+					return Encoding.UTF32;
+				// UTF-32, big-endian
+				case >= 4 when bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xfe && bytes[3] == 0xff:
+					skipBytes = 4;
+					// Encoding.BigEndianUTF32 is private, use GetEncoding() to return the static Encoding to prevent additional allocation
+					return Encoding.GetEncoding(12001);
+				// UTF-8 with BOM
+				case >= 3 when bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf:
+					skipBytes = 3;
+					return Encoding.UTF8;
+				// UTF-16, little-endian
+				case >= 2 when bytes[0] == 0xff && bytes[1] == 0xfe:
+					skipBytes = 2;
+					return Encoding.Unicode;
+				// UTF-16, big-endian
+				case >= 2 when bytes[0] == 0xfe && bytes[1] == 0xff:
+					skipBytes = 2;
+					return Encoding.BigEndianUnicode;
+				// Default to UTF-8
+				default:
+					skipBytes = 0;
+					return Encoding.UTF8;
+			}
+		}
+
+		/// <summary>
+		/// Get the encoding of a span
+		/// </summary>
+		/// <param name="bytes">Bytes to scan for a BOM</param>
+		/// <returns>The encoding</returns>
+		public static Encoding GetEncoding(ReadOnlySpan<byte> bytes) => GetEncoding(bytes, out int _);
+
+		/// <summary>
+		/// Get the encoding of a file
+		/// </summary>
+		/// <param name="filePath">File path to scan for a BOM</param>
+		/// <param name="skipBytes">Number of bytes to skip</param>
+		/// <returns>The encoding</returns>
+		public static Encoding GetEncoding(string filePath, out int skipBytes)
+		{
+			try
+			{
+				byte[] bytes = new byte[4];
+				using (FileStream stream = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+				{
+					stream.Read(bytes, 0, 4);
+				}
+				return GetEncoding(bytes, out skipBytes);
+			}
+			catch (IOException)
+			{
+			}
+			skipBytes = 0;
+			return Encoding.UTF8;
+		}
+
+		/// <summary>
+		/// Get the encoding of a span
+		/// </summary>
+		/// <param name="filePath">File path to scan for a BOM</param>
+		/// <returns>The encoding</returns>
+		public static Encoding GetEncoding(string filePath) => GetEncoding(filePath, out int _);
 
 		/// <summary>
 		/// Gets the file mode on Mac

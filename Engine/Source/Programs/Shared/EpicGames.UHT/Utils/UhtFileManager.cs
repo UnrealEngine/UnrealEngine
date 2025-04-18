@@ -109,7 +109,7 @@ namespace EpicGames.UHT.Utils
 				int readLength = fs.Read(byteSpan);
 				byteSpan = byteSpan[..readLength];
 
-				Encoding encoding = GetEncoding(byteSpan, out int skipBytes);
+				Encoding encoding = FileUtils.GetEncoding(byteSpan, out int skipBytes);
 				byteSpan = byteSpan[skipBytes..];
 
 				int charCount = encoding.GetCharCount(byteBuffer.Buffer.Memory.Span);
@@ -141,7 +141,7 @@ namespace EpicGames.UHT.Utils
 				int readLength = fs.Read(byteSpan);
 				byteSpan = byteSpan[..readLength];
 
-				Encoding encoding = GetEncoding(byteSpan, out int skipBytes);
+				Encoding encoding = FileUtils.GetEncoding(byteSpan, out int skipBytes);
 				byteSpan = byteSpan[skipBytes..];
 
 				int charCount = encoding.GetCharCount(byteBuffer.Buffer.Memory.Span);
@@ -213,7 +213,7 @@ namespace EpicGames.UHT.Utils
 				int readLength = fs.Read(byteSpan);
 				byteSpan = byteSpan[..readLength];
 
-				Encoding encoding = GetEncoding(byteSpan, out int skipBytes);
+				Encoding encoding = FileUtils.GetEncoding(byteSpan, out int skipBytes);
 				byteSpan = byteSpan[skipBytes..];
 
 				int charCount = encoding.GetCharCount(byteSpan);
@@ -227,53 +227,6 @@ namespace EpicGames.UHT.Utils
 				contents = new StringView();
 				return false;
 			}
-		}
-
-		/// <summary>
-		/// Get the encoding and number of bytes to skip at the start of the buffer
-		/// </summary>
-		/// <param name="bytes">Bytes to scan for a BOM</param>
-		/// <param name="skipBytes">Number of bytes to skip</param>
-		/// <returns>The encoding</returns>
-		// https://simple.wikipedia.org/wiki/Byte_order_mark
-		private static Encoding GetEncoding(ReadOnlySpan<byte> bytes, out int skipBytes)
-		{
-			skipBytes = 0;
-			Encoding encoding = Encoding.UTF8;
-
-			int length = bytes.Length;
-			if (length >= 2)
-			{
-				if (bytes[0] == 0xfe && bytes[1] == 0xff)
-				{
-					encoding = Encoding.BigEndianUnicode; // Big 16
-					skipBytes = 2;
-				}
-				else if (bytes[0] == 0xff && bytes[1] == 0xfe)
-				{
-					if (length >= 4 && bytes[2] == 0 && bytes[3] == 0)
-					{
-						encoding = Encoding.UTF32; // Little 32
-						skipBytes = 4;
-					}
-					else
-					{
-						encoding = Encoding.Unicode; // Little 16
-						skipBytes = 2;
-					}
-				}
-				else if (length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf)
-				{
-					encoding = Encoding.UTF8;
-					skipBytes = 3;
-				}
-				else if (length >= 4 && bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 0xfe && bytes[3] == 0xff)
-				{
-					encoding = new UTF32Encoding(bigEndian: true, byteOrderMark: true); // Big 32
-					skipBytes = 4;
-				}
-			}
-			return encoding;
 		}
 	}
 }
