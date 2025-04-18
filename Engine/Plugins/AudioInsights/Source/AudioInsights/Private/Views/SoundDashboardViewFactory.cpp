@@ -302,7 +302,9 @@ namespace UE::Audio::Insights
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::BrowseSoundAsset));
 		CommandList->MapAction(Commands.GetEditCommand(),   FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::OpenSoundAsset));
 #endif // WITH_EDITOR
-		CommandList->MapAction(Commands.GetHideCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::HideSound));
+
+		// @TODO UE-250399: Hide category pending to implement
+		//CommandList->MapAction(Commands.GetHideCommand(), FExecuteAction::CreateRaw(this, &FSoundDashboardViewFactory::HideSound));
 	}
 
 #if WITH_EDITOR
@@ -456,14 +458,15 @@ namespace UE::Audio::Insights
 				FSlateStyle::Get().GetColor("SoundDashboard.PinnedColor"),
 				FilterCategory),
 
-				MakeShared<FSoundDashboardFilter>(
-				ESoundDashboardFilterFlags::Hidden,
-				"Hidden",
-				LOCTEXT("SoundDashboard_Filter_HiddenNameText", "Hidden"),
-				"AudioInsights.Icon.SoundDashboard.Hide",
-				FText::GetEmpty(),
-				FSlateStyle::Get().GetColor("SoundDashboard.HiddenColor"),
-				FilterCategory)
+				// @TODO UE-250399: Hide category pending to implement
+				//MakeShared<FSoundDashboardFilter>(
+				//ESoundDashboardFilterFlags::Hidden,
+				//"Hidden",
+				//LOCTEXT("SoundDashboard_Filter_HiddenNameText", "Hidden"),
+				//"AudioInsights.Icon.SoundDashboard.Hide",
+				//FText::GetEmpty(),
+				//FSlateStyle::Get().GetColor("SoundDashboard.HiddenColor"),
+				//FilterCategory)
 			};
 
 			SAssignNew(SoundsFilterBar, SAudioFilterBar<ESoundDashboardFilterFlags>)
@@ -844,7 +847,9 @@ namespace UE::Audio::Insights
 			MenuBuilder.AddMenuEntry(Commands.GetBrowseCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Browse"));
 			MenuBuilder.AddMenuEntry(Commands.GetEditCommand(),   NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Edit"));
 #endif // WITH_EDITOR
-			MenuBuilder.AddMenuEntry(Commands.GetHideCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Hide"));
+
+			// @TODO UE-250399: Hide category pending to implement
+			//MenuBuilder.AddMenuEntry(Commands.GetHideCommand(), NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Hide"));
 		}
 
 		MenuBuilder.EndSection();
@@ -1420,10 +1425,11 @@ namespace UE::Audio::Insights
 	}
 #endif // WITH_EDITOR
 
-	void FSoundDashboardViewFactory::HideSound()
-	{
-		// @TODO UE-220744: pending to implement
-	}
+	// @TODO UE-250399: Hide category pending to implement
+	//void FSoundDashboardViewFactory::HideSound()
+	//{
+	//
+	//}
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE

@@ -113,7 +113,8 @@ namespace UE::Audio::Insights
 		void BrowseSoundAsset() const;
 		void OpenSoundAsset() const;
 #endif
-		void HideSound();
+		// @TODO UE-250399: Hide category pending to implement
+		//void HideSound();
 
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<SWidget> SoundsFilterBar;

@@ -18,12 +18,14 @@ namespace UE::Audio::Insights
 		TSharedPtr<const FUICommandInfo> GetPinCommand() const    { return Pin; }
 		TSharedPtr<const FUICommandInfo> GetBrowseCommand() const { return Browse; }
 		TSharedPtr<const FUICommandInfo> GetEditCommand() const   { return Edit; }
-		TSharedPtr<const FUICommandInfo> GetHideCommand() const   { return Hide; }
+		// @TODO UE-250399: Hide category pending to implement
+		//TSharedPtr<const FUICommandInfo> GetHideCommand() const   { return Hide; }
 		
 	private:
 		TSharedPtr<FUICommandInfo> Pin;
 		TSharedPtr<FUICommandInfo> Browse;
 		TSharedPtr<FUICommandInfo> Edit;
-		TSharedPtr<FUICommandInfo> Hide;
+		// @TODO UE-250399: Hide category pending to implement
+		//TSharedPtr<FUICommandInfo> Hide;
 	};
 } // namespace UE::Audio::Insights
