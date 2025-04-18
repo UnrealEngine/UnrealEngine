@@ -1107,6 +1107,13 @@ bool FControlRigEditMode::StartTracking(FEditorViewportClient* InViewportClient,
 		return DragToolHandler.StartTracking(InViewportClient, InViewport);
 	}
 
+	const EAxisList::Type CurrentAxis = InViewportClient->GetCurrentWidgetAxis();
+	if (CurrentAxis == EAxisList::None)
+	{
+		// not manipulating a required axis
+		return false;
+	}
+	
 	return HandleBeginTransform(InViewportClient);
 }
 

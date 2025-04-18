@@ -168,6 +168,19 @@ void FControlRigKeyframer::Apply(const FControlRigInteractionScope& InInteractio
 				
 				AutoKeyEvent.Broadcast(InteractingRig, Control, EControlRigSetKey::DoNotCare);				
 			}
+
+			// driven controls
+			if (Control->CanDriveControls())
+			{
+				for (const FRigElementKey& DrivenKey : Control->Settings.DrivenControls)
+				{
+					const bool bHandleDrivenKey = DrivenKey.Type == ERigElementType::Control && !InteractingControls.Contains(DrivenKey);						
+					if (FRigControlElement* DrivenControl = bHandleDrivenKey ? InteractingRig->FindControl(DrivenKey.Name) : nullptr)
+					{
+						AutoKeyEvent.Broadcast(InteractingRig, DrivenControl, EControlRigSetKey::DoNotCare);
+					}
+				}
+			}
 		}
 	}
 }
