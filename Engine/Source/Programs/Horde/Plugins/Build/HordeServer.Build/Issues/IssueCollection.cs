@@ -1470,28 +1470,35 @@ namespace HordeServer.Issues
 				newPromoted = newSpans.Any(x => ((IIssueSpan)x).PromoteByDefault);
 			}
 
-			// Find the default owner
+			// Find an owner automatically if annotations requires it
 			UserId? newDefaultOwnerId = null;
-			string? autoAssignToUser = newSpans.Select(x => x.LastFailure.Annotations?.AutoAssignToUser).Where(x => x != null).FirstOrDefault();
-			if (autoAssignToUser != null)
+			bool tryAutoAssign = newSpans.Any(x => x.LastFailure.Annotations?.AutoAssign ?? false);
+			if (tryAutoAssign)
 			{
-				IUser? user = await _userCollection.FindUserByLoginAsync(autoAssignToUser, cancellationToken);
-				if (user != null)
+				newDefaultOwnerId = TryAutoAssignFromSuspects(newSuspectImpls);
+			}
+			// Find the default owner (as a fallback) if annotations provides it
+			// This behavior has a lower priority than autoAssign to allow using both (in which case, autoAssignToUser is a fallback)
+			if (newDefaultOwnerId == null)
+			{
+				string? autoAssignToUser = newSpans.Select(x => x.LastFailure.Annotations?.AutoAssignToUser).Where(x => x != null).FirstOrDefault();
+				if (autoAssignToUser != null)
 				{
-					newDefaultOwnerId = user.Id;
+					IUser? user = await _userCollection.FindUserByLoginAsync(autoAssignToUser, cancellationToken);
+					if (user != null)
+					{
+						newDefaultOwnerId = user.Id;
+					}
 				}
 			}
-			else
+			// Find an owner automatically if this issue is promoted (and we did not try already to AutoAssign)
+			// This behavior has a lower priority than autoAssignToUser to maintain backward compatibility
+			if (newDefaultOwnerId == null)
 			{
-				// Figure out if we can auto-assign an owner
-				bool canAutoAssign = newPromoted || newSpans.Any(x => x.LastFailure.Annotations?.AutoAssign ?? false);
-				if (canAutoAssign && newSuspectImpls.Count > 0)
+				tryAutoAssign = !tryAutoAssign && newPromoted;
+				if (tryAutoAssign)
 				{
-					UserId possibleOwnerId = newSuspectImpls[0].AuthorId;
-					if (newSuspectImpls.All(x => x.AuthorId == possibleOwnerId) && newSuspectImpls.Any(x => x.DeclinedAt == null))
-					{
-						newDefaultOwnerId = possibleOwnerId;
-					}
+					newDefaultOwnerId = TryAutoAssignFromSuspects(newSuspectImpls);
 				}
 			}
 
@@ -1577,6 +1584,19 @@ namespace HordeServer.Issues
 				await _issueSuspects.UpdateManyAsync(Builders<IssueSuspectDocument>.Filter.Eq(x => x.IssueId, issueId), Builders<IssueSuspectDocument>.Update.Set(x => x.ResolvedAt, resolvedAt), null, cancellationToken);
 			}
 			return newSuspectImpls;
+		}
+
+		private static UserId? TryAutoAssignFromSuspects(List<IssueSuspectDocument> suspects)
+		{
+			if (suspects.Count > 0)
+			{
+				UserId possibleOwnerId = suspects[0].AuthorId;
+				if (suspects.All(x => x.AuthorId == possibleOwnerId) && suspects.Any(x => x.DeclinedAt == null))
+				{
+					return possibleOwnerId;
+				}
+			}
+			return null;
 		}
 
 		#endregion
