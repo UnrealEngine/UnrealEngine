@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ContentBrowserCommands.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserMenuUtils.h"
 #include "ContentBrowserStyle.h"
@@ -108,31 +109,40 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							"AssetViewType",
 							LOCTEXT("ViewTypeHeading", "View Type"));
 
-						ViewTypeSection.AddMenuEntry(
-							"TileView",
-							LOCTEXT("TileViewOption", "Grid"),
-							LOCTEXT("TileViewOptionToolTip", "View assets as tiles in a grid."),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Tile),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::Tile)
-							),
-							EUserInterfaceActionType::RadioButton
-						);
+						// Use commands in the new CB
+						if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+						{
+							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().GridViewShortcut, AssetView->Commands);
+							ViewTypeSection.AddMenuEntryWithCommandList(FContentBrowserCommands::Get().ListViewShortcut, AssetView->Commands);
+						}
+						else
+						{
+							ViewTypeSection.AddMenuEntry(
+								"TileView",
+								LOCTEXT("TileViewOption", "Grid"),
+								LOCTEXT("TileViewOptionToolTip", "View assets as tiles in a grid."),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Tile),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::Tile)
+								),
+								EUserInterfaceActionType::RadioButton
+							);
 
-						ViewTypeSection.AddMenuEntry(
-							"ListView",
-							LOCTEXT("ListViewOption", "List"),
-							LOCTEXT("ListViewOptionToolTip", "View assets in a list with thumbnails."),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::List),
-								FCanExecuteAction(),
-								FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::List)
-							),
-							EUserInterfaceActionType::RadioButton
-						);
+							ViewTypeSection.AddMenuEntry(
+								"ListView",
+								LOCTEXT("ListViewOption", "List"),
+								LOCTEXT("ListViewOptionToolTip", "View assets in a list with thumbnails."),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateSP(AssetView, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::List),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateSP(AssetView, &SAssetView::IsCurrentViewType, EAssetViewType::List)
+								),
+								EUserInterfaceActionType::RadioButton
+							);
+						}
 
 						if (!UE::Editor::ContentBrowser::IsNewStyleEnabled())
 						{

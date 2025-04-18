@@ -2675,10 +2675,14 @@ FReply SAssetView::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEven
 	{
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
+			bool IsLessThanMinSize = (int32)ThumbnailSize + Delta < 0;
+			bool IsMoreThanMaxSize = (int32)ThumbnailSize + Delta == (int32)EThumbnailSize::MAX;
+			bool bWasSizeSupposedToChange = false;
 			// If shift is pressed or if we are in the List view the CTRL + Wheel should jump ThumbnailSize by design
 			if (MouseEvent.IsShiftDown() || CurrentViewType == EAssetViewType::List)
 			{
-				const int32 Delta = MouseEvent.GetWheelDelta() > 0 ? 1 : -1;
+				bWasSizeSupposedToChange = true;
 				EThumbnailSize DesiredThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>((int32)ThumbnailSize + Delta, 0, (int32)EThumbnailSize::MAX - 1);
 
 				if (DesiredThumbnailSize != ThumbnailSize)
@@ -2688,10 +2692,11 @@ FReply SAssetView::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEven
 			}
 			else
 			{
-				const float NewDelta = MouseEvent.GetWheelDelta() * 0.4f;
+				const float NewDelta = (float)Delta * 0.4f;
 				if ((ZoomScale == 1.f && NewDelta > 0) || (ZoomScale == 0.f && NewDelta < 0))
 				{
-					int32 Step = (int32)FMath::Sign(NewDelta);
+					bWasSizeSupposedToChange = true;
+					const int32 Step = (int32)FMath::Sign(NewDelta);
 					EThumbnailSize OldSize = ThumbnailSize;
 					ThumbnailSize = (EThumbnailSize)FMath::Clamp<int32>(((int32)ThumbnailSize + Step), 0, (int32)EThumbnailSize::MAX - 1);
 					if (OldSize != ThumbnailSize)
@@ -2705,6 +2710,22 @@ FReply SAssetView::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEven
 					ZoomScale = FMath::Clamp(ZoomScale + NewDelta, 0.f, 1.f);
 					// Always refresh the view when changing size otherwise some items may be missing sometimes
 					RefreshList();
+				}
+			}
+
+			// Switch the view automatically
+			if (bWasSizeSupposedToChange)
+			{
+				if (CurrentViewType == EAssetViewType::List && IsMoreThanMaxSize)
+				{
+					ZoomScale = 0.f;
+					SetCurrentViewType(EAssetViewType::Tile);
+					OnThumbnailSizeChanged(EThumbnailSize::Tiny);
+				}
+				else if (CurrentViewType == EAssetViewType::Tile && IsLessThanMinSize)
+				{
+					SetCurrentViewType(EAssetViewType::List);
+                    OnThumbnailSizeChanged(EThumbnailSize::Huge);
 				}
 			}
 		}
@@ -3524,6 +3545,21 @@ void SAssetView::BindCommands()
 		FExecuteAction::CreateSP(this, &SAssetView::ExecutePaste),
 		FCanExecuteAction::CreateSP(this, &SAssetView::IsAssetPathSelected)
 	));
+
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		Commands->MapAction(FContentBrowserCommands::Get().GridViewShortcut, FUIAction(
+			FExecuteAction::CreateSP(this, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::Tile),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SAssetView::IsCurrentViewType, EAssetViewType::Tile)
+		));
+
+		Commands->MapAction(FContentBrowserCommands::Get().ListViewShortcut, FUIAction(
+			FExecuteAction::CreateSP(this, &SAssetView::SetCurrentViewTypeFromMenu, EAssetViewType::List),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SAssetView::IsCurrentViewType, EAssetViewType::List)
+		));
+	}
 
 	FInputBindingManager::Get().RegisterCommandList(FContentBrowserCommands::Get().GetContextName(), Commands.ToSharedRef());
 }

@@ -42,4 +42,6 @@ public:
 	TSharedPtr<FUICommandInfo> EditPath;
 	TSharedPtr<FUICommandInfo> AssetViewCopyObjectPath;
 	TSharedPtr<FUICommandInfo> AssetViewCopyPackageName;
+	TSharedPtr<FUICommandInfo> GridViewShortcut;
+	TSharedPtr<FUICommandInfo> ListViewShortcut;
 };
