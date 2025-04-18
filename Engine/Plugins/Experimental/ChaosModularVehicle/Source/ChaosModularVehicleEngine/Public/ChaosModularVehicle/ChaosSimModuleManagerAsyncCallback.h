@@ -19,6 +19,7 @@
 class UModularVehicleComponent;
 class UModularVehicleBaseComponent;
 class FGeometryCollectionPhysicsProxy;
+class UPackageMap;
 
 DECLARE_STATS_GROUP(TEXT("ChaosSimModuleManager"), STATGROUP_ChaosSimModuleManager, STATGROUP_Advanced);
 
@@ -84,7 +85,7 @@ struct CHAOSMODULARVEHICLEENGINE_API FNetworkModularVehicleInputs : public FNetw
 	virtual void BuildData(const UActorComponent* NetworkComponent) override;
 
 	/**  Serialize data function that will be used to transfer the struct across the network */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
 
 	/** Interpolate the data in between two inputs */
 	virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;
@@ -155,9 +156,8 @@ struct CHAOSMODULARVEHICLEENGINE_API FNetworkModularVehicleStates : public FNetw
 	virtual void BuildData(const UActorComponent* NetworkComponent) override;
 
 	/**  Serialize data function that will be used to transfer the struct across the network */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
-	bool NetSerializeReduced(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
-	bool DeltaNetSerialize(FArchive& Ar, class UPackageMap* Map, bool& BOutSuccess, FNetworkModularVehicleStateNetTokenData& VehicleStateData);
+	bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess);
+	bool DeltaNetSerialize(FArchive& Ar,  UPackageMap* Map, bool& bOutSuccess);
 
 	/** Interpolate the data in between two states */
 	virtual void InterpolateData(const FNetworkPhysicsData& MinData, const FNetworkPhysicsData& MaxData) override;

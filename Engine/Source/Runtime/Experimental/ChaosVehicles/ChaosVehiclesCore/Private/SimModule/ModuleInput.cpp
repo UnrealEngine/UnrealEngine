@@ -59,7 +59,6 @@ float FModuleInputValue::GetMagnitude() const
 	case EModuleInputValueType::MBoolean:
 	case EModuleInputValueType::MInteger:
 		return ValueInt;
-
 	case EModuleInputValueType::MAxis1D:
 		return Value.X;
 	case EModuleInputValueType::MAxis2D:
@@ -100,8 +99,7 @@ void FModuleInputValue::SetMagnitude(float NewSize)
 	case EModuleInputValueType::MBoolean:
 	case EModuleInputValueType::MInteger:
 		ValueInt = (int32)(NewSize);
-	break;
-
+		break;
 	case EModuleInputValueType::MAxis1D:
 		Value.X = NewSize;
 		break;
@@ -121,6 +119,55 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 {
 	// #TODO: send only value changes/deltas
 
+	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero();
+	Ar.SerializeBits(&bIsNonZero, 1);
+	Ar.SerializeBits(&ValueType, 3);
+	Ar.SerializeBits(&bApplyInputDecay, 1);
+	
+
+	if (bIsNonZero)
+	{
+		switch (GetValueType())
+		{
+		case EModuleInputValueType::MBoolean:
+			{
+				bool bState = (ValueInt != 0);
+				Ar.SerializeBits(&bState, 1);
+				if (Ar.IsLoading())
+				{
+					ValueInt = bState ? 1 : 0;
+				}
+			}
+			break;
+
+		case EModuleInputValueType::MInteger:
+			{
+				Ar.SerializeIntPacked((uint32&)ValueInt);
+			}
+			break;
+
+		case EModuleInputValueType::MAxis3D:
+			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Z, Ar);
+		case EModuleInputValueType::MAxis2D:
+			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Y, Ar);
+		case EModuleInputValueType::MAxis1D:
+			ModularQuantize::SerializeFixedFloat<1, 16>(Value.X, Ar);
+			break;
+
+		default:
+			checkf(false, TEXT("Unsupported value type for module input value!"));
+			break;
+		}
+	}
+	else
+	{
+		Reset();
+	}
+	bOutSuccess = true;
+}
+
+void FModuleInputValue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
+{
 	bool bIsNonZero = Ar.IsLoading() ? false : IsQuantizedNonZero();
 	Ar.SerializeBits(&bIsNonZero, 1);
 	if (ChaosModularVehicleCVars::bEnableInputSendingTypeInfo)
@@ -145,10 +192,10 @@ void FModuleInputValue::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSucc
 			break;
 
 		case EModuleInputValueType::MInteger:
-		{
-			Ar.SerializeIntPacked((uint32&)ValueInt);
-		}
-		break;
+			{
+				Ar.SerializeIntPacked((uint32&)ValueInt);
+			}
+			break;
 
 		case EModuleInputValueType::MAxis3D:
 			ModularQuantize::SerializeFixedFloat<1, 16>(Value.Z, Ar);
@@ -192,7 +239,7 @@ void FModuleInputValue::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& 
 		return;
 	}
 
-	Serialize(Ar, Map, bOutSuccess);
+	NetSerialize(Ar, Map, bOutSuccess);
 }
 
 void FModuleInputValue::Lerp(const FModuleInputValue& Min, const FModuleInputValue& Max, float Alpha)

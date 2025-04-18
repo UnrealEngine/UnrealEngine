@@ -21,7 +21,7 @@ struct FModuleInputNetTokenData
 	
 	CHAOSMODULARVEHICLEENGINE_API uint64 GetUniqueKey() const
 	{
-		uint64 HashOfTypes = CityHash64((const char*)Types.GetData(),sizeof(EModuleInputValueType)*Types.Num());
+		uint64 HashOfTypes = CityHash64((const char*)Types.GetData(),sizeof(uint8)*Types.Num());
 		uint64 HashOfDecayValues = CityHash64((const char*)DecayValues.GetData(),sizeof(bool)*DecayValues.Num());
 		return HashOfTypes ^ HashOfDecayValues;
 	}
