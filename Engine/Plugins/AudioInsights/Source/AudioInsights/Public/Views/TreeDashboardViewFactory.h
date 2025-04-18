@@ -83,6 +83,8 @@ namespace UE::Audio::Insights
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& Column) = 0;
 		
+		virtual TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<IDashboardDataTreeViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable);
+
 		virtual TSharedPtr<SWidget> OnConstructContextMenu();
 
 		virtual void OnSelectionChanged(TSharedPtr<IDashboardDataTreeViewEntry> SelectedItem, ESelectInfo::Type SelectInfo);
@@ -106,7 +108,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		template<typename TableProviderType>
-		bool FilterEntries(TFunctionRef<bool(const IDashboardDataTreeViewEntry&)> IsFiltered)
+		bool FilterEntries(TFunctionRef<bool(const IDashboardDataTreeViewEntry&)> InPredicate)
 		{
 			const TSharedPtr<const TableProviderType> Provider = FindProvider<const TableProviderType>();
 			if (Provider.IsValid())
@@ -121,20 +123,13 @@ namespace UE::Audio::Insights
 						return StaticCastSharedPtr<IDashboardDataTreeViewEntry>(Pair.Value);
 					};
 
-					const auto FilterEntry = [this, &IsFiltered](const typename TableProviderType::FEntryPair& Pair)
+					const auto FilterEntry = [this, &InPredicate](const typename TableProviderType::FEntryPair& Pair)
 					{
-						return !IsFiltered((const IDashboardDataTreeViewEntry&)(*Pair.Value));
+						return InPredicate(*Pair.Value);
 					};
 
-					if (SearchBoxFilterText.IsEmpty())
-					{
-						Algo::Transform(*DeviceData, DataViewEntries, TransformEntry);
-					}
-					else
-					{
-						Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
-					}
-					
+					Algo::TransformIf(*DeviceData, DataViewEntries, FilterEntry, TransformEntry);
+
 					// Sort list
 					RequestSort();
 

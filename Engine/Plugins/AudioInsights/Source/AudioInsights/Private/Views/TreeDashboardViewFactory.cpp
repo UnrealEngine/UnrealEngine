@@ -116,10 +116,7 @@ namespace UE::Audio::Insights
 					SAssignNew(FilteredEntriesListView, STreeView<TSharedPtr<IDashboardDataTreeViewEntry>>)
 					.HeaderRow(MakeHeaderRowWidget())
 					.TreeItemsSource(&DataViewEntries)
-					.OnGenerateRow_Lambda([this](TSharedPtr<IDashboardDataTreeViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
-					{
-						return SNew(SRowWidget, OwnerTable, Item, AsShared());
-					})
+					.OnGenerateRow(this, &FTraceTreeDashboardViewFactory::OnGenerateRow)
 					.OnContextMenuOpening(this, &FTraceTreeDashboardViewFactory::OnConstructContextMenu)
 					.SelectionMode(ESelectionMode::Multi)
 					.OnSelectionChanged(this, &FTraceTreeDashboardViewFactory::OnSelectionChanged)
@@ -201,6 +198,11 @@ namespace UE::Audio::Insights
 		}
 
 		return HeaderRowWidget.ToSharedRef();
+	}
+
+	TSharedRef<ITableRow> FTraceTreeDashboardViewFactory::OnGenerateRow(TSharedPtr<IDashboardDataTreeViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
+	{
+		return SNew(SRowWidget, OwnerTable, Item, AsShared());
 	}
 
 	TSharedPtr<SWidget> FTraceTreeDashboardViewFactory::OnConstructContextMenu()

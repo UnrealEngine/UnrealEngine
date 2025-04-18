@@ -160,7 +160,9 @@ namespace UE::Audio::Insights
 		double TimeoutTimestamp = INVALID_TIMEOUT;
 		FString Name;
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
+
 		bool bShouldForceExpandChildren = true;
+		bool bIsVisible = true;
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;

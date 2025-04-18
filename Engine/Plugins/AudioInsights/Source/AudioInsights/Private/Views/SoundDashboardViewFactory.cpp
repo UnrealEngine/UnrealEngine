@@ -5,6 +5,7 @@
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "Messages/SoundTraceMessages.h"
+#include "Misc/EnumClassFlags.h"
 #include "Providers/SoundTraceProvider.h"
 #include "SoundDashboardCommands.h"
 #include "Views/SAudioFilterBar.h"
@@ -27,6 +28,11 @@ namespace UE::Audio::Insights
 			return static_cast<const FSoundDashboardEntry&>(InData);
 		};
 
+		FSoundDashboardEntry& CastEntry(IDashboardDataTreeViewEntry& InData)
+		{
+			return static_cast<FSoundDashboardEntry&>(InData);
+		};
+
 		float GetLastEntryArrayValue(const ::Audio::TCircularAudioBuffer<FDataPoint>& InDataPoints)
 		{
 			if (InDataPoints.Num() > 0)
@@ -37,6 +43,59 @@ namespace UE::Audio::Insights
 
 			return 0.0f;
 		};
+
+		bool SetFilteredVisibility(IDashboardDataTreeViewEntry& InEntry, const FString& InFilterString)
+		{
+			FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
+
+			bool bEntryMatchesTextFilter = SoundEntry.GetDisplayName().ToString().Contains(InFilterString);
+
+			if (bEntryMatchesTextFilter)
+			{
+				SoundEntry.bIsVisible = true;
+			}
+			else
+			{
+				bool bChildMatchesTextFilter = false;
+
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& SoundEntryChild : SoundEntry.Children)
+				{
+					if (SoundEntryChild.IsValid() && SetFilteredVisibility(*SoundEntryChild, InFilterString))
+					{
+						bChildMatchesTextFilter = true;
+						break;
+					}
+				}
+
+				SoundEntry.bIsVisible = bChildMatchesTextFilter;
+			}
+
+			return SoundEntry.bIsVisible;
+		}
+
+		void ResetVisibility(IDashboardDataTreeViewEntry& InEntry)
+		{
+			FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
+
+			SoundEntry.bIsVisible = true;
+
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& SoundEntryChild : SoundEntry.Children)
+			{
+				if (SoundEntryChild.IsValid())
+				{
+					ResetVisibility(*SoundEntryChild);
+				}
+			}
+		}
+
+		constexpr ESoundDashboardFilterFlags AllFilterFlags = 
+			ESoundDashboardFilterFlags::MetaSound        |
+			ESoundDashboardFilterFlags::SoundCue         |
+			ESoundDashboardFilterFlags::ProceduralSource |
+			ESoundDashboardFilterFlags::SoundWave        |
+			ESoundDashboardFilterFlags::SoundCueTemplate |
+			ESoundDashboardFilterFlags::Pinned           |
+			ESoundDashboardFilterFlags::Hidden;
 	} // namespace FSoundDashboardViewFactoryPrivate
 
 
@@ -213,7 +272,7 @@ namespace UE::Audio::Insights
 				FilterCategory),
 
 				MakeShared<FSoundDashboardFilter>(
-				ESoundDashboardFilterFlags::SoundCue,
+				ESoundDashboardFilterFlags::SoundCueTemplate,
 				"SoundCueTemplate",
 				LOCTEXT("SoundDashboard_Filter_SoundCueTemplateNameText", "Sound Cue Template"),
 				"AudioInsights.Icon.SoundDashboard.SoundCue",
@@ -503,14 +562,77 @@ namespace UE::Audio::Insights
 			];
 	}
 
+	TSharedRef<ITableRow> FSoundDashboardViewFactory::OnGenerateRow(TSharedPtr<IDashboardDataTreeViewEntry> Item, const TSharedRef<STableViewBase>& OwnerTable)
+	{
+		return SNew(SRowWidget, OwnerTable, Item, AsShared())
+			.Visibility_Lambda([Item]()
+			{
+				const FSoundDashboardEntry& SoundCategoryEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*Item);
+
+				return SoundCategoryEntry.bIsVisible ? EVisibility::Visible : EVisibility::Hidden; 
+			});
+	}
+
 	void FSoundDashboardViewFactory::ProcessEntries(FTraceTreeDashboardViewFactory::EProcessReason InReason)
 	{
-		FTraceTreeDashboardViewFactory::FilterEntries<FSoundTraceProvider>([&FilterString = GetSearchFilterText().ToString()](const IDashboardDataTreeViewEntry& Entry)
-		{
-			const FSoundDashboardEntry& SoundsEntry = FSoundDashboardViewFactoryPrivate::CastEntry(Entry);
+		using namespace FSoundDashboardViewFactoryPrivate;
 
-			return !SoundsEntry.GetDisplayName().ToString().Contains(FilterString);
+		// Filter by category
+		FTraceTreeDashboardViewFactory::FilterEntries<FSoundTraceProvider>([this](const IDashboardDataTreeViewEntry& InEntry)
+		{
+			const bool bAllCategoryFiltersEnabled = SelectedFilterFlags == ESoundDashboardFilterFlags::None || EnumHasAllFlags(SelectedFilterFlags, FSoundDashboardViewFactoryPrivate::AllFilterFlags);
+			if (bAllCategoryFiltersEnabled)
+			{
+				return true;
+			}
+
+			const FSoundDashboardEntry& SoundCategoryEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
+
+			switch (SoundCategoryEntry.EntryType)
+			{
+				case ESoundDashboardEntryType::MetaSound:
+					return EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::MetaSound);
+				case ESoundDashboardEntryType::SoundCue:
+					return EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundCue);
+				case ESoundDashboardEntryType::ProceduralSource:
+					return EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::ProceduralSource);
+				case ESoundDashboardEntryType::SoundWave:
+					return EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundWave);
+				case ESoundDashboardEntryType::SoundCueTemplate:
+					return EnumHasAnyFlags(SelectedFilterFlags, ESoundDashboardFilterFlags::SoundCueTemplate);
+				default:
+					break;
+			}
+
+			return false;
 		});
+
+		// Filter by text
+		const FString FilterString = GetSearchFilterText().ToString();
+		const bool bFilterHasText  = !FilterString.IsEmpty();
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& CategoryEntry : DataViewEntries)
+		{
+			if (!CategoryEntry.IsValid())
+			{
+				continue;
+			}
+
+			for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : CategoryEntry->Children)
+			{
+				if (Entry.IsValid())
+				{
+					if (bFilterHasText)
+					{
+						SetFilteredVisibility(*Entry, FilterString);
+					}
+					else
+					{
+						ResetVisibility(*Entry);
+					}
+				}
+			}
+		}
 	}
 
 	TSharedPtr<SWidget> FSoundDashboardViewFactory::OnConstructContextMenu()
