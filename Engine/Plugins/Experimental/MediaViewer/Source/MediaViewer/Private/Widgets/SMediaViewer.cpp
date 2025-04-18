@@ -597,7 +597,7 @@ void SMediaViewer::CreateABView()
 
 		+ SSplitter::Slot()
 		.Value(0.5f)
-		.MinSize(50.f)
+		.MinSize(10.f)
 		.Resizable(true)
 		.SizeRule(SSplitter::FractionOfParent)
 		.OnSlotResized(this, &SMediaViewer::OnABResized)
@@ -607,7 +607,7 @@ void SMediaViewer::CreateABView()
 
 		+ SSplitter::Slot()
 		.Value(0.5f)
-		.MinSize(50.f)
+		.MinSize(10.f)
 		.Resizable(true)
 		.SizeRule(SSplitter::FractionOfParent)
 		[
