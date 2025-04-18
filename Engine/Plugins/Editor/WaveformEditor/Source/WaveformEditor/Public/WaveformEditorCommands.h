@@ -56,4 +56,6 @@ public:
 	TSharedPtr<FUICommandInfo> CreateMarker;
 	TSharedPtr<FUICommandInfo> CreateLoopRegion;
 	TSharedPtr<FUICommandInfo> DeleteMarker;
+
+	TSharedPtr<FUICommandInfo> SkipToNextMarker;
 };

@@ -114,6 +114,7 @@ private:
 	bool CanFadeOut();
 	void CreateMarker(bool bIsLoopRegion);
 	void DeleteMarker();
+	void SkipToNextMarker(); // Skips the playhead to the next marker
 
 	void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
 	void CycleMarkerLoopRegion(ELoopModificationControls Modification);
