@@ -1016,7 +1016,7 @@ void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::
 			check(SubsystemTraits);
 			if (SubsystemTraits->bThreadSafeWrite)
 			{
-				const UClass* SubsystemClass = Cast<UClass>(SubsystemTypeIterator->ResolveObjectPtr());
+				const UClass* SubsystemClass = SubsystemTypeIterator->GetClass();
 				check(SubsystemClass);
 				MultiThreadedSystemsBitSet.Add(*SubsystemClass);
 			}

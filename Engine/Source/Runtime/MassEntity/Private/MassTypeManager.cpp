@@ -25,18 +25,18 @@ namespace UE::Mass
 	{
 	}
 
-	FTypeHandle FTypeManager::RegisterType(TNotNull<const UStruct*> InType, FTypeInfo&& TypeInfo)
+	FTypeHandle FTypeManager::RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&& TypeInfo)
 	{
 		FTypeHandle TypeHandle(InType);
-		FTypeInfo* ExistingData = TypeDataMap.Find(TypeHandle.TypeKey);
+		FTypeInfo* ExistingData = TypeDataMap.Find(FTypeHandle(TypeHandle.TypeKey));
 		if (LIKELY(ExistingData == nullptr))
 		{
 			if (TypeInfo.Traits.IsType<FSubsystemTypeTraits>())
 			{
-				SubsystemTypes.Add(TypeHandle.TypeKey);
+				SubsystemTypes.Add(FTypeHandle(TypeHandle.TypeKey));
 			}
 
-			TypeDataMap.Add(TypeHandle.TypeKey, MoveTemp(TypeInfo));
+			TypeDataMap.Add(FTypeHandle(TypeHandle.TypeKey), MoveTemp(TypeInfo));
 		}
 		else
 		{
@@ -55,7 +55,7 @@ namespace UE::Mass
 		FTypeInfo TypeInfo;
 		TypeInfo.TypeName = InType->GetFName();
 		TypeInfo.Traits.Set<FSubsystemTypeTraits>(MoveTemp(TypeTraits));
-		return RegisterType(InType, MoveTemp(TypeInfo));
+		return RegisterTypeInternal(InType, MoveTemp(TypeInfo));
 	}
 
 	FTypeHandle FTypeManager::RegisterType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&& TypeTraits)
@@ -66,11 +66,6 @@ namespace UE::Mass
 		FTypeInfo TypeInfo;
 		TypeInfo.TypeName = InType->GetFName();
 		TypeInfo.Traits.Set<FSharedFragmentTypeTraits>(MoveTemp(TypeTraits));
-		return RegisterType(InType, MoveTemp(TypeInfo));
-	}
-
-	const FTypeInfo* FTypeManager::GetTypeInfo(TObjectKey<const UStruct> TypeKey) const
-	{
-		return TypeDataMap.Find(TypeKey);
+		return RegisterTypeInternal(InType, MoveTemp(TypeInfo));
 	}
 }
