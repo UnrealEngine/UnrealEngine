@@ -9,7 +9,7 @@ class UObject;
 namespace UE::Sequencer::NavigationTool
 {
 
-class INavigationTool;
+class FNavigationTool;
 
 /**
  * Interface class for an Action in the Navigation Tool (e.g. Add/Delete/Move Tree Item)
@@ -23,7 +23,7 @@ public:
 	virtual bool ShouldTransact() const { return false; }
 
 	/** The Action to execute on the given Navigation Tool */
-	virtual void Execute(INavigationTool& InTool) = 0;
+	virtual void Execute(FNavigationTool& InTool) = 0;
 
 	/** Replace any Objects that might be held in this Action that has been killed and replaced by a new object (e.g. BP Components) */
 	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, const bool bInRecursive) = 0;

@@ -19,7 +19,7 @@ bool FNavigationToolAddItem::ShouldTransact() const
 	return EnumHasAnyFlags(AddParams.Flags, ENavigationToolAddItemFlags::Transact);
 }
 
-void FNavigationToolAddItem::Execute(INavigationTool& InTool)
+void FNavigationToolAddItem::Execute(FNavigationTool& InTool)
 {
 	if (!AddParams.Item.IsValid())
 	{
@@ -105,7 +105,7 @@ void FNavigationToolAddItem::Execute(INavigationTool& InTool)
 		InTool.SelectItems({ AddParams.Item }, AddParams.SelectionFlags);
 	}
 
-	//InTool.SetToolModified();
+	InTool.SetToolModified();
 }
 
 void FNavigationToolAddItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bRecursive)

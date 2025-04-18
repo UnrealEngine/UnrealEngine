@@ -8,7 +8,7 @@
 namespace UE::Sequencer::NavigationTool
 {
 
-class INavigationTool;
+class FNavigationTool;
 
 /**
  * Item action responsible for adding an item to the Tree under a given optional Parent.
@@ -23,7 +23,7 @@ public:
 
 	//~ Begin INavigationToolAction
 	virtual bool ShouldTransact() const override;
-	virtual void Execute(INavigationTool& InTool) override;
+	virtual void Execute(FNavigationTool& InTool) override;
 	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bRecursive) override;
 	//~ End INavigationToolAction
 

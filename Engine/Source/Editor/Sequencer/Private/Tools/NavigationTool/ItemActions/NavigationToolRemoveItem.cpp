@@ -18,7 +18,7 @@ FNavigationToolRemoveItem::FNavigationToolRemoveItem(const FNavigationToolRemove
 	}
 }
 
-void FNavigationToolRemoveItem::Execute(INavigationTool& InTool)
+void FNavigationToolRemoveItem::Execute(FNavigationTool& InTool)
 {
 	if (RemoveParams.Item.IsValid())
 	{
@@ -80,7 +80,7 @@ void FNavigationToolRemoveItem::Execute(INavigationTool& InTool)
 		}
 
 		InTool.UnregisterItem(RemoveParams.Item->GetItemId());
-		//InTool.SetToolModified();
+		InTool.SetToolModified();
 	}
 }
 

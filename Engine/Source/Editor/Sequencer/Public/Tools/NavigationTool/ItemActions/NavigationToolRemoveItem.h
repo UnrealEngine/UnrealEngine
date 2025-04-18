@@ -21,7 +21,7 @@ public:
 	FNavigationToolRemoveItem(const FNavigationToolRemoveItemParams& InRemoveItemParams);
 
 	//~ Begin INavigationToolAction
-	virtual void Execute(INavigationTool& InTool) override;
+	virtual void Execute(FNavigationTool& InTool) override;
 	virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive) override;
 	//~ End INavigationToolAction
 
