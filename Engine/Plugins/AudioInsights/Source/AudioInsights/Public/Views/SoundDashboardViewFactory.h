@@ -23,6 +23,14 @@ namespace UE::Audio::Insights
 
 	ENUM_CLASS_FLAGS(ESoundDashboardFilterFlags);
 
+#if WITH_EDITOR
+	enum class EMuteSoloMode : uint8
+	{
+		Mute,
+		Solo
+	};
+#endif // WITH_EDITOR
+
 	class FSoundDashboardFilter : public FGenericFilter<ESoundDashboardFilterFlags>
 	{
 	public:
@@ -71,7 +79,8 @@ namespace UE::Audio::Insights
 		virtual TSharedPtr<SWidget> GetFilterBarWidget() override;
 		virtual TSharedPtr<SWidget> GetFilterBarButtonWidget() override;
 
-		bool IsRootItem(const TSharedPtr<IDashboardDataTreeViewEntry>& InEntry) const;
+		bool IsRootItem(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const;
+		bool EntryCanHaveChildren(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const;
 
 		TSharedRef<SWidget> GenerateWidgetForRootColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, const FText& InValueText);
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn) override;
@@ -88,11 +97,12 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		TSharedRef<SWidget> MakeMuteSoloWidget();
 
-		FReply MuteSelected();
-		FReply SoloSelected();
+		TSharedRef<SWidget> CreateMuteSoloButton(const TSharedRef<IDashboardDataTreeViewEntry>& InRowData,
+			const FName& InColumn,
+			TFunction<void(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& /*InEntries*/)> MuteSoloToggleFunc,
+			TFunctionRef<bool(const IDashboardDataTreeViewEntry& /*InEntry*/, const bool /*bInCheckChildren*/)> IsMuteSoloFunc);
 
-		bool IsSoloed(const IDashboardDataTreeViewEntry& InData) const;
-		bool IsMuted(const IDashboardDataTreeViewEntry& InData) const;
+		void ToggleMuteSoloEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const EMuteSoloMode InMuteSoloMode);
 
 		TArray<TObjectPtr<UObject>> GetSelectedEditableAssets() const;
 #endif // WITH_EDITOR

@@ -192,6 +192,15 @@ namespace UE::Audio::Insights
 			// Text colors
 			Set("SoundDashboard.TimingOutTextColor", FLinearColor(1.0f, 1.0f, 1.0f, 0.25f));
 
+			// Mute/Solo buttons style
+			const FSlateRoundedBoxBrush RoundedWhiteAlphaBrush(FLinearColor(1.0f, 1.0f, 1.0f, 0.1f), 5.0f);
+
+			Set("SoundDashboard.MuteSoloButton", FCheckBoxStyle(FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("TransparentCheckBox"))
+				.SetPadding(FMargin(5.0f, 2.0f, 5.0f, 2.0f))
+				.SetCheckedHoveredImage(RoundedWhiteAlphaBrush)
+				.SetUncheckedHoveredImage(RoundedWhiteAlphaBrush)
+			);
+
 			FSlateStyleRegistry::RegisterSlateStyle(*this);
 		}
 	};
