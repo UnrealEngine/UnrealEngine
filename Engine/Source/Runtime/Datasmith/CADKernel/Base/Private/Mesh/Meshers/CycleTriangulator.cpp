@@ -503,7 +503,7 @@ bool FCycleTriangulator::FindTheBestCandidateNode()
 		// check if the angle of the candidate triangle are not degenerated
 		double MinSlope;
 		double MaxSlope;
-		GetMinMax(SlopeAtStartNode, SlopeAtEndNode, MinSlope, MaxSlope);
+		FMath::GetMinMax(SlopeAtStartNode, SlopeAtEndNode, MinSlope, MaxSlope);
 		constexpr double PiMinus5 = Slope::PiSlope - Slope::FiveDegree;
 		return MinSlope < Slope::FiveDegree&& MaxSlope > PiMinus5;
 	};

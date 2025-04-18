@@ -37,7 +37,7 @@ void FModelMeshAnalyzer::BuildMesh()
 	{
 		uint32 EdgeVertexIndex0;
 		uint32 EdgeVertexIndex1;
-		GetMinMax(VertexIndex0, VertexIndex1, EdgeVertexIndex0, EdgeVertexIndex1);
+		FMath::GetMinMax(VertexIndex0, VertexIndex1, EdgeVertexIndex0, EdgeVertexIndex1);
 		uint32 EdgeHash = HashCombine(EdgeVertexIndex0, EdgeVertexIndex1);
 		Analyzer::FEdge** EdgePtr = EdgeMap.Find(EdgeHash);
 		if (EdgePtr != nullptr)

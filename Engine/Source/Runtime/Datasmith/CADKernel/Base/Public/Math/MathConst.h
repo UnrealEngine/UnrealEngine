@@ -5,32 +5,22 @@
 
 namespace UE::CADKernel
 {
+UE_DEPRECATED(5.6, "Use FMath::GetMinMax instead.");
 /**
  * Sort input A & B values into OutMin & OutMax
  */
 template<typename ValueType> const void GetMinMax(const ValueType& ValueA, const ValueType& ValueB, ValueType& OutMin, ValueType& OutMax)
 {
-	if (ValueA < ValueB)
-	{
-		OutMin = ValueA;
-		OutMax = ValueB;
-	}
-	else
-	{
-		OutMin = ValueB;
-		OutMax = ValueA;
-	}
+	FMath::GetMinMax(ValueA, ValueB, OutMin, OutMax);
 }
 
+UE_DEPRECATED(5.6, "Use FMath::GetMinMax instead.");
 /**
  * Sort input values to be Min and Max
  */
 template<typename ValueType> const void GetMinMax(ValueType& Min, ValueType& Max)
 {
-	if (Max < Min)
-	{
-		Swap(Min, Max);
-	}
+	FMath::GetMinMax(Min, Max);
 }
 
 /** Checks if value is within a range, exclusive on MinValue and MaxValue) */

@@ -1326,8 +1326,8 @@ void FGrid::FindInnerFacePoints()
 			double VMin = FirstSegmentPoint->Y;
 			double Umax = SecondSegmentPoint->X;
 			double Vmax = SecondSegmentPoint->Y;
-			GetMinMax(UMin, Umax);
-			GetMinMax(VMin, Vmax);
+			FMath::GetMinMax(UMin, Umax);
+			FMath::GetMinMax(VMin, Vmax);
 
 			// AB^AP = ABu*APv - ABv*APu
 			// AB^AP = ABu*(Pv-Av) - ABv*(Pu-Au)
@@ -1416,8 +1416,8 @@ void FGrid::FindInnerFacePoints()
 			double VMin = FirstSegmentPoint->Y;
 			double Umax = SecondSegmentPoint->X;
 			double Vmax = SecondSegmentPoint->Y;
-			GetMinMax(UMin, Umax);
-			GetMinMax(VMin, Vmax);
+			FMath::GetMinMax(UMin, Umax);
+			FMath::GetMinMax(VMin, Vmax);
 
 			// AB^AP = ABu*APv - ABv*APu
 			// AB^AP = ABu*(Pv-Av) - ABv*(Pu-Au)

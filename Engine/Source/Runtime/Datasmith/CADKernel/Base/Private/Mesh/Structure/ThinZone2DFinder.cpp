@@ -1616,7 +1616,7 @@ void FThinZoneSide::AddToEdge()
 	{
 		double UMin = EdgeSegment.GetCoordinate(ELimit::Start);
 		double UMax = EdgeSegment.GetCoordinate(ELimit::End);
-		GetMinMax(UMin, UMax);
+		FMath::GetMinMax(UMin, UMax);
 
 		if (Edge != EdgeSegment.GetEdge())
 		{
@@ -1843,7 +1843,7 @@ void FThinZoneSide::GetExistingMeshNodes(const FTopologicalFace& Face, FModelMes
 		{
 			SegmentUMin = EdgeSegment.GetCoordinate(ELimit::Start);
 			SegmentUMax = EdgeSegment.GetCoordinate(ELimit::End);
-			GetMinMax(SegmentUMin, SegmentUMax);
+			FMath::GetMinMax(SegmentUMin, SegmentUMax);
 
 			if (Edge != EdgeSegment.GetEdge())
 			{

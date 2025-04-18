@@ -351,7 +351,7 @@ void FParametricMesher::IsolateQuadFace(TArray<ParametricMesherTool::FCostToFace
 		case EQuadType::Quadrangular:
 			double LocalMinCurvature;
 			double LocalMaxCurvature;
-			GetMinMax(Face.GetCurvature(EIso::IsoU).Max, Face.GetCurvature(EIso::IsoV).Max, LocalMinCurvature, LocalMaxCurvature);
+			FMath::GetMinMax(Face.GetCurvature(EIso::IsoU).Max, Face.GetCurvature(EIso::IsoV).Max, LocalMinCurvature, LocalMaxCurvature);
 			if (LocalMaxCurvature > MeshConst::MinCurvature)
 			{
 				QuadSurfaces.Emplace(LocalMaxCurvature, &Face);
@@ -488,7 +488,7 @@ void FParametricMesher::LinkQuadSurfaceForMesh(TArray<ParametricMesherTool::FCos
 				SideIndex = Face->GetSideIndex(LocalEdgeIndex);
 				double OtherSideLength = Face->GetSideProperties()[SideIndex].Length3D;
 
-				GetMinMax(OtherSideLength, SideLength);
+				FMath::GetMinMax(OtherSideLength, SideLength);
 				if (SideLength - OtherSideLength > GeometricTolerance)
 				{
 					Face = nullptr;

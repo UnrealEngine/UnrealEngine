@@ -82,17 +82,17 @@ struct CADKERNEL_API FLinearBoundary
 
 	void SetMin(const double Coordinates)
 	{
-		GetMinMax(Coordinates, Max, Min, Max);
+		FMath::GetMinMax(Coordinates, Max, Min, Max);
 	}
 
 	void SetMax(const double Coordinates)
 	{
-		GetMinMax(Min, Coordinates, Min, Max);
+		FMath::GetMinMax(Min, Coordinates, Min, Max);
 	}
 
 	void Set(const double InUMin = 0., const double InUMax = 1.)
 	{
-		GetMinMax(InUMin, InUMax, Min, Max);
+		FMath::GetMinMax(InUMin, InUMax, Min, Max);
 	}
 
 	/**
@@ -175,7 +175,7 @@ struct CADKERNEL_API FLinearBoundary
 
 	void ExtendTo(double MinCoordinate, double MaxCoordinate)
 	{
-		GetMinMax(MinCoordinate, MaxCoordinate);
+		FMath::GetMinMax(MinCoordinate, MaxCoordinate);
 		Min = FMath::Min(Min, MinCoordinate);
 		Max = FMath::Max(Max, MaxCoordinate);
 	}

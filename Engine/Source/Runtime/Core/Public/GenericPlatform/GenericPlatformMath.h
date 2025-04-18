@@ -1132,6 +1132,36 @@ struct FGenericPlatformMath
 		return CurMax;
 	}
 
+	/**
+	 * Sort input A & B values into OutMin & OutMax
+	 */
+	template< class T >
+	static constexpr FORCEINLINE void GetMinMax(const T& A, const T& B, T& OutMin, T& OutMax)
+	{
+		if (A < B)
+		{
+			OutMin = A;
+			OutMax = B;
+		}
+		else
+		{
+			OutMin = B;
+			OutMax = A;
+		}
+	}
+
+	/**
+	 * Sort input values to be Min and Max
+	 */
+	template< class T >
+	static constexpr FORCEINLINE void GetMinMax(T& Min, T& Max)
+	{
+		if (Max < Min)
+		{
+			Swap(Min, Max);
+		}
+	}
+
 	[[nodiscard]] static constexpr FORCEINLINE int32 CountBits(uint64 Bits)
 	{
 		// https://en.wikipedia.org/wiki/Hamming_weight
