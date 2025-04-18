@@ -13,6 +13,34 @@ namespace UE::Dataflow::Private
 	class FVariablesOverridesDetails;
 }
 
+namespace UE::Dataflow::InstanceUtils::Private
+{
+	// need to be in the header to be used by the templated structure override methods
+	template<typename T, typename TWriteElementFunction>
+	bool OverrideVariableArray(FInstancedPropertyBag& Variables, FName VariableName, const TArray<T>& Values, const TWriteElementFunction& WriteElementFunction, TArray<FGuid>& InOutOverrideGuids)
+	{
+		if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+		{
+			if (FPropertyBagArrayRef* ArrayRef = Variables.GetMutableArrayRef(*Desc).TryGetValue())
+			{
+				bool bSuccess = true;
+				ArrayRef->EmptyValues();
+				ArrayRef->AddValues(Values.Num());
+				for (int32 Idx = 0; Idx < Values.Num(); ++Idx)
+				{
+					bSuccess &= (WriteElementFunction(*ArrayRef, Idx, Values[Idx]) == EPropertyBagResult::Success);
+				}
+				if (bSuccess)
+				{
+					InOutOverrideGuids.AddUnique(Desc->ID);
+				}
+				return bSuccess;
+			}
+		}
+		return false;
+	}
+}
+
 class UDataflow;
 struct FDataflowInstance;
 
@@ -27,6 +55,10 @@ struct FDataflowVariableOverrides
 	GENERATED_USTRUCT_BODY();
 
 	DATAFLOWENGINE_API FDataflowVariableOverrides(FDataflowInstance* InOwner = nullptr);
+
+	// prevent the copy constructor to avoid having a copy with the same owner
+	// use the assignment operator instead on a newly created FDataflowVariableOverrides with the right owner to copy its content over 
+	DATAFLOWENGINE_API FDataflowVariableOverrides(const FDataflowVariableOverrides& Other) = delete;
 
 	DATAFLOWENGINE_API FDataflowVariableOverrides& operator=(const FDataflowVariableOverrides& Other);
 
@@ -88,6 +120,33 @@ struct FDataflowVariableOverrides
 
 	/** override a dataflow String variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableString(FName VariableName, const TArray<FString>& Values);
+
+	template <typename T>
+	bool OverrideVariableStruct(FName VariableName, const T& Value)
+	{
+		if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+		{
+			if (Variables.SetValueStruct(VariableName, Value) == EPropertyBagResult::Success)
+			{
+				OverriddenVariableGuids.AddUnique(Desc->ID);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	template <typename T>
+	bool OverrideVariableStructArray(FName VariableName, const TArray<T>& Values)
+	{
+		using namespace UE::Dataflow::InstanceUtils::Private;
+
+		auto WriteStructValue = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, const T& Value)
+			{
+				return ArrayRef.SetValueStruct(Idx, Value);
+			};
+
+		return OverrideVariableArray(Variables, VariableName, Values, WriteStructValue, OverriddenVariableGuids);
+	}
 
 #if WITH_EDITOR
 

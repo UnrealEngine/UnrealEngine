@@ -107,33 +107,6 @@ namespace UE::Dataflow::InstanceUtils
 		}
 		return TerminalNodeNames;
 	}
-
-	namespace Private
-	{
-		template<typename T, typename TWriteElementFunction>
-		bool OverrideVariableArray(FInstancedPropertyBag& Variables, FName VariableName, const TArray<T>& Values, const TWriteElementFunction& WriteElementFunction, TArray<FGuid>& InOutOverrideGuids)
-		{
-			if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
-			{
-				if (FPropertyBagArrayRef* ArrayRef = Variables.GetMutableArrayRef(*Desc).TryGetValue())
-				{
-					bool bSuccess = true;
-					ArrayRef->EmptyValues();
-					ArrayRef->AddValues(Values.Num());
-					for (int32 Idx = 0; Idx < Values.Num(); ++Idx)
-					{
-						bSuccess &= (WriteElementFunction(*ArrayRef, Idx, Values[Idx]) == EPropertyBagResult::Success);
-					}
-					if (bSuccess)
-					{
-						InOutOverrideGuids.AddUnique(Desc->ID);
-					}
-					return bSuccess;
-				}
-			}
-			return false;
-		}
-	}
 }
 
 
