@@ -36,6 +36,11 @@ void FMovieGraphImagePassBase::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> 
 
 FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateReference& InViewStateRef) const
 {
+	return CreateViewInitOptions(InCameraInfo, InViewFamily, InViewStateRef.GetReference());
+}
+
+FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateInterface* InViewStateInterface) const
+{
 	check(InViewFamily);
 
 	FIntPoint RenderResolution = InViewFamily->RenderTarget->GetSizeXY();
@@ -56,14 +61,12 @@ FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::
 		FPlane(0, 1, 0, 0),
 		FPlane(0, 0, 0, 1));
 
-	ViewInitOptions.SceneViewStateInterface = InViewStateRef.GetReference();
+	ViewInitOptions.SceneViewStateInterface = InViewStateInterface;
 	ViewInitOptions.FOV = InCameraInfo.ViewInfo.FOV;
 	ViewInitOptions.DesiredFOV = InCameraInfo.ViewInfo.FOV;
 	
 	return ViewInitOptions;
 }
-
-
 
 FSceneView* FMovieGraphImagePassBase::CreateSceneView(const FSceneViewInitOptions& InInitOptions, TSharedRef<FSceneViewFamilyContext> InViewFamily, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const
 {
@@ -504,7 +507,7 @@ void FMovieGraphImagePassBase::PostRendererSubmission(
 			AccumulateFunction(MoveTemp(PixelData), InSampleState, AccumulationArgs);
 
 			// We have to defer clearing the accumulator until after sample accumulation has finished
-			if (AccumulationArgs->bIsLastSample)
+			if (InSampleState.bFetchFromAccumulator)
 			{
 				// Final sample has now been executed, free the accumulator for reuse.
 				AccumulationArgs->AccumulatorInstance->SetIsActive(false);
@@ -596,7 +599,7 @@ TFunction<void(TUniquePtr<FImagePixelData>&&)> FMovieGraphImagePassBase::MakeFor
 			AccumulateFunction(MoveTemp(PixelData), InSampleState, AccumulationArgs);
 
 			// We have to defer clearing the accumulator until after sample accumulation has finished
-			if (AccumulationArgs->bIsLastSample)
+			if (InSampleState.bFetchFromAccumulator)
 			{
 				// Final sample has now been executed, free the accumulator for reuse.
 				AccumulationArgs->AccumulatorInstance->SetIsActive(false);
@@ -619,11 +622,6 @@ TSharedRef<::MoviePipeline::IMoviePipelineAccumulationArgs> FMovieGraphImagePass
 	AccumulationArgs->OutputMerger = InGraphRenderer->GetOwningGraph()->GetOutputMerger();
 	AccumulationArgs->ImageAccumulator = StaticCastSharedPtr<FImageOverlappedAccumulator>(AccumulatorInstance->Accumulator);
 	AccumulationArgs->AccumulatorInstance = SampleAccumulatorPool->GetAccumulatorInstance_GameThread<FImageOverlappedAccumulator>(InSampleState.TraversalContext.Time.OutputFrameNumber, InSampleState.TraversalContext.RenderDataIdentifier);
-	
-	const bool bFirstSpatialSample = InSampleState.TraversalContext.Time.SpatialSampleIndex == 0;
-	const bool bLastSpatialSample = InSampleState.TraversalContext.Time.SpatialSampleIndex == InSampleState.TraversalContext.Time.SpatialSampleCount - 1;
-	AccumulationArgs->bIsFirstSample = InSampleState.TraversalContext.Time.bIsFirstTemporalSampleForFrame && bFirstSpatialSample;
-	AccumulationArgs->bIsLastSample = InSampleState.TraversalContext.Time.bIsLastTemporalSampleForFrame && bLastSpatialSample;
 
 	return AccumulationArgs;
 }
@@ -767,7 +765,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 			));
 		}
 				
-		const FIntPoint TileSize = SampleStatePayload->BackbufferResolution;
+		const FIntPoint TileSize = SampleStatePayload->UnpaddedTileSize;
 		const FIntPoint OverlappedPad = SampleStatePayload->OverlappedPad;
 		const FIntPoint OverlappedOffset = SampleStatePayload->OverlappedOffset;
 		const FVector2D OverlappedSubpixelShift = SampleStatePayload->OverlappedSubpixelShift;

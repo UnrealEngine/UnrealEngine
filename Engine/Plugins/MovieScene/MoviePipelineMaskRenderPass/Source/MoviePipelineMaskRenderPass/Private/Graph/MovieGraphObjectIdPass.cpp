@@ -55,7 +55,7 @@ namespace UE::MovieGraph
 		
 		const TSharedRef<FMovieGraphObjectIdMaskSampleAccumulationArgs> ObjectIdArgs = StaticCastSharedRef<FMovieGraphObjectIdMaskSampleAccumulationArgs>(InAccumulatorArgs);
 
-		const TSharedPtr<IMovieGraphOutputMerger, ESPMode::ThreadSafe> OutputMergerPin = ObjectIdArgs->OutputMerger;
+		const TSharedPtr<IMovieGraphOutputMerger, ESPMode::ThreadSafe> OutputMergerPin = ObjectIdArgs->OutputMerger.Pin();
 		if (!OutputMergerPin.IsValid())
 		{
 			return;
@@ -76,9 +76,7 @@ namespace UE::MovieGraph
 
 		const TSharedPtr<FMaskOverlappedAccumulator, ESPMode::ThreadSafe> AccumulatorPin = StaticCastWeakPtr<FMaskOverlappedAccumulator>(ObjectIdArgs->ImageAccumulator).Pin();
 
-		// TODO: Need a way to detect if this is the first tile *in addition to* the first temporal sample
-		// For the first sample in a new output, we allocate memory
-		if (SampleStatePayload->TraversalContext.Time.bIsFirstTemporalSampleForFrame)
+		if (!AccumulatorPin->bIsInitialized)
 		{
 			LLM_SCOPE_BYNAME(TEXT("MoviePipeline/ImageAccumulatorInitMemory"));
 			
@@ -174,7 +172,7 @@ namespace UE::MovieGraph
 				TUniquePtr<TImagePixelData<FLinearColor>> FinalPixelData = MakeUnique<TImagePixelData<FLinearColor>>(FIntPoint(FullSizeX, FullSizeY), MoveTemp(OutputLayers[Index]), NewPayload);
 
 				// Send each layer to the Output Builder
-				ObjectIdArgs->OutputMerger->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(FinalPixelData));
+				OutputMergerPin->OnCompleteRenderPassDataAvailable_AnyThread(MoveTemp(FinalPixelData));
 			}
 			
 			// Free the memory in the accumulator now that we've extracted all
@@ -189,7 +187,7 @@ FMovieGraphObjectIdPass::FMovieGraphObjectIdPass()
 
 void FMovieGraphObjectIdPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, TWeakObjectPtr<UMovieGraphImagePassBaseNode> InRenderPassNode, const FMovieGraphRenderPassLayerData& InLayer)
 {
-	FMovieGraphImagePassBase::Setup(InRenderer, InRenderPassNode, InLayer);
+	FMovieGraphDeferredPass::Setup(InRenderer, InRenderPassNode, InLayer);
 
 	LayerData = InLayer;
 
@@ -227,13 +225,6 @@ void FMovieGraphObjectIdPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 		check(ObjectIdNode);
 		UpdateManifestAccelerationData(AccelData, ObjectIdNode->IdType);
 	}
-	
-	SceneViewState.Allocate(InRenderer->GetWorld()->GetFeatureLevel());
-
-	// The InRenderPassNode is not initialized with user's config. Use InLayer to 
-	// initialize the frames to delay for post submission.
-	UMovieGraphRenderPassNode* RenderPassNode = InLayer.RenderPassNode.Get();
-	FramesToDelayPostSubmission = RenderPassNode ? RenderPassNode->GetCoolingDownFrameCount() : 0;
 }
 
 void FMovieGraphObjectIdPass::Teardown()

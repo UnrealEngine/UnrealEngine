@@ -1421,5 +1421,20 @@ namespace UE
 
 			return FVector2f(HaltonOffsetX-0.5, HaltonOffsetY-0.5);
 		}
+
+		FIntPoint ScaleResolutionByOverscan(const float OverscanPercentage, const FIntPoint& InOutputResolution)
+		{
+			const float ClampedOverscanPercentage = FMath::Clamp(OverscanPercentage, 0.0f, 1.0f);
+			FIntPoint EffectiveResolution(InOutputResolution);
+			if (ClampedOverscanPercentage > 0.f)
+			{
+				const float Scale = 1.f + ClampedOverscanPercentage;
+				EffectiveResolution.X = FMath::CeilToInt(static_cast<float>(EffectiveResolution.X) * Scale);
+				EffectiveResolution.Y = FMath::CeilToInt(static_cast<float>(EffectiveResolution.Y) * Scale);
+			}
+
+			return EffectiveResolution;
+		}
+
 	}
 }

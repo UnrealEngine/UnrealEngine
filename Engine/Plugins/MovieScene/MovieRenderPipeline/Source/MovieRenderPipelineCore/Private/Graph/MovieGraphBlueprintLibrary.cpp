@@ -477,7 +477,7 @@ FIntPoint UMovieGraphBlueprintLibrary::GetOverscannedResolution(UMovieGraphEvalu
     	}
     }
     
-	return UMoviePipelineBlueprintLibrary::ScaleResolutionByOverscan(RescaledOverscan, DesiredOutputResolution);
+	return UE::MoviePipeline::ScaleResolutionByOverscan(RescaledOverscan, DesiredOutputResolution);
 }
 
 FIntPoint UMovieGraphBlueprintLibrary::GetBackbufferResolution(UMovieGraphEvaluatedConfig* InEvaluatedGraph, float DefaultOverscan, float CameraAspectRatio)

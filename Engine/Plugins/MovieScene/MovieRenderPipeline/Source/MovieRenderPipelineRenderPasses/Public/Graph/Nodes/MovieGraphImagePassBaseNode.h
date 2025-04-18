@@ -70,7 +70,21 @@ public:
 
 	/** Whether this pass allows other passes to be composited on it. */
 	virtual bool GetAllowsCompositing() const { return true; }
+	
+	/** Are we using high resolution tiling? */
+	virtual bool GetEnableHighResolutionTiling() const { return false; }
 
+	/** If using high resolution tiling, how many tiles are being rendered? If not using tiling should be (1, 1). */
+	virtual FIntPoint GetTileCount() const { return FIntPoint(1, 1); }
+	
+	/** If using high resolution tiling, what percentage of overlap should be used between tiles? 0-100 scale. */
+	virtual float GetTileOverlapPercentage() const { return 0.f; }
+	
+	/** If using high resolution tiling, should each tile be paged to system memory after rendering? */
+	virtual bool GetEnablePageToSystemMemory() const { return false; }
+	
+	/** If using high resolution tiling, do we keep a unique scene view history for each tile? */
+	virtual bool GetEnableHistoryPerTile() const { return false; }
 protected:
 	// Note: Since *individual* show flags are overridden instead of the entire ShowFlags property, manually set to
 	// overridden so the traversal picks the changes up (otherwise they will be ignored).

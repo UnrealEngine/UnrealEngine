@@ -196,8 +196,6 @@ private:
 	// Give the graph BP library access to shared utility methods
 	friend class UMovieGraphBlueprintLibrary;
 
-	/** Scales the specified resolution by the specified overscan amount, performing appropriate clamping and rounding */
-	static FIntPoint ScaleResolutionByOverscan(const float OverscanPercentage, const FIntPoint& InOutputResolution);
 
 	/** Get the current cine camera in use, or nullptr if there is none. */
 	static UCineCameraComponent* Utility_GetCurrentCineCamera(const UWorld* InWorld);

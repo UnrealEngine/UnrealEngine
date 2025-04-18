@@ -121,7 +121,10 @@ void FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(UMoviePipelineExecuto
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("TemporalSampleCount"), ShotRenderTelemetry.TemporalSampleCount));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SpatialSampleCount"), ShotRenderTelemetry.SpatialSampleCount));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("RenderLayerCount"), ShotRenderTelemetry.RenderLayerCount));
-	
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HighResTileCount"), ShotRenderTelemetry.HighResTileCount));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("HighResOverlap"), ShotRenderTelemetry.HighResOverlap));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("PageToSystemMemory"), ShotRenderTelemetry.bUsesPageToSystemMemory));
+
 	FEngineAnalytics::GetProvider().RecordEvent(TEXT("MoviePipeline.BeginShotRender"), EventAttributes);
 }
 

@@ -23,6 +23,8 @@ public:
 	virtual EViewModeIndex GetViewModeIndex() const override;
 	virtual bool GetAllowsShowFlagsCustomization() const override;
 	virtual bool GetAllowsCompositing() const override;
+	virtual int32 GetNumSpatialSamples() const override { return SpatialSampleCount; }
+	virtual int32 GetNumSpatialSamplesDuringWarmUp() const  override { return 0; }
 	// ~UMovieGraphImagePassBaseNode Interface
 
 	// UMovieGraphNode Interface
@@ -47,18 +49,28 @@ protected:
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_SpatialSampleCount : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_IdType : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bIncludeTranslucentObjects : 1;
 
+	/**
+	* How many sub-pixel jitter renders should we do per temporal sample? This can be used to achieve high
+	* sample counts without Temporal Sub-Sampling (allowing high sample counts without motion blur being enabled).
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (UIMin = 1, ClampMin = 1), Category = "Settings", meta = (EditCondition = "bOverride_SpatialSampleCount"))
+	int32 SpatialSampleCount = 1;
+
 	/** How objects are grouped together within the Cryptomatte. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", DisplayName = "ID Type", meta = (EditCondition="bOverride_IdType"))
-	EMoviePipelineObjectIdPassIdType IdType;
+	EMoviePipelineObjectIdPassIdType IdType = EMoviePipelineObjectIdPassIdType::Full;
 
 	/** If true, translucent objects will be included in the ObjectId pass (but as an opaque layer due to limitations). False will omit translucent objects. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition="bOverride_bIncludeTranslucentObjects"))
-	bool bIncludeTranslucentObjects;
+	bool bIncludeTranslucentObjects = false;
 
 private:
 	/**

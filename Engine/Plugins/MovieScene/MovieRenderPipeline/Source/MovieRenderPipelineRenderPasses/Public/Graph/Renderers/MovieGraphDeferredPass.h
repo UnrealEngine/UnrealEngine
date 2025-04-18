@@ -27,15 +27,21 @@ namespace UE::MovieGraph::Rendering
 		// End FMovieGraphImagePassBase
 			
 	protected:
+		bool HasRenderResourceParametersChanged(const FIntPoint& AccumulatorResolution, const FIntPoint& BackbufferResolution) const;
 		virtual void PostRendererSubmission(const UE::MovieGraph::FMovieGraphSampleState& InSampleState, const UE::MovieGraph::DefaultRenderer::FRenderTargetInitParams& InRenderTargetInitParams, FCanvas& InCanvas, const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo) const override;
+		virtual FSceneViewStateInterface* GetSceneViewState(UMovieGraphImagePassBaseNode* ParentNodeThisFrame, int32_t TileX, int32_t TileY);
+
 	protected:
 		FMovieGraphRenderPassLayerData LayerData;
 
 		/** Unique identifier passed in GatherOutputPasses and with each render that identifies the data produced by this renderer. */
 		FMovieGraphRenderDataIdentifier RenderDataIdentifier;
 
-		// Scene View history used by the renderer 
+		UE_DEPRECATED(5.6, "SceneViewState is no longer used. Use SceneViewStates instead with reference at FIntPoint(0,0).")
 		FSceneViewStateReference SceneViewState;
+
+		// Scene View history used by the renderer. When using an auto-exposure pass it'll use (-1, -1), otherwise one-per tile (and one at 0,0 if not using tiling).
+		TMap<FIntPoint, FSceneViewStateReference> SceneViewStates;
 
 		// The number of frames to delay to send frames from SubmissionQueue to post-render submission.
 		int32 FramesToDelayPostSubmission;
@@ -45,5 +51,13 @@ namespace UE::MovieGraph::Rendering
 
 		// FIFO queue of rendered frames. It allows frames to be sent to post-render submission with a delay if needed (e.g., when temporal denoising is used with path tracers).  
 		TQueue<FMovieGraphPostRendererSubmissionParams> SubmissionQueue;
+
+		// Did we initialize a auto-exposure sceneview history during setup?
+		bool bHasAutoExposurePass = false;
+
+		// Track the last Accumulator resolution we used, so that we can detect when it is changed and log that information.
+		FIntPoint PrevAccumulatorResolution;
+		// Track the last backbuffer resolution we used, so that we can detect when it is changed and log that information.
+		FIntPoint PrevBackbufferResolution;
 	}; 
 }

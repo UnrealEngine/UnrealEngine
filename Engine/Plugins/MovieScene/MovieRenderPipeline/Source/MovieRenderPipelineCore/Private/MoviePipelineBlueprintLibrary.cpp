@@ -927,7 +927,7 @@ FIntPoint UMoviePipelineBlueprintLibrary::GetOverscannedResolution(const UMovieP
 		const UMoviePipelineCameraSetting* CameraSettings = Cast<const UMoviePipelineCameraSetting>(FindOrGetDefaultSettingForShot(UMoviePipelineCameraSetting::StaticClass(), InPrimaryConfig, InPipelineExecutorShot));
 		check(CameraSettings);
 		const float Overscan = CameraSettings->bOverrideCameraOverscan ? CameraSettings->OverscanPercentage : InDefaultOverscan;
-		return ScaleResolutionByOverscan(Overscan, DesiredOutputResolution);
+		return UE::MoviePipeline::ScaleResolutionByOverscan(Overscan, DesiredOutputResolution);
 	}
 
 	return FIntPoint();
@@ -971,19 +971,6 @@ FIntRect UMoviePipelineBlueprintLibrary::GetOverscanCropRectangle(const UMoviePi
 	return FIntRect();
 }
 
-FIntPoint UMoviePipelineBlueprintLibrary::ScaleResolutionByOverscan(const float OverscanPercentage, const FIntPoint& InOutputResolution)
-{
-	const float ClampedOverscanPercentage = FMath::Clamp(OverscanPercentage, 0.0f, 1.0f);
-	FIntPoint EffectiveResolution(InOutputResolution);
-	if (ClampedOverscanPercentage > 0.f)
-	{
-		const float Scale = 1.f + ClampedOverscanPercentage;
-		EffectiveResolution.X = FMath::CeilToInt(static_cast<float>(EffectiveResolution.X) * Scale);
-		EffectiveResolution.Y = FMath::CeilToInt(static_cast<float>(EffectiveResolution.Y) * Scale);
-	}
-
-	return EffectiveResolution;
-}
 
 UCineCameraComponent* UMoviePipelineBlueprintLibrary::Utility_GetCurrentCineCamera(const UWorld* InWorld)
 {

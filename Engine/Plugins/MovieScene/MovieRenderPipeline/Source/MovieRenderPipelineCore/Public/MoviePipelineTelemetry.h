@@ -35,6 +35,9 @@ struct MOVIERENDERPIPELINECORE_API FMoviePipelineShotRenderTelemetry
 	int32 TemporalSampleCount = 0;
 	int32 SpatialSampleCount = 0;
 	int32 RenderLayerCount = 0;
+	int32 HighResTileCount = 0;
+	float HighResOverlap = 0;
+	bool bUsesPageToSystemMemory = false;
 
 	// Note: If adding an entry here, make sure to also update FMoviePipelineTelemetry::SendBeginShotRenderTelemetry()
 	// Also remember to track the telemetry in both the graph and legacy.

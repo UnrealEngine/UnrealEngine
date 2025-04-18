@@ -420,6 +420,9 @@ namespace UE::MovieGraph
 		/** The backbuffer resolution of this render resource (ie: the resolution the sample was rendered at). Includes overscan and tiling */
 		FIntPoint BackbufferResolution;
 
+		/** The size of a tile without padding (ie: OverscannedResolution/TileCount) */
+		FIntPoint UnpaddedTileSize;
+
 		/** 
 		* The resolution the accumulation buffer is accumulating at. This may be different than our 
 		* backbuffer resolution (due to tiling), and our final output resolution (due to overscan + crop). 
