@@ -63,7 +63,6 @@ public class SplashActivity extends Activity
 
 		boolean ShouldHideUI = false;
 		boolean UseDisplayCutout = false;
-		boolean IsShipping = false;
 		boolean UseExternalFilesDir = false;
 		try {
 			ApplicationInfo ai = pm.getApplicationInfo(packageName, PackageManager.GET_META_DATA);
@@ -76,11 +75,6 @@ public class SplashActivity extends Activity
 			if(bundle.containsKey("com.epicgames.unreal.GameActivity.bUseDisplayCutout"))
 			{
 				UseDisplayCutout = bundle.getBoolean("com.epicgames.unreal.GameActivity.bUseDisplayCutout");
-			}
-			if (bundle.containsKey("com.epicgames.unreal.GameActivity.BuildConfiguration"))
-			{
-				String Configuration = bundle.getString("com.epicgames.unreal.GameActivity.BuildConfiguration");
-				IsShipping = Configuration.equals("Shipping");
 			}
 			if (bundle.containsKey("com.epicgames.unreal.GameActivity.bUseExternalFilesDir"))
             {

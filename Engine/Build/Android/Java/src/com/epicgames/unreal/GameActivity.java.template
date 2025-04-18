@@ -259,6 +259,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 //$${gameActivityImplementsAdditions}$$
 															ComponentCallbacks2
 {
+	public static final boolean IS_SHIPPING_CONFIG = $${gameActivityIsShippingConfig}$$;
+	
 	public int VersionCode = 0;
 	public String VersionName = "Unknown";
 	public static int targetSdkVersion = 0;
@@ -754,7 +756,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 			gameControllerManager.onStart();
 		}
 
-		if (!BuildConfiguration.equals("Shipping"))
+		if (!IS_SHIPPING_CONFIG)
 		{
 			// Create console command broadcast listener
 			Log.debug( "Creating console command broadcast listener");
@@ -995,7 +997,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		if (bUseExternalFilesDir)
 		{
 			BaseDirectory = getExternalFilesDir(null).getAbsolutePath();
-			if (BuildConfiguration.equals("Shipping"))
+			if (IS_SHIPPING_CONFIG)
 			{
 				BaseDirectory = getFilesDir().getAbsolutePath();
 			}
@@ -2656,7 +2658,7 @@ Trace.endSection();
 		String SaveWarning = "";
 
 		// commandline flag may be used to skip dialog if not a shipping build
-		boolean bIgnoreDialog = !BuildConfiguration.equals("Shipping")  // !nativeIsShippingBuild()
+		boolean bIgnoreDialog = !IS_SHIPPING_CONFIG  // !nativeIsShippingBuild()
 								&& CommandLineFlags.containsKey("noconfigrulesdialog");
 
 		// NOTE: the "earlyrestart" variable and anything added to variables by <gameActivityPreConfigRulesParseAdditions> not included in ConfigRulesVarsCRC to invalidate cache!
@@ -3589,7 +3591,7 @@ Trace.endSection();  // WriteCache
 		SystemInfo_DumpLog();
 
 		// check for commandline requests (non-cached!) if not Shipping
-		if (!BuildConfiguration.equals("Shipping") && CommandLineFlags.containsKey("crvars"))
+		if (!IS_SHIPPING_CONFIG && CommandLineFlags.containsKey("crvars"))
 		{
 			String values = CommandLineFlags.get("crvars");
 			ArrayList<String> pairs = ParseSegments(values, ',', "\"", "\"");
@@ -3785,7 +3787,7 @@ Trace.beginSection("loadLibraries");
 Trace.endSection();
 
 		// Bug with certain devices calling onCreate twice, even with singleTask set and System.exit called in onDestroy.
-		if (nativeIsShippingBuild())
+		if (IS_SHIPPING_CONFIG)
 		{
 			if (_activity != null)
 			{
@@ -3920,7 +3922,7 @@ Trace.endSection();
 			UseDisplayCutout = _extrasBundle.getString("UseDisplayCutout") != null;
 
 			String CmdLine = _extrasBundle.getString("cmdline");
-			if (CmdLine != null && !BuildConfiguration.equals("Shipping"))
+			if (CmdLine != null && !IS_SHIPPING_CONFIG)
 			{
 				CommandLineFull = CmdLine;
 			}
@@ -4008,7 +4010,7 @@ Trace.endSection();
 			}
 		}
 
-		boolean bIsShipping = nativeIsShippingBuild();
+		boolean bIsShipping = IS_SHIPPING_CONFIG;
 
 		// create splashscreen dialog (if launched by SplashActivity)
 		if (!isStandalone && _extrasBundle != null)
@@ -8750,21 +8752,9 @@ Trace.endSection();
 		// We need to decide on enabling memory tracing before loading native code.
 		try
 		{
-			if (_bundle != null)
-			{
-				if (!"Shipping".equals(BuildConfiguration))
-				{ 
-					EnableMemoryTracing(AppendDebugCommandLine(GetNotShippingCommandLine(_bundle, CommandLine)));
-				}
-			}
-			else
-			{
-				Bundle Bundle = GameApplication.getAppContext().getPackageManager().getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData;
-
-				if (!"Shipping".equals(Bundle.getString("com.epicgames.unreal.GameActivity.BuildConfiguration")))
-				{ 
-					EnableMemoryTracing(AppendDebugCommandLine(GetNotShippingCommandLine(Bundle, CommandLine)));
-				}
+			if (!IS_SHIPPING_CONFIG)
+			{ 
+				EnableMemoryTracing(AppendDebugCommandLine(GetNotShippingCommandLine(_bundle != null ? _bundle : GameApplication.getAppContext().getPackageManager().getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData, CommandLine)));
 			}
 		}
 		catch (ErrnoException | NameNotFoundException e)

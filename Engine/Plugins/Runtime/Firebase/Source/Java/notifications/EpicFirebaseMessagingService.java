@@ -399,7 +399,8 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 			queryFirebaseToken(context, projectID);
 		}
 
-		if (!Get().nativeIsShippingBuild()) {
+		if (!GameActivity.IS_SHIPPING_CONFIG)
+		{
 			Log.debug("Firebase token is " + token);
 		}
 

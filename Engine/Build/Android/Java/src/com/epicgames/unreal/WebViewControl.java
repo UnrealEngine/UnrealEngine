@@ -118,7 +118,7 @@ class WebViewControl
 			@Override
 			public void run()
 			{
-				WebView.setWebContentsDebuggingEnabled(bEnableRemoteDebugging && !GameActivity.Get().nativeIsShippingBuild());
+				WebView.setWebContentsDebuggingEnabled(bEnableRemoteDebugging && !GameActivity.IS_SHIPPING_CONFIG);
 				
 				// create the WebView
 				webView = new GLWebView(GameActivity.Get());

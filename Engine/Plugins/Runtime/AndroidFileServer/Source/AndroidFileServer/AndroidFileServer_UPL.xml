@@ -500,7 +500,7 @@ import com.epicgames.unreal.RemoteFileManager;
 		String EngineVersion = "5.0.0";
 		String ProjectName = packageName;
 		ProjectName = ProjectName.substring(ProjectName.lastIndexOf('.') + 1);
-		boolean IsShipping = false;
+		boolean IsShipping = IS_SHIPPING_CONFIG;
 		boolean UseExternalFilesDir = false;
 		boolean PublicLogFiles = false;
 		boolean AllowNetworkConnection = false;
@@ -515,11 +515,6 @@ import com.epicgames.unreal.RemoteFileManager;
 			if (bundle.containsKey("com.epicgames.unreal.GameActivity.ProjectName"))
 			{
 				ProjectName = bundle.getString("com.epicgames.unreal.GameActivity.ProjectName");
-			}
-			if (bundle.containsKey("com.epicgames.unreal.GameActivity.BuildConfiguration"))
-			{
-				String Configuration = bundle.getString("com.epicgames.unreal.GameActivity.BuildConfiguration");
-				IsShipping = Configuration.contains("Shipping");
 			}
 			if (bundle.containsKey("com.epicgames.unreal.GameActivity.bUseExternalFilesDir"))
 			{
