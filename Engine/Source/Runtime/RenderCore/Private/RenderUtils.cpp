@@ -1256,15 +1256,14 @@ RENDERCORE_API bool PlatformSupportsVelocityRendering(const FStaticShaderPlatfor
 bool DoesPlatformSupportNanite(EShaderPlatform Platform, bool bCheckForProjectSetting)
 {
 	// Nanite allowed for this project
-	if (bCheckForProjectSetting)
-	{
-		const bool bNaniteSupported = GNaniteProjectEnabled != 0;
-		if (UNLIKELY(!bNaniteSupported))
-		{
-			return false;
-		}
-	}
+	static FShaderPlatformCachedIniValue<int32> CVarPlatformNaniteProjectEnabled(TEXT("r.Nanite.ProjectEnabled"));
+	bool bIsNaniteProjectEnable = CVarPlatformNaniteProjectEnabled.Get(Platform) != 0;
 
+	if (UNLIKELY(!bIsNaniteProjectEnable))
+	{
+		return false;
+	}
+	
 	// Make sure the current platform has DDPI definitions.
 	const bool bValidPlatform = FDataDrivenShaderPlatformInfo::IsValid(Platform);
 
@@ -1397,7 +1396,7 @@ bool UseVirtualShadowMaps(EShaderPlatform ShaderPlatform)
 {
 	static const auto EnableVirtualSMCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable"));
 	const bool bVirtualShadowMapsEnabled = EnableVirtualSMCVar ? (EnableVirtualSMCVar->GetInt() != 0) : false;
-	return bVirtualShadowMapsEnabled && DoesRuntimeSupportNanite(ShaderPlatform, true /* check for atomics */, false /* check project setting */);
+	return bVirtualShadowMapsEnabled && DoesRuntimeSupportNanite(ShaderPlatform, true /* check for atomics */, true /* check project setting */);
 }
 
 bool UseVirtualShadowMaps(EShaderPlatform ShaderPlatform, const FStaticFeatureLevel FeatureLevel)
@@ -1407,13 +1406,13 @@ bool UseVirtualShadowMaps(EShaderPlatform ShaderPlatform, const FStaticFeatureLe
 
 bool DoesPlatformSupportVirtualShadowMaps(EShaderPlatform Platform)
 {
-	return DoesPlatformSupportNanite(Platform, false /* check project setting */);
+	return DoesPlatformSupportNanite(Platform);
 }
 
 bool DoesPlatformSupportNonNaniteVirtualShadowMaps(EShaderPlatform ShaderPlatform)
 {
 	static const auto EnableCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.NonNaniteVSM"));
-	return EnableCVar->GetInt() != 0 && DoesPlatformSupportNanite(ShaderPlatform, false /* check project setting */);
+	return EnableCVar->GetInt() != 0 && DoesPlatformSupportNanite(ShaderPlatform);
 }
 
 bool UseNonNaniteVirtualShadowMaps(EShaderPlatform ShaderPlatform, const FStaticFeatureLevel FeatureLevel)
@@ -2201,10 +2200,16 @@ bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform)
 	return !IsMobilePlatform(ShaderPlatform) && !IsForwardShadingEnabled(ShaderPlatform) && !IsStaticLightingAllowed();
 }
 
+
+bool DoesProjectSupportLumenGI(EShaderPlatform Platform)
+{
+	static FShaderPlatformCachedIniValue<int32> CVarLumenSupported(TEXT("r.Lumen.Supported"));
+	return CVarLumenSupported.Get(Platform) != 0;
+}
+
 bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck)
 {
-	static IConsoleVariable* CVarLumenSupported = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Supported"));
-	const bool bLumenSupported = CVarLumenSupported->GetInt() != 0;
+	bool bLumenSupported = DoesProjectSupportLumenGI(Platform);
 
 	static IConsoleVariable* CVarLumenSupportedSM5 = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Supported.SM5"));
 	const bool bLumenSupportedSM5 = CVarLumenSupportedSM5->GetInt() != 0;

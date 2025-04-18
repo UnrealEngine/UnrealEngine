@@ -576,8 +576,9 @@ inline bool IsStaticLightingAllowed()
 // Returns 'true' when first person primitives are tagged in the GBuffer.
 RENDERCORE_API bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform);
 
-extern RENDERCORE_API bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck = false);
+RENDERCORE_API bool DoesProjectSupportLumenGI(EShaderPlatform Platform);
 
+extern RENDERCORE_API bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck = false);
 extern RENDERCORE_API bool DoesProjectSupportLumenRayTracedTranslucentRefraction();
 
 RENDERCORE_API bool DoesProjectSupportExpFogMatchesVolumetricFog();

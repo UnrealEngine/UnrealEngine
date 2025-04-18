@@ -3947,8 +3947,7 @@ void GlobalBeginCompileShader(
 	}
 
 	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Supported"));
-		const bool bLumenSupported = CVar->GetInt() != 0;
+		const bool bLumenSupported = DoesProjectSupportLumenGI((EShaderPlatform)Target.Platform);
 		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_LUMEN, bLumenSupported ? 1 : 0);
 	}
 
