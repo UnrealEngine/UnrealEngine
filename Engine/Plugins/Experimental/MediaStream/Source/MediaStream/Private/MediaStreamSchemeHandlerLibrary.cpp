@@ -139,14 +139,25 @@ void FMediaStreamSchemeHandlerLibrary::SetSource(UMediaStream* InMediaStream, co
 		return;
 	}
 
-	FProperty* Property = InMediaStream->GetClass()->FindPropertyByName( UMediaStream::GetSourcePropertyName() );
+	FProperty* Property = InMediaStream->GetClass()->FindPropertyByName(UMediaStream::GetSourcePropertyName());
+	UObject* Outer = InMediaStream->GetOuter();
 
 	InMediaStream->PreEditChange(Property);
+
+	if (Outer)
+	{
+		Outer->PreEditChange(Property);
+	}
 
 	InMediaStream->SetSource(FMediaStreamSchemeHandlerManager::Get().CreateSource(InMediaStream, InScheme, InPath));
 
 	FPropertyChangedEvent Event(Property, EPropertyChangeType::Interactive, {InMediaStream});
 	InMediaStream->PostEditChangeProperty(Event);
+
+	if (Outer)
+	{
+		Outer->PostEditChangeProperty(Event);
+	}
 }
 
 void FMediaStreamSchemeHandlerLibrary::SetSource(TWeakObjectPtr<UMediaStream> InMediaStreamWeak, const FName& InScheme, const FString& InPath)

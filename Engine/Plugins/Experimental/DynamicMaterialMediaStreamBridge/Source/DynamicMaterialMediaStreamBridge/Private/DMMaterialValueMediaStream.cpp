@@ -184,6 +184,11 @@ void UDMMaterialValueMediaStream::PostEditChangeProperty(FPropertyChangedEvent& 
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
+	if (InPropertyChangedEvent.GetMemberPropertyName() == UMediaStream::GetSourcePropertyName())
+	{
+		Update(this, EDMUpdateType::RefreshDetailView);
+	}
+
 	UpdatePlayer();
 }
 
