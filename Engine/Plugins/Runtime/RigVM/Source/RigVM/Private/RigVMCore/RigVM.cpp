@@ -1559,7 +1559,7 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 			return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
 		}
 
-		Context.CurrentVMMemory = GetInstanceMemory(Context);
+		Context.UpdateInstanceMemory(GetLiteralMemory());
 
 		if (ByteCode.HasPublicContextAssetPath())
 		{

@@ -791,6 +791,17 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 		CachedMemoryHandles.Reset();
 		LazyBranchExecuteState.Reset();
 	}
+	
+	void UpdateInstanceMemory(FRigVMMemoryStorageStruct* InLiteralMemory)
+	{
+		if(CurrentVMMemory.IsEmpty())
+		{
+			CurrentVMMemory.SetNumUninitialized(3);
+		}
+		CurrentVMMemory[0] = &WorkMemoryStorage;
+		CurrentVMMemory[1] = InLiteralMemory;
+		CurrentVMMemory[2] = &DebugMemoryStorage;
+	}
 
 	uint32 GetNumExecutions() const
 	{
@@ -836,7 +847,7 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 	FName CurrentEntryName = NAME_None;
 	bool bCurrentlyRunningRootEntry = false;
 
-	TArray<FRigVMMemoryStorageStruct*> CurrentVMMemory;
+	TArray<FRigVMMemoryStorageStruct*, TInlineAllocator<3>> CurrentVMMemory;
 
 #if WITH_EDITORONLY_DATA
 	// changes to the layout of cached memory array should be reflected in GetContainerIndex()
