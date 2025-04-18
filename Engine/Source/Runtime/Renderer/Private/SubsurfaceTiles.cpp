@@ -35,7 +35,6 @@ FSubsurfaceTilePassVS::FParameters GetSubsurfaceTileParameters(const FScreenPass
 	return Out;
 }
 
-
 class FClearUAVBuildIndirectDispatchBufferCS : public FGlobalShader
 {
 public:
@@ -194,12 +193,9 @@ class FSSSTileClassificationBuildListsCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER(uint32, VertexCountPerInstanceIndirect)
 		SHADER_PARAMETER(FIntPoint, TiledViewRes)
 		SHADER_PARAMETER(int, TileType)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileMaskBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectDrawArgsBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectDispatchArgsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWTileTypeCountBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSSSTileListDataBuffer)
 	END_SHADER_PARAMETER_STRUCT()
@@ -224,6 +220,36 @@ class FSSSTileClassificationBuildListsCS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FSSSTileClassificationBuildListsCS, "/Engine/Private/PostProcessSubsurfaceTile.usf", "SSSTileClassificationBuildListsCS", SF_Compute);
+
+class FSubsurfaceTileBuildIndirectDispatchArgsCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FSubsurfaceTileBuildIndirectDispatchArgsCS);
+	SHADER_USE_PARAMETER_STRUCT(FSubsurfaceTileBuildIndirectDispatchArgsCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, VertexCountPerInstanceIndirect)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectDispatchArgsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectDrawArgsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, TileTypeCountBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("TILE_CATERGORISATION_SHADER"), 1);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_TILE_SIZE"),  FSubsurfaceTiles::TileSize);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_KERNEL_SIZE"), SUBSURFACE_KERNEL_SIZE);
+
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSubsurfaceTileBuildIndirectDispatchArgsCS, "/Engine/Private/PostprocessSubsurfaceTile.usf", "SubsurfaceTileBuildIndirectDispatchArgsCS", SF_Compute);
 
 // Returns the [0, N] clamped value of the 'r.SSS.Scale' CVar.
 static float GetSubsurfaceRadiusScaleForTiling()
@@ -271,6 +297,7 @@ FSubsurfaceTiles ClassifySSSTiles(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 		Result.TileCount = Result.TileDimension.X * Result.TileDimension.Y;
 		Result.bRectPrimitive = GRHISupportsRectTopology;
 		Result.TileTypeCountBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileCountBuffer"));
+		Result.TileTypeCountSRV = GraphBuilder.CreateSRV(Result.TileTypeCountBuffer,EPixelFormat::PF_R32_UINT);
 		Result.TileIndirectDispatchBuffer = 
 			GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileIndirectDispatchBuffer"));
 		Result.TileIndirectDrawBuffer =
@@ -381,13 +408,8 @@ FSubsurfaceTiles ClassifySSSTiles(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 
 				PassParameters->View = View.GetShaderParameters();
 				PassParameters->TiledViewRes = Result.TileDimension;
-				PassParameters->VertexCountPerInstanceIndirect = GRHISupportsRectTopology ? 4 : 6;
-				PassParameters->TileMaskBuffer = GraphBuilder.CreateSRV(PassInfo.Input);
-
 				PassParameters->TileType = ToIndex(PassInfo.TileType);
-				PassParameters->RWIndirectDrawArgsBuffer = DrawIndirectParametersBufferUAV;
-				PassParameters->RWIndirectDispatchArgsBuffer = DispatchIndirectParametersBufferUAV;
-				
+				PassParameters->TileMaskBuffer = GraphBuilder.CreateSRV(PassInfo.Input);
 				PassParameters->RWTileTypeCountBuffer = GraphBuilder.CreateUAV(Result.TileTypeCountBuffer, PF_R32_UINT);
 				PassParameters->RWSSSTileListDataBuffer = GraphBuilder.CreateUAV(PassInfo.Output, PF_R32_UINT);
 
@@ -399,6 +421,18 @@ FSubsurfaceTiles ClassifySSSTiles(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 					PassParameters,
 					FComputeShaderUtils::GetGroupCount(Result.TileDimension, SHADER::GetGroupSize())
 				);
+			}
+
+			// Setup the indirect dispatch & draw arguments for All, PASSTHROUGH, and AllNonPassthrough.
+			{
+				typedef FSubsurfaceTileBuildIndirectDispatchArgsCS ARGSETUPSHADER;
+				ARGSETUPSHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<ARGSETUPSHADER::FParameters>();
+				PassParameters->VertexCountPerInstanceIndirect = GRHISupportsRectTopology ? 4 : 6;
+				PassParameters->RWIndirectDispatchArgsBuffer = DispatchIndirectParametersBufferUAV;
+				PassParameters->RWIndirectDrawArgsBuffer = DrawIndirectParametersBufferUAV;
+				PassParameters->TileTypeCountBuffer = Result.TileTypeCountSRV;
+				TShaderMapRef<ARGSETUPSHADER> ComputeShader(View.ShaderMap);
+				FComputeShaderUtils::AddPass(GraphBuilder, FRDGEventName(TEXT("SSS::BuildIndirectArgs(Dispatch & Draw)")), ComputeShader, PassParameters, FIntVector(1, 1, 1));
 			}
 		}
 	}

@@ -318,8 +318,9 @@ void SSSTileCategorisationMarkCS(uint3 DT_ID : SV_DispatchThreadID,
 	GroupMemoryBarrierWithGroupSync();
 	if (LinearIndex < 1)
 	{
-		bWriteTile.x = ContainsSSS[LinearIndex] > 0;
-		bWriteTile.y = ContainsSSS[LinearIndex + 1] ==  ContainsSSS[LinearIndex];
+		uint2 ContainsSSSResult = ContainsSSS[LinearIndex] + ContainsSSS[LinearIndex + 1];
+		bWriteTile.x = ContainsSSSResult.x > 0;
+		bWriteTile.y = ContainsSSSResult.x ==  ContainsSSSResult.y;
 	}
 #endif
 
@@ -346,14 +347,11 @@ void SSSTileCategorisationMarkCS(uint3 DT_ID : SV_DispatchThreadID,
 
 }
 
-int VertexCountPerInstanceIndirect;
 int TileType;
 StructuredBuffer<uint> TileMaskBuffer;
 
 RWBuffer<uint> RWSSSTileListData;
 RWBuffer<uint> RWTileTypeCountBuffer;
-RWBuffer<uint> RWIndirectDrawArgsBuffer;
-RWBuffer<uint> RWIndirectDispatchArgsBuffer;
 RWBuffer<uint> RWSSSTileListDataBuffer;
 
 groupshared uint SharedNumTiles;
@@ -370,21 +368,6 @@ void SSSTileClassificationBuildListsCS(
 	uint2 GroupThreadId : SV_GroupThreadID)
 {
 	const uint LinearThreadIndex = GroupThreadId.y * SUBSURFACE_TILE_SIZE + GroupThreadId.x;
-	
-	if (all(DispatchThreadId == 0))
-	{
-		const uint TileCount = 0; // Instance count will be accumulated later with locked add.
-		
-		// Indirect draw
-		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 0] = VertexCountPerInstanceIndirect;		// VertexCountPerInstance
-		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 1] = TileCount;  // InstanceCount
-		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 2] = 0;  // StartVertexLocation
-		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 3] = 0;  // StartInstanceLocation
-
-		// Indirect dispatch initialize other dimensions
-		const uint IndirectDispatchSize = TileCount;
-		WriteDispatchIndirectArgs(RWIndirectDispatchArgsBuffer, TileType, IndirectDispatchSize, 1, 1);
-	}
 
 	if (LinearThreadIndex == 0)
 	{
@@ -422,12 +405,7 @@ void SSSTileClassificationBuildListsCS(
 	// Allocate space in the tile list
 	if (LinearThreadIndex == 0 && SharedNumTiles > 0)
 	{
-		// Still need to track the total number of tiles ?.
-		uint IndexToStore = 0;
-		InterlockedAdd(RWTileTypeCountBuffer[TileType], SharedNumTiles, IndexToStore);
-
-		InterlockedAdd(RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 1], SharedNumTiles, SharedGlobalTileOffset);
-		InterlockedAdd(RWIndirectDispatchArgsBuffer[TileType * DISPATCH_INDIRECT_UINT_COUNT + 0], SharedNumTiles);
+		InterlockedAdd(RWTileTypeCountBuffer[TileType], SharedNumTiles, SharedGlobalTileOffset);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -436,6 +414,34 @@ void SSSTileClassificationBuildListsCS(
 	if (LinearThreadIndex < SharedNumTiles)
 	{
 		RWSSSTileListDataBuffer[SharedGlobalTileOffset + LinearThreadIndex] = SharedTileData[LinearThreadIndex];
+	}
+}
+
+int VertexCountPerInstanceIndirect;
+Buffer<uint> TileTypeCountBuffer;
+RWBuffer<uint> RWIndirectDrawArgsBuffer;
+RWBuffer<uint> RWIndirectDispatchArgsBuffer;
+
+[numthreads(8, 1, 1)]
+void SubsurfaceTileBuildIndirectDispatchArgsCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	if (DispatchThreadId.y == 0 && DispatchThreadId.x < SUBSURFACE_TILE_TYPE_COUNT 
+	    && (DispatchThreadId.x == SUBSURFACE_TILE_TYPE_PASSTHROUGH
+		|| DispatchThreadId.x == SUBSURFACE_TILE_TYPE_ALLNONPASSTHROUGH
+		|| DispatchThreadId.x == SUBSURFACE_TILE_TYPE_ALL))
+	{
+		uint TileType = DispatchThreadId.x;
+		const uint TileCount = TileTypeCountBuffer[TileType];
+
+		// Indirect draw
+		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 0] = VertexCountPerInstanceIndirect;  // VertexCountPerInstance
+		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 1] = TileCount;  // InstanceCount
+		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 2] = 0;  // StartVertexLocation
+		RWIndirectDrawArgsBuffer[TileType * DRAW_INDIRECT_UINT_COUNT + 3] = 0;  // StartInstanceLocation
+
+		// Indirect dispatch
+		const uint IndirectDispatchSize = TileCount;
+		WriteDispatchIndirectArgs(RWIndirectDispatchArgsBuffer, TileType, IndirectDispatchSize, 1, 1);
 	}
 }
 
