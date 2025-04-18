@@ -23,5 +23,7 @@ namespace UE::ToolWidgets::Private
 			const TAttribute<FSlateColor>& InIconColorAndOpacity,
 			const TAttribute<FText>& InText,
 			const FTextBlockStyle* InTextBlockStyle);
+
+		TAttribute<FMargin> MakeIconPaddingOverride(const TAttribute<const FSlateBrush*>& Icon, const FMargin& ButtonStylePadding, const TOptional<FMargin>& IconPadding);
 	}
 }

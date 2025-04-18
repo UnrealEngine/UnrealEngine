@@ -26,7 +26,7 @@ namespace UE::ToolWidgets::Private
 			check(InIconColorAndOpacity.IsSet() || InIconColorAndOpacity.IsBound());
 			check(InTextBlockStyle);
 
-			const bool bCanEverHaveIcon = InIcon.Get() || InIcon.IsBound();
+			const bool bCanEverHaveIcon = InIcon.IsBound() || InIcon.Get(nullptr) != nullptr;
 
 			static constexpr float DefaultIconHeight = FToolWidgetsStylePrivate::FActionButton::DefaultIconHeight;
 			static constexpr float IconTextPadding = FToolWidgetsStylePrivate::FActionButton::DefaultIconLabelSpacing;
@@ -113,6 +113,30 @@ namespace UE::ToolWidgets::Private
 			const FTextBlockStyle* TextBlockStyle = InTextBlockStyle ? InTextBlockStyle : &InActionButtonStyle->TextBlockStyle;
 
 			return MakeButtonContent(Icon, IconColorAndOpacity, InText, TextBlockStyle);
+		}
+
+		TAttribute<FMargin> MakeIconPaddingOverride(const TAttribute<const FSlateBrush*>& Icon, const FMargin& ButtonStylePadding, const TOptional<FMargin>& IconPadding)
+		{
+			if (IconPadding.IsSet())
+			{
+				if (Icon.IsBound())
+				{
+					return TAttribute<FMargin>::CreateLambda([Icon, ButtonStylePadding, IconPadding = IconPadding.GetValue()]()
+					{
+						if (Icon.Get(nullptr) != nullptr)
+						{
+							return IconPadding;
+						}
+
+						return ButtonStylePadding;
+					});
+				}
+				else if (Icon.Get(nullptr) != nullptr)
+				{
+					return IconPadding.GetValue();
+				}
+			}
+			return {};
 		}
 	}
 }

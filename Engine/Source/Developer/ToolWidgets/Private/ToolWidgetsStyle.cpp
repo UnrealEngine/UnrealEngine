@@ -137,7 +137,8 @@ namespace UE::ToolWidgets
 					.SetButtonStyle(ButtonStyle)
 					.SetButtonContentPadding(ModifyContentPadding(ButtonStyle, DefaultButtonContentPadding))
 					.SetComboButtonContentPadding(ModifyContentPadding(ButtonStyle, DefaultButtonContentPadding))
-					.SetIconButtonStyle(GetWidgetStyle<FButtonStyle>("PrimaryButtonLabelAndIcon"))
+					.SetIconNormalPadding(GetMargin("PrimaryButtonLabelAndIconNormalPadding"))
+					.SetIconPressedPadding(GetMargin("PrimaryButtonLabelAndIconPressedPadding"))
 					.SetTextBlockStyle(GetWidgetStyle<FTextBlockStyle>("PrimaryButtonText"))
 					.SetIconColorAndOpacity(FSlateColor::UseForeground());
 

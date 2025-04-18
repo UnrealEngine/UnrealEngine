@@ -75,7 +75,9 @@ void SActionButton::Construct(const FArguments& InArgs)
 		? &ActionButtonStyle->IconBrush.GetValue()
 		: TAttribute<const FSlateBrush*>();
 
-	const bool bHasIcon = Icon.Get() || Icon.IsBound();
+	const bool bCanEverHaveIcon = Icon.IsBound() || Icon.Get(nullptr) != nullptr;
+
+	const FButtonStyle* SelectedButtonStyle = bCanEverHaveIcon ? IconButtonStyle : ButtonStyle;
 
 	// Check for widget level override, then style override, otherwise get from ActionButtonType
 	const TAttribute<FSlateColor> IconColorAndOpacity =
@@ -109,7 +111,7 @@ void SActionButton::Construct(const FArguments& InArgs)
 			SAssignNew(ComboButton, SComboButton)
 			.HasDownArrow(bHasDownArrow)
 			.ContentPadding(ComboButtonContentPadding)
-			.ButtonStyle(bHasIcon ? IconButtonStyle : ButtonStyle)
+			.ButtonStyle(SelectedButtonStyle)
 			.ComboButtonStyle(ComboButtonStyle)
 			.IsEnabled(InArgs._IsEnabled)
 			.ToolTipText(InArgs._ToolTipText)
@@ -139,11 +141,13 @@ void SActionButton::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(Button, SButton)
 			.ContentPadding(ButtonContentPadding)
-			.ButtonStyle(bHasIcon ? IconButtonStyle : ButtonStyle)
+			.ButtonStyle(SelectedButtonStyle)
 			.IsEnabled(InArgs._IsEnabled)
 			.ToolTipText(InArgs._ToolTipText)
 			.HAlign(HorizontalContentAlignment)
 			.VAlign(VAlign_Center)
+			.NormalPaddingOverride(UE::ToolWidgets::Private::ActionButton::MakeIconPaddingOverride(Icon, SelectedButtonStyle->NormalPadding, ActionButtonStyle->IconNormalPadding))
+			.PressedPaddingOverride(UE::ToolWidgets::Private::ActionButton::MakeIconPaddingOverride(Icon, SelectedButtonStyle->PressedPadding, ActionButtonStyle->IconPressedPadding))
 			.OnClicked(InArgs._OnClicked)
 			[
 				ButtonContent

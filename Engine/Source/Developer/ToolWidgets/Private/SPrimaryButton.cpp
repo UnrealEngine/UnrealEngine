@@ -20,7 +20,9 @@ void SPrimaryButton::Construct(const FArguments& InArgs)
 		? &ActionButtonStyle->IconBrush.GetValue()
 		: nullptr;
 
-	const bool bHasIcon = Icon.Get() || Icon.IsBound();
+	const bool bCanEverHaveIcon = Icon.IsBound() || Icon.Get(nullptr) != nullptr;
+
+	const FButtonStyle& SelectedButtonStyle = bCanEverHaveIcon ? ActionButtonStyle->GetIconButtonStyle() : ActionButtonStyle->ButtonStyle;
 
 	// Empty/default args will resolve from the ActionButtonStyle
 	const TSharedRef<SWidget> ButtonContent =
@@ -34,11 +36,13 @@ void SPrimaryButton::Construct(const FArguments& InArgs)
 	SButton::Construct(
 		SButton::FArguments()
 		.ContentPadding(ActionButtonStyle->GetButtonContentPadding())
-		.ButtonStyle(bHasIcon ? &ActionButtonStyle->GetIconButtonStyle() : &ActionButtonStyle->ButtonStyle)
+		.ButtonStyle(&SelectedButtonStyle)
 		.IsEnabled(InArgs._IsEnabled)
 		.ToolTipText(InArgs._ToolTipText)
 		.HAlign(static_cast<EHorizontalAlignment>(ActionButtonStyle->HorizontalContentAlignment))
 		.VAlign(VAlign_Center)
+		.NormalPaddingOverride(UE::ToolWidgets::Private::ActionButton::MakeIconPaddingOverride(Icon, SelectedButtonStyle.NormalPadding, ActionButtonStyle->IconNormalPadding))
+		.PressedPaddingOverride(UE::ToolWidgets::Private::ActionButton::MakeIconPaddingOverride(Icon, SelectedButtonStyle.PressedPadding, ActionButtonStyle->IconPressedPadding))
 		.OnClicked(InArgs._OnClicked)
 		[
 			ButtonContent

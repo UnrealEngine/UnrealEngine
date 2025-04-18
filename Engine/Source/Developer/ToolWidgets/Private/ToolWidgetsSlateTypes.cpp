@@ -171,6 +171,18 @@ FActionButtonStyle& FActionButtonStyle::SetIconColorAndOpacity(const FSlateColor
 	return *this;
 }
 
+FActionButtonStyle& FActionButtonStyle::SetIconNormalPadding(const FMargin& InIconNormalPadding)
+{
+	IconNormalPadding = InIconNormalPadding;
+	return *this;
+}
+
+FActionButtonStyle& FActionButtonStyle::SetIconPressedPadding(const FMargin& InIconPressedPadding)
+{
+	IconPressedPadding = InIconPressedPadding;
+	return *this;
+}
+
 void FActionButtonStyle::UnlinkColors()
 {
 	ButtonStyle.UnlinkColors();

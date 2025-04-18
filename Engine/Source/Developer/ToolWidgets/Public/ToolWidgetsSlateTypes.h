@@ -117,6 +117,20 @@ struct FActionButtonStyle : public FSlateWidgetStyle
 	FActionButtonStyle& SetIconColorAndOpacity(const FSlateColor& InIconColorAndOpacity);
 
 	/**
+	 * If set and the button's icon is non-null, overrides the button style's additional spacing between the button's border and the content when not pressed.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+	TOptional<FMargin> IconNormalPadding;
+	FActionButtonStyle& SetIconNormalPadding(const FMargin& InIconNormalPadding);
+
+	/**
+	 * If set and the button's icon is non-null, overrides the button style's additional spacing between the button's border and the content when pressed.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Appearance")
+	TOptional<FMargin> IconPressedPadding;
+	FActionButtonStyle& SetIconPressedPadding(const FMargin& InIconPressedPadding);
+
+	/**
 	* Unlinks all colors in this style.
 	* @see FSlateColor::Unlink
 	 */

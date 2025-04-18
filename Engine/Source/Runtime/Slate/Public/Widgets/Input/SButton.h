@@ -69,7 +69,13 @@ public:
 	
 		/** Spacing between button's border and the content. */
 		SLATE_ATTRIBUTE( FMargin, ContentPadding )
-	
+
+		/** If set, overrides the button style's additional spacing between the button's border and the content when not pressed. */
+		SLATE_ATTRIBUTE( FMargin, NormalPaddingOverride )
+
+		/** If set, overrides the button style's additional spacing between the button's border and the content when pressed. */
+		SLATE_ATTRIBUTE( FMargin, PressedPaddingOverride )
+
 		/** The text to display in this button, if no custom content is specified */
 		SLATE_ATTRIBUTE( FText, Text )
 	
@@ -308,11 +314,21 @@ private:
 	/** True if this button is currently in a pressed state */
 	uint8 bIsPressed:1;
 
+	/** True if NormalPaddingAttribute is overriding the button style's normal padding */
+	uint8 bIsStyleNormalPaddingOverridden:1;
+
+	/** True if PressedPaddingAttribute is overriding the button style's pressed padding */
+	uint8 bIsStylePressedPaddingOverridden:1;
+
 private:
 	/** Optional foreground color that will be inherited by all of this widget's contents */
 	TSlateAttribute<FSlateColor> BorderForegroundColorAttribute;
 	/** Padding specified by the user; it will be combind with the button's internal padding. */
 	TSlateAttribute<FMargin> ContentPaddingAttribute;
+	/** Normal padding override specified by the user, or the button style's normal padding if not being overridden. */
+	TSlateAttribute<FMargin> NormalPaddingAttribute;
+	/** Pressed padding override specified by the user, or the button style's pressed padding if not being overridden. */
+	TSlateAttribute<FMargin> PressedPaddingAttribute;
 	/** Optional foreground color that will be inherited by all of this widget's contents */
 	TSlateAttribute<bool> AppearPressedAttribute;
 };
