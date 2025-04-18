@@ -2,7 +2,7 @@
 
 #include "MetaHumanSmoothingPreProcessor.h"
 
-#include "MetaHumanLiveLinkSourceTypes.h"
+#include "Roles/LiveLinkBasicRole.h"
 
 #include "UObject/Package.h"
 
@@ -13,19 +13,19 @@ UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::FMetaHum
 
 TSubclassOf<ULiveLinkRole> UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::GetRole() const
 {
-	return UMetaHumanLiveLinkSourceRole::StaticClass();
+	return ULiveLinkBasicRole::StaticClass();
 }
 
 bool UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::PreProcessFrame(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrame)
 {
-	const FMetaHumanLiveLinkSourceStaticData* MetaHumanLiveLinkSourceStaticData = InStaticData.Cast<FMetaHumanLiveLinkSourceStaticData>();
-	if (!ensureMsgf(MetaHumanLiveLinkSourceStaticData, TEXT("Unexpected static data type when applying MetaHuman smoothing pre-processor")))
+	const FLiveLinkBaseStaticData* LiveLinkSourceStaticData = InStaticData.Cast<FLiveLinkBaseStaticData>();
+	if (!ensureMsgf(LiveLinkSourceStaticData, TEXT("Unexpected static data type when applying MetaHuman smoothing pre-processor")))
 	{
 		return false;
 	}
 
-	FMetaHumanLiveLinkSourceFrameData* MetaHumanLiveLinkSourceFrameData = InOutFrame.Cast<FMetaHumanLiveLinkSourceFrameData>();
-	if (!ensureMsgf(MetaHumanLiveLinkSourceFrameData, TEXT("Unexpected frame data type when applying MetaHuman smoothing pre-processor")))
+	FLiveLinkBaseFrameData* LiveLinkSourceFrameData = InOutFrame.Cast<FLiveLinkBaseFrameData>();
+	if (!ensureMsgf(LiveLinkSourceFrameData, TEXT("Unexpected frame data type when applying MetaHuman smoothing pre-processor")))
 	{
 		return false;
 	}
@@ -34,7 +34,7 @@ bool UMetaHumanSmoothingPreProcessor::FMetaHumanSmoothingPreProcessorWorker::Pre
 	const double DeltaTime = Now - LastTime;
 	LastTime = Now;
 
-	return ProcessFrame(MetaHumanLiveLinkSourceStaticData->PropertyNames, MetaHumanLiveLinkSourceFrameData->PropertyValues, DeltaTime);
+	return ProcessFrame(LiveLinkSourceStaticData->PropertyNames, LiveLinkSourceFrameData->PropertyValues, DeltaTime);
 }
 
 UMetaHumanSmoothingPreProcessor::UMetaHumanSmoothingPreProcessor()
@@ -55,7 +55,7 @@ void UMetaHumanSmoothingPreProcessor::PostEditChangeChainProperty(struct FProper
 
 TSubclassOf<ULiveLinkRole> UMetaHumanSmoothingPreProcessor::GetRole() const
 {
-	return UMetaHumanLiveLinkSourceRole::StaticClass();
+	return ULiveLinkBasicRole::StaticClass();
 }
 
 ULiveLinkFramePreProcessor::FWorkerSharedPtr UMetaHumanSmoothingPreProcessor::FetchWorker()

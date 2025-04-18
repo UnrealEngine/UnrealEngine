@@ -3,7 +3,6 @@
 #pragma once
 
 #include "LiveLinkFramePreProcessor.h"
-#include "MetaHumanLiveLinkSourceTypes.h"
 #include "Engine/DataTable.h"
 #include "MetaHumanRealtimeSmoothing.h"
 
