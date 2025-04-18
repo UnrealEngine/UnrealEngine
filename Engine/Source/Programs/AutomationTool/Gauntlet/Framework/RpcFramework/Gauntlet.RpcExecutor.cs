@@ -786,7 +786,7 @@ namespace Gauntlet
 								RpcName, ArgDesc.Name, ArgDesc.Type));
 						continue;
 					}
-					bool CastSucceeded = true;
+					bool CastSucceeded = false;
 					switch (ArgDesc.Type.ToLower())
 					{
 						case "bool":
@@ -838,7 +838,7 @@ namespace Gauntlet
 			}
 			catch (Exception Error)
 			{
-				string Message = $"CallRpc failed with following exception: {Error}";
+				string Message = $"CallRpc for: {RpcName} failed with following exception: {Error}";
 
 				Log.SuspendECErrorParsing();
 				if (InTarget.IsInvalidated())
@@ -902,7 +902,7 @@ namespace Gauntlet
         	}
         	catch (Exception Error)
         	{
-				string Message = $"CallRpc failed with following exception: {Error}";
+				string Message = $"CallRpc for: {RpcName} failed with following exception: {Error}";
 
 				Log.SuspendECErrorParsing();
 				if (InTarget.IsInvalidated())
