@@ -296,7 +296,10 @@ void FLevelViewportCommands::RegisterShowVolumeCommands()
 		if (!FoundVolumeCommand.IsValid())
 		{
 			FText DisplayName;
-			FEngineShowFlags::FindShowFlagDisplayName(VolumeName.ToString(), DisplayName);
+			if (!FEngineShowFlags::FindShowFlagDisplayName(VolumeName.ToString(), DisplayName))
+			{
+				DisplayName = VolumeClasses[VolumeClassIndex]->GetDisplayNameText();
+			}
 
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("ShowFlagName"), DisplayName);

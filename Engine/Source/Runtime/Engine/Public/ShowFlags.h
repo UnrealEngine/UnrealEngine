@@ -103,7 +103,7 @@ struct FEngineShowFlags
 	static ENGINE_API FSimpleMulticastDelegate OnCustomShowFlagRegistered;
 
 	/** Retrieve the localized display name for a named show flag */
-	static void FindShowFlagDisplayName(const FString& InName, FText& OutText)
+	static bool FindShowFlagDisplayName(const FString& InName, FText& OutText)
 	{
 		static TMap< FString, FText > LocNames;
 
@@ -142,14 +142,15 @@ struct FEngineShowFlags
 		if (OutName)
 		{
 			OutText = *OutName;
+			return true;
 		}
-		else if (FindCustomShowFlagDisplayName(InName, OutText))
+		if (FindCustomShowFlagDisplayName(InName, OutText))
 		{
+			return true;
 		}
-		else
-		{
-			OutText = FText::FromString(InName);
-		}
+
+		OutText = FText::FromString(InName);
+		return false;
 	}
 
 	/** this function defines the grouping in the editor. If a flag is not defined here it's assumed to be a postprocess flag */
