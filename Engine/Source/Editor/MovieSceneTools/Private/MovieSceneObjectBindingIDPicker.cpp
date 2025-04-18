@@ -224,7 +224,7 @@ bool FMovieSceneObjectBindingIDPicker::IsClassAllowed(const TSharedPtr<FSequence
 
 	InClass = MovieSceneHelpers::GetBoundObjectClass(BindSequence, BindingID.Guid);
 
-	if (InClass == nullptr)
+	if (InClass == nullptr || InClass == UObject::StaticClass())
 	{
 		return true;
 	}

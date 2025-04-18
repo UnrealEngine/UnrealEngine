@@ -135,6 +135,12 @@ const FSlateBrush* FPossessableModel::GetIconOverlayBrush() const
 	UMovieSceneSequence* Sequence = OwnerModel ? OwnerModel->GetSequence() : nullptr;
 	if (Sequence)
 	{
+		const FMovieScenePossessable* Possessable = Sequence->GetMovieScene()->FindPossessable(ObjectBindingID);
+		if (Possessable && Possessable->GetSpawnableObjectBindingID().IsValid())
+		{
+			return FAppStyle::GetBrush("Sequencer.ProxyIconOverlay");
+		}
+
 		if (const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
 		{
 			for (const FMovieSceneBindingReference& BindingReference : BindingReferences->GetReferences(ObjectBindingID))
@@ -164,7 +170,37 @@ const UClass* FPossessableModel::FindObjectClass() const
 			FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ObjectBindingID);
 			if (TSharedPtr<ISequencer> Sequencer = OwnerModel->GetSequencer())
 			{
-				if (UObject* Template = MovieSceneHelpers::GetObjectTemplate(OwnerModel->GetSequence(), ObjectBindingID, Sequencer->GetSharedPlaybackState()))
+				UMovieSceneSequence* Sequence = OwnerModel->GetSequence();
+				FGuid BindingID = ObjectBindingID;
+				FMovieSceneSequenceID SequenceID = Sequencer->GetFocusedTemplateID();
+
+				using VisitedKeyType = TTuple<UMovieSceneSequence*, FGuid>;
+				TSet<VisitedKeyType, DefaultKeyFuncs<VisitedKeyType>, TInlineSetAllocator<8>> VisitedBindings;
+				VisitedBindings.Add(MakeTuple(Sequence, BindingID));
+
+				// Find the tar\get for the proxy by looping through proxies
+				while (Possessable && Possessable->GetSpawnableObjectBindingID().IsValid())
+				{
+					SequenceID = Possessable->GetSpawnableObjectBindingID().ResolveSequenceID(SequenceID, *Sequencer);
+					BindingID  = Possessable->GetSpawnableObjectBindingID().GetGuid();
+					Sequence   = Sequencer->GetSharedPlaybackState()->GetSequence(SequenceID);
+
+					if (!Sequence)
+					{
+						// Broken link!
+						return Class;
+					}
+					if (VisitedBindings.Contains(MakeTuple(Sequence, BindingID)))
+					{
+						// Cyclic dependency!
+						return nullptr;
+					}
+
+					VisitedBindings.Add(MakeTuple(Sequence, BindingID));
+					Possessable = Sequence->GetMovieScene()->FindPossessable(BindingID);
+				}
+
+				if (UObject* Template = MovieSceneHelpers::GetObjectTemplate(Sequence, BindingID, Sequencer->GetSharedPlaybackState()))
 				{
 					Class = Template->GetClass();
 				}
