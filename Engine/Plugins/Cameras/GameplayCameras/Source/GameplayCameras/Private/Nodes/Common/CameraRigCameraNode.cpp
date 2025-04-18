@@ -117,6 +117,16 @@ void UCameraRigCameraNode::OnBuild(FCameraObjectBuildContext& BuildContext)
 	BuildContext.AllocationInfo.Append(CameraRig->AllocationInfo);
 }
 
+void UCameraRigCameraNode::GatherPackages(FCameraRigPackages& OutPackages) const
+{
+	if (const UCameraRigAsset* CameraRig = CameraRigReference.GetCameraRig())
+	{
+#if WITH_EDITOR
+		CameraRig->GatherPackages(OutPackages);
+#endif  // WITH_EDITOR
+	}
+}
+
 void UCameraRigCameraNode::GetCustomCameraNodeParameters(FCustomCameraNodeParameterInfos& OutParameterInfos)
 {
 	CameraRigReference.GetCustomCameraNodeParameters(OutParameterInfos);
