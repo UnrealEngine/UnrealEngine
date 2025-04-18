@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
+
 #include "GizmoElementShared.generated.h"
 
 //
@@ -77,3 +78,15 @@ enum class EGizmoElementPartialType
 	PartialViewDependent
 };
 
+// Can be used to specify what visuals should be created for a given element, when multiple are available, ie. Fill and Line
+UENUM()
+enum class EGizmoElementDrawType : uint8
+{
+	None = 0x00,
+
+	Fill = 1 << 1,
+	Line = 1 << 2,
+
+	FillAndLine = Fill | Line
+};
+ENUM_CLASS_FLAGS(EGizmoElementDrawType)

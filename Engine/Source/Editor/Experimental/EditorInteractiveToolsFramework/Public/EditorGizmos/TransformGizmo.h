@@ -8,6 +8,7 @@
 #include "BaseGizmos/TransformProxy.h"
 #include "Containers/EnumAsByte.h"
 #include "CoreMinimal.h"
+#include "BaseGizmos/GizmoElementShared.h"
 #include "EditorGizmos/TransformGizmoInterfaces.h"
 #include "InputState.h"
 #include "InteractiveGizmo.h"
@@ -93,7 +94,7 @@ enum class ETransformGizmoPartIdentifier
 	ScaleXYPlanar,
 	ScaleYZPlanar,
 	ScaleXZPlanar,
-	ScaleUniform, 
+	ScaleUniform,
 	Max
 };
 
@@ -106,6 +107,25 @@ namespace EAxisRotateMode
 		Arc
 	};
 }
+
+/** @todo: To be removed for release, for dev/tweaking only. */
+USTRUCT()
+struct FGizmoDevParameters
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 0.01f))
+	float LineThicknessMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 1.0f))
+	float TranslateAxisLength = 70.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 1.0f))
+	float ScaleAxisLength = 70.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 1.0f))
+	float RotateAxisRadius = 70.0f;
+};
 
 USTRUCT()
 struct FGizmosParameters
@@ -129,6 +149,13 @@ struct FGizmosParameters
 	 */
 	UPROPERTY(EditAnywhere, Category = "Experimental")
 	bool bEnableExplicit = false;
+
+	/** Multiplies the values of TranslateAxisLength, ScaleAxisLength, and RotateAxisRadius. */
+	UPROPERTY()
+	float AxisSizeMultiplier = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo|Development", meta=(ShowOnlyInnerProperties))
+	FGizmoDevParameters DevParameters;
 };
 
 /**
@@ -143,50 +170,67 @@ class EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmo : public UInteractiveG
 
 public:
 
-	static constexpr float AxisRadius = 1.5f;
-	static constexpr float AxisLengthOffset = 20.0f;
+	/** Contains all styling properties. */
+	struct FGizmoStyle
+	{
+		/** Applies to axis lengths and radii */
+		float AxisSizeMultiplier = 1.0f;
 
-	static constexpr float TranslateAxisLength = 70.0f;
-	static constexpr float TranslateAxisConeAngle = 16.0f;
-	static constexpr float TranslateAxisConeHeight = 22.0f;
-	static constexpr float TranslateAxisConeRadius = 7.0f;
-	static constexpr float TranslateScreenSpaceHandleSize = 14.0f;
+		/** Applies to lines */
+		float LineThicknessMultiplier = 1.0f;
 
-	// Rotate constants
-	static constexpr float RotateArcballSphereRadius = 70.0f;
-	static constexpr float RotateAxisOuterRadius = 73.0f;
-	static constexpr float RotateAxisInnerRadius = 1.25f;
-	static constexpr int32 RotateAxisNumSegments = 64;
-	static constexpr int32 RotateAxisInnerSlices = 8;
-	static constexpr float RotateOuterCircleRadius = 73.0f;
-	static constexpr float RotateScreenSpaceRadius = 83.0f;
+		static constexpr float AxisRadius = 1.5f;
+		static constexpr float AxisLengthOffset = 20.0f;
 
-	static constexpr float ScaleAxisLength = 70.0f;
-	static constexpr float ScaleAxisCubeDim = 12.0f;
+		// Transform
+		float TranslateAxisLength = 70.0f;
+		static constexpr float TranslateAxisConeAngle = 16.0f;
+		static constexpr float TranslateAxisConeHeight = 22.0f;
+		static constexpr float TranslateAxisConeRadius = 7.0f;
+		static constexpr float TranslateScreenSpaceHandleSize = 14.0f;
 
-	static constexpr float PlanarHandleOffset = 55.0f;
-	static constexpr float PlanarHandleSize = 15.0f;
+		float RotateArcballSphereRadius = 70.0f;
+		float RotateAxisRadius = 70.0f;
+		float RotateCircleRadius = 70.0f;
 
-	static constexpr float AxisTransp = 0.8f;
-	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::X) instead")
-	static constexpr FLinearColor AxisColorX = FLinearColor(0.594f, 0.0197f, 0.0f);
-	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Y) instead")
-	static constexpr FLinearColor AxisColorY = FLinearColor(0.1349f, 0.3959f, 0.0f);
-	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Z) instead")
-	static constexpr FLinearColor AxisColorZ = FLinearColor(0.0251f, 0.207f, 0.85f);
-	static constexpr FLinearColor ScreenAxisColor = FLinearColor(0.76f, 0.72f, 0.14f);
-	static constexpr FLinearColor PlaneColorXY = FLinearColor(1.0f, 1.0f, 0.0f);
-	static constexpr FLinearColor ArcBallColor = FLinearColor(0.5f, 0.5f, 0.5f, 0.03f);
-	static constexpr FLinearColor ScreenSpaceColor = FLinearColor(0.765f, 0.765f, 0.765f);
-	static constexpr FLinearColor CurrentColor = FLinearColor(1.0f, 1.0f, 0.0f);
-	static constexpr FLinearColor GreyColor = FLinearColor(0.50f, 0.50f, 0.50f);
-	static constexpr FLinearColor WhiteColor = FLinearColor(1.0f, 1.0f, 1.0f);
+		// Rotation
+		static constexpr float RotateAxisInnerRadius = 1.25f;
+		static constexpr int32 RotateAxisNumSegments = 64;
+		static constexpr int32 RotateAxisInnerSlices = 8;
 
-	static constexpr FLinearColor RotateScreenSpaceCircleColor = WhiteColor;
-	static constexpr FLinearColor RotateOuterCircleColor = GreyColor;
-	static constexpr FLinearColor RotateArcballCircleColor = FLinearColor(0.50f, 0.50f, 0.50f, 0.1f);
+		static constexpr float RotateAxisOuterRadiusOffset = 3.0f;  // Offset from RotateAxisRadius
+		static constexpr float RotateOuterCircleRadiusOffset = 3.0f; // Offset from RotateCircleRadius
+		static constexpr float RotateScreenSpaceRadiusOffset = 13.0f; // Offset from RotateCircleRadius
 
-	static constexpr float LargeOuterAlpha = 0.5f;
+		// Scale
+		float ScaleAxisLength = 70.0f;
+		static constexpr float ScaleAxisCubeDim = 12.0f;
+
+		static constexpr float PlanarHandleOffset = -15.0f; // Offset from TranslateAxisLength
+		static constexpr float PlanarHandleSize = 15.0f;
+		static constexpr float PlanarHandleThickness = 2.0f;
+
+		static constexpr float AxisTransparency = 0.8f;
+		UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::X) instead")
+		static constexpr FLinearColor AxisColorX = FLinearColor(0.594f, 0.0197f, 0.0f);
+		UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Y) instead")
+		static constexpr FLinearColor AxisColorY = FLinearColor(0.1349f, 0.3959f, 0.0f);
+		UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Z) instead")
+		static constexpr FLinearColor AxisColorZ = FLinearColor(0.0251f, 0.207f, 0.85f);
+		static constexpr FLinearColor ScreenAxisColor = FLinearColor(0.76f, 0.72f, 0.14f);
+		static constexpr FLinearColor PlaneColorXY = FLinearColor(1.0f, 1.0f, 0.0f);
+		static constexpr FLinearColor ArcBallColor = FLinearColor(0.5f, 0.5f, 0.5f, 0.03f);
+		static constexpr FLinearColor ScreenSpaceColor = FLinearColor(0.765f, 0.765f, 0.765f);
+		static constexpr FLinearColor CurrentColor = FLinearColor(1.0f, 1.0f, 0.0f);
+		static constexpr FLinearColor GreyColor = FLinearColor(0.50f, 0.50f, 0.50f);
+		static constexpr FLinearColor WhiteColor = FLinearColor(1.0f, 1.0f, 1.0f);
+
+		static constexpr FLinearColor RotateScreenSpaceCircleColor = WhiteColor;
+		static constexpr FLinearColor RotateOuterCircleColor = GreyColor;
+		static constexpr FLinearColor RotateArcballCircleColor = WhiteColor.CopyWithNewOpacity(0.1f);
+
+		static constexpr float LargeOuterAlpha = 0.5f;
+	} Style;
 
 
 public:
@@ -349,15 +393,15 @@ protected:
 
 	/** Translate planar XY handle */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementRectangle> TranslatePlanarXYElement;
+	TObjectPtr<UGizmoElementBox> TranslatePlanarXYElement;
 
 	/** Translate planar YZ handle */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementRectangle> TranslatePlanarYZElement;
+	TObjectPtr<UGizmoElementBox> TranslatePlanarYZElement;
 
 	/** Translate planar XZ handle */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementRectangle> TranslatePlanarXZElement;
+	TObjectPtr<UGizmoElementBox> TranslatePlanarXZElement;
 
 	/** Rotate X Axis */
 	UPROPERTY()
@@ -409,15 +453,15 @@ protected:
 
 	/** Scale planar XY handle */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementRectangle> ScalePlanarXYElement;
+	TObjectPtr<UGizmoElementBox> ScalePlanarXYElement;
 
 	/** Scale planar YZ handle */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementRectangle> ScalePlanarYZElement;
+	TObjectPtr<UGizmoElementBox> ScalePlanarYZElement;
 
 	/** Scale planar XZ handle */
 	UPROPERTY()
-	TObjectPtr<UGizmoElementRectangle> ScalePlanarXZElement;
+	TObjectPtr<UGizmoElementBox> ScalePlanarXZElement;
 
 	/** Uniform scale object */
 	UPROPERTY()
@@ -484,8 +528,31 @@ protected:
 	/** Construct translate axis handle */
 	virtual UGizmoElementArrow* MakeTranslateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& InAxisDir, const FVector& InSideDir, UMaterialInterface* InMaterial);
 
+	/** Updates the given translate axis handle with the current parameters (ie. size coefficient) */
+	virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement);
+
+	/** Updates the given translate axis handle with the current parameters (ie. size coefficient) */
+	virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement, const EAxis::Type InAxis);
+
+	/** Updates the given translate axis handle with the current parameters (ie. size coefficient) */
+	virtual void UpdateTranslateAxis(UGizmoElementArrow* InElement, const FVector& InAxisDir, const FVector& InSideDir);
+
 	/** Construct scale axis handle */
 	virtual UGizmoElementArrow* MakeScaleAxis(ETransformGizmoPartIdentifier InPartId, const FVector& InAxisDir, const FVector& InSideDir, UMaterialInterface* InMaterial);
+
+	/**	Updates the given scale axis handle with the current parameters (ie. size coefficient). */
+	virtual void UpdateScaleAxis(UGizmoElementArrow* InElement);
+
+	/**	Updates the given scale axis handle with the current parameters (ie. size coefficient). */
+	virtual void UpdateScaleAxis(UGizmoElementArrow* InElement, const EAxis::Type InAxis);
+
+	/**
+	 * Updates the given scale axis handle with the current parameters (ie. size coefficient).
+	 */
+	virtual void UpdateScaleAxis(UGizmoElementArrow* InElement, const FVector& InAxisDir, const FVector& InSideDir);
+
+	/** Updates all scale axis handles with the current parameters (ie. size coefficient) */
+	virtual void UpdateAllScaleAxis();
 
 	/** Construct the default rotate axis handle based on the ETransformGizmoPartIdentifier. */
 	UGizmoElementTorus* MakeDefaultRotateAxis(const ETransformGizmoPartIdentifier InPartId);
@@ -494,18 +561,40 @@ protected:
 	virtual UGizmoElementTorus* MakeRotateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& TorusAxis0, const FVector& TorusAxis1,
 		UMaterialInterface* InMaterial, UMaterialInterface* InCurrentMaterial);
 
+	/** Updates the given rotate axis handle with the current parameters (ie. size coefficient) */
+	virtual void UpdateRotateAxis(UGizmoElementTorus* InElement);
+
 	/** Construct uniform scale handle */
 	virtual UGizmoElementBox* MakeUniformScaleHandle();
 
+	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
+	virtual void UpdateUniformScaleHandle(UGizmoElementBox* InElement);
+
 	/** Construct planar axis handle */
-	virtual UGizmoElementRectangle* MakePlanarHandle(ETransformGizmoPartIdentifier InPartId, const FVector& InUpDirection, const FVector& InSideDirection, const FVector& InPlaneNormal,
-		UMaterialInterface* InMaterial, const FLinearColor& InVertexColor);
+	virtual UGizmoElementBox* MakePlanarHandle(ETransformGizmoPartIdentifier InPartId, const FVector& InUpDirection, const FVector& InSideDirection, const FVector& InPlaneNormal,
+		UMaterialInterface* InMaterial);
+
+	/** Updates the given uniform scale handle with the current parameters (ie. size coefficient) */
+	virtual void UpdatePlanarHandle(UGizmoElementBox* InElement, const FVector& InUpDirection, const FVector& InSideDirection);
 
 	/** Construct translate screen space handle */
 	virtual UGizmoElementRectangle* MakeTranslateScreenSpaceHandle();
 
+	/** Updates the given translate screen space handle with the current parameters (ie. size coefficient) */
+	virtual void UpdateTranslateScreenSpaceHandle(UGizmoElementRectangle* InElement);
+
+	/** Construct arcball screen space handle */
+	virtual UGizmoElementCircle* MakeArcballCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor);
+
 	/** Construct rotate screen space handle */
-	virtual UGizmoElementCircle* MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor, const bool bFill);
+	virtual UGizmoElementCircle* MakeRotateCircleHandle(ETransformGizmoPartIdentifier InPartId, float InRadius, const FLinearColor& InColor,
+		const EGizmoElementDrawType InDrawType = EGizmoElementDrawType::Fill, const TOptional<FLinearColor>& InLineColorOverride = TOptional<FLinearColor>());
+
+	/** Updates the given rotate screen space handle with the current parameters (ie. size coefficient) */
+	virtual void UpdateRotateCircleHandle(UGizmoElementCircle* InElement, float InRadius);
+
+	/** Updates all gizmo elements based on current parameters */
+	virtual void UpdateElements();
 
 	/** Get gizmo transform based on cached current transform. */
 	virtual FTransform GetGizmoTransform() const;
@@ -989,6 +1078,9 @@ private:
 		FTransform InteractionStart;
 		FTransform InteractionCurrent;
 		FVector InteractionPlaneNormal;
+
+		/** Can indicate a 2D drag direction, etc. */
+		FVector2D InteractionScreenDirection;
 
 		/** Debug attributes to display the pull direction */
 		bool bDebugRotate = false;
