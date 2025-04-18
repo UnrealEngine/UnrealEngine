@@ -276,6 +276,7 @@ public:
 	ULevelSequence* GetRecordIntoLevelSequence() const;
 
 	/** Retrieve the Last Recorded Level Sequence if it exists. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	ULevelSequence* GetLastRecordedLevelSequence() const;
 
 	/** Retrieve the transient preset the subsystem is using. */
