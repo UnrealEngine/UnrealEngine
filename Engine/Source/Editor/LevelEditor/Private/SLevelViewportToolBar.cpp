@@ -329,9 +329,9 @@ bool SLevelViewportToolBar::IsViewModeSupported(EViewModeIndex ViewModeIndex) co
 
 FLevelEditorViewportClient* SLevelViewportToolBar::GetLevelViewportClient() const
 {
-	if (Viewport.IsValid())
+	if (TSharedPtr<SLevelViewport> PinnedViewport = Viewport.Pin())
 	{
-		return &Viewport.Pin()->GetLevelViewportClient();
+		return &PinnedViewport->GetLevelViewportClient();
 	}
 
 	return nullptr;

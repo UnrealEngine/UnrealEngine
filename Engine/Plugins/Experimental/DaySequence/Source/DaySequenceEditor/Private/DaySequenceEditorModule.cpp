@@ -43,6 +43,7 @@
 #include "Widgets/SNullWidget.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "DaySequenceEditor"
 
@@ -629,7 +630,7 @@ TSharedRef<SWidget> FDaySequenceEditorModule::CreateDaySequenceViewportToolbarEx
 			})
 			.Visibility_Lambda([this]()
 			{
-				return IsMenuVisible() ? EVisibility::Visible : EVisibility::Collapsed;
+				return IsMenuVisible() && UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
 			});
 	}
 	return SNullWidget::NullWidget;

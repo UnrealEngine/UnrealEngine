@@ -21,6 +21,7 @@
 #include "IAssetViewport.h"
 #include "LevelEditorViewport.h"
 
+class SLevelViewportToolBar;
 class FLevelEditorViewportClient;
 class FLevelViewportLayout;
 class FSceneViewport;
@@ -891,6 +892,8 @@ private:
 	 *  When PIE is active, the handle for the change feature level delegate
 	 */
 	FDelegateHandle PIEPreviewFeatureLevelChangedHandle;
+
+	TSharedPtr<SLevelViewportToolBar> LevelViewportToolBar;
 
 	/** Level viewport client */
 	TSharedPtr<FLevelEditorViewportClient> LevelViewportClient;

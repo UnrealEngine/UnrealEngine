@@ -111,6 +111,8 @@
 #include "SActionableMessageViewportWidget.h"
 #include "ShowFlagMenuCommands.h"
 #include "SkeletalRenderPublic.h"
+#include "ViewportToolBarContext.h"
+#include "Subsystems/PanelExtensionSubsystem.h"
 #include "ViewportToolbar/LevelEditorSubmenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -2158,7 +2160,7 @@ TSharedRef<FEditorViewportClient> SLevelViewport::MakeEditorViewportClient()
 TSharedPtr<SWidget> SLevelViewport::MakeViewportToolbar()
 {
 	const TSharedRef<SLevelViewportToolBar> OldViewportToolbar =
-		SNew(SLevelViewportToolBar)
+		SAssignNew(LevelViewportToolBar, SLevelViewportToolBar)
 			.Viewport(SharedThis(this))
 			.Visibility_Lambda(
 				[this]() -> EVisibility
@@ -2311,6 +2313,39 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				ViewportToolbarMenu->AddSection("Layer2DSnap").Alignment = EToolMenuSectionAlign::Last;
 				ViewportToolbarMenu->AddSection("ScaleGridSnap").Alignment = EToolMenuSectionAlign::Last;
 				ViewportToolbarMenu->AddSection("CameraSpeed").Alignment = EToolMenuSectionAlign::Last;
+				
+				FToolMenuSection& FallbackSection = ViewportToolbarMenu->AddSection("Fallback");
+				FallbackSection.Alignment = EToolMenuSectionAlign::Last;
+				
+				FallbackSection.AddDynamicEntry("FallbackExtensionPanels", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+				{
+					ULevelViewportContext* Context = Section.FindContext<ULevelViewportContext>();
+					if (!Context)
+					{
+						return;
+					}
+					
+					UViewportToolBarContext* ExtensionContext = NewObject<UViewportToolBarContext>();
+					ExtensionContext->Viewport = Context->LevelViewport;
+					ExtensionContext->ViewportToolBar = Context->LevelViewportToolBarWidget;
+					
+					auto MakeExtensionPanel = [ExtensionContext, &Section](FName ExtensionId)
+					{
+						Section.AddEntry(FToolMenuEntry::InitWidget(
+							ExtensionId,
+							SNew(SExtensionPanel)
+								.ExtensionPanelID(ExtensionId)
+								.ExtensionContext(ExtensionContext),
+							FText::GetEmpty(),
+							true, false, true
+						));
+					};
+					
+					MakeExtensionPanel("LevelViewportToolBar.LeftExtension");
+					MakeExtensionPanel("LevelViewportToolBar.MiddleExtension");
+					MakeExtensionPanel("LevelViewportToolBar.RightExtension");
+					MakeExtensionPanel("LevelViewportToolBar.RightmostExtension");
+				}));
 			}
 			
 			{
@@ -2387,6 +2422,8 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 		{
 			ULevelViewportContext* const ContextObject = NewObject<ULevelViewportContext>();
 			ContextObject->LevelViewport = SharedThis(this);
+			// Provide a non-null toolbar widget so that legacy extensions with bad null handling don't crash
+			ContextObject->LevelViewportToolBarWidget = LevelViewportToolBar;
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 
