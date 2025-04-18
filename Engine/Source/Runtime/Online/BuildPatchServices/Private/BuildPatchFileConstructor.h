@@ -90,6 +90,7 @@ namespace BuildPatchServices
 		TOptional<int32> IOBatchSizeMB;
 		TOptional<int32> IOBufferSizeMB;
 		TOptional<bool> StallWhenFileSystemThrottled;
+		TOptional<int32> DisableResumeBelowMB;
 	};
 
 	/**

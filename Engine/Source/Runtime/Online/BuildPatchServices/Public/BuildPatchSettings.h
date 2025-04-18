@@ -311,6 +311,12 @@ namespace BuildPatchServices
 		// CVar BuildPatchFileConstructor.bStallWhenFileSystemThrottled, which defaults to true.
 		// if set, this member.
 		TOptional<bool> ConstructorStallWhenFileSystemThrottled;
+
+		// Whether to disable resume on clean installs below a given threshold, in megabytes. 0 means "never disable".
+		// Inheritance:
+		// CVar BuildPatchFileConstructor.DisableResumeBelowMB, which defaults to 0.
+		// if set, this member
+		TOptional<int32> ConstructorDisableResumeBelowMB;
 	};
 
 	/**

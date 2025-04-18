@@ -1233,10 +1233,13 @@ namespace BuildPatchServices
 		FPaths::NormalizeDirectoryName(InstallStagingDir);
 		FPaths::NormalizeDirectoryName(MetaStagingDir);
 
-		// Make sure staging directories exist
-		IFileManager::Get().MakeDirectory(*DataStagingDir, true);
+		// Make sure staging directories exist		
 		IFileManager::Get().MakeDirectory(*InstallStagingDir, true);
-		IFileManager::Get().MakeDirectory(*MetaStagingDir, true);
+
+		// These we don't make here - we make them only if we need them because for basic small installs
+		// on some platforms we want to minimize io operations.
+		//IFileManager::Get().MakeDirectory(*DataStagingDir, true);
+		//IFileManager::Get().MakeDirectory(*MetaStagingDir, true);
 
 		// Reset our error and build progress
 		InstallerError.Reset(FInstallerErrorFactory::Create());
@@ -1415,6 +1418,7 @@ namespace BuildPatchServices
 			FCC.IOBufferSizeMB = Configuration.ConstructorIOBufferSizeMB;
 			FCC.IOBatchSizeMB = Configuration.ConstructorIOBatchSizeMB;
 			FCC.StallWhenFileSystemThrottled = Configuration.ConstructorStallWhenFileSystemThrottled;
+			FCC.DisableResumeBelowMB = Configuration.ConstructorDisableResumeBelowMB;
 
 			TUniquePtr<FBuildPatchFileConstructor> FileConstructor(
 				new FBuildPatchFileConstructor(
