@@ -16,7 +16,7 @@ namespace ChaosDD::Private
 	//
 	// Primitive rendering API for use by debug draw objects
 	//
-	class CHAOS_API IChaosDDRenderer
+	class IChaosDDRenderer
 	{
 	public:
 		IChaosDDRenderer() {}

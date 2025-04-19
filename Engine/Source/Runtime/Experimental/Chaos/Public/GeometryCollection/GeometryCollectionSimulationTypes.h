@@ -63,7 +63,7 @@ enum class EGeometryCollectionPhysicsTypeEnum : uint8
 };
 
 
-inline CHAOS_API EFieldPhysicsType GetGeometryCollectionPhysicsType(const EGeometryCollectionPhysicsTypeEnum GeoCollectionType)
+inline EFieldPhysicsType GetGeometryCollectionPhysicsType(const EGeometryCollectionPhysicsTypeEnum GeoCollectionType)
 {
 	static const TArray<EFieldPhysicsType> PhysicsTypes = {
 		EFieldPhysicsType::Field_AngularVelociy,
@@ -120,7 +120,7 @@ enum class EDamageModelTypeEnum : uint8
 };
 
 // convert user level damage model to chaos damage evaluation model
-inline CHAOS_API Chaos::EDamageEvaluationModel GetDamageEvaluationModel(const EDamageModelTypeEnum DamageModel)
+inline Chaos::EDamageEvaluationModel GetDamageEvaluationModel(const EDamageModelTypeEnum DamageModel)
 {
 	switch (DamageModel)
 	{

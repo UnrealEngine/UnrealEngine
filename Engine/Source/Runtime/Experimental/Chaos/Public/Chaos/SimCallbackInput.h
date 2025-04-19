@@ -127,7 +127,7 @@ public:
 	const FSimCallbackOutput& operator*() const { return *SimCallbackOutput; }
 private:
 
-	CHAOS_API void Free_External();
+	void Free_External();
 
 	FSimCallbackOutput* SimCallbackOutput;
 	ISimCallbackObject* SimCallbackObject;

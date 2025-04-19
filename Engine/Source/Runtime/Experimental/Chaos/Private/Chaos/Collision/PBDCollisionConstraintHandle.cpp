@@ -7,4 +7,10 @@
 
 namespace Chaos
 {
+
+	const FConstraintHandleTypeID& FPBDCollisionConstraintHandle::StaticType()
+	{
+		static FConstraintHandleTypeID STypeID(TEXT("FCollisionConstraintHandle"), &FIntrusiveConstraintHandle::StaticType());
+		return STypeID;
+	}
 }

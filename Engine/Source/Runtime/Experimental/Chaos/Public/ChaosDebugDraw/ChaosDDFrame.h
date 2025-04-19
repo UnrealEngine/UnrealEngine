@@ -28,7 +28,7 @@ namespace ChaosDD::Private
 	//
 	// @todo(chaos): move commands to a per-thread buffer and eliminate write locks
 	//
-	class CHAOS_API FChaosDDFrame : public TSharedFromThis<FChaosDDFrame>
+	class FChaosDDFrame : public TSharedFromThis<FChaosDDFrame>
 	{
 	public:
 		FChaosDDFrame(const FChaosDDTimelineWeakPtr& InTimeline, int64 InFrameIndex, double InTime, double InDt, const FSphere3d& InDrawRegion, int32 InCommandBudget, int32 InCommandQueueLength)
@@ -261,7 +261,7 @@ namespace ChaosDD::Private
 	// 
 	// @todo(chaos): eventually all threads that want debug draw should have a valid frame and this will be redundant.
 	//
-	class CHAOS_API FChaosDDGlobalFrame : public FChaosDDFrame
+	class FChaosDDGlobalFrame : public FChaosDDFrame
 	{
 	public:
 
@@ -299,7 +299,7 @@ namespace ChaosDD::Private
 	// preventing the frame from being Ended. Eventually this will be a
 	// per-thread buffer to avoid the need for locks.
 	//
-	class CHAOS_API FChaosDDFrameWriter
+	class FChaosDDFrameWriter
 	{
 	public:
 		FChaosDDFrameWriter(const FChaosDDFramePtr& InFrame)

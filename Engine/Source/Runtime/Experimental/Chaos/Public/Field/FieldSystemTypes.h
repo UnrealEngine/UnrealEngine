@@ -233,7 +233,7 @@ enum EFieldOutputType : int
 };
 
 inline
-TArray<EFieldPhysicsType> CHAOS_API GetFieldTargetTypes(EFieldOutputType OutputType)
+TArray<EFieldPhysicsType> GetFieldTargetTypes(EFieldOutputType OutputType)
 {
 	TArray<EFieldPhysicsType> PhysicsTypes;
 	switch (OutputType)
@@ -276,7 +276,7 @@ TArray<EFieldPhysicsType> CHAOS_API GetFieldTargetTypes(EFieldOutputType OutputT
 }
 
 inline
-EFieldOutputType CHAOS_API GetFieldTargetIndex(const TArray<EFieldPhysicsType>& VectorTypes, 
+EFieldOutputType GetFieldTargetIndex(const TArray<EFieldPhysicsType>& VectorTypes, 
 											   const TArray<EFieldPhysicsType>& ScalarTypes, 
 											   const TArray<EFieldPhysicsType>& IntegerTypes,
 											   const EFieldPhysicsType FieldTarget, int32& TargetIndex)
@@ -308,7 +308,7 @@ EFieldOutputType CHAOS_API GetFieldTargetIndex(const TArray<EFieldPhysicsType>& 
 }
 
 inline
-EFieldOutputType CHAOS_API GetFieldTargetOutput(const EFieldPhysicsType FieldTarget)
+EFieldOutputType GetFieldTargetOutput(const EFieldPhysicsType FieldTarget)
 {
 	EFieldOutputType OutputType = EFieldOutputType::Field_Output_Max;
 
@@ -321,7 +321,7 @@ EFieldOutputType CHAOS_API GetFieldTargetOutput(const EFieldPhysicsType FieldTar
 }
 
 inline
-FName CHAOS_API GetFieldOutputName(const EFieldOutputType Type)
+FName GetFieldOutputName(const EFieldOutputType Type)
 {
 	switch (Type)
 	{
@@ -335,7 +335,7 @@ FName CHAOS_API GetFieldOutputName(const EFieldOutputType Type)
 	return "None";
 }
 
-inline CHAOS_API const TArray<FName>& GetFieldPhysicsNames()
+inline const TArray<FName>& GetFieldPhysicsNames()
 {
 	static const TArray<FName> FieldPhysicsNames =
 	{ "Node", "DynamicState", "LinearForce", "ExternalClusterStrain", "Kill", "LinearVelocity", "AngularVelocity",
@@ -345,7 +345,7 @@ inline CHAOS_API const TArray<FName>& GetFieldPhysicsNames()
 	return FieldPhysicsNames;
 }
 
-inline CHAOS_API const TArray<EFieldPhysicsType>& GetFieldPhysicsTypes()
+inline const TArray<EFieldPhysicsType>& GetFieldPhysicsTypes()
 {
 	static const TArray<EFieldPhysicsType> FieldPhysicsTypes ={ EFieldPhysicsType::Field_None, 
 																EFieldPhysicsType::Field_DynamicState, 
@@ -371,7 +371,7 @@ inline CHAOS_API const TArray<EFieldPhysicsType>& GetFieldPhysicsTypes()
 	return FieldPhysicsTypes;
 }
 
-inline CHAOS_API const FName& GetFieldPhysicsName(EFieldPhysicsType PhysicsType)
+inline const FName& GetFieldPhysicsName(EFieldPhysicsType PhysicsType)
 {
 	const TArray<FName>& FieldPhysicsNames = GetFieldPhysicsNames();
 	static const FName NoneField("");
@@ -379,7 +379,7 @@ inline CHAOS_API const FName& GetFieldPhysicsName(EFieldPhysicsType PhysicsType)
 	return (PhysicsType < FieldPhysicsNames.Num()) ? FieldPhysicsNames[PhysicsType] : NoneField;
 }
 
-inline CHAOS_API EFieldPhysicsType GetFieldPhysicsType(const FName& PhysicsName)
+inline EFieldPhysicsType GetFieldPhysicsType(const FName& PhysicsName)
 {
 	const TArray<FName>& FieldPhysicsNames = GetFieldPhysicsNames();
 	const int32 PhysicsIndex = FieldPhysicsNames.Find(PhysicsName);
@@ -405,7 +405,7 @@ enum EFieldPhysicsDefaultFields : int
 };
 
 USTRUCT()
-struct CHAOS_API FFieldCollection : public FManagedArrayCollection
+struct FFieldCollection : public FManagedArrayCollection
 {
 	GENERATED_USTRUCT_BODY()
 public:

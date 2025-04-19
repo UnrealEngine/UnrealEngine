@@ -12,6 +12,8 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
+#define UE_API CHAOSVDRUNTIME_API
+
 struct FChaosVDRecording;
 class FText;
 
@@ -28,29 +30,29 @@ DECLARE_MULTICAST_DELEGATE(FChaosVDRecordingStateChangedDelegate)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDCaptureRequestDelegate, EChaosVDFullCaptureFlags)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStartFailedDelegate, const FText&)
 
-class CHAOSVDRUNTIME_API FChaosVDRuntimeModule : public IModuleInterface
+class FChaosVDRuntimeModule : public IModuleInterface
 {
 public:
 
-	static FChaosVDRuntimeModule& Get();
-	static bool IsLoaded();
+	static UE_API FChaosVDRuntimeModule& Get();
+	static UE_API bool IsLoaded();
 	
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	/** Starts a CVD recording by starting a Trace session. It will stop any existing trace session
 	 * @param Args : Arguments array provided by the commandline. Used to determine if we want to record to file or a local trace server
 	 */
-	void StartRecording(TConstArrayView<FString> Args);
+	UE_API void StartRecording(TConstArrayView<FString> Args);
 	
 	/* Stops an active recording */
-	void StopRecording();
+	UE_API void StopRecording();
 
 	/** Returns true if we are currently recording a Physics simulation */
 	bool IsRecording() const { return bIsRecording; }
 
 	/** Returns a unique ID used to be used to identify CVD (Chaos Visual Debugger) data */
-	int32 GenerateUniqueID();
+	UE_API int32 GenerateUniqueID();
 
 	static FDelegateHandle RegisterRecordingStartedCallback(const FChaosVDRecordingStateChangedDelegate::FDelegate& InCallback)
 	{
@@ -104,9 +106,9 @@ public:
 	float GetAccumulatedRecordingTime() const { return AccumulatedRecordingTime; }
 
 	/** Returns the full path of the active recording file*/
-	FString GetLastRecordingFileNamePath() const;
+	UE_API FString GetLastRecordingFileNamePath() const;
 
-	FChaosVDTraceDetails GetCurrentTraceSessionDetails() const;
+	UE_API FChaosVDTraceDetails GetCurrentTraceSessionDetails() const;
 
 	EChaosVDRecordingMode GetCurrentRecordingMode() const
 	{
@@ -116,26 +118,26 @@ public:
 private:
 
 	/** Stops the current Trace session */
-	void StopTrace();
+	UE_API void StopTrace();
 	/** Finds a valid file name for a new file - Used to generate the file name for the Trace recording */
-	void GenerateRecordingFileName(FString& OutFileName);
+	UE_API void GenerateRecordingFileName(FString& OutFileName);
 
 	/** Queues a full Capture of the simulation on the next frame */
-	bool RequestFullCapture(float DeltaTime);
+	UE_API bool RequestFullCapture(float DeltaTime);
 
 	/** Queues a full Capture of the simulation on the next frame */
-	bool RecordingTimerTick(float DeltaTime);
+	UE_API bool RecordingTimerTick(float DeltaTime);
 
 	/** Used to handle stop requests to the active trace session that were not done by us
 	 * That is a possible scenario because Trace is shared by other In-Editor tools
 	 */
-	void HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+	UE_API void HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
-	bool WaitForTraceSessionDisconnect();
+	UE_API bool WaitForTraceSessionDisconnect();
 
-	void EnableRequiredTraceChannels();
-	void SaveAndDisabledCurrentEnabledTraceChannels();
-	void RestoreTraceChannelsToPreRecordingState();
+	UE_API void EnableRequiredTraceChannels();
+	UE_API void SaveAndDisabledCurrentEnabledTraceChannels();
+	UE_API void RestoreTraceChannelsToPreRecordingState();
 
 	bool bIsRecording = false;
 	bool bRequestedStop = false;
@@ -145,10 +147,10 @@ private:
 	FTSTicker::FDelegateHandle FullCaptureRequesterHandle;
 	FTSTicker::FDelegateHandle RecordingTimerHandle;
 
-	static FChaosVDRecordingStateChangedDelegate RecordingStartedDelegate;
-	static FChaosVDRecordingStateChangedDelegate RecordingStopDelegate;
-	static FChaosVDRecordingStartFailedDelegate RecordingStartFailedDelegate;
-	static FChaosVDCaptureRequestDelegate PerformFullCaptureDelegate;
+	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStartedDelegate;
+	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStopDelegate;
+	static UE_API FChaosVDRecordingStartFailedDelegate RecordingStartFailedDelegate;
+	static UE_API FChaosVDCaptureRequestDelegate PerformFullCaptureDelegate;
 
 	std::atomic<int32> LastGeneratedID;
 
@@ -158,6 +160,8 @@ private:
 
 	EChaosVDRecordingMode CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
 
-	static FTransactionallySafeRWLock DelegatesRWLock;
+	static UE_API FTransactionallySafeRWLock DelegatesRWLock;
 };
 #endif
+
+#undef UE_API 

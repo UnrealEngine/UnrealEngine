@@ -67,11 +67,11 @@ namespace Chaos::VisualDebugger
 	};
 
 	/** Manager that provides a way to iterate through all existing CVD Data channels or get a specific one */
-	class CHAOS_API FChaosVDDataChannelsManager
+	class FChaosVDDataChannelsManager
 	{
 	public:
 
-		static FChaosVDDataChannelsManager& Get();
+		static CHAOS_API FChaosVDDataChannelsManager& Get();
 
 		/** Iterates through all the available data channels and executes the provided callback passing each channel as an argument.
 		 * If the callback returns false, the iteration will be stopped.

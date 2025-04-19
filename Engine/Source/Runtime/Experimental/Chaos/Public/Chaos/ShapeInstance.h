@@ -80,91 +80,91 @@ namespace Chaos
 
 		CHAOS_API virtual void Serialize(FChaosArchive& Ar);
 
-		CHAOS_API void UpdateShapeBounds(const FRigidTransform3& WorldTM);
+		void UpdateShapeBounds(const FRigidTransform3& WorldTM);
 
 		UE_DEPRECATED(5.4, "Bounds no longer expanded. Use UpdateShapeBounds without BoundsExpansion")
 		CHAOS_API void UpdateShapeBounds(const FRigidTransform3& WorldTM, const FVec3& BoundsExpansion) { UpdateShapeBounds(WorldTM); }
 
-		CHAOS_API void* GetUserData() const;
-		CHAOS_API void SetUserData(void* InUserData);
+		void* GetUserData() const;
+		void SetUserData(void* InUserData);
 
-		CHAOS_API const FCollisionFilterData& GetQueryData() const;
-		CHAOS_API void SetQueryData(const FCollisionFilterData& InQueryData);
+		const FCollisionFilterData& GetQueryData() const;
+		void SetQueryData(const FCollisionFilterData& InQueryData);
 
-		CHAOS_API const FCollisionFilterData& GetSimData() const;
-		CHAOS_API void SetSimData(const FCollisionFilterData& InSimData);
+		const FCollisionFilterData& GetSimData() const;
+		void SetSimData(const FCollisionFilterData& InSimData);
 
-		CHAOS_API FImplicitObjectRef GetGeometry() const;
+		FImplicitObjectRef GetGeometry() const;
 
-		CHAOS_API const TAABB<FReal, 3>& GetWorldSpaceShapeBounds() const;
+		const TAABB<FReal, 3>& GetWorldSpaceShapeBounds() const;
 
-		CHAOS_API void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform);
+		void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform);
 
 		UE_DEPRECATED(5.4, "Bounds no longer expanded. Use GetWorldSpaceShapeBounds()")
-		CHAOS_API const TAABB<FReal, 3>& GetWorldSpaceInflatedShapeBounds() const { return GetWorldSpaceShapeBounds(); }
+		const TAABB<FReal, 3>& GetWorldSpaceInflatedShapeBounds() const { return GetWorldSpaceShapeBounds(); }
 		
 		UE_DEPRECATED(5.4, "Bounds no longer expanded. Use UpdateWorldSpaceState() without BoundsExpansion")
-		CHAOS_API void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform, const FVec3& BoundsExpansion) { UpdateWorldSpaceState(WorldTransform); }
+		void UpdateWorldSpaceState(const FRigidTransform3& WorldTransform, const FVec3& BoundsExpansion) { UpdateWorldSpaceState(WorldTransform); }
 
 		// The leaf shape (with transformed and implicit wrapper removed).
-		CHAOS_API const FImplicitObject* GetLeafGeometry() const;
+		const FImplicitObject* GetLeafGeometry() const;
 
 		// The actor-relative transform of the leaf geometry.
-		CHAOS_API FRigidTransform3 GetLeafRelativeTransform() const;
+		FRigidTransform3 GetLeafRelativeTransform() const;
 
 		// The world-space transform of the leaf geometry.
 		// If we have non-identity leaf relative transform, is cached from the last call to UpdateWorldSpaceState.
 		// If not cahced, is constructed from arguments.
-		CHAOS_API FRigidTransform3 GetLeafWorldTransform(const FGeometryParticleHandle* Particle) const;
+		FRigidTransform3 GetLeafWorldTransform(const FGeometryParticleHandle* Particle) const;
 
-		CHAOS_API void UpdateLeafWorldTransform(FGeometryParticleHandle* Particle);
+		void UpdateLeafWorldTransform(FGeometryParticleHandle* Particle);
 
-		CHAOS_API int32 NumMaterials() const;
-		CHAOS_API const FMaterialHandle& GetMaterial(const int32 Index) const;
+		int32 NumMaterials() const;
+		const FMaterialHandle& GetMaterial(const int32 Index) const;
 
-		CHAOS_API const TArray<FMaterialHandle>& GetMaterials() const;
-		CHAOS_API void SetMaterial(FMaterialHandle InMaterial);
-		CHAOS_API void SetMaterials(const TArray<FMaterialHandle>& InMaterials);
-		CHAOS_API void SetMaterials(TArray<FMaterialHandle>&& InMaterials);
+		const TArray<FMaterialHandle>& GetMaterials() const;
+		void SetMaterial(FMaterialHandle InMaterial);
+		void SetMaterials(const TArray<FMaterialHandle>& InMaterials);
+		void SetMaterials(TArray<FMaterialHandle>&& InMaterials);
 
-		CHAOS_API const TArray<FMaterialMaskHandle>& GetMaterialMasks() const;
-		CHAOS_API void SetMaterialMasks(const TArray<FMaterialMaskHandle>& InMaterialMasks);
-		CHAOS_API void SetMaterialMasks(TArray<FMaterialMaskHandle>&& InMaterialMasks);
+		const TArray<FMaterialMaskHandle>& GetMaterialMasks() const;
+		void SetMaterialMasks(const TArray<FMaterialMaskHandle>& InMaterialMasks);
+		void SetMaterialMasks(TArray<FMaterialMaskHandle>&& InMaterialMasks);
 
-		CHAOS_API const TArray<uint32>& GetMaterialMaskMaps() const;
-		CHAOS_API void SetMaterialMaskMaps(const TArray<uint32>& InMaterialMaskMaps);
-		CHAOS_API void SetMaterialMaskMaps(TArray<uint32>&& InMaterialMaskMaps);
+		const TArray<uint32>& GetMaterialMaskMaps() const;
+		void SetMaterialMaskMaps(const TArray<uint32>& InMaterialMaskMaps);
+		void SetMaterialMaskMaps(TArray<uint32>&& InMaterialMaskMaps);
 
-		CHAOS_API const TArray<FMaterialHandle>& GetMaterialMaskMapMaterials() const;
-		CHAOS_API void SetMaterialMaskMapMaterials(const TArray<FMaterialHandle>& InMaterialMaskMapMaterials);
-		CHAOS_API void SetMaterialMaskMapMaterials(TArray<FMaterialHandle>&& InMaterialMaskMapMaterials);
+		const TArray<FMaterialHandle>& GetMaterialMaskMapMaterials() const;
+		void SetMaterialMaskMapMaterials(const TArray<FMaterialHandle>& InMaterialMaskMapMaterials);
+		void SetMaterialMaskMapMaterials(TArray<FMaterialHandle>&& InMaterialMaskMapMaterials);
 
-		CHAOS_API const FShapeDirtyFlags GetDirtyFlags() const;
+		const FShapeDirtyFlags GetDirtyFlags() const;
 
-		CHAOS_API bool GetQueryEnabled() const;
-		CHAOS_API void SetQueryEnabled(const bool bEnable);
+		bool GetQueryEnabled() const;
+		void SetQueryEnabled(const bool bEnable);
 
-		CHAOS_API bool GetSimEnabled() const;
-		CHAOS_API void SetSimEnabled(const bool bEnable);
+		bool GetSimEnabled() const;
+		void SetSimEnabled(const bool bEnable);
 
-		CHAOS_API bool GetIsProbe() const;
-		CHAOS_API void SetIsProbe(const bool bIsProbe);
+		bool GetIsProbe() const;
+		void SetIsProbe(const bool bIsProbe);
 
-		CHAOS_API EChaosCollisionTraceFlag GetCollisionTraceType() const;
-		CHAOS_API void SetCollisionTraceType(const EChaosCollisionTraceFlag InTraceFlag);
+		EChaosCollisionTraceFlag GetCollisionTraceType() const;
+		void SetCollisionTraceType(const EChaosCollisionTraceFlag InTraceFlag);
 
-		CHAOS_API const FCollisionData& GetCollisionData() const;
-		CHAOS_API void SetCollisionData(const FCollisionData& Data);
+		const FCollisionData& GetCollisionData() const;
+		void SetCollisionData(const FCollisionData& Data);
 
-		CHAOS_API const FMaterialData& GetMaterialData() const;
-		CHAOS_API void SetMaterialData(const FMaterialData& Data);
+		const FMaterialData& GetMaterialData() const;
+		void SetMaterialData(const FMaterialData& Data);
 
-		CHAOS_API void SyncRemoteData(FDirtyPropertiesManager& Manager, int32 ShapeDataIdx, FShapeDirtyData& RemoteData);
+		void SyncRemoteData(FDirtyPropertiesManager& Manager, int32 ShapeDataIdx, FShapeDirtyData& RemoteData);
 		
-		CHAOS_API void SetProxy(IPhysicsProxyBase* InProxy);
+		void SetProxy(IPhysicsProxyBase* InProxy);
 		
-		CHAOS_API int32 GetShapeIndex() const;
-		CHAOS_API void ModifyShapeIndex(int32 NewShapeIndex);
+		int32 GetShapeIndex() const;
+		void ModifyShapeIndex(int32 NewShapeIndex);
 
 		template <typename Lambda> void ModifySimData(const Lambda& LambdaFunc);
 		template <typename Lambda> void ModifyMaterials(const Lambda& LambdaFunc);

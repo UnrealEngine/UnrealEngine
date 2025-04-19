@@ -58,8 +58,8 @@ namespace Chaos
 		{
 		}
 
-		CHAOS_API const FPBDCollisionConstraint& GetContact() const;
-		CHAOS_API FPBDCollisionConstraint& GetContact();
+		const FPBDCollisionConstraint& GetContact() const;
+		FPBDCollisionConstraint& GetContact();
 
 		UE_DEPRECATED(4.27, "Use GetContact()")
 		const FPBDCollisionConstraint& GetPointContact() const { return GetContact(); }
@@ -73,27 +73,23 @@ namespace Chaos
 		UE_DEPRECATED(4.27, "Use GetContact()")
 		FPBDCollisionConstraint& GetSweptPointContact() { return GetContact(); }
 
-		CHAOS_API bool GetCCDEnabled() const;
+		bool GetCCDEnabled() const;
 
-		CHAOS_API virtual void SetEnabled(bool InEnabled) override final;
+		virtual void SetEnabled(bool InEnabled) override final;
 
-		CHAOS_API virtual bool IsEnabled() const override final;
+		virtual bool IsEnabled() const override final;
 
-		CHAOS_API virtual bool IsProbe() const override final;
+		virtual bool IsProbe() const override final;
 
-		CHAOS_API FVec3 GetAccumulatedImpulse() const;
+		FVec3 GetAccumulatedImpulse() const;
 
 		// Declared final so that TPBDConstraintGraphRuleImpl::AddToGraph() does not need to hit vtable
 		CHAOS_API virtual FParticlePair GetConstrainedParticles() const override final;
 
-		CHAOS_API const FPBDCollisionConstraints* ConcreteContainer() const;
-		CHAOS_API FPBDCollisionConstraints* ConcreteContainer();
+		const FPBDCollisionConstraints* ConcreteContainer() const;
+		FPBDCollisionConstraints* ConcreteContainer();
 
-		static const FConstraintHandleTypeID& StaticType()
-		{
-			static FConstraintHandleTypeID STypeID(TEXT("FCollisionConstraintHandle"), &FIntrusiveConstraintHandle::StaticType());
-			return STypeID;
-		}
+		static CHAOS_API const FConstraintHandleTypeID& StaticType();
 	};
 
 }
