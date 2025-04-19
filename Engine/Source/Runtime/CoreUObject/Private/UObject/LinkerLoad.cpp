@@ -2512,7 +2512,7 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeMetaData()
 
 	if ( Summary.MetaDataOffset == 0 )
 	{
-		// This package was saved before meta data stored in the package summary or the meta data object wasn't saved
+		// This package was saved before meta data stored in the package summary
 		return LINKER_Loaded;
 	}
 

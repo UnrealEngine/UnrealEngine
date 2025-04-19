@@ -480,11 +480,8 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 
 #if WITH_METADATA
 		// Harvest package MetaData
-		if (!SaveContext.IsCooking() || SaveContext.GetTargetPlatform()->AllowsEditorObjects())
-		{
-			FMetaData& PackageMetaData = SaveContext.GetPackage()->GetMetaData();
-			Harvester << PackageMetaData;
-		}
+		FMetaData& PackageMetaData = SaveContext.GetPackage()->GetMetaData();
+		Harvester << PackageMetaData;
 #endif
 
 		// if we have a WorldTileInfo, we need to harvest its dependencies as well, i.e. Custom Version
@@ -2194,7 +2191,7 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 
 #if WITH_METADATA
 	// Save MetaData
-	if (!SaveContext.IsCooking() || SaveContext.GetTargetPlatform()->AllowsEditorObjects())
+	if (!SaveContext.IsSaveOptional())
 	{
 		SCOPED_SAVETIMER(UPackage_Save_WriteMetaData);
 		UE::SavePackageUtilities::SaveMetaData(SaveContext.GetPackage(), Linker, StructuredArchiveRoot);
