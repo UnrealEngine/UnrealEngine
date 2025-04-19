@@ -27,6 +27,7 @@
 
 #include "GroomAsset.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
 
 class UGroomBindingAsset;
 class UAssetUserData;
@@ -44,7 +45,7 @@ enum class EHairGroupInfoFlags : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupLODInfo
+struct FHairGroupLODInfo
 {
 	GENERATED_BODY()
 
@@ -56,7 +57,7 @@ struct HAIRSTRANDSCORE_API FHairGroupLODInfo
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupInfo
+struct FHairGroupInfo
 {
 	GENERATED_BODY()
 
@@ -92,7 +93,7 @@ struct HAIRSTRANDSCORE_API FHairGroupInfo
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupsMaterial
+struct FHairGroupsMaterial
 {
 	GENERATED_BODY()
 
@@ -421,7 +422,7 @@ struct FHairDescriptionGroups
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupInfoWithVisibility : public FHairGroupInfo
+struct FHairGroupInfoWithVisibility : public FHairGroupInfo
 {
 	GENERATED_BODY()
 
@@ -451,8 +452,8 @@ struct FHairVertexFactoryTypesPerMaterialData
 /**
  * Implements an asset that can be used to store hair strands
  */
-UCLASS(BlueprintType, AutoExpandCategories = ("HairRendering", "HairPhysics", "HairInterpolation", "HairDataflow"), hidecategories = (Object, "Hidden"))
-class HAIRSTRANDSCORE_API UGroomAsset : public UObject, public IInterface_AssetUserData, public IDataflowContentOwner
+UCLASS(BlueprintType, AutoExpandCategories = ("HairRendering", "HairPhysics", "HairInterpolation", "HairDataflow"), hidecategories = (Object, "Hidden"), MinimalAPI)
+class UGroomAsset : public UObject, public IInterface_AssetUserData, public IDataflowContentOwner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -561,7 +562,7 @@ private:
 public:
 
 	/** Static member to retrieve the member name */
-	static FName GetDataflowSettingsMemberName();
+	static UE_API FName GetDataflowSettingsMemberName();
 	
 	/** Return the Dataflow settings associated to this groom asset if any, const version. */
 	const FGroomDataflowSettings& GetDataflowSettings() const { return DataflowSettings; }
@@ -572,110 +573,110 @@ public:
 	/** Set the Dataflow settings associated to this groom asset if any */
     void SetDataflowSettings(const FGroomDataflowSettings& InDataflowSettings) { DataflowSettings = InDataflowSettings; }
 
-	static FName GetHairGroupsRenderingMemberName();
-	UFUNCTION(BlueprintGetter) TArray<FHairGroupsRendering>& GetHairGroupsRendering();
-	UFUNCTION(BlueprintSetter) void SetHairGroupsRendering(const TArray<FHairGroupsRendering>& In);
-	const TArray<FHairGroupsRendering>& GetHairGroupsRendering() const;
+	static UE_API FName GetHairGroupsRenderingMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<FHairGroupsRendering>& GetHairGroupsRendering();
+	UFUNCTION(BlueprintSetter) UE_API void SetHairGroupsRendering(const TArray<FHairGroupsRendering>& In);
+	UE_API const TArray<FHairGroupsRendering>& GetHairGroupsRendering() const;
 
-	static FName GetHairGroupsPhysicsMemberName();
-	UFUNCTION(BlueprintGetter) TArray<FHairGroupsPhysics>& GetHairGroupsPhysics();
-	UFUNCTION(BlueprintSetter) void SetHairGroupsPhysics(const TArray<FHairGroupsPhysics>& In);
-	const TArray<FHairGroupsPhysics>& GetHairGroupsPhysics() const;
+	static UE_API FName GetHairGroupsPhysicsMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<FHairGroupsPhysics>& GetHairGroupsPhysics();
+	UFUNCTION(BlueprintSetter) UE_API void SetHairGroupsPhysics(const TArray<FHairGroupsPhysics>& In);
+	UE_API const TArray<FHairGroupsPhysics>& GetHairGroupsPhysics() const;
 
-	static FName GetHairGroupsInterpolationMemberName();
-	UFUNCTION(BlueprintGetter) TArray<FHairGroupsInterpolation>& GetHairGroupsInterpolation();
-	UFUNCTION(BlueprintSetter) void SetHairGroupsInterpolation(const TArray<FHairGroupsInterpolation>& In);
-	const TArray<FHairGroupsInterpolation>& GetHairGroupsInterpolation() const;
+	static UE_API FName GetHairGroupsInterpolationMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<FHairGroupsInterpolation>& GetHairGroupsInterpolation();
+	UFUNCTION(BlueprintSetter) UE_API void SetHairGroupsInterpolation(const TArray<FHairGroupsInterpolation>& In);
+	UE_API const TArray<FHairGroupsInterpolation>& GetHairGroupsInterpolation() const;
 
-	static FName GetHairGroupsLODMemberName();
-	UFUNCTION(BlueprintGetter) TArray<FHairGroupsLOD>& GetHairGroupsLOD();
-	UFUNCTION(BlueprintSetter) void SetHairGroupsLOD(const TArray<FHairGroupsLOD>& In);
-	const TArray<FHairGroupsLOD>& GetHairGroupsLOD() const;
+	static UE_API FName GetHairGroupsLODMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<FHairGroupsLOD>& GetHairGroupsLOD();
+	UFUNCTION(BlueprintSetter) UE_API void SetHairGroupsLOD(const TArray<FHairGroupsLOD>& In);
+	UE_API const TArray<FHairGroupsLOD>& GetHairGroupsLOD() const;
 
-	static FName GetHairGroupsCardsMemberName();
-	UFUNCTION(BlueprintGetter) TArray<FHairGroupsCardsSourceDescription>& GetHairGroupsCards();
-	UFUNCTION(BlueprintSetter) void SetHairGroupsCards(const TArray<FHairGroupsCardsSourceDescription>& In);
-	const TArray<FHairGroupsCardsSourceDescription>& GetHairGroupsCards() const;
+	static UE_API FName GetHairGroupsCardsMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<FHairGroupsCardsSourceDescription>& GetHairGroupsCards();
+	UFUNCTION(BlueprintSetter) UE_API void SetHairGroupsCards(const TArray<FHairGroupsCardsSourceDescription>& In);
+	UE_API const TArray<FHairGroupsCardsSourceDescription>& GetHairGroupsCards() const;
 
-	static FName GetHairGroupsMeshesMemberName();
-	UFUNCTION(BlueprintGetter) TArray<FHairGroupsMeshesSourceDescription>& GetHairGroupsMeshes();
-	UFUNCTION(BlueprintSetter) void SetHairGroupsMeshes(const TArray<FHairGroupsMeshesSourceDescription>& In);
-	const TArray<FHairGroupsMeshesSourceDescription>& GetHairGroupsMeshes() const;
+	static UE_API FName GetHairGroupsMeshesMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<FHairGroupsMeshesSourceDescription>& GetHairGroupsMeshes();
+	UFUNCTION(BlueprintSetter) UE_API void SetHairGroupsMeshes(const TArray<FHairGroupsMeshesSourceDescription>& In);
+	UE_API const TArray<FHairGroupsMeshesSourceDescription>& GetHairGroupsMeshes() const;
 
-	static FName GetHairGroupsMaterialsMemberName();
-	UFUNCTION(BlueprintGetter) TArray<FHairGroupsMaterial>& GetHairGroupsMaterials();
-	UFUNCTION(BlueprintSetter) void SetHairGroupsMaterials(const TArray<FHairGroupsMaterial>& In);
-	const TArray<FHairGroupsMaterial>& GetHairGroupsMaterials() const;
+	static UE_API FName GetHairGroupsMaterialsMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<FHairGroupsMaterial>& GetHairGroupsMaterials();
+	UFUNCTION(BlueprintSetter) UE_API void SetHairGroupsMaterials(const TArray<FHairGroupsMaterial>& In);
+	UE_API const TArray<FHairGroupsMaterial>& GetHairGroupsMaterials() const;
 
-	static FName GetEnableGlobalInterpolationMemberName();
-	UFUNCTION(BlueprintGetter) bool GetEnableGlobalInterpolation() const;
-	UFUNCTION(BlueprintSetter) void SetEnableGlobalInterpolation(bool In);
+	static UE_API FName GetEnableGlobalInterpolationMemberName();
+	UFUNCTION(BlueprintGetter) UE_API bool GetEnableGlobalInterpolation() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetEnableGlobalInterpolation(bool In);
 
-	static FName GetEnableSimulationCacheMemberName();
-	UFUNCTION(BlueprintGetter) bool GetEnableSimulationCache() const;
-	UFUNCTION(BlueprintSetter) void SetEnableSimulationCache(bool In);
+	static UE_API FName GetEnableSimulationCacheMemberName();
+	UFUNCTION(BlueprintGetter) UE_API bool GetEnableSimulationCache() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetEnableSimulationCache(bool In);
 
-	static FName GetHairInterpolationTypeMemberName();
-	UFUNCTION(BlueprintGetter) EGroomInterpolationType GetHairInterpolationType() const;
-	UFUNCTION(BlueprintSetter) void SetHairInterpolationType(EGroomInterpolationType In);
+	static UE_API FName GetHairInterpolationTypeMemberName();
+	UFUNCTION(BlueprintGetter) UE_API EGroomInterpolationType GetHairInterpolationType() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetHairInterpolationType(EGroomInterpolationType In);
 
-	static FName GetRiggedSkeletalMeshMemberName();
-	UFUNCTION(BlueprintGetter) USkeletalMesh* GetRiggedSkeletalMesh() const;
-	UFUNCTION(BlueprintSetter) void SetRiggedSkeletalMesh(USkeletalMesh* In);
+	static UE_API FName GetRiggedSkeletalMeshMemberName();
+	UFUNCTION(BlueprintGetter) UE_API USkeletalMesh* GetRiggedSkeletalMesh() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetRiggedSkeletalMesh(USkeletalMesh* In);
 
-	static FName GetDeformedGroupSectionsMemberName();
-	UFUNCTION(BlueprintGetter) TArray<int32>& GetDeformedGroupSections();
-	UFUNCTION(BlueprintSetter) void SetDeformedGroupSections(const TArray<int32>& In);
-	const TArray<int32>& GetDeformedGroupSections() const;
+	static UE_API FName GetDeformedGroupSectionsMemberName();
+	UFUNCTION(BlueprintGetter) UE_API TArray<int32>& GetDeformedGroupSections();
+	UFUNCTION(BlueprintSetter) UE_API void SetDeformedGroupSections(const TArray<int32>& In);
+	UE_API const TArray<int32>& GetDeformedGroupSections() const;
 
-	static FName GetMinLODMemberName();
-	FPerPlatformInt GetMinLOD() const;
-	void SetMinLOD(FPerPlatformInt In);
+	static UE_API FName GetMinLODMemberName();
+	UE_API FPerPlatformInt GetMinLOD() const;
+	UE_API void SetMinLOD(FPerPlatformInt In);
 
-	static FName GetDisableBelowMinLodStrippingMemberName();
-	FPerPlatformBool GetDisableBelowMinLodStripping() const;
-	void SetDisableBelowMinLodStripping(FPerPlatformBool In);
+	static UE_API FName GetDisableBelowMinLodStrippingMemberName();
+	UE_API FPerPlatformBool GetDisableBelowMinLodStripping() const;
+	UE_API void SetDisableBelowMinLodStripping(FPerPlatformBool In);
 
-	static FName GetEffectiveLODBiasMemberName();
-	TArray<float>& GetEffectiveLODBias();
-	void SetEffectiveLODBias(const TArray<float>& In);
-	const TArray<float>& GetEffectiveLODBias() const;
+	static UE_API FName GetEffectiveLODBiasMemberName();
+	UE_API TArray<float>& GetEffectiveLODBias();
+	UE_API void SetEffectiveLODBias(const TArray<float>& In);
+	UE_API const TArray<float>& GetEffectiveLODBias() const;
 
-	static FName GetHairGroupsPlatformDataMemberName();
-	TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData();
-	const TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData() const;
-	void SetHairGroupsPlatformData(const TArray<FHairGroupPlatformData>& In);
+	static UE_API FName GetHairGroupsPlatformDataMemberName();
+	UE_API TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData();
+	UE_API const TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData() const;
+	UE_API void SetHairGroupsPlatformData(const TArray<FHairGroupPlatformData>& In);
 
-	static FName GetHairGroupsInfoMemberName();
-	TArray<FHairGroupInfoWithVisibility>& GetHairGroupsInfo();
-	const TArray<FHairGroupInfoWithVisibility>& GetHairGroupsInfo() const;
-	void SetHairGroupsInfo(const TArray<FHairGroupInfoWithVisibility>& In);
+	static UE_API FName GetHairGroupsInfoMemberName();
+	UE_API TArray<FHairGroupInfoWithVisibility>& GetHairGroupsInfo();
+	UE_API const TArray<FHairGroupInfoWithVisibility>& GetHairGroupsInfo() const;
+	UE_API void SetHairGroupsInfo(const TArray<FHairGroupInfoWithVisibility>& In);
 
-	const TArray<FHairGroupResources>& GetHairGroupsResources() const;
-	TArray<FHairGroupResources>& GetHairGroupsResources();
+	UE_API const TArray<FHairGroupResources>& GetHairGroupsResources() const;
+	UE_API TArray<FHairGroupResources>& GetHairGroupsResources();
 
-	static FName GetLODModeMemberName();
-	EGroomLODMode GetLODMode() const;
+	static UE_API FName GetLODModeMemberName();
+	UE_API EGroomLODMode GetLODMode() const;
 
-	static FName GetAutoLODBiasMemberName();
+	static UE_API FName GetAutoLODBiasMemberName();
 	// Return the asset Auto LOD Bias
-	float GetAutoLODBias() const;
+	UE_API float GetAutoLODBias() const;
 
 	// Return the group Auto LOD Bias, which combines both the asset's bias, and the group bias
-	float GetAutoLODBias(int32 InGroupIndex) const;
+	UE_API float GetAutoLODBias(int32 InGroupIndex) const;
 
 public:
 
 	//~ Begin UObject Interface.
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	//~ Begin IDataflowContentOwner interface 
-	virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
-	virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
-	virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
+	UE_API virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
+	UE_API virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
+	UE_API virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
 	//~ End IDataflowContentOwner interface
 
 #if WITH_EDITOR
@@ -684,8 +685,8 @@ public:
 	FOnGroomAsyncLoadFinished& GetOnGroomAsyncLoadFinished() { return OnGroomAsyncLoadFinished; }
 
 	/**  Part of Uobject interface  */
-	virtual bool Modify(bool bAlwaysMarkDirty = true) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 #endif // WITH_EDITOR
 
@@ -696,81 +697,81 @@ public:
 	TObjectPtr<class UAssetImportData> AssetImportData;
 
 	/** Retrieve the asset tags*/
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	/** Part of Uobject interface */
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 #endif // WITH_EDITORONLY_DATA
 
 	bool IsValid() const { return bIsInitialized; }
 
 	// Helper functions for setting options on all hair groups
-	void SetStableRasterization(bool bEnable);
-	void SetScatterSceneLighting(bool Enable);
-	void SetHairWidth(float Width);
+	UE_API void SetStableRasterization(bool bEnable);
+	UE_API void SetScatterSceneLighting(bool Enable);
+	UE_API void SetHairWidth(float Width);
 
 	/** Initialize/Update/Release resources. */
-	void InitResources();
-	void InitGuideResources();
-	void InitStrandsResources();
-	void InitCardsResources();
-	void InitMeshesResources();
+	UE_API void InitResources();
+	UE_API void InitGuideResources();
+	UE_API void InitStrandsResources();
+	UE_API void InitCardsResources();
+	UE_API void InitMeshesResources();
 #if WITH_EDITOR
-	void UpdateResource();
+	UE_API void UpdateResource();
 #endif
-	void ReleaseResource();
-	void ReleaseGuidesResource(uint32 GroupIndex);
-	void ReleaseStrandsResource(uint32 GroupIndex);
-	void ReleaseCardsResource(uint32 GroupIndex);
-	void ReleaseMeshesResource(uint32 GroupIndex);
+	UE_API void ReleaseResource();
+	UE_API void ReleaseGuidesResource(uint32 GroupIndex);
+	UE_API void ReleaseStrandsResource(uint32 GroupIndex);
+	UE_API void ReleaseCardsResource(uint32 GroupIndex);
+	UE_API void ReleaseMeshesResource(uint32 GroupIndex);
 
-	void SetNumGroup(uint32 InGroupCount, bool bResetGroupData=true, bool bResetOtherData=true);
-	void ClearNumGroup(uint32 InGroupCount);
+	UE_API void SetNumGroup(uint32 InGroupCount, bool bResetGroupData=true, bool bResetOtherData=true);
+	UE_API void ClearNumGroup(uint32 InGroupCount);
 
-	bool AreGroupsValid() const;
-	int32 GetNumHairGroups() const;
+	UE_API bool AreGroupsValid() const;
+	UE_API int32 GetNumHairGroups() const;
 
-	int32 GetLODCount() const;
+	UE_API int32 GetLODCount() const;
 #if WITH_EDITORONLY_DATA
-	void StripLODs(const TArray<int32>& LODsToKeep, bool bRebuildResources);
+	UE_API void StripLODs(const TArray<int32>& LODsToKeep, bool bRebuildResources);
 #endif // WITH_EDITORONLY_DATA
 
 	/** Debug data for derived asset generation (strands textures, ...). */
-	bool HasDebugData() const;
-	void CreateDebugData();
+	UE_API bool HasDebugData() const;
+	UE_API void CreateDebugData();
 
 	/** Returns true if the asset has the HairDescription needed to recompute its groom data */
-	bool CanRebuildFromDescription() const;
+	UE_API bool CanRebuildFromDescription() const;
 
 	//~ Begin IInterface_AssetUserData Interface
-	virtual void AddAssetUserData(UAssetUserData* InUserData) override;
-	virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	UE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
+	UE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
 	//~ End IInterface_AssetUserData Interface
 
-	EGroomGeometryType GetGeometryType(int32 GroupIndex, int32 LODIndex) const;
-	EGroomBindingType GetBindingType(int32 GroupIndex, int32 LODIndex) const;
-	bool IsVisible(int32 GroupIndex, int32 LODIndex) const;
-	bool IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const;
-	bool IsSimulationEnable() const;
-	bool IsDeformationEnable(int32 GroupIndex) const;
-	bool IsGlobalInterpolationEnable(int32 GroupIndex, int32 LODIndex) const;
-	bool NeedsInterpolationData(int32 GroupIndex) const;
-	bool NeedsInterpolationData() const;
+	UE_API EGroomGeometryType GetGeometryType(int32 GroupIndex, int32 LODIndex) const;
+	UE_API EGroomBindingType GetBindingType(int32 GroupIndex, int32 LODIndex) const;
+	UE_API bool IsVisible(int32 GroupIndex, int32 LODIndex) const;
+	UE_API bool IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const;
+	UE_API bool IsSimulationEnable() const;
+	UE_API bool IsDeformationEnable(int32 GroupIndex) const;
+	UE_API bool IsGlobalInterpolationEnable(int32 GroupIndex, int32 LODIndex) const;
+	UE_API bool NeedsInterpolationData(int32 GroupIndex) const;
+	UE_API bool NeedsInterpolationData() const;
 
-	void UpdateHairGroupsInfo();
-	bool HasGeometryType(EGroomGeometryType Type) const;
-	bool HasGeometryType(uint32 GroupIndex, EGroomGeometryType Type) const;
+	UE_API void UpdateHairGroupsInfo();
+	UE_API bool HasGeometryType(EGroomGeometryType Type) const;
+	UE_API bool HasGeometryType(uint32 GroupIndex, EGroomGeometryType Type) const;
 
 	/** Used for PSO precaching of used materials and vertex factories */
-	TArray<FHairVertexFactoryTypesPerMaterialData> CollectVertexFactoryTypesPerMaterialData(EShaderPlatform ShaderPlatform);
+	UE_API TArray<FHairVertexFactoryTypesPerMaterialData> CollectVertexFactoryTypesPerMaterialData(EShaderPlatform ShaderPlatform);
 
 	/** Helper function to return the asset path name, optionally joined with the LOD index if LODIndex > -1. */
-	FName GetAssetPathName(int32 LODIndex = -1);
+	UE_API FName GetAssetPathName(int32 LODIndex = -1);
 	uint32 GetAssetHash() const { return AssetNameHash; }
 
 //private :
@@ -779,11 +780,11 @@ public:
 	FOnGroomAssetResourcesChanged OnGroomAssetResourcesChanged;
 	FOnGroomAsyncLoadFinished OnGroomAsyncLoadFinished;
 
-	void MarkMaterialsHasChanged();
+	UE_API void MarkMaterialsHasChanged();
 
-	void RecreateResources();
-	void ChangeFeatureLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
-	void ChangePlatformLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_API void RecreateResources();
+	UE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_API void ChangePlatformLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
 #endif
 
 	/** Array of user data stored with the asset */
@@ -791,13 +792,13 @@ public:
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
 	/* Return the material slot index corresponding to the material name */
-	int32 GetMaterialIndex(FName MaterialSlotName) const;
-	bool IsMaterialSlotNameValid(FName MaterialSlotName) const;
-	bool IsMaterialUsed(int32 MaterialIndex) const;
-	TArray<FName> GetMaterialSlotNames() const;
+	UE_API int32 GetMaterialIndex(FName MaterialSlotName) const;
+	UE_API bool IsMaterialSlotNameValid(FName MaterialSlotName) const;
+	UE_API bool IsMaterialUsed(int32 MaterialIndex) const;
+	UE_API TArray<FName> GetMaterialSlotNames() const;
 
-	bool BuildCardsData();
-	bool BuildMeshesData();
+	UE_API bool BuildCardsData();
+	UE_API bool BuildMeshesData();
 
 	enum EClassDataStripFlag : uint8
 	{
@@ -808,10 +809,10 @@ public:
 		CDSF_MeshesStripped = 16
 	};
 
-	uint8 GenerateClassStripFlags(FArchive& Ar);
+	UE_API uint8 GenerateClassStripFlags(FArchive& Ar);
 
 	/** Enable the simulation cache and recompute the cached derived data */
-	void ValidateSimulationCache();
+	UE_API void ValidateSimulationCache();
 
 private:
 	void ApplyStripFlags(uint8 StripFlags, const class ITargetPlatform* CookTarget);
@@ -849,28 +850,28 @@ public:
 	};
 
 	/** Commits a HairDescription to buffer for serialization */
-	void CommitHairDescription(FHairDescription&& HairDescription, EHairDescriptionType Type);
-	FHairDescription GetHairDescription() const;
+	UE_API void CommitHairDescription(FHairDescription&& HairDescription, EHairDescriptionType Type);
+	UE_API FHairDescription GetHairDescription() const;
 
 	/** Get/Build render & guides data based on the hair description and interpolation settings */
-	bool GetHairStrandsDatas(const int32 GroupIndex, FHairStrandsDatas& OutStrandsData, FHairStrandsDatas& OutGuidesData);
-	bool GetHairCardsGuidesDatas(const int32 GroupIndex, const int32 LODIndex, FHairStrandsDatas& OutCardsGuidesData);
+	UE_API bool GetHairStrandsDatas(const int32 GroupIndex, FHairStrandsDatas& OutStrandsData, FHairStrandsDatas& OutGuidesData);
+	UE_API bool GetHairCardsGuidesDatas(const int32 GroupIndex, const int32 LODIndex, FHairStrandsDatas& OutCardsGuidesData);
 
 	/** Caches the computed (group) groom data with the given build settings from/to the Derived Data Cache, building it if needed.
 	 *  This function assumes the interpolation settings are properly populated, as they will be used to build the asset.
 	 */
-	bool CacheDerivedDatas();
-	bool CacheDerivedData(uint32 GroupIndex);
-	bool CacheStrandsData(uint32 GroupIndex, FString& OutDerivedDataKey);
-	bool CacheCardsData(uint32 GroupIndex, const FString& StrandsKey);
-	bool CacheMeshesData(uint32 GroupIndex);
+	UE_API bool CacheDerivedDatas();
+	UE_API bool CacheDerivedData(uint32 GroupIndex);
+	UE_API bool CacheStrandsData(uint32 GroupIndex, FString& OutDerivedDataKey);
+	UE_API bool CacheCardsData(uint32 GroupIndex, const FString& StrandsKey);
+	UE_API bool CacheMeshesData(uint32 GroupIndex);
 
-	FString GetDerivedDataKey(bool bUseCacheKey=false);
-	FString GetDerivedDataKeyForCards(uint32 GroupIt, const FString& StrandsKey);
-	FString GetDerivedDataKeyForStrands(uint32 GroupIndex);
-	FString GetDerivedDataKeyForMeshes(uint32 GroupIndex);
+	UE_API FString GetDerivedDataKey(bool bUseCacheKey=false);
+	UE_API FString GetDerivedDataKeyForCards(uint32 GroupIt, const FString& StrandsKey);
+	UE_API FString GetDerivedDataKeyForStrands(uint32 GroupIndex);
+	UE_API FString GetDerivedDataKeyForMeshes(uint32 GroupIndex);
 
-	const FHairDescriptionGroups& GetHairDescriptionGroups();
+	UE_API const FHairDescriptionGroups& GetHairDescriptionGroups();
 private:
 	
 	bool IsFullyCached();
@@ -896,7 +897,7 @@ private:
 
 #if WITH_EDITOR
 public:
-	void UpdateCachedSettings();
+	UE_API void UpdateCachedSettings();
 private:
 	void SavePendingProceduralAssets();
 
@@ -944,3 +945,5 @@ struct FGroomAssetMemoryStats
 	uint32 GetTotalCPUSize() const;
 	uint32 GetTotalGPUSize() const;
 };
+
+#undef UE_API

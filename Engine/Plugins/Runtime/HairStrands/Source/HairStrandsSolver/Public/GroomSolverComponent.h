@@ -8,6 +8,8 @@
 
 #include "GroomSolverComponent.generated.h"
 
+#define UE_API HAIRSTRANDSSOLVER_API
+
 class FRHIGPUBufferReadback;
 class UMeshDeformer;
 
@@ -98,14 +100,14 @@ struct TStructOpsTypeTraits<FDataflowGroomSolverProxy> : public TStructOpsTypeTr
 };
 
 /** Groom solver component in which groom component could be added to be solver together */
-UCLASS(HideCategories = (Object, Physics, Collision, Activation, Mobility, "Components|Activation"), meta = (BlueprintSpawnableComponent), ClassGroup = Physics)
-class HAIRSTRANDSSOLVER_API UGroomSolverComponent : public UMeshComponent, public IDataflowPhysicsSolverInterface
+UCLASS(HideCategories = (Object, Physics, Collision, Activation, Mobility, "Components|Activation"), meta = (BlueprintSpawnableComponent), ClassGroup = Physics, MinimalAPI)
+class UGroomSolverComponent : public UMeshComponent, public IDataflowPhysicsSolverInterface
 {
 	GENERATED_BODY()
 
 public:
 
-	UGroomSolverComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UGroomSolverComponent(const FObjectInitializer& ObjectInitializer);
 
 	// Begin IDataflowPhysicsSolverInterface overrides
 	virtual FString GetSimulationName() const override {return GetName();};
@@ -121,37 +123,37 @@ public:
 
 	//~ Begin UPrimitiveComponent Interface.
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UPrimitiveComponent Interface.
 	
 	//~ Begin USceneComponent interface 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
-	virtual void SendRenderDynamicData_Concurrent() override;
-	virtual void DestroyRenderState_Concurrent() override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
+	UE_API virtual void SendRenderDynamicData_Concurrent() override;
+	UE_API virtual void DestroyRenderState_Concurrent() override;
 	//~ End USceneComponent interface
 
 	/** Add a groom component to the solver */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void AddGroomComponent(UGroomComponent* GroomComponent);
+	UE_API void AddGroomComponent(UGroomComponent* GroomComponent);
 	
 	/** Add a groom component to the solver */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void RemoveGroomComponent(UGroomComponent* GroomComponent);
+	UE_API void RemoveGroomComponent(UGroomComponent* GroomComponent);
 
 	/** Reset the groom physics components */
     UFUNCTION(BlueprintCallable, Category = "Groom")
-    void ResetGroomComponents();
+    UE_API void ResetGroomComponents();
 
 	/** Reset the groom physics components */
 	const TSet< TObjectPtr<UGroomComponent> >& GetGroomComponents() const {return GroomComponents;}
 
 	/* Change the MeshDeformer solver that is used for this Component. */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void SetDeformerSolver(UMeshDeformer* DeformerSolver);
+	UE_API void SetDeformerSolver(UMeshDeformer* DeformerSolver);
 
 	/** Get the groom solver settings */
 	const FGroomSolverSettings& GetSolverSettings() const {return SolverSettings;};
@@ -192,3 +194,4 @@ private :
 	FDataflowGroomSolverProxy GroomSolverProxy;
 };
 
+#undef UE_API 

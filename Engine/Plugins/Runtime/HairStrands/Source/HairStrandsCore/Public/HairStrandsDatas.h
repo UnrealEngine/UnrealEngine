@@ -12,6 +12,8 @@
 #include "IO/IoDispatcher.h"
 #include "Memory/SharedBuffer.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogHairStrands, Log, All);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -217,7 +219,7 @@ struct FHairStrandsRaytracingFormat
 };
 
 /** Hair strands index format */
-struct HAIRSTRANDSCORE_API FHairStrandsIndexFormat
+struct FHairStrandsIndexFormat
 {
 	using Type = uint32;
 	using BulkType = uint32;
@@ -228,7 +230,7 @@ struct HAIRSTRANDSCORE_API FHairStrandsIndexFormat
 };
 
 /** Hair strands RBF sample index format */
-struct HAIRSTRANDSCORE_API FHairStrandsRBFSampleIndexFormat
+struct FHairStrandsRBFSampleIndexFormat
 {
 	using Type = uint32;
 	using BulkType = uint32;
@@ -447,18 +449,18 @@ struct FHairBulkContainer
 	bool IsBulkDataEmptyOrLoaded()const { return Data.GetBulkDataSize() == 0 || Data.IsBulkDataLoaded(); }
 };
 
-struct HAIRSTRANDSCORE_API FHairStrandsBulkCommon
+struct FHairStrandsBulkCommon
 {
 	virtual ~FHairStrandsBulkCommon() { }
-	void Serialize(FArchive& Ar, UObject* Owner);
+	UE_API void Serialize(FArchive& Ar, UObject* Owner);
 	virtual void SerializeHeader(FArchive& Ar, UObject* Owner) = 0;
-	void SerializeData(FArchive& Ar, UObject* Owner);
+	UE_API void SerializeData(FArchive& Ar, UObject* Owner);
 
-	void Write_DDC(UObject* Owner, TArray<UE::DerivedData::FCachePutValueRequest>& Out);
-	void Read_DDC(FHairStreamingRequest* In, TArray<UE::DerivedData::FCacheGetChunkRequest>& Out);
-	void Write_IO(UObject* Owner, FArchive& Out);
-	void Read_IO(FHairStreamingRequest* In, FBulkDataBatchRequest& Out);
-	void Unload(FHairStreamingRequest* In);
+	UE_API void Write_DDC(UObject* Owner, TArray<UE::DerivedData::FCachePutValueRequest>& Out);
+	UE_API void Read_DDC(FHairStreamingRequest* In, TArray<UE::DerivedData::FCacheGetChunkRequest>& Out);
+	UE_API void Write_IO(UObject* Owner, FArchive& Out);
+	UE_API void Read_IO(FHairStreamingRequest* In, FBulkDataBatchRequest& Out);
+	UE_API void Unload(FHairStreamingRequest* In);
 
 	struct FQuery
 	{
@@ -493,18 +495,18 @@ struct HAIRSTRANDSCORE_API FHairStrandsBulkCommon
 // Strands Data/Bulk
 
 /** Hair strands points attribute */
-struct HAIRSTRANDSCORE_API FHairStrandsPoints
+struct FHairStrandsPoints
 {
 	/** Set the number of points */
-	void SetNum(const uint32 NumPoints, uint32 InAttributes);
+	UE_API void SetNum(const uint32 NumPoints, uint32 InAttributes);
 
 	/** Reset the points to 0 */
-	void Reset();
+	UE_API void Reset();
 
 	/** Get the number of points */
 	uint32 Num() const { return PointsPosition.Num();  }
 
-	bool HasAttribute(EHairAttribute In) const;
+	UE_API bool HasAttribute(EHairAttribute In) const;
 
 	/** Points position in local space */
 	TArray<FVector3f> PointsPosition;
@@ -526,20 +528,20 @@ struct HAIRSTRANDSCORE_API FHairStrandsPoints
 };
 
 /** Hair strands Curves attribute */
-struct HAIRSTRANDSCORE_API FHairStrandsCurves
+struct FHairStrandsCurves
 {
 	/** Set the number of Curves */
-	void SetNum(const uint32 NumPoints, uint32 InAttributes);
+	UE_API void SetNum(const uint32 NumPoints, uint32 InAttributes);
 
 	/** Reset the curves to 0 */
-	void Reset();
+	UE_API void Reset();
 
 	/** Get the number of Curves */
 	uint32 Num() const { return CurvesCount.Num(); }
 
-	bool HasPrecomputedWeights() const;
+	UE_API bool HasPrecomputedWeights() const;
 
-	bool HasAttribute(EHairAttribute In) const;
+	UE_API bool HasAttribute(EHairAttribute In) const;
 
 	/** Number of points per rod */
 	TArray<uint16> CurvesCount;
@@ -573,7 +575,7 @@ struct HAIRSTRANDSCORE_API FHairStrandsCurves
 };
 
 /** Hair strands datas that are stored on CPU */
-struct HAIRSTRANDSCORE_API FHairStrandsCommonDatas
+struct FHairStrandsCommonDatas
 {
 	/* Get the total number of points */
 	uint32 GetNumPoints() const { return StrandsPoints.Num(); }
@@ -581,10 +583,10 @@ struct HAIRSTRANDSCORE_API FHairStrandsCommonDatas
 	/* Get the total number of Curves */
 	uint32 GetNumCurves() const { return StrandsCurves.Num(); }
 
-	uint32 GetAttributes() const;
-	uint32 GetAttributeFlags() const;
+	UE_API uint32 GetAttributes() const;
+	UE_API uint32 GetAttributeFlags() const;
 
-	void Reset();
+	UE_API void Reset();
 
 	bool IsValid() const { return StrandsCurves.Num() > 0 && StrandsPoints.Num() > 0; }
 
@@ -597,20 +599,20 @@ struct HAIRSTRANDSCORE_API FHairStrandsCommonDatas
 
 /** Hair strands raw datas that are stored on CPU */
 /** Unlike FHairStrandsDatas, this is raw datas, i.e. not processed by any built step */
-struct HAIRSTRANDSCORE_API FHairStrandsRawDatas : public FHairStrandsCommonDatas
+struct FHairStrandsRawDatas : public FHairStrandsCommonDatas
 {
-	void Reset();
+	UE_API void Reset();
 };
 
 /** Built hair strands data (decimated/shuffled/...) */
-struct HAIRSTRANDSCORE_API FHairStrandsDatas : public FHairStrandsCommonDatas
+struct FHairStrandsDatas : public FHairStrandsCommonDatas
 {
-	void Reset();
+	UE_API void Reset();
 
 	/* Copy a point or a curve from In to Out data */
-	static void CopyCurve(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
-	static void CopyPoint(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
-	static void CopyPointLerp(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex0, uint32 InIndex1, float InAlpha, uint32 OutIndex);
+	static UE_API void CopyCurve(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
+	static UE_API void CopyPoint(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex, uint32 OutIndex);
+	static UE_API void CopyPointLerp(const FHairStrandsDatas& In, FHairStrandsDatas& Out, uint32 InAttributes, uint32 InIndex0, uint32 InIndex1, float InAlpha, uint32 OutIndex);
 
 	/** The Standard Hair Density */
 	float HairDensity = 1;
@@ -619,7 +621,7 @@ struct HAIRSTRANDSCORE_API FHairStrandsDatas : public FHairStrandsCommonDatas
 	FBox3f BoundingBox = FBox3f(EForceInit::ForceInit);
 };
 
-struct HAIRSTRANDSCORE_API FHairStrandsBulkData : FHairStrandsBulkCommon
+struct FHairStrandsBulkData : FHairStrandsBulkCommon
 {
 	enum EDataFlags
 	{
@@ -630,17 +632,17 @@ struct HAIRSTRANDSCORE_API FHairStrandsBulkData : FHairStrandsBulkCommon
 		DataFlags_HasTrimmedPoint = 0x10u,		// Source data had more points per curve than the limit and some points were trimmed
 	};
 
-	virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
-	virtual uint32 GetResourceCount() const override;
-	virtual void GetResources(FQuery& Out) override;
-	virtual void GetResourceVersion(FArchive& Ar) const override;
+	UE_API virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
+	UE_API virtual uint32 GetResourceCount() const override;
+	UE_API virtual void GetResources(FQuery& Out) override;
+	UE_API virtual void GetResourceVersion(FArchive& Ar) const override;
 
 	bool IsValid() const { return Header.CurveCount > 0 && Header.PointCount > 0; }
-	void Reset();
-	virtual void ResetLoadedSize() override;
-	float GetCoverageScale(float InCurvePercentage /*[0..1]*/) const;
+	UE_API void Reset();
+	UE_API virtual void ResetLoadedSize() override;
+	UE_API float GetCoverageScale(float InCurvePercentage /*[0..1]*/) const;
 #if !WITH_EDITORONLY_DATA
-	bool IsCookedBulkDataLoadedForCPUAccess() const;
+	UE_API bool IsCookedBulkDataLoadedForCPUAccess() const;
 #endif
 
 	uint32 GetNumCurves() const { return Header.CurveCount;  };
@@ -649,7 +651,7 @@ struct HAIRSTRANDSCORE_API FHairStrandsBulkData : FHairStrandsBulkCommon
 	float  GetMaxRadius() const { return Header.MaxRadius; }
 	FVector GetPositionOffset() const { return Header.BoundingBox.GetCenter(); }
 	const FBox& GetBounds() const { return Header.BoundingBox; }
-	uint32 GetSize() const;
+	UE_API uint32 GetSize() const;
 
 	uint32 GetCurveAttributeSizeInBytes(uint32 InCurveCount=HAIR_MAX_NUM_CURVE_PER_GROUP) const			{ return InCurveCount > 0 ? FMath::DivideAndRoundUp(FMath::Min(Header.CurveCount, InCurveCount), Header.Strides.CurveAttributeChunkElementCount) * Header.Strides.CurveAttributeChunkStride : 0; }
 	uint32 GetPointAttributeSizeInBytes(uint32 InPointCount=HAIR_MAX_NUM_POINT_PER_GROUP) const			{ return InPointCount > 0 ? FMath::DivideAndRoundUp(FMath::Min(Header.PointCount, InPointCount), Header.Strides.PointAttributeChunkElementCount) * Header.Strides.PointAttributeChunkStride : 0; }
@@ -720,13 +722,13 @@ struct HAIRSTRANDSCORE_API FHairStrandsBulkData : FHairStrandsBulkCommon
 // Interpolation Data/Bulk
 
 /** Hair strands points interpolation attributes */
-struct HAIRSTRANDSCORE_API FHairStrandsInterpolationDatas
+struct FHairStrandsInterpolationDatas
 {
 	/** Set the number of interpolated points */
-	void SetNum(const uint32 InCurveCount, const uint32 InPointCount);
+	UE_API void SetNum(const uint32 InCurveCount, const uint32 InPointCount);
 
 	/** Reset the interpolated points to 0 */
-	void Reset();
+	UE_API void Reset();
 
 	/** Get the number of interpolated points */
 	uint32 GetPointCount() const { return PointSimIndices.Num(); }
@@ -753,7 +755,7 @@ struct HAIRSTRANDSCORE_API FHairStrandsInterpolationDatas
 	bool bUseUniqueGuide = false;
 };
 
-struct HAIRSTRANDSCORE_API FHairStrandsInterpolationBulkData : FHairStrandsBulkCommon
+struct FHairStrandsInterpolationBulkData : FHairStrandsBulkCommon
 {
 	enum EDataFlags
 	{
@@ -761,16 +763,16 @@ struct HAIRSTRANDSCORE_API FHairStrandsInterpolationBulkData : FHairStrandsBulkC
 		DataFlags_HasSingleGuideData = 2,
 	};
 
-	void Reset();
-	virtual void ResetLoadedSize() override;
-	virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
+	UE_API void Reset();
+	UE_API virtual void ResetLoadedSize() override;
+	UE_API virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
 
-	virtual uint32 GetResourceCount() const override;
-	virtual void GetResources(FQuery& Out) override;
+	UE_API virtual uint32 GetResourceCount() const override;
+	UE_API virtual void GetResources(FQuery& Out) override;
 	uint32 GetPointCount() const { return Header.PointCount; };
-	uint32 GetSize() const;
+	UE_API uint32 GetSize() const;
 #if !WITH_EDITORONLY_DATA
-	bool IsCookedBulkDataLoadedForCPUAccess() const;
+	UE_API bool IsCookedBulkDataLoadedForCPUAccess() const;
 #endif
 
 	struct FHeader
@@ -796,9 +798,9 @@ struct HAIRSTRANDSCORE_API FHairStrandsInterpolationBulkData : FHairStrandsBulkC
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Cluster Data/Bulk
 
-struct HAIRSTRANDSCORE_API FHairStrandsClusterData
+struct FHairStrandsClusterData
 {
-	void Reset();
+	UE_API void Reset();
 	bool IsValid() const { return ClusterCount > 0 && PointCount > 0; }
 
 	/* LOD info for the various clusters for LOD management on GPU */
@@ -813,18 +815,18 @@ struct HAIRSTRANDSCORE_API FHairStrandsClusterData
 	uint32 CurveCount = 0;			// Number of curves
 };
 
-struct HAIRSTRANDSCORE_API FHairStrandsClusterBulkData : FHairStrandsBulkCommon
+struct FHairStrandsClusterBulkData : FHairStrandsBulkCommon
 {
-	void Reset();
-	virtual void ResetLoadedSize() override;
+	UE_API void Reset();
+	UE_API virtual void ResetLoadedSize() override;
 
-	virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
-	virtual uint32 GetResourceCount() const override;
-	virtual void GetResources(FQuery& Out) override;
-	uint32 GetCurveCount(float InLODIndex) const;
-	uint32 GetSize() const;
+	UE_API virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
+	UE_API virtual uint32 GetResourceCount() const override;
+	UE_API virtual void GetResources(FQuery& Out) override;
+	UE_API uint32 GetCurveCount(float InLODIndex) const;
+	UE_API uint32 GetSize() const;
 #if !WITH_EDITORONLY_DATA
-	bool IsCookedBulkDataLoadedForCPUAccess() const;
+	UE_API bool IsCookedBulkDataLoadedForCPUAccess() const;
 #endif
 
 	bool IsValid() const { return Header.ClusterCount > 0 && Header.PointCount > 0; }
@@ -972,7 +974,7 @@ struct FHairStrandsRootBulkData : FHairStrandsBulkCommon
 // Hair debug data
 
 /** Hair strands debug data */
-struct HAIRSTRANDSCORE_API FHairStrandsDebugDatas
+struct  FHairStrandsDebugDatas
 {
 	bool IsValid() const { return VoxelData.Num() > 0;  }
 
@@ -1003,9 +1005,11 @@ struct HAIRSTRANDSCORE_API FHairStrandsDebugDatas
 	TArray<FVoxel> VoxelData;
 };
 
-struct HAIRSTRANDSCORE_API FHairStrandsDebugResources
+struct FHairStrandsDebugResources
 {
 	FHairStrandsDebugDatas::FDesc VoxelDescription;
 	TRefCountPtr<FRDGPooledBuffer> VoxelOffsetAndCount;
 	TRefCountPtr<FRDGPooledBuffer> VoxelData;
 };
+
+#undef UE_API

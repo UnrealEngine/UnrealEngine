@@ -16,14 +16,16 @@
 
 #include "GroomComponent.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class UGroomCache;
 class UMeshDeformer;
 class UMeshDeformerInstance;
 class UMeshDeformerInstanceSettings;
 class UGroomComponent;
 
-UCLASS(HideCategories = (Object, Physics, Activation, Mobility, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent), ClassGroup = Rendering)
-class HAIRSTRANDSCORE_API UGroomComponent : public UMeshComponent, public ILODSyncInterface, public INiagaraPhysicsAssetDICollectorInterface
+UCLASS(HideCategories = (Object, Physics, Activation, Mobility, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent), ClassGroup = Rendering, MinimalAPI)
+class UGroomComponent : public UMeshComponent, public ILODSyncInterface, public INiagaraPhysicsAssetDICollectorInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -101,163 +103,163 @@ public:
 	FMatrix	PrevBoneMatrix;
 
 	/** Update Niagara components */
-	void UpdateHairSimulation();
+	UE_API void UpdateHairSimulation();
 
 	/** Release Niagara components */
-	void ReleaseHairSimulation();
-	void ReleaseHairSimulation(const int32 GroupIndex);
+	UE_API void ReleaseHairSimulation();
+	UE_API void ReleaseHairSimulation(const int32 GroupIndex);
 
 	/** Create per Group/LOD the Niagara component */
-	void CreateHairSimulation(const int32 GroupIndex, const int32 LODIndex);
+	UE_API void CreateHairSimulation(const int32 GroupIndex, const int32 LODIndex);
 
 	/** Enable/Disable hair simulation while transitioning from one LOD to another one */
-	void SwitchSimulationLOD(const int32 PreviousLOD, const int32 CurrentLOD, const EHairLODSelectionType InLODSelectionType);
+	UE_API void SwitchSimulationLOD(const int32 PreviousLOD, const int32 CurrentLOD, const EHairLODSelectionType InLODSelectionType);
 
 	/** Check if the simulation is enabled or not */
-	bool IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const;
+	UE_API bool IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const;
 
 	/** Check if the deformation is enabled or not (from the rigged guides or from the solver deformer) */
-	bool IsDeformationEnable(int32 GroupIndex) const;
+	UE_API bool IsDeformationEnable(int32 GroupIndex) const;
 
 	/** Update Group Description */
-	void UpdateHairGroupsDesc();
-	void UpdateHairGroupsDescAndInvalidateRenderState(bool bInvalidate=true);
+	UE_API void UpdateHairGroupsDesc();
+	UE_API void UpdateHairGroupsDescAndInvalidateRenderState(bool bInvalidate=true);
 
 	/** Update simulated groups */
-	void UpdateSimulatedGroups();
+	UE_API void UpdateSimulatedGroups();
 
 	//~ Begin UObject Interface.
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	uint32 GetResourcesSize() const; 
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API uint32 GetResourcesSize() const; 
 	//~ End UObject Interface.
 
 	//~ Begin UActorComponent Interface.
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
-	virtual void BeginDestroy() override;
-	virtual void FinishDestroy() override;
-	virtual void OnAttachmentChanged() override;
-	virtual void DetachFromComponent(const FDetachmentTransformRules& DetachmentRules) override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void OnAttachmentChanged() override;
+	UE_API virtual void DetachFromComponent(const FDetachmentTransformRules& DetachmentRules) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 
-	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
-	virtual void SendRenderDynamicData_Concurrent() override;
-	virtual void DestroyRenderState_Concurrent() override;
-	virtual bool RequiresGameThreadEndOfFrameRecreate() const override;
+	UE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
+	UE_API virtual void SendRenderDynamicData_Concurrent() override;
+	UE_API virtual void DestroyRenderState_Concurrent() override;
+	UE_API virtual bool RequiresGameThreadEndOfFrameRecreate() const override;
 	//~ End UActorComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ End USceneComponent Interface.
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin UMeshComponent Interface.
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UMeshComponent Interface.
 
 	/** Return the guide hairs rest resources*/
-	FHairStrandsRestResource* GetGuideStrandsRestResource(uint32 GroupIndex);
+	UE_API FHairStrandsRestResource* GetGuideStrandsRestResource(uint32 GroupIndex);
 
 	/** Return the guide hairs deformed resources*/
-	FHairStrandsDeformedResource* GetGuideStrandsDeformedResource(uint32 GroupIndex);
+	UE_API FHairStrandsDeformedResource* GetGuideStrandsDeformedResource(uint32 GroupIndex);
 
 	/** Return the guide hairs root resources*/
-	FHairStrandsRestRootResource* GetGuideStrandsRestRootResource(uint32 GroupIndex);
-	FHairStrandsDeformedRootResource* GetGuideStrandsDeformedRootResource(uint32 GroupIndex);
+	UE_API FHairStrandsRestRootResource* GetGuideStrandsRestRootResource(uint32 GroupIndex);
+	UE_API FHairStrandsDeformedRootResource* GetGuideStrandsDeformedRootResource(uint32 GroupIndex);
 
 #if WITH_EDITOR
-	virtual void CheckForErrors() override;
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	void ValidateMaterials(bool bMapCheck) const;
-	void Invalidate();
-	void InvalidateAndRecreate();
+	UE_API virtual void CheckForErrors() override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API void ValidateMaterials(bool bMapCheck) const;
+	UE_API void Invalidate();
+	UE_API void InvalidateAndRecreate();
 
-	virtual void PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatureLevel) override;
-	void HandlePlatformPreviewChanged(ERHIFeatureLevel::Type InFeatureLevel);
-	void HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel);
+	UE_API virtual void PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatureLevel) override;
+	UE_API void HandlePlatformPreviewChanged(ERHIFeatureLevel::Type InFeatureLevel);
+	UE_API void HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel);
 #endif
 
-	void PostCompilation();
+	UE_API void PostCompilation();
 	
 	//~ Begin IInterface_AsyncCompilation Interface.
-	virtual bool IsCompiling() const override;
+	UE_API virtual bool IsCompiling() const override;
 	//~ End IInterface_AsyncCompilation Interface.
 
 	/* Accessor function for changing Groom asset from blueprint/sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void SetGroomAsset(UGroomAsset* Asset);
+	UE_API void SetGroomAsset(UGroomAsset* Asset);
 
 	/* Accessor function for changing Groom binding asset from blueprint/sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void SetBindingAsset(UGroomBindingAsset* InBinding);
+	UE_API void SetBindingAsset(UGroomBindingAsset* InBinding);
 
 	/* Accessor function for changing Groom physics asset from blueprint/sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Simulation")
-	void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
+	UE_API void SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset);
 
 	/* Change the MeshDeformer that is used for this Component. */
 	UFUNCTION(BlueprintCallable, Category = "Components|SkinnedMesh")
-	void SetMeshDeformer(UMeshDeformer* InMeshDeformer);
+	UE_API void SetMeshDeformer(UMeshDeformer* InMeshDeformer);
 
 	/* Add a skeletal mesh to the collision components */
 	UFUNCTION(BlueprintCallable, Category = "Simulation")
-	void AddCollisionComponent(USkeletalMeshComponent* SkeletalMeshComponent);
+	UE_API void AddCollisionComponent(USkeletalMeshComponent* SkeletalMeshComponent);
 	
 	/* Reset the collision components */
 	UFUNCTION(BlueprintCallable, Category = "Simulation")
-	void ResetCollisionComponents();
+	UE_API void ResetCollisionComponents();
 
 	/* Accessor function for changing the enable simulation flag from blueprint/sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Simulation")
-	void SetEnableSimulation(bool bInEnableSimulation);
+	UE_API void SetEnableSimulation(bool bInEnableSimulation);
 
 	/* Reset the simulation, if enabled */
 	UFUNCTION(BlueprintCallable, Category = "Simulation")
-	void ResetSimulation();
+	UE_API void ResetSimulation();
 	
 	/* Given the group index return the matching niagara component */
 	UFUNCTION(BlueprintCallable, Category = "Simulation")
-	UNiagaraComponent* GetNiagaraComponent(const int32 GroupIndex) {return NiagaraComponents.IsValidIndex(GroupIndex) ? NiagaraComponents[GroupIndex] : nullptr;}
+	UE_API UNiagaraComponent* GetNiagaraComponent(const int32 GroupIndex) {return NiagaraComponents.IsValidIndex(GroupIndex) ? NiagaraComponents[GroupIndex] : nullptr;}
 
 	/* Accessor function for changing hair length scale from blueprint/sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void SetHairLengthScale(float Scale);
+	UE_API void SetHairLengthScale(float Scale);
 
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void SetHairLengthScaleEnable(bool bEnable);
+	UE_API void SetHairLengthScaleEnable(bool bEnable);
 
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	bool GetIsHairLengthScaleEnabled();
+	UE_API bool GetIsHairLengthScaleEnabled();
 
-	void SetStableRasterization(bool bEnable);
-	void SetGroomAsset(UGroomAsset* Asset, UGroomBindingAsset* InBinding, const bool bUpdateSimulation = true);
-	void SetHairRootScale(float Scale);
-	void SetHairWidth(float HairWidth);
-	void SetScatterSceneLighting(bool Enable);
-	void SetBinding(UGroomBindingAsset* InBinding);
-	void SetUseCards(bool InbUseCards);
+	UE_API void SetStableRasterization(bool bEnable);
+	UE_API void SetGroomAsset(UGroomAsset* Asset, UGroomBindingAsset* InBinding, const bool bUpdateSimulation = true);
+	UE_API void SetHairRootScale(float Scale);
+	UE_API void SetHairWidth(float HairWidth);
+	UE_API void SetScatterSceneLighting(bool Enable);
+	UE_API void SetBinding(UGroomBindingAsset* InBinding);
+	UE_API void SetUseCards(bool InbUseCards);
 	void SetValidation(bool bEnable) { bValidationEnable = bEnable; }
 
 	///~ Begin ILODSyncInterface Interface.
-	virtual int32 GetDesiredSyncLOD() const override;
-	virtual int32 GetBestAvailableLOD() const override;
-	virtual void SetForceStreamedLOD(int32 LODIndex) override;
-	virtual void SetForceRenderedLOD(int32 LODIndex) override;
-	virtual int32 GetNumSyncLODs() const override;
-	virtual int32 GetForceStreamedLOD() const override;
-	virtual int32 GetForceRenderedLOD() const override;
+	UE_API virtual int32 GetDesiredSyncLOD() const override;
+	UE_API virtual int32 GetBestAvailableLOD() const override;
+	UE_API virtual void SetForceStreamedLOD(int32 LODIndex) override;
+	UE_API virtual void SetForceRenderedLOD(int32 LODIndex) override;
+	UE_API virtual int32 GetNumSyncLODs() const override;
+	UE_API virtual int32 GetForceStreamedLOD() const override;
+	UE_API virtual int32 GetForceRenderedLOD() const override;
 	//~ End ILODSyncInterface
 
-	int32 GetNumLODs() const;
-	int32 GetForcedLOD() const;
-	void  SetForcedLOD(int32 LODIndex);
+	UE_API int32 GetNumLODs() const;
+	UE_API int32 GetForcedLOD() const;
+	UE_API void  SetForcedLOD(int32 LODIndex);
 
 	/** Groom's groups info. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Groom")
@@ -274,14 +276,14 @@ public:
 	bool ContainsGroupInstance(FHairGroupInstance* Instance) const { return HairGroupInstances.Contains(Instance); }
 
 	//~ Begin UPrimitiveComponent Interface
-	EHairGeometryType GetMaterialGeometryType(int32 ElementIndex) const;
-	UMaterialInterface* GetMaterial(int32 ElementIndex, EHairGeometryType GeometryType, bool bUseDefaultIfIncompatible) const;
-	virtual UMaterialInterface* GetMaterial(int32 ElementIndex) const override;
-	virtual int32 GetMaterialIndex(FName MaterialSlotName) const override;
-	virtual TArray<FName> GetMaterialSlotNames() const override;
-	virtual bool IsMaterialSlotNameValid(FName MaterialSlotName) const override;
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
-	virtual int32 GetNumMaterials() const override;
+	UE_API EHairGeometryType GetMaterialGeometryType(int32 ElementIndex) const;
+	UE_API UMaterialInterface* GetMaterial(int32 ElementIndex, EHairGeometryType GeometryType, bool bUseDefaultIfIncompatible) const;
+	UE_API virtual UMaterialInterface* GetMaterial(int32 ElementIndex) const override;
+	UE_API virtual int32 GetMaterialIndex(FName MaterialSlotName) const override;
+	UE_API virtual TArray<FName> GetMaterialSlotNames() const override;
+	UE_API virtual bool IsMaterialSlotNameValid(FName MaterialSlotName) const override;
+	UE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	UE_API virtual int32 GetNumMaterials() const override;
 	//~ End UPrimitiveComponent Interface
 
 #if WITH_EDITORONLY_DATA
@@ -294,16 +296,16 @@ public:
 
 	/* Accessor function for changing GroomCache asset from blueprint/sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void SetGroomCache(UGroomCache* InGroomCache);
+	UE_API void SetGroomCache(UGroomCache* InGroomCache);
 
-	float GetGroomCacheDuration() const;
+	UE_API float GetGroomCacheDuration() const;
 
-	void SetManualTick(bool bInManualTick);
-	bool GetManualTick() const;
-	void TickAtThisTime(const float Time, bool bInIsRunning, bool bInBackwards, bool bInIsLooping);
+	UE_API void SetManualTick(bool bInManualTick);
+	UE_API bool GetManualTick() const;
+	UE_API void TickAtThisTime(const float Time, bool bInIsRunning, bool bInBackwards, bool bInIsLooping);
 
-	void ResetAnimationTime();
-	float GetAnimationTime() const;
+	UE_API void ResetAnimationTime();
+	UE_API float GetAnimationTime() const;
 	bool IsLooping() const { return bLooping; }
 
 	/** Set the groom solver onto the component */
@@ -313,10 +315,10 @@ public:
 	UMeshComponent* GetGroomSolver() const {return GroomSolver.Get();}
 
 	/** Build the local simulation transform that could be used in strands simulation */
-	void BuildSimulationTransform(FTransform& SimulationTransform) const;
+	UE_API void BuildSimulationTransform(FTransform& SimulationTransform) const;
 
 	//~ Begin INiagaraPhysicsAssetDICollectorInterface Interface
-	virtual UPhysicsAsset* BuildAndCollect(FTransform& BoneTransform, TArray<TWeakObjectPtr<USkeletalMeshComponent>>& SourceComponents, TArray<TWeakObjectPtr<UPhysicsAsset>>& PhysicsAssets) const override;
+	UE_API virtual UPhysicsAsset* BuildAndCollect(FTransform& BoneTransform, TArray<TWeakObjectPtr<USkeletalMeshComponent>>& SourceComponents, TArray<TWeakObjectPtr<UPhysicsAsset>>& PhysicsAssets) const override;
 	//~ End INiagaraPhysicsAssetDICollectorInterface Interface
 
 private:
@@ -378,11 +380,11 @@ private:
 
 #if WITH_EDITORONLY_DATA
 /** Used to recreate render context for all GroomComponents that use a given GroomAsset */
-class HAIRSTRANDSCORE_API FGroomComponentRecreateRenderStateContext
+class FGroomComponentRecreateRenderStateContext
 {
 public:
-	FGroomComponentRecreateRenderStateContext(UGroomAsset* GroomAsset);
-	~FGroomComponentRecreateRenderStateContext();
+	UE_API FGroomComponentRecreateRenderStateContext(UGroomAsset* GroomAsset);
+	UE_API ~FGroomComponentRecreateRenderStateContext();
 
 private:
 	TArray<UGroomComponent*> GroomComponents;
@@ -405,4 +407,4 @@ struct FGroomComponentMemoryStats
 	uint32 GetTotalSize() const;
 };
 
-
+#undef UE_API 

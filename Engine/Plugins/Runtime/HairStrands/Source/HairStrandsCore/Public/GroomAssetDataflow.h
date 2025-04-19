@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,8 @@
 #include "UObject/ObjectMacros.h"
 #include "GroomAssetDataflow.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class UGroomBindingAsset;
 class UAnimationAsset;
 
@@ -14,27 +16,27 @@ class UAnimationAsset;
  * Dataflow content owning dataflow and binding assets that will be used to evaluate the graph
  */
 UCLASS()
-class HAIRSTRANDSCORE_API  UDataflowGroomContent : public UDataflowSkeletalContent
+class UDataflowGroomContent : public UDataflowSkeletalContent
 {
 	GENERATED_BODY()
 
 public:
-	UDataflowGroomContent();
+	UE_API UDataflowGroomContent();
 	virtual ~UDataflowGroomContent() override {}
 	
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //if WITH_EDITOR
 
 	/** Data flow binding asset accessors */
-	void SetBindingAsset(const TObjectPtr<UGroomBindingAsset>& InBindingAsset);
+	UE_API void SetBindingAsset(const TObjectPtr<UGroomBindingAsset>& InBindingAsset);
 	const TObjectPtr<UGroomBindingAsset>& GetBindingAsset() const { return BindingAsset; }
 
 	//~ UObject interface
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	/** Set all the preview actor exposed properties */
-	virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const override;
+	UE_API virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const override;
 
 protected:
 
@@ -44,17 +46,17 @@ protected:
 };
 
 USTRUCT()
-struct HAIRSTRANDSCORE_API FGroomDataflowSettings
+struct FGroomDataflowSettings
 {
 	GENERATED_BODY()
 
-	FGroomDataflowSettings();
+	UE_API FGroomDataflowSettings();
 
 	/** Return the Dataflow asset name. */
-	static FName GetDataflowAssetMemberName();
+	static UE_API FName GetDataflowAssetMemberName();
 
 	/** Return the Dataflow terminal name. */
-	static FName GetDataflowTerminalMemberName();
+	static UE_API FName GetDataflowTerminalMemberName();
 
 	/** Return the Dataflow asset associated to this groom asset if any, const version. */
 	UDataflow* GetDataflowAsset() const { return DataflowAsset; }
@@ -94,21 +96,21 @@ struct HAIRSTRANDSCORE_API FGroomDataflowSettings
 	void SetRestCollection(FManagedArrayCollection* InRestCollection) { RestCollection = TSharedPtr<FManagedArrayCollection, ESPMode::ThreadSafe>(InRestCollection); }
 
 	/** Custom serialization function for the ManagedArrayCollection */
-	bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
 	
 #if WITH_EDITORONLY_DATA
 
 	/** Preview scene binding asset setter */
-	void SetPreviewBindingAsset(UGroomBindingAsset* BindingAsset);
+	UE_API void SetPreviewBindingAsset(UGroomBindingAsset* BindingAsset);
 
 	/** Preview scene binding asset setter */
-	UGroomBindingAsset* GetPreviewBindingAsset() const;
+	UE_API UGroomBindingAsset* GetPreviewBindingAsset() const;
 
 	/** Preview scene animation setter */
-	void SetPreviewAnimationAsset(UAnimationAsset* AnimationAsset);
+	UE_API void SetPreviewAnimationAsset(UAnimationAsset* AnimationAsset);
 
 	/** Preview scene animation getter */
-	UAnimationAsset* GetPreviewAnimationAsset() const;
+	UE_API UAnimationAsset* GetPreviewAnimationAsset() const;
 
 #endif
 
@@ -153,3 +155,5 @@ template<> struct TStructOpsTypeTraits<FGroomDataflowSettings> : public TStructO
 		WithSerializer = true,
 	};
 };
+
+#undef UE_API
