@@ -191,7 +191,7 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 {
 	Super::Setup();
 
-	SetToolDisplayName(LOCTEXT("PipelineToolName", "Pipeline"));
+	SetToolDisplayName(LOCTEXT("AssemblyToolName", "Assembly"));
 
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 

@@ -122,8 +122,8 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(LoadCostumeTools, "Costume", "Costume Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginCostumeTool, "Edit Costume", "Costume Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadPipelineTools, "Pipeline", "Pipeline Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginPipelineTool, "Edit Pipeline", "Pipeline Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(LoadPipelineTools, "Assembly", "Assembly Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginPipelineTool, "Edit Assembly", "Assembly Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 }
 
 void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)

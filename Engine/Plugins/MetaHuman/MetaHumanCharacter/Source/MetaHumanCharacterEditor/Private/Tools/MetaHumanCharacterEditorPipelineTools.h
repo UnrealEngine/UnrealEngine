@@ -70,11 +70,11 @@ public:
 public:
 
 	/** Selected type of pipeline to run the assembly */
-	UPROPERTY(EditAnywhere, Category = "Pipeline Selection", meta = (DisplayName = "Pipeline"))
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 
 	/** Quality setting for the pipeline */
-	UPROPERTY(EditAnywhere, Category = "Pipeline Selection", meta = (DisplayName = "Quality", InvalidEnumValues = "Cinematic", EditConditionHides,
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Quality", InvalidEnumValues = "Cinematic", EditConditionHides,
 		EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::Optimized || PipelineType == EMetaHumanDefaultPipelineType::UEFN"))
 	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::High;
 
