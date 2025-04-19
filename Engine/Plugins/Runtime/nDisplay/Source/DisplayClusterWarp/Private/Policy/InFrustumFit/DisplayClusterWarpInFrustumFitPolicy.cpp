@@ -109,26 +109,21 @@ void FDisplayClusterWarpInFrustumFitPolicy::HandleNewFrame(const TArray<TSharedP
 					break;
 				}
 
-				if (FrustumData.IterationNum == INDEX_NONE)
-				{
-					// The maximum iteration number has been reached.
-					if (FrustumData.NewUnitedSymmetricWarpProjection.IsSet())
+				// If the maximum iteration number has been reached, or new frustum can't be calculated.
+				if (FrustumData.IterationNum == INDEX_NONE
+				|| !FrustumData.NewWorldViewTarget.IsSet())
+				{	
+					// Use the best saved symmetric projection over all iterations.
+					if (FrustumData.BestSymmetricWarpProjection.IsSet())
 					{
-						// Use last valid projection
-						OptUnitedGeometryWarpProjection = *FrustumData.NewUnitedSymmetricWarpProjection;
-						break;
+						check(FrustumData.BestWorldViewTarget.IsSet());
+
+						OptUnitedGeometryWarpProjection = FrustumData.BestSymmetricWarpProjection->Value;
+						OptOverrideWorldViewTarget = *FrustumData.BestWorldViewTarget;
 					}
 
-					// no valid projection found.
 					break;
 				}
-
-				if (!FrustumData.NewWorldViewTarget.IsSet())
-				{
-					// no valid projection found.
-					break;
-				}
-
 
 				// Set the new location of the view target and perform the next iteration.
 				OptOverrideWorldViewTarget = *FrustumData.NewWorldViewTarget;

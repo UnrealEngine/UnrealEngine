@@ -86,6 +86,10 @@ private:
 
 		// new location of the viewing target in the world space.
 		TOptional<FVector> NewWorldViewTarget;
+
+		// Store the best symmetric projection, which is used when the iterative method has not found a projection within the expected precision.
+		TOptional<TPair<double, FDisplayClusterWarpProjection>> BestSymmetricWarpProjection;
+		TOptional<FVector> BestWorldViewTarget;
 	};
 
 private:
