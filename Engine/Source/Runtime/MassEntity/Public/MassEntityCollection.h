@@ -24,7 +24,7 @@ namespace UE::Mass
 	 */
 	struct FEntityCollection
 	{
-		MASSENTITY_API FEntityCollection() = default;
+		FEntityCollection() = default;
 
 		/**
 		 * The following constructor are equivalent to using the default constructor and subsequently
@@ -137,7 +137,7 @@ namespace UE::Mass
 		 * Fetches up-to-date FMassArchetypeEntityCollection instances matching stored
 		 * entity handles.
 		 */
-		MASSENTITY_API TConstArrayView<FMassArchetypeEntityCollection> GetUpToDatePerArchetypeCollections(const FMassEntityManager& EntityManager) const
+		TConstArrayView<FMassArchetypeEntityCollection> GetUpToDatePerArchetypeCollections(const FMassEntityManager& EntityManager) const
 		{
 			ConditionallyUpdate(EntityManager);
 			return CachedCollections;
@@ -146,7 +146,7 @@ namespace UE::Mass
 		/**
 		 * Updates cached archetype collections and returns the container with move semantics
 		 */
-		MASSENTITY_API TArray<FMassArchetypeEntityCollection> ConsumeArchetypeCollections(const FMassEntityManager& EntityManager) &&
+		TArray<FMassArchetypeEntityCollection> ConsumeArchetypeCollections(const FMassEntityManager& EntityManager) &&
 		{
 			ConditionallyUpdate(EntityManager);
 			return MoveTemp(CachedCollections);

@@ -11,6 +11,7 @@
 #include "MassCommandBuffer.h"
 #include "MassProcessor.generated.h"
 
+#define UE_API MASSENTITY_API
 
 struct FMassProcessingPhaseConfig;
 class UMassCompositeProcessor;
@@ -63,28 +64,28 @@ enum class EMassQueryBasedPruning : uint8
 	Default = Prune
 };
 
-UCLASS(abstract, EditInlineNew, CollapseCategories, config = Mass, defaultconfig, ConfigDoNotCheckDefaults)
-class MASSENTITY_API UMassProcessor : public UObject
+UCLASS(abstract, EditInlineNew, CollapseCategories, config = Mass, defaultconfig, ConfigDoNotCheckDefaults, MinimalAPI)
+class UMassProcessor : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UMassProcessor();
-	explicit UMassProcessor(const FObjectInitializer& ObjectInitializer);
+	UE_API UMassProcessor();
+	UE_API explicit UMassProcessor(const FObjectInitializer& ObjectInitializer);
 
 	bool IsInitialized() const;
 
 	/** Calls InitializeInternal and handles initialization bookkeeping. */
-	void CallInitialize(const TNotNull<UObject*> Owner, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API void CallInitialize(const TNotNull<UObject*> Owner, const TSharedRef<FMassEntityManager>& EntityManager);
 	
-	virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray());
+	UE_API virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray());
 
 	EProcessorExecutionFlags GetExecutionFlags() const;
 
 	/** Whether this processor should execute according the CurrentExecutionFlags parameters */
 	bool ShouldExecute(const EProcessorExecutionFlags CurrentExecutionFlags) const;
-	void CallExecute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
+	UE_API void CallExecute(FMassEntityManager& EntityManager, FMassExecutionContext& Context);
 
 	/** 
 	 * Controls whether there can be multiple instances of a given class in a single FMassRuntimePipeline and during 
@@ -92,9 +93,9 @@ public:
 	 */
 	bool ShouldAllowMultipleInstances() const;
 
-	void DebugOutputDescription(FOutputDevice& Ar) const;
-	virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent) const;
-	virtual FString GetProcessorName() const;
+	UE_API void DebugOutputDescription(FOutputDevice& Ar) const;
+	UE_API virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent) const;
+	UE_API virtual FString GetProcessorName() const;
 	
 	//----------------------------------------------------------------------//
 	// Ordering functions 
@@ -107,17 +108,17 @@ public:
 	 * By default, the processor will be the subject of pruning when bRuntimeMode == true.
 	 * @param bRuntimeMode indicates whether the pruning is being done for game runtime (true) or editor-time presentation (false)
 	 */
-	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const;
+	UE_API virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const;
 
-	virtual EMassProcessingPhase GetProcessingPhase() const;
-	virtual void SetProcessingPhase(EMassProcessingPhase Phase);
+	UE_API virtual EMassProcessingPhase GetProcessingPhase() const;
+	UE_API virtual void SetProcessingPhase(EMassProcessingPhase Phase);
 	bool DoesRequireGameThreadExecution() const;
 	
 	const FMassProcessorExecutionOrder& GetExecutionOrder() const;
 
 	/** By default,  fetches requirements declared entity queries registered via RegisterQuery. Processors can override 
 	 *	this function to supply additional requirements */
-	virtual void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
+	UE_API virtual void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
 	const FMassSubsystemRequirements& GetProcessorRequirements() const;
 
@@ -138,7 +139,7 @@ public:
 
 	/** Adds Query to RegisteredQueries list. Query is required to be a member variable of this processor. Not meeting
 	 *  this requirement will cause check failure and the query won't be registered. */
-	void RegisterQuery(FMassEntityQuery& Query);
+	UE_API void RegisterQuery(FMassEntityQuery& Query);
 
 	void MarkAsDynamic();
 	bool IsDynamic() const;
@@ -169,10 +170,10 @@ public:
 	 * instantiated to be automatically evaluated every frame. @see FMassProcessingPhaseManager
 	 * Note that calling this function is only valid on CDOs. Calling it on a regular instance will fail an ensure and 
 	 * have no other effect, i.e. CDO's value won't change */
-	void SetShouldAutoRegisterWithGlobalList(const bool bAutoRegister);
+	UE_API void SetShouldAutoRegisterWithGlobalList(const bool bAutoRegister);
 
-	void GetArchetypesMatchingOwnedQueries(const FMassEntityManager& EntityManager, TArray<FMassArchetypeHandle>& OutArchetype);
-	bool DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager& EntityManager);
+	UE_API void GetArchetypesMatchingOwnedQueries(const FMassEntityManager& EntityManager, TArray<FMassArchetypeHandle>& OutArchetype);
+	UE_API bool DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager& EntityManager);
 	int32 GetOwnedQueriesNum() const;
 	
 #if CPUPROFILERTRACE_ENABLED
@@ -181,17 +182,17 @@ public:
 	
 protected:
 	/** Called to initialize the processor's internal state. Override to perform custom steps. */
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	/**
 	 * Called internally during processor's initialization so that child classes configure their owned queries
 	 * with requirements. This function is called before the processor gets considered by Mass dependency
 	 * solver, and the requirement information stored in queries is crucial for that process. 
 	 */
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager);
 
-	virtual void PostInitProperties() override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) PURE_VIRTUAL(UMassProcessor::Execute);
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) PURE_VIRTUAL(UMassProcessor::Execute);
 
 protected:
 	/** Configures when this given processor can be executed in relation to other processors and processing groups, within its processing phase. */
@@ -292,14 +293,14 @@ private:
 	//-----------------------------------------------------------------------------
 public:
 	UE_DEPRECATED(5.6, "Initialize is deprecated. Override InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&) instead. If you want to call the function, use CallInitialize.")
-	virtual void Initialize(UObject& Owner) final;
+	UE_API virtual void Initialize(UObject& Owner) final;
 	UE_DEPRECATED(5.6, "This flavor of ConfigureQueries is deprecated. Override ConfigureQueries(const TSharedRef<FMassEntityManager>&) instead.")
 	virtual void ConfigureQueries() final {};
 };
 
 
-UCLASS()
-class MASSENTITY_API UMassCompositeProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassCompositeProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
@@ -316,24 +317,24 @@ public:
 	};
 
 public:
-	UMassCompositeProcessor();
+	UE_API UMassCompositeProcessor();
 
-	void SetChildProcessors(TArrayView<UMassProcessor*> InProcessors);
-	void SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
+	UE_API void SetChildProcessors(TArrayView<UMassProcessor*> InProcessors);
+	UE_API void SetChildProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
 
-	virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& InEntityManager) override;
-	virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent = 0) const override;
-	virtual void SetProcessingPhase(EMassProcessingPhase Phase) override;
+	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& InEntityManager) override;
+	UE_API virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent = 0) const override;
+	UE_API virtual void SetProcessingPhase(EMassProcessingPhase Phase) override;
 
-	void SetGroupName(FName NewName);
-	FName GetGroupName() const;
+	UE_API void SetGroupName(FName NewName);
+	UE_API FName GetGroupName() const;
 
-	virtual void SetProcessors(TArrayView<UMassProcessor*> InProcessorInstances, const TSharedPtr<FMassEntityManager>& EntityManager = nullptr);
+	UE_API virtual void SetProcessors(TArrayView<UMassProcessor*> InProcessorInstances, const TSharedPtr<FMassEntityManager>& EntityManager = nullptr);
 
 	/** 
 	 * Builds flat processing graph that's being used for multithreading execution of hosted processors.
 	 */
-	virtual void BuildFlatProcessingGraph(TConstArrayView<FMassProcessorOrderInfo> SortedProcessors);
+	UE_API virtual void BuildFlatProcessingGraph(TConstArrayView<FMassProcessorOrderInfo> SortedProcessors);
 
 	/**
 	 * Adds processors in InOutOrderedProcessors to ChildPipeline. 
@@ -342,24 +343,24 @@ public:
 	 * will be updated to reflect the reuse.
 	 * The described behavior however is available only for processors with bAllowMultipleInstances == false.
 	 */
-	void UpdateProcessorsCollection(TArrayView<FMassProcessorOrderInfo> InOutOrderedProcessors, EProcessorExecutionFlags InWorldExecutionFlags = EProcessorExecutionFlags::None);
+	UE_API void UpdateProcessorsCollection(TArrayView<FMassProcessorOrderInfo> InOutOrderedProcessors, EProcessorExecutionFlags InWorldExecutionFlags = EProcessorExecutionFlags::None);
 
 	/** adds SubProcessor to an appropriately named group. If RequestedGroupName == None then SubProcessor
 	 *  will be added directly to ChildPipeline. If not then the indicated group will be searched for in ChildPipeline 
 	 *  and if it's missing it will be created and AddGroupedProcessor will be called recursively */
-	void AddGroupedProcessor(FName RequestedGroupName, UMassProcessor& SubProcessor);
+	UE_API void AddGroupedProcessor(FName RequestedGroupName, UMassProcessor& SubProcessor);
 
-	virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray()) override;
+	UE_API virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray()) override;
 
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 
-	virtual FString GetProcessorName() const override;
+	UE_API virtual FString GetProcessorName() const override;
 
-	TConstArrayView<UMassProcessor*> GetChildProcessorsView() const;
+	UE_API TConstArrayView<UMassProcessor*> GetChildProcessorsView() const;
 
 protected:
-	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	/** RequestedGroupName can indicate a multi-level group name, like so: A.B.C
 	 *  We need to extract the highest-level group name ('A' in the example), and see if it already exists. 
@@ -367,7 +368,7 @@ protected:
 	 *  @param RequestedGroupName name of the group for which we want to find or create the processor.
 	 *  @param OutRemainingGroupName contains the group name after cutting the high-level group. In the used example it
 	 *    will contain "B.C". This value is then used to recursively create subgroups */
-	UMassCompositeProcessor* FindOrAddGroupProcessor(FName RequestedGroupName, FString* OutRemainingGroupName = nullptr);
+	UE_API UMassCompositeProcessor* FindOrAddGroupProcessor(FName RequestedGroupName, FString* OutRemainingGroupName = nullptr);
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category=Mass)
@@ -412,7 +413,7 @@ public:
 	virtual void Initialize(UObject& Owner) final;*/
 
 	UE_DEPRECATED(5.6, "This flavor of SetChildProcessors is deprecated. Please use one of the others.")
-	void SetChildProcessors(TArray<UMassProcessor*>&& InProcessors);
+	UE_API void SetChildProcessors(TArray<UMassProcessor*>&& InProcessors);
 };
 
 
@@ -534,3 +535,4 @@ inline TConstArrayView<UMassProcessor*> UMassCompositeProcessor::GetChildProcess
 	return ChildPipeline.GetProcessors();
 }
 
+#undef UE_API 

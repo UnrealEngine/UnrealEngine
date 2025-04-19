@@ -9,6 +9,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityView.generated.h"
 
+#define UE_API MASSENTITY_API
 
 struct FMassEntityManager;
 struct FMassArchetypeData;
@@ -19,7 +20,7 @@ struct FMassArchetypeHandle;
  * validity only within the scope it has been created in. Don't store it. 
  */
 USTRUCT()
-struct MASSENTITY_API FMassEntityView
+struct FMassEntityView
 {
 	GENERATED_BODY()
 
@@ -31,19 +32,19 @@ struct MASSENTITY_API FMassEntityView
 	 *  FMassEntityManager-flavored constructor is recommended since it will first find the appropriate archetype for
 	 *  Entity. 
 	 */
-	FMassEntityView(const FMassArchetypeHandle& ArchetypeHandle, FMassEntityHandle Entity);
+	UE_API FMassEntityView(const FMassArchetypeHandle& ArchetypeHandle, FMassEntityHandle Entity);
 
 	/** 
 	 *  Finds the archetype Entity belongs to and then resolves against it. The caller is responsible for ensuring
 	 *  that the given Entity is in fact a valid ID tied to any of the archetypes 
 	 */
-	FMassEntityView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
+	UE_API FMassEntityView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 
 	/** 
 	 * If the given handle represents a valid entity the function will create a FMassEntityView just like a constructor 
 	 * would. If the entity is not valid the produced view will be "unset".
 	 */
-	static FMassEntityView TryMakeView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
+	static UE_API FMassEntityView TryMakeView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 
 	FMassEntityHandle GetEntity() const	{ return Entity; }
 
@@ -144,19 +145,19 @@ struct MASSENTITY_API FMassEntityView
 		return HasTag(*T::StaticStruct());
 	}
 
-	bool HasTag(const UScriptStruct& TagType) const;
+	UE_API bool HasTag(const UScriptStruct& TagType) const;
 
 	bool IsSet() const;
 	bool IsValid() const;
 	bool operator==(const FMassEntityView& Other) const;
 
 protected:
-	void* GetFragmentPtr(const UScriptStruct& FragmentType) const;
-	void* GetFragmentPtrChecked(const UScriptStruct& FragmentType) const;
-	const void* GetConstSharedFragmentPtr(const UScriptStruct& FragmentType) const;
-	const void* GetConstSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
-	void* GetSharedFragmentPtr(const UScriptStruct& FragmentType) const;
-	void* GetSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
+	UE_API void* GetFragmentPtr(const UScriptStruct& FragmentType) const;
+	UE_API void* GetFragmentPtrChecked(const UScriptStruct& FragmentType) const;
+	UE_API const void* GetConstSharedFragmentPtr(const UScriptStruct& FragmentType) const;
+	UE_API const void* GetConstSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
+	UE_API void* GetSharedFragmentPtr(const UScriptStruct& FragmentType) const;
+	UE_API void* GetSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
 
 private:
 	FMassEntityHandle Entity;
@@ -181,3 +182,5 @@ inline bool FMassEntityView::operator==(const FMassEntityView& Other) const
 {
 	return Archetype == Other.Archetype && EntityDataHandle == Other.EntityDataHandle;
 }
+
+#undef UE_API

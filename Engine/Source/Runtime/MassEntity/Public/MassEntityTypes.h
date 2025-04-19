@@ -235,7 +235,7 @@ struct FMassArchetypeCompositionDescriptor
  * Note that having multiple instanced of a given struct type is not supported and Add* functions will fetch the previously 
  * added fragment instead of adding a new one.
  */
-struct MASSENTITY_API FMassArchetypeSharedFragmentValues
+struct FMassArchetypeSharedFragmentValues
 {
 	FMassArchetypeSharedFragmentValues() = default;
 	FMassArchetypeSharedFragmentValues(const FMassArchetypeSharedFragmentValues& OtherFragmentValues) = default;
@@ -289,7 +289,7 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	 * does care however about matching "mode", meaning ConstSharedFragments and SharedFragments arrays are compared
 	 * independently.
 	 */
-	bool HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const;
+	MASSENTITY_API bool HasSameValues(const FMassArchetypeSharedFragmentValues& Other) const;
 
 	FORCEINLINE bool ContainsType(const UScriptStruct* FragmentType) const
 	{
@@ -338,7 +338,7 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	 * In that case the method will return the previously added instance if the given type has been added
 	 * as a CONST shared fragment and if not it will return an empty FConstSharedStruct.
 	 */
-	FConstSharedStruct Add_GetRef(const FConstSharedStruct& Fragment);
+	MASSENTITY_API FConstSharedStruct Add_GetRef(const FConstSharedStruct& Fragment);
 
 	UE_DEPRECATED(5.6, "Use Add or Add_GetRef instead depending on whether you need the return value.")
 		FConstSharedStruct AddConstSharedFragment(const FConstSharedStruct& Fragment)
@@ -361,7 +361,7 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	 * In that case the method will return the previously added instance if the given type has been added
 	 * as a NON-CONST shared fragment and if not it will return an empty FSharedStruct.
 	 */
-	FSharedStruct Add_GetRef(const FSharedStruct& Fragment);
+	MASSENTITY_API FSharedStruct Add_GetRef(const FSharedStruct& Fragment);
 
 	UE_DEPRECATED(5.6, "Use Add or Add_GetRef instead depending on whether you need the return value.")
 	FSharedStruct AddSharedFragment(const FSharedStruct& Fragment)
@@ -375,7 +375,7 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	 * Note that it's callers responsibility to ensure every fragment type in Fragments already has an instance in
 	 * this FMassArchetypeSharedFragmentValues instance. Failing that assumption will result in ensure failure. 
 	 */
-	void ReplaceSharedFragments(TConstArrayView<FSharedStruct> Fragments);
+	MASSENTITY_API void ReplaceSharedFragments(TConstArrayView<FSharedStruct> Fragments);
 
 	/** 
 	 * Appends contents of Other to `this` instance. All common fragments will get overridden with values in Other.
@@ -383,19 +383,19 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 	 * ensure when that is attempted.
 	 * @return number of fragments added or changed
 	 */
-	int32 Append(const FMassArchetypeSharedFragmentValues& Other);
+	MASSENTITY_API int32 Append(const FMassArchetypeSharedFragmentValues& Other);
 
 	/** 
 	 * Note that the function removes the shared fragments by type
 	 * @return number of fragments types removed
 	 */
-	int32 Remove(const FMassSharedFragmentBitSet& SharedFragmentToRemoveBitSet);
+	MASSENTITY_API int32 Remove(const FMassSharedFragmentBitSet& SharedFragmentToRemoveBitSet);
 
 	/** 
 	 * Note that the function removes the const shared fragments by type
 	 * @return number of fragments types removed
 	 */
-	int32 Remove(const FMassConstSharedFragmentBitSet& ConstSharedFragmentToRemoveBitSet);
+	MASSENTITY_API int32 Remove(const FMassConstSharedFragmentBitSet& ConstSharedFragmentToRemoveBitSet);
 
 	/**
 	 * Remove all the shared and const shared fragments indicated by InDescriptor
@@ -470,7 +470,7 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 		return SharedFragmentValues.HashCache;
 	}
 
-	uint32 CalculateHash() const;
+	MASSENTITY_API uint32 CalculateHash() const;
 	SIZE_T GetAllocatedSize() const;
 
 	void Sort()

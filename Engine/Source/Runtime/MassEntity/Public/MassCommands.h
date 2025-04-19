@@ -75,7 +75,7 @@ namespace UE::Mass::Utils
 	}
 } // namespace UE::Mass::Utils
 
-struct MASSENTITY_API FMassBatchedCommand
+struct FMassBatchedCommand
 {
 	FMassBatchedCommand() = default;
 	explicit FMassBatchedCommand(EMassCommandOperationType OperationType)
@@ -124,7 +124,7 @@ protected:
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 
 private:
-	static std::atomic<uint32> CommandsCounter;
+	static MASSENTITY_API std::atomic<uint32> CommandsCounter;
 };
 
 struct FMassBatchedEntityCommand : public FMassBatchedCommand

@@ -7,6 +7,8 @@
 #include "Templates/SubclassOf.h"
 #include "MassProcessingTypes.generated.h"
 
+#define UE_API MASSENTITY_API
+
 #ifndef MASS_DO_PARALLEL
 #define MASS_DO_PARALLEL !UE_SERVER
 #endif // MASS_DO_PARALLEL
@@ -42,7 +44,7 @@ struct FProcessorAuxDataBase
 };
 
 USTRUCT(BlueprintType, meta = (Deprecated = "5.6"))
-struct MASSENTITY_API FMassProcessingContext_DEPRECATED
+struct FMassProcessingContext_DEPRECATED
 {
 	GENERATED_BODY()
 
@@ -66,7 +68,7 @@ using FMassProcessingContext = UE::Mass::FProcessingContext;
  *  Runtime-usable array of MassProcessor copies
  */
 USTRUCT()
-struct MASSENTITY_API FMassRuntimePipeline
+struct FMassRuntimePipeline
 {
 	GENERATED_BODY()
 
@@ -78,31 +80,31 @@ private:
 
 public:
 	explicit FMassRuntimePipeline(EProcessorExecutionFlags WorldExecutionFlags = EProcessorExecutionFlags::None);
-	FMassRuntimePipeline(TConstArrayView<TObjectPtr<UMassProcessor>> SeedProcessors, EProcessorExecutionFlags WorldExecutionFlags);
-	FMassRuntimePipeline(TConstArrayView<UMassProcessor*> SeedProcessors, EProcessorExecutionFlags WorldExecutionFlags);
+	UE_API FMassRuntimePipeline(TConstArrayView<TObjectPtr<UMassProcessor>> SeedProcessors, EProcessorExecutionFlags WorldExecutionFlags);
+	UE_API FMassRuntimePipeline(TConstArrayView<UMassProcessor*> SeedProcessors, EProcessorExecutionFlags WorldExecutionFlags);
 
-	void Reset();
-	void Initialize(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API void Reset();
+	UE_API void Initialize(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager);
 	
 	/** Copies the given array over to this FMassRuntimePipeline instance. */
-	void SetProcessors(TArrayView<UMassProcessor*> InProcessors);
+	UE_API void SetProcessors(TArrayView<UMassProcessor*> InProcessors);
 
 	/** Directly moves the contents of given array to the Processors member array. */
-	void SetProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
+	UE_API void SetProcessors(TArray<TObjectPtr<UMassProcessor>>&& InProcessors);
 
 	/** Creates runtime copies of UMassProcessors given in InProcessors input parameter, using InOwner as new UMassProcessors' outer. */
-	void CreateFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
+	UE_API void CreateFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
 
 	/** Calls CreateFromArray and calls Initialize on all processors afterwards. */
-	void InitializeFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API void InitializeFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
 	
 	/** Creates runtime instances of UMassProcessors for each processor class given via InProcessorClasses. 
 	 *  The instances will be created with InOwner as outer. */
-	void InitializeFromClassArray(TConstArrayView<TSubclassOf<UMassProcessor>> InProcessorClasses, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API void InitializeFromClassArray(TConstArrayView<TSubclassOf<UMassProcessor>> InProcessorClasses, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	/** Creates a runtime instance of every processors in the given InProcessors array. If a processor of that class
 	 *  already exists in Processors array it gets overridden. Otherwise it gets added to the end of the collection.*/
-	void AppendOrOverrideRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
+	UE_API void AppendOrOverrideRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
 
 	/** Creates a runtime instance of every processors in the given array if there's no processor of that class in Processors already.
 	 *  Call this function when adding processors to an already configured FMassRuntimePipeline instance. If you're creating 
@@ -110,25 +112,25 @@ public:
 	 *  or call AppendOrOverrideRuntimeProcessorCopies.
 	 *	NOTE: there's a change in functionality since 5.6 - the function will no longer create duplicates for processors returning true from ShouldAllowMultipleInstances
 	 */
-	void AppendUniqueRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
+	UE_API void AppendUniqueRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	/** Adds InProcessor(s) to Processors without any additional checks */
-	void AppendProcessor(UMassProcessor& InProcessor);
-	void AppendProcessors(TArrayView<TObjectPtr<UMassProcessor>> InProcessors);
+	UE_API void AppendProcessor(UMassProcessor& InProcessor);
+	UE_API void AppendProcessors(TArrayView<TObjectPtr<UMassProcessor>> InProcessors);
 
 	/** @return true if the given processor has indeed been added, i.e. will return false if Processor was already part of the pipeline. */
-	bool AppendUniqueProcessor(UMassProcessor& Processor);
+	UE_API bool AppendUniqueProcessor(UMassProcessor& Processor);
 
 	/** Creates an instance of ProcessorClass and adds it to Processors without any additional checks */
-	void AppendProcessor(TSubclassOf<UMassProcessor> ProcessorClass, UObject& InOwner);
+	UE_API void AppendProcessor(TSubclassOf<UMassProcessor> ProcessorClass, UObject& InOwner);
 
 	/** @return whether the given processor has been removed from hosted processors collection */
-	bool RemoveProcessor(const UMassProcessor& InProcessor);
+	UE_API bool RemoveProcessor(const UMassProcessor& InProcessor);
 
 	/** goes through Processor looking for a UMassCompositeProcessor instance which GroupName matches the one given as the parameter */
-	UMassCompositeProcessor* FindTopLevelGroupByName(const FName GroupName);
+	UE_API UMassCompositeProcessor* FindTopLevelGroupByName(const FName GroupName);
 
-	bool HasProcessorOfExactClass(TSubclassOf<UMassProcessor> InClass) const;
+	UE_API bool HasProcessorOfExactClass(TSubclassOf<UMassProcessor> InClass) const;
 	bool IsEmpty() const;
 
 	int32 Num() const;
@@ -139,25 +141,25 @@ public:
 	/** Returns Processors array using move semantics. This operation clears out this FMassRuntimePipeline instance. */
 	TArray<TObjectPtr<UMassProcessor>>&& MoveProcessorsArray();
 
-	MASSENTITY_API friend uint32 GetTypeHash(const FMassRuntimePipeline& Instance);
+	UE_API friend uint32 GetTypeHash(const FMassRuntimePipeline& Instance);
 
 	//-----------------------------------------------------------------------------
 	// DEPRECATED
 	//-----------------------------------------------------------------------------
 	UE_DEPRECATED(5.6, "This flavor of Initialize is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	void Initialize(UObject& Owner);
+	UE_API void Initialize(UObject& Owner);
 
 	UE_DEPRECATED(5.6, "This flavor of InitializeFromArray is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	void InitializeFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
+	UE_API void InitializeFromArray(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
 	
 	UE_DEPRECATED(5.6, "This flavor of InitializeFromClassArray is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	void InitializeFromClassArray(TConstArrayView<TSubclassOf<UMassProcessor>> InProcessorClasses, UObject& InOwner);
+	UE_API void InitializeFromClassArray(TConstArrayView<TSubclassOf<UMassProcessor>> InProcessorClasses, UObject& InOwner);
 
 	UE_DEPRECATED(5.6, "This flavor of AppendUniqueRuntimeProcessorCopies is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	void AppendUniqueRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
+	UE_API void AppendUniqueRuntimeProcessorCopies(TConstArrayView<const UMassProcessor*> InProcessors, UObject& InOwner);
 
 	UE_DEPRECATED(5.6, "This flavor of SetProcessors is deprecated. Please use one of the others.")
-	void SetProcessors(TArray<UMassProcessor*>&& InProcessors);
+	UE_API void SetProcessors(TArray<UMassProcessor*>&& InProcessors);
 };
 
 UENUM()
@@ -222,3 +224,5 @@ inline TArray<TObjectPtr<UMassProcessor>>&& FMassRuntimePipeline::MoveProcessors
 {
 	return MoveTemp(Processors);
 }
+
+#undef UE_API

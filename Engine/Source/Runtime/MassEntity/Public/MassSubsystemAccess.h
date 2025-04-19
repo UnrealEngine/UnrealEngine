@@ -19,9 +19,9 @@
 #endif // WITH_EDITOR
 
 
-struct MASSENTITY_API FMassSubsystemAccess
+struct FMassSubsystemAccess
 {
-	explicit FMassSubsystemAccess(UWorld* InWorld = nullptr);
+	MASSENTITY_API explicit FMassSubsystemAccess(UWorld* InWorld = nullptr);
 
 	//-----------------------------------------------------------------------------
 	// Statically-typed subsystems
@@ -114,8 +114,8 @@ struct MASSENTITY_API FMassSubsystemAccess
 	//-----------------------------------------------------------------------------
 	// remaining API
 	//-----------------------------------------------------------------------------
-	bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
-	void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
+	MASSENTITY_API bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
+	MASSENTITY_API void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 
 	void GetSubsystemRequirementBits(FMassExternalSubsystemBitSet& OutConstSubsystemsBitSet, FMassExternalSubsystemBitSet& OutMutableSubsystemsBitSet)
 	{
@@ -182,7 +182,7 @@ struct MASSENTITY_API FMassSubsystemAccess
 		}
 	}
 
-	static USubsystem* FetchSubsystemInstance(UWorld* World, TSubclassOf<USubsystem> SubsystemClass);
+	static MASSENTITY_API USubsystem* FetchSubsystemInstance(UWorld* World, TSubclassOf<USubsystem> SubsystemClass);
 
 protected:
 	template<typename T>
@@ -226,7 +226,7 @@ protected:
 		return Cast<T>(SystemInstance);
 	}
 
-	bool CacheSubsystem(const uint32 SystemIndex);
+	MASSENTITY_API bool CacheSubsystem(const uint32 SystemIndex);
 
 	FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 	FMassExternalSubsystemBitSet MutableSubsystemsBitSet;

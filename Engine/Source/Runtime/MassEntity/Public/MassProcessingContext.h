@@ -10,7 +10,7 @@
 
 namespace UE::Mass
 {
-	struct MASSENTITY_API FProcessingContext
+	struct FProcessingContext
 	{
 		UE_DEPRECATED_FORGAME(5.6, "This constructor is deprecated. Use one of the other ones.")
 		FProcessingContext() = default;
@@ -23,7 +23,7 @@ namespace UE::Mass
 		explicit FProcessingContext(const TSharedRef<FMassEntityManager>& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
 		explicit FProcessingContext(TSharedRef<FMassEntityManager>&& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
 		explicit FProcessingContext(const TSharedPtr<FMassEntityManager>& InEntityManager, const float InDeltaSeconds = 0.f, const bool bInFlushCommandBuffer = true);
-		~FProcessingContext();
+		MASSENTITY_API ~FProcessingContext();
 		
 		[[nodiscard]] FMassExecutionContext& GetExecutionContext() &;
 		[[nodiscard]] FMassExecutionContext&& GetExecutionContext() &&;

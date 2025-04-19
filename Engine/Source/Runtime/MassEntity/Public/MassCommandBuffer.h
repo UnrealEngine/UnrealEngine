@@ -20,11 +20,11 @@ struct FMassEntitymanager;
 checkf(IsFlushing() == false, TEXT("Trying to push commands is not supported while the given buffer is being flushed")); \
 checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("Commands can be pushed only in the same thread where the command buffer was created."))
 
-struct MASSENTITY_API FMassCommandBuffer
+struct FMassCommandBuffer
 {
 public:
-	FMassCommandBuffer();
-	~FMassCommandBuffer();
+	MASSENTITY_API FMassCommandBuffer();
+	MASSENTITY_API ~FMassCommandBuffer();
 
 	/** Adds a new entry to a given TCommand batch command instance */
 	template< template<typename... TArgs> typename TCommand, typename... TArgs >
@@ -155,14 +155,14 @@ public:
 		PushCommand<FMassCommandDestroyEntities>(InEntitiesToDestroy);
 	}
 
-	SIZE_T GetAllocatedSize() const;
+	MASSENTITY_API SIZE_T GetAllocatedSize() const;
 
 	/** 
 	 * Appends the commands from the passed buffer into this one
 	 * @param InOutOther the source buffer to copy the commands from. Note that after the call the InOutOther will be 
 	 *	emptied due to the function using Move semantics
 	 */
-	void MoveAppend(FMassCommandBuffer& InOutOther);
+	MASSENTITY_API void MoveAppend(FMassCommandBuffer& InOutOther);
 
 	bool HasPendingCommands() const 
 	{
@@ -210,7 +210,7 @@ private:
 	 * @return whether any commands have actually been executed
 	 */
 	bool Flush(FMassEntityManager& EntityManager);
-	void CleanUp();
+	MASSENTITY_API void CleanUp();
 
 	FCriticalSection AppendingCommandsCS;
 

@@ -12,6 +12,8 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
 
+#define UE_API MASSENTITY_API
+
 struct FMassEntityManager;
 struct FMassArchetypeData;
 struct FMassExecutionContext;
@@ -85,7 +87,7 @@ private:
  *  entity chunks. The goal is to have the user create an instance of this struct once and run through a bunch of
  *  systems. The runtime code usually uses FMassArchetypeChunkIterator to iterate on the chunk collection.
  */
-struct MASSENTITY_API FMassArchetypeEntityCollection 
+struct FMassArchetypeEntityCollection 
 {
 public:
 	struct FArchetypeEntityRange
@@ -163,12 +165,12 @@ private:
 
 public:
 	FMassArchetypeEntityCollection() = default;
-	FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, TConstArrayView<FMassEntityHandle> InEntities, EDuplicatesHandling DuplicatesHandling);
+	UE_API FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, TConstArrayView<FMassEntityHandle> InEntities, EDuplicatesHandling DuplicatesHandling);
 	/** optimized, special case for a single-entity */
-	FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle);
-	FMassArchetypeEntityCollection(FMassArchetypeHandle&& InArchetype, const FMassEntityHandle EntityHandle);
-	explicit FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetypeHandle, const EInitializationType Initialization = EInitializationType::GatherAll);
-	explicit FMassArchetypeEntityCollection(TSharedPtr<FMassArchetypeData>& InArchetype, const EInitializationType Initialization = EInitializationType::GatherAll);
+	UE_API FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle);
+	UE_API FMassArchetypeEntityCollection(FMassArchetypeHandle&& InArchetype, const FMassEntityHandle EntityHandle);
+	UE_API explicit FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetypeHandle, const EInitializationType Initialization = EInitializationType::GatherAll);
+	UE_API explicit FMassArchetypeEntityCollection(TSharedPtr<FMassArchetypeData>& InArchetype, const EInitializationType Initialization = EInitializationType::GatherAll);
 	FMassArchetypeEntityCollection(const FMassArchetypeHandle& InArchetypeHandle, FEntityRangeArray&& InEntityRanges)
 		: Ranges(Forward<FEntityRangeArray>(InEntityRanges))
 		, Archetype(InArchetypeHandle)
@@ -189,7 +191,7 @@ public:
 	}
 
 	/** The comparison function that checks if Other is identical to this. Intended for diagnostics/debugging. */
-	bool IsSame(const FMassArchetypeEntityCollection& Other) const;
+	UE_API bool IsSame(const FMassArchetypeEntityCollection& Other) const;
 	bool IsSameArchetype(const FMassArchetypeEntityCollection& Other) const;
 
 	/**
@@ -208,24 +210,24 @@ public:
 	 * Note that the operation is only supported for already created entities (i.e. not "reserved")
 	 * @return whether any entity handles have been actually exported
 	 */
-	bool ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
+	UE_API bool ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
 
-	static bool DoesContainOverlappingRanges(FConstEntityRangeArrayView Ranges);
+	static UE_API bool DoesContainOverlappingRanges(FConstEntityRangeArrayView Ranges);
 
 #if WITH_MASSENTITY_DEBUG
-	int32 DebugCountEntities() const;
+	UE_API int32 DebugCountEntities() const;
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
 	friend struct FMassArchetypeEntityCollectionWithPayload;
-	void BuildEntityRanges(TStridedView<const int32> TrueIndices);
-	static FArchetypeEntityRange CreateRangeForEntity(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle);
+	UE_API void BuildEntityRanges(TStridedView<const int32> TrueIndices);
+	static UE_API FArchetypeEntityRange CreateRangeForEntity(const FMassArchetypeHandle& InArchetype, const FMassEntityHandle EntityHandle);
 
 private:
 	void GatherChunksFromArchetype();
 };
 
-struct MASSENTITY_API FMassArchetypeEntityCollectionWithPayload
+struct FMassArchetypeEntityCollectionWithPayload
 {
 	explicit FMassArchetypeEntityCollectionWithPayload(const FMassArchetypeEntityCollection& InEntityCollection)
 		: Entities(InEntityCollection)
@@ -237,7 +239,7 @@ struct MASSENTITY_API FMassArchetypeEntityCollectionWithPayload
 	{
 	}
 
-	static void CreateEntityRangesWithPayload(const FMassEntityManager& EntityManager, const TConstArrayView<FMassEntityHandle> Entities
+	static UE_API void CreateEntityRangesWithPayload(const FMassEntityManager& EntityManager, const TConstArrayView<FMassEntityHandle> Entities
 		, const FMassArchetypeEntityCollection::EDuplicatesHandling DuplicatesHandling, FMassGenericPayloadView Payload
 		, TArray<FMassArchetypeEntityCollectionWithPayload>& OutEntityCollections);
 
@@ -258,7 +260,7 @@ private:
  *  The type used to iterate over given archetype's chunks, be it full, continuous chunks or sparse subchunks. It hides
  *  this details from the rest of the system.
  */
-struct MASSENTITY_API FMassArchetypeChunkIterator
+struct FMassArchetypeChunkIterator
 {
 private:
 	FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRanges;
@@ -441,3 +443,5 @@ inline bool FMassEntityInChunkDataHandle::operator==(const FMassEntityInChunkDat
 		&& ChunkIndex == Other.ChunkIndex
 		&& ChunkSerialNumber == Other.ChunkSerialNumber;
 }
+
+#undef UE_API 

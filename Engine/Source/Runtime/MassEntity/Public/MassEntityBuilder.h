@@ -7,6 +7,7 @@
 #include "MassEntityHandle.h"
 #include "MassEntityTypes.h"
 
+#define UE_API MASSENTITY_API
 
 struct FMassEntityManager;
 
@@ -53,35 +54,35 @@ namespace UE::Mass
  * - Committing entities while Mass's processing is in progress is not yet supported; this functionality will be implemented in the near future.
  * - no support for entity grouping
  */
-struct MASSENTITY_API FEntityBuilder
+struct FEntityBuilder
 {
 	/** Constructs a FEntityBuilder using a reference to a FMassEntityManager. */
-	explicit FEntityBuilder(FMassEntityManager& InEntityManager);
+	UE_API explicit FEntityBuilder(FMassEntityManager& InEntityManager);
 
 	/** Constructs a FEntityBuilder using a shared reference to a FMassEntityManager. */
-	explicit FEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager);
+	UE_API explicit FEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager);
 
 	/** Copy constructor - copies-create a new instance that represents a new entity and does not carry over reserved handle. */
-	FEntityBuilder(const FEntityBuilder& Other);
+	UE_API FEntityBuilder(const FEntityBuilder& Other);
 
 	/** Assignment operator - copies represent new entities, with no carryover of reserved handle from the original. */
-	FEntityBuilder& operator=(const FEntityBuilder& Other);
+	UE_API FEntityBuilder& operator=(const FEntityBuilder& Other);
 
 	/** Move assignment operator - moves over all the data from Other, including the internal state (like whether the entity handle has already been reserved) */
-	FEntityBuilder& operator=(FEntityBuilder&& Other);
+	UE_API FEntityBuilder& operator=(FEntityBuilder&& Other);
 
 	/** Destructor - automatically commits entity creation if not explicitly aborted or committed beforehand. */
-	~FEntityBuilder();
+	UE_API ~FEntityBuilder();
 
 	/** Creates an instance of FEntityBuilder and populates it with provided data */
-	static FEntityBuilder Make(const TSharedRef<FMassEntityManager>& InEntityManager
+	static UE_API FEntityBuilder Make(const TSharedRef<FMassEntityManager>& InEntityManager
 		, const FMassArchetypeCompositionDescriptor& Composition
 		, TConstArrayView<FInstancedStruct> InitialFragmentValues = {}
 		, TConstArrayView<FConstSharedStruct> ConstSharedFragments = {}
 		, TConstArrayView<FSharedStruct> SharedFragments = {});
 
 	/** Creates an instance of FEntityBuilder and populates it with provided data, using move-semantics on said data */
-	static FEntityBuilder Make(const TSharedRef<FMassEntityManager>& InEntityManager
+	static UE_API FEntityBuilder Make(const TSharedRef<FMassEntityManager>& InEntityManager
 		, const FMassArchetypeCompositionDescriptor& Composition
 		, TArray<FInstancedStruct>&& InitialFragmentValues
 		, TArray<FConstSharedStruct>&& ConstSharedFragments
@@ -91,23 +92,23 @@ struct MASSENTITY_API FEntityBuilder
 	 * Finalizes the creation of the entity with the specified fragments and configurations.
 	 * Note that this function needs to be called manually, no automated entity creation will take place upon builder's destruction. 
 	 */
-	FMassEntityHandle Commit();
+	UE_API FMassEntityHandle Commit();
 
 	/**
 	 * A wrapper for "Commit" call that, once that's done, prepares the builder for another commit, forgetting the
 	 * handle for the entity just created, and reverting the state back to "ReadyToCommit"
 	 * @see Commit
 	 */
-	FMassEntityHandle CommitAndReprepare();
+	UE_API FMassEntityHandle CommitAndReprepare();
 
 	/** if the builder is in "Committed" state it will roll back to ReadyToSubmit and reset the stored entity handle */
-	void Reprepare();
+	UE_API void Reprepare();
 
 	/**
 	 * Resets the builder to its initial state, discarding all previous entity configurations.
 	 * @param bReleaseEntityHandleIfReserved configures what to do with the reserved entity handle, if it's valid.
 	 */
-	void Reset(const bool bReleaseEntityHandleIfReserved = true);
+	UE_API void Reset(const bool bReleaseEntityHandleIfReserved = true);
 
 	/**
 	 * Stores ReservedEntityHandle as the cached EntityHandle. The ReservedEntityHandle is expected to be valid
@@ -115,21 +116,21 @@ struct MASSENTITY_API FEntityBuilder
 	 * If the existing EntityHandle also represents a valid, reserved entity, that handle will be released.
 	 * @return whether the ReservedEntityHandle has been stored.
 	 */
-	bool SetReservedEntityHandle(const FMassEntityHandle ReservedEntityHandle);
+	UE_API bool SetReservedEntityHandle(const FMassEntityHandle ReservedEntityHandle);
 
 	/**
 	 * Appends all element types and values stored by the entity indicated by SourceEntityHandle.
 	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
 	 * @return whether the operation was successful
 	 */
-	bool AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle);
+	UE_API bool AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle);
 
 	/**
 	 * Copies all element types and values stored by the entity indicated by SourceEntityHandle. Any existing builder data will be overridden
 	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
 	 * @return whether the operation was successful
 	 */
-	bool CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle);
+	UE_API bool CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle);
 
 	/**
 	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
@@ -173,8 +174,8 @@ struct MASSENTITY_API FEntityBuilder
 	/**
 	 * Adds a fragment instance to the Entity Builder, treating the contents according to its type
 	 */
-	FEntityBuilder& Add(const FInstancedStruct& ElementInstance);
-	FEntityBuilder& Add(FInstancedStruct&& ElementInstance);
+	UE_API FEntityBuilder& Add(const FInstancedStruct& ElementInstance);
+	UE_API FEntityBuilder& Add(FInstancedStruct&& ElementInstance);
 
 	/**
 	 * Finds and retrieves a pointer to a fragment of type T if it exists.
@@ -192,9 +193,9 @@ struct MASSENTITY_API FEntityBuilder
 	void ConfigureArchetypeCreation(const FMassArchetypeCreationParams& InCreationParams);
 
 	/** Converts the builder to a FMassEntityHandle, reserving the entity handle if not already committed. */
-	[[nodiscard]] FMassEntityHandle GetEntityHandle() const;
+	[[nodiscard]] UE_API FMassEntityHandle GetEntityHandle() const;
 
-	[[nodiscard]] FMassArchetypeHandle GetArchetypeHandle();
+	[[nodiscard]] UE_API FMassArchetypeHandle GetArchetypeHandle();
 
 	/** Checks whether the builder is in a valid, expected state */
 	bool IsValid() const;
@@ -211,9 +212,9 @@ struct MASSENTITY_API FEntityBuilder
 protected:
 	friend Private::FEntityBuilderHelper;
 
-	void CacheSharedFragmentValue();
-	void CacheArchetypeHandle();
-	void InvalidateCachedData();
+	UE_API void CacheSharedFragmentValue();
+	UE_API void CacheArchetypeHandle();
+	UE_API void InvalidateCachedData();
 
 private:
 	template<typename T>
@@ -418,3 +419,5 @@ inline void FEntityBuilder::ConfigureArchetypeCreation(const FMassArchetypeCreat
 }
 
 } // namespace UE::Mass
+
+#undef UE_API

@@ -14,7 +14,7 @@ struct FMassEntityHandle;
  * Initialization parameters to configure MassEntityManager to reserve entities only single threaded
  * Supported in all build configurations
  */
-struct MASSENTITY_API FMassEntityManager_InitParams_SingleThreaded {};
+struct FMassEntityManager_InitParams_SingleThreaded {};
 
 /**
  * Initialization parameters to configure MassEntityManager to concurrently reserve entities
@@ -26,7 +26,7 @@ struct MASSENTITY_API FMassEntityManager_InitParams_SingleThreaded {};
  *
  * For default values, expectation is 128kB
  */
-struct MASSENTITY_API FMassEntityManager_InitParams_Concurrent
+struct FMassEntityManager_InitParams_Concurrent
 {
 	/** 
 	 * Maximum supported entities by the MassEntityManager
