@@ -24,7 +24,8 @@ static FAutoConsoleVariableRef CVarRefreshPrimitivesOnTick(
 	ECVF_ReadOnly);
 
 UCompositeCorePluginSettings::UCompositeCorePluginSettings()
-	: bCompositeFollowsSceneExposure(false)
+	: bApplyPreExposure(0)
+	, bApplyFXAA(0)
 	, DisabledPrimitiveClasses(
 		{
 			FSoftClassPath("/Script/Engine.CapsuleComponent"),
@@ -53,6 +54,7 @@ FName UCompositeCorePluginSettings::GetSectionName() const
 {
 	return TEXT("Composite Core");
 }
+
 void UCompositeCorePluginSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -62,13 +64,23 @@ void UCompositeCorePluginSettings::PostEditChangeProperty(FPropertyChangedEvent&
 		CacheDisabledClasses();
 	}
 
-	ExportValuesToConsoleVariables(PropertyChangedEvent.Property);
+	if (PropertyChangedEvent.Property)
+	{
+		ExportValuesToConsoleVariables(PropertyChangedEvent.Property);
+	}
 }
 #endif
 
 void UCompositeCorePluginSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (IsTemplate())
+	{
+		ImportConsoleVariableValues();
+	}
+#endif // #if WITH_EDITOR
 
 	CacheDisabledClasses();
 }

@@ -22,7 +22,7 @@ namespace UE
 /**
  * Settings for the CompositeCore module.
  */
-UCLASS(MinimalAPI, config = Engine, meta = (DisplayName = "Composite Core"), MinimalAPI)
+UCLASS(MinimalAPI, config = Engine, defaultconfig, meta = (DisplayName = "Composite Core"))
 class UCompositeCorePluginSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -39,15 +39,25 @@ public:
 #endif
 	//~ End UDeveloperSettings interface
 
+	//~ Begin UObject Interface
 	virtual void PostInitProperties() override;
-
-public:
-	/** When enabled, the scene main render pre-exposure is applied onto separate composited render(s) (see CompositeCore.FollowSceneExposure cvar). */
-	UPROPERTY(config, EditAnywhere, Category = General, meta=(ConsoleVariable="CompositeCore.FollowSceneExposure"))
-	bool bCompositeFollowsSceneExposure;
+	//~ End UObject Interface
 
 	// Ensure that the primitive class is allowed by checking against plugin settings.
 	COMPOSITECORE_API bool IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const;
+
+public:
+	UPROPERTY(config, EditAnywhere, Category = CompositeCore, meta = (
+		ConsoleVariable = "CompositeCore.ApplyPreExposure", DisplayName = "Apply Pre-Exposure",
+		ToolTip = "When enabled, the scene main render pre-exposure is applied onto the separate composited render. This can be used to match exposure to the scene. (Maps to \"CompositeCore.ApplyPreExposure\" console variable).",
+		ConfigRestartRequired = false))
+	uint32 bApplyPreExposure : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = CompositeCore, meta = (
+		ConsoleVariable = "CompositeCore.ApplyFXAA", DisplayName = "Apply FXAA",
+		ToolTip = "When enabled, FXAA is applied onto the separate composited render. Quality is controlled with \"r.FXAA.Quality\". (Maps to \"CompositeCore.ApplyFXAA\" console variable).",
+		ConfigRestartRequired = false))
+	uint32 bApplyFXAA : 1;
 
 	/** Primitive component classes that do not support the composite pipeline.*/
 	UPROPERTY(config, EditAnywhere, Category = CompositeCore)

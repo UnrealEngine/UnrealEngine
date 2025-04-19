@@ -80,6 +80,9 @@ namespace UE
 
 		/** Pass input declaration, referring to either internally or externally managed textures. */
 		using FPassInputDecl = TVariant<FPassInternalResourceDesc, FPassExternalResourceDesc>;
+
+		/** Enum to facilitate the declaration of passes that have one default internal input. */
+		enum EDefaultPassInputDecl { DefaultPassInputDecl };
 		
 		/** Array of pass input declarations. */
 		using FPassInputDeclArray = TArray<FPassInputDecl>;
@@ -146,6 +149,12 @@ namespace UE
 
 			/** Number of pass inputs */
 			int32 Num() const { return Inputs.Num(); }
+
+			/** Input array getter. */
+			TArray<UE::CompositeCore::FPassInput>& GetArray() { return Inputs; }
+
+			/** Input array const getter. */
+			const TArray<UE::CompositeCore::FPassInput>& GetArray() const { return Inputs; }
 
 			/** Conversion function to engine post-process (material) inputs. */
 			FPostProcessMaterialInputs ToPostProcessInputs(FRDGBuilder& GraphBuilder, FSceneTextureShaderParameters SceneTextures) const;
@@ -242,6 +251,9 @@ class COMPOSITECORE_API FCompositeCorePassProxy
 public:
 	/** Default constructor. */
 	FCompositeCorePassProxy() = default;
+
+	/** Constructor for a single default internal input. */
+	FCompositeCorePassProxy(UE::CompositeCore::EDefaultPassInputDecl);
 
 	/** Constructor. */
 	FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs, TOptional<UE::CompositeCore::ResourceId> InPassOutputOverride = {});

@@ -15,9 +15,9 @@
 
 DECLARE_GPU_STAT_NAMED(FCompositeCoreMerge, TEXT("CompositeCore.Merge"));
 
-static TAutoConsoleVariable<bool> CVarCompositeCoreFollowSceneExposure(
-	TEXT("CompositeCore.FollowSceneExposure"),
-	false,
+static TAutoConsoleVariable<int32> CVarCompositeCoreApplyPreExposure(
+	TEXT("CompositeCore.ApplyPreExposure"),
+	0,
 	TEXT("When enabled, the scene main render pre-exposure is applied onto separate composited render(s)."),
 	ECVF_RenderThreadSafe);
 
@@ -84,7 +84,7 @@ namespace UE
 			Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
 			Parameters.Exposure = 1.0f;
 
-			if (CVarCompositeCoreFollowSceneExposure.GetValueOnRenderThread())
+			if (CVarCompositeCoreApplyPreExposure.GetValueOnRenderThread())
 			{
 				// When we output back to scene color, optionally adjust input exposure so that the ouput composite matches.
 				if (PassContext.bOutputSceneColor && !Input.Metadata.bPreExposed)

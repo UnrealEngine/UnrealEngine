@@ -4,6 +4,7 @@
 
 #include "CompositeCoreModule.h"
 #include "Passes/CompositeCorePassDilate.h"
+#include "Passes/CompositeCorePassFXAAProxy.h"
 
 #include "CommonRenderResources.h"
 #include "Components/PrimitiveComponent.h"
@@ -12,6 +13,7 @@
 #include "Engine/Texture.h"
 #include "HDRHelper.h"
 #include "PostProcess/LensDistortion.h"
+#include "PostProcess/PostProcessAA.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Rendering/CustomRenderPass.h"
 #include "RenderGraphBuilder.h"
@@ -20,6 +22,12 @@
 #include "ScreenPass.h"
 #include "SystemTextures.h"
 #include "TextureResource.h"
+
+static TAutoConsoleVariable<int32> CVarCompositeCoreApplyFXAA(
+	TEXT("CompositeCore.ApplyFXAA"),
+	0,
+	TEXT("When enabled, the custom render pass automatically applies FXAA."),
+	ECVF_RenderThreadSafe);
 
 class FCompositeCoreCustomRenderPass : public FCustomRenderPassBase
 {
@@ -262,25 +270,9 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 			return;
 		}
 
-		// Extract the custom render target size
-		FIntPoint RenderTargetViewSize;
-		if (InView.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale)
-		{
-			// Note: This is equivalent to FViewInfo::GetSecondaryViewRectSize
-			FIntRect OutputRect = FIntRect(0, 0,
-				FMath::CeilToInt(InView.UnscaledViewRect.Width() * InViewFamily.SecondaryViewFraction),
-				FMath::CeilToInt(InView.UnscaledViewRect.Height() * InViewFamily.SecondaryViewFraction)
-			);
-			QuantizeSceneBufferSize(OutputRect.Max, RenderTargetViewSize);
-		}
-		else
-		{
-			RenderTargetViewSize = InView.UnscaledViewRect.Size();
-		}
-
 		// Create a new custom render pass to render the composite primitive(s)
 		FCompositeCoreCustomRenderPass* CustomRenderPass = new FCompositeCoreCustomRenderPass(
-			RenderTargetViewSize,
+			InView.UnscaledViewRect.Size(),
 			this,
 			InView,
 			BuiltInRenderPassOptions
@@ -323,6 +315,26 @@ void FCompositeCoreSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& G
 
 void FCompositeCoreSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs)
 {
+	using namespace UE::CompositeCore;
+
+	TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
+
+	if ((CompositeRenderPassPtr != nullptr) && CVarCompositeCoreApplyFXAA.GetValueOnRenderThread())
+	{
+		static FFXAAPassProxy FXAAPassProxy = FFXAAPassProxy(DefaultPassInputDecl);
+
+		// Set the composite render target as the pass input
+		FPassInputArray PassInputs;
+		FPassInput& PassInput = PassInputs.GetArray().AddDefaulted_GetRef();
+		PassInput.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
+
+		// Apply FXAA, with additional fwd/inv display transform passes
+		const FPassOutput Output = FXAAPassProxy.Add(GraphBuilder, InView, PassInputs, {});
+		const FScreenPassTexture& ScreenTexOutput = Output.Resource.Texture;
+
+		// Extract the result back into the composite render target
+		*CompositeRenderPassPtr = GraphBuilder.ConvertToExternalTexture(ScreenTexOutput.Texture);
+	}
 }
 
 void FCompositeCoreSceneViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)

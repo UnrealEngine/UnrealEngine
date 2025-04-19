@@ -62,6 +62,12 @@ namespace UE
 }
 
 
+FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::EDefaultPassInputDecl)
+	: PassDeclaredInputs({ UE::CompositeCore::FPassInputDecl(TInPlaceType<UE::CompositeCore::FPassInternalResourceDesc>(), UE::CompositeCore::FPassInternalResourceDesc{}) })
+	, PassOutputOverride()
+{
+}
+
 FCompositeCorePassProxy::FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs, TOptional<UE::CompositeCore::ResourceId> InPassOutputOverride)
 	: PassDeclaredInputs(MoveTemp(InPassDeclaredInputs))
 	, PassOutputOverride(MoveTemp(InPassOutputOverride))
