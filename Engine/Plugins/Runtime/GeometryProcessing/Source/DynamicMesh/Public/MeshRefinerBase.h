@@ -26,7 +26,7 @@ public:
  * This is a base class that implements common functionality for various triangle mesh resampling strategies
  * (ie FRemesher and FReducer). You probably should not use this class directly.
  */
-class DYNAMICMESH_API FMeshRefinerBase : public FMeshRefinerBaseFixLayout
+class FMeshRefinerBase : public FMeshRefinerBaseFixLayout
 {
 protected:
 	/** Mesh that will be refined */
@@ -178,7 +178,7 @@ protected:
 	 * @param tc triangle on one side of edge
 	 * @param td triangle on other side of edge
 	 */
-	bool CheckIfCollapseCreatesFlipOrInvalid(int vid, int vother, const FVector3d& newv, int tc, int td) const;
+	DYNAMICMESH_API bool CheckIfCollapseCreatesFlipOrInvalid(int vid, int vother, const FVector3d& newv, int tc, int td) const;
 
 	/** Avoid creation of triangles smaller than this value. 
 	 * We compare the triangle cross product's norm squared to this value since it's cheaper to compute than the triangle area. So the actual
@@ -196,7 +196,7 @@ protected:
 	 * @param tc triangle on one side of edge
 	 * @param td triangle on other side of edge
 	 */
-	bool CheckIfCollapseCreatesTinyTriangle(int vid, int vother, const FVector3d& newv, int tc, int td) const;
+	DYNAMICMESH_API bool CheckIfCollapseCreatesTinyTriangle(int vid, int vother, const FVector3d& newv, int tc, int td) const;
 
 	/**
 	 * Check if edge flip might reverse normal direction.
@@ -207,7 +207,7 @@ protected:
 	 * @param d opposing vertex 2
 	 * @param t0 index of triangle containing [a,b,c]
 	 */
-	bool CheckIfFlipInvertsNormals(int a, int b, int c, int d, int t0) const;
+	DYNAMICMESH_API bool CheckIfFlipInvertsNormals(int a, int b, int c, int d, int t0) const;
 
 	/**
 	 * Check if edge flip might create a triangle with small area (either all vertices are close together, or in a sliver configuration)
@@ -217,7 +217,7 @@ protected:
 	 * @param d opposing vertex 2
 	 * @param t0 index of triangle containing [a,b,c]
 	 */
-	bool CheckIfFlipCreatesTinyTriangle(int OriginalEdgeVertexA, int OriginalEdgeVertexB, int OppositeEdgeVertexC, int OppositeEdgeVertexD, int OriginalTriangleIndex) const;
+	DYNAMICMESH_API bool CheckIfFlipCreatesTinyTriangle(int OriginalEdgeVertexA, int OriginalEdgeVertexB, int OppositeEdgeVertexC, int OppositeEdgeVertexD, int OriginalTriangleIndex) const;
 
 	/**
 	 * Figure out if we can collapse edge eid=[a,b] under current constraint set.
@@ -233,7 +233,7 @@ protected:
 	 * @param td index of triangle [a,b,d]
 	 * @param collapse_to either a or b if we should collapse to one of those, or -1 if either is acceptable
 	 */
-	bool CanCollapseEdge(int eid, int a, int b, int c, int d, int tc, int td, int& collapse_to) const;
+	DYNAMICMESH_API bool CanCollapseEdge(int eid, int a, int b, int c, int d, int tc, int td, int& collapse_to) const;
 
 	/**
 	 * Resolve vertex constraints for collapsing edge eid=[a,b]. Generally we would
@@ -246,7 +246,7 @@ protected:
 	 * @param b second vertex of edge*
 	 * @param collapse_to either a or b if we should collapse to one of those, or -1 if either is acceptable
 	 */
-	bool CanCollapseVertex(int eid, int a, int b, int& collapse_to) const;
+	DYNAMICMESH_API bool CanCollapseVertex(int eid, int a, int b, int& collapse_to) const;
 
 
 	/**
@@ -290,22 +290,22 @@ public:
 	// Mesh Change Tracking support
 	//
 
-	void SetMeshChangeTracker(FDynamicMeshChangeTracker* Tracker);
+	DYNAMICMESH_API void SetMeshChangeTracker(FDynamicMeshChangeTracker* Tracker);
 
 protected:
-	virtual void SaveTriangleBeforeModify(int32 TriangleID);
-	virtual void SaveEdgeBeforeModify(int32 EdgeID);
-	virtual void SaveVertexTrianglesBeforeModify(int32 VertexID);
+	DYNAMICMESH_API virtual void SaveTriangleBeforeModify(int32 TriangleID);
+	DYNAMICMESH_API virtual void SaveEdgeBeforeModify(int32 EdgeID);
+	DYNAMICMESH_API virtual void SaveVertexTrianglesBeforeModify(int32 VertexID);
 
 
 protected:
 	/*
 	 * testing/debug/profiling stuff
 	 */
-	void RuntimeDebugCheck(int EdgeID);
-	virtual void DoDebugChecks(bool bEndOfPass = false);
-	void DebugCheckUVSeamConstraints();
-	void DebugCheckVertexConstraints();
+	DYNAMICMESH_API void RuntimeDebugCheck(int EdgeID);
+	DYNAMICMESH_API virtual void DoDebugChecks(bool bEndOfPass = false);
+	DYNAMICMESH_API void DebugCheckUVSeamConstraints();
+	DYNAMICMESH_API void DebugCheckVertexConstraints();
 
 };
 

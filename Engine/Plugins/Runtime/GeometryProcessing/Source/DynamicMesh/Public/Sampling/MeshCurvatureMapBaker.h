@@ -13,7 +13,7 @@ namespace Geometry
 
 class FMeshVertexCurvatureCache;
 
-class DYNAMICMESH_API FMeshCurvatureMapBaker : public FMeshImageBaker
+class FMeshCurvatureMapBaker : public FMeshImageBaker
 {
 public:
 	virtual ~FMeshCurvatureMapBaker() {}
@@ -69,10 +69,10 @@ public:
 	//
 
 	/** Calculate bake result */
-	virtual void Bake() override;
+	DYNAMICMESH_API virtual void Bake() override;
 
 	/** populate Curvatures member if valid data has not been provided */
-	void CacheDetailCurvatures(const FDynamicMesh3* DetailMesh);
+	DYNAMICMESH_API void CacheDetailCurvatures(const FDynamicMesh3* DetailMesh);
 
 	//
 	// Output

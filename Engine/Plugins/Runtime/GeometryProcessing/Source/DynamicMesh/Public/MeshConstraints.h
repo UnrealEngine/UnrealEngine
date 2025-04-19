@@ -39,7 +39,7 @@ enum class EEdgeRefineFlags
 /**
  * FEdgeConstraint is a constraint on a triangle mesh edge
  */
-struct DYNAMICMESH_API FEdgeConstraint
+struct FEdgeConstraint
 {
 public:
 	/** Constraint flags on this edge */
@@ -143,7 +143,7 @@ public:
 /**
  * FVertexConstraint is a constraint on a triangle mesh vertex
  */
-struct DYNAMICMESH_API FVertexConstraint
+struct FVertexConstraint
 {
 public:
 
@@ -223,7 +223,7 @@ public:
 	}
 };
 
-struct DYNAMICMESH_API FConstraintProjectionData
+struct FConstraintProjectionData
 {
 	TArray<TSharedPtr<FMeshConstraintCurve>> ProjectionCurves;
 };
@@ -232,7 +232,7 @@ struct DYNAMICMESH_API FConstraintProjectionData
 /**
  * FMeshConstraints is a set of Edge and Vertex constraints for a Triangle Mesh
  */
-class DYNAMICMESH_API FMeshConstraints
+class FMeshConstraints
 {
 protected:
 

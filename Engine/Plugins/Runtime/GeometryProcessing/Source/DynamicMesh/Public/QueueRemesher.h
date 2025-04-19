@@ -21,7 +21,7 @@ namespace Geometry
  *  - TrackedFullProjectionPass() projects all vertices but only adds to queue if edge changes enough
  * 
  */
-class DYNAMICMESH_API FQueueRemesher : public FRemesher
+class FQueueRemesher : public FRemesher
 {
 
 public:
@@ -38,7 +38,7 @@ public:
 	double MinActiveEdgeFraction = 0.01;
 
 	/// Converge on remeshed result as quickly as possible
-	void FastestRemesh();
+	DYNAMICMESH_API void FastestRemesh();
 
 	/// "Outer loop" for all remeshing operations
 	void BasicRemeshPass() override
@@ -49,7 +49,7 @@ public:
 protected:
 
 	// Note: FRemesher has this: virtual void FullProjectionPass();
-	virtual void TrackedFullProjectionPass(bool bParallel);
+	DYNAMICMESH_API virtual void TrackedFullProjectionPass(bool bParallel);
 
 	// Set of edges that have been modified during a given iteration.
 	// Before the first iteration, this Optional is unset, signaling that the first iteration should process all edges
@@ -139,26 +139,26 @@ protected:
 	
 	/// This pass only does edge splits and enqueues modified vertex neighborhoods.
 	/// @return Number of split edges.
-	int FastSplitIteration();
+	DYNAMICMESH_API int FastSplitIteration();
 
 	/// This pass does all edge operations plug smoothing and reprojection.
 	/// EarlyTerminationCheck will be called after remesh operations, before smoothing/reprojection. Caller can return true to abort further computation.
-	void RemeshIteration(
+	DYNAMICMESH_API void RemeshIteration(
 		TFunctionRef<bool(void)> EarlyTerminationCheck
 	);
 
 	// Whether an edge should be added to ModifiedEdges (used in async tasks)
 	TArray<bool> EdgeShouldBeQueuedBuffer;	
 
-	virtual void InitializeVertexBufferForPass();
+	DYNAMICMESH_API virtual void InitializeVertexBufferForPass();
 
 	// Move all vertices in parallel. Update the timestamps. Add edges whose endpoints change to ModifiedEdges.
 	// The NewVertexPosition function accepts a vertex index and returns a new vertex position, as well as setting the 
 	// bool out-param to indicate that the vertex has moved.
-	void TrackedMoveVerticesParallel(TFunction<FVector3d(int, bool&)> NewVertexPosition);
+	DYNAMICMESH_API void TrackedMoveVerticesParallel(TFunction<FVector3d(int, bool&)> NewVertexPosition);
 
 	// Note: superclass has this: virtual void FullSmoothPass_Buffer(bool bParallel);
-	void TrackedFullSmoothPass_Buffer(bool bParallel);
+	DYNAMICMESH_API void TrackedFullSmoothPass_Buffer(bool bParallel);
 
 
 };

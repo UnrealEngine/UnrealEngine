@@ -23,7 +23,7 @@ namespace Geometry
  * then the initial steps can be skipped
  * 
  */
-class DYNAMICMESH_API FPatchBasedMeshUVGenerator
+class FPatchBasedMeshUVGenerator
 {
 public:
 
@@ -70,7 +70,7 @@ public:
 	 * given TargetUVOverlay, using the steps below, based on the parameters above
 	 * @return result information, which may include warnings/etc
 	 */
-	FGeometryResult AutoComputeUVs(
+	DYNAMICMESH_API FGeometryResult AutoComputeUVs(
 		FDynamicMesh3& TargetMesh,
 		FDynamicMeshUVOverlay& TargetUVOverlay,
 		FProgressCancel* Progress = nullptr);
@@ -80,7 +80,7 @@ public:
 	 * @param InitialComponentsOut returned decomposition into triangle sets
 	 * @return true on success
 	 */
-	bool ComputeInitialMeshPatches(
+	DYNAMICMESH_API bool ComputeInitialMeshPatches(
 		FDynamicMesh3& TargetMesh,
 		FMeshConnectedComponents& InitialComponentsOut,
 		FProgressCancel* Progress = nullptr);
@@ -94,7 +94,7 @@ public:
 	 * @param IslandsOut the set of output mesh patches / triangle lists
 	 * @return false if catastrophic failure ocurred (ie IslandsOut is invalid) or if Progress was cancelled
 	 */
-	bool ComputeIslandsByRegionMerging(
+	DYNAMICMESH_API bool ComputeIslandsByRegionMerging(
 		FDynamicMesh3& TargetMesh,
 		FDynamicMeshUVOverlay& TargetUVOverlay,
 		const FMeshConnectedComponents& InitialComponents, 
@@ -110,7 +110,7 @@ public:
 	 * @param IslandsOut the set of output mesh patches / triangle lists
 	 * @return false if catastrophic failure ocurred (ie IslandsOut is invalid) or if Progress was cancelled
 	 */
-	bool ComputeIslandsByRegionMerging(
+	DYNAMICMESH_API bool ComputeIslandsByRegionMerging(
 		FDynamicMesh3& TargetMesh,
 		FDynamicMeshUVOverlay& TargetUVOverlay,
 		const FMeshConnectedComponents& InitialComponents,
@@ -124,7 +124,7 @@ public:
 	 * @param bValidUVsComputedOut output list of booleans the same length as TriangleSets, set to false if UV computation failed for that island
 	 * @return number of failed UV islands, 0 if all were successful, and -1 if Progress was cancelled
 	 */
-	int32 ComputeUVsFromTriangleSets(
+	DYNAMICMESH_API int32 ComputeUVsFromTriangleSets(
 		FDynamicMesh3& TargetMesh,
 		FDynamicMeshUVOverlay& TargetUVOverlay,
 		const TArray<TArray<int32>>& TriangleSets,

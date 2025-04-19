@@ -22,7 +22,7 @@ enum class EOcclusionMapType : uint8
 };
 ENUM_CLASS_FLAGS(EOcclusionMapType);
 
-class DYNAMICMESH_API FMeshOcclusionMapBaker : public FMeshImageBaker
+class FMeshOcclusionMapBaker : public FMeshImageBaker
 {
 public:
 	virtual ~FMeshOcclusionMapBaker() {}
@@ -67,7 +67,7 @@ public:
 	// Compute functions
 	//
 
-	virtual void Bake() override;
+	DYNAMICMESH_API virtual void Bake() override;
 
 	//
 	// Output

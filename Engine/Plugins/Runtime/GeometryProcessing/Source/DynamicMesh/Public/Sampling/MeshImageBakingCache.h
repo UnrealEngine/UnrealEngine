@@ -10,12 +10,14 @@
 #include "Image/ImageDimensions.h"
 #include "Image/ImageOccupancyMap.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class DYNAMICMESH_API FMeshImageBakingCache
+class FMeshImageBakingCache
 {
 public:
 
@@ -36,14 +38,14 @@ public:
 		Identity
 	};
 
-	void SetDetailMesh(const FDynamicMesh3* Mesh, const FDynamicMeshAABBTree3* Spatial);
-	void SetBakeTargetMesh(const FDynamicMesh3* Mesh);
+	UE_API void SetDetailMesh(const FDynamicMesh3* Mesh, const FDynamicMeshAABBTree3* Spatial);
+	UE_API void SetBakeTargetMesh(const FDynamicMesh3* Mesh);
 
-	void SetDimensions(FImageDimensions Dimensions);
-	void SetUVLayer(int32 UVLayer);
-	void SetThickness(double Thickness);
-	void SetCorrespondenceStrategy(ECorrespondenceStrategy Strategy);
-	void SetGutterSize(int32 GutterSize);
+	UE_API void SetDimensions(FImageDimensions Dimensions);
+	UE_API void SetUVLayer(int32 UVLayer);
+	UE_API void SetThickness(double Thickness);
+	UE_API void SetCorrespondenceStrategy(ECorrespondenceStrategy Strategy);
+	UE_API void SetGutterSize(int32 GutterSize);
 
 	FImageDimensions GetDimensions() const { return Dimensions; }
 	int32 GetUVLayer() const { return UVLayer; }
@@ -51,17 +53,17 @@ public:
 	ECorrespondenceStrategy GetCorrespondenceStrategy() const { return CorrespondenceStrategy; }
 
 	const FDynamicMesh3* GetBakeTargetMesh() const { return TargetMesh; }
-	const FDynamicMeshUVOverlay* GetBakeTargetUVs() const;
-	const FDynamicMeshNormalOverlay* GetBakeTargetNormals() const;
+	UE_API const FDynamicMeshUVOverlay* GetBakeTargetUVs() const;
+	UE_API const FDynamicMeshNormalOverlay* GetBakeTargetNormals() const;
 
 	const FDynamicMesh3* GetDetailMesh() const { return DetailMesh; }
 	const FDynamicMeshAABBTree3* GetDetailSpatial() const { return DetailSpatial; }
-	const FDynamicMeshNormalOverlay* GetDetailNormals() const;
+	UE_API const FDynamicMeshNormalOverlay* GetDetailNormals() const;
 
 
 	bool IsCacheValid() const { return bOccupancyValid && bSamplesValid; }
 
-	bool ValidateCache();
+	UE_API bool ValidateCache();
 
 
 	struct FCorrespondenceSample
@@ -74,10 +76,10 @@ public:
 	};
 
 
-	void EvaluateSamples(TFunctionRef<void(const FVector2i&, const FCorrespondenceSample&)> SampleFunction,
+	UE_API void EvaluateSamples(TFunctionRef<void(const FVector2i&, const FCorrespondenceSample&)> SampleFunction,
 		bool bParallel = true) const;
 
-	const FImageOccupancyMap* GetOccupancyMap() const;
+	UE_API const FImageOccupancyMap* GetOccupancyMap() const;
 
 
 	/**
@@ -88,7 +90,7 @@ public:
 	 * better results than (eg) using a "worse" sampling strategy to guarantee some
 	 * non-garbage result (eg Nearest-point sampling)
 	 */
-	void FindSamplingHoles(TFunctionRef<bool(const FVector2i&)> IsValidSampleFunction,
+	UE_API void FindSamplingHoles(TFunctionRef<bool(const FVector2i&)> IsValidSampleFunction,
 		TArray<FVector2i>& HolePixelsOut,
 		bool bParallel = true) const;
 
@@ -109,12 +111,12 @@ protected:
 
 	TDenseGrid2<FCorrespondenceSample> SampleMap;
 	bool bSamplesValid = false;
-	void InvalidateSamples();
+	UE_API void InvalidateSamples();
 
 
 	TUniquePtr<FImageOccupancyMap> OccupancyMap;
 	bool bOccupancyValid = false;
-	void InvalidateOccupancy();
+	UE_API void InvalidateOccupancy();
 
 };
 
@@ -122,3 +124,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

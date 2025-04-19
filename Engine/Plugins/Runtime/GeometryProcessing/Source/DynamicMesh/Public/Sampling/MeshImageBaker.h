@@ -9,7 +9,7 @@ namespace UE
 namespace Geometry
 {
 
-class DYNAMICMESH_API FMeshImageBaker
+class FMeshImageBaker
 {
 public:
 	virtual ~FMeshImageBaker() {}

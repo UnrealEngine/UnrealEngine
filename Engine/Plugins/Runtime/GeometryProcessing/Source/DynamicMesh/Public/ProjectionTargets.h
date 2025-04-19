@@ -17,7 +17,7 @@ namespace Geometry
  * FMeshProjectionTarget provides an IProjectionTarget interface to a FDynamicMesh + FDynamicMeshAABBTree3
  * Use to project points to mesh surface.
  */
-class DYNAMICMESH_API FMeshProjectionTarget : public IOrientedProjectionTarget
+class FMeshProjectionTarget : public IOrientedProjectionTarget
 {
 public:
 	/** The mesh to project onto */
@@ -38,18 +38,18 @@ public:
 	/**
 	 * @return Projection of Point onto this target
 	 */
-	virtual FVector3d Project(const FVector3d& Point, int Identifier = -1) override;
+	DYNAMICMESH_API virtual FVector3d Project(const FVector3d& Point, int Identifier = -1) override;
 
 	/**
 	 * @return Projection of Point onto this target, and set ProjectNormalOut to the triangle normal at the returned point (*not* interpolated vertex normal)
 	 */
-	virtual FVector3d Project(const FVector3d& Point, FVector3d& ProjectNormalOut, int Identifier = -1) override;
+	DYNAMICMESH_API virtual FVector3d Project(const FVector3d& Point, FVector3d& ProjectNormalOut, int Identifier = -1) override;
 
 
 };
 
 
-class DYNAMICMESH_API FWorldSpaceProjectionTarget : public FMeshProjectionTarget
+class FWorldSpaceProjectionTarget : public FMeshProjectionTarget
 {
 public:
 
