@@ -213,6 +213,24 @@ namespace EpicGames.UHT.Tokenizer
 		}
 
 		/// <summary>
+		/// Parse optional text that ends with with the given text
+		/// </summary>
+		/// <param name="tokenReader">Token reader</param>
+		/// <param name="text">Text to match</param>
+		/// <param name="action">Action to invoke if the text was found</param>
+		/// <returns>Token reader</returns>
+		public static IUhtTokenReader OptionalEndsWith(this IUhtTokenReader tokenReader, string text, Action<string> action)
+		{
+			ref UhtToken token = ref tokenReader.PeekToken();
+			if (token.IsIdentifier() && token.Value.Span.EndsWith(text))
+			{
+				tokenReader.ConsumeToken();
+				action(token.Value.Span.ToString());
+			}
+			return tokenReader;
+		}
+
+		/// <summary>
 		/// Parse attributes and optionally alignment specifier 
 		/// </summary>
 		/// <param name="tokenReader">Token reader</param>

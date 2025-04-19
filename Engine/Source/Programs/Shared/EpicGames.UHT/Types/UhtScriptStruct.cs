@@ -527,6 +527,12 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <returns>True if this method is a predicate</returns>
 		public bool IsPredicate { get; set; } = false;
+
+		/// <summary>
+		/// Is true if method has dll storage such as UE_API
+		/// </summary>
+		/// <returns>True if this method is a predicate</returns>
+		public string DllStorage { get; set; } = String.Empty;
 	}
 
 	/// <summary>

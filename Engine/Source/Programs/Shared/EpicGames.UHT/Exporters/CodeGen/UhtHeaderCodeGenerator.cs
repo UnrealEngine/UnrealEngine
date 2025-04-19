@@ -164,7 +164,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// was marked 'RequiredAPI', this is not needed as C++ will exports all methods automatically.
 				if (textType != UhtPropertyTextType.EventFunctionArgOrRetVal &&
 					!(outerClass != null && outerClass.ClassFlags.HasAnyFlags(EClassFlags.RequiredAPI)) &&
-					exportFlags.HasAnyFlags(UhtFunctionExportFlags.RequiredAPI))
+					exportFlags.HasAnyFlags(UhtFunctionExportFlags.RequiredAPI) && (!isInterface || textType == UhtPropertyTextType.InterfaceFunctionArgOrRetVal))
 				{
 					builder.Append(Module.Api);
 				}

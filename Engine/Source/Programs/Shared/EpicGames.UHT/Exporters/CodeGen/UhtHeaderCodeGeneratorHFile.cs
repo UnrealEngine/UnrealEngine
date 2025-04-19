@@ -296,7 +296,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					
 					builder.Append('\t').Append(methodInfo.ReturnType).Append(' ').Append(methodInfo.Name).Append('(').Append(constPrefix).Append(scriptStruct.RigVMStructInfo.ExecuteContextType).Append("& InExecuteContext); \\\r\n");
-					builder.Append("\tstatic ").Append(methodInfo.ReturnType).Append(" Static").Append(methodInfo.Name).Append("( \\\r\n");
+					builder.Append("\tstatic ").Append(methodInfo.ReturnType).Append(methodInfo.DllStorage).Append(" Static").Append(methodInfo.Name).Append("( \\\r\n");
 					builder.Append("\t\t");
 					if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember)
 					{
