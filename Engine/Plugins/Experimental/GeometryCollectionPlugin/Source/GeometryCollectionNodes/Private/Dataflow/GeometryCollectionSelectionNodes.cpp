@@ -1698,8 +1698,8 @@ FCollectionSelectInternalFacesDataflowNode::FCollectionSelectInternalFacesDatafl
 {
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&TransformSelection);
-	RegisterOutputConnection(&FaceSelection);
 	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&FaceSelection);
 }
 
 void FCollectionSelectInternalFacesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
