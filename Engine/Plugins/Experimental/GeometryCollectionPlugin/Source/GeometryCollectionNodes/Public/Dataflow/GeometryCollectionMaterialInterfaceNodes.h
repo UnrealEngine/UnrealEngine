@@ -33,8 +33,9 @@ public:
 
 /**
 * Get number of element in an material array 
+* DEPRECATED 5.6 - use the generic GetArraySize node instead
 */
-USTRUCT()
+USTRUCT(meta = (Deprecated = 5.6))
 struct FGetMaterialInterfaceArraySizeDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -81,8 +82,9 @@ public:
 /**
  * Get an element from a material array
  * (if the index does not match the range of the array, null is returned)
+ * DEPRECATED 5.6 - use the generic GetArrayElement node instead
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = 5.6))
 struct FGetFromMaterialInterfaceArrayDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()

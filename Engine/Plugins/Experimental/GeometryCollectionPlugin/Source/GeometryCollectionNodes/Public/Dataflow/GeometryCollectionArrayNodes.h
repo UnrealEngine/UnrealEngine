@@ -21,9 +21,10 @@ class FGeometryCollection;
 /**
  *
  * Returns the specified element from an array
+ * DEPRECATED 5.6 - use the generic GetArrayElement node instead
  *
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = 5.6))
 struct FGetFloatArrayElementDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -115,9 +116,10 @@ public:
 /**
  *
  * Returns the specified element from an array
+ * DEPRECATED 5.6 - use the generic GetArrayElement node instead
  *
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = 5.6))
 struct FGetArrayElementDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -152,9 +154,10 @@ public:
 /**
  *
  * Returns the number of elements in an array
- *
+ * DEPRECATED 5.6 - use the generic GetArraySize node instead
+ * 
  */
-USTRUCT()
+USTRUCT(meta = (Deprecated = 5.6))
 struct FGetNumArrayElementsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -534,7 +537,7 @@ public:
 };
 
 /**
- * Ge size of an array
+ * Get size of an array
  */
 USTRUCT()
 struct FDataflowGetArraySizeNode : public FDataflowNode
