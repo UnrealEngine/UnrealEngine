@@ -53,8 +53,6 @@ protected:
 
 	TSharedRef<SWidget> GetBackgroundTextureSettingsWidget() const;
 
-	TSharedRef<SWidget> MakeViewMenu();
-
 	FText GetScaleMenuLabel(EMediaImageViewerPosition InPosition) const;
 	TSharedRef<SWidget> MakeScaleMenu(EMediaImageViewerPosition InPosition) const;
 	

@@ -52,7 +52,8 @@ void SMediaViewer::Construct(const FArguments& InArgs, const FMediaViewerArgs& I
 	MediaViewerArgs = InMediaViewerArgs;
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)] = InImageViewerFirst;
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)] = InImageViewerSecond;
-	ActiveViews = EMediaImageViewerActivePosition::None;
+	ActiveView = EMediaImageViewerActivePosition::Single;
+	RequestedView = EMediaImageViewerActivePosition::Single;
 	ContentSlot = nullptr;
 	CursorLocalPosition = {0, 0};
 
@@ -145,11 +146,23 @@ TSharedPtr<FMediaImageViewer> SMediaViewer::GetImageViewer(EMediaImageViewerPosi
 
 void SMediaViewer::SetImageViewer(EMediaImageViewerPosition InPosition, const TSharedRef<FMediaImageViewer>& InImageViewer)
 {
-	ImageViewers[static_cast<int32>(InPosition)] = InImageViewer;
+	const int32 Index = static_cast<int32>(InPosition);
+
+	if (ImageViewers[Index].IsValid() && ImageViewers[Index]->GetInfo().Id == InImageViewer->GetInfo().Id)
+	{
+		return;
+	}
+
+	ImageViewers[Index] = InImageViewer;
 
 	if (InImageViewer != FNullImageViewer::GetNullImageViewer())
 	{
 		Library->OnImageViewerOpened(InImageViewer);
+	}
+
+	if (InPosition == EMediaImageViewerPosition::Second)
+	{
+		RequestedView = EMediaImageViewerActivePosition::Both;
 	}
 
 	InvalidateView();
@@ -157,9 +170,7 @@ void SMediaViewer::SetImageViewer(EMediaImageViewerPosition InPosition, const TS
 
 void SMediaViewer::ClearImageViewer(EMediaImageViewerPosition InPosition)
 {
-	ImageViewers[static_cast<int32>(InPosition)] = FNullImageViewer::GetNullImageViewer();
-
-	InvalidateView();
+	SetImageViewer(InPosition, FNullImageViewer::GetNullImageViewer());
 }
 
 void SMediaViewer::BindCommands()
@@ -176,19 +187,43 @@ void SMediaViewer::BindCommands()
 	CommandList->MapAction(
 		Commands.ToggleLockedTransform,
 		FExecuteAction::CreateSP(this, &SMediaViewer::ToggleLockedTransform),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateSP(this, &SMediaViewer::IsShowingBothImageViewers),
 		FGetActionCheckState::CreateSP(this, &SMediaViewer::AreLockedTransformEnabled)
 	);
 	
-	CommandList->MapAction(Commands.SecondImageOpacityMinus, FExecuteAction::CreateSP(this, &SMediaViewer::AdjustSecondImageOpacity, -10.f));
-	CommandList->MapAction(Commands.SecondImageOpacityPlus, FExecuteAction::CreateSP(this, &SMediaViewer::AdjustSecondImageOpacity, 10.f));
+	CommandList->MapAction(
+		Commands.SecondImageOpacityMinus,
+		FExecuteAction::CreateSP(this, &SMediaViewer::AdjustSecondImageOpacity, -10.f),
+		FCanExecuteAction::CreateSP(this, &SMediaViewer::IsShowingBothImageViewers)
+	);
+	
+	CommandList->MapAction(
+		Commands.SecondImageOpacityPlus, 
+		FExecuteAction::CreateSP(this, &SMediaViewer::AdjustSecondImageOpacity, 10.f),
+		FCanExecuteAction::CreateSP(this, &SMediaViewer::IsShowingBothImageViewers)
+	);
 
-	CommandList->MapAction(Commands.SwapAB, FExecuteAction::CreateSP(this, &SMediaViewer::SwapABImageViewers));
+	CommandList->MapAction(
+		Commands.SwapAB, 
+		FExecuteAction::CreateSP(this, &SMediaViewer::SwapABImageViewers),
+		FCanExecuteAction::CreateSP(this, &SMediaViewer::IsShowingBothImageViewers)
+	);
+
 	CommandList->MapAction(Commands.ResetAllTransforms, FExecuteAction::CreateSP(this, &SMediaViewer::ResetTransformToAll));
+}
+
+bool SMediaViewer::IsShowingBothImageViewers() const
+{
+	return ActiveView == EMediaImageViewerActivePosition::Both;
 }
 
 void SMediaViewer::SwapABImageViewers()
 {
+	if (!IsShowingBothImageViewers())
+	{
+		return;
+	}
+
 	TSharedPtr<FMediaImageViewer> OldSecond = ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)];	
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)] = ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)];
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)] = OldSecond;
@@ -197,41 +232,32 @@ void SMediaViewer::SwapABImageViewers()
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)]->GetPaintSettings().Offset = ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)]->GetPaintSettings().Offset;
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)]->GetPaintSettings().Offset = OldOffset;
 
-	CreateView();
+	InvalidateView();
 }
 
 void SMediaViewer::SetSingleView()
 {
-	// No need to do anything
-	if (IsImageViewerNull(EMediaImageViewerPosition::Second))
+	if (ActiveView == EMediaImageViewerActivePosition::Single)
 	{
 		return;
 	}
 
-	// The second entry is valid, so just use that.
-	if (IsImageViewerNull(EMediaImageViewerPosition::First))
-	{
-		ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)] = ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)];
-	}
+	RequestedView = EMediaImageViewerActivePosition::Single;
 
-	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)] = FNullImageViewer::GetNullImageViewer();
-
-	CreateView();
+	InvalidateView();
 }
 
 void SMediaViewer::SetABOrientation(EOrientation InOrientation)
 {
-	if (MediaViewerSettings.ABOrientation == InOrientation)
+	if (MediaViewerSettings.ABOrientation == InOrientation
+		&& ActiveView == EMediaImageViewerActivePosition::Both)
 	{
 		return;
 	}
 
 	MediaViewerSettings.ABOrientation = InOrientation;
-
-	if (ActiveViews == EMediaImageViewerActivePosition::Both)
-	{
-		CreateView();
-	}
+	RequestedView = EMediaImageViewerActivePosition::Both;
+	InvalidateView();
 }
 
 void SMediaViewer::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -395,29 +421,18 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 	const float ABSplitterLocation = MediaViewerSettings.ABSplitterLocation / 100.f;
 	const float SecondImageOpacity = MediaViewerSettings.SecondImageOpacity / 100.f;
 
-	switch (ActiveViews)
+	switch (ActiveView)
 	{
-		case EMediaImageViewerActivePosition::None:
-			break;
-
-		case EMediaImageViewerActivePosition::First:
-			ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)]->Paint(PaintParams);
-			break;
-
-		case EMediaImageViewerActivePosition::Second:
-			ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)]->Paint(PaintParams);
+		case EMediaImageViewerActivePosition::Single:
+			GetImageViewer(EMediaImageViewerPosition::First)->Paint(PaintParams);
 			break;
 
 		case EMediaImageViewerActivePosition::Both:
 			if (!FMath::IsNearlyZero(ABSplitterLocation))
 			{
-				if (FMath::IsNearlyEqual(SecondImageOpacity, 1.f))
-				{
-					UVRange.SetLowerBound(0.f);
-					UVRange.SetUpperBound(ABSplitterLocation);
-				}
-
-				ImageViewers[static_cast<int32>(EMediaImageViewerPosition::First)]->Paint(PaintParams);
+				UVRange.SetLowerBound(0.f);
+				UVRange.SetUpperBound(1.f);
+				GetImageViewer(EMediaImageViewerPosition::First)->Paint(PaintParams);
 			}
 
 			if (!FMath::IsNearlyZero(ABSplitterLocation - 1.f))
@@ -425,7 +440,7 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 				UVRange.SetLowerBound(ABSplitterLocation);
 				UVRange.SetUpperBound(1.f);
 				PaintParams.ImageOpacity = SecondImageOpacity;
-				ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)]->Paint(PaintParams);
+				GetImageViewer(EMediaImageViewerPosition::Second)->Paint(PaintParams);
 			}
 			break;
 	}
@@ -478,7 +493,7 @@ void SMediaViewer::CreateDelegates()
 	Delegates->SetSingleView.BindSP(this, &SMediaViewer::SetSingleView);
 	Delegates->GetABOrientation.BindSPLambda(this, [this] { return MediaViewerSettings.ABOrientation; });
 	Delegates->SetABOrientation.BindSP(this, &SMediaViewer::SetABOrientation);
-	Delegates->GetActiveViews.BindSPLambda(this, [this] { return ActiveViews; });
+	Delegates->GetActiveView.BindSPLambda(this, [this] { return ActiveView; });
 	Delegates->GetSettings.BindSPLambda(this, [this]{ return &MediaViewerSettings; });
 	Delegates->AreTransformsLocked.BindSPLambda(this, [this] { return MediaViewerSettings.bAreTransformsLocked; });
 	Delegates->ToggleLockedTransform.BindSPLambda(this, [this] { MediaViewerSettings.bAreTransformsLocked = !MediaViewerSettings.bAreTransformsLocked; });
@@ -510,10 +525,10 @@ void SMediaViewer::CreateDelegates()
 	Delegates->GetCommandListForPosition.BindSP(this, &SMediaViewer::GetOverlayCommandList);
 }
 
-TSharedRef<SMediaImageViewerOverlay> SMediaViewer::CreateOverlay(EMediaImageViewerPosition InPosition, bool bInCreateSplitDropTarget)
+TSharedRef<SMediaImageViewerOverlay> SMediaViewer::CreateOverlay(EMediaImageViewerPosition InPosition, bool bInShowPanelName)
 {
 	return  SNew(SMediaImageViewerOverlay, InPosition, Delegates.ToSharedRef())
-		.bCreateSplitDropTarget(bInCreateSplitDropTarget);
+		.bShowPanelName(bInShowPanelName);
 }
 
 TSharedRef<SWidget> SMediaViewer::CreateToolbar()
@@ -532,30 +547,12 @@ TSharedRef<SWidget> SMediaViewer::CreateToolbar()
 
 void SMediaViewer::CreateView()
 {
-	ActiveViews = EMediaImageViewerActivePosition::None;
+	ActiveView = RequestedView;
 
-	if (!IsImageViewerNull(EMediaImageViewerPosition::First))
+	switch (ActiveView)
 	{
-		ActiveViews |= EMediaImageViewerActivePosition::First;
-	}
-
-	if (!IsImageViewerNull(EMediaImageViewerPosition::Second))
-	{
-		ActiveViews |= EMediaImageViewerActivePosition::Second;
-	}
-
-	switch (ActiveViews)
-	{
-		case EMediaImageViewerActivePosition::None:
-			CreateEmptyView();
-			break;
-
-		case EMediaImageViewerActivePosition::First:
+		case EMediaImageViewerActivePosition::Single:
 			CreateSingleView(EMediaImageViewerPosition::First);
-			break;
-
-		case EMediaImageViewerActivePosition::Second:
-			CreateSingleView(EMediaImageViewerPosition::Second);
 			break;
 
 		case EMediaImageViewerActivePosition::Both:
@@ -571,18 +568,10 @@ void SMediaViewer::CreateView()
 	bInvalidated = false;
 }
 
-void SMediaViewer::CreateEmptyView()
-{
-	// Attach a null widget
-	ContentSlot->AttachWidget(
-		SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
-	);
-}
-
 void SMediaViewer::CreateSingleView(EMediaImageViewerPosition InPosition)
 {
 	// Attach the single overlay
-	ContentSlot->AttachWidget(CreateOverlay(InPosition, /* Create Split Drop Target */ true));
+	ContentSlot->AttachWidget(CreateOverlay(InPosition, /* Show Panel Name */ false));
 }
 
 void SMediaViewer::CreateABView()
@@ -602,7 +591,7 @@ void SMediaViewer::CreateABView()
 		.SizeRule(SSplitter::FractionOfParent)
 		.OnSlotResized(this, &SMediaViewer::OnABResized)
 		[
-			CreateOverlay(EMediaImageViewerPosition::First, /* Create Split Drop Target */ false)
+			CreateOverlay(EMediaImageViewerPosition::First, /* Show Panel Name */ true)
 		]
 
 		+ SSplitter::Slot()
@@ -611,33 +600,35 @@ void SMediaViewer::CreateABView()
 		.Resizable(true)
 		.SizeRule(SSplitter::FractionOfParent)
 		[
-			CreateOverlay(EMediaImageViewerPosition::Second, /* Create Split Drop Target */ false)
+			CreateOverlay(EMediaImageViewerPosition::Second, /* Show Panel Name */ true)
 		]
 	);	
 }
 
 TSharedPtr<SMediaImageViewerOverlay> SMediaViewer::GetOverlay(EMediaImageViewerPosition InPosition) const
 {
-	switch (ActiveViews)
+	TSharedRef<SWidget> ContentWidget = ContentSlot->GetWidget();
+
+	switch (ActiveView)
 	{
-		case EMediaImageViewerActivePosition::First:
+		case EMediaImageViewerActivePosition::Single:
 			if (InPosition == EMediaImageViewerPosition::First)
 			{
-				return StaticCastSharedRef<SMediaImageViewerOverlay>(ContentSlot->GetWidget());
-			}
-			break;
-
-		case EMediaImageViewerActivePosition::Second:
-			if (InPosition == EMediaImageViewerPosition::Second)
-			{
-				return StaticCastSharedRef<SMediaImageViewerOverlay>(ContentSlot->GetWidget());
+				return StaticCastSharedRef<SMediaImageViewerOverlay>(ContentWidget);
 			}
 			break;
 
 		case EMediaImageViewerActivePosition::Both:
-			return StaticCastSharedRef<SMediaImageViewerOverlay>(
-				StaticCastSharedRef<SSplitter>(ContentSlot->GetWidget())->SlotAt(static_cast<int32>(InPosition)).GetWidget()
-			);
+		{
+			TSharedRef<SSplitter> Splitter = StaticCastSharedRef<SSplitter>(ContentSlot->GetWidget());
+
+			if (Splitter->NumSlots() == static_cast<int32>(EMediaImageViewerPosition::COUNT))
+			{
+				return StaticCastSharedRef<SMediaImageViewerOverlay>(
+					Splitter->SlotAt(static_cast<int32>(InPosition)).GetWidget()
+				);
+			}
+		}
 	}
 
 	return nullptr;
@@ -694,7 +685,8 @@ void SMediaViewer::InvalidateView()
 
 bool SMediaViewer::IsImageViewerNull(EMediaImageViewerPosition InPosition) const
 {
-	return ImageViewers[static_cast<int32>(InPosition)] == FNullImageViewer::GetNullImageViewer();
+	return !ImageViewers[static_cast<int32>(InPosition)].IsValid()
+		|| ImageViewers[static_cast<int32>(InPosition)]->GetInfo().Id == FNullImageViewer::GetNullImageViewer()->GetInfo().Id;
 }
 
 void SMediaViewer::AddOffsetToAll(const FVector& InOffset)

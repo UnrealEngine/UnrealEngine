@@ -28,9 +28,9 @@ class SMediaImageViewerOverlay : public SCompoundWidget
 	SLATE_DECLARE_WIDGET(SMediaImageViewerOverlay, SCompoundWidget)
 
 	SLATE_BEGIN_ARGS(SMediaImageViewerOverlay)
-		: _bCreateSplitDropTarget(false)
+		: _bShowPanelName(true)
 		{}
-		SLATE_ARGUMENT(bool, bCreateSplitDropTarget)
+		SLATE_ARGUMENT(bool, bShowPanelName)
 	SLATE_END_ARGS()
 
 public:
@@ -91,7 +91,7 @@ protected:
 
 	void BindCommands();
 
-	TSharedRef<SWidget> CreateOverlay(bool bInCreateSplitDropTarget);
+	TSharedRef<SWidget> CreateOverlay(bool bInShowPanelName);
 
 	TSharedRef<SWidget> CreateStatusBar(const TSharedRef<FMediaViewerDelegates>& InDelegates);
 

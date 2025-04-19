@@ -36,12 +36,9 @@ namespace UE::MediaViewer::Private
 
 enum class EMediaImageViewerActivePosition : uint8
 {
-	None = 0,
-	First = 1 << 0,
-	Second = 1 << 1,
-	Both = First + Second
+	Single,
+	Both
 };
-ENUM_CLASS_FLAGS(EMediaImageViewerActivePosition)
 
 class SMediaViewer : public SCompoundWidget, public FGCObject
 {
@@ -70,6 +67,8 @@ public:
 	void SetImageViewer(EMediaImageViewerPosition InPosition, const TSharedRef<FMediaImageViewer>& InImageViewer);
 	
 	void ClearImageViewer(EMediaImageViewerPosition InPosition);
+	
+	bool IsShowingBothImageViewers() const;
 
 	void SwapABImageViewers();
 
@@ -126,8 +125,10 @@ protected:
 
 	/** Viewers currently open in the viewer. May be FNullImageViewer for an invalid viewer. */
 	TSharedPtr<FMediaImageViewer> ImageViewers[static_cast<int32>(EMediaImageViewerPosition::COUNT)];
-	/** Bitflag of the active views. */
-	EMediaImageViewerActivePosition ActiveViews;
+	/** The active view configuration. */
+	EMediaImageViewerActivePosition ActiveView;
+	/** The requested view configuration. */
+	EMediaImageViewerActivePosition RequestedView;
 
 	FIntPoint CursorLocalPosition;
 
@@ -144,16 +145,13 @@ protected:
 	void BindCommands();
 
 	/** Create and overlay widget for the given position. */
-	TSharedRef<SMediaImageViewerOverlay> CreateOverlay(EMediaImageViewerPosition InPosition, bool bInCreateSplitDropTarget);
+	TSharedRef<SMediaImageViewerOverlay> CreateOverlay(EMediaImageViewerPosition InPosition, bool bInShowPanelName);
 
 	/** Creates the toolbar. */
 	TSharedRef<SWidget> CreateToolbar();
 
 	/** Examines the available images and creates an appropriate view. */
 	void CreateView();
-
-	/** Creates a view for no image viewers. */
-	void CreateEmptyView();
 
 	/** Creates a view for a single image viewer. */
 	void CreateSingleView(EMediaImageViewerPosition InPosition);

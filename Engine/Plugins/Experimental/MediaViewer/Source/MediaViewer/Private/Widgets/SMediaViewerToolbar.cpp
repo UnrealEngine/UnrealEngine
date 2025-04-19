@@ -126,13 +126,13 @@ TSharedRef<SWidget> SMediaViewerToolbar::MakeCenterToolbar()
 	ToolbarBuilder.SetStyle(&FAppStyle::Get(), "ViewportToolbar");
 	ToolbarBuilder.SetIsFocusable(false);
 
-	EMediaImageViewerActivePosition ActiveViews = Delegates->GetActiveViews.Execute();
+	EMediaImageViewerActivePosition ActiveView = Delegates->GetActiveView.Execute();
 
 	const FMediaViewerCommands& Commands = FMediaViewerCommands::Get();
 
 	FSlateIcon ViewIcon;
 
-	if (Delegates->GetActiveViews.Execute() != EMediaImageViewerActivePosition::Both)
+	if (Delegates->GetActiveView.Execute() != EMediaImageViewerActivePosition::Both)
 	{
 		ViewIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.ViewportConfig_OnePane");
 	}
@@ -149,13 +149,82 @@ TSharedRef<SWidget> SMediaViewerToolbar::MakeCenterToolbar()
 	{
 		ToolbarBuilder.BeginBlockGroup();
 		{
-			ToolbarBuilder.AddComboButton(
-				FUIAction(),
-				FOnGetContent::CreateSP(this, &SMediaViewerToolbar::MakeViewMenu),
-				FText::GetEmpty(),
-				LOCTEXT("ViewType", "Change the type of view between single, AB horizontal and AB vertical"),
-				ViewIcon
+			FButtonArgs SingleViewArgs;
+			SingleViewArgs.ToolTipOverride = LOCTEXT("SetSingleViewToolTip", "View a single image.");
+			SingleViewArgs.IconOverride = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.ViewportConfig_OnePane");
+			SingleViewArgs.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
+
+			SingleViewArgs.Action.ExecuteAction.BindSPLambda(
+				this,
+				[this]
+				{
+					Delegates->SetSingleView.Execute();
+				}
 			);
+
+			SingleViewArgs.Action.GetActionCheckState.BindSPLambda(
+				this,
+				[this]
+				{
+					return Delegates->GetActiveView.Execute() == EMediaImageViewerActivePosition::Single
+						? ECheckBoxState::Checked
+						: ECheckBoxState::Unchecked;
+				}
+			);
+
+			ToolbarBuilder.AddToolBarButton(SingleViewArgs);
+
+			FButtonArgs ABHorizontalViewArgs;
+			ABHorizontalViewArgs.ToolTipOverride = LOCTEXT("SetABHorizontalViewToolTip", "View 2 images side by side.");
+			ABHorizontalViewArgs.IconOverride = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.ViewportConfig_TwoPanesH");
+			ABHorizontalViewArgs.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
+
+			ABHorizontalViewArgs.Action.ExecuteAction.BindSPLambda(
+				this,
+				[this]
+				{
+					Delegates->SetABOrientation.Execute(Orient_Horizontal);
+				}
+			);
+
+			ABHorizontalViewArgs.Action.GetActionCheckState.BindSPLambda(
+				this,
+				[this]
+				{
+					return (Delegates->GetActiveView.Execute() == EMediaImageViewerActivePosition::Both
+						&& Delegates->GetABOrientation.Execute() == Orient_Horizontal)
+						? ECheckBoxState::Checked
+						: ECheckBoxState::Unchecked;
+				}
+			);
+
+			ToolbarBuilder.AddToolBarButton(ABHorizontalViewArgs);
+
+			FButtonArgs ABVerticalViewArgs;
+			ABVerticalViewArgs.ToolTipOverride = LOCTEXT("SetABVerticalViewToolTip", "View 2 images, one above the other.");
+			ABVerticalViewArgs.IconOverride = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.ViewportConfig_TwoPanesV");
+			ABVerticalViewArgs.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
+
+			ABVerticalViewArgs.Action.ExecuteAction.BindSPLambda(
+				this,
+				[this]
+				{
+					Delegates->SetABOrientation.Execute(Orient_Vertical);
+				}
+			);
+
+			ABVerticalViewArgs.Action.GetActionCheckState.BindSPLambda(
+				this,
+				[this]
+				{
+					return (Delegates->GetActiveView.Execute() == EMediaImageViewerActivePosition::Both
+						&& Delegates->GetABOrientation.Execute() == Orient_Vertical)
+						? ECheckBoxState::Checked
+						: ECheckBoxState::Unchecked;
+				}
+			);
+
+			ToolbarBuilder.AddToolBarButton(ABVerticalViewArgs);
 		}
 		ToolbarBuilder.EndBlockGroup();
 
@@ -314,109 +383,6 @@ FReply SMediaViewerToolbar::OnSaveToLibraryClicked()
 TSharedRef<SWidget> SMediaViewerToolbar::GetBackgroundTextureSettingsWidget() const
 {
 	return MediaViewerSettingsWidget.ToSharedRef();
-}
-
-TSharedRef<SWidget> SMediaViewerToolbar::MakeViewMenu()
-{
-	FMenuBuilder MenuBuilder(true, nullptr, nullptr, false, &FAppStyle::Get(), false);
-
-	FMenuEntryParams SingleViewParams;
-	SingleViewParams.LabelOverride = LOCTEXT("SetSingleView", "Single Image");
-	SingleViewParams.ToolTipOverride = LOCTEXT("SetSingleViewToolTip", "View a single image.");
-	SingleViewParams.IconOverride = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.ViewportConfig_OnePane");
-	SingleViewParams.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
-
-	SingleViewParams.DirectActions.ExecuteAction.BindSPLambda(
-		this,
-		[this]
-		{
-			Delegates->SetSingleView.Execute();
-		}
-	);
-
-	SingleViewParams.DirectActions.GetActionCheckState.BindSPLambda(
-		this,
-		[this]
-		{
-			return Delegates->GetActiveViews.Execute() != EMediaImageViewerActivePosition::Both
-				? ECheckBoxState::Checked
-				: ECheckBoxState::Unchecked;
-		}
-	);
-
-	MenuBuilder.AddMenuEntry(SingleViewParams);
-
-	FMenuEntryParams ABHorizontalViewParams;
-	ABHorizontalViewParams.LabelOverride = LOCTEXT("SetABHorizontalView", "Horizontal");
-	ABHorizontalViewParams.ToolTipOverride = LOCTEXT("SetABHorizontalViewToolTip", "View 2 images side by side.");
-	ABHorizontalViewParams.IconOverride = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.ViewportConfig_TwoPanesH");
-	ABHorizontalViewParams.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
-
-	ABHorizontalViewParams.DirectActions.ExecuteAction.BindSPLambda(
-		this,
-		[this]
-		{
-			Delegates->SetABOrientation.Execute(Orient_Horizontal);
-		}
-	);
-
-	ABHorizontalViewParams.DirectActions.CanExecuteAction.BindSPLambda(
-		this,
-		[this]
-		{
-			return Delegates->GetActiveViews.Execute() == EMediaImageViewerActivePosition::Both;
-		}
-	);
-
-	ABHorizontalViewParams.DirectActions.GetActionCheckState.BindSPLambda(
-		this,
-		[this]
-		{
-			return (Delegates->GetActiveViews.Execute() == EMediaImageViewerActivePosition::Both
-				&& Delegates->GetABOrientation.Execute() == Orient_Horizontal)
-				? ECheckBoxState::Checked
-				: ECheckBoxState::Unchecked;
-		}
-	);
-
-	MenuBuilder.AddMenuEntry(ABHorizontalViewParams);
-
-	FMenuEntryParams ABVerticalViewParams;
-	ABVerticalViewParams.LabelOverride = LOCTEXT("SetABVerticalView", "Vertical");
-	ABVerticalViewParams.ToolTipOverride = LOCTEXT("SetABVerticalViewToolTip", "View 2 images, one above the other.");
-	ABVerticalViewParams.IconOverride = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "EditorViewport.ViewportConfig_TwoPanesV");
-	ABVerticalViewParams.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
-
-	ABVerticalViewParams.DirectActions.ExecuteAction.BindSPLambda(
-		this,
-		[this]
-		{
-			Delegates->SetABOrientation.Execute(Orient_Vertical);
-		}
-	);
-
-	ABVerticalViewParams.DirectActions.CanExecuteAction.BindSPLambda(
-		this,
-		[this]
-		{
-			return Delegates->GetActiveViews.Execute() == EMediaImageViewerActivePosition::Both;
-		}
-	);
-
-	ABVerticalViewParams.DirectActions.GetActionCheckState.BindSPLambda(
-		this,
-		[this]
-		{
-			return (Delegates->GetActiveViews.Execute() == EMediaImageViewerActivePosition::Both
-				&& Delegates->GetABOrientation.Execute() == Orient_Vertical)
-				? ECheckBoxState::Checked
-				: ECheckBoxState::Unchecked;
-		}
-	);
-
-	MenuBuilder.AddMenuEntry(ABVerticalViewParams);
-
-	return MenuBuilder.MakeWidget();
 }
 
 } // UE::MediaViewer::Private

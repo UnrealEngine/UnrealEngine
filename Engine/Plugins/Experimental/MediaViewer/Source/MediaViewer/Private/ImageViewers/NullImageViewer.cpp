@@ -23,7 +23,7 @@ FNullImageViewer::FNullImageViewer()
 		FGuid(), 
 		FIntPoint::ZeroValue, 
 		0, 
-		LOCTEXT("Null", "Null")
+		LOCTEXT("Null", "-")
 	})
 {
 }

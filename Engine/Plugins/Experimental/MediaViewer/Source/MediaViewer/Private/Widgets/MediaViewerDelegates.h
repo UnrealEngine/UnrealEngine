@@ -29,7 +29,7 @@ struct FMediaViewerDelegates
 	DECLARE_DELEGATE_RetVal(FIntPoint, FGetLocation)
 	DECLARE_DELEGATE_RetVal(EOrientation, FGetOrientation)
 	DECLARE_DELEGATE_OneParam(FSetOrientation, EOrientation)
-	DECLARE_DELEGATE_RetVal(EMediaImageViewerActivePosition, FGetActiveViews)
+	DECLARE_DELEGATE_RetVal(EMediaImageViewerActivePosition, FGetActiveView)
 	DECLARE_DELEGATE_RetVal(bool, FGetBool)
 	DECLARE_DELEGATE_RetVal(float, FGetFloat)
 	DECLARE_DELEGATE_OneParam(FSetFloat, float)
@@ -62,7 +62,7 @@ struct FMediaViewerDelegates
 	FSetOrientation SetABOrientation;
 
 	/** Returns a bitflag value indicating which image viewers are currently active (have images, not null or null image viewer. */
-	FGetActiveViews GetActiveViews;
+	FGetActiveView GetActiveView;
 
 	/* Gets a pointer to the Media Viewer configurable settings. */
 	FGetSettings GetSettings;

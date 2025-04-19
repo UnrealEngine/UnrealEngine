@@ -10,6 +10,7 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
@@ -29,86 +30,6 @@ void SMediaViewerDropTarget::Construct(const FArguments& InArgs, const TSharedRe
 	Delegates = InDelegates;
 	Position = InArgs._Position;
 
-	const EMediaImageViewerActivePosition ActiveViews = Delegates->GetActiveViews.Execute();
-	
-	const FText DropTargetMessageLower = LOCTEXT("DropTargetMessage", "Drop supported asset or library item here.");
-	FText DropTargetMessageUpper = FText::GetEmpty();
-
-	switch (ActiveViews)
-	{
-		default:
-		case EMediaImageViewerActivePosition::None:
-			break;
-
-		case EMediaImageViewerActivePosition::First:
-		case EMediaImageViewerActivePosition::Second:
-			if (Position == EMediaImageViewerPosition::First)
-			{
-				DropTargetMessageUpper = LOCTEXT("DropTargetMessageReplaceImage", "Replace Image");
-			}
-			else if (Position == EMediaImageViewerPosition::Second)
-			{
-				DropTargetMessageUpper = LOCTEXT("DropTargetMessageAddSecond", "Add Second Image");
-			}
-			break;
-
-		case EMediaImageViewerActivePosition::Both:
-			if (Position == EMediaImageViewerPosition::First || Position == EMediaImageViewerPosition::Second)
-			{
-				DropTargetMessageUpper = LOCTEXT("DropTargetMessageReplaceImage", "Replace Image");
-			}
-			break;
-	}
-
-	TSharedRef<SVerticalBox> MessageBox = SNew(SVerticalBox);
-
-	if (DropTargetMessageUpper.IsEmpty())
-	{
-		MessageBox->AddSlot()
-			.FillHeight(1.f)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.Padding(5.f)
-			[
-				SNew(STextBlock)
-				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
-				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
-				.ShadowOffset(FVector2D(1.f, 1.f))
-				.Visibility(this, &SMediaViewerDropTarget::GetDragDescriptionVisibility)
-				.Text(DropTargetMessageLower)
-			];
-	}
-	else
-	{
-		MessageBox->AddSlot()
-			.FillHeight(1.f)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Bottom)
-			.Padding(5.f)
-			[
-				SNew(STextBlock)
-				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
-				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
-				.ShadowOffset(FVector2D(1.f, 1.f))
-				.Visibility(this, &SMediaViewerDropTarget::GetDragDescriptionVisibility)
-				.Text(DropTargetMessageUpper)
-			];
-
-		MessageBox->AddSlot()
-			.FillHeight(1.f)
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Top)
-			.Padding(5.f)
-			[
-				SNew(STextBlock)
-				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
-				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
-				.ShadowOffset(FVector2D(1.f, 1.f))
-				.Visibility(this, &SMediaViewerDropTarget::GetDragDescriptionVisibility)
-				.Text(DropTargetMessageLower)
-			];
-	}
-
 	SDropTarget::Construct(
 		SDropTarget::FArguments()
 		.OnDropped(this, &SMediaViewerDropTarget::OnDropped)
@@ -120,7 +41,17 @@ void SMediaViewerDropTarget::Construct(const FArguments& InArgs, const TSharedRe
 			]
 			+ SOverlay::Slot()
 			[
-				MessageBox
+				SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
+					.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
+					.ShadowOffset(FVector2D(1.f, 1.f))
+					.Visibility(this, &SMediaViewerDropTarget::GetDragDescriptionVisibility)
+					.Text(LOCTEXT("DropTargetMessage", "Drop supported asset or library item here."))
+				]
 			]
 		]);
 }
