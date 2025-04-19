@@ -6,6 +6,8 @@
 
 #include "InstancedStruct.generated.h"
 
+#define UE_API COREUOBJECT_API 
+
 struct FConstStructView;
 template<typename BaseStructT> struct TConstStructView;
 struct FConstSharedStruct;
@@ -24,21 +26,21 @@ class UUserDefinedStruct;
  *	TArray<FInstancedStruct> TestArray;
  */
 USTRUCT(BlueprintType, meta = (DisableSplitPin, HasNativeMake = "/Script/Engine.BlueprintInstancedStructLibrary.MakeInstancedStruct"))
-struct [[nodiscard]] COREUOBJECT_API FInstancedStruct
+struct [[nodiscard]] FInstancedStruct
 {
 	GENERATED_BODY()
 
 public:
 
-	FInstancedStruct();
+	UE_API FInstancedStruct();
 
-	explicit FInstancedStruct(const UScriptStruct* InScriptStruct);
+	UE_API explicit FInstancedStruct(const UScriptStruct* InScriptStruct);
 
 	/**
 	 * This constructor is explicit to avoid accidentally converting struct views to instanced structs (which would result in costly copy of the struct to be made).
 	 * Implicit conversion could happen e.g. when comparing FInstancedStruct to FConstStructView.
 	 */
-	explicit FInstancedStruct(const FConstStructView InOther);
+	UE_API explicit FInstancedStruct(const FConstStructView InOther);
 
 	FInstancedStruct(const FInstancedStruct& InOther)
 	{
@@ -56,7 +58,7 @@ public:
 		Reset();
 	}
 
-	FInstancedStruct& operator=(const FConstStructView InOther);
+	UE_API FInstancedStruct& operator=(const FConstStructView InOther);
 
 	FInstancedStruct& operator=(const FInstancedStruct& InOther)
 	{
@@ -80,7 +82,7 @@ public:
 	}
 
 	/** Initializes from struct type and optional data. */
-	void InitializeAs(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr);
+	UE_API void InitializeAs(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr);
 
 	/** Initializes from struct type and emplace construct. */
 	template<typename T, typename... TArgs>
@@ -149,17 +151,17 @@ public:
 	}
 
 	/** For StructOpsTypeTraits */
-	bool Serialize(FArchive& Ar);
-	bool Identical(const FInstancedStruct* Other, uint32 PortFlags) const;
-	void AddStructReferencedObjects(class FReferenceCollector& Collector);
-	bool ExportTextItem(FString& ValueStr, FInstancedStruct const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const;
-	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
-	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
-	void GetPreloadDependencies(TArray<UObject*>& OutDeps);
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
-	bool FindInnerPropertyInstance(FName PropertyName, const FProperty*& OutProp, const void*& OutData) const;
-	EPropertyVisitorControlFlow Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const;
-	void* ResolveVisitedPathInfo(const FPropertyVisitorInfo& Info) const;
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API bool Identical(const FInstancedStruct* Other, uint32 PortFlags) const;
+	UE_API void AddStructReferencedObjects(class FReferenceCollector& Collector);
+	UE_API bool ExportTextItem(FString& ValueStr, FInstancedStruct const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const;
+	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
+	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool FindInnerPropertyInstance(FName PropertyName, const FProperty*& OutProp, const void*& OutData) const;
+	UE_API EPropertyVisitorControlFlow Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const;
+	UE_API void* ResolveVisitedPathInfo(const FPropertyVisitorInfo& Info) const;
 
 	/** Returns struct type. */
 	const UScriptStruct* GetScriptStruct() const
@@ -174,7 +176,7 @@ public:
 	}
 
 	/** Reset to empty. */
-	void Reset();
+	UE_API void Reset();
 
 	/** Returns const reference to the struct, this getter assumes that all data is valid. */
 	template<typename T>
@@ -244,7 +246,7 @@ public:
 #endif // WITH_EDITOR
 
 	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FNetSerializeInstancedStruct, FInstancedStruct&, FArchive&, UPackageMap*);
-	static FNetSerializeInstancedStruct NetSerializeScriptStructDelegate;
+	static UE_API FNetSerializeInstancedStruct NetSerializeScriptStructDelegate;
 
 protected:
 
@@ -505,3 +507,5 @@ private:
 
 	template <typename U> friend struct TInstancedStruct;
 };
+
+#undef UE_API

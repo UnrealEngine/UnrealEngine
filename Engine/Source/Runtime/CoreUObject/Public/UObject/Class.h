@@ -2082,7 +2082,7 @@ public:
 	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 
 	/** Returns parent function if there is one, or null */
-	COREUOBJECT_API UFunction* GetSuperFunction() const;
+	UFunction* GetSuperFunction() const;
 
 	/** Returns the return value property if there is one, or null */
 	COREUOBJECT_API FProperty* GetReturnProperty() const;

@@ -1034,7 +1034,7 @@ public:
 	COREUOBJECT_API void NetworkWrite(FCbWriter& Writer) const;
 	COREUOBJECT_API bool TryNetworkRead(FCbFieldView Field);
 
-	COREUOBJECT_API void SetPackageLocation(FPackageName::EPackageLocationFilter PackageLocation)
+	void SetPackageLocation(FPackageName::EPackageLocationFilter PackageLocation)
 	{	
 		// Clear existing location flags
 		Flags = Flags & ~FLAG_PACKAGE_LOCATION_MASK;
@@ -1044,7 +1044,7 @@ public:
 		Flags |= uint32(PackageLocation) << FLAG_PACKAGE_LOCATION_TO_ENUM_SHIFT_SIZE;
 	}
 
-	COREUOBJECT_API FPackageName::EPackageLocationFilter GetPackageLocation() const
+	FPackageName::EPackageLocationFilter GetPackageLocation() const
 	{
 		return FPackageName::EPackageLocationFilter((Flags & FLAG_PACKAGE_LOCATION_MASK) >> FLAG_PACKAGE_LOCATION_TO_ENUM_SHIFT_SIZE);
 	}

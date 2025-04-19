@@ -7,6 +7,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/FunctionFwd.h"
 
+#define UE_API COREUOBJECT_API
+
 class FArchive;
 
 namespace FStructTypeBitSet
@@ -268,7 +270,7 @@ static_assert(sizeof(FBitSetContainer) == sizeof(FConstBitSetContainer), "FBitSe
  *
  * The FStructTracker assigns an index to a given type the first time it encounters it
  */
-struct COREUOBJECT_API FStructTracker
+struct FStructTracker
 {
 	using FBaseStructGetter = TFunction<UStruct*()>;
 	using FTypeValidation = TFunction<bool(const UStruct*)>;
@@ -279,22 +281,22 @@ struct COREUOBJECT_API FStructTracker
 	 * module loading (via DEFINE_TYPEBITSET macro), and the ::StaticStruct call fails at that point for types defined
 	 * in the same module.
 	 */
-	explicit FStructTracker(const FBaseStructGetter& InBaseStructGetter);
-	explicit FStructTracker(const UStruct* InBaseType, const FTypeValidation& InTypeVerification = FTypeValidation());
-	~FStructTracker();
+	UE_API explicit FStructTracker(const FBaseStructGetter& InBaseStructGetter);
+	UE_API explicit FStructTracker(const UStruct* InBaseType, const FTypeValidation& InTypeVerification = FTypeValidation());
+	UE_API ~FStructTracker();
 
 	UE_NONCOPYABLE(FStructTracker);
 
 	/** 
 	 * @return the index for the given type, or INDEX_NONE if it hasn't been registered with this struct tracker
 	 */
-	int32 FindStructTypeIndex(const UStruct& InStructType) const;
+	UE_API int32 FindStructTypeIndex(const UStruct& InStructType) const;
 
 	/**
 	 * Fetches the internal index representing the given UStruct instance. If it hasn't been registered yet, it will be automatically added.
 	 * @return the index for the given type.
 	 */
-	int32 FindOrAddStructTypeIndex(const UStruct& InStructType);
+	UE_API int32 FindOrAddStructTypeIndex(const UStruct& InStructType);
 
 	/**
 	 * Registers the given UStruct with the struct tracker.
@@ -319,7 +321,7 @@ struct COREUOBJECT_API FStructTracker
 	 * Retrieves the base UStruct type used for validation.
 	 * @return Pointer to the base UStruct.
 	 */
-	const UStruct* GetBaseType() const;
+	UE_API const UStruct* GetBaseType() const;
 
 	/**
 	 * Gets the number of registered struct types.
@@ -332,7 +334,7 @@ struct COREUOBJECT_API FStructTracker
 	 * @param Ar - The archive to serialize with.
 	 * @param StructTypesBitArray - The bit array representing struct types.
 	 */
-	void Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer& StructTypesBitArray);
+	UE_API void Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer& StructTypesBitArray);
 
 #if WITH_STRUCTUTILS_DEBUG
 	/**
@@ -359,14 +361,14 @@ struct COREUOBJECT_API FStructTracker
 		DebugStructTypeNamesList.Reset();
 	}
 
-	[[nodiscard]] const UStruct* DebugFindTypeByPartialName(const FString& PartialName) const;
+	[[nodiscard]] UE_API const UStruct* DebugFindTypeByPartialName(const FString& PartialName) const;
 
 protected:
 	mutable TArray<FName, TInlineAllocator<64>> DebugStructTypeNamesList;
 #endif // WITH_STRUCTUTILS_DEBUG
 
 protected:
-	int32 RegisterImplementation(const UStruct& InStructType, const bool bCheckPrevious);
+	UE_API int32 RegisterImplementation(const UStruct& InStructType, const bool bCheckPrevious);
 
 	/** Set mapping struct type hashes to their indices */
 	TSet<uint32> StructTypeToIndexSet;
@@ -1209,3 +1211,5 @@ public:
 
 #define DEFINE_TYPEBITSET(ContainerTypeName) \
 	FStructTracker ContainerTypeName##StructTrackerWrapper::StructTracker([](){ return UE::StructUtils::GetAsUStruct<ContainerTypeName##StructTrackerWrapper::FBaseStructType>();});
+
+#undef UE_API 

@@ -5,6 +5,8 @@
 #include "StructUtils/StructView.h"
 #include "InstancedStructContainer.generated.h"
 
+#define UE_API COREUOBJECT_API
+
 struct FInstancedStruct;
 class FReferenceCollector;
 
@@ -27,7 +29,7 @@ class FReferenceCollector;
  */
 
 USTRUCT()
-struct COREUOBJECT_API FInstancedStructContainer
+struct FInstancedStructContainer
 {
 	GENERATED_BODY()
 
@@ -63,46 +65,46 @@ public:
 	/** How much memory is used to store info about each item. */
 	static constexpr int32 OverheadPerItem = sizeof(FItem);
 	
-	FInstancedStructContainer();
-	FInstancedStructContainer(const FInstancedStructContainer& InOther);
-	FInstancedStructContainer(FInstancedStructContainer&& InOther);
+	UE_API FInstancedStructContainer();
+	UE_API FInstancedStructContainer(const FInstancedStructContainer& InOther);
+	UE_API FInstancedStructContainer(FInstancedStructContainer&& InOther);
 	
 	~FInstancedStructContainer() { Empty(); }
 
-	FInstancedStructContainer& operator=(const FInstancedStructContainer& InOther);
-	FInstancedStructContainer& operator=(FInstancedStructContainer&& InOther);
-	FInstancedStructContainer& operator=(TConstArrayView<FInstancedStruct> InItems);
-	FInstancedStructContainer& operator=(TConstArrayView<FStructView> InItems);
-	FInstancedStructContainer& operator=(TConstArrayView<FConstStructView> InItems);
+	UE_API FInstancedStructContainer& operator=(const FInstancedStructContainer& InOther);
+	UE_API FInstancedStructContainer& operator=(FInstancedStructContainer&& InOther);
+	UE_API FInstancedStructContainer& operator=(TConstArrayView<FInstancedStruct> InItems);
+	UE_API FInstancedStructContainer& operator=(TConstArrayView<FStructView> InItems);
+	UE_API FInstancedStructContainer& operator=(TConstArrayView<FConstStructView> InItems);
 
 	/** Appends items to the array. */
-	void Append(const FInstancedStructContainer& Other);
-	void Append(TConstArrayView<FInstancedStruct> NewItemValues);
-	void Append(TConstArrayView<FConstStructView> NewItemValues);
+	UE_API void Append(const FInstancedStructContainer& Other);
+	UE_API void Append(TConstArrayView<FInstancedStruct> NewItemValues);
+	UE_API void Append(TConstArrayView<FConstStructView> NewItemValues);
 
 	/** Insert new items at specified location. */
-	void InsertAt(const int32 InsertAtIndex, const FInstancedStructContainer& Other);
-	void InsertAt(const int32 InsertAtIndex, TConstArrayView<FInstancedStruct> ValuesToInsert);
-	void InsertAt(const int32 InsertAtIndex, TConstArrayView<FStructView> ValuesToInsert);
-	void InsertAt(const int32 InsertAtIndex, TConstArrayView<FConstStructView> ValuesToInsert);
+	UE_API void InsertAt(const int32 InsertAtIndex, const FInstancedStructContainer& Other);
+	UE_API void InsertAt(const int32 InsertAtIndex, TConstArrayView<FInstancedStruct> ValuesToInsert);
+	UE_API void InsertAt(const int32 InsertAtIndex, TConstArrayView<FStructView> ValuesToInsert);
+	UE_API void InsertAt(const int32 InsertAtIndex, TConstArrayView<FConstStructView> ValuesToInsert);
 
 	/** Remove items at specific location. Does not change memory allocation. */
-	void RemoveAt(const int32 RemoveAtIndex, const int32 Count);
+	UE_API void RemoveAt(const int32 RemoveAtIndex, const int32 Count);
 
 	/** Reserves at least 'NumBytes' for internal storage. */
-	void ReserveBytes(const int32 NumBytes, const int32 MinAlignment = DefaultMinAlignment);
+	UE_API void ReserveBytes(const int32 NumBytes, const int32 MinAlignment = DefaultMinAlignment);
 	
 	/** Sets the number of items in the array. Note: this can only shrink the array. Does not change memory allocation. */
-	void SetNum(const int32 NewNum);
+	UE_API void SetNum(const int32 NewNum);
 
 	/** Returns number of bytes allocated for the array  */
 	int32 GetAllocatedMemory() const { return AllocatedSize; }
 	
 	/** Empties the array, destroys entities. Does not change memory allocation. */
-	void Reset();
+	UE_API void Reset();
 
 	/** Empties the array, destroys entities. Frees memory. */
-	void Empty();
+	UE_API void Empty();
 
 	/** @return true if the instance is correctly initialized. */
 	bool IsValid() const { return NumItems > 0; }
@@ -223,12 +225,12 @@ public:
 	FConstIterator end() const { return FConstIterator(*this, NumItems); }
 
 	/** Type traits */
-	void AddStructReferencedObjects(FReferenceCollector& Collector);
-	bool Identical(const FInstancedStructContainer* Other, uint32 PortFlags) const;
-	bool Serialize(FArchive& Ar);
-	void GetPreloadDependencies(TArray<UObject*>& OutDeps) const;
-	bool ExportTextItem(FString& ValueStr, FInstancedStructContainer const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
-	bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
+	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
+	UE_API bool Identical(const FInstancedStructContainer* Other, uint32 PortFlags) const;
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps) const;
+	UE_API bool ExportTextItem(FString& ValueStr, FInstancedStructContainer const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
+	UE_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText, FArchive* InSerializingArchive = nullptr);
 
 private:
 
@@ -279,3 +281,5 @@ struct TStructOpsTypeTraits<FInstancedStructContainer> : public TStructOpsTypeTr
 		WithImportTextItem = true,
 	};
 };
+
+#undef UE_API

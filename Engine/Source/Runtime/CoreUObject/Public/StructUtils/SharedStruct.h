@@ -8,6 +8,8 @@
 
 #include "SharedStruct.generated.h"
 
+#define UE_API COREUOBJECT_API
+
 struct FInstancedStruct;
 template<typename BaseStructT> struct TInstancedStruct;
 template<typename BaseStructT> struct TStructView;
@@ -30,7 +32,7 @@ template<typename BaseStructT> struct TConstStructView;
  * 
  * This type is designed to be used in composition and should not be used outside the types that compose it.
  */
-struct COREUOBJECT_API FStructSharedMemory
+struct FStructSharedMemory
 {
 	~FStructSharedMemory()
 	{
@@ -152,7 +154,7 @@ private:
  * In either case, the shared struct memory /data is mutable.
  */
 USTRUCT()
-struct [[nodiscard]] COREUOBJECT_API FSharedStruct
+struct [[nodiscard]] FSharedStruct
 {
 	GENERATED_BODY();
 
@@ -173,8 +175,8 @@ struct [[nodiscard]] COREUOBJECT_API FSharedStruct
 	FSharedStruct& operator=(FSharedStruct&& InOther) = default;
 
 	/** For StructOpsTypeTraits */
-	bool Identical(const FSharedStruct* Other, uint32 PortFlags) const;
-	void AddStructReferencedObjects(class FReferenceCollector& Collector) const;
+	UE_API bool Identical(const FSharedStruct* Other, uint32 PortFlags) const;
+	UE_API void AddStructReferencedObjects(class FReferenceCollector& Collector) const;
 
 	/** Returns struct type. */
 	const UScriptStruct* GetScriptStruct() const
@@ -517,7 +519,7 @@ struct TStructOpsTypeTraits<FSharedStruct> : public TStructOpsTypeTraitsBase2<FS
  * See FSharedStruct for more information.
  */
 USTRUCT()
-struct [[nodiscard]] COREUOBJECT_API FConstSharedStruct
+struct [[nodiscard]] FConstSharedStruct
 {
 	GENERATED_BODY();
 
@@ -548,8 +550,8 @@ struct [[nodiscard]] COREUOBJECT_API FConstSharedStruct
 	}
 
 	/** For StructOpsTypeTraits */
-	bool Identical(const FConstSharedStruct* Other, uint32 PortFlags) const;
-	void AddStructReferencedObjects(class FReferenceCollector& Collector);
+	UE_API bool Identical(const FConstSharedStruct* Other, uint32 PortFlags) const;
+	UE_API void AddStructReferencedObjects(class FReferenceCollector& Collector);
 
 	/** Returns struct type. */
 	const UScriptStruct* GetScriptStruct() const
@@ -906,3 +908,5 @@ struct TStructOpsTypeTraits<FConstSharedStruct> : public TStructOpsTypeTraitsBas
 		WithAddStructReferencedObjects = true,
 	};
 };
+
+#undef UE_API

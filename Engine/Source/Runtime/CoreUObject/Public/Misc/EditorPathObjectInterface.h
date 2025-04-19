@@ -21,7 +21,7 @@ class UEditorPathObjectInterface : public UInterface
  * Example implementation of this is to allow Objects outside of a Level Instance to reference objects inside a Level Instance.
  */
 
-class COREUOBJECT_API IEditorPathObjectInterface
+class IEditorPathObjectInterface
 {
 	GENERATED_IINTERFACE_BODY()
 

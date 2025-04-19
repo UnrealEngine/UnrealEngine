@@ -28,7 +28,7 @@ public:
 	virtual const FOnMessageTokenActivated& GetOnMessageTokenActivated() const override;
 	/** End IMessageToken interface */
 
-    COREUOBJECT_API const FAssetData& GetAssetData() const
+    const FAssetData& GetAssetData() const
     {
         return AssetData;
     }

@@ -299,7 +299,7 @@ public:
 };
 
 /** Reference-counted handle to a loose FAssetDataTagMap or a fixed / immutable cooked tag map */
-class COREUOBJECT_API FAssetDataTagMapSharedView
+class FAssetDataTagMapSharedView
 {
 	union
 	{
@@ -337,15 +337,15 @@ class COREUOBJECT_API FAssetDataTagMapSharedView
 
 public:
 	FAssetDataTagMapSharedView() = default;
-	FAssetDataTagMapSharedView(const FAssetDataTagMapSharedView& O);
-	FAssetDataTagMapSharedView(FAssetDataTagMapSharedView&& O);
-	explicit FAssetDataTagMapSharedView(FixedTagPrivate::FMapHandle InFixed);
-	explicit FAssetDataTagMapSharedView(FAssetDataTagMap&& InLoose);
+	COREUOBJECT_API FAssetDataTagMapSharedView(const FAssetDataTagMapSharedView& O);
+	COREUOBJECT_API FAssetDataTagMapSharedView(FAssetDataTagMapSharedView&& O);
+	COREUOBJECT_API explicit FAssetDataTagMapSharedView(FixedTagPrivate::FMapHandle InFixed);
+	COREUOBJECT_API explicit FAssetDataTagMapSharedView(FAssetDataTagMap&& InLoose);
 
-	FAssetDataTagMapSharedView& operator=(const FAssetDataTagMapSharedView&);
-	FAssetDataTagMapSharedView& operator=(FAssetDataTagMapSharedView&&);
+	COREUOBJECT_API FAssetDataTagMapSharedView& operator=(const FAssetDataTagMapSharedView&);
+	COREUOBJECT_API FAssetDataTagMapSharedView& operator=(FAssetDataTagMapSharedView&&);
 
-	~FAssetDataTagMapSharedView();
+	COREUOBJECT_API ~FAssetDataTagMapSharedView();
 
 	using FFindTagResult = FAssetTagValueRef;
 
@@ -384,7 +384,7 @@ public:
 	}
 
 	/** Copy map contents to a loose FAssetDataTagMap */
-	FAssetDataTagMap CopyMap() const;
+	COREUOBJECT_API FAssetDataTagMap CopyMap() const;
 
 	template<typename Func>
 	void ForEach(Func Fn) const
@@ -407,7 +407,7 @@ public:
 	COREUOBJECT_API friend bool operator==(const FAssetDataTagMapSharedView& A, const FAssetDataTagMapSharedView& B);
 
 	///** Shrinks the contained map */
-	void Shrink();
+	COREUOBJECT_API void Shrink();
 
 	class TConstIterator
 	{
@@ -471,15 +471,15 @@ public:
 	}
 
 	/** Helps count deduplicated memory usage */
-	class COREUOBJECT_API FMemoryCounter
+	class FMemoryCounter
 	{
 		TSet<uint32> FixedStoreIndices;
 		SIZE_T LooseBytes = 0;
 	public:
-		void Include(const FAssetDataTagMapSharedView& Tags);
+		COREUOBJECT_API void Include(const FAssetDataTagMapSharedView& Tags);
 		SIZE_T GetLooseSize() const { return LooseBytes; }
-		SIZE_T GetFixedSize() const;
-		void ReportFixedStoreBreakdown() const;
+		COREUOBJECT_API SIZE_T GetFixedSize() const;
+		COREUOBJECT_API void ReportFixedStoreBreakdown() const;
 	};
 
 	friend inline bool operator==(const FAssetDataTagMap& A, const FAssetDataTagMapSharedView& B)			{ return B == A; }
