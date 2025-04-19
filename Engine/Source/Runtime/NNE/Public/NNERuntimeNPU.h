@@ -19,7 +19,7 @@ namespace UE::NNE
  * Use UE::NNE::IModelNPU::CreateModelInstance() to get a model instance.
  * Use UE::NNE::GetRuntime<INNERuntimeNPU>(RuntimeName) to get a runtime capable of creating NPU models.
  */
-class NNE_API IModelInstanceNPU : public IModelInstanceRunSync
+class IModelInstanceNPU : public IModelInstanceRunSync
 {
 };
 
@@ -28,7 +28,7 @@ class NNE_API IModelInstanceNPU : public IModelInstanceRunSync
  *
  * Use UE::NNE::GetRuntime<INNERuntimeNPU>(RuntimeName) to get a runtime capable of creating NPU models.
  */
-class NNE_API IModelNPU
+class IModelNPU
 {
 public:
 
@@ -47,8 +47,8 @@ public:
 
 } // UE::NNE
 
-UINTERFACE()
-class NNE_API UNNERuntimeNPU : public UInterface
+UINTERFACE(MinimalAPI)
+class UNNERuntimeNPU : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -58,7 +58,7 @@ class NNE_API UNNERuntimeNPU : public UInterface
  *
  * Call UE::NNE::GetRuntime<INNERuntimeNPU>(RuntimeName) to get a runtime implementing this interface.
  */
-class NNE_API INNERuntimeNPU
+class INNERuntimeNPU
 {
 	GENERATED_BODY()
 	

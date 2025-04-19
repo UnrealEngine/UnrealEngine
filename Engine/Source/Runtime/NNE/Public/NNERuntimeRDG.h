@@ -24,7 +24,7 @@ namespace UE::NNE
  *
  * Memory is owned by the caller. The caller must make sure the buffer is large enough.
  */
-struct NNE_API FTensorBindingRDG
+struct FTensorBindingRDG
 {
 	FRDGBufferRef Buffer;
 };
@@ -35,7 +35,7 @@ struct NNE_API FTensorBindingRDG
  * Use UE::NNE::IModelRDG::CreateModelInstance() to get a model instance.
  * Use UE::NNE::GetRuntime<INNERuntimeRDG>(RuntimeName) to get a runtime capable of creating RDG models.
  */
-class NNE_API IModelInstanceRDG
+class IModelInstanceRDG
 {
 public:
 
@@ -110,7 +110,7 @@ public:
  *
  * Use UE::NNE::GetRuntime<INNERuntimeRDG>(RuntimeName) to get a runtime capable of creating RDG models.
  */
-class NNE_API IModelRDG
+class IModelRDG
 {
 public:
 
@@ -129,8 +129,8 @@ public:
 
 } // UE::NNE
 
-UINTERFACE()
-class NNE_API UNNERuntimeRDG : public UInterface
+UINTERFACE(MinimalAPI)
+class UNNERuntimeRDG : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -140,7 +140,7 @@ class NNE_API UNNERuntimeRDG : public UInterface
  *
  * Call UE::NNE::GetRuntime<INNERuntimeRDG>(RuntimeName) to get a runtime implementing this interface.
  */
-class NNE_API INNERuntimeRDG
+class INNERuntimeRDG
 {
 	GENERATED_BODY()
 

@@ -48,7 +48,7 @@ namespace UE::NNE
 	 * 
 	 * The variable dimensions are represented by -1 values. 
 	 */
-	class NNE_API FSymbolicTensorShape
+	class FSymbolicTensorShape
 	{
 	public:
 		/**
@@ -78,7 +78,7 @@ namespace UE::NNE
 		 * @param Data an array of dimensions.
 		 * @return a symbolic tensor shape with the given dimensions.
 		 */
-		static FSymbolicTensorShape Make(TConstArrayView<int32> Data);
+		static NNE_API FSymbolicTensorShape Make(TConstArrayView<int32> Data);
 
 		/**
 		 * Get the dimensions of the symbolic tensor shape.
@@ -99,7 +99,7 @@ namespace UE::NNE
 		 *
 		 * @return true if the symbolic tensor shape is concrete, false otherwise.
 		 */
-		bool IsConcrete() const;
+		NNE_API bool IsConcrete() const;
 
 		/**
 		 * Check if the symbolic tensor shape is equal to another one.
@@ -107,7 +107,7 @@ namespace UE::NNE
 		 * @param OtherShape the other symbolic tensor shape.
 		 * @return true if the symbolic tensor shape is equal to the other one, false otherwise.
 		 */
-		bool operator==(const FSymbolicTensorShape& OtherShape) const;
+		NNE_API bool operator==(const FSymbolicTensorShape& OtherShape) const;
 		
 		/**
 		 * Check if the symbolic tensor shape is different from another one.
@@ -115,14 +115,14 @@ namespace UE::NNE
 		 * @param OtherShape the other symbolic tensor shape.
 		 * @return true if the symbolic tensor shape is different from the other one, false otherwise.
 		 */
-		bool operator!=(const FSymbolicTensorShape& OtherShape) const;
+		NNE_API bool operator!=(const FSymbolicTensorShape& OtherShape) const;
 
 		/**
 		 * Assign this symbolic tensor shape from another one.
 		 * 
 		 * @param OtherShape the other symbolic tensor shape to copy from.
 		 */
-		void operator=(const FSymbolicTensorShape& OtherShape);
+		NNE_API void operator=(const FSymbolicTensorShape& OtherShape);
 	};
 
 	/**
@@ -130,7 +130,7 @@ namespace UE::NNE
 	 *
 	 * Concrete tensor shapes are well defined through strictly positive values and thus have a defined volume.
 	 */
-	class NNE_API FTensorShape
+	class FTensorShape
 	{
 	public:
 		/**
@@ -159,7 +159,7 @@ namespace UE::NNE
 		 * @param Data an array of dimensions.
 		 * @return a tensor shape with the given dimensions.
 		 */
-		static FTensorShape Make(TConstArrayView<uint32> Data);
+		static NNE_API FTensorShape Make(TConstArrayView<uint32> Data);
 		
 		/**
 		 * Construct a tensor shape from a symbolic tensor shape.
@@ -169,7 +169,7 @@ namespace UE::NNE
 		 * @param SymbolicShape a symbolic tensor shape.
 		 * @return a tensor shape with the given dimensions.
 		 */
-		static FTensorShape MakeFromSymbolic(const FSymbolicTensorShape& SymbolicShape);
+		static NNE_API FTensorShape MakeFromSymbolic(const FSymbolicTensorShape& SymbolicShape);
 
 		/**
 		 * Get the dimensions of the tensor shape.
@@ -190,7 +190,7 @@ namespace UE::NNE
 		 *
 		 * @return the number of element in this tensor shape.
 		 */
-		uint64 Volume() const;
+		NNE_API uint64 Volume() const;
 		
 		/**
 		 * Check if this tensor shape is part of the ensemble of shapes defined by the symbolic shape.
@@ -199,7 +199,7 @@ namespace UE::NNE
 		 *
 		 * @return true if this tensor shape is compatible with the symbolic shape, false otherwise.
 		 */
-		bool IsCompatibleWith(const FSymbolicTensorShape& SymbolicShape) const;
+		NNE_API bool IsCompatibleWith(const FSymbolicTensorShape& SymbolicShape) const;
 
 		/**
 		 * Check if the tensor shape is equal to another one.
@@ -207,7 +207,7 @@ namespace UE::NNE
 		 * @param OtherShape the other tensor shape.
 		 * @return true if the tensor shape is equal to the other one, false otherwise.
 		 */
-		bool operator==(const FTensorShape& OtherShape) const;
+		NNE_API bool operator==(const FTensorShape& OtherShape) const;
 		
 		/**
 		 * Check if the tensor shape is different from another one.
@@ -215,13 +215,13 @@ namespace UE::NNE
 		 * @param OtherShape the other tensor shape.
 		 * @return true if the tensor shape is different from the other one, false otherwise.
 		 */
-		bool operator!=(const FTensorShape& OtherShape) const;
+		NNE_API bool operator!=(const FTensorShape& OtherShape) const;
 
 		/**
 		 * Assign this tensor shape from another one.
 		 * @param OtherShape the other tensor shape to copy from.
 		 */
-		void operator=(const FTensorShape& OtherShape);
+		NNE_API void operator=(const FTensorShape& OtherShape);
 	};
 
 	/**
@@ -230,7 +230,7 @@ namespace UE::NNE
 	 * A tensor is described by its name, the type of data it contains and it's shape.
 	 * Since input and output tensors of a neural network can have dynamic shapes, Shape is symbolic.
 	 */
-	class NNE_API FTensorDesc
+	class FTensorDesc
 	{
 	private:
 		FString					Name;
@@ -248,7 +248,7 @@ namespace UE::NNE
 		 * @param DataType the type of data the tensor contains.
 		 * @return a tensor shape with the given dimensions.
 		 */
-		static FTensorDesc Make(const FString& Name, const FSymbolicTensorShape& Shape, ENNETensorDataType DataType);
+		static NNE_API FTensorDesc Make(const FString& Name, const FSymbolicTensorShape& Shape, ENNETensorDataType DataType);
 
 		/**
 		 * Get the name of the tensor

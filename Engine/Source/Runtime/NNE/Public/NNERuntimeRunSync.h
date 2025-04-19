@@ -15,7 +15,7 @@ namespace UE::NNE
  *
  * Memory is owned by the caller. The caller must make sure the buffer is large enough and at least as large as SizeInBytes.
  */
-struct NNE_API FTensorBindingCPU
+struct FTensorBindingCPU
 {
 	void*	Data;
 	uint64	SizeInBytes;
@@ -27,7 +27,7 @@ struct NNE_API FTensorBindingCPU
  * Use UE::NNE::IModelXXX::CreateModelInstance() to get a model instance.
  * Use UE::NNE::GetRuntime<INNERuntimeXXX>(RuntimeName) to get a runtime capable of creating models.
  */
-class NNE_API IModelInstanceRunSync
+class IModelInstanceRunSync
 {
 public:
 

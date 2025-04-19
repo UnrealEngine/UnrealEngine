@@ -19,7 +19,7 @@ namespace UE::NNE
  * Use UE::NNE::IModelCPU::CreateModelInstance() to get a model instance.
  * Use UE::NNE::GetRuntime<INNERuntimeCPU>(RuntimeName) to get a runtime capable of creating CPU models.
  */
-class NNE_API IModelInstanceCPU : public IModelInstanceRunSync
+class IModelInstanceCPU : public IModelInstanceRunSync
 {
 };
 
@@ -28,7 +28,7 @@ class NNE_API IModelInstanceCPU : public IModelInstanceRunSync
  *
  * Use UE::NNE::GetRuntime<INNERuntimeCPU>(RuntimeName) to get a runtime capable of creating CPU models.
  */
-class NNE_API IModelCPU
+class IModelCPU
 {
 public:
 
@@ -47,8 +47,8 @@ public:
 
 } // UE::NNE
 
-UINTERFACE()
-class NNE_API UNNERuntimeCPU : public UInterface
+UINTERFACE(MinimalAPI)
+class UNNERuntimeCPU : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -58,7 +58,7 @@ class NNE_API UNNERuntimeCPU : public UInterface
  *
  * Call UE::NNE::GetRuntime<INNERuntimeCPU>(RuntimeName) to get a runtime implementing this interface.
  */
-class NNE_API INNERuntimeCPU
+class INNERuntimeCPU
 {
 	GENERATED_BODY()
 	

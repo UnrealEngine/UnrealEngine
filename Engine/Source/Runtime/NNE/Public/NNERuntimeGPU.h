@@ -21,7 +21,7 @@ typedef FTensorBindingCPU FTensorBindingGPU;
  * Use UE::NNE::IModelGPU::CreateModelInstance() to get a model instance.
  * Use UE::NNE::GetRuntime<INNERuntimeGPU>(RuntimeName) to get a runtime capable of creating GPU models.
  */
-class NNE_API IModelInstanceGPU : public IModelInstanceRunSync
+class IModelInstanceGPU : public IModelInstanceRunSync
 {
 };
 
@@ -30,7 +30,7 @@ class NNE_API IModelInstanceGPU : public IModelInstanceRunSync
  *
  * Use UE::NNE::GetRuntime<INNERuntimeGPU>(RuntimeName) to get a runtime capable of creating GPU models.
  */
-class NNE_API IModelGPU
+class IModelGPU
 {
 public:
 
@@ -49,8 +49,8 @@ public:
 
 } // UE::NNE
 
-UINTERFACE()
-class NNE_API UNNERuntimeGPU : public UInterface
+UINTERFACE(MinimalAPI)
+class UNNERuntimeGPU : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -60,7 +60,7 @@ class NNE_API UNNERuntimeGPU : public UInterface
  *
  * Call UE::NNE::GetRuntime<INNERuntimeGPU>(RuntimeName) to get a runtime implementing this interface.
  */
-class NNE_API INNERuntimeGPU
+class INNERuntimeGPU
 {
 	GENERATED_BODY()
 	

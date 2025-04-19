@@ -16,8 +16,8 @@ namespace UE::NNE
 	class FSharedModelData;
 }
 
-UINTERFACE()
-class NNE_API UNNERuntime : public UInterface
+UINTERFACE(MinimalAPI)
+class UNNERuntime : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -29,7 +29,7 @@ class NNE_API UNNERuntime : public UInterface
  * The model data is then stored inside UNNEModelData which then can be used in game to create an inferable model.
  * See INNERuntimeCPU, INNERuntimeGPU and INNERuntimeRDG on how to create a model given a UNNEModelData asset.
  */
-class NNE_API INNERuntime
+class INNERuntime
 {
 	GENERATED_BODY()
 

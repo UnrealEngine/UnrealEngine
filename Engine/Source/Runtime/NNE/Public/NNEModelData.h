@@ -17,7 +17,7 @@ namespace UE::NNE
 	 * 
 	 * It allows runtimes to reference results of GetModelData() even if they outlive UNNEModelData.
 	 */
-	class NNE_API FSharedModelData
+	class FSharedModelData
 	{
 
 	public:
@@ -27,26 +27,26 @@ namespace UE::NNE
 		 * @param InData The shared buffer containing the model data. InData must be owned and the memory aligned with InMemoryAlignment.
 		 * @param InMemoryAlignment The memory alignment with which InData has been aligned. A value <= 1 indicates arbitrary memory alignment.
 		 */
-		FSharedModelData(FSharedBuffer InData, uint32 InMemoryAlignment);
+		NNE_API FSharedModelData(FSharedBuffer InData, uint32 InMemoryAlignment);
 
 		/**
 		 * Constructor to create empty data.
 		 */
-		FSharedModelData();
+		NNE_API FSharedModelData();
 
 		/**
 		 * Get a const array view on the shared data which is guaranteed to remain valid as long as this objects exists.
 		 *
 		 * @return A const array view of the shared data.
 		 */
-		TConstArrayView64<uint8> GetView() const;
+		NNE_API TConstArrayView64<uint8> GetView() const;
 
 		/**
 		 * Get the memory alignment with which the data has been aligned.
 		 *
 		 * @return Memory alignment with which the data has been aligned. A value <= 1 indicates arbitrary memory alignment.
 		 */
-		uint32 GetMemoryAlignment() const;
+		NNE_API uint32 GetMemoryAlignment() const;
 
 	private:
 
@@ -69,16 +69,16 @@ namespace UE::NNE
  * UNNEModelData assets store such model data as imported e.g. by the UNNEModelDataFactory class.
  * An INNERuntime object retrieved by UE::NNE::GetRuntime<T>(const FString& Name) can be used to create an inferable neural network model.
  */
-UCLASS(BlueprintType, Category = "NNE")
-class NNE_API UNNEModelData : public UObject
+UCLASS(BlueprintType, Category = "NNE", MinimalAPI)
+class UNNEModelData : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	// UObject interface
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	virtual void Serialize(FArchive& Ar) override;
+	NNE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	NNE_API virtual void Serialize(FArchive& Ar) override;
 	// End of UObject interface
 
 	/**
@@ -90,7 +90,7 @@ public:
 	 * @param Buffer The raw binary file data of the imported model to be copied into this asset.
 	 * @param AdditionalBuffers Additional raw binary data of the model to be copied into this asset.
 	 */
-	void Init(const FString& Type, TConstArrayView64<uint8> Buffer, const TMap<FString, TConstArrayView64<uint8>>& AdditionalBuffers = TMap<FString, TConstArrayView64<uint8>>());
+	NNE_API void Init(const FString& Type, TConstArrayView64<uint8> Buffer, const TMap<FString, TConstArrayView64<uint8>>& AdditionalBuffers = TMap<FString, TConstArrayView64<uint8>>());
 
 	/**
 	 * In editor: Get the target runtimes this model data will be cooked for. An empty list means all runtimes.
@@ -98,14 +98,14 @@ public:
 	 *
 	 * @return The target runtimes names.
 	 */
-	TArrayView<const FString> GetTargetRuntimes() const;
+	NNE_API TArrayView<const FString> GetTargetRuntimes() const;
 
 	/**
 	 * Set the target runtimes this model data will be cooked for. An empty list means all runtimes.
 	 *
 	 * @param RuntimeNames The target runtimes names.
 	 */
-	void SetTargetRuntimes(TArrayView<const FString> RuntimeNames);
+	NNE_API void SetTargetRuntimes(TArrayView<const FString> RuntimeNames);
 
 	/**
 	 * Get the type of data inside FileData.
@@ -115,7 +115,7 @@ public:
 	 *
 	 * @return The FileType.
 	 */
-	FString GetFileType() const;
+	NNE_API FString GetFileType() const;
 
 	/**
 	 * Get read only access to FileData.
@@ -125,7 +125,7 @@ public:
 	 *
 	 * @return The FileData.
 	 */
-	TConstArrayView64<uint8> GetFileData() const;
+	NNE_API TConstArrayView64<uint8> GetFileData() const;
 
 	/**
 	 * Get read only access to AdditionalFileData.
@@ -135,14 +135,14 @@ public:
 	 *
 	 * @return The AdditionalFileData with a given Key if it exists and an empty view in standalone or when the key does not exist.
 	 */
-	TConstArrayView64<uint8> GetAdditionalFileData(const FString& Key) const;
+	NNE_API TConstArrayView64<uint8> GetAdditionalFileData(const FString& Key) const;
 
 	/**
 	 * Clears the FileData and the FileType.
 	 *
 	 * Caution, if the FileData is cleared, no more models can be created on runtimes that do not already have ModelData inside this asset.
 	 */
-	void ClearFileDataAndFileType();
+	NNE_API void ClearFileDataAndFileType();
 
 	/**
 	 * Get the FGuid identifying the FileData.
@@ -152,7 +152,7 @@ public:
 	 *
 	 * @return The FileId.
 	 */
-	FGuid GetFileId() const;
+	NNE_API FGuid GetFileId() const;
 
 	/**
 	 * Get the cached (editor) or cooked (game) optimized model data for a given runtime.
@@ -162,14 +162,14 @@ public:
 	 * @param RuntimeName The name of the runtime for which the data should be returned.
 	 * @return The optimized and runtime specific model data or an invalid TSharedPtr in case of failure.
 	 */
-	TSharedPtr<UE::NNE::FSharedModelData> GetModelData(const FString& RuntimeName);
+	NNE_API TSharedPtr<UE::NNE::FSharedModelData> GetModelData(const FString& RuntimeName);
 
 	/**
 	 * Clears the ModelData.
 	 *
 	 * Caution, if the ModelData is cleared, only runtimes that support cooking on the current platform can create new models from this asset.
 	 */
-	void ClearModelData();
+	NNE_API void ClearModelData();
 
 private:
 	/**
