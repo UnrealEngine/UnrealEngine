@@ -16,12 +16,14 @@
 #include "SGraphNode.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SWidget.h"
 
 
 class FDataflowEditorToolkit;
 class FDataflowGraphEditorNodeFactory;
 class FDataflowSNodeFactory;
+class SGraphEditorActionMenu;
 class UDataflow;
 class UDataflowEditor;
 struct FDataflowConnection;
@@ -167,6 +169,8 @@ public:
 
 	static const TWeakPtr<SDataflowGraphEditor>& GetLastActionMenuGraphEditor() { return LastActionMenuGraphEditor; }
 
+	bool GetFilterActionMenyByAssetType() const { return bFilterActionMenyByAssetType; }
+
 private:
 	/** Add an additional option pin to all selected Dataflow nodes for those that overrides the AddPin function. */
 	void OnAddOptionPin();
@@ -201,6 +205,8 @@ private:
 	FDataflowEditorCommands::FGraphEvaluationCallback EvaluateGraphCallback;
 
 	FActionMenuContent OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed);
+	void OnActionMenuFilterByAssetTypeChanged(ECheckBoxState NewState, const TWeakPtr<SGraphEditorActionMenu> WeakActionMenu);
+	ECheckBoxState IsActionMenuFilterByAssetTypeChecked() const;
 
 	/** The asset that ownes this dataflow graph */
 	TWeakObjectPtr<UObject> AssetOwner;
@@ -231,6 +237,8 @@ private:
 	bool RightControlKeyDown = false;
 	bool LeftAltKeyDown = false;
 	bool RightAltKeyDown = false;
+
+	bool bFilterActionMenyByAssetType = true;
 
 	FDelegateHandle CVarChangedDelegateHandle;
 	TSharedPtr<SWidget> MessageBar;

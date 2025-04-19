@@ -346,7 +346,57 @@ FActionMenuContent SDataflowGraphEditor::OnCreateActionMenu(UEdGraph* Graph, con
 		.OnClosedCallback(OnClosed)
 		;
 
-	return FActionMenuContent(ActionMenu, ActionMenu->GetFilterTextBox());
+	TSharedRef<SWidget> ActionMenuWithOptions =
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(2)
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.AutoWidth()
+			.Padding(2.f)
+			[
+				SNew(SCheckBox)
+				.OnCheckStateChanged(this, &SDataflowGraphEditor::OnActionMenuFilterByAssetTypeChanged, ActionMenu.ToWeakPtr())
+				.IsChecked(this, &SDataflowGraphEditor::IsActionMenuFilterByAssetTypeChecked)
+			]
+
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.AutoWidth()
+			.Padding(2.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("DataflowActionMenu_FilterByAssetType", "Filter by asset type"))
+			]
+		]
+		+ SVerticalBox::Slot()
+		.Padding(2)
+		.AutoHeight()
+		[
+			ActionMenu
+		];
+
+	return FActionMenuContent(ActionMenuWithOptions, ActionMenu->GetFilterTextBox());
+}
+
+void SDataflowGraphEditor::OnActionMenuFilterByAssetTypeChanged(ECheckBoxState NewState, const TWeakPtr<SGraphEditorActionMenu> WeakActionMenu)
+{
+	bFilterActionMenyByAssetType = (NewState == ECheckBoxState::Checked);
+
+	if (TSharedPtr<SGraphEditorActionMenu> ActionMenu = WeakActionMenu.Pin())
+	{
+		ActionMenu->RefreshAllActions();
+	}
+}
+
+ECheckBoxState SDataflowGraphEditor::IsActionMenuFilterByAssetTypeChecked() const
+{
+	return bFilterActionMenyByAssetType ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 TSharedPtr<UE::Dataflow::FContext> SDataflowGraphEditor::GetDataflowContext() const

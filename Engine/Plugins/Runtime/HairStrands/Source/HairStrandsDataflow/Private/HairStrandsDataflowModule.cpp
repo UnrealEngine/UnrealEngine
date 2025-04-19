@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HairStrandsDataflowModule.h"
 
@@ -15,6 +15,7 @@
 #include "GroomDataflowRendering.h"
 #include "GroomDataflowVisualization.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+#include "Dataflow/DataflowCategoryRegistry.h"
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "HairStrandsDataflow"
@@ -65,6 +66,9 @@ void FHairStrandsDataflowModule::StartupModule()
 
 	UE::Dataflow::FDataflowSimulationVisualizationRegistry::GetInstance().RegisterVisualization(
 		MakeUnique<UE::Groom::FGroomDataflowSimulationVisualization>());
+
+	// register node category for groom asset
+	UE_DATAFLOW_REGISTER_CATEGORY_FORASSET_TYPE("Groom", UGroomAsset);
 }
 
 void FHairStrandsDataflowModule::ShutdownModule()

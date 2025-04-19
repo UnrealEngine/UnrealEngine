@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowEditorCommands.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowGraphEditor.h"
 #include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
@@ -19,6 +20,7 @@
 #include "Dataflow/DataflowSettings.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSubGraph.h"
+#include "Dataflow/DataflowCategoryRegistry.h"
 #include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSchema)
@@ -162,9 +164,54 @@ bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::
 	return false;
 }
 
+FName UDataflowSchema::GetEditedAssetType()
+{
+	if (TSharedPtr<SDataflowGraphEditor> GraphEditor = SDataflowGraphEditor::GetLastActionMenuGraphEditor().Pin())
+	{
+		if (TSharedPtr<UE::Dataflow::FContext> DataflowContext = GraphEditor->GetDataflowContext())
+		{
+			if (const UE::Dataflow::FEngineContext* EngineContext = DataflowContext->AsType<UE::Dataflow::FEngineContext>())
+			{
+				const FName AssetType = EngineContext->Owner.GetClass()->GetFName();
+				if (AssetType != UDataflow::StaticClass()->GetFName())
+				{
+					return AssetType;
+				}
+			}
+		}
+	}
+	return NAME_None;
+}
+
+bool UDataflowSchema::IsCategorySupported(FName NodeCategory, FName AssetType)
+{
+	bool bFilteringByAssettypeEnable = true;
+	if (TSharedPtr<SDataflowGraphEditor> GraphEditor = SDataflowGraphEditor::GetLastActionMenuGraphEditor().Pin())
+	{
+		bFilteringByAssettypeEnable &= GraphEditor->GetFilterActionMenyByAssetType();
+	}
+	if (!bFilteringByAssettypeEnable)
+	{
+		return true;
+	}
+	if (AssetType.IsNone())
+	{
+		return true;
+	}
+	FString NodeCategoryStr = NodeCategory.ToString();
+	int32 SeparatorPos = NodeCategoryStr.Find("|");
+	if (SeparatorPos != INDEX_NONE)
+	{
+		NodeCategoryStr.LeftInline(SeparatorPos, EAllowShrinking::No);
+		return UE::Dataflow::FCategoryRegistry::Get().IsCategoryForAssetType(FName(NodeCategoryStr), AssetType);
+	}
+	return UE::Dataflow::FCategoryRegistry::Get().IsCategoryForAssetType(NodeCategory, AssetType);
+}
 
 void UDataflowSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
 {
+	const FName AssetType = UDataflowSchema::GetEditedAssetType();
+
 	if (UDataflow* DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(const_cast<UEdGraph*>(ContextMenuBuilder.CurrentGraph)))
 	{
 		const bool bDisplayVariable = (ContextMenuBuilder.FromPin == nullptr || ContextMenuBuilder.FromPin->Direction == EEdGraphPinDirection::EGPD_Input);
@@ -205,13 +252,16 @@ void UDataflowSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMe
 	{
 		for (UE::Dataflow::FFactoryParameters NodeParameters : Factory->RegisteredParameters())
 		{
-			// contextual filtering ( if pin is null always return true )
-			if (UDataflowSchema::CanPinBeConnectedToNode(ContextMenuBuilder.FromPin, NodeParameters))
+			if (UDataflowSchema::IsCategorySupported(NodeParameters.Category, AssetType))
 			{
-				if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> Action =
-					FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ContextMenuBuilder.CurrentGraph, NodeParameters.TypeName, NodeParameters.DisplayName))
+				// contextual filtering ( if pin is null always return true )
+				if (UDataflowSchema::CanPinBeConnectedToNode(ContextMenuBuilder.FromPin, NodeParameters))
 				{
-					ContextMenuBuilder.AddAction(Action);
+					if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> Action =
+						FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ContextMenuBuilder.CurrentGraph, NodeParameters.TypeName, NodeParameters.DisplayName))
+					{
+						ContextMenuBuilder.AddAction(Action);
+					}
 				}
 			}
 		}

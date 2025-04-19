@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "Dataflow/DataflowNodeFactory.h"
+#include "Dataflow/DataflowCategoryRegistry.h"
 #include "Dataflow/CreateColorArrayFromFloatArrayNode.h"
 #include "Dataflow/GeometryCollectionArrayNodes.h"
 #include "Dataflow/GeometryCollectionAssetNodes.h"
@@ -38,6 +39,8 @@
 #include "Dataflow/SetVertexColorFromVertexIndicesNode.h"
 #include "Dataflow/SetVertexColorFromVertexSelectionNode.h"
 #include "Dataflow/DataflowNodeAndPinTypeColors.h"
+#include "Dataflow/DataflowCategoryRegistry.h"
+#include "GeometryCollection/GeometryCollectionObject.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -84,6 +87,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Register Dataflow node and PinType colors
 	UE::Dataflow::RegisterGeometryCollectionNodesColors();
+
+	// register category for GeometryCollection asset
+	UE_DATAFLOW_REGISTER_CATEGORY_FORASSET_TYPE("GeometryCollection", UGeometryCollection);
 }
 
 void IGeometryCollectionNodesPlugin::ShutdownModule()

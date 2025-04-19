@@ -49,6 +49,14 @@ void SGraphEditorActionMenu::Construct( const FArguments& InArgs )
 	);
 }
 
+void SGraphEditorActionMenu::RefreshAllActions()
+{
+	if (GraphActionMenu)
+	{
+		GraphActionMenu->RefreshAllActions(true, false);
+	}
+}
+
 void SGraphEditorActionMenu::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 {
 	// Build up the context object

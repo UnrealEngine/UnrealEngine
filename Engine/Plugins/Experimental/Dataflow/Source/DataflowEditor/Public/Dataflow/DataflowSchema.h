@@ -52,7 +52,8 @@ public:
 private:
 	static bool CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::Dataflow::FFactoryParameters& NodeParameters);
 	static bool CanConnectPins(const UEdGraphPin& OutputPin, const UEdGraphPin& InputPin);
-	
+	static bool IsCategorySupported(FName NodeCategory, FName AssetType);
+	static FName GetEditedAssetType();
 	static UE::Dataflow::FPin::EDirection GetDirectionFromPinDirection(EEdGraphPinDirection InPinDirection);
 
 	// used by SupportsDropPinOnNode to know which original connection is being dropped

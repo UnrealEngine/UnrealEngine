@@ -45,6 +45,8 @@ public:
 
 	~SGraphEditorActionMenu();
 
+	void RefreshAllActions();
+
 	TSharedRef<SEditableTextBox> GetFilterTextBox();
 
 protected:
