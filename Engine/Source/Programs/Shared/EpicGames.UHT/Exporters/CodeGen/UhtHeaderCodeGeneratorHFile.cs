@@ -1007,7 +1007,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					// UE_FIELD_NOTIFICATION_DECLARE_FIELD
 					foreach (UhtType notifyType in filteredTypes)
 					{
-						builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_FIELD(").Append(GetNotifyTypeName(notifyType)).Append(") \\\r\n");
+						builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_FIELD(").Append(GetNotifyTypeName(notifyType)).Append(',').Append(Module.Api).Append(") \\\r\n");
 					}
 
 					// UE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD

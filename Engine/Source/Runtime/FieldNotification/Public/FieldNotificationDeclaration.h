@@ -35,11 +35,11 @@
  	}
 
 #define UE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_BEGIN(API_STRING) \
-	struct API_STRING FFieldNotificationClassDescriptor : public Super::FFieldNotificationClassDescriptor \
+	struct FFieldNotificationClassDescriptor : public Super::FFieldNotificationClassDescriptor \
 	{ \
 	private: \
 		using SuperDescriptor = Super::FFieldNotificationClassDescriptor; \
-		static const ::UE::FieldNotification::FFieldId* AllFields[]; \
+		static API_STRING const ::UE::FieldNotification::FFieldId* AllFields[]; \
 		friend ThisClass; \
 	public:
 
@@ -61,17 +61,17 @@
 
 
 #define UE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_BASE_BEGIN(API_STRING) \
-	struct API_STRING FFieldNotificationClassDescriptor : public ::UE::FieldNotification::IClassDescriptor \
+	struct FFieldNotificationClassDescriptor : public ::UE::FieldNotification::IClassDescriptor \
 	{ \
 	private: \
 		using SuperDescriptor = ::UE::FieldNotification::IClassDescriptor; \
-		static const ::UE::FieldNotification::FFieldId* AllFields[]; \
+		static API_STRING const ::UE::FieldNotification::FFieldId* AllFields[]; \
 		friend ThisClass; \
-	public:
+	public: \
+		API_STRING virtual void ForEachField(const UClass* Class, TFunctionRef<bool(::UE::FieldNotification::FFieldId FielId)> Callback) const override; \
 
 
 #define UE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_BASE_END() \
-		virtual void ForEachField(const UClass* Class, TFunctionRef<bool(::UE::FieldNotification::FFieldId FielId)> Callback) const override; \
 	}; \
 	UE_FIELD_NOTIFICATION_OVERRIDE_GET_FIELD_NOTIFICATION_DESCRIPTOR()
 
@@ -87,8 +87,8 @@
 		};
 
 
-#define UE_FIELD_NOTIFICATION_DECLARE_FIELD(Name) \
-	static const ::UE::FieldNotification::FFieldId Name;
+#define UE_FIELD_NOTIFICATION_DECLARE_FIELD(Name, API_STRING) \
+	static API_STRING const ::UE::FieldNotification::FFieldId Name;
 
 
 #define UE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD(Name) \
