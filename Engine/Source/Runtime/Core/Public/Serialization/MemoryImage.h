@@ -596,7 +596,7 @@ public:
 
 };
 
-class CORE_API FMemoryImageAllocatorBase
+class FMemoryImageAllocatorBase
 {
 	UE_NONCOPYABLE(FMemoryImageAllocatorBase);
 public:
@@ -607,10 +607,10 @@ public:
 	* Assumes that the allocator is currently empty, i.e. memory may be allocated but any existing elements have already been destructed (if necessary).
 	* @param Other - The allocator to move the state from.  This allocator should be left in a valid empty state.
 	*/
-	void MoveToEmpty(FMemoryImageAllocatorBase& Other);
+	CORE_API void MoveToEmpty(FMemoryImageAllocatorBase& Other);
 
 	/** Destructor. */
-	~FMemoryImageAllocatorBase();
+	CORE_API ~FMemoryImageAllocatorBase();
 
 	// FContainerAllocatorInterface
 	FORCEINLINE FScriptContainerElement* GetAllocation() const
@@ -628,10 +628,10 @@ public:
 	}
 	FORCEINLINE int64 GetFrozenOffsetFromThis() const { return Data.GetFrozenOffsetFromThis(); }
 
-	void ResizeAllocation(int32 PreviousNumElements, int32 NumElements, SIZE_T NumBytesPerElement, uint32 Alignment);
-	void WriteMemoryImage(FMemoryImageWriter& Writer, const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements, uint32 Alignment) const;
-	void ToString(const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements, int32 MaxAllocatedElements, const FPlatformTypeLayoutParameters& LayoutParams, FMemoryToStringContext& OutContext) const;
-	void CopyUnfrozen(const FMemoryUnfreezeContent& Context, const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements, void* Dst) const;
+	CORE_API void ResizeAllocation(int32 PreviousNumElements, int32 NumElements, SIZE_T NumBytesPerElement, uint32 Alignment);
+	CORE_API void WriteMemoryImage(FMemoryImageWriter& Writer, const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements, uint32 Alignment) const;
+	CORE_API void ToString(const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements, int32 MaxAllocatedElements, const FPlatformTypeLayoutParameters& LayoutParams, FMemoryToStringContext& OutContext) const;
+	CORE_API void CopyUnfrozen(const FMemoryUnfreezeContent& Context, const FTypeLayoutDesc& TypeDesc, int32 NumAllocatedElements, void* Dst) const;
 
 private:
 	TMemoryImagePtr<FScriptContainerElement> Data;
@@ -918,7 +918,7 @@ namespace Freeze
 }
 
 
-class CORE_API FPtrTableBase
+class FPtrTableBase
 {
 public:
 	template<typename PtrType>
@@ -934,7 +934,7 @@ public:
 		}
 	}
 
-	void SavePatchesToArchive(FArchive& Ar, uint32 PtrIndex) const;
+	CORE_API void SavePatchesToArchive(FArchive& Ar, uint32 PtrIndex) const;
 
 protected:
 	struct FPatchOffset
@@ -950,7 +950,7 @@ protected:
 		uint32 NumOffsets;
 	};
 
-	void AddPatchedPointerBase(uint32 PtrIndex, uint64 Offset);
+	CORE_API void AddPatchedPointerBase(uint32 PtrIndex, uint64 Offset);
 
 	TArray<FPatchOffsetList> PatchLists;
 	TArray<FPatchOffset> PatchOffsets;

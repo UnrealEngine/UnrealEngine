@@ -92,7 +92,7 @@ private:
 	mutable FName FriendlyName;
 };
 
-class CORE_API FCustomVersionRegistration;
+class FCustomVersionRegistration;
 
 /** Flags defining how the Custom Version should be applied */
 enum class ESetCustomVersionFlags : uint8

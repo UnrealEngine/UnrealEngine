@@ -140,13 +140,13 @@ namespace UE::UnifiedError
 		/// GetInnerErrorDetails; Exposes inner error details to FError, if this ErrorDetails allows inner details
 		/// </summary>
 		/// <returns></returns>
-		CORE_API virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const { return nullptr; }
+		virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const { return nullptr; }
 
 		/// <summary>
 		/// SetInnerErrorDetails; Exposes inner error details to FError, if this ErrorDetails allows inner details
 		/// </summary>
 		/// <returns></returns>
-		CORE_API virtual void SetInnerErrorDetails(TRefCountPtr<const IErrorDetails> ErrorDetails) { checkf(false, TEXT("SetInnerErrorDetails not implemented!")); }
+		virtual void SetInnerErrorDetails(TRefCountPtr<const IErrorDetails> ErrorDetails) { checkf(false, TEXT("SetInnerErrorDetails not implemented!")); }
 
 		/// <summary>
 		/// GetErrorDetialsTypeId; Simple type information for error details, generated using hash of details name
@@ -157,7 +157,7 @@ namespace UE::UnifiedError
 
 
 		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
-		CORE_API virtual void SerializeForLog(FCbWriter& Writer) const {}
+		virtual void SerializeForLog(FCbWriter& Writer) const {}
 
 	};
 
@@ -214,7 +214,7 @@ namespace UE::UnifiedError
 
 		// IErrorDetails functions
 		CORE_API virtual void SetInnerErrorDetails(TRefCountPtr<const IErrorDetails> InInnerErrorDetails);
-		CORE_API virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const { return InnerErrorDetails; }
+		virtual TRefCountPtr<const IErrorDetails> GetInnerErrorDetails() const { return InnerErrorDetails; }
 
 		/// <summary>
 		/// GetErrorFormatString; Pass through to the InnerErrorDetails.
@@ -373,14 +373,14 @@ namespace UE::UnifiedError
 		int32 ModuleId;
 		TRefCountPtr<const IErrorDetails> ErrorDetails;
 	public:
-		CORE_API FError(int32 InModuleId, int32 InErrorCode, const IErrorDetails* InErrorDetails)
+		FError(int32 InModuleId, int32 InErrorCode, const IErrorDetails* InErrorDetails)
 		{
 			ErrorCode = InErrorCode;
 			ModuleId = InModuleId;
 			ErrorDetails = InErrorDetails;
 		}
 	public:
-		CORE_API FError(FError&& InError)
+		FError(FError&& InError)
 		{
 			ErrorCode = InError.ErrorCode;
 			InError.ErrorCode = 0;
@@ -393,7 +393,7 @@ namespace UE::UnifiedError
 			}
 		}
 
-		CORE_API FError(const FError& InError)
+		FError(const FError& InError)
 		{
 			ErrorCode = InError.ErrorCode;
 			ModuleId = InError.ModuleId;
@@ -475,21 +475,19 @@ namespace UE::UnifiedError
 			ErrorDetails = nullptr;
 		}
 	private:
-		friend CORE_API bool operator==(const FError& Error, const FError& OtherError);
+		friend bool operator==(const FError& Error, const FError& OtherError)
+		{
+			if ((Error.ModuleId == OtherError.ModuleId) &&
+				(Error.ErrorCode == OtherError.ErrorCode))
+			{
+				return true;
+			}
+			return false;
+		}
 
 		TRefCountPtr<const IErrorDetails> GetInnerMostErrorDetails() const;
 	};
 
-
-	CORE_API inline bool operator==(const FError& Error, const FError& OtherError)
-	{
-		if ((Error.ModuleId == OtherError.ModuleId) &&
-			(Error.ErrorCode == OtherError.ErrorCode))
-		{
-			return true;
-		}
-		return false;
-	}
 
 	class FErrorRegistry
 	{

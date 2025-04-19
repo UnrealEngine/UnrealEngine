@@ -175,7 +175,7 @@ public:
 	 * @param Platform the platform to get the extension directory for
 	 * @return engine's platform extension directory
 	 */
-	static CORE_API FString EnginePlatformExtensionDir(const TCHAR* Platform)
+	static FString EnginePlatformExtensionDir(const TCHAR* Platform)
 	{
 		return ConvertPath(FPaths::EngineDir(), EPathConversion::Engine_PlatformExtension, Platform);
 	}
@@ -194,7 +194,7 @@ public:
 	 * @param Platform the platform to get the extension directory for
 	 * @return project's platform extension directory
 	 */
-	static CORE_API FString ProjectPlatformExtensionDir(const TCHAR* Platform)
+	static FString ProjectPlatformExtensionDir(const TCHAR* Platform)
 	{
 		return ConvertPath(FPaths::ProjectDir(), EPathConversion::Project_PlatformExtension, Platform);
 	}

@@ -24,6 +24,12 @@ namespace ENamedThreads
 	enum Type : int32;
 }
 
+#if UE_TASK_TRACE_ENABLED
+#define TASK_CORE_API CORE_API
+#else
+#define TASK_CORE_API
+#endif
+
 namespace TaskTrace
 {
 	UE_TRACE_CHANNEL_EXTERN(TaskChannel, CORE_API);
@@ -48,15 +54,15 @@ namespace TaskTrace
 
 	struct FWaitingScope
 	{
-		CORE_API explicit FWaitingScope(const TArray<FId>& Tasks); // waiting for given tasks completion
-		CORE_API explicit FWaitingScope(FId TaskId);
-		CORE_API ~FWaitingScope();
+		TASK_CORE_API explicit FWaitingScope(const TArray<FId>& Tasks); // waiting for given tasks completion
+		TASK_CORE_API explicit FWaitingScope(FId TaskId);
+		TASK_CORE_API ~FWaitingScope();
 	};
 
 	struct FTaskTimingEventScope
 	{
-		CORE_API FTaskTimingEventScope(TaskTrace::FId InTaskId);
-		CORE_API ~FTaskTimingEventScope();
+		TASK_CORE_API FTaskTimingEventScope(TaskTrace::FId InTaskId);
+		TASK_CORE_API ~FTaskTimingEventScope();
 
 	private:
 		bool bIsActive = false;

@@ -386,10 +386,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
  * Generic implementation of chunk based install
  */
-class CORE_API FGenericPlatformChunkInstall : public IPlatformChunkInstall
+class FGenericPlatformChunkInstall : public IPlatformChunkInstall
 {
 public:
-	virtual void AsyncInit( TFunction<void(bool/*bSuccess*/)> OnInitComplete ) override;
+	CORE_API virtual void AsyncInit( TFunction<void(bool/*bSuccess*/)> OnInitComplete ) override;
 
 	virtual bool IsAvailable() const
 	{
@@ -563,8 +563,8 @@ public:
 
 protected:
 
-	void DoNamedChunkCompleteCallbacks( const FName NamedChunk, EChunkLocation::Type Location, bool bHasSucceeded ) const;
-	void DoNamedChunkCompleteCallbacks( const TArrayView<const FName>& NamedChunks, EChunkLocation::Type Location, bool bHasSucceeded ) const;
+	CORE_API void DoNamedChunkCompleteCallbacks( const FName NamedChunk, EChunkLocation::Type Location, bool bHasSucceeded ) const;
+	CORE_API void DoNamedChunkCompleteCallbacks( const TArrayView<const FName>& NamedChunks, EChunkLocation::Type Location, bool bHasSucceeded ) const;
 
 	/** Delegates called when installation succeeds or fails */
 	FPlatformChunkInstallMultiDelegate InstallDelegate;

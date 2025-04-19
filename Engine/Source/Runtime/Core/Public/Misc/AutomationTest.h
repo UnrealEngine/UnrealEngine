@@ -1960,7 +1960,7 @@ public:
 	CORE_API bool TestEqual(const TCHAR* What, const FLinearColor Actual, const FLinearColor Expected);
 	CORE_API bool TestEqual(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestEqual(const TCHAR* What, FStringView Actual, FStringView Expected);
-	CORE_API bool TestEqual(const TCHAR* What, const FString& Actual, const FString& Expected)
+	bool TestEqual(const TCHAR* What, const FString& Actual, const FString& Expected)
 	{
 		return TestEqual(What, *Actual, *Expected);
 	}
@@ -1969,7 +1969,7 @@ public:
 	CORE_API bool TestEqual(const TCHAR* What, const FName Actual, const FName Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestNotEqual(const TCHAR* What, FStringView Actual, FStringView Expected);
-	CORE_API bool TestNotEqual(const TCHAR* What, const FString& Actual, const FString& Expected)
+	bool TestNotEqual(const TCHAR* What, const FString& Actual, const FString& Expected)
 	{
 		return TestNotEqual(What, *Actual, *Expected);
 	}
@@ -1992,14 +1992,14 @@ public:
 
 	CORE_API bool TestEqualSensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestEqualSensitive(const TCHAR* What, FStringView Actual, FStringView Expected);
-	CORE_API bool TestEqualSensitive(const TCHAR* What, const FString& Actual, const FString& Expected)
+	bool TestEqualSensitive(const TCHAR* What, const FString& Actual, const FString& Expected)
 	{
 		return TestEqualSensitive(What, *Actual, *Expected);
 	}
 	CORE_API bool TestEqualSensitive(const TCHAR* What, FUtf8StringView Actual, FUtf8StringView Expected);
 	CORE_API bool TestNotEqualSensitive(const TCHAR* What, const TCHAR* Actual, const TCHAR* Expected);
 	CORE_API bool TestNotEqualSensitive(const TCHAR* What, FStringView Actual, FStringView Expected);
-	CORE_API bool TestNotEqualSensitive(const TCHAR* What, const FString& Actual, const FString& Expected)
+	bool TestNotEqualSensitive(const TCHAR* What, const FString& Actual, const FString& Expected)
 	{
 		return TestNotEqualSensitive(What, *Actual, *Expected);
 	}
@@ -3820,16 +3820,16 @@ class CommandName : public IAutomationLatentCommand \
 }
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND(EXPORT_API, CommandName)	\
-class EXPORT_API CommandName : public IAutomationLatentCommand \
+class CommandName : public IAutomationLatentCommand \
 	{ \
 	public: \
 	virtual ~CommandName() \
 		{} \
-		virtual bool Update() override; \
+		EXPORT_API virtual bool Update() override; \
 }
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(EXPORT_API, CommandName,ParamType,ParamName)	\
-class EXPORT_API CommandName : public IAutomationLatentCommand \
+class CommandName : public IAutomationLatentCommand \
 	{ \
 	public: \
 	CommandName(ParamType InputParam) \
@@ -3837,13 +3837,13 @@ class EXPORT_API CommandName : public IAutomationLatentCommand \
 		{} \
 		virtual ~CommandName() \
 		{} \
-		virtual bool Update() override; \
+		EXPORT_API virtual bool Update() override; \
 	private: \
 	ParamType ParamName; \
 }
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_TWO_PARAMETER(EXPORT_API, CommandName,ParamType0,ParamName0,ParamType1,ParamName1)	\
-class EXPORT_API CommandName : public IAutomationLatentCommand \
+class CommandName : public IAutomationLatentCommand \
 	{ \
 	public: \
 	CommandName(ParamType0 InputParam0, ParamType1 InputParam1) \
@@ -3852,7 +3852,7 @@ class EXPORT_API CommandName : public IAutomationLatentCommand \
 		{} \
 		virtual ~CommandName() \
 		{} \
-		virtual bool Update() override; \
+		EXPORT_API virtual bool Update() override; \
 	private: \
 	ParamType0 ParamName0; \
 	ParamType1 ParamName1; \
@@ -3865,7 +3865,7 @@ class EXPORT_API CommandName : public IAutomationLatentCommand \
 	DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(ENGINE_API, CommandName, ParamType, ParamName)
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_WITH_RETRIES(EXPORT_API,CommandName,RetryCount,WaitTimeBetweenRuns)	\
-class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
+class CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
 	{ \
 	public: \
 	CommandName(int32 InRetryCount, double InWaitTimeBetweenRuns) \
@@ -3873,12 +3873,12 @@ class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDela
 		{} \
 		virtual ~CommandName() \
 		{} \
-		virtual bool Execute() override; \
+		EXPORT_API virtual bool Execute() override; \
 	private: \
 }
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_WITH_RETRIES_ONE_PARAMETER(EXPORT_API,CommandName,RetryCount,WaitTimeBetweenRuns,ParamType,ParamName)	\
-class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
+class CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
 	{ \
 	public: \
 	CommandName(int32 InRetryCount, double InWaitTimeBetweenRuns, ParamType ParamName) \
@@ -3887,13 +3887,13 @@ class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDela
 		{} \
 		virtual ~CommandName() \
 		{} \
-		virtual bool Execute() override; \
+		EXPORT_API virtual bool Execute() override; \
 	private: \
 	ParamType ParamName; \
 }
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_WITH_RETRIES_TWO_PARAMETERS(EXPORT_API,CommandName,RetryCount,WaitTimeBetweenRuns,ParamType0,ParamName0,ParamType1,ParamName1)	\
-class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
+class CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
 	{ \
 	public: \
 	CommandName(int32 InRetryCount, double InWaitTimeBetweenRuns, ParamType0 ParamName0, ParamType1 ParamName1) \
@@ -3903,14 +3903,14 @@ class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDela
 		{} \
 		virtual ~CommandName() \
 		{} \
-		virtual bool Execute() override; \
+		EXPORT_API virtual bool Execute() override; \
 	private: \
 	ParamType0 ParamName0; \
 	ParamType1 ParamName1; \
 }
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_WITH_RETRIES_THREE_PARAMETERS(EXPORT_API,CommandName,RetryCount,WaitTimeBetweenRuns,ParamType0,ParamName0,ParamType1,ParamName1,ParamType2,ParamName2)	\
-class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
+class CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
 	{ \
 	public: \
 	CommandName(int32 InRetryCount, double InWaitTimeBetweenRuns, ParamType0 ParamName0, ParamType1 ParamName1, ParamType2 ParamName2) \
@@ -3921,7 +3921,7 @@ class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDela
 		{} \
 		virtual ~CommandName() \
 		{} \
-		virtual bool Execute() override; \
+		EXPORT_API virtual bool Execute() override; \
 	private: \
 	ParamType0 ParamName0; \
 	ParamType1 ParamName1; \
@@ -3929,7 +3929,7 @@ class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDela
 }
 
 #define DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_WITH_RETRIES_FOUR_PARAMETERS(EXPORT_API,CommandName,RetryCount,WaitTimeBetweenRuns,ParamType0,ParamName0,ParamType1,ParamName1,ParamType2,ParamName2,ParamType3,ParamName3)	\
-class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
+class CommandName : public IAutomationLatentCommandWithRetriesAndDelays \
 	{ \
 	public: \
 	CommandName(int32 InRetryCount, double InWaitTimeBetweenRuns, ParamType0 ParamName0, ParamType1 ParamName1, ParamType2 ParamName2, ParamType3 ParamName3) \
@@ -3941,7 +3941,7 @@ class EXPORT_API CommandName : public IAutomationLatentCommandWithRetriesAndDela
 		{} \
 		virtual ~CommandName() \
 		{} \
-		virtual bool Execute() override; \
+		EXPORT_API virtual bool Execute() override; \
 	private: \
 	ParamType0 ParamName0; \
 	ParamType1 ParamName1; \

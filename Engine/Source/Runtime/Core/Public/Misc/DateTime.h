@@ -786,7 +786,7 @@ public:
 	 * @param DateTime The date and time value to serialize.
 	 * @return The archive.
 	 */
-	friend CORE_API FArchive& operator<<(FArchive& Ar, FDateTime& DateTime)
+	friend FArchive& operator<<(FArchive& Ar, FDateTime& DateTime)
 	{
 		return Ar << DateTime.Ticks;
 	}
@@ -797,7 +797,7 @@ public:
 	 * @param Slot The structured archive slot to serialize from or into.
 	 * @param DateTime The date and time value to serialize.
 	 */
-	friend CORE_API void operator<<(FStructuredArchive::FSlot Slot, FDateTime& DateTime)
+	friend void operator<<(FStructuredArchive::FSlot Slot, FDateTime& DateTime)
 	{
 		return Slot << DateTime.Ticks;
 	}
@@ -808,7 +808,7 @@ public:
 	 * @param DateTime The date and time to get the hash for.
 	 * @return Hash value.
 	 */
-	friend CORE_API uint32 GetTypeHash(const FDateTime& DateTime)
+	friend uint32 GetTypeHash(const FDateTime& DateTime)
 	{
 		return GetTypeHash(DateTime.Ticks);
 	}
