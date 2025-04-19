@@ -309,6 +309,55 @@ public:
 };
 
 /**
+* Transform an array of points
+*/
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FTransformPointsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FTransformPointsDataflowNode, "TransformPoints", "Generators|Point", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
+
+private:
+	UPROPERTY(meta = (DataflowOutput, DataflowInput, DataflowPassthrough = Points, DataflowIntrinsic))
+	TArray<FVector> Points;
+
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	FTransform Transform = FTransform::Identity;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FTransformPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/** 
+* Combine two arrays of points into one
+*/
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FAppendPointsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FAppendPointsDataflowNode, "AppendPoints", "Generators|Point", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TArray<FVector> PointsA;
+
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TArray<FVector> PointsB;
+
+	UPROPERTY(meta = (DataflowOutput, DataflowPassthrough = PointsA))
+	TArray<FVector> Points;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FAppendPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
  *
  * Voronoi fracture
  * Fracture using a Voronoi diagram with a uniform random pattern, creating fracture pieces of similar volume across the shape.

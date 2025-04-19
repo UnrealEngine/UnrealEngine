@@ -63,6 +63,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCutterDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformFractureDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVisualizeFractureDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FTransformPointsDataflowNode)
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAppendPointsDataflowNode)
+
 //		Commented out until we decide how to make generic data setter nodes
 //		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetFloatAttributeDataflowNode);
 	}
@@ -326,6 +329,54 @@ void FGridScatterPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////
+
+FTransformPointsDataflowNode::FTransformPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Points);
+	RegisterInputConnection(&Transform);
+	RegisterOutputConnection(&Points, &Points);
+}
+
+void FTransformPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Points))
+	{
+		const FTransform& InTransform = GetValue(Context, &Transform);
+		TArray<FVector> OutPoints = GetValue(Context, &Points);
+		for (FVector& Point : OutPoints)
+		{
+			Point = InTransform.TransformPosition(Point);
+		}
+		SetValue(Context, MoveTemp(OutPoints), &Points);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////
+
+FAppendPointsDataflowNode::FAppendPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&PointsA);
+	RegisterInputConnection(&PointsB);
+	RegisterOutputConnection(&Points, &PointsA);
+}
+
+void FAppendPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Points))
+	{
+		const TArray<FVector>& InPointsA = GetValue(Context, &PointsA);
+		const TArray<FVector>& InPointsB = GetValue(Context, &PointsB);
+		TArray<FVector> OutPoints;
+		OutPoints.Append(InPointsA);
+		OutPoints.Append(InPointsB);
+		SetValue(Context, MoveTemp(OutPoints), &Points);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////
 void FVoronoiFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<FManagedArrayCollection>(&Collection))
