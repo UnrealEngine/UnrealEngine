@@ -65,6 +65,7 @@ public:
 UENUM()
 enum class EMetaHumanRuntimeMaterialParameterType
 {
+	Toggle,
 	Scalar,
 	Vector,
 	DoubleVector,

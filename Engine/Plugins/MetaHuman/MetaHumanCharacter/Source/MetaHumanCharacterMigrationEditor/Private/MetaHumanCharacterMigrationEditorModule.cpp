@@ -3,11 +3,15 @@
 #include "MetaHumanCharacterMigrationEditorModule.h"
 #include "MetaHumanCharacterFactoryNew.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanWardrobeItem.h"
+#include "Item/MetaHumanDefaultGroomPipeline.h"
 #include "MetaHumanMigrationInfo.h"
+#include "MetaHumanMigrationDatabase.h"
 #include "Import/MetaHumanImport.h"
 #include "MetaHumanTypesEditor.h"
 #include "MetaHumanCharacterEditorSettings.h"
@@ -21,10 +25,84 @@
 #include "Editor/EditorEngine.h"
 #include "Misc/FileHelper.h"
 #include "Util/ColorConstants.h"
-
-extern UNREALED_API UEditorEngine* GEditor;
+#include "AssetRegistry/IAssetRegistry.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterMigrationEditorModule"
+
+namespace UE::MetaHuman::Private
+{
+	TNotNull<const UMetaHumanMigrationDatabase*> GetMigrationDatabase()
+	{
+		FSoftObjectPath MigrationDatabaseAssetPath(TEXT("/" UE_PLUGIN_NAME "/Optional/Migration/MigrationDatabase.MigrationDatabase"));
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(MigrationDatabaseAssetPath, true);
+		check(AssetData.IsValid());
+		
+		return Cast<UMetaHumanMigrationDatabase>(AssetData.GetAsset());
+	}
+
+	template<typename T>
+	void SetPropertyBagValue(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, T InValue)
+	{
+		static_assert(sizeof(T) == 0, "Unsupported type");
+	}
+
+	template<>
+	void SetPropertyBagValue<bool>(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, bool bInValue)
+	{
+		InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Bool);
+		InOutPropertyBag.SetValueBool(InPropertyName, bInValue);
+	}
+
+	template<>
+	void SetPropertyBagValue<float>(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, float InValue)
+	{
+		InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Float);
+		InOutPropertyBag.SetValueFloat(InPropertyName, InValue);
+	}
+
+	template<>
+	void SetPropertyBagValue<FConstStructView>(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, FConstStructView InValue)
+	{
+		InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Struct);
+		InOutPropertyBag.SetValueStruct(InPropertyName, InValue);
+	}
+
+	template<>
+	void SetPropertyBagValue<UObject*>(FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, UObject* InValue)
+	{
+		InOutPropertyBag.AddProperty(InPropertyName, EPropertyBagPropertyType::Object);
+		InOutPropertyBag.SetValueObject(InPropertyName, InValue);
+	}
+
+	bool TryGetGroomMigrationInfo(const FMetaHumanMigrationInfo& MigrationInfo, EMetaHumanMigrationDataAssetType InType, FMetaHumanGroomMigrationInfo& OutInfo)
+	{
+		switch (InType)
+		{
+		case EMetaHumanMigrationDataAssetType::Hair:
+			OutInfo = MigrationInfo.Grooms.Hair;
+			return true;
+		case EMetaHumanMigrationDataAssetType::Eyebrows:
+			OutInfo = MigrationInfo.Grooms.Eyebrows;
+			return true;
+		case EMetaHumanMigrationDataAssetType::Eyelashes:
+			OutInfo = MigrationInfo.Grooms.Eyelashes;
+			return true;
+		case EMetaHumanMigrationDataAssetType::Beard:
+			OutInfo = MigrationInfo.Grooms.Beard;
+			return true;
+		case EMetaHumanMigrationDataAssetType::Mustache:
+			OutInfo = MigrationInfo.Grooms.Mustache;
+			return true;
+		case EMetaHumanMigrationDataAssetType::Peachfuzz:
+			OutInfo = MigrationInfo.Grooms.Peachfuzz;
+			return true;
+		default:
+			return false;
+		};
+	};
+
+}
 
 void FMetaHumanCharacterMigrationEditorModule::StartupModule()
 {
@@ -186,6 +264,12 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 		return;
 	}
 
+	if (!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
+	{
+		LogError(LOCTEXT("OptionalContentNotInstalled", "MetaHuman content is not installed, migration cannot continue. Please download the needed content are re-run the migration."));
+		return;
+	}
+
 	FScopedSlowTask MigrateTask(7.0f, FText::Format(LOCTEXT("MigrateTaskMessage", "Migrating MetaHuman {0}"), FText::FromString(InSourceMetaHuman.GetName())));
 	MigrateTask.MakeDialog();
 
@@ -212,7 +296,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 
 	CreatedPackageName = NewCharacterAssetPackageName;
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 	MigrateTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("AddingToSubsystem", "Adding {0} to be edited"), FText::FromString(NewCharacterAssetName)));
 
@@ -266,7 +350,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	// Note that this leaves the Character in a non-autorigged state; the user must then autorig the Character in
 	// order to use it
 	FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bAdaptNeck*/ false, /*bDisableHighFrequencyDelta*/ false };
-	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 	MetaHumanCharacterSubsystem->FitToFaceDna(Character, DNAReader.ToSharedRef(), FitToTargetOptions);
 	Subsystem->CommitFaceState(Character, MetaHumanCharacterSubsystem->GetFaceState(Character));
@@ -274,7 +358,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("SettingParameters", "Setting MetaHuman Parameters"));
 
 
-	TArray<FMetaHumanPipelineSlotSelection> SlotSelections;
+	TMap<EMetaHumanMigrationDataAssetType, FMetaHumanPipelineSlotSelection> SlotSelections;
 
 	SetSkin(Character, MigrationInfo);
 	SetMakeup(Character, MigrationInfo);
@@ -290,13 +374,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete());
 
-	for (const FMetaHumanPipelineSlotSelection& Selection : SlotSelections)
-	{
-		if (!Collection->GetMutableDefaultInstance()->TryAddSlotSelection(Selection))
-		{
-			// TODO: Log error
-		}
-	}
+	UpdateWardrobe(Character, MigrationInfo, SlotSelections);
 
 	Collection->GetMutableDefaultInstance()->Assemble();
 }
@@ -335,7 +413,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 		};
 	};
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	check(Subsystem);
 
 	// The SkinTone stored in the MigrationInfo.json is a Linear Color, so we need to convert it to sRGB as required by TS
@@ -510,8 +588,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetMakeup(TNotNull<UMetaHumanChar
 		}
 	};
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	Subsystem->CommitMakeupSettings(InCharacter, MakeupSettings);
+	UMetaHumanCharacterEditorSubsystem::Get()->CommitMakeupSettings(InCharacter, MakeupSettings);
 }
 
 void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHumanCharacter*> InCharacter, const struct FMetaHumanMigrationInfo& InMigrationInfo)
@@ -553,85 +630,128 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 		}
 	};
 
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	Subsystem->CommitEyesSettings(InCharacter, EyeSettings);
+	UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(InCharacter, EyeSettings);
 }
 
-void FMetaHumanCharacterMigrationEditorModule::SetGrooms(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanMigrationInfo& InMigrationInfo, TArray<FMetaHumanPipelineSlotSelection>& InOutSlotSelections)
+void FMetaHumanCharacterMigrationEditorModule::SetGrooms(
+	TNotNull<UMetaHumanCharacter*> InCharacter,
+	const FMetaHumanMigrationInfo& InMigrationInfo,
+	TMap<EMetaHumanMigrationDataAssetType, FMetaHumanPipelineSlotSelection>& OutSlotSelections)
 {
-	// TODO: Hard-coded list of available grooms. This list should come from some proper definition of grooms that are available for migration
-	// likely a data asset that lists all the available grooms
-
-	const TMap<FName, FSoftObjectPath> HairBindings =
-	{
-		{ TEXT("ShortCoil"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/FemaleHair/GroomBinding/Hair_S_Coil_Binding.Hair_S_Coil_Binding'") } },
-		{ TEXT("LongStraightBangs"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/FemaleHair/GroomBinding/Hair_L_StraightBangs_Binding.Hair_L_StraightBangs_Binding'") } },
-	};
-
-	const TMap<FName, FSoftObjectPath> EyebrowsBindings =
-	{
-		{ TEXT("MediumThinEyebrows"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/FemaleHair/GroomBinding/Eyebrows_M_Thin_Binding.Eyebrows_M_Thin_Binding'") } },
-		{ TEXT("MediumFullEyebrows"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/MaleHair/GroomBinding/Eyebrows_M_Full_Binding.Eyebrows_M_Full_Binding'") } }
-	};
-
-	const TMap<FName, FSoftObjectPath> EyelasheBindings =
-	{
-		{ TEXT("ShortSparse"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/MaleHair/GroomBinding/Eyelashes_S_Sparse_Binding.Eyelashes_S_Sparse_Binding'") } }
-	};
-
-	const TMap<FName, FSoftObjectPath> MustacheBindings =
-	{
-		{ TEXT("StubbleMustache"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/MaleHair/GroomBinding/Mustache_S_Stubble_Binding.Mustache_S_Stubble_Binding'") } }
-	};
-
-	const TMap<FName, FSoftObjectPath> BeardBindings =
-	{
-		{ TEXT("LongMessyBeard"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/MaleHair_pfn/GroomBinding/Beard_L_Messy_Binding.Beard_L_Messy_Binding'") }}
-	};
-
-	const TMap<FName, FSoftObjectPath> PeachfuzzBindings =
-	{
-		{ TEXT("ThinPeachFuzz"), FSoftObjectPath{ TEXT("/Script/HairStrandsCore.GroomBindingAsset'/CharacterPartsLite/FemaleHair/GroomBinding/Peachfuzz_M_Thin_Binding.Peachfuzz_M_Thin_Binding'") } }
-	};
+	using namespace UE::MetaHuman::Private;
 
 	UMetaHumanCollection* Collection = InCharacter->GetMutableInternalCollection();
 	const UMetaHumanCollectionEditorPipeline* Pipeline = Collection->GetEditorPipeline();
 
-	auto TryAddGroom = [this, Pipeline, Collection, &InOutSlotSelections](const TMap<FName, FSoftObjectPath>& Bindings, FName Option, FName SlotName)
+	TNotNull<const UMetaHumanMigrationDatabase*> MigrationDatabase = GetMigrationDatabase();
+
+	auto TryAddGroom = [&](EMetaHumanMigrationDataAssetType AssetType)
 	{
-		if (Option == TEXT("None"))
+		FMetaHumanGroomMigrationInfo GroomInfo;
+
+		if (!TryGetGroomMigrationInfo(InMigrationInfo, AssetType, GroomInfo))
 		{
 			return;
 		}
 
-		if (const FSoftObjectPath* FoundBinding = Bindings.Find(Option))
+		if (GroomInfo.Option.IsNone())
 		{
-			TSoftObjectPtr<UGroomBindingAsset> BindingRef{ *FoundBinding };
-			if (UGroomBindingAsset* Binding = BindingRef.LoadSynchronous())
-			{
-				if (Pipeline->IsPrincipalAssetClassCompatibleWithSlot(SlotName, Binding->GetClass()))
-				{
-					FMetaHumanPaletteItemKey NewItemKey;
-					ensure(Collection->TryAddItemFromPrincipalAsset(SlotName, Binding, NewItemKey));
+			return;
+		}
 
-					InOutSlotSelections.Emplace(SlotName, NewItemKey);
+		const UMetaHumanMigrationAssetCollection* DataAsset = MigrationDatabase->Assets[AssetType];
+		const FName SlotName = FName(StaticEnum<EMetaHumanMigrationDataAssetType>()->GetDisplayNameTextByValue(static_cast<int32>(AssetType)).ToString());
+
+		bool bAddOk = false;
+
+		if (const TSoftObjectPtr<UMetaHumanWardrobeItem>* FoundWardrobeItem = MigrationDatabase->Assets[AssetType]->GroomAssetMapping.Find(GroomInfo.Option))
+		{
+			if (UMetaHumanWardrobeItem* WardrobeItem = FoundWardrobeItem->LoadSynchronous())
+			{
+				if (UGroomBindingAsset* Binding = Cast<UGroomBindingAsset>(WardrobeItem->PrincipalAsset.LoadSynchronous()))
+				{
+					if (Pipeline->IsPrincipalAssetClassCompatibleWithSlot(SlotName, Binding->GetClass()))
+					{
+						FMetaHumanPaletteItemKey NewItemKey;
+						bAddOk = ensure(Collection->TryAddItemFromWardrobeItem(SlotName, WardrobeItem, NewItemKey));
+
+						OutSlotSelections.Emplace(AssetType, FMetaHumanPipelineSlotSelection(SlotName, NewItemKey));
+					}
 				}
 			}
 		}
-		else
+		
+		if (!bAddOk)
 		{
-			LogWarning(FText::Format(LOCTEXT("FailedToLoadGroomBinding", "Requested groom is not available for slot '{0}: '{1}'"), FText::FromName(SlotName), FText::FromName(Option)));
+			LogWarning(FText::Format(LOCTEXT("FailedToLoadGroomBinding", "Requested groom is not available for slot '{0}: '{1}'"), FText::FromName(SlotName), FText::FromName(GroomInfo.Option)));
 		}
 	};
 
 	const FMetaHumanGroomsMigrationInfo& GroomsMigrationInfo = InMigrationInfo.Grooms;
 
-	TryAddGroom(HairBindings, GroomsMigrationInfo.Hair.Option, TEXT("Hair"));
-	TryAddGroom(EyebrowsBindings, GroomsMigrationInfo.Eyebrows.Option, TEXT("Eyebrows"));
-	TryAddGroom(EyelasheBindings, GroomsMigrationInfo.Eyelashes.Option, TEXT("Eyelashes"));
-	TryAddGroom(MustacheBindings, GroomsMigrationInfo.Mustache.Option, TEXT("Mustache"));
-	TryAddGroom(BeardBindings, GroomsMigrationInfo.Beard.Option, TEXT("Beard"));
-	TryAddGroom(PeachfuzzBindings, GroomsMigrationInfo.Peachfuzz.Option, TEXT("Peachfuzz"));
+	TryAddGroom(EMetaHumanMigrationDataAssetType::Hair);
+	TryAddGroom(EMetaHumanMigrationDataAssetType::Eyebrows);
+	TryAddGroom(EMetaHumanMigrationDataAssetType::Eyelashes);
+	TryAddGroom(EMetaHumanMigrationDataAssetType::Mustache);
+	TryAddGroom(EMetaHumanMigrationDataAssetType::Beard);
+	TryAddGroom(EMetaHumanMigrationDataAssetType::Peachfuzz);
+}
+
+void FMetaHumanCharacterMigrationEditorModule::UpdateWardrobe(
+	TNotNull<UMetaHumanCharacter*> InCharacter,
+	const FMetaHumanMigrationInfo& InMigrationInfo,
+	const TMap<EMetaHumanMigrationDataAssetType, FMetaHumanPipelineSlotSelection>& InSlotSelections)
+{
+	using namespace UE::MetaHuman::Private;
+
+	TNotNull<const UMetaHumanMigrationDatabase*> MigrationDatabase = GetMigrationDatabase();
+	UMetaHumanCollection* Collection = InCharacter->GetMutableInternalCollection();
+
+	for (const TPair<EMetaHumanMigrationDataAssetType, FMetaHumanPipelineSlotSelection>& SelectionIt : InSlotSelections)
+	{
+		// Character should wear this item
+		if (!Collection->GetMutableDefaultInstance()->TryAddSlotSelection(SelectionIt.Value))
+		{
+			// TODO: Log error
+			continue;
+		}
+
+		FMetaHumanGroomMigrationInfo GroomInfo;
+
+		if (TryGetGroomMigrationInfo(InMigrationInfo, SelectionIt.Key, GroomInfo))
+		{
+			// Copy over parameters from the migration info and override default values
+			FInstancedPropertyBag OverrideParams;
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Melanin), GroomInfo.MelaninAndRedness.X);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Redness), GroomInfo.MelaninAndRedness.Y);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Roughness), GroomInfo.Roughness);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Whiteness), GroomInfo.Whiteness);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, Lightness), GroomInfo.Lightness);
+			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, DyeColor), FConstStructView::Make(GroomInfo.DyeColor));
+			SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseOmbre), GroomInfo.bUseOmbre);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreU), GroomInfo.OmbreUV.X);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreV), GroomInfo.OmbreUV.Y);
+			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreColor), FConstStructView::Make(GroomInfo.OmbreColor));
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreShift), GroomInfo.OmbreShift);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreContrast), GroomInfo.OmbreContrast);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, OmbreIntensity), GroomInfo.OmbreIntensity);
+			SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseRegions), GroomInfo.bUseRegions);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsU), GroomInfo.RegionsUV.X);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsV), GroomInfo.RegionsUV.Y);
+			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, RegionsColor), FConstStructView::Make(GroomInfo.RegionsColor));
+			SetPropertyBagValue<bool>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, bUseHighlights), GroomInfo.bUseHighlights);
+			SetPropertyBagValue<FConstStructView>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsColor), FConstStructView::Make(GroomInfo.HighlightsColor));
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsU), GroomInfo.HighlightsUV.X);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsV), GroomInfo.HighlightsUV.Y);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsBlending), GroomInfo.HighlightsBlending);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsIntensity), GroomInfo.HighlightsIntensity);
+			SetPropertyBagValue<float>(OverrideParams, GET_MEMBER_NAME_CHECKED(UMetaHumanDefaultGroomPipelineMaterialParameters, HighlightsVariation), static_cast<float>(GroomInfo.HighlightsVariation));
+			
+			Collection->GetMutableDefaultInstance()->OverrideInstanceParameters(
+				SelectionIt.Value.GetSelectedItemPath(),
+				OverrideParams);
+		}
+	}
 }
 
 void FMetaHumanCharacterMigrationEditorModule::LogWarning(const FText& InMessage)

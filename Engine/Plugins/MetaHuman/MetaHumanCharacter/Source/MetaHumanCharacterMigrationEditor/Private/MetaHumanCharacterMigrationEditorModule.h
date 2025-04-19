@@ -6,6 +6,7 @@
 #include "Misc/NotNull.h"
 
 enum class EMetaHumanCharacterMigrationAction : uint8;
+enum class EMetaHumanMigrationDataAssetType : uint8;
 
 namespace UE::MetaHuman
 {
@@ -45,8 +46,17 @@ private:
 	/** Sets the character eye parameters from the migration info and commits the changes using UMetaHumanCharacterEditorSubsystem */
 	void SetEyes(TNotNull<class UMetaHumanCharacter*> InCharacter, const struct FMetaHumanMigrationInfo& InMigrationInfo);
 
-	/** Sets the character grooms in its palette from the migration info. Appends the instance parameter names of valid grooms in InOutInstanceParameters */
-	void SetGrooms(TNotNull<class UMetaHumanCharacter*> InCharacter, const struct FMetaHumanMigrationInfo& InMigrationInfo, TArray<struct FMetaHumanPipelineSlotSelection>& InOutSlotSelections);
+	/** Sets the character grooms in its palette from the migration info. Appends the instance parameter names of valid grooms in OutInstanceParameters */
+	void SetGrooms(
+		TNotNull<class UMetaHumanCharacter*> InCharacter,
+		const struct FMetaHumanMigrationInfo& InMigrationInfo,
+		TMap<EMetaHumanMigrationDataAssetType, struct FMetaHumanPipelineSlotSelection>& OutSlotSelections);
+
+	/** Assigns wardrobe items to the character and updates the material property values from the migration info data */
+	void UpdateWardrobe(
+		TNotNull<class UMetaHumanCharacter*> InCharacter,
+		const struct FMetaHumanMigrationInfo& InMigrationInfo,
+		const TMap<EMetaHumanMigrationDataAssetType, struct FMetaHumanPipelineSlotSelection>& InSlotSelections);
 
 	/** Logs warnings or errors in the MessageLog. It also sets the bHasWarnings or bHasErrors flags for further tracking */
 	void LogWarning(const FText& InMessage);

@@ -170,6 +170,15 @@ void UMetaHumanGroomPipeline::AssembleItem(
 							bool bSuccess = false;
 							switch (GroomMaterialParameter.ParameterType)
 							{
+								case EMetaHumanRuntimeMaterialParameterType::Toggle:
+								{
+									PropertyDesc.ValueType = EPropertyBagPropertyType::Bool;
+
+									FMaterialParameterMetadata Value;
+									bSuccess = AssemblyMaterial->GetParameterValue(EMaterialParameterType::Scalar, GroomMaterialParameter.MaterialParameter, Value);
+								}
+								break;
+
 								case EMetaHumanRuntimeMaterialParameterType::Scalar:
 								{
 									PropertyDesc.ValueType = EPropertyBagPropertyType::Float;
@@ -239,6 +248,14 @@ void UMetaHumanGroomPipeline::AssembleItem(
 							// Get current parameter value and set property value
 							switch (GroomMaterialParameter.ParameterType)
 							{
+								case EMetaHumanRuntimeMaterialParameterType::Toggle:
+								{
+									float Value = 0.0f;
+									verify(AssemblyMaterial->GetScalarParameterValue(GroomMaterialParameter.MaterialParameter, Value));
+									InstanceParameterOutput.Parameters.SetValueBool(GroomMaterialParameter.InstanceParameterName, Value > 0.0f);
+								}
+								break;
+
 								case EMetaHumanRuntimeMaterialParameterType::Scalar:
 								{
 									float Value = 0.0f;
@@ -334,6 +351,18 @@ void UMetaHumanGroomPipeline::SetInstanceParameters(const FInstancedStruct& Para
 		UMaterialInstanceDynamic* MaterialInstance = *MaterialInstancePtr;
 		switch (Parameter->ParameterType)
 		{
+			case EMetaHumanRuntimeMaterialParameterType::Toggle:
+			{
+				const TValueOrError<bool, EPropertyBagResult> Result = Parameters.GetValueBool(PropertyDesc);
+				if (!Result.HasValue())
+				{
+					break;
+				}
+
+				MaterialInstance->SetScalarParameterValueByInfo(Parameter->MaterialParameter, Result.GetValue() ? 1.0f : 0.0f);
+			}
+			break;
+
 			case EMetaHumanRuntimeMaterialParameterType::Scalar:
 			{
 				const TValueOrError<float, EPropertyBagResult> Result = Parameters.GetValueFloat(PropertyDesc);
