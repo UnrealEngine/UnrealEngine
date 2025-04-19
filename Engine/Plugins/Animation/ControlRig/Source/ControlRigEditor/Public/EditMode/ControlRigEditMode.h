@@ -25,6 +25,7 @@
 
 #include "ControlRigEditMode.generated.h"
 
+class UAnimDetailsProxyManager;
 class UTickableConstraint;
 class FEditorViewportClient;
 class FRigVMEditorBase;
@@ -236,6 +237,9 @@ public:
 
 	/** Broadcasts a notification when a gizmo manipulation has started */
 	FControlRigEditModeInteractionStartedEvent& OnGizmoInteractionStarted() { return OnGizmoInteractionStartedDelegate; }
+
+	/** Returns a delegate broadcast when control rig shape actors were recreated */
+	FSimpleMulticastDelegate& OnControlRigShapeActorsRecreated() { return OnControlRigShapeActorsRecreatedDelegate; }
 
 	/** Broadcasts a notification when a gizmo manipulation has ended */
 	FControlRigEditModeInteractionEndedEvent& OnGizmoInteractionEnded() { return OnGizmoInteractionEndedDelegate; }
@@ -474,6 +478,9 @@ protected:
 	/** Broadcasts a notification when a gizmo manipulation has been updated (before the update actually takes place) */
 	FControlRigEditModeInteractionUpdatedEvent OnGizmoInteractionUpdatedDelegate;
 
+	/** Broadcasts a notification when a control rig shape actors were recreated */
+	FSimpleMulticastDelegate OnControlRigShapeActorsRecreatedDelegate;
+
 	/** GetSelectedRigElements, if InControlRig is nullptr get the first one */
 	TArray<FRigElementKey> GetSelectedRigElements() const;
 	static TArray<FRigElementKey> GetSelectedRigElements(UControlRig* InControlRig);
@@ -491,7 +498,9 @@ protected:
 
 	/** Shape actors */
 	TMap<UControlRig*,TArray<TObjectPtr<AControlRigShapeActor>>> ControlRigShapeActors;
-	TObjectPtr<UControlRigDetailPanelControlProxies> ControlProxy;
+
+	/** Manager for anim details proxies */
+	TObjectPtr<UAnimDetailsProxyManager> AnimDetailsProxyManager;
 
 	/** Utility functions for UI/Some other viewport manipulation*/
 	bool IsControlSelected(const bool bUseShapes = false) const;
@@ -533,7 +542,7 @@ public:
 	TArray<const UControlRig*> GetControlRigsArray(bool bIsVisible) const;
 
 	/** Get the detail proxies control rig*/
-	UControlRigDetailPanelControlProxies* GetDetailProxies() { return ControlProxy; }
+	UAnimDetailsProxyManager* GetAnimDetailsProxyManager() const { return AnimDetailsProxyManager; }
 
 	/** Get Sequencer Driving This*/
 	TWeakPtr<ISequencer> GetWeakSequencer() { return WeakSequencer; }
@@ -756,7 +765,6 @@ private:
 	friend class FControlRigLegacyEditor;
 #endif
 	friend class FControlRigEditor;
-	friend class FControlRigEditModeGenericDetails;
 	friend class UControlRigEditModeDelegateHelper;
 	friend class SControlRigEditModeTools;
 

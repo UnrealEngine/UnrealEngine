@@ -21,7 +21,6 @@
 #include "MVVM/Selection/Selection.h"
 #include "Editor.h"
 #include "Widgets/Text/STextBlock.h"
-#include "EditMode/ControlRigControlsProxy.h"
 #include "TimerManager.h"
 #include "Editor/SRigHierarchyTreeView.h"
 #include "Rigs/RigHierarchyController.h"

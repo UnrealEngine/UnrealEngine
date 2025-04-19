@@ -5,6 +5,7 @@
 */
 #include "EditMode/ControlRigEditModeToolkit.h"
 
+#include "AnimDetails/Views/SAnimDetailsView.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "EditorModes.h"
 #include "Toolkits/BaseToolkit.h"
@@ -18,15 +19,21 @@
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "EditMode/ControlRigEditModeSettings.h"
-#include "EditMode/SControlRigDetails.h"
 #include "EditMode/SControlRigOutliner.h"
 #include "EditMode/SControlRigSpacePicker.h"
 #include "LevelEditor.h"
+#include "PropertyEditorModule.h"
 #include "SLevelViewport.h"
 #include "Sequencer/AnimLayers/SAnimLayers.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Tween/SControlRigTweenWidget.h"
 #include "Tools/MotionTrailOptions.h"
+
+class SAnimDetailsView;
+namespace UE::ControlRigEditor
+{
+	class SAnimDetailsView;
+}
 
 #define LOCTEXT_NAMESPACE "FControlRigEditModeToolkit"
 
@@ -51,7 +58,7 @@ const FName FControlRigEditModeToolkit::OutlinerTabName = FName(TEXT("ControlRig
 const FName FControlRigEditModeToolkit::DetailsTabName = FName(TEXT("ControlRigDetailsTab"));
 const FName FControlRigEditModeToolkit::SpacePickerTabName = FName(TEXT("ControlRigSpacePicker"));
 
-TSharedPtr<SControlRigDetails> FControlRigEditModeToolkit::Details = nullptr;
+TSharedPtr<UE::ControlRigEditor::SAnimDetailsView> FControlRigEditModeToolkit::Details = nullptr;
 TSharedPtr<SControlRigOutliner> FControlRigEditModeToolkit::Outliner = nullptr;
 
 FControlRigEditModeToolkit::~FControlRigEditModeToolkit()
@@ -235,7 +242,7 @@ TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& Args, FControlRigEditM
 {
 	return SNew(SDockTab)
 		[
-			SAssignNew(FControlRigEditModeToolkit::Details,SControlRigDetails, *InEditorMode)
+			SAssignNew(FControlRigEditModeToolkit::Details, UE::ControlRigEditor::SAnimDetailsView)
 		];
 }
 

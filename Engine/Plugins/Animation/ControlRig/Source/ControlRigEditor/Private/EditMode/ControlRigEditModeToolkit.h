@@ -12,9 +12,13 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "Tween/ControlRigTweenModel.h"
 
-class SControlRigDetails;
+class SAnimDetailsView;
 class SControlRigOutliner;
-namespace UE::ControlRigEditor { class SControlRigTweenWidget; }
+namespace UE::ControlRigEditor 
+{ 
+	class SAnimDetailsView;
+	class SControlRigTweenWidget; 
+}
 
 class FControlRigEditModeToolkit : public FModeToolkit
 {
@@ -68,7 +72,7 @@ public:
 	static const FName OutlinerTabName;
 	static const FName SpacePickerTabName;
 
-	static TSharedPtr<SControlRigDetails> Details;
+	static TSharedPtr<UE::ControlRigEditor::SAnimDetailsView> Details;
 	static TSharedPtr<SControlRigOutliner> Outliner;
 
 protected:
