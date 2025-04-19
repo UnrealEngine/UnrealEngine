@@ -172,6 +172,9 @@ namespace UE::ControlRigEditor
 		FAnimDetailsMultiEditUtil::Get().Leave(WeakPropertyHandle);
 	}
 
+	template SAnimDetailsValueNumeric<double>::~SAnimDetailsValueNumeric();
+	template SAnimDetailsValueNumeric<int64>::~SAnimDetailsValueNumeric();
+
 	template <typename NumericType>
 	void SAnimDetailsValueNumeric<NumericType>::Construct(const FArguments& InArgs, const TSharedRef<IPropertyHandle>& InPropertyHandle)
 	{
