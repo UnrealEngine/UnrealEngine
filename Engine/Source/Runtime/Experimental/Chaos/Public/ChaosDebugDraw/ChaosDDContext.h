@@ -11,14 +11,21 @@
 
 namespace ChaosDD::Private
 {
+	class FChaosDDContext;
+}
+
+UE_DECLARE_THREAD_SINGLETON_TLS(ChaosDD::Private::FChaosDDContext, CHAOS_API)
+
+namespace ChaosDD::Private
+{
 	//
 	// A thread-local debug draw context used to access the queue to draw to
 	// for any thread on which debug draw has been set up.
 	//
-	class CHAOS_API FChaosDDContext : public TThreadSingleton<FChaosDDContext>
+	class FChaosDDContext : public TThreadSingleton<FChaosDDContext>
 	{
 	public:
-		FChaosDDContext();
+		CHAOS_API FChaosDDContext();
 
 		// Whether the debug draw system is enabled
 		static bool IsDebugDrawEnabled()
@@ -43,7 +50,7 @@ namespace ChaosDD::Private
 		}
 
 		// For internal use - collect all out-of-frame debug draw commands for rendering
-		static FChaosDDFramePtr ExtractGlobalFrame();
+		static CHAOS_API FChaosDDFramePtr ExtractGlobalFrame();
 
 	private:
 		friend class FChaosDDScene;
@@ -67,7 +74,7 @@ namespace ChaosDD::Private
 		}
 
 		// Global frame management
-		static const FChaosDDFramePtr& GetGlobalFrame();
+		static CHAOS_API const FChaosDDFramePtr& GetGlobalFrame();
 		static void CreateGlobalFrame();
 		static void SetGlobalDrawRegion(const FSphere3d& InDrawRegion);
 		static void SetGlobalCommandBudget(int32 InCommandBudget);
@@ -76,7 +83,7 @@ namespace ChaosDD::Private
 		FChaosDDFramePtr Frame;
 
 		// Whether the system is enabled
-		static bool bDebugDrawEnabled;
+		static CHAOS_API bool bDebugDrawEnabled;
 
 		// Global frame: fallback for out-of-context debug draw
 		static FCriticalSection GlobalFrameCS;
@@ -91,11 +98,11 @@ namespace ChaosDD::Private
 	// The active context should be accessed via FChaosDDContext::GetWriter(). FChaosDDTimelineContext
 	// is not directly used other than to instantiate.
 	//
-	class CHAOS_API FChaosDDTimelineContext
+	class FChaosDDTimelineContext
 	{
 	public:
-		void BeginFrame(const FChaosDDTimelinePtr& InTimeline, double InTime, double InDt);
-		void EndFrame();
+		CHAOS_API void BeginFrame(const FChaosDDTimelinePtr& InTimeline, double InTime, double InDt);
+		CHAOS_API void EndFrame();
 
 	private:
 		FChaosDDTimelinePtr Timeline;
@@ -106,11 +113,11 @@ namespace ChaosDD::Private
 	//
 	// A scoped wrapper for FChaosDDTimelineContext
 	//
-	class CHAOS_API FChaosDDScopeTimelineContext
+	class FChaosDDScopeTimelineContext
 	{
 	public:
-		FChaosDDScopeTimelineContext(const FChaosDDTimelinePtr& InTimeline, double InTime, double InDt);
-		~FChaosDDScopeTimelineContext();
+		CHAOS_API FChaosDDScopeTimelineContext(const FChaosDDTimelinePtr& InTimeline, double InTime, double InDt);
+		CHAOS_API ~FChaosDDScopeTimelineContext();
 
 	private:
 		FChaosDDTimelineContext Context;
@@ -124,10 +131,10 @@ namespace ChaosDD::Private
 	//		- put FChaosDDScopeTaskContext(ParentContext) on the child thread
 	// (Search for FChaosDDScopeTaskContext for examples.)
 	//
-	class CHAOS_API FChaosDDTaskParentContext
+	class FChaosDDTaskParentContext
 	{
 	public:
-		FChaosDDTaskParentContext();
+		CHAOS_API FChaosDDTaskParentContext();
 	private:
 		friend class FChaosDDTaskContext;
 		FChaosDDFramePtr Frame;
@@ -148,11 +155,11 @@ namespace ChaosDD::Private
 	// @todo(chaos): ChaosDDFrame should track how many contexts it is referenced by and
 	// assert that it is not active when we end the frame.
 	//
-	class CHAOS_API FChaosDDTaskContext
+	class FChaosDDTaskContext
 	{
 	public:
-		void BeginThread(const FChaosDDTaskParentContext& InParentDDContext);
-		void EndThread();
+		CHAOS_API void BeginThread(const FChaosDDTaskParentContext& InParentDDContext);
+		CHAOS_API void EndThread();
 
 	private:
 		FChaosDDFramePtr PreviousFrame;
@@ -162,11 +169,11 @@ namespace ChaosDD::Private
 	//
 	// A scoped wrapper for FChaosDDTaskContext
 	//
-	class CHAOS_API FChaosDDScopeTaskContext
+	class FChaosDDScopeTaskContext
 	{
 	public:
-		FChaosDDScopeTaskContext(const FChaosDDTaskParentContext& InParentDDContext);
-		~FChaosDDScopeTaskContext();
+		CHAOS_API FChaosDDScopeTaskContext(const FChaosDDTaskParentContext& InParentDDContext);
+		CHAOS_API ~FChaosDDScopeTaskContext();
 
 	private:
 		FChaosDDTaskContext Context;

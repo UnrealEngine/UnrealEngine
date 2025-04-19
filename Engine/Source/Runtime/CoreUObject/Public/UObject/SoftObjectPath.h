@@ -592,7 +592,9 @@ enum class ESoftObjectPathSerializeType : uint8
 	AlwaysSerialize,
 };
 
-class COREUOBJECT_API FSoftObjectPathThreadContext : public TThreadSingleton<FSoftObjectPathThreadContext>
+UE_DECLARE_THREAD_SINGLETON_TLS(class FSoftObjectPathThreadContext, COREUOBJECT_API)
+
+class FSoftObjectPathThreadContext : public TThreadSingleton<FSoftObjectPathThreadContext>
 {
 	friend TThreadSingleton<FSoftObjectPathThreadContext>;
 	friend struct FSoftObjectPathSerializationScope;
@@ -632,7 +634,7 @@ public:
 	 * @param OutCollectType Type of collecting that should be done
 	 * @param Archive The FArchive that is serializing this path if known. If null it will check FUObjectThreadContext
 	 */
-	bool GetSerializationOptions(FName& OutPackageName, FName& OutPropertyName, ESoftObjectPathCollectType& OutCollectType, ESoftObjectPathSerializeType& OutSerializeType, FArchive* Archive = nullptr) const;
+	COREUOBJECT_API bool GetSerializationOptions(FName& OutPackageName, FName& OutPropertyName, ESoftObjectPathCollectType& OutCollectType, ESoftObjectPathSerializeType& OutSerializeType, FArchive* Archive = nullptr) const;
 };
 
 /** Helper class to set and restore serialization options for soft object paths */

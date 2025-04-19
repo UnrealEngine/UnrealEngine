@@ -13,6 +13,8 @@
 
 DEFINE_LOG_CATEGORY(LogUObjectThreadContext);
 
+UE_DEFINE_THREAD_SINGLETON_TLS(FUObjectThreadContext)
+
 FUObjectThreadContext::FUObjectThreadContext()
 : IsRoutingPostLoad(false)
 , IsDeletingLinkers(false)

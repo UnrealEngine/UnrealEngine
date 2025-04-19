@@ -61,6 +61,12 @@
 	#endif
 #endif
 
+#if PHYSICS_THREAD_CONTEXT
+namespace Chaos { class FPhysicsThreadContext; }
+UE_DECLARE_THREAD_SINGLETON_TLS(Chaos::FPhysicsThreadContext, CHAOS_API)
+#endif
+
+
 namespace Chaos
 {
 	// Not intended for external callers, provided here to allow the locks below to record depths
@@ -157,8 +163,9 @@ namespace Chaos
 #define CHAOS_RECORD_LEAVE_WRITE_LOCK Chaos::ThreadingPrivate::DecWriteDepth(this);
 
 #if PHYSICS_THREAD_CONTEXT
+
 /** Debug helper to ensure threading mistakes are caught. Do not use for ship */
-class CHAOS_API FPhysicsThreadContext : public TThreadSingleton<FPhysicsThreadContext>
+class FPhysicsThreadContext : public TThreadSingleton<FPhysicsThreadContext>
 {
 public:
 	bool IsInPhysicsSimContext() const

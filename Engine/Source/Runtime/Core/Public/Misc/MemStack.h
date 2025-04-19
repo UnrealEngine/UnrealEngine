@@ -239,8 +239,9 @@ protected:
 	bool bShouldEnforceAllocMarks = false;
 };
 
+UE_DECLARE_THREAD_SINGLETON_TLS(class FMemStack, CORE_API)
 
-class CORE_API FMemStack : public TThreadSingleton<FMemStack>, public FMemStackBase
+class FMemStack : public TThreadSingleton<FMemStack>, public FMemStackBase
 {
 public:
 	FMemStack()

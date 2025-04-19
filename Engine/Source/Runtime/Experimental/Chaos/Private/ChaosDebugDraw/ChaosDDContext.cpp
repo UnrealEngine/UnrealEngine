@@ -11,6 +11,8 @@ DEFINE_LOG_CATEGORY(LogChaosDD);
 
 #if CHAOS_DEBUG_DRAW
 
+UE_DEFINE_THREAD_SINGLETON_TLS(ChaosDD::Private::FChaosDDContext)
+
 namespace ChaosDD::Private
 {
 	bool bChaosDebugDraw_EnableGlobalQueue = true;

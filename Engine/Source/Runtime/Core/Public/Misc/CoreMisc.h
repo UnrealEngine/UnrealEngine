@@ -257,41 +257,43 @@ public:
  */
 typedef TFunction<void(ELogVerbosity::Type /*Verbosity*/, const TCHAR* /*ExceptionMessage*/, const TCHAR* /*StackMessage*/)> FScriptExceptionHandlerFunc;
 
+UE_DECLARE_THREAD_SINGLETON_TLS(class FScriptExceptionHandler, CORE_API)
+
 /** 
  * Exception handler stack used for script exceptions.
  */
-class CORE_API FScriptExceptionHandler : public TThreadSingleton<FScriptExceptionHandler>
+class FScriptExceptionHandler : public TThreadSingleton<FScriptExceptionHandler>
 {
 public:
 	/**
 	 * Get the exception handler for the current thread
 	 */
-	static FScriptExceptionHandler& Get();
+	static CORE_API FScriptExceptionHandler& Get();
 
 	/**
 	 * Push an exception handler onto the stack
 	 */
-	void PushExceptionHandler(const FScriptExceptionHandlerFunc& InFunc);
+	CORE_API void PushExceptionHandler(const FScriptExceptionHandlerFunc& InFunc);
 
 	/**
 	 * Pop an exception handler from the stack
 	 */
-	void PopExceptionHandler();
+	CORE_API void PopExceptionHandler();
 
 	/**
 	 * Handle an exception using the active exception handler
 	 */
-	void HandleException(ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage);
+	CORE_API void HandleException(ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage);
 
 	/**
 	 * Handler for a script exception that emits an ensure (for warnings or errors)
 	 */
-	static void AssertionExceptionHandler(ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage);
+	static CORE_API void AssertionExceptionHandler(ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage);
 
 	/**
 	 * Handler for a script exception that emits a log message
 	 */
-	static void LoggingExceptionHandler(ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage);
+	static CORE_API void LoggingExceptionHandler(ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage);
 
 private:
 	/**

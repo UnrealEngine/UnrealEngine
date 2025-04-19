@@ -5,6 +5,9 @@
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
+
+UE_DEFINE_THREAD_SINGLETON_TLS(FChaosVDThreadContext)
+
 bool FChaosVDThreadContext::GetCurrentContext(FChaosVDContext& OutContext)
 {
 	if (LocalContextStack.Num() > 0)

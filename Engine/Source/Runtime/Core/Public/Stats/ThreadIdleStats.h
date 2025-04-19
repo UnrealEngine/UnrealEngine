@@ -8,10 +8,18 @@
 
 namespace UE::Stats
 {
+	class FThreadIdleStats;
+}
+
+UE_DECLARE_THREAD_SINGLETON_TLS(UE::Stats::FThreadIdleStats, CORE_API)
+
+namespace UE::Stats
+{
+
 	/**
 	* This is thread-private information about the thread idle stats, which we always collect, even in final builds
 	*/
-	class CORE_API FThreadIdleStats : public TThreadSingleton<FThreadIdleStats>
+	class FThreadIdleStats : public TThreadSingleton<FThreadIdleStats>
 	{
 		friend class TThreadSingleton<FThreadIdleStats>;
 

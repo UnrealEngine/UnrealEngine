@@ -46,8 +46,10 @@ private:
 	TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel> CurrentDataChannel = CVDDC_Default;
 };
 
+UE_DECLARE_THREAD_SINGLETON_TLS(class FChaosVDThreadContext, CHAOS_API)
+
 /** Singleton class that manages the thread local storage used to store CVD Context data */
-class CHAOS_API FChaosVDThreadContext : public TThreadSingleton<FChaosVDThreadContext>
+class FChaosVDThreadContext : public TThreadSingleton<FChaosVDThreadContext>
 {
 public:
 
@@ -62,26 +64,26 @@ public:
 	/** Copies the Current CVD context data into the provided struct
 	 * @return true if the copy was successful
 	 */
-	bool GetCurrentContext(FChaosVDContext& OutContext);
+	CHAOS_API bool GetCurrentContext(FChaosVDContext& OutContext);
 	
 	/** Gets the current CVD context data -
 	 * Don't use of a function that will recursively push new context data as it might invalidate the pointer
 	 * @param Type type of the context we want to get
 	 * @return Ptr to the Current CVD context data if it matches the provided type
 	 */
-	const FChaosVDContext* GetCurrentContext(EChaosVDContextType Type);
+	CHAOS_API const FChaosVDContext* GetCurrentContext(EChaosVDContextType Type);
 	
 	/** Gets the current CVD context data -
 	 * Don't use of a function that will recursively push new context data as it might invalidate the pointer
 	 * @return Ptr to the Current CVD context data
 	 */
-	const FChaosVDContext* GetCurrentContext();
+	CHAOS_API const FChaosVDContext* GetCurrentContext();
 	
 	/** Pushed a new CVD Context data to the local cvd context stack */
-	void PushContext(const FChaosVDContext& InContext);
+	CHAOS_API void PushContext(const FChaosVDContext& InContext);
 	
 	/** Removes the CVD Context data at the top of the local cvd context stack */
-	void PopContext();
+	CHAOS_API void PopContext();
 
 protected:
 	TArray<FChaosVDContext, TInlineAllocator<16>> LocalContextStack;

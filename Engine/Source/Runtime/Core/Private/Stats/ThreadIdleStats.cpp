@@ -8,8 +8,11 @@ UE_TRACE_CHANNEL_DEFINE(ThreadIdleScopeChannel);
 TRACE_CPUPROFILER_EVENT_DECLARE(ThreadIdleScopeTraceEventId);
 #endif
 
+UE_DEFINE_THREAD_SINGLETON_TLS(UE::Stats::FThreadIdleStats)
+
 namespace UE::Stats
 {
+
 	CORE_API FThreadIdleStats::FScopeIdle::FScopeIdle(bool bInIgnore /* = false */)
 		: Start(FPlatformTime::Cycles())
 		, bIgnore(bInIgnore || FThreadIdleStats::Get().bInIdleScope)

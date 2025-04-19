@@ -33,16 +33,18 @@ struct FUObjectSerializeContext;
 
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogUObjectThreadContext, Log, All);
 
-class COREUOBJECT_API FUObjectThreadContext : public TThreadSingleton<FUObjectThreadContext>
+UE_DECLARE_THREAD_SINGLETON_TLS(class FUObjectThreadContext, COREUOBJECT_API)
+
+class FUObjectThreadContext : public TThreadSingleton<FUObjectThreadContext>
 {
 	friend TThreadSingleton<FUObjectThreadContext>;
 
-	FUObjectThreadContext();
-	virtual ~FUObjectThreadContext();
+	COREUOBJECT_API FUObjectThreadContext();
+	COREUOBJECT_API virtual ~FUObjectThreadContext();
 #if WITH_EDITORONLY_DATA
 	// Remove declaration of manual constructors after removing deprecated PackagesMarkedEditorOnlyByOtherPackage
-	FUObjectThreadContext(const FUObjectThreadContext& Other);
-	FUObjectThreadContext(FUObjectThreadContext&& Other);
+	COREUOBJECT_API FUObjectThreadContext(const FUObjectThreadContext& Other);
+	COREUOBJECT_API FUObjectThreadContext(FUObjectThreadContext&& Other);
 #endif
 
 	/** Stack of currently used FObjectInitializers for this thread */
@@ -127,7 +129,7 @@ public:
 
 private:
 	/** Report that the current ObjectInitializer is null. */
-	FObjectInitializer& ReportNull();
+	COREUOBJECT_API FObjectInitializer& ReportNull();
 
 	/** Current serialization context */
 	TRefCountPtr<FUObjectSerializeContext> SerializeContext;
