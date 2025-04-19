@@ -80,8 +80,15 @@ void FDisplayClusterViewportPreview::Update(TSet<const UMeshComponent*>& MeshCom
 	auto UpdatePreviewMeshAndMaterial = [&](
 		FDisplayClusterViewportPreviewMesh& PreviewMeshObj,
 		EDisplayClusterViewportPreviewFlags ChangedMaterialFlag,
-		EDisplayClusterDisplayDeviceMeshType MeshType)
+		EDisplayClusterDisplayDeviceMeshType InMeshType)
 		{
+			EDisplayClusterDisplayDeviceMeshType MeshType = InMeshType;
+			if (!EnumHasAnyFlags(RuntimeFlags, EDisplayClusterViewportPreviewFlags::HasValidPreviewRTT))
+			{
+				// Use mesh without preview.
+				MeshType = EDisplayClusterDisplayDeviceMeshType::DefaultMesh;
+			}
+
 			PreviewMeshObj.Update(Viewport, DisplayDeviceComponent, ViewPointComponent);
 
 			// Update Runtime Flags

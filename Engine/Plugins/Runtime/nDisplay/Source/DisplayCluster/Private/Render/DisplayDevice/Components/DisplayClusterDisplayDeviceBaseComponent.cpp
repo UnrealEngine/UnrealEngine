@@ -142,7 +142,7 @@ void UDisplayClusterDisplayDeviceBaseComponent::OnUpdateDisplayDeviceMeshAndMate
 {
 	using namespace UE::DisplayCluster::DisplayDeviceBaseComponent;
 
-	if (!InMeshComponent || !InMeshMaterialInstance || !ShouldUseDisplayDevice(InViewportPreview.GetConfiguration()))
+	if (!ShouldUseDisplayDevice(InViewportPreview.GetConfiguration()))
 	{
 		return;
 	}
@@ -152,10 +152,16 @@ void UDisplayClusterDisplayDeviceBaseComponent::OnUpdateDisplayDeviceMeshAndMate
 	case EDisplayClusterDisplayDeviceMeshType::PreviewMesh:
 	case EDisplayClusterDisplayDeviceMeshType::PreviewEditableMesh:
 		// Only some of the preview meshes are supported by Techvis
-		ImplUpdatePreviewMeshTechvis(InViewportPreview, *InMeshComponent);
+		if (InMeshComponent)
+		{
+			ImplUpdatePreviewMeshTechvis(InViewportPreview, *InMeshComponent);
+		}
 
 		// Only some of the preview meshes are supported by preview
-		ImplUpdatePreviewMeshMaterialInstanceParameters(InViewportPreview, InMaterialType, *InMeshMaterialInstance);
+		if (InMeshMaterialInstance)
+		{
+			ImplUpdatePreviewMeshMaterialInstanceParameters(InViewportPreview, InMaterialType, *InMeshMaterialInstance);
+		}
 		break;
 
 	default:

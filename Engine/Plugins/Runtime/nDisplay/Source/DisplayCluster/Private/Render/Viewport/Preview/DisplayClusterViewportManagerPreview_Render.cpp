@@ -175,6 +175,14 @@ bool FDisplayClusterViewportManagerPreview::InitializeClusterNodePreview(const E
 							// uvLC viewport is not rendered, but late OCIO is used in FDisplayClusterViewportProxy::ApplyOCIO_RenderThread()
 							FSceneView* View = ViewportPtr->ViewportPreview->CalcSceneView(*ViewFamily, ViewIt.ContextNum);
 
+							if (View == nullptr)
+							{
+								// This viewport is not rendering. Release all textures.
+								// The preview mesh materials associated with them will revert to default materials.
+								// In this case, all invalid viewports will be displayed gray or black.
+								ViewportPtr->ReleaseTextures();
+							}
+
 							// Remove the view that is not used for rendering.
 							if (View && (!ViewIt.IsViewportContextCanBeRendered() || ViewFamily->RenderTarget == nullptr))
 							{
@@ -197,6 +205,9 @@ bool FDisplayClusterViewportManagerPreview::InitializeClusterNodePreview(const E
 						}
 					}
 				}
+
+				// Update viewport preview instances if preview is used and DCRA supports previews:
+				Update();
 
 				return ViewportsViewFamily.Num() > 0;
 			}
