@@ -22,7 +22,7 @@ enum class ERigVMNameOp : uint8
     ContainsNoCase
 };
 
-struct RIGVM_API FRigVMNameOp
+struct FRigVMNameOp
 {
 public:
 
@@ -38,15 +38,15 @@ public:
 		return HashCombine(InName.GetComparisonIndex().ToUnstableInt(), uint32(InName.GetNumber()));
 	}
 	
-	static FRigVMNameOp Concat(const FName& InA, const FName& InB);
-	static FRigVMNameOp Left(const FName& InA, const uint32 InCount);
-	static FRigVMNameOp Right(const FName& InA, const uint32 InCount);
-	static FRigVMNameOp LeftChop(const FName& InA, const uint32 InCount);
-	static FRigVMNameOp RightChop(const FName& InA, const uint32 InCount);
-	static FRigVMNameOp Replace(const FName& InA, const FName& InB, const FName& InC, const ESearchCase::Type InSearchCase);
-    static FRigVMNameOp EndsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
-    static FRigVMNameOp StartsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
-    static FRigVMNameOp Contains(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
+	static RIGVM_API FRigVMNameOp Concat(const FName& InA, const FName& InB);
+	static RIGVM_API FRigVMNameOp Left(const FName& InA, const uint32 InCount);
+	static RIGVM_API FRigVMNameOp Right(const FName& InA, const uint32 InCount);
+	static RIGVM_API FRigVMNameOp LeftChop(const FName& InA, const uint32 InCount);
+	static RIGVM_API FRigVMNameOp RightChop(const FName& InA, const uint32 InCount);
+	static RIGVM_API FRigVMNameOp Replace(const FName& InA, const FName& InB, const FName& InC, const ESearchCase::Type InSearchCase);
+    static RIGVM_API FRigVMNameOp EndsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
+    static RIGVM_API FRigVMNameOp StartsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
+    static RIGVM_API FRigVMNameOp Contains(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
 
 	friend uint32 GetTypeHash(const FRigVMNameOp& Op)
 	{
@@ -106,7 +106,7 @@ private:
 	ERigVMNameOp Type;
 };
 
-class RIGVM_API FRigVMNameCache
+class FRigVMNameCache
 {
 public:
 
@@ -116,22 +116,22 @@ public:
 		BoolCache.Reset();
 	}
 
-	FName Concat(const FName& InA, const FName& InB);
-	FName Left(const FName& InA, const uint32 InCount);
-	FName Right(const FName& InA, const uint32 InCount);
-	FName LeftChop(const FName& InA, const uint32 InCount);
-	FName RightChop(const FName& InA, const uint32 InCount);
-	FName Replace(const FName& InA, const FName& InB, const FName& InC, const ESearchCase::Type InSearchCase);
-	bool EndsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
-	bool StartsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
-	bool Contains(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
+	RIGVM_API FName Concat(const FName& InA, const FName& InB);
+	RIGVM_API FName Left(const FName& InA, const uint32 InCount);
+	RIGVM_API FName Right(const FName& InA, const uint32 InCount);
+	RIGVM_API FName LeftChop(const FName& InA, const uint32 InCount);
+	RIGVM_API FName RightChop(const FName& InA, const uint32 InCount);
+	RIGVM_API FName Replace(const FName& InA, const FName& InB, const FName& InC, const ESearchCase::Type InSearchCase);
+	RIGVM_API bool EndsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
+	RIGVM_API bool StartsWith(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
+	RIGVM_API bool Contains(const FName& InA, const FName& InB, const ESearchCase::Type InSearchCase);
 
 	const TMap<FRigVMNameOp, FName>& GetNameCache() const { return NameCache; }
 	const TMap<FRigVMNameOp, bool>&  GetBoolCache() const { return BoolCache; }
-	TArray<FRigVMNameOp> GetNameOps() const;
-	TArray<FName> GetNameValues() const;
-	TArray<FRigVMNameOp> GetBoolOps() const;
-	TArray<bool> GetBoolValues() const;
+	RIGVM_API TArray<FRigVMNameOp> GetNameOps() const;
+	RIGVM_API TArray<FName> GetNameValues() const;
+	RIGVM_API TArray<FRigVMNameOp> GetBoolOps() const;
+	RIGVM_API TArray<bool> GetBoolValues() const;
 
 private:
 

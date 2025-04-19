@@ -7,7 +7,7 @@
 #include "RigVMFunction_MathBox.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Math|Box", MenuDescSuffix="(Box)"))
-struct RIGVM_API FRigVMFunction_MathBoxBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathBoxBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
@@ -16,7 +16,7 @@ struct RIGVM_API FRigVMFunction_MathBoxBase : public FRigVMFunction_MathBase
  * Returns bounding box of the given array of positions
  */
 USTRUCT(meta = (DisplayName = "Box from Array", TemplateName = "ArrayBounds,CreateBox,CreateBoundingBox,NewBox,NewBoundingBoxMakeBox,MakeBoundingBox,BoundingBox,Bbox,Bounds"))
-struct RIGVM_API FRigVMFunction_MathBoxFromArray : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxFromArray : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -28,7 +28,7 @@ struct RIGVM_API FRigVMFunction_MathBoxFromArray : public FRigVMFunction_MathBox
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Array;
@@ -53,7 +53,7 @@ struct RIGVM_API FRigVMFunction_MathBoxFromArray : public FRigVMFunction_MathBox
  * Returns true if the box has any content / is valid
  */
 USTRUCT(meta = (DisplayName = "Is Box Valid", TemplateName = "IsValid,HasVolume,ContainsPoints,Bounds,BoundingBox,Bbox"))
-struct RIGVM_API FRigVMFunction_MathBoxIsValid : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxIsValid : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -65,7 +65,7 @@ struct RIGVM_API FRigVMFunction_MathBoxIsValid : public FRigVMFunction_MathBoxBa
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -78,7 +78,7 @@ struct RIGVM_API FRigVMFunction_MathBoxIsValid : public FRigVMFunction_MathBoxBa
  * Returns the center of a bounding box
  */
 USTRUCT(meta = (DisplayName = "Get Box Center", TemplateName = "Middle,Origin,Bounds,BoundingBox,Bbox"))
-struct RIGVM_API FRigVMFunction_MathBoxGetCenter : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxGetCenter : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -90,7 +90,7 @@ struct RIGVM_API FRigVMFunction_MathBoxGetCenter : public FRigVMFunction_MathBox
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -103,7 +103,7 @@ struct RIGVM_API FRigVMFunction_MathBoxGetCenter : public FRigVMFunction_MathBox
  * Returns the size of a bounding box
  */
 USTRUCT(meta = (DisplayName = "Get Box Size", TemplateName = "Middle,Origin,Bounds,BoundingBox,Bbox"))
-struct RIGVM_API FRigVMFunction_MathBoxGetSize : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxGetSize : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -115,7 +115,7 @@ struct RIGVM_API FRigVMFunction_MathBoxGetSize : public FRigVMFunction_MathBoxBa
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -133,7 +133,7 @@ struct RIGVM_API FRigVMFunction_MathBoxGetSize : public FRigVMFunction_MathBoxBa
  * Move the box by a certain amount 
  */
 USTRUCT(meta = (DisplayName = "Shift Box", TemplateName = "Bbox,Translate,Move,BoundingBox"))
-struct RIGVM_API FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -145,7 +145,7 @@ struct RIGVM_API FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -162,7 +162,7 @@ struct RIGVM_API FRigVMFunction_MathBoxShift : public FRigVMFunction_MathBoxBase
  * Moves the center of the box to a new location
  */
 USTRUCT(meta = (DisplayName = "Move Box To", TemplateName = "Bbox,Translate,Move,BoundingBox"))
-struct RIGVM_API FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -174,7 +174,7 @@ struct RIGVM_API FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBas
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -191,7 +191,7 @@ struct RIGVM_API FRigVMFunction_MathBoxMoveTo : public FRigVMFunction_MathBoxBas
  * Expands the size of the box by a given amount
  */
 USTRUCT(meta = (DisplayName = "Expand Box", TemplateName = "Bbox,Scale,Grow,Shrink,BoundingBox"))
-struct RIGVM_API FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -203,7 +203,7 @@ struct RIGVM_API FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBas
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -220,7 +220,7 @@ struct RIGVM_API FRigVMFunction_MathBoxExpand : public FRigVMFunction_MathBoxBas
  * Transforms the box by a given transform
  */
 USTRUCT(meta = (DisplayName = "Transform Box", TemplateName = "Bbox,BoundingBox"))
-struct RIGVM_API FRigVMFunction_MathBoxTransform : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxTransform : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -232,7 +232,7 @@ struct RIGVM_API FRigVMFunction_MathBoxTransform : public FRigVMFunction_MathBox
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -248,7 +248,7 @@ struct RIGVM_API FRigVMFunction_MathBoxTransform : public FRigVMFunction_MathBox
  * Returns the distance to a given box
  */
 USTRUCT(meta = (DisplayName = "Get Distance to Box", TemplateName = "Bbox,Closest,BoundingBox"))
-struct RIGVM_API FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -263,7 +263,7 @@ struct RIGVM_API FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathB
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -286,7 +286,7 @@ struct RIGVM_API FRigVMFunction_MathBoxGetDistance : public FRigVMFunction_MathB
  * Returns true if a point is inside a given box
  */
 USTRUCT(meta = (DisplayName = "Is Inside Box", TemplateName = "Bbox,Contains,Encompasses,BoundingBox"))
-struct RIGVM_API FRigVMFunction_MathBoxIsInside : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxIsInside : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -299,7 +299,7 @@ struct RIGVM_API FRigVMFunction_MathBoxIsInside : public FRigVMFunction_MathBoxB
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -316,7 +316,7 @@ struct RIGVM_API FRigVMFunction_MathBoxIsInside : public FRigVMFunction_MathBoxB
  * Returns the volume of a given box
  */
 USTRUCT(meta = (DisplayName = "Get Box Volume", TemplateName = "Bbox,BoundingBox"))
-struct RIGVM_API FRigVMFunction_MathBoxGetVolume : public FRigVMFunction_MathBoxBase
+struct FRigVMFunction_MathBoxGetVolume : public FRigVMFunction_MathBoxBase
 {
 	GENERATED_BODY()
 
@@ -328,7 +328,7 @@ struct RIGVM_API FRigVMFunction_MathBoxGetVolume : public FRigVMFunction_MathBox
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;

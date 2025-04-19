@@ -9,7 +9,7 @@ struct FRigVMTrait;
 class UScriptStruct;
 struct FRigVMMemoryHandle;
 
-class RIGVM_API FRigVMTraitScope
+class FRigVMTraitScope
 {
 public:
 	FRigVMTraitScope()

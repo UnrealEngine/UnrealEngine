@@ -45,7 +45,7 @@ enum class ERigVMAnimEasingType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMFourPointBezier
+struct FRigVMFourPointBezier
 {
 	GENERATED_BODY()
 
@@ -68,7 +68,7 @@ struct RIGVM_API FRigVMFourPointBezier
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMMirrorSettings
+struct FRigVMMirrorSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -94,8 +94,8 @@ struct RIGVM_API FRigVMMirrorSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, DisplayName = "Replace")
 	FString ReplaceString;
 
-	FTransform MirrorTransform(const FTransform& InTransform) const;
-	FVector MirrorVector(const FVector& InVector) const;
+	RIGVM_API FTransform MirrorTransform(const FTransform& InTransform) const;
+	RIGVM_API FVector MirrorVector(const FVector& InVector) const;
 };
 
 UENUM(meta = (RigVMTypeAllowed))
@@ -106,7 +106,7 @@ enum class ERigVMSimPointIntegrateType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMSimPoint
+struct FRigVMSimPoint
 {
 	GENERATED_BODY()
 
@@ -157,25 +157,25 @@ struct RIGVM_API FRigVMSimPoint
 	UPROPERTY(EditAnywhere, Category=Simulation)
 	FVector LinearVelocity;
 
-	FRigVMSimPoint IntegrateVerlet(const FVector& InForce, float InBlend, float InDeltaTime) const;
-	FRigVMSimPoint IntegrateSemiExplicitEuler(const FVector& InForce, float InDeltaTime) const;
+	RIGVM_API FRigVMSimPoint IntegrateVerlet(const FVector& InForce, float InBlend, float InDeltaTime) const;
+	RIGVM_API FRigVMSimPoint IntegrateSemiExplicitEuler(const FVector& InForce, float InDeltaTime) const;
 };
 
-class RIGVM_API FRigVMMathLibrary
+class FRigVMMathLibrary
 {
 public:
-	static float AngleBetween(const FVector& A, const FVector& B);
-	static void FourPointBezier(const FVector& A, const FVector& B, const FVector& C, const FVector& D, float T, FVector& OutPosition, FVector& OutTangent);
-	static void FourPointBezier(const FRigVMFourPointBezier& Bezier, float T, FVector& OutPosition, FVector& OutTangent);
-	static float EaseFloat(float Value, ERigVMAnimEasingType Type);
-	static FTransform LerpTransform(const FTransform& A, const FTransform& B, float T);
-	static FVector ClampSpatially(const FVector& Value, EAxis::Type Axis, ERigVMClampSpatialMode::Type Type, float Minimum, float Maximum, FTransform Space);
-	static FQuat FindQuatBetweenVectors(const FVector& A, const FVector& B);
-	static FQuat FindQuatBetweenNormals(const FVector& A, const FVector& B);
+	static RIGVM_API float AngleBetween(const FVector& A, const FVector& B);
+	static RIGVM_API void FourPointBezier(const FVector& A, const FVector& B, const FVector& C, const FVector& D, float T, FVector& OutPosition, FVector& OutTangent);
+	static RIGVM_API void FourPointBezier(const FRigVMFourPointBezier& Bezier, float T, FVector& OutPosition, FVector& OutTangent);
+	static RIGVM_API float EaseFloat(float Value, ERigVMAnimEasingType Type);
+	static RIGVM_API FTransform LerpTransform(const FTransform& A, const FTransform& B, float T);
+	static RIGVM_API FVector ClampSpatially(const FVector& Value, EAxis::Type Axis, ERigVMClampSpatialMode::Type Type, float Minimum, float Maximum, FTransform Space);
+	static RIGVM_API FQuat FindQuatBetweenVectors(const FVector& A, const FVector& B);
+	static RIGVM_API FQuat FindQuatBetweenNormals(const FVector& A, const FVector& B);
 
 	// See - "Computing Euler angles from a rotation matrix" by Gregory G. Slabaugh
 	// Each spatial orientation can be mapped to two equivalent euler angles within range (-180, 180)
-	static FVector GetEquivalentEulerAngle(const FVector& InEulerAngle, const EEulerRotationOrder& InOrder);
+	static RIGVM_API FVector GetEquivalentEulerAngle(const FVector& InEulerAngle, const EEulerRotationOrder& InOrder);
 	
-	static FVector& ChooseBetterEulerAngleForAxisFilter(const FVector& Base, FVector& A, FVector& B);
+	static RIGVM_API FVector& ChooseBetterEulerAngleForAxisFilter(const FVector& Base, FVector& A, FVector& B);
 };

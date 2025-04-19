@@ -9,7 +9,7 @@
  * Converts frames to seconds based on the current frame rate
  */
 USTRUCT(meta=(DisplayName="Frames to Seconds", Varying))
-struct RIGVM_API FRigVMFunction_FramesToSeconds : public FRigVMFunction_AnimBase
+struct FRigVMFunction_FramesToSeconds : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 	
@@ -19,7 +19,7 @@ struct RIGVM_API FRigVMFunction_FramesToSeconds : public FRigVMFunction_AnimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	float Frames;
@@ -32,7 +32,7 @@ struct RIGVM_API FRigVMFunction_FramesToSeconds : public FRigVMFunction_AnimBase
  * Converts seconds to frames based on the current frame rate
  */
 USTRUCT(meta=(DisplayName="Seconds to Frames", Varying))
-struct RIGVM_API FRigVMFunction_SecondsToFrames : public FRigVMFunction_AnimBase
+struct  FRigVMFunction_SecondsToFrames : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 	
@@ -42,7 +42,7 @@ struct RIGVM_API FRigVMFunction_SecondsToFrames : public FRigVMFunction_AnimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	float Seconds;

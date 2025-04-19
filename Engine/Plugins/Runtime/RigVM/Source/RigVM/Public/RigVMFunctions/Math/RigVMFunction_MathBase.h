@@ -7,7 +7,7 @@
 #include "RigVMFunction_MathBase.generated.h"
 
 USTRUCT(meta=(Abstract, NodeColor = "0.05 0.25 0.05"))
-struct RIGVM_API FRigVMFunction_MathBase : public FRigVMStruct
+struct FRigVMFunction_MathBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 
@@ -15,7 +15,7 @@ struct RIGVM_API FRigVMFunction_MathBase : public FRigVMStruct
 };
 
 USTRUCT(meta=(Abstract, NodeColor = "0.05 0.25 0.05"))
-struct RIGVM_API FRigVMFunction_MathMutableBase : public FRigVMStructMutable
+struct FRigVMFunction_MathMutableBase : public FRigVMStructMutable
 {
 	GENERATED_BODY()
 

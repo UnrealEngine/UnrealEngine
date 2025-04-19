@@ -6,7 +6,7 @@
 #include "RigVMDefines.h"
 
 #if UE_RIGVM_DEBUG_TYPEINDEX
-class RIGVM_API TRigVMTypeIndex
+class TRigVMTypeIndex
 {
 public:
 

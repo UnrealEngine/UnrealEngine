@@ -37,14 +37,14 @@ typedef TMap<FName, TRigVMTypeIndex> FRigVMTemplateTypeMap;
 DECLARE_DELEGATE_RetVal_TwoParams(FRigVMTemplateTypeMap, FRigVMTemplate_NewArgumentTypeDelegate, const FName& /* InArgumentName */, TRigVMTypeIndex /* InTypeIndexToAdd */);
 DECLARE_DELEGATE_RetVal(FRigVMDispatchFactory*, FRigVMTemplate_GetDispatchFactoryDelegate);
 
-struct RIGVM_API FRigVMTemplateDelegates
+struct FRigVMTemplateDelegates
 {
 	FRigVMTemplate_NewArgumentTypeDelegate NewArgumentTypeDelegate;
 	FRigVMTemplate_GetDispatchFactoryDelegate GetDispatchFactoryDelegate;
 };
 
 USTRUCT()
-struct RIGVM_API FRigVMTemplateArgumentType
+struct FRigVMTemplateArgumentType
 {
 	GENERATED_BODY()
 
@@ -62,7 +62,7 @@ struct RIGVM_API FRigVMTemplateArgumentType
 		CPPTypeObject = RigVMTypeUtils::GetWildCardCPPTypeObject();
 	}
 
-	FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject = nullptr);
+	RIGVM_API FRigVMTemplateArgumentType(const FName& InCPPType, UObject* InCPPTypeObject = nullptr);
 	
 	FRigVMTemplateArgumentType(UClass* InClass, RigVMTypeUtils::EClassArgType InClassArgType = RigVMTypeUtils::EClassArgType::AsObject)
 	: CPPType(*RigVMTypeUtils::CPPTypeFromObject(InClass, InClassArgType))
@@ -102,7 +102,7 @@ struct RIGVM_API FRigVMTemplateArgumentType
 		return CPPType != InOther.CPPType;
 	}
 
-	RIGVM_API friend FORCEINLINE uint32 GetTypeHash(const FRigVMTemplateArgumentType& InType)
+	friend FORCEINLINE uint32 GetTypeHash(const FRigVMTemplateArgumentType& InType)
 	{
 		return GetTypeHash(InType.CPPType.ToString());
 	}
@@ -154,7 +154,7 @@ struct RIGVM_API FRigVMTemplateArgumentType
  * The template argument represents a single parameter
  * in a function call and all of its possible types
  */
-struct RIGVM_API FRigVMTemplateArgument
+struct FRigVMTemplateArgument
 {
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FTypeFilter, const TRigVMTypeIndex&);
 	
@@ -192,12 +192,12 @@ struct RIGVM_API FRigVMTemplateArgument
 	};
 
 	// default constructor
-	FRigVMTemplateArgument();
+	RIGVM_API FRigVMTemplateArgument();
 
-	FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection);
-	FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection, TRigVMTypeIndex InType);
-	FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection, const TArray<TRigVMTypeIndex>& InTypeIndices);
-	FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection, const TArray<ETypeCategory>& InTypeCategories, TFunction<bool(const TRigVMTypeIndex&)> InFilterType = nullptr);
+	RIGVM_API FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection);
+	RIGVM_API FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection, TRigVMTypeIndex InType);
+	RIGVM_API FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection, const TArray<TRigVMTypeIndex>& InTypeIndices);
+	RIGVM_API FRigVMTemplateArgument(const FName& InName, ERigVMPinDirection InDirection, const TArray<ETypeCategory>& InTypeCategories, TFunction<bool(const TRigVMTypeIndex&)> InFilterType = nullptr);
 
 	// returns the name of the argument
 	const FName& GetName() const { return Name; }
@@ -207,24 +207,24 @@ struct RIGVM_API FRigVMTemplateArgument
 
 #if WITH_EDITOR
 	// returns true if this argument supports a given type across a set of permutations
-	bool SupportsTypeIndex(TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr, const bool bLockRegistry = true) const;
-	bool SupportsTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr) const;
+	RIGVM_API bool SupportsTypeIndex(TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr, const bool bLockRegistry = true) const;
+	RIGVM_API bool SupportsTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr) const;
 #endif
 
 	// returns the flat list of types (including duplicates) of this argument
-	void GetAllTypes(TArray<TRigVMTypeIndex>& OutTypes, const bool bLockRegistry = true) const;
-	void GetAllTypes_NoLock(TArray<TRigVMTypeIndex>& OutTypes) const;
+	RIGVM_API void GetAllTypes(TArray<TRigVMTypeIndex>& OutTypes, const bool bLockRegistry = true) const;
+	RIGVM_API void GetAllTypes_NoLock(TArray<TRigVMTypeIndex>& OutTypes) const;
 
-	TRigVMTypeIndex GetTypeIndex(const int32 InIndex, const bool bLockRegistry = true) const;
-	TRigVMTypeIndex GetTypeIndex_NoLock(const int32 InIndex) const;
-	TOptional<TRigVMTypeIndex> TryToGetTypeIndex(const int32 InIndex, const bool bLockRegistry = true) const;
-	TOptional<TRigVMTypeIndex> TryToGetTypeIndex_NoLock(const int32 InIndex) const;
-	int32 GetNumTypes() const;
-	int32 GetNumTypes_NoLock() const;
-	void AddTypeIndex(const TRigVMTypeIndex InTypeIndex);
-	void RemoveType(const int32 InIndex);
-	void ForEachType(TFunction<bool(const TRigVMTypeIndex InType)>&& InCallback) const;
-	int32 FindTypeIndex(const TRigVMTypeIndex InTypeIndex) const;
+	RIGVM_API TRigVMTypeIndex GetTypeIndex(const int32 InIndex, const bool bLockRegistry = true) const;
+	RIGVM_API TRigVMTypeIndex GetTypeIndex_NoLock(const int32 InIndex) const;
+	RIGVM_API TOptional<TRigVMTypeIndex> TryToGetTypeIndex(const int32 InIndex, const bool bLockRegistry = true) const;
+	RIGVM_API TOptional<TRigVMTypeIndex> TryToGetTypeIndex_NoLock(const int32 InIndex) const;
+	RIGVM_API int32 GetNumTypes() const;
+	RIGVM_API int32 GetNumTypes_NoLock() const;
+	RIGVM_API void AddTypeIndex(const TRigVMTypeIndex InTypeIndex);
+	RIGVM_API void RemoveType(const int32 InIndex);
+	RIGVM_API void ForEachType(TFunction<bool(const TRigVMTypeIndex InType)>&& InCallback) const;
+	RIGVM_API int32 FindTypeIndex(const TRigVMTypeIndex InTypeIndex) const;
 
 	template <typename Predicate>
 	int32 IndexOfByPredicate(Predicate Pred) const
@@ -260,30 +260,30 @@ struct RIGVM_API FRigVMTemplateArgument
 	}
 
 	// returns an array of all of the supported types
-	TArray<TRigVMTypeIndex> GetSupportedTypeIndices(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	RIGVM_API TArray<TRigVMTypeIndex> GetSupportedTypeIndices(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
 	// returns an array of all supported types as strings. this is used for automated testing only.
-	TArray<FString> GetSupportedTypeStrings(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	RIGVM_API TArray<FString> GetSupportedTypeStrings(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 	
 	// returns true if an argument is singleton (same type for all variants)
-	bool IsSingleton(const TArray<int32>& InPermutationIndices = TArray<int32>(), const bool bLockRegistry = true) const;
-	bool IsSingleton_NoLock(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	RIGVM_API bool IsSingleton(const TArray<int32>& InPermutationIndices = TArray<int32>(), const bool bLockRegistry = true) const;
+	RIGVM_API bool IsSingleton_NoLock(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
 	// returns true if this argument is an execute
-	bool IsExecute() const;
-	bool IsExecute_NoLock(const FRigVMRegistry_NoLock& InRegistry) const;
+	RIGVM_API bool IsExecute() const;
+	RIGVM_API bool IsExecute_NoLock(const FRigVMRegistry_NoLock& InRegistry) const;
 	
 	// returns true if the argument uses an array container
-	EArrayType GetArrayType(const bool bLockRegistry = true) const;
-	EArrayType GetArrayType_NoLock() const;
+	RIGVM_API EArrayType GetArrayType(const bool bLockRegistry = true) const;
+	RIGVM_API EArrayType GetArrayType_NoLock() const;
 
 	RIGVM_API friend uint32 GetTypeHash_NoLock(const FRigVMTemplateArgument& InArgument);
 
 #if WITH_EDITOR
 	// Get the map of types to permutation indices
-	const TArray<int32>& GetPermutations(const TRigVMTypeIndex InType, bool bLockRegistry = true) const;
-	const TArray<int32>& GetPermutations_NoLock(const TRigVMTypeIndex InType) const;
-	void InvalidatePermutations(const TRigVMTypeIndex InType);
+	RIGVM_API const TArray<int32>& GetPermutations(const TRigVMTypeIndex InType, bool bLockRegistry = true) const;
+	RIGVM_API const TArray<int32>& GetPermutations_NoLock(const TRigVMTypeIndex InType) const;
+	RIGVM_API void InvalidatePermutations(const TRigVMTypeIndex InType);
 #endif
 
 protected:
@@ -303,19 +303,19 @@ protected:
 	mutable TOptional<EArrayType> CachedArrayType;
 
 	// constructor from a property. this forces the type to be created
-	FRigVMTemplateArgument(FProperty* InProperty, FRigVMRegistry_NoLock& InRegistry);
+	RIGVM_API FRigVMTemplateArgument(FProperty* InProperty, FRigVMRegistry_NoLock& InRegistry);
 
 	// static make function using a lock to create it
-	static FRigVMTemplateArgument Make(FProperty* InProperty);
+	static RIGVM_API FRigVMTemplateArgument Make(FProperty* InProperty);
 
 	// static make function using a lock to create it
-	static FRigVMTemplateArgument Make_NoLock(FProperty* InProperty);
-	static FRigVMTemplateArgument Make_NoLock(FProperty* InProperty, FRigVMRegistry_NoLock& InRegistry);
+	static RIGVM_API FRigVMTemplateArgument Make_NoLock(FProperty* InProperty);
+	static RIGVM_API FRigVMTemplateArgument Make_NoLock(FProperty* InProperty, FRigVMRegistry_NoLock& InRegistry);
 
-	void EnsureValidExecuteType_NoLock(FRigVMRegistry_NoLock& InRegistry);
+	RIGVM_API void EnsureValidExecuteType_NoLock(FRigVMRegistry_NoLock& InRegistry);
 
 #if WITH_EDITOR
-	void UpdateTypeToPermutationsSlow();
+	RIGVM_API void UpdateTypeToPermutationsSlow();
 #endif
 
 	friend struct FRigVMTemplate;
@@ -363,7 +363,7 @@ private:
  * FRigVMTemplateArgumentInfo 
  */
 
-struct RIGVM_API FRigVMTemplateArgumentInfo
+struct FRigVMTemplateArgumentInfo
 {
 	using ArgumentCallback = TFunction<FRigVMTemplateArgument(const FName /*InName*/, ERigVMPinDirection /*InDirection*/)>;
 	using TypeFilterCallback = TFunction<bool(const TRigVMTypeIndex& InNewType)>;
@@ -372,19 +372,19 @@ struct RIGVM_API FRigVMTemplateArgumentInfo
 	ERigVMPinDirection Direction = ERigVMPinDirection::Invalid;
 	TFunction<FRigVMTemplateArgument(const FName /*InName*/, ERigVMPinDirection /*InDirection*/)> FactoryCallback = [](const FName, ERigVMPinDirection) { return FRigVMTemplateArgument(); };
 	
-	FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, TRigVMTypeIndex InTypeIndex);
-	FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, const TArray<TRigVMTypeIndex>& InTypeIndices);
-	FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, const TArray<FRigVMTemplateArgument::ETypeCategory>& InTypeCategories, TypeFilterCallback InTypeFilter = nullptr);
-	FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection);
-	FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, ArgumentCallback&& InCallback);
+	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, TRigVMTypeIndex InTypeIndex);
+	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, const TArray<TRigVMTypeIndex>& InTypeIndices);
+	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, const TArray<FRigVMTemplateArgument::ETypeCategory>& InTypeCategories, TypeFilterCallback InTypeFilter = nullptr);
+	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection);
+	RIGVM_API FRigVMTemplateArgumentInfo(const FName InName, ERigVMPinDirection InDirection, ArgumentCallback&& InCallback);
 
-	FRigVMTemplateArgument GetArgument() const;
+	RIGVM_API FRigVMTemplateArgument GetArgument() const;
 	
-	static FName ComputeTemplateNotation(
+	static RIGVM_API FName ComputeTemplateNotation(
 		const FName InTemplateName,
 		const TArray<FRigVMTemplateArgumentInfo>& InInfos);
 	
-	static TArray<TRigVMTypeIndex> GetTypesFromCategories(
+	static RIGVM_API TArray<TRigVMTypeIndex> GetTypesFromCategories(
 		const TArray<FRigVMTemplateArgument::ETypeCategory>& InTypeCategories,
 		const FRigVMTemplateArgument::FTypeFilter& InTypeFilter = {});	
 };
@@ -395,7 +395,7 @@ struct RIGVM_API FRigVMTemplateArgumentInfo
  * to build polymorphic nodes (RigVMTemplateNode) that can
  * take on any of the permutations supported by the template.
  */
-struct RIGVM_API FRigVMTemplate
+struct FRigVMTemplate
 {
 public:
 
@@ -403,151 +403,151 @@ public:
 	typedef TPair<FName, TRigVMTypeIndex> FTypePair;
 
 	// Default constructor
-	FRigVMTemplate();
+	RIGVM_API FRigVMTemplate();
 
 	// returns true if this is a valid template
-	bool IsValid() const;
+	RIGVM_API bool IsValid() const;
 
 	// Returns the notation of this template
-	const FName& GetNotation() const;
+	RIGVM_API const FName& GetNotation() const;
 
 	// Returns the name of the template
-	FName GetName() const;
+	RIGVM_API FName GetName() const;
 
 	// Returns the name to use for a node
-	FName GetNodeName() const;
+	RIGVM_API FName GetNodeName() const;
 
 	// returns true if this template can merge another one
-	bool Merge(const FRigVMTemplate& InOther);
+	RIGVM_API bool Merge(const FRigVMTemplate& InOther);
 
 	// returns the number of args of this template
-	int32 NumArguments() const { return Arguments.Num(); }
+	RIGVM_API int32 NumArguments() const { return Arguments.Num(); }
 
 	// returns an argument for a given index
 	const FRigVMTemplateArgument* GetArgument(int32 InIndex) const { return &Arguments[InIndex]; }
 
 	// returns an argument given a name (or nullptr)
-	const FRigVMTemplateArgument* FindArgument(const FName& InArgumentName) const;
+	RIGVM_API const FRigVMTemplateArgument* FindArgument(const FName& InArgumentName) const;
 
 	// returns the number of args of this template
-	int32 NumExecuteArguments(const FRigVMDispatchContext& InContext) const;
+	RIGVM_API int32 NumExecuteArguments(const FRigVMDispatchContext& InContext) const;
 
 	// returns an argument for a given index
-	const FRigVMExecuteArgument* GetExecuteArgument(int32 InIndex, const FRigVMDispatchContext& InContext) const;
+	RIGVM_API const FRigVMExecuteArgument* GetExecuteArgument(int32 InIndex, const FRigVMDispatchContext& InContext) const;
 
 	// returns an argument given a name (or nullptr)
-	const FRigVMExecuteArgument* FindExecuteArgument(const FName& InArgumentName, const FRigVMDispatchContext& InContext) const;
+	RIGVM_API const FRigVMExecuteArgument* FindExecuteArgument(const FName& InArgumentName, const FRigVMDispatchContext& InContext) const;
 
 	// returns the top level execute context struct this template uses
-	const UScriptStruct* GetExecuteContextStruct(bool bLockRegistry = true) const;
+	RIGVM_API const UScriptStruct* GetExecuteContextStruct(bool bLockRegistry = true) const;
 
 	// returns true if this template supports a given execute context struct
-	bool SupportsExecuteContextStruct(const UScriptStruct* InExecuteContextStruct) const;
+	RIGVM_API bool SupportsExecuteContextStruct(const UScriptStruct* InExecuteContextStruct) const;
 
 #if WITH_EDITOR
 	// returns true if a given arg supports a type
-	bool ArgumentSupportsTypeIndex(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr) const;
+	RIGVM_API bool ArgumentSupportsTypeIndex(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr) const;
 #endif
 
 	// returns the number of permutations supported by this template
 	int32 NumPermutations() const { return Permutations.Num(); }
 
 	// returns the first / primary permutation of the template
-	const FRigVMFunction* GetPrimaryPermutation(bool bLockRegistry = true) const;
+	RIGVM_API const FRigVMFunction* GetPrimaryPermutation(bool bLockRegistry = true) const;
 
 	// returns a permutation given an index
-	const FRigVMFunction* GetPermutation(int32 InIndex, bool bLockRegistry = true) const;
+	RIGVM_API const FRigVMFunction* GetPermutation(int32 InIndex, bool bLockRegistry = true) const;
 
 	// returns a permutation given an index and creates it using the backing factory if needed
-	const FRigVMFunction* GetOrCreatePermutation(int32 InIndex, bool bLockRegistry = true);
+	RIGVM_API const FRigVMFunction* GetOrCreatePermutation(int32 InIndex, bool bLockRegistry = true);
 
 	// returns true if a given function is a permutation of this template
-	bool ContainsPermutation(const FRigVMFunction* InPermutation, bool bLockRegistry = true) const;
-	bool ContainsPermutation_NoLock(const FRigVMFunction* InPermutation) const;
+	RIGVM_API bool ContainsPermutation(const FRigVMFunction* InPermutation, bool bLockRegistry = true) const;
+	RIGVM_API bool ContainsPermutation_NoLock(const FRigVMFunction* InPermutation) const;
 
 	// returns the index of the permutation within the template of a given function (or INDEX_NONE)
-	int32 FindPermutation(const FRigVMFunction* InPermutation) const;
+	RIGVM_API int32 FindPermutation(const FRigVMFunction* InPermutation) const;
 
 	// returns the index of the permutation within the template of a given set of types
-	int32 FindPermutation(const FTypeMap& InTypes, bool bLockRegistry = true) const;
+	RIGVM_API int32 FindPermutation(const FTypeMap& InTypes, bool bLockRegistry = true) const;
 
 	// returns true if the template was able to resolve to single permutation
-	bool FullyResolve(FTypeMap& InOutTypes, int32& OutPermutationIndex, bool bLockRegistry = true) const;
+	RIGVM_API bool FullyResolve(FTypeMap& InOutTypes, int32& OutPermutationIndex, bool bLockRegistry = true) const;
 
 	// returns true if the template was able to resolve to at least one permutation
-	bool Resolve(FTypeMap& InOutTypes, TArray<int32> & OutPermutationIndices, bool bAllowFloatingPointCasts, bool bLockRegistry = true) const;
+	RIGVM_API bool Resolve(FTypeMap& InOutTypes, TArray<int32> & OutPermutationIndices, bool bAllowFloatingPointCasts, bool bLockRegistry = true) const;
 
 	// Will return the hash of the input type map, if it is a valid type map. Otherwise, will return 0.
 	// It is only a valid type map if it includes all arguments, and non of the types is a wildcard.
-	uint32 GetTypesHashFromTypes(const FTypeMap& InTypes) const;
+	RIGVM_API uint32 GetTypesHashFromTypes(const FTypeMap& InTypes) const;
 
 	// returns true if the template was able to resolve to at least one permutation
-	bool ContainsPermutation(const FTypeMap& InTypes, bool bLockRegistry = true) const;
-	bool ContainsPermutation_NoLock(const FTypeMap& InTypes) const;
+	RIGVM_API bool ContainsPermutation(const FTypeMap& InTypes, bool bLockRegistry = true) const;
+	RIGVM_API bool ContainsPermutation_NoLock(const FTypeMap& InTypes) const;
 
 	// returns true if the template can resolve an argument to a new type
-	bool ResolveArgument(const FName& InArgumentName, const TRigVMTypeIndex InTypeIndex, FTypeMap& InOutTypes, bool bLockRegistry = true) const;
+	RIGVM_API bool ResolveArgument(const FName& InArgumentName, const TRigVMTypeIndex InTypeIndex, FTypeMap& InOutTypes, bool bLockRegistry = true) const;
 
 	// returns the types for a specific permutation
-	FRigVMTemplateTypeMap GetTypesForPermutation(const int32 InPermutationIndex, const bool bLockRegistry = true) const;
-	FRigVMTemplateTypeMap GetTypesForPermutation_NoLock(const int32 InPermutationIndex) const;
+	RIGVM_API FRigVMTemplateTypeMap GetTypesForPermutation(const int32 InPermutationIndex, const bool bLockRegistry = true) const;
+	RIGVM_API FRigVMTemplateTypeMap GetTypesForPermutation_NoLock(const int32 InPermutationIndex) const;
 
 	// returns true if a given argument is valid for a template
-	static bool IsValidArgumentForTemplate(const ERigVMPinDirection InDirection);
+	static RIGVM_API bool IsValidArgumentForTemplate(const ERigVMPinDirection InDirection);
 
 	// returns the prefix for an argument in the notation
-	static const FString& GetDirectionPrefix(const ERigVMPinDirection InDirection);
+	static RIGVM_API const FString& GetDirectionPrefix(const ERigVMPinDirection InDirection);
 
 	// returns the notation of an argument
-	static FString GetArgumentNotation(const FName InName, const ERigVMPinDirection InDirection);
+	static RIGVM_API FString GetArgumentNotation(const FName InName, const ERigVMPinDirection InDirection);
 
 	// recomputes the notation from its arguments
-	void ComputeNotationFromArguments(const FString& InTemplateName);
+	RIGVM_API void ComputeNotationFromArguments(const FString& InTemplateName);
 
 	// returns an array of structs in the inheritance order of a given struct
-	static TArray<UStruct*> GetSuperStructs(UStruct* InStruct, bool bIncludeLeaf = true);
+	static RIGVM_API TArray<UStruct*> GetSuperStructs(UStruct* InStruct, bool bIncludeLeaf = true);
 
 	// converts the types provided by a string (like "A:float,B:int32") into a type map
-	FTypeMap GetArgumentTypesFromString(const FString& InTypeString, const FRigVMUserDefinedTypeResolver* InTypeResolver = nullptr) const;
+	RIGVM_API FTypeMap GetArgumentTypesFromString(const FString& InTypeString, const FRigVMUserDefinedTypeResolver* InTypeResolver = nullptr) const;
 
 	// converts the types provided to a string (like "A:float,B:int32")
-	static FString GetStringFromArgumentTypes(const FTypeMap& InTypes, bool bLockRegistry = true); 
+	static RIGVM_API FString GetStringFromArgumentTypes(const FTypeMap& InTypes, bool bLockRegistry = true); 
 
 #if WITH_EDITOR
 
 	// Returns the color based on the permutation's metadata
-	FLinearColor GetColor(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	RIGVM_API FLinearColor GetColor(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
 	// Returns the tooltip based on the permutation's metadata
-	FText GetTooltipText(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	RIGVM_API FText GetTooltipText(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
 	// Returns the display name text for an argument 
-	FText GetDisplayNameForArgument(const FName& InArgumentName, const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	RIGVM_API FText GetDisplayNameForArgument(const FName& InArgumentName, const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
 	// Returns meta data on the property of the permutations 
-	FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey, const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
+	RIGVM_API FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey, const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
-	FString GetCategory() const;
-	FString GetKeywords() const;
+	RIGVM_API FString GetCategory() const;
+	RIGVM_API FString GetKeywords() const;
 
 #endif
 
 	// Updates the template's argument types. This only affects templates which have category based
 	// arguments and will resolve the other arguments to the expected types.
-	bool UpdateAllArgumentTypesSlow();
+	RIGVM_API bool UpdateAllArgumentTypesSlow();
 
 	// Updates the template's argument types by adding a single new type
-	bool HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIndex);
+	RIGVM_API bool HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIndex);
 
 	// Invalidates template permutations whenever a type such as a user defined struct is removed
-	void HandleTypeRemoval(TRigVMTypeIndex InTypeIndex);
+	RIGVM_API void HandleTypeRemoval(TRigVMTypeIndex InTypeIndex);
 	
 	// Returns the delegate to be able to react to type changes dynamically
 	// This delegate is deprecated
 	FRigVMTemplate_NewArgumentTypeDelegate& OnNewArgumentType() { return Delegates.NewArgumentTypeDelegate; }
 
 	// Returns the factory this template was created by
-	const FRigVMDispatchFactory* GetDispatchFactory(const bool bLockRegistry = true) const;
+	RIGVM_API const FRigVMDispatchFactory* GetDispatchFactory(const bool bLockRegistry = true) const;
 
 	// Returns the factory this template was created by
 	const FRigVMDispatchFactory* GetDispatchFactory_NoLock() const
@@ -561,10 +561,10 @@ public:
 		return Delegates.GetDispatchFactoryDelegate.IsBound();
 	}
 
-	void RecomputeTypesHashToPermutations();
-	void RecomputeTypesHashToPermutations(const TArray<FRigVMTypeCacheScope_NoLock>& InTypeCaches);
+	RIGVM_API void RecomputeTypesHashToPermutations();
+	RIGVM_API void RecomputeTypesHashToPermutations(const TArray<FRigVMTypeCacheScope_NoLock>& InTypeCaches);
 
-	void UpdateTypesHashToPermutation(const int32 InPermutation);
+	RIGVM_API void UpdateTypesHashToPermutation(const int32 InPermutation);
 
 	RIGVM_API friend uint32 GetTypeHash(const FRigVMTemplate& InTemplate);
 	RIGVM_API friend uint32 GetTypeHash_NoLock(const FRigVMTemplate& InTemplate);
@@ -580,7 +580,7 @@ private:
 	static FLinearColor GetColorFromMetadata(FString InMetadata);
 
 	void InvalidateHash() { Hash = UINT32_MAX; }
-	const TArray<FRigVMExecuteArgument>& GetExecuteArguments(const FRigVMDispatchContext& InContext) const;
+	RIGVM_API const TArray<FRigVMExecuteArgument>& GetExecuteArguments(const FRigVMDispatchContext& InContext) const;
 
 	const FRigVMFunction* GetPermutation_NoLock(int32 InIndex) const;
 	const FRigVMFunction* GetOrCreatePermutation_NoLock(int32 InIndex);

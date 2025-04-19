@@ -437,13 +437,13 @@ protected:
  * 
  * Inheriting from FGCObject to ensure that all type objects cannot be GCed
  */
-struct RIGVM_API FRigVMRegistry_RWLock final : public FRigVMRegistry_NoLock
+struct FRigVMRegistry_RWLock final : public FRigVMRegistry_NoLock
 {
 	typedef FRigVMRegistry_NoLock Super;
 	
 protected:
 
-	class RIGVM_API FConditionalScopeLock
+	class FConditionalScopeLock
 	{
 	public:
 		UE_NODISCARD_CTOR explicit FConditionalScopeLock(const FRigVMRegistry_RWLock& InRegistry, ELockType InLockType, bool bInLockEnabled = true)
@@ -527,7 +527,7 @@ protected:
 
 public:
 
-	class RIGVM_API FConditionalReadScopeLock : public FConditionalScopeLock 
+	class FConditionalReadScopeLock : public FConditionalScopeLock 
 	{
 	public:
 		UE_NODISCARD_CTOR explicit FConditionalReadScopeLock(const FRigVMRegistry_RWLock& InRegistry, bool bInLockEnabled = true)
@@ -541,7 +541,7 @@ public:
 		}
 	};
 
-	class RIGVM_API FConditionalWriteScopeLock : public FConditionalScopeLock
+	class FConditionalWriteScopeLock : public FConditionalScopeLock
 	{
 	public:
 		UE_NODISCARD_CTOR explicit FConditionalWriteScopeLock(const FRigVMRegistry_RWLock& InRegistry, bool bInLockEnabled = true)
@@ -556,7 +556,7 @@ public:
 	};
 
 	// Returns the singleton registry
-	static FRigVMRegistry_RWLock& Get();
+	static RIGVM_API FRigVMRegistry_RWLock& Get();
 
 	static FRigVMRegistry_NoLock& Get(ELockType InLockType) = delete;
 	static const FRigVMRegistry_NoLock& GetForRead() = delete;
@@ -630,17 +630,17 @@ public:
 	}
 	
 	// Update the registry when old types are removed
-    void OnAssetRemoved(const FAssetData& InAssetData);
+    RIGVM_API void OnAssetRemoved(const FAssetData& InAssetData);
 
 	// May add factories and unit functions declared in the plugin 
-	void OnPluginLoaded(IPlugin& InPlugin);
+	RIGVM_API void OnPluginLoaded(IPlugin& InPlugin);
 
 	// Removes all types associated with a plugin that's being unloaded. 
-	void OnPluginUnloaded(IPlugin& InPlugin);
+	RIGVM_API void OnPluginUnloaded(IPlugin& InPlugin);
 
 	// Update the registry when new types are added to the attribute system so that they can be selected
 	// on Attribute Nodes
-	void OnAnimationAttributeTypesChanged(const UScriptStruct* InStruct, bool bIsAdded);
+	RIGVM_API void OnAnimationAttributeTypesChanged(const UScriptStruct* InStruct, bool bIsAdded);
 
 	// Notifies other system that types have been added/removed, and template permutations have been updated
 	FOnRigVMRegistryChanged& OnRigVMRegistryChanged() { return OnRigVMRegistryChangedDelegate; }

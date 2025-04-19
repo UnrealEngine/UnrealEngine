@@ -9,7 +9,7 @@
  * Generates a float through a noise fluctuation process between a min and a max through speed
  */
 USTRUCT(meta=(DisplayName="Noise (Float)", Category="Math|Noise", TemplateName="Noise"))
-struct RIGVM_API FRigVMFunction_NoiseFloat : public FRigVMFunction_MathBase
+struct FRigVMFunction_NoiseFloat : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 
@@ -21,7 +21,7 @@ struct RIGVM_API FRigVMFunction_NoiseFloat : public FRigVMFunction_MathBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	float Value;
@@ -49,7 +49,7 @@ struct RIGVM_API FRigVMFunction_NoiseFloat : public FRigVMFunction_MathBase
  * Generates a float through a noise fluctuation process between a min and a max through speed
  */
 USTRUCT(meta=(DisplayName="Noise (Double)", Category="Math|Noise", TemplateName="Noise"))
-struct RIGVM_API FRigVMFunction_NoiseDouble : public FRigVMFunction_MathBase
+struct FRigVMFunction_NoiseDouble : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 
@@ -61,7 +61,7 @@ struct RIGVM_API FRigVMFunction_NoiseDouble : public FRigVMFunction_MathBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	double Value;
@@ -89,7 +89,7 @@ struct RIGVM_API FRigVMFunction_NoiseDouble : public FRigVMFunction_MathBase
  * Generates a vector through a noise fluctuation process between a min and a max through speed
  */
 USTRUCT(meta = (DisplayName = "Noise (Vector)", Category = "Math|Noise", Deprecated = "5.0.0"))
-struct RIGVM_API FRigVMFunction_NoiseVector : public FRigVMFunction_MathBase
+struct FRigVMFunction_NoiseVector : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 
@@ -103,7 +103,7 @@ struct RIGVM_API FRigVMFunction_NoiseVector : public FRigVMFunction_MathBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Position;
@@ -134,7 +134,7 @@ struct RIGVM_API FRigVMFunction_NoiseVector : public FRigVMFunction_MathBase
  * Generates a vector through a noise fluctuation process between a min and a max through speed
  */
 USTRUCT(meta = (DisplayName = "Noise (Vector)", Category = "Math|Noise", TemplateName="Noise"))
-struct RIGVM_API FRigVMFunction_NoiseVector2 : public FRigVMFunction_MathBase
+struct FRigVMFunction_NoiseVector2 : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 
@@ -148,7 +148,7 @@ struct RIGVM_API FRigVMFunction_NoiseVector2 : public FRigVMFunction_MathBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;

@@ -25,7 +25,7 @@ enum class ERigUnitDebugTransformMode : uint8
  * Given a transform, will draw a point, axis, or a box in the viewport
  */
 USTRUCT(meta=(DisplayName="Draw Transform"))
-struct RIGVM_API FRigVMFunction_DebugTransformMutableNoSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugTransformMutableNoSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -40,7 +40,7 @@ struct RIGVM_API FRigVMFunction_DebugTransformMutableNoSpace : public FRigVMFunc
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -65,7 +65,7 @@ struct RIGVM_API FRigVMFunction_DebugTransformMutableNoSpace : public FRigVMFunc
 };
 
 USTRUCT()
-struct RIGVM_API FRigVMFunction_DebugTransformArrayMutable_WorkData
+struct FRigVMFunction_DebugTransformArrayMutable_WorkData
 {
 	GENERATED_BODY()
 		
@@ -77,7 +77,7 @@ struct RIGVM_API FRigVMFunction_DebugTransformArrayMutable_WorkData
 * Given a transform array, will draw a point, axis, or a box in the viewport
 */
 USTRUCT(meta=(DisplayName="Draw Transform Array"))
-struct RIGVM_API FRigVMFunction_DebugTransformArrayMutableNoSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugTransformArrayMutableNoSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -92,7 +92,7 @@ struct RIGVM_API FRigVMFunction_DebugTransformArrayMutableNoSpace : public FRigV
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FTransform> Transforms;

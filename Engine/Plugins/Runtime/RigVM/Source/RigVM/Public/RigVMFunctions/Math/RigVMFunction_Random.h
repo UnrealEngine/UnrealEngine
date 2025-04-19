@@ -9,7 +9,7 @@
  * Generates a random float between a min and a max
  */
 USTRUCT(meta=(DisplayName="Random (Float)", Category="Math|Random", TemplateName="Random"))
-struct RIGVM_API FRigVMFunction_RandomFloat : public FRigVMFunction_MathBase
+struct FRigVMFunction_RandomFloat : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 
@@ -23,7 +23,7 @@ struct RIGVM_API FRigVMFunction_RandomFloat : public FRigVMFunction_MathBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	int32 Seed;
@@ -62,7 +62,7 @@ struct RIGVM_API FRigVMFunction_RandomFloat : public FRigVMFunction_MathBase
  * Generates a random vector between a min and a max
  */
 USTRUCT(meta = (DisplayName = "Random (Vector)", Category = "Math|Random", TemplateName="Random"))
-struct RIGVM_API FRigVMFunction_RandomVector: public FRigVMFunction_MathBase
+struct FRigVMFunction_RandomVector: public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 
@@ -77,7 +77,7 @@ struct RIGVM_API FRigVMFunction_RandomVector: public FRigVMFunction_MathBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	int32 Seed;

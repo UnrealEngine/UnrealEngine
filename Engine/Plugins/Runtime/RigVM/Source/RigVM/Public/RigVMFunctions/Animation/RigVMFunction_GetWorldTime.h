@@ -9,7 +9,7 @@
  * Returns the current time (year, month, day, hour, minute)
  */
 USTRUCT(meta = (DisplayName = "Now", Keywords = "Time,Clock", Varying))
-struct RIGVM_API FRigVMFunction_GetWorldTime : public FRigVMFunction_AnimBase
+struct FRigVMFunction_GetWorldTime : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 
@@ -19,7 +19,7 @@ struct RIGVM_API FRigVMFunction_GetWorldTime : public FRigVMFunction_AnimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Output))
 	float Year;

@@ -9,7 +9,7 @@
  * Records a value over time and can access the value from the past
  */
 USTRUCT(meta=(DisplayName="Value Over Time (Float)", Category = "Simulation|Time", TemplateName="TimeOffset", Keywords="Buffer,Delta,History,Previous,TimeOffset,Delay"))
-struct RIGVM_API FRigVMFunction_TimeOffsetFloat : public FRigVMFunction_SimBase
+struct FRigVMFunction_TimeOffsetFloat : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -26,7 +26,7 @@ struct RIGVM_API FRigVMFunction_TimeOffsetFloat : public FRigVMFunction_SimBase
 	virtual void Initialize() override { Buffer.Reset(); }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 	
 	/** The value to record */
 	UPROPERTY(meta = (Input))
@@ -64,7 +64,7 @@ struct RIGVM_API FRigVMFunction_TimeOffsetFloat : public FRigVMFunction_SimBase
  * Records a value over time and can access the value from the past
  */
 USTRUCT(meta=(DisplayName="Value Over Time (Vector)", Category = "Simulation|Time", TemplateName="TimeOffset", Keywords="Buffer,Delta,History,Previous,TimeOffset,Delay"))
-struct RIGVM_API FRigVMFunction_TimeOffsetVector : public FRigVMFunction_SimBase
+struct FRigVMFunction_TimeOffsetVector : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -81,7 +81,7 @@ struct RIGVM_API FRigVMFunction_TimeOffsetVector : public FRigVMFunction_SimBase
 	virtual void Initialize() override { Buffer.Reset(); }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 	
 	/** The value to record */
 	UPROPERTY(meta = (Input))
@@ -119,7 +119,7 @@ struct RIGVM_API FRigVMFunction_TimeOffsetVector : public FRigVMFunction_SimBase
  * Records a value over time and can access the value from the past
  */
 USTRUCT(meta=(DisplayName="Value Over Time (Transform)", Category = "Simulation|Time", TemplateName="TimeOffset", Keywords="Buffer,Delta,History,Previous,TimeOffset,Delay"))
-struct RIGVM_API FRigVMFunction_TimeOffsetTransform : public FRigVMFunction_SimBase
+struct FRigVMFunction_TimeOffsetTransform : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -136,7 +136,7 @@ struct RIGVM_API FRigVMFunction_TimeOffsetTransform : public FRigVMFunction_SimB
 	virtual void Initialize() override { Buffer.Reset(); }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 	
 	/** The value to record */
 	UPROPERTY(meta = (Input))

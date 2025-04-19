@@ -15,29 +15,31 @@
 #endif
 #include "RigVMHost.generated.h"
 
+#define UE_API RIGVM_API 
+
 // set this to something larger than 0 to profile N runs
 #ifndef UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 #define UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM 0
 #endif
 
-UCLASS(Abstract, editinlinenew)
-class RIGVM_API URigVMHost : public UObject, public IInterface_AssetUserData
+UCLASS(Abstract, editinlinenew, MinimalAPI)
+class URigVMHost : public UObject, public IInterface_AssetUserData
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category = RigVM)
-	static TArray<URigVMHost*> FindRigVMHosts(UObject* Outer, TSubclassOf<URigVMHost> OptionalClass);
+	static UE_API TArray<URigVMHost*> FindRigVMHosts(UObject* Outer, TSubclassOf<URigVMHost> OptionalClass);
 
-	static bool IsGarbageOrDestroyed(const UObject* InObject);
+	static UE_API bool IsGarbageOrDestroyed(const UObject* InObject);
 
 	/** UObject interface */
-	virtual UWorld* GetWorld() const override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void BeginDestroy() override;
+	UE_API virtual UWorld* GetWorld() const override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void BeginDestroy() override;
 
 	/** Gets the current absolute time */
 	UFUNCTION(BlueprintPure, Category = "RigVM")
@@ -49,67 +51,67 @@ public:
 
 	/** Set the current delta time */
 	UFUNCTION(BlueprintCallable, Category="RigVM")
-	void SetDeltaTime(float InDeltaTime);
+	UE_API void SetDeltaTime(float InDeltaTime);
 
 	/** Set the current absolute time */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	void SetAbsoluteTime(float InAbsoluteTime, bool InSetDeltaTimeZero = false);
+	UE_API void SetAbsoluteTime(float InAbsoluteTime, bool InSetDeltaTimeZero = false);
 
 	/** Set the current absolute and delta times */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	void SetAbsoluteAndDeltaTime(float InAbsoluteTime, float InDeltaTime);
+	UE_API void SetAbsoluteAndDeltaTime(float InAbsoluteTime, float InDeltaTime);
 
 	/** Set the current fps */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	void SetFramesPerSecond(float InFramesPerSecond);
+	UE_API void SetFramesPerSecond(float InFramesPerSecond);
 
 	/** Returns the current frames per second (this may change over time) */
 	UFUNCTION(BlueprintPure, Category = "RigVM")
-	float GetCurrentFramesPerSecond() const;
+	UE_API float GetCurrentFramesPerSecond() const;
 
 	/** Returns the public context script struct to use for this owner */
 	virtual UScriptStruct* GetPublicContextStruct() const { return FRigVMExecuteContext::StaticStruct(); }
 
 	/** Is valid for execution */
 	UFUNCTION(BlueprintPure, Category="RigVM")
-	virtual bool CanExecute() const;
+	UE_API virtual bool CanExecute() const;
 
 	/** Initialize things for the RigVM owner */
-	virtual void Initialize(bool bRequestInit = true);
+	UE_API virtual void Initialize(bool bRequestInit = true);
 
 	/** Initialize this Host VM Instance */
-	virtual bool InitializeVM(const FName& InEventName);
+	UE_API virtual bool InitializeVM(const FName& InEventName);
 
 	/** Evaluate at Any Thread */
-	virtual void Evaluate_AnyThread();
+	UE_API virtual void Evaluate_AnyThread();
 
 	/** Locks for the scope of Evaluate_AnyThread */
 	FTransactionallySafeCriticalSection& GetEvaluateMutex() { return EvaluateMutex; };
 
 	/** Returns the member properties as an external variable array */
-	TArray<FRigVMExternalVariable> GetExternalVariables() const;
+	UE_API TArray<FRigVMExternalVariable> GetExternalVariables() const;
 
 	/** Returns the public member properties as an external variable array */
-	TArray<FRigVMExternalVariable> GetPublicVariables() const;
+	UE_API TArray<FRigVMExternalVariable> GetPublicVariables() const;
 
 	/** Returns a public variable given its name */
-	FRigVMExternalVariable GetPublicVariableByName(const FName& InVariableName) const;
+	UE_API FRigVMExternalVariable GetPublicVariableByName(const FName& InVariableName) const;
 
 	/** Returns the names of variables accessible in scripting */
 	UFUNCTION(BlueprintPure, Category = "RigVM", meta=(DisplayName="Get Variables"))
-	TArray<FName> GetScriptAccessibleVariables() const;
+	UE_API TArray<FName> GetScriptAccessibleVariables() const;
 
 	/** Returns the type of a given variable */
 	UFUNCTION(BlueprintPure, Category = "RigVM")
-	FName GetVariableType(const FName& InVariableName) const;
+	UE_API FName GetVariableType(const FName& InVariableName) const;
 
 	/** Returns the value of a given variable as a string */
 	UFUNCTION(BlueprintPure, Category = "RigVM")
-	FString GetVariableAsString(const FName& InVariableName) const;
+	UE_API FString GetVariableAsString(const FName& InVariableName) const;
 
 	/** Returns the value of a given variable as a string */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	bool SetVariableFromString(const FName& InVariableName, const FString& InValue);
+	UE_API bool SetVariableFromString(const FName& InVariableName, const FString& InValue);
 
 	template<class T>
 	T GetPublicVariableValue(const FName& InVariableName)
@@ -142,14 +144,14 @@ public:
 	UPROPERTY()
 	FRigVMRuntimeSettings VMRuntimeSettings;
 
-	virtual void InvalidateCachedMemory();
+	UE_API virtual void InvalidateCachedMemory();
 
 	// Regenerates cached handles after a structural change (i.e. new UUserStruct)
-	virtual void RecreateCachedMemory();
+	UE_API virtual void RecreateCachedMemory();
 
 	/** Execute */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	virtual bool Execute(const FName& InEventName);
+	UE_API virtual bool Execute(const FName& InEventName);
 
 #if WITH_EDITOR
 
@@ -169,12 +171,12 @@ private:
 protected:
 
 	/** Initialize the CDO VM */
-	virtual bool InitializeCDOVM();
+	UE_API virtual bool InitializeCDOVM();
 
 	/** ExecuteUnits */
-	virtual bool Execute_Internal(const FName& InEventName);
+	UE_API virtual bool Execute_Internal(const FName& InEventName);
 
-	static bool DisableExecution();
+	static UE_API bool DisableExecution();
 
 public:
 
@@ -185,18 +187,18 @@ public:
 	}
 
 	UFUNCTION(BlueprintPure, Category = "RigVM")
-	virtual bool SupportsEvent(const FName& InEventName) const;
+	UE_API virtual bool SupportsEvent(const FName& InEventName) const;
 
 	UFUNCTION(BlueprintPure, Category = "RigVM")
-	virtual const TArray<FName>& GetSupportedEvents() const;
+	UE_API virtual const TArray<FName>& GetSupportedEvents() const;
 
 	/** Execute a user defined event */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	bool ExecuteEvent(const FName& InEventName);
+	UE_API bool ExecuteEvent(const FName& InEventName);
 
 	/** Requests to perform an init during the next execution */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	virtual void RequestInit();
+	UE_API virtual void RequestInit();
 
 	/** Returns true if this host requires the VM memory to be initialized */
 	UFUNCTION(BlueprintPure, Category = "RigVM")
@@ -210,29 +212,29 @@ public:
 	 * @param InEventIndex Deprecated argument. Not used.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	void RequestRunOnceEvent(const FName& InEventName, int32 InEventIndex = -1);
+	UE_API void RequestRunOnceEvent(const FName& InEventName, int32 InEventIndex = -1);
 
 	/** Removes an event running once */
 	UFUNCTION(BlueprintCallable, Category = "RigVM")
-	bool RemoveRunOnceEvent(const FName& InEventName);
+	UE_API bool RemoveRunOnceEvent(const FName& InEventName);
 
 	/** Returns true if an event is queued to run once */
-	bool IsRunOnceEvent(const FName& InEventName) const;
+	UE_API bool IsRunOnceEvent(const FName& InEventName) const;
 
 	/** Returns the queue of events to run */
 	const TArray<FName>& GetEventQueue() const { return EventQueue; }
 
 	/** Sets the queue of events to run */
-	void SetEventQueue(const TArray<FName>& InEventNames);
+	UE_API void SetEventQueue(const TArray<FName>& InEventNames);
 
 	/** Provides the chance to a subclass to modify the event queue as needed */
 	virtual void AdaptEventQueueForEvaluate(TArray<FName>& InOutEventQueueToRun) {}
 
 	/** Update the settings such as array bound and log facilities */
-	void UpdateVMSettings();
+	UE_API void UpdateVMSettings();
 
 	UFUNCTION(BlueprintPure, Category = "RigVM")
-	URigVM* GetVM();
+	UE_API URigVM* GetVM();
 
 #if WITH_EDITOR
 	const FRigVMLog* GetLog() const { return RigVMLog; }
@@ -241,11 +243,11 @@ public:
 #endif
 
 	// Returns the compiler generated VM memory storage by type
-	virtual const FRigVMMemoryStorageStruct* GetDefaultMemoryByType(ERigVMMemoryType InMemoryType) const;
+	UE_API virtual const FRigVMMemoryStorageStruct* GetDefaultMemoryByType(ERigVMMemoryType InMemoryType) const;
 
 	// Returns an instanced VM memory storage by type
-	virtual FRigVMMemoryStorageStruct* GetMemoryByType(ERigVMMemoryType InMemoryType);
-	virtual const FRigVMMemoryStorageStruct* GetMemoryByType(ERigVMMemoryType InMemoryType) const;
+	UE_API virtual FRigVMMemoryStorageStruct* GetMemoryByType(ERigVMMemoryType InMemoryType);
+	UE_API virtual const FRigVMMemoryStorageStruct* GetMemoryByType(ERigVMMemoryType InMemoryType) const;
 
 	// The instanced mutable work memory
 	FRigVMMemoryStorageStruct* GetWorkMemory() { return GetMemoryByType(ERigVMMemoryType::Work); }
@@ -270,16 +272,16 @@ public:
 	const FRigVMDrawContainer& GetDrawContainer() const { return DrawContainer; };
 	FRigVMDrawContainer& GetDrawContainer() { return DrawContainer; };
 
-	void DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InTransform);
+	UE_API void DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InTransform);
 
-	virtual USceneComponent* GetOwningSceneComponent(); 
+	UE_API virtual USceneComponent* GetOwningSceneComponent(); 
 
 	virtual void PostInitInstanceIfRequired() {};
-	void SwapVMToNativizedIfRequired(UClass* InNativizedClass = nullptr);
-	static bool AreNativizedVMsDisabled() ;
+	UE_API void SwapVMToNativizedIfRequired(UClass* InNativizedClass = nullptr);
+	static UE_API bool AreNativizedVMsDisabled() ;
 
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
 #if UE_RIGVM_DEBUG_EXECUTION
@@ -320,11 +322,11 @@ public:
 		return *RigVMExtendedExecuteContext;
 	};
 
-	UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
+	UE_API UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
 
 protected:
 
-	virtual void PostInitInstance(URigVMHost* InCDO);
+	UE_API virtual void PostInitInstance(URigVMHost* InCDO);
 
 	/** Current delta time */
 	float DeltaTime;
@@ -351,8 +353,8 @@ protected:
 	bool bEnableLogging;
 #endif
 
-	void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
-	TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
+	UE_API void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
+	UE_API TArray<const UObject*> GetUserDefinedDependencies(const TArray<const FRigVMMemoryStorageStruct*> InMemory);
 
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> UserDefinedStructGuidToPathName;
@@ -372,9 +374,9 @@ private:
 
 protected:
 	
-	void HandleExecutionReachedExit(const FName& InEventName);
+	UE_API void HandleExecutionReachedExit(const FName& InEventName);
 	
-	virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
+	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
 
 	FProperty* GetPublicVariableProperty(const FName& InVariableName) const
 	{
@@ -409,10 +411,10 @@ public:
 	bool IsEvaluating() const { return !EventQueueToRun.IsEmpty(); }
 
 	/** Copy the VM from the default object */
-	void InstantiateVMFromCDO();
+	UE_API void InstantiateVMFromCDO();
 	
 	/** Copy the default values of external variables from the default object */
-	void CopyExternalVariableDefaultValuesFromCDO();
+	UE_API void CopyExternalVariableDefaultValuesFromCDO();
 	
 	/** Broadcasts a notification whenever the RigVMHost's memory is initialized. */
 	FRigVMExecutedEvent InitializedEvent;
@@ -425,16 +427,16 @@ public:
 
 protected: 
 
-	virtual void InitializeFromCDO();
+	UE_API virtual void InitializeFromCDO();
 
-	virtual void CopyVMMemory(FRigVMExtendedExecuteContext& TargetContext, const FRigVMExtendedExecuteContext& SourceContext);
+	UE_API virtual void CopyVMMemory(FRigVMExtendedExecuteContext& TargetContext, const FRigVMExtendedExecuteContext& SourceContext);
 
 public:
 	//~ Begin IInterface_AssetUserData Interface
-	virtual void AddAssetUserData(UAssetUserData* InUserData) override;
-	virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	UE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
+	UE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
 	//~ End IInterface_AssetUserData Interface
 
 protected:
@@ -491,7 +493,7 @@ protected:
 	FRigVMDebugInfo DebugInfo;
 	FRigVMProfilingInfo ProfilingInfo;
 	TMap<FString, bool> LoggedMessages;
-	void LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage);
+	UE_API void LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionIndex, const FString& InMessage);
 	
 public:
 
@@ -503,11 +505,11 @@ public:
 	}
 	
 	/** Adds a breakpoint in the VM at the InstructionIndex for the Node / Subject */
-	void AddBreakpoint(int32 InstructionIndex, UObject* InSubject, uint16 InDepth);
+	UE_API void AddBreakpoint(int32 InstructionIndex, UObject* InSubject, uint16 InDepth);
 
 	/** If the VM is halted at a breakpoint, it sets a breakpoint action so that
 	 *  it is applied on the next VM execution */
-	bool ExecuteBreakpointAction(const ERigVMBreakpointAction BreakpointAction);
+	UE_API bool ExecuteBreakpointAction(const ERigVMBreakpointAction BreakpointAction);
 
 	const FRigVMBreakpoint& GetHaltedAtBreakpoint() const
 	{
@@ -526,8 +528,8 @@ public:
 	const FRigVMProfilingInfo& GetProfilingInfo() const { return ProfilingInfo; }
 
 	/** Creates the snapshot VM if required and returns it */
-	URigVM* GetSnapshotVM(bool bCreateIfNeeded = true);
-	FRigVMExtendedExecuteContext& GetSnapshotContext();
+	UE_API URigVM* GetSnapshotVM(bool bCreateIfNeeded = true);
+	UE_API FRigVMExtendedExecuteContext& GetSnapshotContext();
 
 #endif	
 
@@ -547,7 +549,7 @@ protected:
 	friend class FRigVMCompileSettingsDetails;
 };
 
-class RIGVM_API FRigVMBracketScope
+class FRigVMBracketScope
 {
 public:
 
@@ -566,6 +568,8 @@ private:
 
 	int32& Bracket;
 };
+
+#undef UE_API
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "SceneManagement.h"

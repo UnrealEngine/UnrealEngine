@@ -9,7 +9,7 @@
  * Given a count, execute iteratively until the count is up
  */
 USTRUCT(meta=(DisplayName="For Loop", Category="Execution", TitleColor="1 0 0", NodeColor="1 1 1", Keywords="Iterate", Icon="EditorStyle|GraphEditor.Macro.Loop_16x"))
-struct RIGVM_API FRigVMFunction_ForLoopCount : public FRigVMStructMutable
+struct FRigVMFunction_ForLoopCount : public FRigVMStructMutable
 {
 	GENERATED_BODY()
 
@@ -31,7 +31,7 @@ struct RIGVM_API FRigVMFunction_ForLoopCount : public FRigVMStructMutable
 	virtual int32 GetNumSlices() const override { return Count; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Singleton))
 	FName BlockToRun;

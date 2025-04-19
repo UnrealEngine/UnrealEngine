@@ -22,7 +22,7 @@ namespace ERigVMDrawSettings
 }
 
 USTRUCT()
-struct RIGVM_API FRigVMDrawInstruction
+struct FRigVMDrawInstruction
 {
 	GENERATED_BODY()
 

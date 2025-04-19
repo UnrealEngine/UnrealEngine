@@ -6,13 +6,13 @@
 #include "RigVMFunction_MathDouble.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Math|Double", MenuDescSuffix="(Double)"))
-struct RIGVM_API FRigVMFunction_MathDoubleBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathDoubleBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathDoubleConstant : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleConstant : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -26,7 +26,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleConstant : public FRigVMFunction_MathD
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathDoubleUnaryOp : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleUnaryOp : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -43,7 +43,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleUnaryOp : public FRigVMFunction_MathDo
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathDoubleBinaryOp : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleBinaryOp : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -64,7 +64,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleBinaryOp : public FRigVMFunction_MathD
 
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathDoubleBinaryAggregateOp : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleBinaryAggregateOp : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -87,7 +87,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleBinaryAggregateOp : public FRigVMFunct
  * A double constant
  */
 USTRUCT(meta=(DisplayName="Double", Keywords="Make,Construct,Constant"))
-struct RIGVM_API FRigVMFunction_MathDoubleMake : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleMake : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -97,7 +97,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleMake : public FRigVMFunction_MathDoubl
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input, Output))
 	double Value;
@@ -107,79 +107,79 @@ struct RIGVM_API FRigVMFunction_MathDoubleMake : public FRigVMFunction_MathDoubl
  * Returns PI
  */
 USTRUCT(meta=(DisplayName="Pi", TemplateName="Pi"))
-struct RIGVM_API FRigVMFunction_MathDoubleConstPi : public FRigVMFunction_MathDoubleConstant
+struct FRigVMFunction_MathDoubleConstPi : public FRigVMFunction_MathDoubleConstant
 {
 	GENERATED_BODY()
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns PI * 0.5
  */
 USTRUCT(meta=(DisplayName="Half Pi", TemplateName="HalfPi"))
-struct RIGVM_API FRigVMFunction_MathDoubleConstHalfPi : public FRigVMFunction_MathDoubleConstant
+struct FRigVMFunction_MathDoubleConstHalfPi : public FRigVMFunction_MathDoubleConstant
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns PI * 2.0
  */
 USTRUCT(meta=(DisplayName="Two Pi", TemplateName="TwoPi", Keywords="Tau"))
-struct RIGVM_API FRigVMFunction_MathDoubleConstTwoPi : public FRigVMFunction_MathDoubleConstant
+struct FRigVMFunction_MathDoubleConstTwoPi : public FRigVMFunction_MathDoubleConstant
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns E
  */
 USTRUCT(meta=(DisplayName="E", TemplateName="E", Keywords="Euler"))
-struct RIGVM_API FRigVMFunction_MathDoubleConstE : public FRigVMFunction_MathDoubleConstant
+struct FRigVMFunction_MathDoubleConstE : public FRigVMFunction_MathDoubleConstant
 {
 	GENERATED_BODY()
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the sum of the two values
  */
 USTRUCT(meta=(DisplayName="Add", TemplateName="Add", Keywords="Sum,+"))
-struct RIGVM_API FRigVMFunction_MathDoubleAdd : public FRigVMFunction_MathDoubleBinaryAggregateOp
+struct FRigVMFunction_MathDoubleAdd : public FRigVMFunction_MathDoubleBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct RIGVM_API FRigVMFunction_MathDoubleSub : public FRigVMFunction_MathDoubleBinaryOp
+struct FRigVMFunction_MathDoubleSub : public FRigVMFunction_MathDoubleBinaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the product of the two values
  */
 USTRUCT(meta=(DisplayName="Multiply", TemplateName="Multiply", Keywords="Product,*"))
-struct RIGVM_API FRigVMFunction_MathDoubleMul : public FRigVMFunction_MathDoubleBinaryAggregateOp
+struct FRigVMFunction_MathDoubleMul : public FRigVMFunction_MathDoubleBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -190,14 +190,14 @@ struct RIGVM_API FRigVMFunction_MathDoubleMul : public FRigVMFunction_MathDouble
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the division of the two values
  */
 USTRUCT(meta=(DisplayName="Divide", TemplateName="Divide", Keywords="Division,Divisor,/"))
-struct RIGVM_API FRigVMFunction_MathDoubleDiv : public FRigVMFunction_MathDoubleBinaryOp
+struct FRigVMFunction_MathDoubleDiv : public FRigVMFunction_MathDoubleBinaryOp
 {
 	GENERATED_BODY()
 
@@ -207,14 +207,14 @@ struct RIGVM_API FRigVMFunction_MathDoubleDiv : public FRigVMFunction_MathDouble
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the modulo of the two values
  */
 USTRUCT(meta=(DisplayName="Modulo", TemplateName="Modulo", Keywords="%,fmod"))
-struct RIGVM_API FRigVMFunction_MathDoubleMod : public FRigVMFunction_MathDoubleBinaryOp
+struct FRigVMFunction_MathDoubleMod : public FRigVMFunction_MathDoubleBinaryOp
 {
 	GENERATED_BODY()
 
@@ -225,38 +225,38 @@ struct RIGVM_API FRigVMFunction_MathDoubleMod : public FRigVMFunction_MathDouble
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the smaller of the two values
  */
 USTRUCT(meta=(DisplayName="Minimum", TemplateName="Minimum"))
-struct RIGVM_API FRigVMFunction_MathDoubleMin : public FRigVMFunction_MathDoubleBinaryAggregateOp
+struct FRigVMFunction_MathDoubleMin : public FRigVMFunction_MathDoubleBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the larger of the two values
  */
 USTRUCT(meta=(DisplayName="Maximum", TemplateName="Maximum"))
-struct RIGVM_API FRigVMFunction_MathDoubleMax : public FRigVMFunction_MathDoubleBinaryAggregateOp
+struct FRigVMFunction_MathDoubleMax : public FRigVMFunction_MathDoubleBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the value of A raised to the power of B.
  */
 USTRUCT(meta=(DisplayName="Power", TemplateName="Power"))
-struct RIGVM_API FRigVMFunction_MathDoublePow : public FRigVMFunction_MathDoubleBinaryOp
+struct FRigVMFunction_MathDoublePow : public FRigVMFunction_MathDoubleBinaryOp
 {
 	GENERATED_BODY()
 
@@ -267,50 +267,50 @@ struct RIGVM_API FRigVMFunction_MathDoublePow : public FRigVMFunction_MathDouble
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the square root of the given value
  */
 USTRUCT(meta=(DisplayName="Sqrt", TemplateName="Sqrt", Keywords="Root,Square"))
-struct RIGVM_API FRigVMFunction_MathDoubleSqrt : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleSqrt : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the negative value
  */
 USTRUCT(meta=(DisplayName="Negate", TemplateName="Negate", Keywords="-,Abs"))
-struct RIGVM_API FRigVMFunction_MathDoubleNegate : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleNegate : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the absolute (positive) value
  */
 USTRUCT(meta=(DisplayName="Absolute", TemplateName="Absolute", Keywords="Abs,Neg"))
-struct RIGVM_API FRigVMFunction_MathDoubleAbs : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleAbs : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the closest lower full number (integer) of the value
  */
 USTRUCT(meta=(DisplayName="Floor", TemplateName="Floor", Keywords="Round"))
-struct RIGVM_API FRigVMFunction_MathDoubleFloor : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleFloor : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -321,7 +321,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleFloor : public FRigVMFunction_MathDoub
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -337,7 +337,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleFloor : public FRigVMFunction_MathDoub
  * Returns the closest higher full number (integer) of the value
  */
 USTRUCT(meta=(DisplayName="Ceiling", TemplateName="Ceiling", Keywords="Round"))
-struct RIGVM_API FRigVMFunction_MathDoubleCeil : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleCeil : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -348,7 +348,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleCeil : public FRigVMFunction_MathDoubl
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -364,7 +364,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleCeil : public FRigVMFunction_MathDoubl
  * Returns the closest higher full number (integer) of the value
  */
 USTRUCT(meta=(DisplayName="Round", TemplateName="Round"))
-struct RIGVM_API FRigVMFunction_MathDoubleRound : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleRound : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -375,7 +375,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleRound : public FRigVMFunction_MathDoub
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -391,7 +391,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleRound : public FRigVMFunction_MathDoub
  * Returns the double cast to an int (this uses floor)
  */
 USTRUCT(meta=(DisplayName="To Int", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext"))
-struct RIGVM_API FRigVMFunction_MathDoubleToInt : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleToInt : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -402,7 +402,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleToInt : public FRigVMFunction_MathDoub
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -415,7 +415,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleToInt : public FRigVMFunction_MathDoub
  * Returns the double cast to a float
  */
 USTRUCT(meta=(DisplayName="To Float", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext"))
-struct RIGVM_API FRigVMFunction_MathDoubleToFloat : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleToFloat : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -426,7 +426,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleToFloat : public FRigVMFunction_MathDo
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -439,19 +439,19 @@ struct RIGVM_API FRigVMFunction_MathDoubleToFloat : public FRigVMFunction_MathDo
  * Returns the sign of the value (+1 for >= 0.0, -1 for < 0.0)
  */
 USTRUCT(meta=(DisplayName="Sign", TemplateName="Sign"))
-struct RIGVM_API FRigVMFunction_MathDoubleSign : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleSign : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Clamps the given value within the range provided by minimum and maximum
  */
 USTRUCT(meta=(DisplayName="Clamp", TemplateName="Clamp", Keywords="Range,Remap"))
-struct RIGVM_API FRigVMFunction_MathDoubleClamp : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleClamp : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -461,7 +461,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleClamp : public FRigVMFunction_MathDoub
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -480,7 +480,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleClamp : public FRigVMFunction_MathDoub
  * Linearly interpolates between A and B using the ratio T
  */
 USTRUCT(meta=(DisplayName="Interpolate", TemplateName="Interpolate", Keywords="Lerp,Mix,Blend"))
-struct RIGVM_API FRigVMFunction_MathDoubleLerp : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleLerp : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -491,7 +491,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleLerp : public FRigVMFunction_MathDoubl
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double A;
@@ -510,7 +510,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleLerp : public FRigVMFunction_MathDoubl
  * Remaps the given value from a source range to a target range.
  */
 USTRUCT(meta=(DisplayName="Remap", TemplateName="Remap", Keywords="Rescale,Scale"))
-struct RIGVM_API FRigVMFunction_MathDoubleRemap : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleRemap : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -522,7 +522,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleRemap : public FRigVMFunction_MathDoub
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -551,11 +551,11 @@ struct RIGVM_API FRigVMFunction_MathDoubleRemap : public FRigVMFunction_MathDoub
  * Returns true if the value A equals B
  */
 USTRUCT(meta=(DisplayName="Equals", TemplateName="Equals", Keywords="Same,==", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathDoubleEquals : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleEquals : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathDoubleEquals()
 	{
@@ -580,11 +580,11 @@ struct RIGVM_API FRigVMFunction_MathDoubleEquals : public FRigVMFunction_MathDou
  * Returns true if the value A does not equal B
  */
 USTRUCT(meta=(DisplayName="Not Equals", TemplateName="NotEquals", Keywords="Different,!=", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathDoubleNotEquals : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleNotEquals : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathDoubleNotEquals()
 	{
@@ -609,7 +609,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleNotEquals : public FRigVMFunction_Math
  * Returns true if the value A is greater than B
  */
 USTRUCT(meta=(DisplayName="Greater", TemplateName="Greater", Keywords="Larger,Bigger,>"))
-struct RIGVM_API FRigVMFunction_MathDoubleGreater : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleGreater : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -620,7 +620,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleGreater : public FRigVMFunction_MathDo
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double A;
@@ -636,7 +636,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleGreater : public FRigVMFunction_MathDo
  * Returns true if the value A is less than B
  */
 USTRUCT(meta=(DisplayName="Less", TemplateName="Less", Keywords="Smaller,<"))
-struct RIGVM_API FRigVMFunction_MathDoubleLess : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleLess : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 	
@@ -647,7 +647,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleLess : public FRigVMFunction_MathDoubl
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double A;
@@ -663,7 +663,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleLess : public FRigVMFunction_MathDoubl
  * Returns true if the value A is greater than or equal to B
  */
 USTRUCT(meta=(DisplayName="Greater Equal", TemplateName="GreaterEqual", Keywords="Larger,Bigger,>="))
-struct RIGVM_API FRigVMFunction_MathDoubleGreaterEqual : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleGreaterEqual : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -674,7 +674,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleGreaterEqual : public FRigVMFunction_M
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double A;
@@ -690,7 +690,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleGreaterEqual : public FRigVMFunction_M
  * Returns true if the value A is less than or equal to B
  */
 USTRUCT(meta=(DisplayName="Less Equal", TemplateName="LessEqual", Keywords="Smaller,<="))
-struct RIGVM_API FRigVMFunction_MathDoubleLessEqual : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleLessEqual : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -701,7 +701,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleLessEqual : public FRigVMFunction_Math
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double A;
@@ -717,7 +717,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleLessEqual : public FRigVMFunction_Math
  * Returns true if the value is nearly zero
  */
 USTRUCT(meta=(DisplayName="Is Nearly Zero", TemplateName="IsNearlyZero", Keywords="AlmostZero,0"))
-struct RIGVM_API FRigVMFunction_MathDoubleIsNearlyZero : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleIsNearlyZero : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 	
@@ -728,7 +728,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleIsNearlyZero : public FRigVMFunction_M
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double Value;
@@ -744,7 +744,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleIsNearlyZero : public FRigVMFunction_M
  * Returns true if the value A is almost equal to B
  */
 USTRUCT(meta=(DisplayName="Is Nearly Equal", TemplateName="IsNearlyEqual", Keywords="AlmostEqual,=="))
-struct RIGVM_API FRigVMFunction_MathDoubleIsNearlyEqual : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleIsNearlyEqual : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -755,7 +755,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleIsNearlyEqual : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	double A;
@@ -774,115 +774,115 @@ struct RIGVM_API FRigVMFunction_MathDoubleIsNearlyEqual : public FRigVMFunction_
  * Returns the degrees of a given value in radians
  */
 USTRUCT(meta=(DisplayName="Degrees", TemplateName="Degrees"))
-struct RIGVM_API FRigVMFunction_MathDoubleDeg : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleDeg : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the radians of a given value in degrees
  */
 USTRUCT(meta=(DisplayName="Radians", TemplateName="Radians"))
-struct RIGVM_API FRigVMFunction_MathDoubleRad : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleRad : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the sinus value of the given value (in radians)
  */
 USTRUCT(meta=(DisplayName="Sin", TemplateName="Sin"))
-struct RIGVM_API FRigVMFunction_MathDoubleSin : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleSin : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the cosinus value of the given value (in radians)
  */
 USTRUCT(meta=(DisplayName="Cos", TemplateName="Cos"))
-struct RIGVM_API FRigVMFunction_MathDoubleCos : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleCos : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the tangens value of the given value (in radians)
  */
 USTRUCT(meta=(DisplayName="Tan", TemplateName="Tan"))
-struct RIGVM_API FRigVMFunction_MathDoubleTan : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleTan : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the inverse sinus value (in radians) of the given value
  */
 USTRUCT(meta=(DisplayName="Asin", TemplateName="Asin", Keywords="Arcsin"))
-struct RIGVM_API FRigVMFunction_MathDoubleAsin : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleAsin : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the inverse cosinus value (in radians) of the given value
  */
 USTRUCT(meta=(DisplayName="Acos", TemplateName="Acos", Keywords="Arccos"))
-struct RIGVM_API FRigVMFunction_MathDoubleAcos : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleAcos : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the inverse tangens value (in radians) of the given value
  */
 USTRUCT(meta=(DisplayName="Atan", TemplateName="Atan", Keywords="Arctan"))
-struct RIGVM_API FRigVMFunction_MathDoubleAtan : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleAtan : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the arctangent of the specified A and B coordinates.
  */
 USTRUCT(meta=(DisplayName="Atan2", TemplateName="Atan2", Keywords="Arctan"))
-struct RIGVM_API FRigVMFunction_MathDoubleAtan2 : public FRigVMFunction_MathDoubleBinaryOp
+struct FRigVMFunction_MathDoubleAtan2 : public FRigVMFunction_MathDoubleBinaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Computes the angles alpha, beta and gamma (in radians) between the three sides A, B and C
  */
 USTRUCT(meta = (DisplayName = "Law Of Cosine", TemplateName="LawOfCosine"))
-struct RIGVM_API FRigVMFunction_MathDoubleLawOfCosine : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleLawOfCosine : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -893,7 +893,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleLawOfCosine : public FRigVMFunction_Ma
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	double A;
@@ -921,19 +921,19 @@ struct RIGVM_API FRigVMFunction_MathDoubleLawOfCosine : public FRigVMFunction_Ma
  * Computes the base-e exponential of the given value 
  */
 USTRUCT(meta = (DisplayName = "Exponential", TemplateName="Exponential"))
-struct RIGVM_API FRigVMFunction_MathDoubleExponential : public FRigVMFunction_MathDoubleUnaryOp
+struct FRigVMFunction_MathDoubleExponential : public FRigVMFunction_MathDoubleUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the sum of the given array
  */
 USTRUCT(meta = (DisplayName = "Array Sum", TemplateName = "ArraySum"))
-struct RIGVM_API FRigVMFunction_MathDoubleArraySum : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleArraySum : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -944,7 +944,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleArraySum : public FRigVMFunction_MathD
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<double> Array;
@@ -957,7 +957,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleArraySum : public FRigVMFunction_MathD
  * Returns the average of the given array
  */
 USTRUCT(meta = (DisplayName = "Array Average", TemplateName = "ArrayAverage"))
-struct RIGVM_API FRigVMFunction_MathDoubleArrayAverage : public FRigVMFunction_MathDoubleBase
+struct FRigVMFunction_MathDoubleArrayAverage : public FRigVMFunction_MathDoubleBase
 {
 	GENERATED_BODY()
 
@@ -968,7 +968,7 @@ struct RIGVM_API FRigVMFunction_MathDoubleArrayAverage : public FRigVMFunction_M
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<double> Array;

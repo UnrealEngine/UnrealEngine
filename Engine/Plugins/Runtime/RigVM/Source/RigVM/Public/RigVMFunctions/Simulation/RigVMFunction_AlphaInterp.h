@@ -10,7 +10,7 @@
  * Takes in a float value and outputs an accumulated value with a customized scale and clamp
  */
 USTRUCT(meta=(DisplayName="Alpha Interpolate", Keywords="Alpha,Lerp,LinearInterpolate", Category = "Simulation|Time", TemplateName="AlphaInterp", MenuDescSuffix = "(Float)"))
-struct RIGVM_API FRigVMFunction_AlphaInterp : public FRigVMFunction_SimBase
+struct FRigVMFunction_AlphaInterp : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -32,9 +32,9 @@ struct RIGVM_API FRigVMFunction_AlphaInterp : public FRigVMFunction_SimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
-	virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
+	RIGVM_API virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
 
 	UPROPERTY(meta=(Input))
 	float Value;
@@ -83,7 +83,7 @@ struct RIGVM_API FRigVMFunction_AlphaInterp : public FRigVMFunction_SimBase
  * Takes in a vector value and outputs an accumulated value with a customized scale and clamp
  */
 USTRUCT(meta=(DisplayName="Alpha Interpolate", Keywords="Alpha,Lerp,LinearInterpolate", Category = "Simulation|Time", TemplateName="AlphaInterp", MenuDescSuffix = "(Vector)"))
-struct RIGVM_API FRigVMFunction_AlphaInterpVector : public FRigVMFunction_SimBase
+struct FRigVMFunction_AlphaInterpVector : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -105,9 +105,9 @@ struct RIGVM_API FRigVMFunction_AlphaInterpVector : public FRigVMFunction_SimBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
-	virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
+	RIGVM_API virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -156,7 +156,7 @@ struct RIGVM_API FRigVMFunction_AlphaInterpVector : public FRigVMFunction_SimBas
  * Takes in a vector value and outputs an accumulated value with a customized scale and clamp
  */
 USTRUCT(meta=(DisplayName="Alpha Interpolate", Keywords="Alpha,Lerp,LinearInterpolate", Category = "Simulation|Time", TemplateName="AlphaInterp", MenuDescSuffix = "(Quat)"))
-struct RIGVM_API FRigVMFunction_AlphaInterpQuat : public FRigVMFunction_SimBase
+struct FRigVMFunction_AlphaInterpQuat : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -178,9 +178,9 @@ struct RIGVM_API FRigVMFunction_AlphaInterpQuat : public FRigVMFunction_SimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
-	virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
+	RIGVM_API virtual FString ProcessPinLabelForInjection(const FString& InLabel) const override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Value;

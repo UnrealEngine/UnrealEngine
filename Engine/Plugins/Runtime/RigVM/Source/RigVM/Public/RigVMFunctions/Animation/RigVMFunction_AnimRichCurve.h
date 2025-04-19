@@ -10,7 +10,7 @@
  * Provides a constant curve to be used for multiple curve evaluations
  */
 USTRUCT(meta=(DisplayName="Curve", Keywords="Curve,Profile"))
-struct RIGVM_API FRigVMFunction_AnimRichCurve : public FRigVMFunction_AnimBase
+struct FRigVMFunction_AnimRichCurve : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 	
@@ -22,7 +22,7 @@ struct RIGVM_API FRigVMFunction_AnimRichCurve : public FRigVMFunction_AnimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input, Output, Constant))
 	FRuntimeFloatCurve Curve;

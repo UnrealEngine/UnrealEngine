@@ -10,7 +10,7 @@
  * This uses a Kalman Filter internally.
  */
 USTRUCT(meta=(DisplayName="Average Over Time (Float)", Category = "Simulation|Time", TemplateName="KalmanFilter", Keywords="Average,Smooth,KalmanFilter"))
-struct RIGVM_API FRigVMFunction_KalmanFloat : public FRigVMFunction_SimBase
+struct FRigVMFunction_KalmanFloat : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -24,7 +24,7 @@ struct RIGVM_API FRigVMFunction_KalmanFloat : public FRigVMFunction_SimBase
 	virtual void Initialize() override { Buffer.Reset(); }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	float Value;
@@ -47,7 +47,7 @@ struct RIGVM_API FRigVMFunction_KalmanFloat : public FRigVMFunction_SimBase
  * This uses a Kalman Filter internally.
  */
 USTRUCT(meta=(DisplayName="Average Over Time (Vector)", Category = "Simulation|Time", TemplateName="KalmanFilter", Keywords="Average,Smooth,KalmanFilter"))
-struct RIGVM_API FRigVMFunction_KalmanVector : public FRigVMFunction_SimBase
+struct FRigVMFunction_KalmanVector : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -61,7 +61,7 @@ struct RIGVM_API FRigVMFunction_KalmanVector : public FRigVMFunction_SimBase
 	virtual void Initialize() override { Buffer.Reset(); }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;
@@ -84,7 +84,7 @@ struct RIGVM_API FRigVMFunction_KalmanVector : public FRigVMFunction_SimBase
  * This uses a Kalman Filter internally.
  */
 USTRUCT(meta=(DisplayName="Average Over Time (Transform)", Category = "Simulation|Time", TemplateName="KalmanFilter", Keywords="Average,Smooth,KalmanFilter"))
-struct RIGVM_API FRigVMFunction_KalmanTransform : public FRigVMFunction_SimBase
+struct FRigVMFunction_KalmanTransform : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -98,7 +98,7 @@ struct RIGVM_API FRigVMFunction_KalmanTransform : public FRigVMFunction_SimBase
 	virtual void Initialize() override { Buffer.Reset(); }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Value;

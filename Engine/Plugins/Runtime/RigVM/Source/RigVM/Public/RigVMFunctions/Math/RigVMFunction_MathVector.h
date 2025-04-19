@@ -7,13 +7,13 @@
 #include "RigVMFunction_MathVector.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Math|Vector", MenuDescSuffix="(Vector)"))
-struct RIGVM_API FRigVMFunction_MathVectorBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathVectorBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathVectorUnaryOp : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorUnaryOp : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 	
@@ -30,7 +30,7 @@ struct RIGVM_API FRigVMFunction_MathVectorUnaryOp : public FRigVMFunction_MathVe
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathVectorBinaryOp : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorBinaryOp : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -50,7 +50,7 @@ struct RIGVM_API FRigVMFunction_MathVectorBinaryOp : public FRigVMFunction_MathV
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathVectorBinaryAggregateOp : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorBinaryAggregateOp : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -73,11 +73,11 @@ struct RIGVM_API FRigVMFunction_MathVectorBinaryAggregateOp : public FRigVMFunct
  * Makes a vector from its components
  */
 USTRUCT(meta=(DisplayName="Make Vector", Keywords="Make,Construct,Constant"))
-struct RIGVM_API FRigVMFunction_MathVectorMake : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorMake : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathVectorMake()
 	{
@@ -102,11 +102,11 @@ struct RIGVM_API FRigVMFunction_MathVectorMake : public FRigVMFunction_MathVecto
  * Makes a vector from a single float
  */
 USTRUCT(meta=(DisplayName="From Float", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathVectorFromFloat : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorFromFloat : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathVectorFromFloat()
 	{
@@ -125,11 +125,11 @@ struct RIGVM_API FRigVMFunction_MathVectorFromFloat : public FRigVMFunction_Math
  * Makes a vector from a single double
  */
 USTRUCT(meta=(DisplayName="From Float", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathVectorFromDouble : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorFromDouble : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathVectorFromDouble()
 	{
@@ -148,31 +148,31 @@ struct RIGVM_API FRigVMFunction_MathVectorFromDouble : public FRigVMFunction_Mat
  * Returns the sum of the two values
  */
 USTRUCT(meta=(DisplayName="Add", TemplateName="Add", Keywords="Sum,+"))
-struct RIGVM_API FRigVMFunction_MathVectorAdd : public FRigVMFunction_MathVectorBinaryAggregateOp
+struct FRigVMFunction_MathVectorAdd : public FRigVMFunction_MathVectorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct RIGVM_API FRigVMFunction_MathVectorSub : public FRigVMFunction_MathVectorBinaryOp
+struct FRigVMFunction_MathVectorSub : public FRigVMFunction_MathVectorBinaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the product of the two values
  */
 USTRUCT(meta=(DisplayName="Multiply", TemplateName="Multiply", Keywords="Product,*"))
-struct RIGVM_API FRigVMFunction_MathVectorMul : public FRigVMFunction_MathVectorBinaryAggregateOp
+struct FRigVMFunction_MathVectorMul : public FRigVMFunction_MathVectorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -182,14 +182,14 @@ struct RIGVM_API FRigVMFunction_MathVectorMul : public FRigVMFunction_MathVector
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the product of the the vector and the float value
  */
 USTRUCT(meta = (DisplayName = "Scale", TemplateName="Scale", Keywords = "Multiply,Product,*,ByScalar,ByFloat"))
-struct RIGVM_API FRigVMFunction_MathVectorScale : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorScale : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -200,7 +200,7 @@ struct RIGVM_API FRigVMFunction_MathVectorScale : public FRigVMFunction_MathVect
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;
@@ -216,7 +216,7 @@ struct RIGVM_API FRigVMFunction_MathVectorScale : public FRigVMFunction_MathVect
  * Returns the division of the two values
  */
 USTRUCT(meta=(DisplayName="Divide", TemplateName="Divide", Keywords="Division,Divisor,/"))
-struct RIGVM_API FRigVMFunction_MathVectorDiv : public FRigVMFunction_MathVectorBinaryOp
+struct FRigVMFunction_MathVectorDiv : public FRigVMFunction_MathVectorBinaryOp
 {
 	GENERATED_BODY()
 
@@ -226,14 +226,14 @@ struct RIGVM_API FRigVMFunction_MathVectorDiv : public FRigVMFunction_MathVector
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the modulo of the two values
  */
 USTRUCT(meta=(DisplayName="Modulo", TemplateName="Modulo", Keywords="%,fmod"))
-struct RIGVM_API FRigVMFunction_MathVectorMod : public FRigVMFunction_MathVectorBinaryOp
+struct FRigVMFunction_MathVectorMod : public FRigVMFunction_MathVectorBinaryOp
 {
 	GENERATED_BODY()
 
@@ -244,110 +244,110 @@ struct RIGVM_API FRigVMFunction_MathVectorMod : public FRigVMFunction_MathVector
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the smaller of the two values for each component
  */
 USTRUCT(meta=(DisplayName="Minimum", TemplateName="Minimum"))
-struct RIGVM_API FRigVMFunction_MathVectorMin : public FRigVMFunction_MathVectorBinaryAggregateOp
+struct FRigVMFunction_MathVectorMin : public FRigVMFunction_MathVectorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the larger of the two values each component
  */
 USTRUCT(meta=(DisplayName="Maximum", TemplateName="Maximum"))
-struct RIGVM_API FRigVMFunction_MathVectorMax : public FRigVMFunction_MathVectorBinaryAggregateOp
+struct FRigVMFunction_MathVectorMax : public FRigVMFunction_MathVectorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the negative value
  */
 USTRUCT(meta=(DisplayName="Negate", TemplateName="Negate", Keywords="-,Abs"))
-struct RIGVM_API FRigVMFunction_MathVectorNegate : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorNegate : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the absolute (positive) value
  */
 USTRUCT(meta=(DisplayName="Absolute", TemplateName="Absolute", Keywords="Abs,Neg"))
-struct RIGVM_API FRigVMFunction_MathVectorAbs : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorAbs : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the closest lower full number (integer) of the value for each component
  */
 USTRUCT(meta=(DisplayName="Floor", Keywords="Round"))
-struct RIGVM_API FRigVMFunction_MathVectorFloor : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorFloor : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the closest higher full number (integer) of the value for each component
  */
 USTRUCT(meta=(DisplayName="Ceiling", Keywords="Round"))
-struct RIGVM_API FRigVMFunction_MathVectorCeil : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorCeil : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the closest higher full number (integer) of the value for each component
  */
 USTRUCT(meta=(DisplayName="Round"))
-struct RIGVM_API FRigVMFunction_MathVectorRound : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorRound : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the sign of the value (+1 for >= FVector(0.f, 0.f, 0.f), -1 for < 0.f) for each component
  */
 USTRUCT(meta=(DisplayName="Sign", TemplateName="Sign"))
-struct RIGVM_API FRigVMFunction_MathVectorSign : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorSign : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Clamps the given value within the range provided by minimum and maximum for each component
  */
 USTRUCT(meta=(DisplayName="Clamp", TemplateName="Clamp", Keywords="Range,Remap"))
-struct RIGVM_API FRigVMFunction_MathVectorClamp : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorClamp : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -358,7 +358,7 @@ struct RIGVM_API FRigVMFunction_MathVectorClamp : public FRigVMFunction_MathVect
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -377,7 +377,7 @@ struct RIGVM_API FRigVMFunction_MathVectorClamp : public FRigVMFunction_MathVect
  * Linearly interpolates between A and B using the ratio T
  */
 USTRUCT(meta=(DisplayName="Interpolate", TemplateName="Interpolate", Keywords="Lerp,Mix,Blend"))
-struct RIGVM_API FRigVMFunction_MathVectorLerp : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorLerp : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -389,7 +389,7 @@ struct RIGVM_API FRigVMFunction_MathVectorLerp : public FRigVMFunction_MathVecto
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -408,7 +408,7 @@ struct RIGVM_API FRigVMFunction_MathVectorLerp : public FRigVMFunction_MathVecto
  * Remaps the given value from a source range to a target range for each component
  */
 USTRUCT(meta=(DisplayName="Remap", TemplateName="Remap", Keywords="Rescale,Scale"))
-struct RIGVM_API FRigVMFunction_MathVectorRemap : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorRemap : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -420,7 +420,7 @@ struct RIGVM_API FRigVMFunction_MathVectorRemap : public FRigVMFunction_MathVect
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -449,7 +449,7 @@ struct RIGVM_API FRigVMFunction_MathVectorRemap : public FRigVMFunction_MathVect
  * Returns true if the value A equals B
  */
 USTRUCT(meta=(DisplayName="Equals", TemplateName="Equals", Keywords="Same,==", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathVectorEquals : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorEquals : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -460,7 +460,7 @@ struct RIGVM_API FRigVMFunction_MathVectorEquals : public FRigVMFunction_MathVec
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -479,7 +479,7 @@ struct RIGVM_API FRigVMFunction_MathVectorEquals : public FRigVMFunction_MathVec
  * Returns true if the value A does not equal B
  */
 USTRUCT(meta=(DisplayName="Not Equals", TemplateName="NotEquals", Keywords="Different,!=", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathVectorNotEquals : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorNotEquals : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -490,7 +490,7 @@ struct RIGVM_API FRigVMFunction_MathVectorNotEquals : public FRigVMFunction_Math
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -509,7 +509,7 @@ struct RIGVM_API FRigVMFunction_MathVectorNotEquals : public FRigVMFunction_Math
  * Returns true if the value is nearly zero
  */
 USTRUCT(meta=(DisplayName="Is Nearly Zero", TemplateName="IsNearlyZero", Keywords="AlmostZero,0"))
-struct RIGVM_API FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -521,7 +521,7 @@ struct RIGVM_API FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_M
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -537,7 +537,7 @@ struct RIGVM_API FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_M
  * Returns true if the value A is almost equal to B
  */
 USTRUCT(meta=(DisplayName="Is Nearly Equal", TemplateName="IsNearlyEqual", Keywords="AlmostEqual,=="))
-struct RIGVM_API FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -549,7 +549,7 @@ struct RIGVM_API FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -568,7 +568,7 @@ struct RIGVM_API FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_
  * Return one of the two values based on the condition
  */
 USTRUCT(meta=(DisplayName="Select", Keywords="Pick,If", Deprecated = "4.26.0"))
-struct RIGVM_API FRigVMFunction_MathVectorSelectBool : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorSelectBool : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -579,7 +579,7 @@ struct RIGVM_API FRigVMFunction_MathVectorSelectBool : public FRigVMFunction_Mat
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	bool Condition;
@@ -601,31 +601,31 @@ struct RIGVM_API FRigVMFunction_MathVectorSelectBool : public FRigVMFunction_Mat
  * Returns the degrees of a given value in radians
  */
 USTRUCT(meta=(DisplayName="Degrees", TemplateName="Degrees"))
-struct RIGVM_API FRigVMFunction_MathVectorDeg : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorDeg : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the radians of a given value in degrees
  */
 USTRUCT(meta=(DisplayName="Radians", TemplateName="Radians"))
-struct RIGVM_API FRigVMFunction_MathVectorRad : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorRad : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the squared length of the vector
  */
 USTRUCT(meta=(DisplayName="Length Squared", TemplateName="LengthSquared", Keywords="Length,Size,Magnitude"))
-struct RIGVM_API FRigVMFunction_MathVectorLengthSquared : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorLengthSquared : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -636,7 +636,7 @@ struct RIGVM_API FRigVMFunction_MathVectorLengthSquared : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -649,7 +649,7 @@ struct RIGVM_API FRigVMFunction_MathVectorLengthSquared : public FRigVMFunction_
  * Returns the length of the vector
  */
 USTRUCT(meta=(DisplayName="Length", TemplateName="Length", Keywords="Size,Magnitude"))
-struct RIGVM_API FRigVMFunction_MathVectorLength : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorLength : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -660,7 +660,7 @@ struct RIGVM_API FRigVMFunction_MathVectorLength : public FRigVMFunction_MathVec
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -673,7 +673,7 @@ struct RIGVM_API FRigVMFunction_MathVectorLength : public FRigVMFunction_MathVec
  * Returns the distance from A to B
  */
 USTRUCT(meta=(DisplayName="Distance Between", TemplateName="Distance"))
-struct RIGVM_API FRigVMFunction_MathVectorDistance : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorDistance : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -684,7 +684,7 @@ struct RIGVM_API FRigVMFunction_MathVectorDistance : public FRigVMFunction_MathV
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -700,18 +700,18 @@ struct RIGVM_API FRigVMFunction_MathVectorDistance : public FRigVMFunction_MathV
  * Returns the cross product between two vectors
  */
 USTRUCT(meta=(DisplayName="Cross", TemplateName="Cross", Keywords="^"))
-struct RIGVM_API FRigVMFunction_MathVectorCross : public FRigVMFunction_MathVectorBinaryOp
+struct FRigVMFunction_MathVectorCross : public FRigVMFunction_MathVectorBinaryOp
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the dot product between two vectors
  */
 USTRUCT(meta=(DisplayName="Dot", TemplateName="Dot,|"))
-struct RIGVM_API FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -722,7 +722,7 @@ struct RIGVM_API FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVector
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -738,19 +738,19 @@ struct RIGVM_API FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVector
  * Returns the normalized value
  */
 USTRUCT(meta=(DisplayName="Unit", TemplateName="Unit", Keywords="Normalize"))
-struct RIGVM_API FRigVMFunction_MathVectorUnit : public FRigVMFunction_MathVectorUnaryOp
+struct FRigVMFunction_MathVectorUnit : public FRigVMFunction_MathVectorUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Sets the length of a given vector
  */
 USTRUCT(meta = (DisplayName = "SetLength", TemplateName="SetLength", Keywords = "Unit,Normalize,Scale"))
-struct RIGVM_API FRigVMFunction_MathVectorSetLength: public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorSetLength: public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -761,7 +761,7 @@ struct RIGVM_API FRigVMFunction_MathVectorSetLength: public FRigVMFunction_MathV
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;
@@ -777,7 +777,7 @@ struct RIGVM_API FRigVMFunction_MathVectorSetLength: public FRigVMFunction_MathV
  * Clamps the length of a given vector between a minimum and maximum
  */
 USTRUCT(meta = (DisplayName = "ClampLength", TemplateName="ClampLength", Keywords = "Unit,Normalize,Scale"))
-struct RIGVM_API FRigVMFunction_MathVectorClampLength: public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorClampLength: public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -790,7 +790,7 @@ struct RIGVM_API FRigVMFunction_MathVectorClampLength: public FRigVMFunction_Mat
 
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;
@@ -809,7 +809,7 @@ struct RIGVM_API FRigVMFunction_MathVectorClampLength: public FRigVMFunction_Mat
  * Mirror a vector about a normal vector.
  */
 USTRUCT(meta=(DisplayName="Mirror on Normal"))
-struct RIGVM_API FRigVMFunction_MathVectorMirror : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorMirror : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -820,7 +820,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMirror : public FRigVMFunction_MathVec
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -836,7 +836,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMirror : public FRigVMFunction_MathVec
  * Returns the angle between two vectors in radians
  */
 USTRUCT(meta=(DisplayName="Angle Between", TemplateName="AngleBetween"))
-struct RIGVM_API FRigVMFunction_MathVectorAngle : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorAngle : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -847,7 +847,7 @@ struct RIGVM_API FRigVMFunction_MathVectorAngle : public FRigVMFunction_MathVect
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -863,7 +863,7 @@ struct RIGVM_API FRigVMFunction_MathVectorAngle : public FRigVMFunction_MathVect
  * Returns true if the two vectors are parallel
  */
 USTRUCT(meta=(DisplayName="Parallel", TemplateName="Parallel"))
-struct RIGVM_API FRigVMFunction_MathVectorParallel : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorParallel : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -874,7 +874,7 @@ struct RIGVM_API FRigVMFunction_MathVectorParallel : public FRigVMFunction_MathV
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -890,7 +890,7 @@ struct RIGVM_API FRigVMFunction_MathVectorParallel : public FRigVMFunction_MathV
  * Returns true if the two vectors are orthogonal
  */
 USTRUCT(meta=(DisplayName="Orthogonal", TemplateName="Orthogonal"))
-struct RIGVM_API FRigVMFunction_MathVectorOrthogonal : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorOrthogonal : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -902,7 +902,7 @@ struct RIGVM_API FRigVMFunction_MathVectorOrthogonal : public FRigVMFunction_Mat
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -918,7 +918,7 @@ struct RIGVM_API FRigVMFunction_MathVectorOrthogonal : public FRigVMFunction_Mat
  * Returns the 4 point bezier interpolation
  */
 USTRUCT(meta=(DisplayName="Bezier Four Point", Deprecated = "5.0"))
-struct RIGVM_API FRigVMFunction_MathVectorBezierFourPoint : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorBezierFourPoint : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -930,7 +930,7 @@ struct RIGVM_API FRigVMFunction_MathVectorBezierFourPoint : public FRigVMFunctio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FRigVMFourPointBezier Bezier;
@@ -952,7 +952,7 @@ struct RIGVM_API FRigVMFunction_MathVectorBezierFourPoint : public FRigVMFunctio
  * Creates a bezier four point
  */
 USTRUCT(meta = (DisplayName = "Make Bezier Four Point", Constant, Deprecated = "5.0"))
-struct RIGVM_API FRigVMFunction_MathVectorMakeBezierFourPoint : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorMakeBezierFourPoint : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -962,7 +962,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMakeBezierFourPoint : public FRigVMFun
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FRigVMFourPointBezier Bezier;
@@ -977,7 +977,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMakeBezierFourPoint : public FRigVMFun
  * You can disable the inner / outer envelope / collision by setting the minimum / maximum to 0.0.
  */
 USTRUCT(meta = (DisplayName = "Clamp Spatially", TemplateName="ClampSpatially", Keywords="Collide,Collision"))
-struct RIGVM_API FRigVMFunction_MathVectorClampSpatially: public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorClampSpatially: public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -995,7 +995,7 @@ struct RIGVM_API FRigVMFunction_MathVectorClampSpatially: public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;
@@ -1041,7 +1041,7 @@ struct RIGVM_API FRigVMFunction_MathVectorClampSpatially: public FRigVMFunction_
  * Intersects a plane with a vector given a start and direction
  */
 USTRUCT(meta = (DisplayName = "Intersect Plane", Keywords = "Collide,Intersect,Raycast"))
-struct RIGVM_API FRigVMFunction_MathIntersectPlane : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathIntersectPlane : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -1053,7 +1053,7 @@ struct RIGVM_API FRigVMFunction_MathIntersectPlane : public FRigVMFunction_MathV
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Start;
@@ -1078,7 +1078,7 @@ struct RIGVM_API FRigVMFunction_MathIntersectPlane : public FRigVMFunction_MathV
  * Find the point on the plane that is closest to the given point and the distance between them.
  */
 USTRUCT(meta = (DisplayName = "Distance To Plane", Keywords = "Distance,Plane,Closest,Project"))
-struct RIGVM_API FRigVMFunction_MathDistanceToPlane : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathDistanceToPlane : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -1090,7 +1090,7 @@ struct RIGVM_API FRigVMFunction_MathDistanceToPlane : public FRigVMFunction_Math
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Point;
@@ -1112,7 +1112,7 @@ struct RIGVM_API FRigVMFunction_MathDistanceToPlane : public FRigVMFunction_Math
  * Returns the relative local vector within a parent's vector
  */
 USTRUCT(meta=(DisplayName="Make Relative", TemplateName="Make Relative", Keywords="Local,Global,Absolute"))
-struct RIGVM_API FRigVMFunction_MathVectorMakeRelative : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorMakeRelative : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -1122,7 +1122,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMakeRelative : public FRigVMFunction_M
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Global;
@@ -1138,7 +1138,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMakeRelative : public FRigVMFunction_M
  * Returns the absolute global vector within a parent's vector
  */
 USTRUCT(meta = (DisplayName = "Make Absolute", TemplateName="Make Absolute", Keywords = "Local,Global,Relative"))
-struct RIGVM_API FRigVMFunction_MathVectorMakeAbsolute : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorMakeAbsolute : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -1148,7 +1148,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMakeAbsolute : public FRigVMFunction_M
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Local;
@@ -1164,7 +1164,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMakeAbsolute : public FRigVMFunction_M
  * Mirror a vector about a central transform.
  */
 USTRUCT(meta=(DisplayName="Mirror", TemplateName="Mirror"))
-struct RIGVM_API FRigVMFunction_MathVectorMirrorTransform : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorMirrorTransform : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -1177,7 +1177,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMirrorTransform : public FRigVMFunctio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Value;
@@ -1202,7 +1202,7 @@ struct RIGVM_API FRigVMFunction_MathVectorMirrorTransform : public FRigVMFunctio
  * Returns the sum of the given array
  */
 USTRUCT(meta = (DisplayName = "Array Sum", TemplateName = "ArraySum"))
-struct RIGVM_API FRigVMFunction_MathVectorArraySum : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorArraySum : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -1213,7 +1213,7 @@ struct RIGVM_API FRigVMFunction_MathVectorArraySum : public FRigVMFunction_MathV
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Array;
@@ -1227,7 +1227,7 @@ struct RIGVM_API FRigVMFunction_MathVectorArraySum : public FRigVMFunction_MathV
  * Returns the average of the given array
  */
 USTRUCT(meta = (DisplayName = "Array Average", TemplateName = "ArrayAverage"))
-struct RIGVM_API FRigVMFunction_MathVectorArrayAverage : public FRigVMFunction_MathVectorBase
+struct FRigVMFunction_MathVectorArrayAverage : public FRigVMFunction_MathVectorBase
 {
 	GENERATED_BODY()
 
@@ -1238,7 +1238,7 @@ struct RIGVM_API FRigVMFunction_MathVectorArrayAverage : public FRigVMFunction_M
 
 	/** Execute logic for this rig unit */
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Array;

@@ -5,11 +5,13 @@
 #include "RigVMFunction_DebugBase.h"
 #include "RigVMFunction_DebugLine.generated.h"
 
+#define UE_API RIGVM_API
+
 /**
  * Draws a line in the viewport given a start and end vector
  */
 USTRUCT(meta=(DisplayName="Draw Line"))
-struct RIGVM_API FRigVMFunction_DebugLineNoSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugLineNoSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -23,7 +25,7 @@ struct RIGVM_API FRigVMFunction_DebugLineNoSpace : public FRigVMFunction_DebugBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector A;
@@ -43,3 +45,5 @@ struct RIGVM_API FRigVMFunction_DebugLineNoSpace : public FRigVMFunction_DebugBa
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };
+
+#undef UE_API

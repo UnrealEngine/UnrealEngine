@@ -19,7 +19,7 @@ enum class ERigUnitVisualDebugPointMode : uint8
 };
 
 USTRUCT(meta=(DisplayName = "Visual Debug Vector", Keywords = "Draw,Point", Deprecated = "4.25", Varying))
-struct RIGVM_API FRigVMFunction_VisualDebugVector : public FRigVMFunction_DebugBase
+struct FRigVMFunction_VisualDebugVector : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -35,7 +35,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugVector : public FRigVMFunction_DebugB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FVector Value;
@@ -66,7 +66,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugVector : public FRigVMFunction_DebugB
  * Debug draw parameters for a Point or Vector given a vector
  */
 USTRUCT(meta=(DisplayName = "Visual Debug Vector", TemplateName="VisualDebug", Keywords = "Draw,Point", Varying))
-struct RIGVM_API FRigVMFunction_VisualDebugVectorNoSpace : public FRigVMFunction_DebugBase
+struct FRigVMFunction_VisualDebugVectorNoSpace : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -81,7 +81,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugVectorNoSpace : public FRigVMFunction
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FVector Value;
@@ -103,7 +103,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugVectorNoSpace : public FRigVMFunction
 };
 
 USTRUCT(meta = (DisplayName = "Visual Debug Quat", Keywords = "Draw,Rotation", Deprecated = "4.25", Varying))
-struct RIGVM_API FRigVMFunction_VisualDebugQuat : public FRigVMFunction_DebugBase
+struct FRigVMFunction_VisualDebugQuat : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -117,7 +117,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugQuat : public FRigVMFunction_DebugBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FQuat Value;
@@ -142,7 +142,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugQuat : public FRigVMFunction_DebugBas
  * Debug draw parameters for an Axis given a quaternion
  */
 USTRUCT(meta = (DisplayName = "Visual Debug Quat", TemplateName="VisualDebug", Keywords = "Draw,Rotation", Varying))
-struct RIGVM_API FRigVMFunction_VisualDebugQuatNoSpace : public FRigVMFunction_DebugBase
+struct FRigVMFunction_VisualDebugQuatNoSpace : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -155,7 +155,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugQuatNoSpace : public FRigVMFunction_D
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FQuat Value;
@@ -171,7 +171,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugQuatNoSpace : public FRigVMFunction_D
 };
 
 USTRUCT(meta=(DisplayName="Visual Debug Transform", Keywords = "Draw,Axes", Deprecated = "4.25", Varying))
-struct RIGVM_API FRigVMFunction_VisualDebugTransform : public FRigVMFunction_DebugBase
+struct FRigVMFunction_VisualDebugTransform : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -185,7 +185,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugTransform : public FRigVMFunction_Deb
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FTransform Value;
@@ -210,7 +210,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugTransform : public FRigVMFunction_Deb
  * Debug draw parameters for an Axis given a transform
  */
 USTRUCT(meta=(DisplayName="Visual Debug Transform", TemplateName="VisualDebug", Keywords = "Draw,Axes", Varying))
-struct RIGVM_API FRigVMFunction_VisualDebugTransformNoSpace : public FRigVMFunction_DebugBase
+struct FRigVMFunction_VisualDebugTransformNoSpace : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -223,7 +223,7 @@ struct RIGVM_API FRigVMFunction_VisualDebugTransformNoSpace : public FRigVMFunct
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FTransform Value;

@@ -11,7 +11,7 @@
  * is more accurate and stable, and has more meaningful parameters.
  */
 USTRUCT(meta=(DisplayName="Verlet (Vector)", Category = "Simulation|Springs", TemplateName="Verlet", Keywords="Simulate,Integrate"))
-struct RIGVM_API FRigVMFunction_VerletIntegrateVector : public FRigVMFunction_SimBase
+struct FRigVMFunction_VerletIntegrateVector : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -26,7 +26,7 @@ struct RIGVM_API FRigVMFunction_VerletIntegrateVector : public FRigVMFunction_Si
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Target;

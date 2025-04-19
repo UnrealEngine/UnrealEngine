@@ -6,13 +6,13 @@
 #include "RigVMFunction_MathColor.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Math|Color", MenuDescSuffix="(Color)"))
-struct RIGVM_API FRigVMFunction_MathColorBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathColorBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathColorBinaryOp : public FRigVMFunction_MathColorBase
+struct FRigVMFunction_MathColorBinaryOp : public FRigVMFunction_MathColorBase
 {
 	GENERATED_BODY()
 
@@ -32,7 +32,7 @@ struct RIGVM_API FRigVMFunction_MathColorBinaryOp : public FRigVMFunction_MathCo
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathColorBinaryAggregateOp : public FRigVMFunction_MathColorBase
+struct FRigVMFunction_MathColorBinaryAggregateOp : public FRigVMFunction_MathColorBase
 {
 	GENERATED_BODY()
 
@@ -55,11 +55,11 @@ struct RIGVM_API FRigVMFunction_MathColorBinaryAggregateOp : public FRigVMFuncti
  * Makes a color from its components
  */
 USTRUCT(meta=(DisplayName="Make Color", Keywords="Make,Construct,Constant"))
-struct RIGVM_API FRigVMFunction_MathColorMake : public FRigVMFunction_MathColorBase
+struct FRigVMFunction_MathColorMake : public FRigVMFunction_MathColorBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathColorMake()
 	{
@@ -88,11 +88,11 @@ struct RIGVM_API FRigVMFunction_MathColorMake : public FRigVMFunction_MathColorB
  * Makes a vector from a single float
  */
 USTRUCT(meta=(DisplayName="From Float", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathColorFromFloat : public FRigVMFunction_MathColorBase
+struct FRigVMFunction_MathColorFromFloat : public FRigVMFunction_MathColorBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathColorFromFloat()
 	{
@@ -111,11 +111,11 @@ struct RIGVM_API FRigVMFunction_MathColorFromFloat : public FRigVMFunction_MathC
  * Makes a vector from a single double
  */
 USTRUCT(meta=(DisplayName="From Double", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathColorFromDouble : public FRigVMFunction_MathColorBase
+struct FRigVMFunction_MathColorFromDouble : public FRigVMFunction_MathColorBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathColorFromDouble()
 	{
@@ -134,31 +134,31 @@ struct RIGVM_API FRigVMFunction_MathColorFromDouble : public FRigVMFunction_Math
  * Returns the sum of the two values
  */
 USTRUCT(meta=(DisplayName="Add", TemplateName="Add", Keywords="Sum,+"))
-struct RIGVM_API FRigVMFunction_MathColorAdd : public FRigVMFunction_MathColorBinaryAggregateOp
+struct FRigVMFunction_MathColorAdd : public FRigVMFunction_MathColorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the difference of the two values
  */
 USTRUCT(meta=(DisplayName="Subtract", TemplateName="Subtract", Keywords="-"))
-struct RIGVM_API FRigVMFunction_MathColorSub : public FRigVMFunction_MathColorBinaryOp
+struct FRigVMFunction_MathColorSub : public FRigVMFunction_MathColorBinaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns the product of the two values
  */
 USTRUCT(meta=(DisplayName="Multiply", TemplateName="Multiply", Keywords="Product,*"))
-struct RIGVM_API FRigVMFunction_MathColorMul : public FRigVMFunction_MathColorBinaryAggregateOp
+struct FRigVMFunction_MathColorMul : public FRigVMFunction_MathColorBinaryAggregateOp
 {
 	GENERATED_BODY()
 
@@ -168,14 +168,14 @@ struct RIGVM_API FRigVMFunction_MathColorMul : public FRigVMFunction_MathColorBi
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Linearly interpolates between A and B using the ratio T
  */
 USTRUCT(meta=(DisplayName="Interpolate", TemplateName="Interpolate", Keywords="Lerp,Mix,Blend"))
-struct RIGVM_API FRigVMFunction_MathColorLerp : public FRigVMFunction_MathColorBase
+struct FRigVMFunction_MathColorLerp : public FRigVMFunction_MathColorBase
 {
 	GENERATED_BODY()
 
@@ -187,7 +187,7 @@ struct RIGVM_API FRigVMFunction_MathColorLerp : public FRigVMFunction_MathColorB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FLinearColor A;

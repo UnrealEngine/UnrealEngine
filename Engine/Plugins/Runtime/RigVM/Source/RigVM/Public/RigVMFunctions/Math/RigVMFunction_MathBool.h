@@ -6,13 +6,13 @@
 #include "RigVMFunction_MathBool.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Math|Boolean"))
-struct RIGVM_API FRigVMFunction_MathBoolBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathBoolBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathBoolConstant : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolConstant : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 
@@ -26,7 +26,7 @@ struct RIGVM_API FRigVMFunction_MathBoolConstant : public FRigVMFunction_MathBoo
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathBoolUnaryOp : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolUnaryOp : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 
@@ -43,7 +43,7 @@ struct RIGVM_API FRigVMFunction_MathBoolUnaryOp : public FRigVMFunction_MathBool
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathBoolBinaryOp : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolBinaryOp : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 
@@ -63,7 +63,7 @@ struct RIGVM_API FRigVMFunction_MathBoolBinaryOp : public FRigVMFunction_MathBoo
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathBoolBinaryAggregateOp : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolBinaryAggregateOp : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 
@@ -86,7 +86,7 @@ struct RIGVM_API FRigVMFunction_MathBoolBinaryAggregateOp : public FRigVMFunctio
  * A boolean constant
  */
 USTRUCT(meta=(DisplayName="Bool", Keywords="Make,Construct,Constant"))
-struct RIGVM_API FRigVMFunction_MathBoolMake : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolMake : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 
@@ -96,7 +96,7 @@ struct RIGVM_API FRigVMFunction_MathBoolMake : public FRigVMFunction_MathBoolBas
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input, Output))
 	bool Value;
@@ -106,7 +106,7 @@ struct RIGVM_API FRigVMFunction_MathBoolMake : public FRigVMFunction_MathBoolBas
  * Returns true
  */
 USTRUCT(meta=(DisplayName="True", Keywords="Yes"))
-struct RIGVM_API FRigVMFunction_MathBoolConstTrue : public FRigVMFunction_MathBoolConstant
+struct FRigVMFunction_MathBoolConstTrue : public FRigVMFunction_MathBoolConstant
 {
 	GENERATED_BODY()
 	
@@ -116,14 +116,14 @@ struct RIGVM_API FRigVMFunction_MathBoolConstTrue : public FRigVMFunction_MathBo
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns false
  */
 USTRUCT(meta=(DisplayName="False", Keywords="No"))
-struct RIGVM_API FRigVMFunction_MathBoolConstFalse : public FRigVMFunction_MathBoolConstant
+struct FRigVMFunction_MathBoolConstFalse : public FRigVMFunction_MathBoolConstant
 {
 	GENERATED_BODY()
 	
@@ -133,43 +133,43 @@ struct RIGVM_API FRigVMFunction_MathBoolConstFalse : public FRigVMFunction_MathB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns true if the condition is false
  */
 USTRUCT(meta=(DisplayName="Not", TemplateName="Not", Keywords="!"))
-struct RIGVM_API FRigVMFunction_MathBoolNot : public FRigVMFunction_MathBoolUnaryOp
+struct FRigVMFunction_MathBoolNot : public FRigVMFunction_MathBoolUnaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns true if both conditions are true
  */
 USTRUCT(meta=(DisplayName="And", TemplateName="And", Keywords="&&"))
-struct RIGVM_API FRigVMFunction_MathBoolAnd : public FRigVMFunction_MathBoolBinaryAggregateOp
+struct FRigVMFunction_MathBoolAnd : public FRigVMFunction_MathBoolBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns true if both conditions are false
  */
 USTRUCT(meta=(DisplayName="Nand", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathBoolNand : public FRigVMFunction_MathBoolBinaryOp
+struct FRigVMFunction_MathBoolNand : public FRigVMFunction_MathBoolBinaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	RIGVM_METHOD()
 	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
@@ -179,35 +179,35 @@ struct RIGVM_API FRigVMFunction_MathBoolNand : public FRigVMFunction_MathBoolBin
  * Returns false if both conditions are true
  */
 USTRUCT(meta=(DisplayName="Nand", TemplateName="Nand"))
-struct RIGVM_API FRigVMFunction_MathBoolNand2 : public FRigVMFunction_MathBoolBinaryOp
+struct FRigVMFunction_MathBoolNand2 : public FRigVMFunction_MathBoolBinaryOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns true if one of the conditions is true
  */
 USTRUCT(meta=(DisplayName="Or", TemplateName="Or", Keywords="||"))
-struct RIGVM_API FRigVMFunction_MathBoolOr : public FRigVMFunction_MathBoolBinaryAggregateOp
+struct FRigVMFunction_MathBoolOr : public FRigVMFunction_MathBoolBinaryAggregateOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 };
 
 /**
  * Returns true if the value A equals B
  */
 USTRUCT(meta=(DisplayName="Equals", TemplateName="Equals", Keywords="Same,==", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathBoolEquals : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolEquals : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathBoolEquals()
 	{
@@ -232,11 +232,11 @@ struct RIGVM_API FRigVMFunction_MathBoolEquals : public FRigVMFunction_MathBoolB
  * Returns true if the value A does not equal B
  */
 USTRUCT(meta=(DisplayName="Not Equals", TemplateName="NotEquals", Keywords="Different,!=,Xor", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathBoolNotEquals : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolNotEquals : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathBoolNotEquals()
 	{
@@ -261,11 +261,11 @@ struct RIGVM_API FRigVMFunction_MathBoolNotEquals : public FRigVMFunction_MathBo
 * Returns true if the value has changed from the last run
 */
 USTRUCT(meta=(DisplayName="Toggled", TemplateName="Toggled", Keywords="Changed,Different"))
-struct RIGVM_API FRigVMFunction_MathBoolToggled : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolToggled : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathBoolToggled()
 	{
@@ -289,11 +289,11 @@ struct RIGVM_API FRigVMFunction_MathBoolToggled : public FRigVMFunction_MathBool
  * Returns true and false as a sequence.
  */
 USTRUCT(meta=(DisplayName="FlipFlop", Keywords="Toggle,Changed,Different", Varying))
-struct RIGVM_API FRigVMFunction_MathBoolFlipFlop : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolFlipFlop : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathBoolFlipFlop()
 	{
@@ -327,11 +327,11 @@ struct RIGVM_API FRigVMFunction_MathBoolFlipFlop : public FRigVMFunction_MathBoo
  * Returns true once the first time this node is hit
  */
 USTRUCT(meta=(DisplayName="Once", Keywords="FlipFlop,Toggle,Changed,Different", Varying))
-struct RIGVM_API FRigVMFunction_MathBoolOnce : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolOnce : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathBoolOnce()
 	{
@@ -361,11 +361,11 @@ struct RIGVM_API FRigVMFunction_MathBoolOnce : public FRigVMFunction_MathBoolBas
  * Turns the given bool into a float value
  */
 USTRUCT(meta=(DisplayName="To Float", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext"))
-struct RIGVM_API FRigVMFunction_MathBoolToFloat : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolToFloat : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathBoolToFloat()
 	{
@@ -384,11 +384,11 @@ struct RIGVM_API FRigVMFunction_MathBoolToFloat : public FRigVMFunction_MathBool
  * Turns the given bool into an integer value
  */
 USTRUCT(meta=(DisplayName="To Integer", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext"))
-struct RIGVM_API FRigVMFunction_MathBoolToInteger : public FRigVMFunction_MathBoolBase
+struct FRigVMFunction_MathBoolToInteger : public FRigVMFunction_MathBoolBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	FRigVMFunction_MathBoolToInteger()
 	{

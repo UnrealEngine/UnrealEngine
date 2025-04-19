@@ -18,7 +18,7 @@ class URigVMNode;
  * The base class for all RigVM traits.
  */
 USTRUCT()
-struct RIGVM_API FRigVMTrait : public FRigVMStruct
+struct FRigVMTrait : public FRigVMStruct
 {
 	GENERATED_BODY()
 

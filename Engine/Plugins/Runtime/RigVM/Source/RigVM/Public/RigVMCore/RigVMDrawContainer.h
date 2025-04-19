@@ -7,13 +7,13 @@
 #include "RigVMDrawContainer.generated.h"
 
 USTRUCT()
-struct RIGVM_API FRigVMDrawContainer
+struct FRigVMDrawContainer
 {
 	GENERATED_BODY()
 	virtual ~FRigVMDrawContainer() {}
 
 	int32 Num() const { return Instructions.Num(); }
-	int32 GetIndex(const FName& InName) const;
+	RIGVM_API int32 GetIndex(const FName& InName) const;
 	const FRigVMDrawInstruction& operator[](int32 InIndex) const { return Instructions[InIndex]; }
 	FRigVMDrawInstruction& operator[](int32 InIndex) { return Instructions[InIndex]; }
 	const FRigVMDrawInstruction& operator[](const FName& InName) const { return Instructions[GetIndex(InName)]; }
@@ -26,7 +26,7 @@ struct RIGVM_API FRigVMDrawContainer
 
 	uint32 GetAllocatedSize() const { return static_cast<uint32>(Instructions.GetAllocatedSize()); }
 
-	void Reset();
+	RIGVM_API void Reset();
 
 	UPROPERTY(EditAnywhere, Category = "DrawContainer")
 	TArray<FRigVMDrawInstruction> Instructions;

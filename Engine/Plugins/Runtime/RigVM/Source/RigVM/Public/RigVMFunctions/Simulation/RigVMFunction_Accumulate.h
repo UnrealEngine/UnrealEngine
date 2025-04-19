@@ -6,7 +6,7 @@
 #include "RigVMFunction_Accumulate.generated.h"
 
 USTRUCT(meta=(Category="Simulation|Accumulate"))
-struct RIGVM_API FRigVMFunction_AccumulateBase : public FRigVMFunction_SimBase
+struct FRigVMFunction_AccumulateBase : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 };
@@ -15,7 +15,7 @@ struct RIGVM_API FRigVMFunction_AccumulateBase : public FRigVMFunction_SimBase
  * Adds a value over time over and over again
  */
 USTRUCT(meta=(DisplayName="Accumulate Add (Float)", TemplateName="AccumulateAdd", Keywords="Simulate,++"))
-struct RIGVM_API FRigVMFunction_AccumulateFloatAdd : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateFloatAdd : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 	
@@ -29,7 +29,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatAdd : public FRigVMFunction_Accum
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	float Increment;
@@ -54,7 +54,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatAdd : public FRigVMFunction_Accum
  * Adds a vector over time over and over again
  */
 USTRUCT(meta = (DisplayName="Accumulate Add (Vector)", TemplateName="AccumulateAdd", Keywords="Simulate,++"))
-struct RIGVM_API FRigVMFunction_AccumulateVectorAdd : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateVectorAdd : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 
@@ -68,7 +68,7 @@ struct RIGVM_API FRigVMFunction_AccumulateVectorAdd : public FRigVMFunction_Accu
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Increment;
@@ -93,7 +93,7 @@ struct RIGVM_API FRigVMFunction_AccumulateVectorAdd : public FRigVMFunction_Accu
  * Multiplies a value over time over and over again
  */
 USTRUCT(meta=(DisplayName="Accumulate Mul (Float)", TemplateName="AccumulateMul", Keywords="Simulate,**"))
-struct RIGVM_API FRigVMFunction_AccumulateFloatMul : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateFloatMul : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 	
@@ -107,7 +107,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatMul : public FRigVMFunction_Accum
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	float Multiplier;
@@ -132,7 +132,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatMul : public FRigVMFunction_Accum
  * Multiplies a vector over time over and over again
  */
 USTRUCT(meta = (DisplayName="Accumulate Mul (Vector)", TemplateName="AccumulateMul", Keywords="Simulate,**"))
-struct RIGVM_API FRigVMFunction_AccumulateVectorMul : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateVectorMul : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 
@@ -146,7 +146,7 @@ struct RIGVM_API FRigVMFunction_AccumulateVectorMul : public FRigVMFunction_Accu
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Multiplier;
@@ -171,7 +171,7 @@ struct RIGVM_API FRigVMFunction_AccumulateVectorMul : public FRigVMFunction_Accu
  * Multiplies a quaternion over time over and over again
  */
 USTRUCT(meta=(DisplayName="Accumulate Mul (Quaternion)", TemplateName="AccumulateMul", Keywords="Simulate,**"))
-struct RIGVM_API FRigVMFunction_AccumulateQuatMul : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateQuatMul : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 	
@@ -185,7 +185,7 @@ struct RIGVM_API FRigVMFunction_AccumulateQuatMul : public FRigVMFunction_Accumu
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Multiplier;
@@ -213,7 +213,7 @@ struct RIGVM_API FRigVMFunction_AccumulateQuatMul : public FRigVMFunction_Accumu
  * Multiplies a transform over time over and over again
  */
 USTRUCT(meta = (DisplayName="Accumulate Mul (Transform)", TemplateName="AccumulateMul", Keywords="Simulate,**"))
-struct RIGVM_API FRigVMFunction_AccumulateTransformMul : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateTransformMul : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 
@@ -227,7 +227,7 @@ struct RIGVM_API FRigVMFunction_AccumulateTransformMul : public FRigVMFunction_A
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Multiplier;
@@ -255,7 +255,7 @@ struct RIGVM_API FRigVMFunction_AccumulateTransformMul : public FRigVMFunction_A
  * Interpolates two values over time over and over again
  */
 USTRUCT(meta=(DisplayName="Accumulate Lerp (Float)", TemplateName="AccumulateLerp", Keywords="Simulate,Ramp"))
-struct RIGVM_API FRigVMFunction_AccumulateFloatLerp : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateFloatLerp : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 	
@@ -269,7 +269,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatLerp : public FRigVMFunction_Accu
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	float TargetValue;
@@ -297,7 +297,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatLerp : public FRigVMFunction_Accu
  * Interpolates two vectors over time over and over again
  */
 USTRUCT(meta = (DisplayName="Accumulate Lerp (Vector)", TemplateName="AccumulateLerp", Keywords="Simulate,Ramp"))
-struct RIGVM_API FRigVMFunction_AccumulateVectorLerp : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateVectorLerp : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 
@@ -312,7 +312,7 @@ struct RIGVM_API FRigVMFunction_AccumulateVectorLerp : public FRigVMFunction_Acc
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector TargetValue;
@@ -340,7 +340,7 @@ struct RIGVM_API FRigVMFunction_AccumulateVectorLerp : public FRigVMFunction_Acc
  * Interpolates two quaternions over time over and over again
  */
 USTRUCT(meta=(DisplayName="Accumulate Lerp (Quaternion)", TemplateName="AccumulateLerp", Keywords="Simulate,Ramp"))
-struct RIGVM_API FRigVMFunction_AccumulateQuatLerp : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateQuatLerp : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 	
@@ -355,7 +355,7 @@ struct RIGVM_API FRigVMFunction_AccumulateQuatLerp : public FRigVMFunction_Accum
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat TargetValue;
@@ -383,7 +383,7 @@ struct RIGVM_API FRigVMFunction_AccumulateQuatLerp : public FRigVMFunction_Accum
  * Interpolates two transforms over time over and over again
  */
 USTRUCT(meta = (DisplayName="Accumulate Lerp (Transform)", TemplateName="AccumulateLerp", Keywords="Simulate,Ramp"))
-struct RIGVM_API FRigVMFunction_AccumulateTransformLerp : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateTransformLerp : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 
@@ -398,7 +398,7 @@ struct RIGVM_API FRigVMFunction_AccumulateTransformLerp : public FRigVMFunction_
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform TargetValue;
@@ -426,7 +426,7 @@ struct RIGVM_API FRigVMFunction_AccumulateTransformLerp : public FRigVMFunction_
  * Accumulates the min and max values over time
  */
 USTRUCT(meta=(DisplayName="Accumulate Range (Float)", TemplateName="AccumulateRange", Keywords="Range"))
-struct RIGVM_API FRigVMFunction_AccumulateFloatRange : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateFloatRange : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 	
@@ -439,7 +439,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatRange : public FRigVMFunction_Acc
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	float Value;
@@ -464,7 +464,7 @@ struct RIGVM_API FRigVMFunction_AccumulateFloatRange : public FRigVMFunction_Acc
  * Accumulates the min and max values over time
  */
 USTRUCT(meta = (DisplayName="Accumulate Range (Vector)", TemplateName="AccumulateRange", Keywords="Range"))
-struct RIGVM_API FRigVMFunction_AccumulateVectorRange : public FRigVMFunction_AccumulateBase
+struct FRigVMFunction_AccumulateVectorRange : public FRigVMFunction_AccumulateBase
 {
 	GENERATED_BODY()
 
@@ -477,7 +477,7 @@ struct RIGVM_API FRigVMFunction_AccumulateVectorRange : public FRigVMFunction_Ac
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;

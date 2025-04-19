@@ -7,7 +7,7 @@
 #include "RigVMFunction_String.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Core|String", NodeColor = "0.462745, 1,0, 0.329412"))
-struct RIGVM_API FRigVMFunction_StringBase : public FRigVMStruct
+struct FRigVMFunction_StringBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 };
@@ -16,7 +16,7 @@ struct RIGVM_API FRigVMFunction_StringBase : public FRigVMStruct
  * Concatenates two strings together to make a new string
  */
 USTRUCT(meta = (DisplayName = "Concat", TemplateName = "Concat", Keywords = "Add,+,Combine,Merge,Append"))
-struct RIGVM_API FRigVMFunction_StringConcat : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringConcat : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -26,7 +26,7 @@ struct RIGVM_API FRigVMFunction_StringConcat : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta=(Input, Aggregate))
 	FString A;
@@ -42,7 +42,7 @@ struct RIGVM_API FRigVMFunction_StringConcat : public FRigVMFunction_StringBase
  * Returns the left or right most characters from the string chopping the given number of characters from the start or the end
  */
 USTRUCT(meta = (DisplayName = "Chop", TemplateName = "Chop", Keywords = "Truncate,-,Remove,Subtract,Split"))
-struct RIGVM_API FRigVMFunction_StringTruncate : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringTruncate : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -54,7 +54,7 @@ struct RIGVM_API FRigVMFunction_StringTruncate : public FRigVMFunction_StringBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta=(Input))
 	FString Name;
@@ -80,7 +80,7 @@ struct RIGVM_API FRigVMFunction_StringTruncate : public FRigVMFunction_StringBas
  * Replace all occurrences of a substring in this string
  */
 USTRUCT(meta = (DisplayName = "Replace", TemplateName = "Replace", Keywords = "Search,Emplace,Find"))
-struct RIGVM_API FRigVMFunction_StringReplace : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringReplace : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -90,7 +90,7 @@ struct RIGVM_API FRigVMFunction_StringReplace : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Name;
@@ -109,7 +109,7 @@ struct RIGVM_API FRigVMFunction_StringReplace : public FRigVMFunction_StringBase
  * Tests whether this string ends with given string
  */
 USTRUCT(meta = (DisplayName = "Ends With", TemplateName = "EndsWith", Keywords = "Right"))
-struct RIGVM_API FRigVMFunction_StringEndsWith : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringEndsWith : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -120,7 +120,7 @@ struct RIGVM_API FRigVMFunction_StringEndsWith : public FRigVMFunction_StringBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Name;
@@ -136,7 +136,7 @@ struct RIGVM_API FRigVMFunction_StringEndsWith : public FRigVMFunction_StringBas
  * Tests whether this string starts with given string
  */
 USTRUCT(meta = (DisplayName = "Starts With", TemplateName = "StartsWith", Keywords = "Left"))
-struct RIGVM_API FRigVMFunction_StringStartsWith : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringStartsWith : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -147,7 +147,7 @@ struct RIGVM_API FRigVMFunction_StringStartsWith : public FRigVMFunction_StringB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Name;
@@ -163,7 +163,7 @@ struct RIGVM_API FRigVMFunction_StringStartsWith : public FRigVMFunction_StringB
  * Returns true or false if a given name exists in another given name
  */
 USTRUCT(meta = (DisplayName = "Contains", TemplateName = "Contains", Keywords = "Contains,Find,Has,Search"))
-struct RIGVM_API FRigVMFunction_StringContains : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringContains : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -174,7 +174,7 @@ struct RIGVM_API FRigVMFunction_StringContains : public FRigVMFunction_StringBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Name;
@@ -190,7 +190,7 @@ struct RIGVM_API FRigVMFunction_StringContains : public FRigVMFunction_StringBas
  * Returns the length of a string 
  */
 USTRUCT(meta = (DisplayName = "Length"))
-struct RIGVM_API FRigVMFunction_StringLength : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringLength : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -201,7 +201,7 @@ struct RIGVM_API FRigVMFunction_StringLength : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -214,7 +214,7 @@ struct RIGVM_API FRigVMFunction_StringLength : public FRigVMFunction_StringBase
  * Trims the whitespace from a string (start and end)
  */
 USTRUCT(meta = (DisplayName = "Trim Whitespace", Keywords = "Space,WhiteSpace,Remove,Truncate"))
-struct RIGVM_API FRigVMFunction_StringTrimWhitespace : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringTrimWhitespace : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -224,7 +224,7 @@ struct RIGVM_API FRigVMFunction_StringTrimWhitespace : public FRigVMFunction_Str
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -237,7 +237,7 @@ struct RIGVM_API FRigVMFunction_StringTrimWhitespace : public FRigVMFunction_Str
  * Converts the string to upper case
  */
 USTRUCT(meta = (DisplayName = "To Uppercase"))
-struct RIGVM_API FRigVMFunction_StringToUppercase : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringToUppercase : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -247,7 +247,7 @@ struct RIGVM_API FRigVMFunction_StringToUppercase : public FRigVMFunction_String
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -260,7 +260,7 @@ struct RIGVM_API FRigVMFunction_StringToUppercase : public FRigVMFunction_String
  * Converts the string to lower case
  */
 USTRUCT(meta = (DisplayName = "To Lowercase"))
-struct RIGVM_API FRigVMFunction_StringToLowercase : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringToLowercase : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -270,7 +270,7 @@ struct RIGVM_API FRigVMFunction_StringToLowercase : public FRigVMFunction_String
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -283,7 +283,7 @@ struct RIGVM_API FRigVMFunction_StringToLowercase : public FRigVMFunction_String
  * Returns the reverse of the input string
  */
 USTRUCT(meta = (DisplayName = "Reverse"))
-struct RIGVM_API FRigVMFunction_StringReverse : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringReverse : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -293,7 +293,7 @@ struct RIGVM_API FRigVMFunction_StringReverse : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -306,7 +306,7 @@ struct RIGVM_API FRigVMFunction_StringReverse : public FRigVMFunction_StringBase
  * Returns the left most characters of a string
  */
 USTRUCT(meta = (DisplayName = "Left", Keywords = "Start,Begin"))
-struct RIGVM_API FRigVMFunction_StringLeft : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringLeft : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -317,7 +317,7 @@ struct RIGVM_API FRigVMFunction_StringLeft : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -333,7 +333,7 @@ struct RIGVM_API FRigVMFunction_StringLeft : public FRigVMFunction_StringBase
  * Returns the right most characters of a string
  */
 USTRUCT(meta = (DisplayName = "Right", Keywords = "End"))
-struct RIGVM_API FRigVMFunction_StringRight : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringRight : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -344,7 +344,7 @@ struct RIGVM_API FRigVMFunction_StringRight : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -360,7 +360,7 @@ struct RIGVM_API FRigVMFunction_StringRight : public FRigVMFunction_StringBase
  * Returns the middle section of a string
  */
 USTRUCT(meta = (DisplayName = "Middle", Keywords = "Within,Center"))
-struct RIGVM_API FRigVMFunction_StringMiddle : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringMiddle : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -372,7 +372,7 @@ struct RIGVM_API FRigVMFunction_StringMiddle : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -393,7 +393,7 @@ struct RIGVM_API FRigVMFunction_StringMiddle : public FRigVMFunction_StringBase
  * Finds a string within another string
  */
 USTRUCT(meta = (DisplayName = "Find", Keywords = "IndexOf"))
-struct RIGVM_API FRigVMFunction_StringFind : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringFind : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -405,7 +405,7 @@ struct RIGVM_API FRigVMFunction_StringFind : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -424,7 +424,7 @@ struct RIGVM_API FRigVMFunction_StringFind : public FRigVMFunction_StringBase
  * Splits a string into multiple sections given a separator
  */
 USTRUCT(meta = (DisplayName = "Split"))
-struct RIGVM_API FRigVMFunction_StringSplit : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringSplit : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -434,7 +434,7 @@ struct RIGVM_API FRigVMFunction_StringSplit : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	FString Value;
@@ -450,7 +450,7 @@ struct RIGVM_API FRigVMFunction_StringSplit : public FRigVMFunction_StringBase
  * Joins a string into multiple sections given a separator
  */
 USTRUCT(meta = (DisplayName = "Join", Keywords = "Combine"))
-struct RIGVM_API FRigVMFunction_StringJoin : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringJoin : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -460,7 +460,7 @@ struct RIGVM_API FRigVMFunction_StringJoin : public FRigVMFunction_StringBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	TArray<FString> Values;
@@ -476,7 +476,7 @@ struct RIGVM_API FRigVMFunction_StringJoin : public FRigVMFunction_StringBase
  * Converts an integer number to a string with padding
  */
 USTRUCT(meta = (DisplayName = "Pad Integer", Keywords = "FromInt,Number,LeadingZeroes"))
-struct RIGVM_API FRigVMFunction_StringPadInteger : public FRigVMFunction_StringBase
+struct FRigVMFunction_StringPadInteger : public FRigVMFunction_StringBase
 {
 	GENERATED_BODY()
 
@@ -488,7 +488,7 @@ struct RIGVM_API FRigVMFunction_StringPadInteger : public FRigVMFunction_StringB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	UPROPERTY(meta = (Input))
 	int32 Value;

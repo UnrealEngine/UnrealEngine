@@ -9,7 +9,7 @@
  * Draws a line strip in the viewport given any number of points
  */
 USTRUCT(meta=(DisplayName="Draw Line Strip"))
-struct RIGVM_API FRigVMFunction_DebugLineStripNoSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugLineStripNoSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -22,7 +22,7 @@ struct RIGVM_API FRigVMFunction_DebugLineStripNoSpace : public FRigVMFunction_De
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Points;

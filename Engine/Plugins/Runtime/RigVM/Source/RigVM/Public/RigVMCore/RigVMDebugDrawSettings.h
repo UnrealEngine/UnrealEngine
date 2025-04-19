@@ -6,7 +6,7 @@
 #include "RigVMDebugDrawSettings.generated.h"
 
 USTRUCT()
-struct RIGVM_API FRigVMDebugDrawSettings
+struct FRigVMDebugDrawSettings
 {
 	GENERATED_BODY()
 

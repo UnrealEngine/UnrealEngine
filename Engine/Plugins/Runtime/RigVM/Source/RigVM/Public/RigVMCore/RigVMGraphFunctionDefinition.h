@@ -500,7 +500,7 @@ protected:
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMGraphFunctionData
+struct FRigVMGraphFunctionData
 {
 	GENERATED_BODY()
 
@@ -521,7 +521,7 @@ struct RIGVM_API FRigVMGraphFunctionData
 	UPROPERTY()
 	FRigVMObjectArchive CollapseNodeArchive;
 
-	bool IsMutable() const;
+	RIGVM_API bool IsMutable() const;
 
 	bool operator==(const FRigVMGraphFunctionData& Other) const
 	{
@@ -532,21 +532,21 @@ struct RIGVM_API FRigVMGraphFunctionData
 
 	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionData& Data);
 
-	static FRigVMGraphFunctionData* FindFunctionData(const FSoftObjectPath& InHostObjectPath, const FName& InFunctionName, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);	
+	static RIGVM_API FRigVMGraphFunctionData* FindFunctionData(const FSoftObjectPath& InHostObjectPath, const FName& InFunctionName, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);	
 
-	static FRigVMGraphFunctionData* FindFunctionData(const FRigVMGraphFunctionIdentifier& InIdentifier, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);	
+	static RIGVM_API FRigVMGraphFunctionData* FindFunctionData(const FRigVMGraphFunctionIdentifier& InIdentifier, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);	
 
-	static FString GetArgumentNameFromPinHash(const FString& InPinHash);
+	static RIGVM_API FString GetArgumentNameFromPinHash(const FString& InPinHash);
 	
-	FRigVMOperand GetOperandForArgument(const FName& InArgumentName) const;
+	RIGVM_API FRigVMOperand GetOperandForArgument(const FName& InArgumentName) const;
 
-	bool IsAnyOperandSharedAcrossArguments() const;
+	RIGVM_API bool IsAnyOperandSharedAcrossArguments() const;
 
-	bool PatchSharedArgumentOperandsIfRequired();
+	RIGVM_API bool PatchSharedArgumentOperandsIfRequired();
 
 	static const inline TCHAR* EntryString = TEXT("Entry");
 	static const inline TCHAR* ReturnString = TEXT("Return");
-	static TFunction<IRigVMGraphFunctionHost*(UObject*)> GetFunctionHostFromObjectFunc;
+	static RIGVM_API TFunction<IRigVMGraphFunctionHost*(UObject*)> GetFunctionHostFromObjectFunc;
 
 	friend class URigVMBuildData;
 };

@@ -5,8 +5,10 @@
 #include "RigVMFunction_DebugBase.h"
 #include "RigVMFunction_DebugPrimitives.generated.h"
 
+#define UE_API RIGVM_API
+
 USTRUCT(meta=(DisplayName="Draw Rectangle", Keywords="Draw Square", Deprecated = "4.25"))
-struct RIGVM_API FRigVMFunction_DebugRectangle : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugRectangle : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ struct RIGVM_API FRigVMFunction_DebugRectangle : public FRigVMFunction_DebugBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -52,7 +54,7 @@ struct RIGVM_API FRigVMFunction_DebugRectangle : public FRigVMFunction_DebugBase
  * Draws a rectangle in the viewport given a transform
  */
 USTRUCT(meta=(DisplayName="Draw Rectangle", Keywords="Draw Square"))
-struct RIGVM_API FRigVMFunction_DebugRectangleNoSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugRectangleNoSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -67,7 +69,7 @@ struct RIGVM_API FRigVMFunction_DebugRectangleNoSpace : public FRigVMFunction_De
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -90,7 +92,7 @@ struct RIGVM_API FRigVMFunction_DebugRectangleNoSpace : public FRigVMFunction_De
 
 
 USTRUCT(meta=(DisplayName="Draw Arc", Keywords="Draw Ellipse, Draw Circle", Deprecated = "4.25"))
-struct RIGVM_API FRigVMFunction_DebugArc : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugArc : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -107,7 +109,7 @@ struct RIGVM_API FRigVMFunction_DebugArc : public FRigVMFunction_DebugBaseMutabl
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -147,7 +149,7 @@ struct RIGVM_API FRigVMFunction_DebugArc : public FRigVMFunction_DebugBaseMutabl
  * Draws an arc in the viewport, can take in different min and max degrees
  */
 USTRUCT(meta=(DisplayName="Draw Arc", Keywords="Draw Ellipse, Draw Circle"))
-struct RIGVM_API FRigVMFunction_DebugArcNoSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugArcNoSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -164,7 +166,7 @@ struct RIGVM_API FRigVMFunction_DebugArcNoSpace : public FRigVMFunction_DebugBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -198,7 +200,7 @@ struct RIGVM_API FRigVMFunction_DebugArcNoSpace : public FRigVMFunction_DebugBas
  * Draws a box in the viewport
  */
 USTRUCT(meta=(DisplayName="Draw Box", Keywords="BoundingBox,Bbox"))
-struct RIGVM_API FRigVMFunction_DebugBoxNoSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugBoxNoSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -213,7 +215,7 @@ struct RIGVM_API FRigVMFunction_DebugBoxNoSpace : public FRigVMFunction_DebugBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FBox Box;
@@ -230,3 +232,5 @@ struct RIGVM_API FRigVMFunction_DebugBoxNoSpace : public FRigVMFunction_DebugBas
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };
+
+#undef UE_API

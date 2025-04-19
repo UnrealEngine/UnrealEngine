@@ -6,7 +6,7 @@
 #include "RigVMFunction_Name.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Core|Name", NodeColor = "0.462745, 1,0, 0.329412"))
-struct RIGVM_API FRigVMFunction_NameBase : public FRigVMStruct
+struct FRigVMFunction_NameBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 
@@ -17,7 +17,7 @@ struct RIGVM_API FRigVMFunction_NameBase : public FRigVMStruct
  * Concatenates two strings together to make a new string
  */
 USTRUCT(meta = (DisplayName = "Concat", TemplateName = "Concat", Keywords = "Add,+,Combine,Merge,Append"))
-struct RIGVM_API FRigVMFunction_NameConcat : public FRigVMFunction_NameBase
+struct FRigVMFunction_NameConcat : public FRigVMFunction_NameBase
 {
 	GENERATED_BODY()
 
@@ -27,7 +27,7 @@ struct RIGVM_API FRigVMFunction_NameConcat : public FRigVMFunction_NameBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input, Aggregate))
 	FName A;
@@ -43,7 +43,7 @@ struct RIGVM_API FRigVMFunction_NameConcat : public FRigVMFunction_NameBase
  * Returns the left or right most characters from the string chopping the given number of characters from the start or the end
  */
 USTRUCT(meta = (DisplayName = "Chop", TemplateName = "Chop", Keywords = "Truncate,-,Remove,Subtract,Split"))
-struct RIGVM_API FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
+struct FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
 {
 	GENERATED_BODY()
 
@@ -55,7 +55,7 @@ struct RIGVM_API FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FName Name;
@@ -81,7 +81,7 @@ struct RIGVM_API FRigVMFunction_NameTruncate : public FRigVMFunction_NameBase
  * Replace all occurrences of a substring in this string
  */
 USTRUCT(meta = (DisplayName = "Replace", TemplateName = "Replace", Keywords = "Search,Emplace,Find"))
-struct RIGVM_API FRigVMFunction_NameReplace : public FRigVMFunction_NameBase
+struct FRigVMFunction_NameReplace : public FRigVMFunction_NameBase
 {
 	GENERATED_BODY()
 
@@ -91,7 +91,7 @@ struct RIGVM_API FRigVMFunction_NameReplace : public FRigVMFunction_NameBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName Name;
@@ -110,7 +110,7 @@ struct RIGVM_API FRigVMFunction_NameReplace : public FRigVMFunction_NameBase
  * Tests whether this string ends with given string
  */
 USTRUCT(meta = (DisplayName = "Ends With", TemplateName = "EndsWith", Keywords = "Right"))
-struct RIGVM_API FRigVMFunction_EndsWith : public FRigVMFunction_NameBase
+struct FRigVMFunction_EndsWith : public FRigVMFunction_NameBase
 {
 	GENERATED_BODY()
 
@@ -121,7 +121,7 @@ struct RIGVM_API FRigVMFunction_EndsWith : public FRigVMFunction_NameBase
 	}
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+		RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName Name;
@@ -137,7 +137,7 @@ struct RIGVM_API FRigVMFunction_EndsWith : public FRigVMFunction_NameBase
  * Tests whether this string starts with given string
  */
 USTRUCT(meta = (DisplayName = "Starts With", TemplateName = "StartsWith", Keywords = "Left"))
-struct RIGVM_API FRigVMFunction_StartsWith : public FRigVMFunction_NameBase
+struct FRigVMFunction_StartsWith : public FRigVMFunction_NameBase
 {
 	GENERATED_BODY()
 
@@ -148,7 +148,7 @@ struct RIGVM_API FRigVMFunction_StartsWith : public FRigVMFunction_NameBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName Name;
@@ -164,7 +164,7 @@ struct RIGVM_API FRigVMFunction_StartsWith : public FRigVMFunction_NameBase
  * Returns true or false if a given name exists in another given name
  */
 USTRUCT(meta = (DisplayName = "Contains", TemplateName = "Contains", Keywords = "Contains,Find,Has,Search"))
-struct RIGVM_API FRigVMFunction_Contains : public FRigVMFunction_NameBase
+struct FRigVMFunction_Contains : public FRigVMFunction_NameBase
 {
 	GENERATED_BODY()
 
@@ -175,7 +175,7 @@ struct RIGVM_API FRigVMFunction_Contains : public FRigVMFunction_NameBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName Name;

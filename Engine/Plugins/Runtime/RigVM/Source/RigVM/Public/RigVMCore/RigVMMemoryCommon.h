@@ -64,7 +64,7 @@ namespace RigVM
 // A runtime cache for determining if a set of instruction has to
 // run for this execution of the VM
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMInstructionSetExecuteState
+struct FRigVMInstructionSetExecuteState
 {
 	GENERATED_BODY()
 
@@ -87,7 +87,7 @@ struct RIGVM_API FRigVMInstructionSetExecuteState
  * index of the external variable within the running VM.
  */
 USTRUCT()
-struct RIGVM_API FRigVMOperand
+struct FRigVMOperand
 {
 	GENERATED_BODY()
 
@@ -152,7 +152,7 @@ public:
   		return HashCombine(HashCombine((uint32)Operand.MemoryType, (uint32)Operand.RegisterIndex), (uint32)Operand.RegisterOffset);
   	}
 	
-	void Serialize(FArchive& Ar);
+	RIGVM_API void Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMOperand& P)
 	{
 		P.Serialize(Ar);
@@ -188,7 +188,7 @@ typedef TArrayView<const FRigVMOperand> FRigVMOperandArray;
 /**
  * Helper class to catch default value import errors on properties
  */
-class RIGVM_API FRigVMMemoryStorageImportErrorContext : public FOutputDevice
+class FRigVMMemoryStorageImportErrorContext : public FOutputDevice
 {
 public:
 
@@ -202,5 +202,5 @@ public:
 	{
 	}
 
-	void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
+	RIGVM_API void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 };

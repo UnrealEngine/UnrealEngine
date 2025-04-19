@@ -6,13 +6,13 @@
 #include "RigVMFunction_SimBase.generated.h"
 
 USTRUCT(meta=(Abstract, Category = "Simulation", NodeColor = "0.25 0.05 0.05"))
-struct RIGVM_API FRigVMFunction_SimBase : public FRigVMStruct
+struct FRigVMFunction_SimBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract, Category = "Simulation", NodeColor = "0.25 0.05 0.05"))
-struct RIGVM_API FRigVMFunction_SimBaseMutable : public FRigVMStructMutable
+struct FRigVMFunction_SimBaseMutable : public FRigVMStructMutable
 {
 	GENERATED_BODY()
 };

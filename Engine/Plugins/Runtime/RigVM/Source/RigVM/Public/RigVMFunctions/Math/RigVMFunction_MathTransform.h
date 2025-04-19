@@ -6,20 +6,22 @@
 #include "RigVMFunction_MathBase.h"
 #include "RigVMFunction_MathTransform.generated.h"
 
+#define UE_API RIGVM_API
+
 USTRUCT(meta=(Abstract, Category="Math|Transform", MenuDescSuffix="(Transform)"))
-struct RIGVM_API FRigVMFunction_MathTransformBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathTransformBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract, Category="Math|Transform", MenuDescSuffix="(Transform)"))
-struct RIGVM_API FRigVMFunction_MathTransformMutableBase : public FRigVMFunction_MathMutableBase
+struct FRigVMFunction_MathTransformMutableBase : public FRigVMFunction_MathMutableBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathTransformUnaryOp : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformUnaryOp : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -36,7 +38,7 @@ struct RIGVM_API FRigVMFunction_MathTransformUnaryOp : public FRigVMFunction_Mat
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathTransformBinaryOp : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformBinaryOp : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -56,7 +58,7 @@ struct RIGVM_API FRigVMFunction_MathTransformBinaryOp : public FRigVMFunction_Ma
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathTransformBinaryAggregateOp : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformBinaryAggregateOp : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -79,11 +81,11 @@ struct RIGVM_API FRigVMFunction_MathTransformBinaryAggregateOp : public FRigVMFu
  * Makes a transform from its components
  */
 USTRUCT(meta=(DisplayName="Make Transform", Keywords="Make,Construct,Constant"))
-struct RIGVM_API FRigVMFunction_MathTransformMake : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformMake : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigVMFunction_MathTransformMake()
 	{
@@ -110,7 +112,7 @@ struct RIGVM_API FRigVMFunction_MathTransformMake : public FRigVMFunction_MathTr
  * Makes a quaternion based transform from a euler based transform
  */
 USTRUCT(meta=(DisplayName="From Euler Transform", TemplateName="FromEulerTransform", Keywords="Make,Construct", Deprecated="5.0.1"))
-struct RIGVM_API FRigVMFunction_MathTransformFromEulerTransform : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformFromEulerTransform : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -121,7 +123,7 @@ struct RIGVM_API FRigVMFunction_MathTransformFromEulerTransform : public FRigVMF
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FEulerTransform EulerTransform;
@@ -130,14 +132,14 @@ struct RIGVM_API FRigVMFunction_MathTransformFromEulerTransform : public FRigVMF
 	FTransform Result;
 	
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Makes a quaternion based transform from a euler based transform
  */
 USTRUCT(meta=(DisplayName="To Transform", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathTransformFromEulerTransformV2 : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformFromEulerTransformV2 : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -148,7 +150,7 @@ struct RIGVM_API FRigVMFunction_MathTransformFromEulerTransformV2 : public FRigV
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FEulerTransform Value;
@@ -161,7 +163,7 @@ struct RIGVM_API FRigVMFunction_MathTransformFromEulerTransformV2 : public FRigV
  * Retrieves a euler based transform from a quaternion based transform
  */
 USTRUCT(meta=(DisplayName="To Euler Transform", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathTransformToEulerTransform : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformToEulerTransform : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -172,7 +174,7 @@ struct RIGVM_API FRigVMFunction_MathTransformToEulerTransform : public FRigVMFun
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FTransform Value;
@@ -185,7 +187,7 @@ struct RIGVM_API FRigVMFunction_MathTransformToEulerTransform : public FRigVMFun
  * Retrieves the forward, right and up vectors of a transform's quaternion
  */
 USTRUCT(meta=(DisplayName="To Vectors", TemplateName="ToVectors", Keywords="Forward,Right,Up"))
-struct RIGVM_API FRigVMFunction_MathTransformToVectors : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformToVectors : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -196,7 +198,7 @@ struct RIGVM_API FRigVMFunction_MathTransformToVectors : public FRigVMFunction_M
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FTransform Value;
@@ -215,18 +217,18 @@ struct RIGVM_API FRigVMFunction_MathTransformToVectors : public FRigVMFunction_M
  * Returns the product of the two values
  */
 USTRUCT(meta=(DisplayName="Multiply", TemplateName="Multiply", Keywords="Product,*,Global"))
-struct RIGVM_API FRigVMFunction_MathTransformMul : public FRigVMFunction_MathTransformBinaryAggregateOp
+struct FRigVMFunction_MathTransformMul : public FRigVMFunction_MathTransformBinaryAggregateOp
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Returns the relative local transform within a parent's transform
  */
 USTRUCT(meta=(DisplayName="Make Relative", TemplateName="Make Relative", Keywords="Local,Global,Absolute"))
-struct RIGVM_API FRigVMFunction_MathTransformMakeRelative : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformMakeRelative : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -236,7 +238,7 @@ struct RIGVM_API FRigVMFunction_MathTransformMakeRelative : public FRigVMFunctio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FTransform Global;
@@ -252,7 +254,7 @@ struct RIGVM_API FRigVMFunction_MathTransformMakeRelative : public FRigVMFunctio
  * Returns the absolute global transform within a parent's transform
  */
 USTRUCT(meta = (DisplayName = "Make Absolute", TemplateName="Make Absolute", Keywords = "Local,Global,Relative"))
-struct RIGVM_API FRigVMFunction_MathTransformMakeAbsolute : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformMakeAbsolute : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -262,7 +264,7 @@ struct RIGVM_API FRigVMFunction_MathTransformMakeAbsolute : public FRigVMFunctio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Local;
@@ -280,7 +282,7 @@ struct RIGVM_API FRigVMFunction_MathTransformMakeAbsolute : public FRigVMFunctio
 * a custom parent indices array, with which you can represent more than just chains.
 */
 USTRUCT(meta=(DisplayName="Make Transform Array Relative", Keywords="Local,Global,Absolute,Array,Accumulate"))
-struct RIGVM_API FRigVMFunction_MathTransformAccumulateArray : public FRigVMFunction_MathTransformMutableBase
+struct FRigVMFunction_MathTransformAccumulateArray : public FRigVMFunction_MathTransformMutableBase
 {
 	GENERATED_BODY()
 
@@ -290,10 +292,10 @@ struct RIGVM_API FRigVMFunction_MathTransformAccumulateArray : public FRigVMFunc
 		Root = FTransform::Identity;
 	}
 
-	virtual FString GetUnitLabel() const override;
+	UE_API virtual FString GetUnitLabel() const override;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input, Output))
 	TArray<FTransform> Transforms;
@@ -322,18 +324,18 @@ struct RIGVM_API FRigVMFunction_MathTransformAccumulateArray : public FRigVMFunc
  * Returns the negative value
  */
 USTRUCT(meta=(DisplayName="Inverse", TemplateName="Inverse"))
-struct RIGVM_API FRigVMFunction_MathTransformInverse : public FRigVMFunction_MathTransformUnaryOp
+struct FRigVMFunction_MathTransformInverse : public FRigVMFunction_MathTransformUnaryOp
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Linearly interpolates between A and B using the ratio T
  */
 USTRUCT(meta=(DisplayName="Interpolate", TemplateName="Interpolate", Keywords="Lerp,Mix,Blend"))
-struct RIGVM_API FRigVMFunction_MathTransformLerp : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformLerp : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -344,7 +346,7 @@ struct RIGVM_API FRigVMFunction_MathTransformLerp : public FRigVMFunction_MathTr
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FTransform A;
@@ -363,7 +365,7 @@ struct RIGVM_API FRigVMFunction_MathTransformLerp : public FRigVMFunction_MathTr
  * Return one of the two values based on the condition
  */
 USTRUCT(meta=(DisplayName="Select", Keywords="Pick,If", Deprecated = "4.26.0"))
-struct RIGVM_API FRigVMFunction_MathTransformSelectBool : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformSelectBool : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -374,7 +376,7 @@ struct RIGVM_API FRigVMFunction_MathTransformSelectBool : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	bool Condition;
@@ -396,7 +398,7 @@ struct RIGVM_API FRigVMFunction_MathTransformSelectBool : public FRigVMFunction_
  * Rotates a given vector (direction) by the transform
  */
 USTRUCT(meta=(DisplayName="Rotate Vector", TemplateName="Rotate Vector", Keywords="Transform,Direction,TransformDirection"))
-struct RIGVM_API FRigVMFunction_MathTransformRotateVector : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformRotateVector : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -407,7 +409,7 @@ struct RIGVM_API FRigVMFunction_MathTransformRotateVector : public FRigVMFunctio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FTransform Transform;
@@ -423,7 +425,7 @@ struct RIGVM_API FRigVMFunction_MathTransformRotateVector : public FRigVMFunctio
  * Multiplies a given vector (location) by the transform
  */
 USTRUCT(meta=(DisplayName="Transform Location", Keywords="Multiply"))
-struct RIGVM_API FRigVMFunction_MathTransformTransformVector : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformTransformVector : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -434,7 +436,7 @@ struct RIGVM_API FRigVMFunction_MathTransformTransformVector : public FRigVMFunc
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FTransform Transform;
@@ -450,7 +452,7 @@ struct RIGVM_API FRigVMFunction_MathTransformTransformVector : public FRigVMFunc
  * Composes a Transform (and Euler Transform) from its components.
  */
 USTRUCT(meta=(DisplayName="Transform from SRT", Keywords ="EulerTransform,Scale,Rotation,Orientation,Translation,Location"))
-struct RIGVM_API FRigVMFunction_MathTransformFromSRT : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformFromSRT : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -465,7 +467,7 @@ struct RIGVM_API FRigVMFunction_MathTransformFromSRT : public FRigVMFunction_Mat
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Location;
@@ -491,7 +493,7 @@ struct RIGVM_API FRigVMFunction_MathTransformFromSRT : public FRigVMFunction_Mat
  * Decomposes a Transform Array to its components.
  */
 USTRUCT(meta = (DisplayName = "Transform Array to SRT", Keywords = "EulerTransform,Scale,Rotation,Orientation,Translation,Location"))
-struct RIGVM_API FRigVMFunction_MathTransformArrayToSRT : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformArrayToSRT : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -500,7 +502,7 @@ struct RIGVM_API FRigVMFunction_MathTransformArrayToSRT : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FTransform> Transforms;
@@ -519,7 +521,7 @@ struct RIGVM_API FRigVMFunction_MathTransformArrayToSRT : public FRigVMFunction_
  * Clamps a position using a plane collision, cylindric collision or spherical collision.
  */
 USTRUCT(meta = (DisplayName = "Clamp Spatially", TemplateName="ClampSpatially", Keywords = "Collide,Collision"))
-struct RIGVM_API FRigVMFunction_MathTransformClampSpatially : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformClampSpatially : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -537,7 +539,7 @@ struct RIGVM_API FRigVMFunction_MathTransformClampSpatially : public FRigVMFunct
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Value;
@@ -583,7 +585,7 @@ struct RIGVM_API FRigVMFunction_MathTransformClampSpatially : public FRigVMFunct
  * Mirror a transform about a central transform.
  */
 USTRUCT(meta=(DisplayName="Mirror", TemplateName="Mirror"))
-struct RIGVM_API FRigVMFunction_MathTransformMirrorTransform : public FRigVMFunction_MathTransformBase
+struct FRigVMFunction_MathTransformMirrorTransform : public FRigVMFunction_MathTransformBase
 {
 	GENERATED_BODY()
 
@@ -596,7 +598,7 @@ struct RIGVM_API FRigVMFunction_MathTransformMirrorTransform : public FRigVMFunc
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FTransform Value;
@@ -616,3 +618,5 @@ struct RIGVM_API FRigVMFunction_MathTransformMirrorTransform : public FRigVMFunc
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };
+
+#undef UE_API 

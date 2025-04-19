@@ -6,14 +6,16 @@
 #include "EulerTransform.h"
 #include "RigVMFunction_MathQuaternion.generated.h"
 
+#define UE_API RIGVM_API
+
 USTRUCT(meta=(Abstract, Category="Math|Quaternion", MenuDescSuffix="(Quaternion)"))
-struct RIGVM_API FRigVMFunction_MathQuaternionBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathQuaternionBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathQuaternionUnaryOp : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionUnaryOp : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -30,7 +32,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionUnaryOp : public FRigVMFunction_Ma
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathQuaternionBinaryOp : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionBinaryOp : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionBinaryOp : public FRigVMFunction_M
 };
 
 USTRUCT(meta=(Abstract))
-struct RIGVM_API FRigVMFunction_MathQuaternionBinaryAggregateOp : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionBinaryAggregateOp : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -73,11 +75,11 @@ struct RIGVM_API FRigVMFunction_MathQuaternionBinaryAggregateOp : public FRigVMF
  * Makes a quaternion from its components
  */
 USTRUCT(meta=(DisplayName="Make Quat", Keywords="Make,Construct,Constant"))
-struct RIGVM_API FRigVMFunction_MathQuaternionMake : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionMake : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigVMFunction_MathQuaternionMake()
 	{
@@ -105,7 +107,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionMake : public FRigVMFunction_MathQ
  * Makes a quaternion from an axis and an angle in radians
  */
 USTRUCT(meta=(DisplayName="From Axis And Angle", TemplateName="FromAxisAndAngle", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathQuaternionFromAxisAndAngle : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionFromAxisAndAngle : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -117,7 +119,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromAxisAndAngle : public FRigVMFu
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector Axis;
@@ -133,7 +135,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromAxisAndAngle : public FRigVMFu
  * Makes a quaternion from euler values in degrees
  */
 USTRUCT(meta=(DisplayName="From Euler", TemplateName="FromEuler", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathQuaternionFromEuler : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionFromEuler : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -145,7 +147,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromEuler : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Euler;
@@ -161,7 +163,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromEuler : public FRigVMFunction_
  * Makes a quaternion from a rotator
  */
 USTRUCT(meta=(DisplayName="From Rotator", Keywords="Make,Construct", Deprecated="5.0.1"))
-struct RIGVM_API FRigVMFunction_MathQuaternionFromRotator : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionFromRotator : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 	
@@ -172,7 +174,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromRotator : public FRigVMFunctio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FRotator Rotator;
@@ -181,14 +183,14 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromRotator : public FRigVMFunctio
 	FQuat Result;
 	
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Makes a quaternion from a rotator
  */
 USTRUCT(meta=(DisplayName="From Rotator", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathQuaternionFromRotatorV2 : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionFromRotatorV2 : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 	
@@ -199,7 +201,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromRotatorV2 : public FRigVMFunct
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FRotator Value;
@@ -212,7 +214,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromRotatorV2 : public FRigVMFunct
  * Makes a quaternion from two vectors, representing the shortest rotation between the two vectors.
  */
 USTRUCT(meta=(DisplayName="From Two Vectors", TemplateName="FromTwoVectors", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathQuaternionFromTwoVectors : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionFromTwoVectors : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 	
@@ -223,7 +225,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromTwoVectors : public FRigVMFunc
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FVector A;
@@ -239,7 +241,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionFromTwoVectors : public FRigVMFunc
  * Retrieves the axis and angle of a quaternion in radians
  */
 USTRUCT(meta=(DisplayName="To Axis And Angle", TemplateName="ToAxisAndAngle", Keywords="Make,Construct,GetAxis,GetAngle"))
-struct RIGVM_API FRigVMFunction_MathQuaternionToAxisAndAngle : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionToAxisAndAngle : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -251,7 +253,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToAxisAndAngle : public FRigVMFunc
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Value;
@@ -267,7 +269,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToAxisAndAngle : public FRigVMFunc
  * Retrieves the forward, right and up vectors of a quaternion
  */
 USTRUCT(meta=(DisplayName="To Vectors", TemplateName="ToVectors", Keywords="Forward,Right,Up"))
-struct RIGVM_API FRigVMFunction_MathQuaternionToVectors : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionToVectors : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -278,7 +280,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToVectors : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Value;
@@ -297,7 +299,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToVectors : public FRigVMFunction_
  * Scales a quaternion's angle
  */
 USTRUCT(meta=(DisplayName="Scale", Keywords="Multiply,Angle,Scale", Constant, Deprecated = "5.0.1"))
-struct RIGVM_API FRigVMFunction_MathQuaternionScale : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionScale : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -308,7 +310,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionScale : public FRigVMFunction_Math
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input, Output))
 	FQuat Value;
@@ -317,14 +319,14 @@ struct RIGVM_API FRigVMFunction_MathQuaternionScale : public FRigVMFunction_Math
 	float Scale;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Scales a quaternion's angle
  */
 USTRUCT(meta=(DisplayName="Scale", TemplateName="Scale", Keywords="Multiply,Angle,Scale", Constant))
-struct RIGVM_API FRigVMFunction_MathQuaternionScaleV2 : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionScaleV2 : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -335,7 +337,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionScaleV2 : public FRigVMFunction_Ma
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Value;
@@ -351,7 +353,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionScaleV2 : public FRigVMFunction_Ma
  * Retrieves the euler angles in degrees
  */
 USTRUCT(meta=(DisplayName="To Euler", TemplateName="ToEuler", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathQuaternionToEuler : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionToEuler : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -363,7 +365,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToEuler : public FRigVMFunction_Ma
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Value;
@@ -379,7 +381,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToEuler : public FRigVMFunction_Ma
  * Retrieves the rotator
  */
 USTRUCT(meta=(DisplayName="To Rotator", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext", Keywords="Make,Construct"))
-struct RIGVM_API FRigVMFunction_MathQuaternionToRotator : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionToRotator : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -390,7 +392,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToRotator : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Value;
@@ -403,29 +405,29 @@ struct RIGVM_API FRigVMFunction_MathQuaternionToRotator : public FRigVMFunction_
  * Returns the product of the two values
  */
 USTRUCT(meta=(DisplayName="Multiply", TemplateName="Multiply", Keywords="Product,*"))
-struct RIGVM_API FRigVMFunction_MathQuaternionMul : public FRigVMFunction_MathQuaternionBinaryAggregateOp
+struct FRigVMFunction_MathQuaternionMul : public FRigVMFunction_MathQuaternionBinaryAggregateOp
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Returns the negative value
  */
 USTRUCT(meta=(DisplayName="Inverse", TemplateName="Inverse"))
-struct RIGVM_API FRigVMFunction_MathQuaternionInverse : public FRigVMFunction_MathQuaternionUnaryOp
+struct FRigVMFunction_MathQuaternionInverse : public FRigVMFunction_MathQuaternionUnaryOp
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Linearly interpolates between A and B using the ratio T
  */
 USTRUCT(meta=(DisplayName="Interpolate", TemplateName="Interpolate", Keywords="Lerp,Mix,Blend,Slerp,SphericalInterpolate"))
-struct RIGVM_API FRigVMFunction_MathQuaternionSlerp : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionSlerp : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -436,7 +438,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionSlerp : public FRigVMFunction_Math
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat A;
@@ -455,7 +457,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionSlerp : public FRigVMFunction_Math
  * Returns true if the value A equals B
  */
 USTRUCT(meta=(DisplayName="Equals", TemplateName="Equals", Keywords="Same,==", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathQuaternionEquals : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionEquals : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -466,7 +468,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionEquals : public FRigVMFunction_Mat
 	}	
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat A;
@@ -478,14 +480,14 @@ struct RIGVM_API FRigVMFunction_MathQuaternionEquals : public FRigVMFunction_Mat
 	bool Result;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns true if the value A does not equal B
  */
 USTRUCT(meta=(DisplayName="Not Equals", TemplateName="NotEquals", Keywords="Different,!=", Deprecated="5.1"))
-struct RIGVM_API FRigVMFunction_MathQuaternionNotEquals : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionNotEquals : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -496,7 +498,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionNotEquals : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat A;
@@ -508,14 +510,14 @@ struct RIGVM_API FRigVMFunction_MathQuaternionNotEquals : public FRigVMFunction_
 	bool Result;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Return one of the two values based on the condition
  */
 USTRUCT(meta=(DisplayName="Select", Keywords="Pick,If", Deprecated = "4.26.0"))
-struct RIGVM_API FRigVMFunction_MathQuaternionSelectBool : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionSelectBool : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -526,7 +528,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionSelectBool : public FRigVMFunction
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	bool Condition;
@@ -541,14 +543,14 @@ struct RIGVM_API FRigVMFunction_MathQuaternionSelectBool : public FRigVMFunction
 	FQuat Result;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns the dot product between two quaternions
  */
 USTRUCT(meta=(DisplayName="Dot", TemplateName="Dot,|"))
-struct RIGVM_API FRigVMFunction_MathQuaternionDot : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionDot : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -559,7 +561,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionDot : public FRigVMFunction_MathQu
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat A;
@@ -575,18 +577,18 @@ struct RIGVM_API FRigVMFunction_MathQuaternionDot : public FRigVMFunction_MathQu
  * Returns the normalized quaternion
  */
 USTRUCT(meta=(DisplayName="Unit", TemplateName="Unit", Keywords="Normalize"))
-struct RIGVM_API FRigVMFunction_MathQuaternionUnit : public FRigVMFunction_MathQuaternionUnaryOp
+struct FRigVMFunction_MathQuaternionUnit : public FRigVMFunction_MathQuaternionUnaryOp
 {
 	GENERATED_BODY()
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Rotates a given vector by the quaternion
  */
 USTRUCT(meta=(DisplayName="Rotate Vector", TemplateName="Rotate Vector", Keywords="Transform,Multiply"))
-struct RIGVM_API FRigVMFunction_MathQuaternionRotateVector : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionRotateVector : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -597,7 +599,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionRotateVector : public FRigVMFuncti
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Transform;
@@ -613,7 +615,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionRotateVector : public FRigVMFuncti
  * Rotates a given vector by the quaternion
  */
 USTRUCT(meta = (DisplayName = "Axis", TemplateName="Axis", Keywords = "GetAxis,xAxis,yAxis,zAxis"))
-struct RIGVM_API FRigVMFunction_MathQuaternionGetAxis: public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionGetAxis: public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -625,7 +627,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionGetAxis: public FRigVMFunction_Mat
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FQuat Quaternion;
@@ -642,7 +644,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionGetAxis: public FRigVMFunction_Mat
  * Computes the swing and twist components of a quaternion
  */
 USTRUCT(meta = (DisplayName = "To Swing & Twist"))
-struct RIGVM_API FRigVMFunction_MathQuaternionSwingTwist : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionSwingTwist : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -653,7 +655,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionSwingTwist : public FRigVMFunction
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FQuat	Input;
@@ -672,7 +674,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionSwingTwist : public FRigVMFunction
  * Enum of possible rotation orders
  */
 USTRUCT(meta = (DisplayName = "Rotation Order", Category = "Math|Quaternion", Constant))
-struct RIGVM_API FRigVMFunction_MathQuaternionRotationOrder : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathQuaternionRotationOrder : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 
@@ -686,14 +688,14 @@ struct RIGVM_API FRigVMFunction_MathQuaternionRotationOrder : public FRigVMFunct
 
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Returns the relative local transform within a parent's transform
  */
 USTRUCT(meta=(DisplayName="Make Relative", TemplateName="Make Relative", Keywords="Local,Global,Absolute"))
-struct RIGVM_API FRigVMFunction_MathQuaternionMakeRelative : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionMakeRelative : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -703,7 +705,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionMakeRelative : public FRigVMFuncti
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Global;
@@ -719,7 +721,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionMakeRelative : public FRigVMFuncti
  * Returns the absolute global transform within a parent's transform
  */
 USTRUCT(meta = (DisplayName = "Make Absolute", TemplateName="Make Absolute", Keywords = "Local,Global,Relative"))
-struct RIGVM_API FRigVMFunction_MathQuaternionMakeAbsolute : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionMakeAbsolute : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -729,7 +731,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionMakeAbsolute : public FRigVMFuncti
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FQuat Local;
@@ -745,7 +747,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionMakeAbsolute : public FRigVMFuncti
  * Mirror a rotation about a central transform.
  */
 USTRUCT(meta=(DisplayName="Mirror", TemplateName="Mirror"))
-struct RIGVM_API FRigVMFunction_MathQuaternionMirrorTransform : public FRigVMFunction_MathQuaternionBase
+struct FRigVMFunction_MathQuaternionMirrorTransform : public FRigVMFunction_MathQuaternionBase
 {
 	GENERATED_BODY()
 
@@ -758,7 +760,7 @@ struct RIGVM_API FRigVMFunction_MathQuaternionMirrorTransform : public FRigVMFun
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	FQuat Value;
@@ -778,3 +780,5 @@ struct RIGVM_API FRigVMFunction_MathQuaternionMirrorTransform : public FRigVMFun
 	UPROPERTY(meta=(Output))
 	FQuat Result;
 };
+
+#undef UE_API

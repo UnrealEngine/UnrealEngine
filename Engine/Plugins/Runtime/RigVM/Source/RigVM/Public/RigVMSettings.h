@@ -17,8 +17,8 @@ class UStaticMesh;
 /**
  * Customize RigVM Rig Editor.
  */
-UCLASS(config = EditorPerProjectUserSettings, meta=(DisplayName="RigVM Editor"))
-class RIGVM_API URigVMEditorSettings : public UDeveloperSettings
+UCLASS(config = EditorPerProjectUserSettings, meta=(DisplayName="RigVM Editor"), MinimalAPI)
+class URigVMEditorSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -40,8 +40,8 @@ public:
 };
 
 
-UCLASS(config = Editor, meta=(DisplayName="RigVM Project Settings"))
-class RIGVM_API URigVMProjectSettings : public UDeveloperSettings
+UCLASS(config = Editor, meta=(DisplayName="RigVM Project Settings"), MinimalAPI)
+class URigVMProjectSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -51,6 +51,6 @@ public:
 	TArray<FRigVMTag> VariantTags;
 
 	UFUNCTION(BlueprintPure, Category= Variants)
-	FRigVMTag GetTag(FName InTagName) const;
-	const FRigVMTag* FindTag(FName InTagName) const;
+	RIGVM_API FRigVMTag GetTag(FName InTagName) const;
+	RIGVM_API const FRigVMTag* FindTag(FName InTagName) const;
 };

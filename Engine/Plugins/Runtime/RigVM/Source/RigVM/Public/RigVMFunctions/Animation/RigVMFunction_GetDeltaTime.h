@@ -9,7 +9,7 @@
  * Returns the time gone by from the previous evaluation
  */
 USTRUCT(meta=(DisplayName="Delta Time", Varying))
-struct RIGVM_API FRigVMFunction_GetDeltaTime : public FRigVMFunction_AnimBase
+struct FRigVMFunction_GetDeltaTime : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 	
@@ -19,7 +19,7 @@ struct RIGVM_API FRigVMFunction_GetDeltaTime : public FRigVMFunction_AnimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Output))
 	float Result;

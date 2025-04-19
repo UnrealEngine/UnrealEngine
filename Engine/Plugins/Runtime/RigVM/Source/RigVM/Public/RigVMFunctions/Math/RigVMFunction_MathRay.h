@@ -8,7 +8,7 @@
 #include "RigVMFunction_MathRay.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Math|Ray", MenuDescSuffix="(Ray)"))
-struct RIGVM_API FRigVMFunction_MathRayBase : public FRigVMFunction_MathBase
+struct FRigVMFunction_MathRayBase : public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
@@ -17,7 +17,7 @@ struct RIGVM_API FRigVMFunction_MathRayBase : public FRigVMFunction_MathBase
  * Returns the closest point intersection of a ray with another ray
  */
 USTRUCT(meta = (DisplayName = "Intersect Ray", Keywords = "Closest,Ray,Cross"))
-struct RIGVM_API FRigVMFunction_MathRayIntersectRay : public FRigVMFunction_MathRayBase
+struct FRigVMFunction_MathRayIntersectRay : public FRigVMFunction_MathRayBase
 {
 	GENERATED_BODY()
 
@@ -29,7 +29,7 @@ struct RIGVM_API FRigVMFunction_MathRayIntersectRay : public FRigVMFunction_Math
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRay A;
@@ -54,7 +54,7 @@ struct RIGVM_API FRigVMFunction_MathRayIntersectRay : public FRigVMFunction_Math
  * Returns the closest point intersection of a ray with a plane
  */
 USTRUCT(meta = (DisplayName = "Intersect Plane", Keywords = "Closest,Ray,Cross"))
-struct RIGVM_API FRigVMFunction_MathRayIntersectPlane : public FRigVMFunction_MathRayBase
+struct FRigVMFunction_MathRayIntersectPlane : public FRigVMFunction_MathRayBase
 {
 	GENERATED_BODY()
 
@@ -68,7 +68,7 @@ struct RIGVM_API FRigVMFunction_MathRayIntersectPlane : public FRigVMFunction_Ma
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRay Ray;
@@ -93,7 +93,7 @@ struct RIGVM_API FRigVMFunction_MathRayIntersectPlane : public FRigVMFunction_Ma
  * Returns the position on a ray
  */
 USTRUCT(meta=(DisplayName="GetAt", Keywords="Ratio,Percentage"))
-struct RIGVM_API FRigVMFunction_MathRayGetAt : public FRigVMFunction_MathRayBase
+struct FRigVMFunction_MathRayGetAt : public FRigVMFunction_MathRayBase
 {
 	GENERATED_BODY()
 
@@ -105,7 +105,7 @@ struct RIGVM_API FRigVMFunction_MathRayGetAt : public FRigVMFunction_MathRayBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRay Ray;
@@ -121,7 +121,7 @@ struct RIGVM_API FRigVMFunction_MathRayGetAt : public FRigVMFunction_MathRayBase
  * Returns the division of the two values
  */
 USTRUCT(meta=(DisplayName="Transform Ray", Keywords="Multiply,Project"))
-struct RIGVM_API FRigVMFunction_MathRayTransform : public FRigVMFunction_MathRayBase
+struct FRigVMFunction_MathRayTransform : public FRigVMFunction_MathRayBase
 {
 	GENERATED_BODY()
 
@@ -132,7 +132,7 @@ struct RIGVM_API FRigVMFunction_MathRayTransform : public FRigVMFunction_MathRay
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRay Ray;

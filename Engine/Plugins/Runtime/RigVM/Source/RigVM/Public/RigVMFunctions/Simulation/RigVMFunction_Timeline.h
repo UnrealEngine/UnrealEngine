@@ -9,7 +9,7 @@
  * Simulates a time value - can act as a timeline playing back
  */
 USTRUCT(meta=(DisplayName="Accumulated Time", Category = "Simulation|Accumulate", Keywords="Playback,Pause,Timeline"))
-struct RIGVM_API FRigVMFunction_Timeline : public FRigVMFunction_SimBase
+struct FRigVMFunction_Timeline : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -23,7 +23,7 @@ struct RIGVM_API FRigVMFunction_Timeline : public FRigVMFunction_SimBase
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	float Speed;
@@ -42,7 +42,7 @@ struct RIGVM_API FRigVMFunction_Timeline : public FRigVMFunction_SimBase
  * Simulates a time value - and outputs loop information
  */
 USTRUCT(meta=(DisplayName="Time Loop", Category = "Simulation|Accumulate", Keywords="Playback,Pause,Timeline"))
-struct RIGVM_API FRigVMFunction_TimeLoop : public FRigVMFunction_SimBase
+struct FRigVMFunction_TimeLoop : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -60,7 +60,7 @@ struct RIGVM_API FRigVMFunction_TimeLoop : public FRigVMFunction_SimBase
 	virtual void Initialize() override { bIsInitialized = false; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	float Speed;

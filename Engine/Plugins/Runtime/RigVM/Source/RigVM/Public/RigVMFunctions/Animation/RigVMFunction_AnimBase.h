@@ -6,7 +6,7 @@
 #include "RigVMFunction_AnimBase.generated.h"
 
 USTRUCT(meta=(Abstract, Category = "Animation", NodeColor = "0.05 0.05 0.25"))
-struct RIGVM_API FRigVMFunction_AnimBase : public FRigVMStruct
+struct FRigVMFunction_AnimBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 };

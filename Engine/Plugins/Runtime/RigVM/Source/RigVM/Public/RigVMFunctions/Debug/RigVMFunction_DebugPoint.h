@@ -19,7 +19,7 @@ enum class ERigUnitDebugPointMode : uint8
 };
 
 USTRUCT(meta=(DisplayName="Draw Point In Place", Keywords="Draw Vector", Deprecated = "4.25.0"))
-struct RIGVM_API FRigVMFunction_DebugPoint : public FRigVMFunction_DebugBase
+struct FRigVMFunction_DebugPoint : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -35,7 +35,7 @@ struct RIGVM_API FRigVMFunction_DebugPoint : public FRigVMFunction_DebugBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	FVector Vector;
@@ -66,7 +66,7 @@ struct RIGVM_API FRigVMFunction_DebugPoint : public FRigVMFunction_DebugBase
 };
 
 USTRUCT(meta=(DisplayName="Draw Point", Keywords="Draw Vector", Deprecated = "4.25.0"))
-struct RIGVM_API FRigVMFunction_DebugPointMutable : public FRigVMFunction_DebugBaseMutable
+struct FRigVMFunction_DebugPointMutable : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -82,7 +82,7 @@ struct RIGVM_API FRigVMFunction_DebugPointMutable : public FRigVMFunction_DebugB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Vector;

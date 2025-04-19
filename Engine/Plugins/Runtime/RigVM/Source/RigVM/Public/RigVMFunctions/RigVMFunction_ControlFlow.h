@@ -6,7 +6,7 @@
 #include "RigVMFunction_ControlFlow.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Execution", NodeColor = "0, 0, 0, 1"))
-struct RIGVM_API FRigVMFunction_ControlFlowBase : public FRigVMStruct
+struct FRigVMFunction_ControlFlowBase : public FRigVMStruct
 {
 	GENERATED_BODY()
 };
@@ -15,7 +15,7 @@ struct RIGVM_API FRigVMFunction_ControlFlowBase : public FRigVMStruct
  * Executes either the True or False branch based on the condition
  */
 USTRUCT(meta = (DisplayName = "Branch", Keywords = "If"))
-struct RIGVM_API FRigVMFunction_ControlFlowBranch : public FRigVMFunction_ControlFlowBase
+struct FRigVMFunction_ControlFlowBranch : public FRigVMFunction_ControlFlowBase
 {
 	GENERATED_BODY()
 
@@ -26,7 +26,7 @@ struct RIGVM_API FRigVMFunction_ControlFlowBranch : public FRigVMFunction_Contro
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute();
+	RIGVM_API virtual void Execute();
 
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
 	{

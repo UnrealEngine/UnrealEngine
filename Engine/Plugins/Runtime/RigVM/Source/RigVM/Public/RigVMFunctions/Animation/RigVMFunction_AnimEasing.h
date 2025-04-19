@@ -10,7 +10,7 @@
  * A constant value of an easing type
  */
 USTRUCT(meta = (DisplayName = "EaseType", Keywords = "Constant"))
-struct RIGVM_API FRigVMFunction_AnimEasingType : public FRigVMFunction_AnimBase
+struct FRigVMFunction_AnimEasingType : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 
@@ -20,7 +20,7 @@ struct RIGVM_API FRigVMFunction_AnimEasingType : public FRigVMFunction_AnimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Output))
 	ERigVMAnimEasingType Type;
@@ -30,7 +30,7 @@ struct RIGVM_API FRigVMFunction_AnimEasingType : public FRigVMFunction_AnimBase
  * Returns the eased version of the input value
  */
 USTRUCT(meta=(DisplayName="Ease", Keywords="Easing,Profile,Smooth,Cubic"))
-struct RIGVM_API FRigVMFunction_AnimEasing : public FRigVMFunction_AnimBase
+struct FRigVMFunction_AnimEasing : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 	
@@ -43,7 +43,7 @@ struct RIGVM_API FRigVMFunction_AnimEasing : public FRigVMFunction_AnimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	RIGVM_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	float Value;
