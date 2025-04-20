@@ -5,24 +5,28 @@
 #include "Online/TitleFile.h"
 #include "Online/OnlineComponent.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 class FOnlineServicesCommon;
 
-class ONLINESERVICESCOMMON_API FTitleFileCommon : public TOnlineComponent<ITitleFile>
+class FTitleFileCommon : public TOnlineComponent<ITitleFile>
 {
 public:
 	using Super = ITitleFile;
 
-	FTitleFileCommon(FOnlineServicesCommon& InServices);
+	UE_API FTitleFileCommon(FOnlineServicesCommon& InServices);
 
 	// TOnlineComponent
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// ITitleFile
-	virtual TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> EnumerateFiles(FTitleFileEnumerateFiles::Params&& Params) override;
-	virtual TOnlineResult<FTitleFileGetEnumeratedFiles> GetEnumeratedFiles(FTitleFileGetEnumeratedFiles::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FTitleFileReadFile> ReadFile(FTitleFileReadFile::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> EnumerateFiles(FTitleFileEnumerateFiles::Params&& Params) override;
+	UE_API virtual TOnlineResult<FTitleFileGetEnumeratedFiles> GetEnumeratedFiles(FTitleFileGetEnumeratedFiles::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FTitleFileReadFile> ReadFile(FTitleFileReadFile::Params&& Params) override;
 };
 
 /* UE::Online */}
+
+#undef UE_API

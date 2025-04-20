@@ -49,7 +49,7 @@ struct FGetResolvedConnectString
 	};
 };
 
-class ONLINESERVICESINTERFACE_API IOnlineServices
+class IOnlineServices
 {
 public:
 	/**

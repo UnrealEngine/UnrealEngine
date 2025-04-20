@@ -6,6 +6,8 @@
 #include "Online/OnlineComponent.h"
 #include "Online/OnlineIdCommon.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 class FOnlineServicesCommon;
@@ -137,7 +139,7 @@ public:
 	TOnlineBasicSessionInviteIdRegistry<FString> BasicRegistry;
 };
 
-class ONLINESERVICESCOMMON_API FSessionCommon : public ISession
+class FSessionCommon : public ISession
 {
 public:
 	FSessionCommon() = default;
@@ -154,14 +156,14 @@ public:
 
 	virtual bool IsJoinable() const override								{ return GetNumOpenConnections() > 0 && SessionSettings.bAllowNewMembers; }
 
-	virtual FString ToLogString() const override;
+	UE_API virtual FString ToLogString() const override;
 
-	virtual void DumpState() const override;
+	UE_API virtual void DumpState() const override;
 
 protected:
-	void DumpMemberData() const;
-	void DumpSessionInfo() const;
-	void DumpSessionSettings() const;
+	UE_API void DumpMemberData() const;
+	UE_API void DumpSessionInfo() const;
+	UE_API void DumpSessionSettings() const;
 
 public:
 	/** Session information that will remain constant throughout the session's lifetime */
@@ -178,21 +180,21 @@ public:
 	/* Set containing user ids for all the session members */
 	FSessionMemberIdsSet SessionMembers;
 
-	FSessionCommon& operator+=(const FSessionUpdate& SessionUpdate);
+	UE_API FSessionCommon& operator+=(const FSessionUpdate& SessionUpdate);
 };
 
-class ONLINESERVICESCOMMON_API FSessionInviteCommon : public ISessionInvite
+class FSessionInviteCommon : public ISessionInvite
 {
 public:
 	FSessionInviteCommon() = default;
-	FSessionInviteCommon(const FAccountId& InRecipientId, const FAccountId& InSenderId, const FSessionInviteId& InInviteId, const FOnlineSessionId& InSessionId);
+	UE_API FSessionInviteCommon(const FAccountId& InRecipientId, const FAccountId& InSenderId, const FSessionInviteId& InInviteId, const FOnlineSessionId& InSessionId);
 
 	virtual const FAccountId GetRecipientId() const override { return RecipientId; }
 	virtual const FAccountId GetSenderId() const override { return SenderId; }
 	virtual const FSessionInviteId GetInviteId() const override { return InviteId; }
 	virtual const FOnlineSessionId GetSessionId() const override { return SessionId; }
 
-	virtual FString ToLogString() const override;
+	UE_API virtual FString ToLogString() const override;
 
 public:
 	/* The id handle for the user which the invite got sent to */
@@ -238,106 +240,106 @@ struct FGetMutableSessionById
 	};
 };
 
-class ONLINESERVICESCOMMON_API FSessionsCommon : public TOnlineComponent<ISessions>
+class FSessionsCommon : public TOnlineComponent<ISessions>
 {
 public:
 	using Super = ISessions;
 
-	FSessionsCommon(FOnlineServicesCommon& InServices);
+	UE_API FSessionsCommon(FOnlineServicesCommon& InServices);
 
 	// TOnlineComponent
-	virtual void Initialize() override;
-	virtual void RegisterCommands() override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// ISessions
-	virtual TOnlineResult<FGetAllSessions> GetAllSessions(FGetAllSessions::Params&& Params) const override;
-	virtual TOnlineResult<FGetSessionByName> GetSessionByName(FGetSessionByName::Params&& Params) const override;
-	virtual TOnlineResult<FGetSessionById> GetSessionById(FGetSessionById::Params&& Params) const override;
-	virtual TOnlineResult<FGetPresenceSession> GetPresenceSession(FGetPresenceSession::Params&& Params) const override;
-	virtual TOnlineResult<FIsPresenceSession> IsPresenceSession(FIsPresenceSession::Params&& Params) const override;
-	virtual TOnlineResult<FSetPresenceSession> SetPresenceSession(FSetPresenceSession::Params&& Params) override;
-	virtual TOnlineResult<FClearPresenceSession> ClearPresenceSession(FClearPresenceSession::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FCreateSession> CreateSession(FCreateSession::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FUpdateSessionSettings> UpdateSessionSettings(FUpdateSessionSettings::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FLeaveSession> LeaveSession(FLeaveSession::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FFindSessions> FindSessions(FFindSessions::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FStartMatchmaking> StartMatchmaking(FStartMatchmaking::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FJoinSession> JoinSession(FJoinSession::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FAddSessionMember> AddSessionMember(FAddSessionMember::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FRemoveSessionMember> RemoveSessionMember(FRemoveSessionMember::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FSendSessionInvite> SendSessionInvite(FSendSessionInvite::Params&& Params) override;
-	virtual TOnlineResult<FGetSessionInviteById> GetSessionInviteById(FGetSessionInviteById::Params&& Params) override;
-	virtual TOnlineResult<FGetAllSessionInvites> GetAllSessionInvites(FGetAllSessionInvites::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FRejectSessionInvite> RejectSessionInvite(FRejectSessionInvite::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAllSessions> GetAllSessions(FGetAllSessions::Params&& Params) const override;
+	UE_API virtual TOnlineResult<FGetSessionByName> GetSessionByName(FGetSessionByName::Params&& Params) const override;
+	UE_API virtual TOnlineResult<FGetSessionById> GetSessionById(FGetSessionById::Params&& Params) const override;
+	UE_API virtual TOnlineResult<FGetPresenceSession> GetPresenceSession(FGetPresenceSession::Params&& Params) const override;
+	UE_API virtual TOnlineResult<FIsPresenceSession> IsPresenceSession(FIsPresenceSession::Params&& Params) const override;
+	UE_API virtual TOnlineResult<FSetPresenceSession> SetPresenceSession(FSetPresenceSession::Params&& Params) override;
+	UE_API virtual TOnlineResult<FClearPresenceSession> ClearPresenceSession(FClearPresenceSession::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FCreateSession> CreateSession(FCreateSession::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FUpdateSessionSettings> UpdateSessionSettings(FUpdateSessionSettings::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FLeaveSession> LeaveSession(FLeaveSession::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FFindSessions> FindSessions(FFindSessions::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FStartMatchmaking> StartMatchmaking(FStartMatchmaking::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FJoinSession> JoinSession(FJoinSession::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FAddSessionMember> AddSessionMember(FAddSessionMember::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FRemoveSessionMember> RemoveSessionMember(FRemoveSessionMember::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FSendSessionInvite> SendSessionInvite(FSendSessionInvite::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetSessionInviteById> GetSessionInviteById(FGetSessionInviteById::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAllSessionInvites> GetAllSessionInvites(FGetAllSessionInvites::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FRejectSessionInvite> RejectSessionInvite(FRejectSessionInvite::Params&& Params) override;
 
-	virtual TOnlineEvent<void(const FSessionCreated&)> OnSessionCreated() override;
-	virtual TOnlineEvent<void(const FSessionJoined&)> OnSessionJoined() override;
-	virtual TOnlineEvent<void(const FSessionLeft&)> OnSessionLeft() override;
-	virtual TOnlineEvent<void(const FSessionUpdated&)> OnSessionUpdated() override;
-	virtual TOnlineEvent<void(const FSessionInviteReceived&)> OnSessionInviteReceived() override;
-	virtual TOnlineEvent<void(const FUISessionJoinRequested&)> OnUISessionJoinRequested() override;
+	UE_API virtual TOnlineEvent<void(const FSessionCreated&)> OnSessionCreated() override;
+	UE_API virtual TOnlineEvent<void(const FSessionJoined&)> OnSessionJoined() override;
+	UE_API virtual TOnlineEvent<void(const FSessionLeft&)> OnSessionLeft() override;
+	UE_API virtual TOnlineEvent<void(const FSessionUpdated&)> OnSessionUpdated() override;
+	UE_API virtual TOnlineEvent<void(const FSessionInviteReceived&)> OnSessionInviteReceived() override;
+	UE_API virtual TOnlineEvent<void(const FUISessionJoinRequested&)> OnUISessionJoinRequested() override;
 
 protected:
 	// Auxiliary methods
-	TOnlineResult<FGetMutableSessionByName> GetMutableSessionByName(FGetMutableSessionByName::Params&& Params) const;
-	TOnlineResult<FGetMutableSessionById> GetMutableSessionById(FGetMutableSessionById::Params&& Params) const;
+	UE_API TOnlineResult<FGetMutableSessionByName> GetMutableSessionByName(FGetMutableSessionByName::Params&& Params) const;
+	UE_API TOnlineResult<FGetMutableSessionById> GetMutableSessionById(FGetMutableSessionById::Params&& Params) const;
 
-	void AddSessionInvite(const TSharedRef<FSessionInviteCommon> SessionInvite, const TSharedRef<FSessionCommon> Session, const FAccountId& LocalAccountId);
-	void AddSearchResult(const TSharedRef<FSessionCommon> Session, const FAccountId& LocalAccountId);
-	void AddSessionWithReferences(const TSharedRef<FSessionCommon> Session, const FName& SessionName, const FAccountId& LocalAccountId, bool bIsPresenceSession);
-	void AddSessionReferences(const FOnlineSessionId SessionId, const FName& SessionName, const FAccountId& LocalAccountId, bool bIsPresenceSession);
+	UE_API void AddSessionInvite(const TSharedRef<FSessionInviteCommon> SessionInvite, const TSharedRef<FSessionCommon> Session, const FAccountId& LocalAccountId);
+	UE_API void AddSearchResult(const TSharedRef<FSessionCommon> Session, const FAccountId& LocalAccountId);
+	UE_API void AddSessionWithReferences(const TSharedRef<FSessionCommon> Session, const FName& SessionName, const FAccountId& LocalAccountId, bool bIsPresenceSession);
+	UE_API void AddSessionReferences(const FOnlineSessionId SessionId, const FName& SessionName, const FAccountId& LocalAccountId, bool bIsPresenceSession);
 
-	void ClearSessionInvitesForSession(const FAccountId& LocalAccountId, const FOnlineSessionId SessionId);
-	void ClearSessionReferences(const FOnlineSessionId SessionId, const FName& SessionName, const FAccountId& LocalAccountId);
+	UE_API void ClearSessionInvitesForSession(const FAccountId& LocalAccountId, const FOnlineSessionId SessionId);
+	UE_API void ClearSessionReferences(const FOnlineSessionId SessionId, const FName& SessionName, const FAccountId& LocalAccountId);
 
-	FSessionUpdate BuildSessionUpdate(const TSharedRef<FSessionCommon>& Session, const FSessionSettingsUpdate& UpdatedValues) const;
+	UE_API FSessionUpdate BuildSessionUpdate(const TSharedRef<FSessionCommon>& Session, const FSessionSettingsUpdate& UpdatedValues) const;
 
 	// FSessionsCommon internal interface
 
-	virtual TOnlineResult<FSetPresenceSession> SetPresenceSessionImpl(FSetPresenceSession::Params&& Params);
-	virtual TOnlineResult<FClearPresenceSession> ClearPresenceSessionImpl(FClearPresenceSession::Params&& Params);
+	UE_API virtual TOnlineResult<FSetPresenceSession> SetPresenceSessionImpl(FSetPresenceSession::Params&& Params);
+	UE_API virtual TOnlineResult<FClearPresenceSession> ClearPresenceSessionImpl(FClearPresenceSession::Params&& Params);
 
-	virtual TFuture<TOnlineResult<FCreateSession>> CreateSessionImpl(const FCreateSession::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FCreateSession::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FCreateSession::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FCreateSession>> CreateSessionImpl(const FCreateSession::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FCreateSession::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FCreateSession::Params& Params) const;
 
-	virtual TFuture<TOnlineResult<FUpdateSessionSettings>> UpdateSessionSettingsImpl(const FUpdateSessionSettings::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FUpdateSessionSettings::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FUpdateSessionSettings::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FUpdateSessionSettings>> UpdateSessionSettingsImpl(const FUpdateSessionSettings::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FUpdateSessionSettings::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FUpdateSessionSettings::Params& Params) const;
 
-	virtual TFuture<TOnlineResult<FLeaveSession>> LeaveSessionImpl(const FLeaveSession::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FLeaveSession::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FLeaveSession::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FLeaveSession>> LeaveSessionImpl(const FLeaveSession::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FLeaveSession::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FLeaveSession::Params& Params) const;
 
-	virtual TFuture<TOnlineResult<FFindSessions>> FindSessionsImpl(const FFindSessions::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FFindSessions::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FFindSessions::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FFindSessions>> FindSessionsImpl(const FFindSessions::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FFindSessions::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FFindSessions::Params& Params) const;
 
-	virtual TFuture<TOnlineResult<FStartMatchmaking>> StartMatchmakingImpl(const FStartMatchmaking::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FStartMatchmaking::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FStartMatchmaking::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FStartMatchmaking>> StartMatchmakingImpl(const FStartMatchmaking::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FStartMatchmaking::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FStartMatchmaking::Params& Params) const;
 
-	virtual TFuture<TOnlineResult<FJoinSession>> JoinSessionImpl(const FJoinSession::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FJoinSession::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FJoinSession::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FJoinSession>> JoinSessionImpl(const FJoinSession::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FJoinSession::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FJoinSession::Params& Params) const;
 
-	virtual TFuture<TOnlineResult<FAddSessionMember>> AddSessionMemberImpl(const FAddSessionMember::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FAddSessionMember::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FAddSessionMember::Params& Params) const;
-	TOnlineResult<FAddSessionMember> AddSessionMemberInternal(const FAddSessionMember::Params& Params);
+	UE_API virtual TFuture<TOnlineResult<FAddSessionMember>> AddSessionMemberImpl(const FAddSessionMember::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FAddSessionMember::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FAddSessionMember::Params& Params) const;
+	UE_API TOnlineResult<FAddSessionMember> AddSessionMemberInternal(const FAddSessionMember::Params& Params);
 
-	virtual TFuture<TOnlineResult<FRemoveSessionMember>> RemoveSessionMemberImpl(const FRemoveSessionMember::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FRemoveSessionMember::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FRemoveSessionMember::Params& Params) const;
-	TOnlineResult<FRemoveSessionMember> RemoveSessionMemberInternal(const FRemoveSessionMember::Params& Params);
+	UE_API virtual TFuture<TOnlineResult<FRemoveSessionMember>> RemoveSessionMemberImpl(const FRemoveSessionMember::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FRemoveSessionMember::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FRemoveSessionMember::Params& Params) const;
+	UE_API TOnlineResult<FRemoveSessionMember> RemoveSessionMemberInternal(const FRemoveSessionMember::Params& Params);
 
-	virtual TFuture<TOnlineResult<FSendSessionInvite>> SendSessionInviteImpl(const FSendSessionInvite::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FSendSessionInvite::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FSendSessionInvite::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FSendSessionInvite>> SendSessionInviteImpl(const FSendSessionInvite::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FSendSessionInvite::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FSendSessionInvite::Params& Params) const;
 
-	virtual TFuture<TOnlineResult<FRejectSessionInvite>> RejectSessionInviteImpl(const FRejectSessionInvite::Params& Params);
-	virtual TOptional<FOnlineError> CheckParams(const FRejectSessionInvite::Params& Params) const;
-	virtual TOptional<FOnlineError> CheckState(const FRejectSessionInvite::Params& Params) const;
+	UE_API virtual TFuture<TOnlineResult<FRejectSessionInvite>> RejectSessionInviteImpl(const FRejectSessionInvite::Params& Params);
+	UE_API virtual TOptional<FOnlineError> CheckParams(const FRejectSessionInvite::Params& Params) const;
+	UE_API virtual TOptional<FOnlineError> CheckState(const FRejectSessionInvite::Params& Params) const;
 
 private:
 	template<typename MethodStruct>
@@ -401,3 +403,5 @@ END_ONLINE_STRUCT_META()
 /* Meta*/ }
 
 /* UE::Online */ }
+
+#undef UE_API

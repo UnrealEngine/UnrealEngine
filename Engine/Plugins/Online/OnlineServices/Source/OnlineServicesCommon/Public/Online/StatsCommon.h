@@ -5,6 +5,8 @@
 #include "Online/Stats.h"
 #include "Online/OnlineComponent.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 enum class EStatModifyMethod : uint8
@@ -69,31 +71,31 @@ struct FFindUserStatsByAccountId
 	FAccountId AccountId;
 };
 
-class ONLINESERVICESCOMMON_API FStatsCommon : public TOnlineComponent<IStats>
+class FStatsCommon : public TOnlineComponent<IStats>
 {
 public:
 	using Super = IStats;
 
-	FStatsCommon(FOnlineServicesCommon& InServices);
+	UE_API FStatsCommon(FOnlineServicesCommon& InServices);
 
 	// TOnlineComponent
-	virtual void UpdateConfig() override;
-	virtual void RegisterCommands() override;
+	UE_API virtual void UpdateConfig() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// IStats
-	virtual TOnlineAsyncOpHandle<FUpdateStats> UpdateStats(FUpdateStats::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FQueryStats> QueryStats(FQueryStats::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FBatchQueryStats> BatchQueryStats(FBatchQueryStats::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FUpdateStats> UpdateStats(FUpdateStats::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FQueryStats> QueryStats(FQueryStats::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FBatchQueryStats> BatchQueryStats(FBatchQueryStats::Params&& Params) override;
 #if !UE_BUILD_SHIPPING
-	virtual TOnlineAsyncOpHandle<FResetStats> ResetStats(FResetStats::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FResetStats> ResetStats(FResetStats::Params&& Params) override;
 #endif // !UE_BUILD_SHIPPING
-	virtual TOnlineResult<FGetCachedStats> GetCachedStats(FGetCachedStats::Params&& Params) const override;
+	UE_API virtual TOnlineResult<FGetCachedStats> GetCachedStats(FGetCachedStats::Params&& Params) const override;
 
-	virtual TOnlineEvent<void(const FStatsUpdated&)> OnStatsUpdated() override;
-	const FStatDefinition* GetStatDefinition(const FString& StatName) const;
+	UE_API virtual TOnlineEvent<void(const FStatsUpdated&)> OnStatsUpdated() override;
+	UE_API const FStatDefinition* GetStatDefinition(const FString& StatName) const;
 
 protected:
-	void CacheUserStats(const FUserStats& UserStats);
+	UE_API void CacheUserStats(const FUserStats& UserStats);
 
 	TMap<FString, FStatDefinition> StatDefinitions;
 	TOnlineEventCallable<void(const FStatsUpdated& StatsUpdated)> OnStatsUpdatedEvent;
@@ -102,3 +104,5 @@ protected:
 };
 
 /* UE::Online */ }
+
+#undef UE_API

@@ -5,27 +5,31 @@
 #include "Online/ExternalUI.h"
 #include "Online/OnlineComponent.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 class FOnlineServicesCommon;
 
-class ONLINESERVICESCOMMON_API FExternalUICommon : public TOnlineComponent<IExternalUI>
+class FExternalUICommon : public TOnlineComponent<IExternalUI>
 {
 public:
 	using Super = IExternalUI;
 
-	FExternalUICommon(FOnlineServicesCommon& InServices);
+	UE_API FExternalUICommon(FOnlineServicesCommon& InServices);
 
 	// TOnlineComponent
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// IExternalUI
-	virtual TOnlineAsyncOpHandle<FExternalUIShowLoginUI> ShowLoginUI(FExternalUIShowLoginUI::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FExternalUIShowFriendsUI> ShowFriendsUI(FExternalUIShowFriendsUI::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FExternalUIShowLoginUI> ShowLoginUI(FExternalUIShowLoginUI::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FExternalUIShowFriendsUI> ShowFriendsUI(FExternalUIShowFriendsUI::Params&& Params) override;
 
-	virtual TOnlineEvent<void(const FExternalUIStatusChanged&)> OnExternalUIStatusChanged() override;
+	UE_API virtual TOnlineEvent<void(const FExternalUIStatusChanged&)> OnExternalUIStatusChanged() override;
 protected:
 	TOnlineEventCallable<void(const FExternalUIStatusChanged&)> OnExternalUIStatusChangedEvent;
 };
 
 /* UE::Online */ }
+
+#undef UE_API

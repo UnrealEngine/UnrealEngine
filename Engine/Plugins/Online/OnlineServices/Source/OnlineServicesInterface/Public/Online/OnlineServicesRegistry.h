@@ -13,7 +13,7 @@ namespace UE::Online {
 	
 enum class EOnlineServices : uint8;
 
-class ONLINESERVICESINTERFACE_API IOnlineServicesFactory
+class IOnlineServicesFactory
 {
 public:
 	/**

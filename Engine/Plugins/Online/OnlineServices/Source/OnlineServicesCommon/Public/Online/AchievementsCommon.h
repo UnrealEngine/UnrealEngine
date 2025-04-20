@@ -6,6 +6,8 @@
 #include "Online/OnlineComponent.h"
 #include "Online/Stats.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 class FOnlineServicesCommon;
@@ -50,38 +52,38 @@ END_ONLINE_STRUCT_META()
 
 /* Meta */ }
 
-class ONLINESERVICESCOMMON_API FAchievementsCommon : public TOnlineComponent<IAchievements>
+class FAchievementsCommon : public TOnlineComponent<IAchievements>
 {
 public:
 	using Super = IAchievements;
 
-	FAchievementsCommon(FOnlineServicesCommon& InServices);
+	UE_API FAchievementsCommon(FOnlineServicesCommon& InServices);
 
 	// TOnlineComponent
-	virtual void Initialize() override;
-	virtual void Shutdown() override;
-	virtual void UpdateConfig() override;
-	virtual void RegisterCommands() override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual void Shutdown() override;
+	UE_API virtual void UpdateConfig() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// IAchievements
-	virtual TOnlineAsyncOpHandle<FQueryAchievementDefinitions> QueryAchievementDefinitions(FQueryAchievementDefinitions::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementIds> GetAchievementIds(FGetAchievementIds::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementDefinition> GetAchievementDefinition(FGetAchievementDefinition::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FQueryAchievementStates> QueryAchievementStates(FQueryAchievementStates::Params&& Params) override;
-	virtual TOnlineResult<FGetAchievementState> GetAchievementState(FGetAchievementState::Params&& Params) const override;
-	virtual TOnlineAsyncOpHandle<FUnlockAchievements> UnlockAchievements(FUnlockAchievements::Params&& Params) override;
-	virtual TOnlineResult<FDisplayAchievementUI> DisplayAchievementUI(FDisplayAchievementUI::Params&& Params) override;
-	virtual TOnlineEvent<void(const FAchievementStateUpdated&)> OnAchievementStateUpdated() override;
+	UE_API virtual TOnlineAsyncOpHandle<FQueryAchievementDefinitions> QueryAchievementDefinitions(FQueryAchievementDefinitions::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAchievementIds> GetAchievementIds(FGetAchievementIds::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAchievementDefinition> GetAchievementDefinition(FGetAchievementDefinition::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FQueryAchievementStates> QueryAchievementStates(FQueryAchievementStates::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetAchievementState> GetAchievementState(FGetAchievementState::Params&& Params) const override;
+	UE_API virtual TOnlineAsyncOpHandle<FUnlockAchievements> UnlockAchievements(FUnlockAchievements::Params&& Params) override;
+	UE_API virtual TOnlineResult<FDisplayAchievementUI> DisplayAchievementUI(FDisplayAchievementUI::Params&& Params) override;
+	UE_API virtual TOnlineEvent<void(const FAchievementStateUpdated&)> OnAchievementStateUpdated() override;
 
 protected:
 	TOnlineEventCallable<void(const FAchievementStateUpdated&)> OnAchievementStateUpdatedEvent;
 
-	void OnAchievementStatesQueried(const FAccountId& AccountId);
+	UE_API void OnAchievementStatesQueried(const FAccountId& AccountId);
 
-	void UnlockAchievementsByStats(const FStatsUpdated& StatsUpdated);
-	void ExecuteUnlockRulesRelatedToStat(const FAccountId& AccountId, const FString& StatName, const TMap<FString, FStatValue>& Stats, TArray<FString>& OutAchievementsToUnlock);
-	bool MeetUnlockCondition(const FAchievementUnlockRule& AchievementUnlockRule, const TMap<FString, FStatValue>& Stats);
-	bool IsUnlocked(const FAccountId& AccountId, const FString& AchievementName) const;
+	UE_API void UnlockAchievementsByStats(const FStatsUpdated& StatsUpdated);
+	UE_API void ExecuteUnlockRulesRelatedToStat(const FAccountId& AccountId, const FString& StatName, const TMap<FString, FStatValue>& Stats, TArray<FString>& OutAchievementsToUnlock);
+	UE_API bool MeetUnlockCondition(const FAchievementUnlockRule& AchievementUnlockRule, const TMap<FString, FStatValue>& Stats);
+	UE_API bool IsUnlocked(const FAccountId& AccountId, const FString& AchievementName) const;
 
 	FOnlineEventDelegateHandle StatEventHandle;
 
@@ -92,3 +94,5 @@ protected:
 };
 
 /* UE::Online */ }
+
+#undef UE_API

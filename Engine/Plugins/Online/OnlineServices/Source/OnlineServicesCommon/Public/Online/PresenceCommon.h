@@ -5,27 +5,29 @@
 #include "Online/Presence.h"
 #include "Online/OnlineComponent.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 class FOnlineServicesCommon;
 
-class ONLINESERVICESCOMMON_API FPresenceCommon : public TOnlineComponent<IPresence>
+class FPresenceCommon : public TOnlineComponent<IPresence>
 {
 public:
 	using Super = IPresence;
 
-	FPresenceCommon(FOnlineServicesCommon& InServices);
+	UE_API FPresenceCommon(FOnlineServicesCommon& InServices);
 
 	// IOnlineComponent
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// IPresence
-	virtual TOnlineAsyncOpHandle<FQueryPresence> QueryPresence(FQueryPresence::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FBatchQueryPresence> BatchQueryPresence(FBatchQueryPresence::Params&& Params) override;
-	virtual TOnlineResult<FGetCachedPresence> GetCachedPresence(FGetCachedPresence::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FUpdatePresence> UpdatePresence(FUpdatePresence::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FPartialUpdatePresence> PartialUpdatePresence(FPartialUpdatePresence::Params&& Params) override;
-	virtual TOnlineEvent<void(const FPresenceUpdated&)> OnPresenceUpdated() override;
+	UE_API virtual TOnlineAsyncOpHandle<FQueryPresence> QueryPresence(FQueryPresence::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FBatchQueryPresence> BatchQueryPresence(FBatchQueryPresence::Params&& Params) override;
+	UE_API virtual TOnlineResult<FGetCachedPresence> GetCachedPresence(FGetCachedPresence::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FUpdatePresence> UpdatePresence(FUpdatePresence::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FPartialUpdatePresence> PartialUpdatePresence(FPartialUpdatePresence::Params&& Params) override;
+	UE_API virtual TOnlineEvent<void(const FPresenceUpdated&)> OnPresenceUpdated() override;
 
 protected:
 	FOnlineServicesCommon& Services;
@@ -34,3 +36,5 @@ protected:
 };
 
 /* UE::Online */ }
+
+#undef UE_API

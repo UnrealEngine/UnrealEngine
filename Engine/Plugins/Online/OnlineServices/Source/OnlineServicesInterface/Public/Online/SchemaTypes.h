@@ -8,6 +8,8 @@
 #include "Online/OnlineMeta.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API ONLINESERVICESINTERFACE_API
+
 namespace UE::Online::Meta { template <typename StructType> struct TStructDetails; }
 
 namespace UE::Online {
@@ -191,14 +193,14 @@ ENUM_CLASS_FLAGS(ESchemaServiceAttributeSupportedTypeFlags);
 ONLINESERVICESINTERFACE_API const TCHAR* LexToString(ESchemaServiceAttributeSupportedTypeFlags SchemaServiceAttributeSupportedTypeFlags);
 ONLINESERVICESINTERFACE_API void LexFromString(ESchemaServiceAttributeSupportedTypeFlags& OutSchemaServiceAttributeSupportedTypeFlags, const TCHAR* InStr);
 
-class ONLINESERVICESINTERFACE_API FSchemaVariant final
+class FSchemaVariant final
 {
 public:
 	using FVariantType = TVariant<FString, int64, double, bool>;
 	FSchemaVariant() = default;
 	FSchemaVariant(const FSchemaVariant& InOther) = default;
-	FSchemaVariant(FSchemaVariant&& InOther);
-	FSchemaVariant& operator=(FSchemaVariant&&);
+	UE_API FSchemaVariant(FSchemaVariant&& InOther);
+	UE_API FSchemaVariant& operator=(FSchemaVariant&&);
 	FSchemaVariant& operator=(const FSchemaVariant&) = default;
 
 	FSchemaVariant(const TCHAR* InData) { Set(InData); }
@@ -207,23 +209,23 @@ public:
 	FSchemaVariant(int64 InData) { Set(InData); }
 	FSchemaVariant(double InData) { Set(InData); }
 	FSchemaVariant(bool InData) { Set(InData); }
-	void Set(const TCHAR* AsString);
-	void Set(const FString& AsString);
-	void Set(FString&& AsString);
-	void Set(int64 AsInt);
-	void Set(double AsDouble);
-	void Set(bool bAsBool);
+	UE_API void Set(const TCHAR* AsString);
+	UE_API void Set(const FString& AsString);
+	UE_API void Set(FString&& AsString);
+	UE_API void Set(int64 AsInt);
+	UE_API void Set(double AsDouble);
+	UE_API void Set(bool bAsBool);
 
 	ESchemaAttributeType GetType() const { return VariantType; }
 
-	int64 GetInt64() const;
-	double GetDouble() const;
-	bool GetBoolean() const;
-	const FString& GetString() const;
+	UE_API int64 GetInt64() const;
+	UE_API double GetDouble() const;
+	UE_API bool GetBoolean() const;
+	UE_API const FString& GetString() const;
 
-	FString ToLogString() const;
+	UE_API FString ToLogString() const;
 
-	bool operator==(const FSchemaVariant& Other) const;
+	UE_API bool operator==(const FSchemaVariant& Other) const;
 	bool operator!=(const FSchemaVariant& Other) const { return !(*this == Other); }
 public:
 	FVariantType VariantData;
@@ -718,3 +720,5 @@ END_ONLINE_STRUCT_META()
 /* Meta*/ }
 
 /* UE::Online */ }
+
+#undef UE_API

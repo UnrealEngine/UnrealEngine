@@ -5,6 +5,8 @@
 #include "Online/SchemaTypes.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API ONLINESERVICESINTERFACE_API
+
 namespace UE::Online { template <typename OpType> class TOnlineResult; }
 
 namespace UE::Online {
@@ -13,7 +15,7 @@ class FSchemaRegistry;
 
 namespace Private {
 
-class ONLINESERVICESINTERFACE_API FSchemaCategoryInstanceBase
+class FSchemaCategoryInstanceBase
 {
 public:
 	// DerivedSchemaId may remain unset in two situations:
@@ -21,7 +23,7 @@ public:
 	//    the base schema is required to have an attribute flagged as SchemaCompatibilityId so that
 	//    the derived schema can be discovered.
 	// 2. Schema swapping is not enabled. All attributes are defined in the base schema.
-	FSchemaCategoryInstanceBase(
+	UE_API FSchemaCategoryInstanceBase(
 		const FSchemaId& DerivedSchemaId,
 		const FSchemaId& BaseSchemaId,
 		const FSchemaCategoryId& CategoryId,
@@ -31,15 +33,15 @@ public:
 
 	// Two phase commit to the service.
 	// Prepare data to be written to the service from an client delta of attributes.
-	TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> PrepareClientChanges(FSchemaCategoryInstancePrepareClientChanges::Params&& Params) const;
+	UE_API TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> PrepareClientChanges(FSchemaCategoryInstancePrepareClientChanges::Params&& Params) const;
 	// Commit the client data once the service data has been successfully written.
-	FSchemaCategoryInstanceCommitClientChanges::Result CommitClientChanges();
+	UE_API FSchemaCategoryInstanceCommitClientChanges::Result CommitClientChanges();
 
 	// Two phase commit from the service.
 	// Prepare data to be written to the client from a service snapshot of attributes.
-	TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> PrepareServiceSnapshot(FSchemaCategoryInstancePrepareServiceSnapshot::Params&& Params) const;
+	UE_API TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> PrepareServiceSnapshot(FSchemaCategoryInstancePrepareServiceSnapshot::Params&& Params) const;
 	// Commit a service snapshot containing all known service attributes.
-	FSchemaCategoryInstanceCommitServiceSnapshot::Result CommitServiceSnapshot();
+	UE_API FSchemaCategoryInstanceCommitServiceSnapshot::Result CommitServiceSnapshot();
 
 	// Todo: ApplyServiceDelta
 
@@ -47,47 +49,47 @@ public:
 	TSharedPtr<const FSchemaDefinition> GetBaseDefinition() const { return BaseSchemaDefinition; };
 
 	// Check whether the schema is valid.
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// Check whether an client attribute is valid in the base schema.
 	// Intended to be used when attribute information needs to be verified without translating to the service.
-	bool VerifyBaseAttributeData(
+	UE_API bool VerifyBaseAttributeData(
 		const FSchemaAttributeId& Id,
 		const FSchemaVariant& Data,
 		FSchemaServiceAttributeId& OutSchemaServiceAttributeId,
 		ESchemaServiceAttributeFlags& OutSchemaServiceAttributeFlags);
 
 protected:
-	const TMap<FSchemaAttributeId, FSchemaVariant>& GetClientSnapshot() const;
+	UE_API const TMap<FSchemaAttributeId, FSchemaVariant>& GetClientSnapshot() const;
 	virtual TMap<FSchemaAttributeId, FSchemaVariant>& GetMutableClientSnapshot() = 0;
 
 private:
-	bool InitializeSchemaDefinition(
+	UE_API bool InitializeSchemaDefinition(
 		int64 SchemaCompatibilityId,
 		const FSchemaDefinition* OptionalBaseDefinition,
 		const FSchemaCategoryId& CategoryId,
 		TSharedPtr<const FSchemaDefinition>* OutSchemaDefinition,
 		const FSchemaCategoryDefinition** OutSchemaCategoryDefinition) const;
 
-	bool InitializeSchemaDefinition(
+	UE_API bool InitializeSchemaDefinition(
 		const FSchemaId& SchemaId,
 		const FSchemaDefinition* OptionalBaseDefinition,
 		const FSchemaCategoryId& CategoryId,
 		TSharedPtr<const FSchemaDefinition>* OutSchemaDefinition,
 		const FSchemaCategoryDefinition** OutSchemaCategoryDefinition) const;
 
-	bool InitializeSchemaDefinition(
+	UE_API bool InitializeSchemaDefinition(
 		const TSharedRef<const FSchemaDefinition>& NewDefinition,
 		const FSchemaDefinition* OptionalBaseDefinition,
 		const FSchemaCategoryId& CategoryId,
 		TSharedPtr<const FSchemaDefinition>* OutSchemaDefinition,
 		const FSchemaCategoryDefinition** OutSchemaCategoryDefinition) const;
 
-	bool GetSerializationSchema(
+	UE_API bool GetSerializationSchema(
 		const FSchemaDefinition** OutSchemaDefinition,
 		const FSchemaCategoryDefinition** OutSchemaCategoryDefinition) const;
 
-	void ResetPreparedChanges() const;
+	UE_API void ResetPreparedChanges() const;
 
 	struct FPreparedClientChanges
 	{
@@ -165,15 +167,15 @@ private:
 /** Default implementation with both translation and client attribute snapshot data contained within the category instance. */
 using FSchemaCategoryInstance = TSchemaCategoryInstance<FSchemaCategoryInstanceInternalSnapshotAccessor>;
 
-class ONLINESERVICESINTERFACE_API FSchemaRegistry
+class FSchemaRegistry
 {
 public:
 	// Parse the loaded config structures.
-	bool ParseConfig(const FSchemaRegistryDescriptorConfig& Config);
+	UE_API bool ParseConfig(const FSchemaRegistryDescriptorConfig& Config);
 
-	TSharedPtr<const FSchemaDefinition> GetDefinition(const FSchemaId& SchemaId) const;
-	TSharedPtr<const FSchemaDefinition> GetDefinition(int64 CompatibilityId) const;
-	bool IsSchemaChildOf(const FSchemaId& SchemaId, const FSchemaId& ParentSchemaId) const;
+	UE_API TSharedPtr<const FSchemaDefinition> GetDefinition(const FSchemaId& SchemaId) const;
+	UE_API TSharedPtr<const FSchemaDefinition> GetDefinition(int64 CompatibilityId) const;
+	UE_API bool IsSchemaChildOf(const FSchemaId& SchemaId, const FSchemaId& ParentSchemaId) const;
 
 private:
 
@@ -182,3 +184,5 @@ private:
 };
 
 /* UE::Online */ }
+
+#undef UE_API

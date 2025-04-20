@@ -5,23 +5,25 @@
 #include "Online/Connectivity.h"
 #include "Online/OnlineComponent.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 class FOnlineServicesCommon;
 
-class ONLINESERVICESCOMMON_API FConnectivityCommon : public TOnlineComponent<IConnectivity>
+class FConnectivityCommon : public TOnlineComponent<IConnectivity>
 {
 public:
 	using Super = IConnectivity;
 
-	FConnectivityCommon(FOnlineServicesCommon& InServices);
+	UE_API FConnectivityCommon(FOnlineServicesCommon& InServices);
 
 	// TOnlineComponent
-	virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// IConnectivity
-	virtual TOnlineResult<FGetConnectionStatus> GetConnectionStatus(FGetConnectionStatus::Params&& Params) override;
-	virtual TOnlineEvent<void(const FConnectionStatusChanged&)> OnConnectionStatusChanged() override;
+	UE_API virtual TOnlineResult<FGetConnectionStatus> GetConnectionStatus(FGetConnectionStatus::Params&& Params) override;
+	UE_API virtual TOnlineEvent<void(const FConnectionStatusChanged&)> OnConnectionStatusChanged() override;
 
 protected:
 	EOnlineServicesConnectionStatus ConnectionStatus = EOnlineServicesConnectionStatus::NotConnected;
@@ -30,3 +32,5 @@ protected:
 };
 
 /* UE::Online */}
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "Online/OnlineAsyncOpHandle.h"
 #include "Online/Schema.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 #define LOBBIES_FUNCTIONAL_TEST_ENABLED !UE_BUILD_SHIPPING
@@ -268,31 +270,31 @@ struct FLobbyClientDataCommitClientChanges
 };
 
 /** Lobby data as seen by the client. */
-struct ONLINESERVICESCOMMON_API FLobbyClientData final
+struct FLobbyClientData final
 {
 public:
-	FLobbyClientData(FLobbyId LobbyId, const TSharedRef<const FSchemaRegistry>& InSchemaRegistry);
+	UE_API FLobbyClientData(FLobbyId LobbyId, const TSharedRef<const FSchemaRegistry>& InSchemaRegistry);
 
 	TSharedRef<const FLobby> GetPublicDataPtr() const { return InternalPublicData; }
 	const FLobby& GetPublicData() const { return *InternalPublicData; }
 
-	TSharedPtr<const FLobbyMemberInternal> GetMemberData(FAccountId MemberAccountId) const;
+	UE_API TSharedPtr<const FLobbyMemberInternal> GetMemberData(FAccountId MemberAccountId) const;
 
 	/**
 	 * Apply updated lobby data and generate changes.
 	 * The LeaveReason provides context for members who have left since the most recent snapshot.
 	 * Changing a lobby generates events for the local client.
 	 */
-	TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> PrepareServiceSnapshot(FLobbyClientDataPrepareServiceSnapshot::Params&& Params) const;
-	FLobbyClientDataCommitServiceSnapshot::Result CommitServiceSnapshot(FLobbyClientDataCommitServiceSnapshot::Params&& Params);
+	UE_API TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> PrepareServiceSnapshot(FLobbyClientDataPrepareServiceSnapshot::Params&& Params) const;
+	UE_API FLobbyClientDataCommitServiceSnapshot::Result CommitServiceSnapshot(FLobbyClientDataCommitServiceSnapshot::Params&& Params);
 
-	TOnlineResult<FLobbyClientDataPrepareClientChanges> PrepareClientChanges(FLobbyClientDataPrepareClientChanges::Params&& Params) const;
-	FLobbyClientDataCommitClientChanges::Result CommitClientChanges(FLobbyClientDataCommitClientChanges::Params&& Params);
+	UE_API TOnlineResult<FLobbyClientDataPrepareClientChanges> PrepareClientChanges(FLobbyClientDataPrepareClientChanges::Params&& Params) const;
+	UE_API FLobbyClientDataCommitClientChanges::Result CommitClientChanges(FLobbyClientDataCommitClientChanges::Params&& Params);
 
 private:
-	void ResetPreparedChanges() const;
-	void AddMember(const TSharedRef<FLobbyMemberInternal>& Member);
-	void RemoveMember(const TSharedRef<FLobbyMemberInternal>& Member);
+	UE_API void ResetPreparedChanges() const;
+	UE_API void AddMember(const TSharedRef<FLobbyMemberInternal>& Member);
+	UE_API void RemoveMember(const TSharedRef<FLobbyMemberInternal>& Member);
 
 	struct FPreparedServiceChanges
 	{
@@ -385,3 +387,5 @@ END_ONLINE_STRUCT_META()
 /* Meta */ }
 
 /* UE::Online */ }
+
+#undef UE_API

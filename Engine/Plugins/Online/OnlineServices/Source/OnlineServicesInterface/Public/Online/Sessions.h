@@ -7,6 +7,8 @@
 #include "Online/SchemaTypes.h"
 #include "Online/OnlineResult.h"
 
+#define UE_API ONLINESERVICESINTERFACE_API
+
 namespace UE::Online { template <typename DelegateSignature> class TOnlineEvent; }
 namespace UE::Online { template <typename OpType> class TOnlineAsyncOpHandle; }
 
@@ -72,7 +74,7 @@ ONLINESERVICESINTERFACE_API const TCHAR* LexToString(ESessionJoinPolicy Value);
 ONLINESERVICESINTERFACE_API void LexFromString(ESessionJoinPolicy& Value, const TCHAR* InStr);
 
 /** Contains new values for an FSessions modifiable settings. Taken as a parameter by FUpdateSessionSettings method */
-struct ONLINESERVICESINTERFACE_API FSessionSettingsUpdate
+struct FSessionSettingsUpdate
 {
 	/** Set with an updated value if the SchemaName field will be changed in the update operation */
 	TOptional<FSchemaId> SchemaName;
@@ -88,7 +90,7 @@ struct ONLINESERVICESINTERFACE_API FSessionSettingsUpdate
 	/** Names of custom settings to be removed in the update operation */
 	TArray<FSchemaAttributeId> RemovedCustomSettings;
 
-	FSessionSettingsUpdate& operator+=(FSessionSettingsUpdate&& UpdatedValue);
+	UE_API FSessionSettingsUpdate& operator+=(FSessionSettingsUpdate&& UpdatedValue);
 };
 
 /** Contains updated data for any modifiable members of FSessionSettings. Part of the FSessionUpdated event data */
@@ -114,7 +116,7 @@ struct FSessionSettingsChanges
 };
 
 /** Set of all of an FSession's defining properties that can be updated by the session owner during its lifetime, using the FUpdateSessionSettings method */
-struct ONLINESERVICESINTERFACE_API FSessionSettings
+struct FSessionSettings
 {
 	/* The name for the schema which will be applied to the session's user-defined attributes */
 	FName SchemaName;
@@ -131,7 +133,7 @@ struct ONLINESERVICESINTERFACE_API FSessionSettings
 	/* Map of user-defined settings to be passed to the platform APIs as additional information for various purposes */
 	FCustomSessionSettingsMap CustomSettings;
 
-	FSessionSettings& operator+=(const FSessionSettingsChanges& UpdatedValue);
+	UE_API FSessionSettings& operator+=(const FSessionSettingsChanges& UpdatedValue);
 };
 
 /** Information about an FSession that will be set at creation time and remain constant during its lifetime */
@@ -626,7 +628,7 @@ struct FSessionLeft
 };
 
 /** Contains updated data for any modifiable members of ISession */
-struct ONLINESERVICESINTERFACE_API FSessionUpdate
+struct FSessionUpdate
 {
 	/** If set, the OwnerUserId member will have updated to this value */
 	TOptional<FAccountId> OwnerAccountId;
@@ -640,7 +642,7 @@ struct ONLINESERVICESINTERFACE_API FSessionUpdate
 	/** Id handles for members that just left the session */
 	FSessionMemberIdsSet RemovedSessionMembers;
 
-	FSessionUpdate& operator+=(const FSessionUpdate& SessionUpdate);
+	UE_API FSessionUpdate& operator+=(const FSessionUpdate& SessionUpdate);
 };
 
 struct FSessionUpdated
@@ -1133,3 +1135,5 @@ END_ONLINE_STRUCT_META()
 /* Meta*/ }
 
 /* UE::Online */ }
+
+#undef UE_API

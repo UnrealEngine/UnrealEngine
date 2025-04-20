@@ -6,6 +6,8 @@
 #include "Online/OnlineComponent.h"
 #include "Online/Stats.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online {
 
 enum class ELeaderboardUpdateMethod : uint8
@@ -79,28 +81,28 @@ struct FWriteLeaderboardScores
 	};
 };
 
-class ONLINESERVICESCOMMON_API FLeaderboardsCommon : public TOnlineComponent<ILeaderboards>
+class FLeaderboardsCommon : public TOnlineComponent<ILeaderboards>
 {
 public:
 	using Super = TOnlineComponent<ILeaderboards>;
 
-	FLeaderboardsCommon(FOnlineServicesCommon& InServices);
+	UE_API FLeaderboardsCommon(FOnlineServicesCommon& InServices);
 
 	// TOnlineComponent
-	virtual void Initialize() override;
-	virtual void UpdateConfig() override;
-	virtual void RegisterCommands() override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual void UpdateConfig() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// ILeaderboards
-	virtual TOnlineAsyncOpHandle<FReadEntriesForUsers> ReadEntriesForUsers(FReadEntriesForUsers::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FReadEntriesAroundRank> ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params) override;
-	virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FReadEntriesForUsers> ReadEntriesForUsers(FReadEntriesForUsers::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundRank> ReadEntriesAroundRank(FReadEntriesAroundRank::Params&& Params) override;
+	UE_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
 
 	// Internal use only, for stats common implementation
-	virtual TOnlineAsyncOpHandle<FWriteLeaderboardScores> WriteLeaderboardScores(FWriteLeaderboardScores::Params&& Params);
+	UE_API virtual TOnlineAsyncOpHandle<FWriteLeaderboardScores> WriteLeaderboardScores(FWriteLeaderboardScores::Params&& Params);
 
 protected:
-	void WriteLeaderboardsByStats(const FStatsUpdated& StatsUpdated);
+	UE_API void WriteLeaderboardsByStats(const FStatsUpdated& StatsUpdated);
 
 	TMap<FString, FLeaderboardDefinition> LeaderboardDefinitions;
 	FOnlineEventDelegateHandle StatEventHandle;
@@ -121,3 +123,5 @@ END_ONLINE_STRUCT_META()
 /* Meta*/ }
 
 /* UE::Online */ }
+
+#undef UE_API

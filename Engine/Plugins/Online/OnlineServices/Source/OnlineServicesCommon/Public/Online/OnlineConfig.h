@@ -6,6 +6,8 @@
 #include "Online/OnlineMeta.h"
 #include "Online/OnlineServicesLog.h"
 
+#define UE_API ONLINESERVICESCOMMON_API
+
 namespace UE::Online { class FSchemaVariant; }
 
 namespace UE::Online {
@@ -74,7 +76,7 @@ T ParseValueFromString(const FString& StringValue)
 class IOnlineConfigStruct;
 using IOnlineConfigStructPtr = TSharedPtr<IOnlineConfigStruct>;
 
-class ONLINESERVICESCOMMON_API IOnlineConfigStruct
+class IOnlineConfigStruct
 {
 public:
 	virtual ~IOnlineConfigStruct() = default;
@@ -173,7 +175,7 @@ public:
  * be overridden in cases where the underlying configuration system stores integers, floats, etc directly
  * instead of as strings
  */
-class ONLINESERVICESCOMMON_API IOnlineConfigProvider
+class IOnlineConfigProvider
 {
 public:
 	virtual ~IOnlineConfigProvider() {}
@@ -272,15 +274,15 @@ public:
 	}
 };
 
-class ONLINESERVICESCOMMON_API FOnlineConfigStructGConfig : public IOnlineConfigStruct
+class FOnlineConfigStructGConfig : public IOnlineConfigStruct
 {
 public:
 	virtual ~FOnlineConfigStructGConfig() = default;
 
-	virtual bool GetValue(const TCHAR* Key, FString& Value) override;
-	virtual int32 GetValue(const TCHAR* Key, TArray<FString>& Value) override;
-	virtual bool GetValue(const TCHAR * Key, IOnlineConfigStructPtr& Value) override;
-	virtual int32 GetValue(const TCHAR* Key, TArray<IOnlineConfigStructPtr>& Value) override;
+	UE_API virtual bool GetValue(const TCHAR* Key, FString& Value) override;
+	UE_API virtual int32 GetValue(const TCHAR* Key, TArray<FString>& Value) override;
+	UE_API virtual bool GetValue(const TCHAR * Key, IOnlineConfigStructPtr& Value) override;
+	UE_API virtual int32 GetValue(const TCHAR* Key, TArray<IOnlineConfigStructPtr>& Value) override;
 
 private:
 	struct FPrivateToken { explicit FPrivateToken() = default; };
@@ -293,10 +295,10 @@ public:
 private:
 	friend class FOnlineConfigProviderGConfig;
 
-	static IOnlineConfigStructPtr CreateStruct(const FString& InConfigValue);
-	static TArray<IOnlineConfigStructPtr> CreateStructArray(const FString& InConfigValue);
-	static const TCHAR* ParseStruct(const TCHAR* InStr, IOnlineConfigStructPtr& OutPtr);
-	static TArray<FString> CreateValueArray(const FString& InConfigValue);
+	static UE_API IOnlineConfigStructPtr CreateStruct(const FString& InConfigValue);
+	static UE_API TArray<IOnlineConfigStructPtr> CreateStructArray(const FString& InConfigValue);
+	static UE_API const TCHAR* ParseStruct(const TCHAR* InStr, IOnlineConfigStructPtr& OutPtr);
+	static UE_API TArray<FString> CreateValueArray(const FString& InConfigValue);
 
 	TMap<FString, FString> StructMembers;
 };
@@ -304,7 +306,7 @@ private:
 /**
  * IOnlineConfigProvider implementation that uses GConfig to retrieve values
  */
-class ONLINESERVICESCOMMON_API FOnlineConfigProviderGConfig : public IOnlineConfigProvider
+class FOnlineConfigProviderGConfig : public IOnlineConfigProvider
 {
 public:
 	FOnlineConfigProviderGConfig(const FString& InConfigFile)
@@ -313,10 +315,10 @@ public:
 	}
 	virtual ~FOnlineConfigProviderGConfig() = default;
 
-	virtual bool GetValue(const TCHAR* Section, const TCHAR* Key, FString& Value) override;
-	virtual int32 GetValue(const TCHAR* Section, const TCHAR* Key, TArray<FString>& Value) override;
-	virtual bool GetValue(const TCHAR* Section, const TCHAR* Key, IOnlineConfigStructPtr& Value) override;
-	virtual int32 GetValue(const TCHAR* Section, const TCHAR* Key, TArray<IOnlineConfigStructPtr>& Value) override;
+	UE_API virtual bool GetValue(const TCHAR* Section, const TCHAR* Key, FString& Value) override;
+	UE_API virtual int32 GetValue(const TCHAR* Section, const TCHAR* Key, TArray<FString>& Value) override;
+	UE_API virtual bool GetValue(const TCHAR* Section, const TCHAR* Key, IOnlineConfigStructPtr& Value) override;
+	UE_API virtual int32 GetValue(const TCHAR* Section, const TCHAR* Key, TArray<IOnlineConfigStructPtr>& Value) override;
 
 private:
 	FString ConfigFile;
@@ -461,3 +463,5 @@ auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionH
 }
 
 /* UE::Online */ }
+
+#undef UE_API

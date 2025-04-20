@@ -4,6 +4,8 @@
 #include "Online/SessionsCommon.h"
 #include "Templates/ValueOrError.h"
 
+#define UE_API ONLINESERVICESCOMMONENGINEUTILS_API
+
 class FInternetAddr;
 class FLANSession;
 class FNboSerializeFromBuffer;
@@ -13,26 +15,26 @@ namespace UE::Online {
 
 class FOnlineServicesCommon;
 
-class ONLINESERVICESCOMMONENGINEUTILS_API FOnlineSessionIdRegistryLAN : public FOnlineSessionIdStringRegistry
+class FOnlineSessionIdRegistryLAN : public FOnlineSessionIdStringRegistry
 {
 public:
-	static FOnlineSessionIdRegistryLAN& GetChecked(EOnlineServices ServicesType);
+	static UE_API FOnlineSessionIdRegistryLAN& GetChecked(EOnlineServices ServicesType);
 
-	FOnlineSessionId GetNextSessionId();
+	UE_API FOnlineSessionId GetNextSessionId();
 
 protected:
-	FOnlineSessionIdRegistryLAN(EOnlineServices ServicesType);
+	UE_API FOnlineSessionIdRegistryLAN(EOnlineServices ServicesType);
 };
 
-class ONLINESERVICESCOMMONENGINEUTILS_API FSessionLAN : public FSessionCommon
+class FSessionLAN : public FSessionCommon
 {
 public:
-	FSessionLAN();
+	UE_API FSessionLAN();
 
-	static FSessionLAN& Cast(FSessionCommon& InSession);
-	static const FSessionLAN& Cast(const ISession& InSession);
+	static UE_API FSessionLAN& Cast(FSessionCommon& InSession);
+	static UE_API const FSessionLAN& Cast(const ISession& InSession);
 
-	virtual void DumpState() const override;
+	UE_API virtual void DumpState() const override;
 
 private:
 	void Initialize();
@@ -49,33 +51,33 @@ void ONLINESERVICESCOMMONENGINEUTILS_API SerializeFromBuffer(FNboSerializeFromBu
 
 /* NboSerializerLANSvc */ }
 
-class ONLINESERVICESCOMMONENGINEUTILS_API FSessionsLAN : public FSessionsCommon
+class FSessionsLAN : public FSessionsCommon
 {
 public:
 	using Super = FSessionsCommon;
 
-	FSessionsLAN(FOnlineServicesCommon& InServices);
-	virtual ~FSessionsLAN() override;
+	UE_API FSessionsLAN(FOnlineServicesCommon& InServices);
+	UE_API virtual ~FSessionsLAN() override;
 
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 
 	// FSessionsCommon
-	virtual TFuture<TOnlineResult<FCreateSession>> CreateSessionImpl(const FCreateSession::Params& Params) override;
-	virtual TFuture<TOnlineResult<FUpdateSessionSettings>> UpdateSessionSettingsImpl(const FUpdateSessionSettings::Params& Params) override;
-	virtual TFuture<TOnlineResult<FLeaveSession>> LeaveSessionImpl(const FLeaveSession::Params& Params) override;
-	virtual TFuture<TOnlineResult<FFindSessions>> FindSessionsImpl(const FFindSessions::Params& Params) override;
-	virtual TFuture<TOnlineResult<FJoinSession>> JoinSessionImpl(const FJoinSession::Params& Params) override;
+	UE_API virtual TFuture<TOnlineResult<FCreateSession>> CreateSessionImpl(const FCreateSession::Params& Params) override;
+	UE_API virtual TFuture<TOnlineResult<FUpdateSessionSettings>> UpdateSessionSettingsImpl(const FUpdateSessionSettings::Params& Params) override;
+	UE_API virtual TFuture<TOnlineResult<FLeaveSession>> LeaveSessionImpl(const FLeaveSession::Params& Params) override;
+	UE_API virtual TFuture<TOnlineResult<FFindSessions>> FindSessionsImpl(const FFindSessions::Params& Params) override;
+	UE_API virtual TFuture<TOnlineResult<FJoinSession>> JoinSessionImpl(const FJoinSession::Params& Params) override;
 
 protected:
 	using FHostSessionResult = TValueOrError<void, FOnlineError>;
 
-	FHostSessionResult TryHostLANSession();
-	TSharedRef<FSessionLAN> AddLANSession(const FCreateSession::Params& Params);
-	void FindLANSessions(const FAccountId& LocalAccountId);
-	void StopLANSession();
-	void OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLength, uint64 ClientNonce);
-	void OnValidResponsePacketReceived(uint8* PacketData, int32 PacketLength, const FAccountId LocalAccountId);
-	void OnLANSearchTimeout(const FAccountId LocalAccountId);
+	UE_API FHostSessionResult TryHostLANSession();
+	UE_API TSharedRef<FSessionLAN> AddLANSession(const FCreateSession::Params& Params);
+	UE_API void FindLANSessions(const FAccountId& LocalAccountId);
+	UE_API void StopLANSession();
+	UE_API void OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLength, uint64 ClientNonce);
+	UE_API void OnValidResponsePacketReceived(uint8* PacketData, int32 PacketLength, const FAccountId LocalAccountId);
+	UE_API void OnLANSearchTimeout(const FAccountId LocalAccountId);
 	virtual void AppendSessionToPacket(FNboSerializeToBuffer& Packet, const FSessionLAN& Session) = 0;
 	virtual void ReadSessionFromPacket(FNboSerializeFromBuffer& Packet, FSessionLAN& Session) = 0;
 
@@ -84,3 +86,5 @@ protected:
 };
 
 /* UE::Online */ }
+
+#undef UE_API
