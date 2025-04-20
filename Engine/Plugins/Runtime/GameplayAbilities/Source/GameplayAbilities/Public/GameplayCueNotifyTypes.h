@@ -9,6 +9,8 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "GameplayCueNotifyTypes.generated.h"
 
+#define UE_API GAMEPLAYABILITIES_API
+
 
 class UNiagaraSystem;
 class UFXSystemComponent;
@@ -224,8 +226,8 @@ public:
 
 	GAMEPLAYABILITIES_API FGameplayCueNotify_SpawnContext(UWorld* InWorld, AActor* InTargetActor, const FGameplayCueParameters& InCueParameters);
 
-	GAMEPLAYABILITIES_API void SetDefaultSpawnCondition(const FGameplayCueNotify_SpawnCondition* InSpawnCondition) {DefaultSpawnCondition = InSpawnCondition;}
-	GAMEPLAYABILITIES_API void SetDefaultPlacementInfo(const FGameplayCueNotify_PlacementInfo* InPlacementInfo) {DefaultPlacementInfo = InPlacementInfo;}
+	void SetDefaultSpawnCondition(const FGameplayCueNotify_SpawnCondition* InSpawnCondition) {DefaultSpawnCondition = InSpawnCondition;}
+	void SetDefaultPlacementInfo(const FGameplayCueNotify_PlacementInfo* InPlacementInfo) {DefaultPlacementInfo = InPlacementInfo;}
 
 	const FGameplayCueNotify_PlacementInfo& GetPlacementInfo(bool bUseOverride, const FGameplayCueNotify_PlacementInfo& PlacementInfoOverride) const
 	{
@@ -609,7 +611,7 @@ struct FGameplayCueNotify_InputDevicePropertyInfo final
 {
 	GENERATED_BODY()
 	
-	GAMEPLAYABILITIES_API FGameplayCueNotify_InputDevicePropertyInfo() = default;
+	FGameplayCueNotify_InputDevicePropertyInfo() = default;
 
 	/** Set the device properties on specified on this struct on the Input Device Subsystem. */
 	GAMEPLAYABILITIES_API bool SetDeviceProperties(const FGameplayCueNotify_SpawnContext& SpawnContext, FGameplayCueNotify_SpawnResult& 
@@ -768,3 +770,5 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = GameplayCueNotify)
 	FGameplayCueNotify_InputDevicePropertyInfo LoopingInputDevicePropertyEffect;
 };
+
+#undef UE_API

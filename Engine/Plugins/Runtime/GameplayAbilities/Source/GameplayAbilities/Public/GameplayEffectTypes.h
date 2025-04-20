@@ -16,6 +16,8 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "GameplayEffectTypes.generated.h"
 
+#define UE_API GAMEPLAYABILITIES_API
+
 #define SKILL_SYSTEM_AGGREGATOR_DEBUG 1
 
 #if SKILL_SYSTEM_AGGREGATOR_DEBUG
@@ -68,12 +70,12 @@ enum class EGameplayModEvaluationChannel : uint8
 
 /** Struct representing evaluation channel settings for a gameplay modifier */
 USTRUCT()
-struct GAMEPLAYABILITIES_API FGameplayModEvaluationChannelSettings
+struct FGameplayModEvaluationChannelSettings
 {
 	GENERATED_USTRUCT_BODY()
 	
 	/** Constructor */
-	FGameplayModEvaluationChannelSettings();
+	UE_API FGameplayModEvaluationChannelSettings();
 
 	/**
 	 * Get the modifier evaluation channel to use
@@ -81,18 +83,18 @@ struct GAMEPLAYABILITIES_API FGameplayModEvaluationChannelSettings
 	 * @return	Either the channel directly specified within the settings, if valid, or Channel0 in the event of a game not using modifier
 	 *			channels or in the case of an invalid channel being specified within the settings
 	 */
-	EGameplayModEvaluationChannel GetEvaluationChannel() const;
+	UE_API EGameplayModEvaluationChannel GetEvaluationChannel() const;
 
 	/** Editor-only constants to aid in hiding evaluation channel settings when appropriate */
 #if WITH_EDITORONLY_DATA
-	static const FName ForceHideMetadataKey;
-	static const FString ForceHideMetadataEnabledValue;
+	static UE_API const FName ForceHideMetadataKey;
+	static UE_API const FString ForceHideMetadataEnabledValue;
 #endif // #if WITH_EDITORONLY_DATA
 
-	void SetEvaluationChannel(EGameplayModEvaluationChannel NewChannel);
+	UE_API void SetEvaluationChannel(EGameplayModEvaluationChannel NewChannel);
 
-	bool operator==(const FGameplayModEvaluationChannelSettings& Other) const;
-	bool operator!=(const FGameplayModEvaluationChannelSettings& Other) const;
+	UE_API bool operator==(const FGameplayModEvaluationChannelSettings& Other) const;
+	UE_API bool operator!=(const FGameplayModEvaluationChannelSettings& Other) const;
 
 protected:
 
@@ -240,7 +242,7 @@ struct FGameplayModifierEvaluatedData
  * It is passed throughout effect execution so it is a great place to track transient information about an execution
  */
 USTRUCT()
-struct GAMEPLAYABILITIES_API FGameplayEffectContext
+struct FGameplayEffectContext
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -270,13 +272,13 @@ struct GAMEPLAYABILITIES_API FGameplayEffectContext
 	}
 
 	/** Returns the list of gameplay tags applicable to this effect, defaults to the owner's tags. SpecTagContainer remains untouched by default. */
-	virtual void GetOwnedGameplayTags(OUT FGameplayTagContainer& ActorTagContainer, OUT FGameplayTagContainer& SpecTagContainer) const;
+	UE_API virtual void GetOwnedGameplayTags(OUT FGameplayTagContainer& ActorTagContainer, OUT FGameplayTagContainer& SpecTagContainer) const;
 
 	/** Sets the instigator and effect causer. Instigator is who owns the ability that spawned this, EffectCauser is the actor that is the physical source of the effect, such as a weapon. They can be the same. */
-	virtual void AddInstigator(class AActor *InInstigator, class AActor *InEffectCauser);
+	UE_API virtual void AddInstigator(class AActor *InInstigator, class AActor *InEffectCauser);
 
 	/** Sets the ability that was used to spawn this */
-	virtual void SetAbility(const UGameplayAbility* InGameplayAbility);
+	UE_API virtual void SetAbility(const UGameplayAbility* InGameplayAbility);
 
 	/** Returns the immediate instigator that applied this effect */
 	virtual AActor* GetInstigator() const
@@ -285,10 +287,10 @@ struct GAMEPLAYABILITIES_API FGameplayEffectContext
 	}
 
 	/** Returns the CDO of the ability used to instigate this context */
-	const UGameplayAbility* GetAbility() const;
+	UE_API const UGameplayAbility* GetAbility() const;
 
 	/** Returns the specific instance that instigated this, may not always be set */
-	const UGameplayAbility* GetAbilityInstance_NotReplicated() const;
+	UE_API const UGameplayAbility* GetAbilityInstance_NotReplicated() const;
 
 	/** Gets the ability level this was evaluated at */
 	int32 GetAbilityLevel() const
@@ -341,10 +343,10 @@ struct GAMEPLAYABILITIES_API FGameplayEffectContext
 	}
 
 	/** Add actors to the stored actor list */
-	virtual void AddActors(const TArray<TWeakObjectPtr<AActor>>& IActor, bool bReset = false);
+	UE_API virtual void AddActors(const TArray<TWeakObjectPtr<AActor>>& IActor, bool bReset = false);
 
 	/** Add a hit result for targeting */
-	virtual void AddHitResult(const FHitResult& InHitResult, bool bReset = false);
+	UE_API virtual void AddHitResult(const FHitResult& InHitResult, bool bReset = false);
 
 	/** Returns actor list, may be empty */
 	virtual const TArray<TWeakObjectPtr<AActor>>& GetActors() const
@@ -365,7 +367,7 @@ struct GAMEPLAYABILITIES_API FGameplayEffectContext
 	}
 
 	/** Adds an origin point */
-	virtual void AddOrigin(FVector InOrigin);
+	UE_API virtual void AddOrigin(FVector InOrigin);
 
 	/** Returns origin point, may be invalid if HasOrigin is false */
 	virtual const FVector& GetOrigin() const
@@ -380,7 +382,7 @@ struct GAMEPLAYABILITIES_API FGameplayEffectContext
 	}
 
 	/** Returns debug string */
-	virtual FString ToString() const;
+	UE_API virtual FString ToString() const;
 
 	/** Returns the actual struct used for serialization, subclasses must override this! */
 	virtual UScriptStruct* GetScriptStruct() const
@@ -402,16 +404,16 @@ struct GAMEPLAYABILITIES_API FGameplayEffectContext
 	}
 
 	/** True if this was instigated by a locally controlled actor */
-	virtual bool IsLocallyControlled() const;
+	UE_API virtual bool IsLocallyControlled() const;
 
 	/** True if this was instigated by a locally controlled player */
-	virtual bool IsLocallyControlledPlayer() const;
+	UE_API virtual bool IsLocallyControlledPlayer() const;
 
 	/** Custom serialization, subclasses must override this */
-	virtual bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API virtual bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 protected:
-	static bool CanActorReferenceBeReplicated(const AActor* Actor);
+	static UE_API bool CanActorReferenceBeReplicated(const AActor* Actor);
 
 	// The object pointers here have to be weak because contexts aren't necessarily tracked by GC in all cases
 
@@ -485,7 +487,7 @@ struct TStructOpsTypeTraits< FGameplayEffectContext > : public TStructOpsTypeTra
  * Handle that wraps a FGameplayEffectContext or subclass, to allow it to be polymorphic and replicate properly
  */
 USTRUCT(BlueprintType)
-struct GAMEPLAYABILITIES_API FGameplayEffectContextHandle
+struct FGameplayEffectContextHandle
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -784,7 +786,7 @@ struct GAMEPLAYABILITIES_API FGameplayEffectContextHandle
 	}
 
 	/** Custom serializer, handles polymorphism of context */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 private:
 	friend UE::Net::FGameplayEffectContextHandleAccessorForNetSerializer;
@@ -829,7 +831,7 @@ struct FGameplayEffectRemovalInfo
 
 /** Metadata about a gameplay cue execution */
 USTRUCT(BlueprintType, meta = (HasNativeBreak = "/Script/GameplayAbilities.AbilitySystemBlueprintLibrary.BreakGameplayCueParameters", HasNativeMake = "/Script/GameplayAbilities.AbilitySystemBlueprintLibrary.MakeGameplayCueParameters"))
-struct GAMEPLAYABILITIES_API FGameplayCueParameters
+struct FGameplayCueParameters
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -843,10 +845,10 @@ struct GAMEPLAYABILITIES_API FGameplayCueParameters
 	{}
 
 	/** Projects can override this via UAbilitySystemGlobals */
-	FGameplayCueParameters(const struct FGameplayEffectSpecForRPC &Spec);
-	FGameplayCueParameters(const struct FGameplayEffectContextHandle& EffectContext);
+	UE_API FGameplayCueParameters(const struct FGameplayEffectSpecForRPC &Spec);
+	UE_API FGameplayCueParameters(const struct FGameplayEffectContextHandle& EffectContext);
 
-	bool operator==(const FGameplayCueParameters& Other) const;
+	UE_API bool operator==(const FGameplayCueParameters& Other) const;
 	bool operator!=(const FGameplayCueParameters& Other) const
 	{
 		return !(*this == Other);
@@ -924,22 +926,22 @@ struct GAMEPLAYABILITIES_API FGameplayCueParameters
 	bool bGameplayEffectActive = true;
 
 	/** Optimized serializer */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 	/** Returns true if this is locally controlled, using fallback actor if nothing else available */
-	bool IsInstigatorLocallyControlled(AActor* FallbackActor = nullptr) const;
+	UE_API bool IsInstigatorLocallyControlled(AActor* FallbackActor = nullptr) const;
 
 	/** Fallback actor is used if the parameters have nullptr for instigator and effect causer */
-	bool IsInstigatorLocallyControlledPlayer(AActor* FallbackActor=nullptr) const;
+	UE_API bool IsInstigatorLocallyControlledPlayer(AActor* FallbackActor=nullptr) const;
 
 	/** Returns the actor that instigated this originally, generally attached to an ability system component */
-	AActor* GetInstigator() const;
+	UE_API AActor* GetInstigator() const;
 
 	/** Returns the actor that physically caused the damage, could be a projectile or weapon */
-	AActor* GetEffectCauser() const;
+	UE_API AActor* GetEffectCauser() const;
 
 	/** Returns the object that originally caused this, game-specific but usually not an actor */
-	const UObject* GetSourceObject() const;
+	UE_API const UObject* GetSourceObject() const;
 };
 
 template<>
@@ -1038,7 +1040,7 @@ namespace EGameplayTagEventType
  * while simultaneously tracking the count of parent tags as well. Events/delegates are fired whenever the tag counts
  * of any tag (explicit or parent) are modified.
  */
-struct GAMEPLAYABILITIES_API FGameplayTagCountContainer
+struct FGameplayTagCountContainer
 {	
 	FGameplayTagCountContainer()
 	{}
@@ -1245,7 +1247,7 @@ struct GAMEPLAYABILITIES_API FGameplayTagCountContainer
 	 *	Broadcasts the AnyChange event for this tag. This is called when the stack count of the backing gameplay effect change.
 	 *	It is up to the receiver of the broadcasted delegate to decide what to do with this.
 	 */
-	void Notify_StackCountChange(const FGameplayTag& Tag);
+	UE_API void Notify_StackCountChange(const FGameplayTag& Tag);
 
 	/**
 	 * Return delegate that can be bound to for when the specific tag's count changes to or off of zero
@@ -1254,7 +1256,7 @@ struct GAMEPLAYABILITIES_API FGameplayTagCountContainer
 	 * 
 	 * @return Delegate for when the specified tag's count changes to or off of zero
 	 */
-	FOnGameplayEffectTagCountChanged& RegisterGameplayTagEvent(const FGameplayTag& Tag, EGameplayTagEventType::Type EventType=EGameplayTagEventType::NewOrRemoved);
+	UE_API FOnGameplayEffectTagCountChanged& RegisterGameplayTagEvent(const FGameplayTag& Tag, EGameplayTagEventType::Type EventType=EGameplayTagEventType::NewOrRemoved);
 	
 	/**
 	 * Return delegate that can be bound to for when the any tag's count changes to or off of zero
@@ -1277,7 +1279,7 @@ struct GAMEPLAYABILITIES_API FGameplayTagCountContainer
 	 * 
 	 * @param bResetCallbacks	If true, also remove all of the registered tag count change delegates
 	 */
-	void Reset(bool bResetCallbacks = true);
+	UE_API void Reset(bool bResetCallbacks = true);
 
 	/** Fills in ParentTags from GameplayTags */
 	void FillParentTags()
@@ -1309,16 +1311,16 @@ private:
 	FGameplayTagContainer ExplicitTags;
 
 	/** Internal helper function to adjust the explicit tag list & corresponding maps/delegates/etc. as necessary */
-	bool UpdateTagMap_Internal(const FGameplayTag& Tag, int32 CountDelta);
+	UE_API bool UpdateTagMap_Internal(const FGameplayTag& Tag, int32 CountDelta);
 
 	/** Internal helper function to adjust the explicit tag list & corresponding maps/delegates/etc. as necessary. This does not call FillParentTags or any of the tag change delegates. These delegates are returned and must be executed by the caller. */
-	bool UpdateTagMapDeferredParentRemoval_Internal(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& DeferredTagChangeDelegates);
+	UE_API bool UpdateTagMapDeferredParentRemoval_Internal(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& DeferredTagChangeDelegates);
 
 	/** Internal helper function to adjust the explicit tag list & corresponding map. */
-	bool UpdateExplicitTags(const FGameplayTag& Tag, int32 CountDelta, bool bDeferParentTagsOnRemove);
+	UE_API bool UpdateExplicitTags(const FGameplayTag& Tag, int32 CountDelta, bool bDeferParentTagsOnRemove);
 
 	/** Internal helper function to collect the delegates that need to be called when Tag has its count changed by CountDelta. */
-	bool GatherTagChangeDelegates(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& TagChangeDelegates);
+	UE_API bool GatherTagChangeDelegates(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& TagChangeDelegates);
 };
 
 
@@ -1328,7 +1330,7 @@ private:
  * It only supports boolean, integer, and float properties.
  */
 USTRUCT()
-struct GAMEPLAYABILITIES_API FGameplayTagBlueprintPropertyMapping
+struct FGameplayTagBlueprintPropertyMapping
 {
 	GENERATED_BODY()
 
@@ -1375,39 +1377,39 @@ public:
  * to bind the delegate and it's address could change causing an invalid binding.
  */
 USTRUCT()
-struct GAMEPLAYABILITIES_API FGameplayTagBlueprintPropertyMap
+struct FGameplayTagBlueprintPropertyMap
 {
 	GENERATED_BODY()
 
 public:
 
-	FGameplayTagBlueprintPropertyMap();
-	FGameplayTagBlueprintPropertyMap(const FGameplayTagBlueprintPropertyMap& Other);
-	~FGameplayTagBlueprintPropertyMap();
+	UE_API FGameplayTagBlueprintPropertyMap();
+	UE_API FGameplayTagBlueprintPropertyMap(const FGameplayTagBlueprintPropertyMap& Other);
+	UE_API ~FGameplayTagBlueprintPropertyMap();
 
 	/** Call this to initialize and bind the properties with the ability system component. */
-	void Initialize(UObject* Owner, class UAbilitySystemComponent* ASC);
+	UE_API void Initialize(UObject* Owner, class UAbilitySystemComponent* ASC);
 
 	/** Call to manually apply the current tag state, can handle cases where callbacks were skipped */
-	void ApplyCurrentTags();
+	UE_API void ApplyCurrentTags();
 
 #if WITH_EDITOR
 	UE_DEPRECATED(5.3, "The signature for IsDataValid has changed.  Please use the one that takes a FDataValidationContext")
 	EDataValidationResult IsDataValid(const UObject* ContainingAsset, TArray<FText>& ValidationErrors) { return EDataValidationResult::NotValidated; }
 
 	/** This can optionally be called in the owner's IsDataValid() for data validation. */
-	EDataValidationResult IsDataValid(const UObject* ContainingAsset, class FDataValidationContext& Context) const;
+	UE_API EDataValidationResult IsDataValid(const UObject* ContainingAsset, class FDataValidationContext& Context) const;
 #endif // #if WITH_EDITOR
 
 protected:
 
-	void Unregister();
+	UE_API void Unregister();
 
-	void GameplayTagEventCallback(const FGameplayTag Tag, int32 NewCount, TWeakObjectPtr<UObject> RegisteredOwner);
+	UE_API void GameplayTagEventCallback(const FGameplayTag Tag, int32 NewCount, TWeakObjectPtr<UObject> RegisteredOwner);
 
-	bool IsPropertyTypeValid(const FProperty* Property) const;
+	UE_API bool IsPropertyTypeValid(const FProperty* Property) const;
 
-	EGameplayTagEventType::Type GetGameplayTagEventType(const FProperty* Property) const;
+	UE_API EGameplayTagEventType::Type GetGameplayTagEventType(const FProperty* Property) const;
 
 protected:
 
@@ -1421,7 +1423,7 @@ protected:
 
 /** Encapsulate require and ignore tags */
 USTRUCT(BlueprintType)
-struct GAMEPLAYABILITIES_API FGameplayTagRequirements
+struct FGameplayTagRequirements
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -1438,25 +1440,25 @@ struct GAMEPLAYABILITIES_API FGameplayTagRequirements
 	FGameplayTagQuery TagQuery;
 
 	/** True if all required tags and no ignore tags found */
-	bool	RequirementsMet(const FGameplayTagContainer& Container) const;
+	UE_API bool	RequirementsMet(const FGameplayTagContainer& Container) const;
 
 	/** True if neither RequireTags or IgnoreTags has any tags */
-	bool	IsEmpty() const;
+	UE_API bool	IsEmpty() const;
 
 	/** Return debug string */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
-	bool operator==(const FGameplayTagRequirements& Other) const;
-	bool operator!=(const FGameplayTagRequirements& Other) const;
+	UE_API bool operator==(const FGameplayTagRequirements& Other) const;
+	UE_API bool operator!=(const FGameplayTagRequirements& Other) const;
 
 	/** Converts the RequireTags and IgnoreTags fields into an equivalent FGameplayTagQuery */
-	[[nodiscard]] FGameplayTagQuery ConvertTagFieldsToTagQuery() const;
+	[[nodiscard]] UE_API FGameplayTagQuery ConvertTagFieldsToTagQuery() const;
 };
 
 
 /** Structure used to combine tags from different sources during effect execution */
 USTRUCT()
-struct GAMEPLAYABILITIES_API FTagContainerAggregator
+struct FTagContainerAggregator
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -1497,15 +1499,15 @@ struct GAMEPLAYABILITIES_API FTagContainerAggregator
 	}
 
 	/** Returns tags from the source or target actor */
-	FGameplayTagContainer& GetActorTags();
-	const FGameplayTagContainer& GetActorTags() const;
+	UE_API FGameplayTagContainer& GetActorTags();
+	UE_API const FGameplayTagContainer& GetActorTags() const;
 
 	/** Get tags that came from the effect spec */
-	FGameplayTagContainer& GetSpecTags();
-	const FGameplayTagContainer& GetSpecTags() const;
+	UE_API FGameplayTagContainer& GetSpecTags();
+	UE_API const FGameplayTagContainer& GetSpecTags() const;
 
 	/** Returns combination of spec and actor tags */
-	const FGameplayTagContainer* GetAggregatedTags() const;
+	UE_API const FGameplayTagContainer* GetAggregatedTags() const;
 
 private:
 
@@ -1526,12 +1528,12 @@ private:
 
 /** Allows blueprints to generate a GameplayEffectSpec once and then reference it by handle, to apply it multiple times/multiple targets. */
 USTRUCT(BlueprintType)
-struct GAMEPLAYABILITIES_API FGameplayEffectSpecHandle
+struct FGameplayEffectSpecHandle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FGameplayEffectSpecHandle();
-	FGameplayEffectSpecHandle(FGameplayEffectSpec* DataPtr);
+	UE_API FGameplayEffectSpecHandle();
+	UE_API FGameplayEffectSpecHandle(FGameplayEffectSpec* DataPtr);
 
 	/** Internal pointer to effect spec */
 	TSharedPtr<FGameplayEffectSpec>	Data;
@@ -1546,7 +1548,7 @@ struct GAMEPLAYABILITIES_API FGameplayEffectSpecHandle
 		return Data.IsValid();
 	}
 
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 	/** Comparison operator */
 	bool operator==(FGameplayEffectSpecHandle const& Other) const
@@ -1578,7 +1580,7 @@ struct TStructOpsTypeTraits<FGameplayEffectSpecHandle> : public TStructOpsTypeTr
 
 /** Map that stores count of tags, in a form that is optimized for replication */
 USTRUCT()
-struct GAMEPLAYABILITIES_API FMinimalReplicationTagCountMap
+struct FMinimalReplicationTagCountMap
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -1599,7 +1601,7 @@ struct GAMEPLAYABILITIES_API FMinimalReplicationTagCountMap
 		TagMap.FindOrAdd(Tag)++;
 	}
 
-	void RemoveTag(const FGameplayTag& Tag);
+	UE_API void RemoveTag(const FGameplayTag& Tag);
 
 	void AddTags(const FGameplayTagContainer& Container)
 	{
@@ -1635,7 +1637,7 @@ struct GAMEPLAYABILITIES_API FMinimalReplicationTagCountMap
 		}
 	}
 
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
+	UE_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 	TMap<FGameplayTag, int32>	TagMap;
 
@@ -1659,10 +1661,10 @@ struct GAMEPLAYABILITIES_API FMinimalReplicationTagCountMap
 	/** If true, we will skip updating the Owner ASC if we replicate on a connection owned by the ASC */
 	void SetRequireNonOwningNetConnection(bool b) { bRequireNonOwningNetConnection = b; }
 
-	void SetOwner(UAbilitySystemComponent* ASC);
+	UE_API void SetOwner(UAbilitySystemComponent* ASC);
 
 	// Removes all tags that this container is granting
-	void RemoveAllTags();
+	UE_API void RemoveAllTags();
 
 private:
 	friend FMinimalReplicationTagCountMapForNetSerializer;
@@ -1671,7 +1673,7 @@ private:
 	bool bRequireNonOwningNetConnection = false;
 	TWeakObjectPtr<UNetConnection> LastConnection;
 
-	void UpdateOwnerTagMap();
+	UE_API void UpdateOwnerTagMap();
 };
 
 template<>
@@ -1686,3 +1688,5 @@ struct TStructOpsTypeTraits<FMinimalReplicationTagCountMap> : public TStructOpsT
 };
 
 DECLARE_MULTICAST_DELEGATE(FOnExternalGameplayModifierDependencyChange);
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "Delegates/IDelegateInstance.h"
 #include "AbilityAsync_WaitGameplayEffectApplied.generated.h"
 
+#define UE_API GAMEPLAYABILITIES_API
+
 class UAbilitySystemComponent;
 
 /**
@@ -16,8 +18,8 @@ class UAbilitySystemComponent;
  * change, and the gameplay cues they emit are replicated.
  * This will only listen for local server or predicted client effects.
  */
-UCLASS()
-class GAMEPLAYABILITIES_API UAbilityAsync_WaitGameplayEffectApplied : public UAbilityAsync
+UCLASS(MinimalAPI)
+class UAbilityAsync_WaitGameplayEffectApplied : public UAbilityAsync
 {
 	GENERATED_BODY()
 
@@ -28,17 +30,17 @@ public:
 	 * If used in an ability graph, this async action will wait even after activation ends. It's recommended to use WaitGameplayEffectApplied instead.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Ability|Async", meta = (DefaultToSelf = "TargetActor", BlueprintInternalUseOnly = "TRUE"))
-	static UAbilityAsync_WaitGameplayEffectApplied* WaitGameplayEffectAppliedToActor(AActor* TargetActor, const FGameplayTargetDataFilterHandle SourceFilter, FGameplayTagRequirements SourceTagRequirements, FGameplayTagRequirements TargetTagRequirements, bool TriggerOnce = false, bool ListenForPeriodicEffect = false);
+	static UE_API UAbilityAsync_WaitGameplayEffectApplied* WaitGameplayEffectAppliedToActor(AActor* TargetActor, const FGameplayTargetDataFilterHandle SourceFilter, FGameplayTagRequirements SourceTagRequirements, FGameplayTagRequirements TargetTagRequirements, bool TriggerOnce = false, bool ListenForPeriodicEffect = false);
 
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnAppliedDelegate, AActor*, Source, FGameplayEffectSpecHandle, SpecHandle, FActiveGameplayEffectHandle, ActiveHandle);
 	UPROPERTY(BlueprintAssignable)
 	FOnAppliedDelegate OnApplied;
 
 protected:
-	virtual void Activate() override;
-	virtual void EndAction() override;
+	UE_API virtual void Activate() override;
+	UE_API virtual void EndAction() override;
 
-	void OnApplyGameplayEffectCallback(UAbilitySystemComponent* Target, const FGameplayEffectSpec& SpecApplied, FActiveGameplayEffectHandle ActiveHandle);
+	UE_API void OnApplyGameplayEffectCallback(UAbilitySystemComponent* Target, const FGameplayEffectSpec& SpecApplied, FActiveGameplayEffectHandle ActiveHandle);
 
 	FGameplayTargetDataFilterHandle Filter;
 	FGameplayTagRequirements SourceTagRequirements;
@@ -51,3 +53,5 @@ protected:
 	FDelegateHandle OnPeriodicGameplayEffectExecuteCallbackDelegateHandle;
 	bool bLocked = false;
 };
+
+#undef UE_API

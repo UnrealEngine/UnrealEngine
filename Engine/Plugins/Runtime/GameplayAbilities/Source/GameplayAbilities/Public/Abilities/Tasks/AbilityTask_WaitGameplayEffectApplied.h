@@ -8,17 +8,19 @@
 #include "Abilities/Tasks/AbilityTask.h"
 #include "AbilityTask_WaitGameplayEffectApplied.generated.h"
 
+#define UE_API GAMEPLAYABILITIES_API
+
 class UAbilitySystemComponent;
 
-UCLASS()
-class GAMEPLAYABILITIES_API UAbilityTask_WaitGameplayEffectApplied : public UAbilityTask
+UCLASS(MinimalAPI)
+class UAbilityTask_WaitGameplayEffectApplied : public UAbilityTask
 {
 	GENERATED_UCLASS_BODY()
 
 	UFUNCTION()
-	void OnApplyGameplayEffectCallback(UAbilitySystemComponent* Target, const FGameplayEffectSpec& SpecApplied, FActiveGameplayEffectHandle ActiveHandle);
+	UE_API void OnApplyGameplayEffectCallback(UAbilitySystemComponent* Target, const FGameplayEffectSpec& SpecApplied, FActiveGameplayEffectHandle ActiveHandle);
 
-	virtual void Activate() override;
+	UE_API virtual void Activate() override;
 
 	FGameplayTargetDataFilterHandle Filter;
 	FGameplayTagRequirements SourceTagRequirements;
@@ -30,17 +32,17 @@ class GAMEPLAYABILITIES_API UAbilityTask_WaitGameplayEffectApplied : public UAbi
 	bool TriggerOnce;
 	bool ListenForPeriodicEffects;
 
-	void SetExternalActor(AActor* InActor);
+	UE_API void SetExternalActor(AActor* InActor);
 
 protected:
 
-	UAbilitySystemComponent* GetASC();
+	UE_API UAbilitySystemComponent* GetASC();
 
 	virtual void BroadcastDelegate(AActor* Avatar, FGameplayEffectSpecHandle SpecHandle, FActiveGameplayEffectHandle ActiveHandle) { }
 	virtual void RegisterDelegate() { }
 	virtual void RemoveDelegate() { }
 
-	virtual void OnDestroy(bool AbilityEnded) override;
+	UE_API virtual void OnDestroy(bool AbilityEnded) override;
 
 	bool RegisteredCallback;
 	bool UseExternalOwner;
@@ -51,3 +53,5 @@ protected:
 	// If we are in the process of broadcasting and should not accept additional GE callbacks
 	bool Locked;
 };
+
+#undef UE_API
