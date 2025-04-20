@@ -52,7 +52,7 @@ namespace GLTF
 		Count
 	};
 
-	struct GLTFCORE_API FScene
+	struct FScene
 	{
 		FString       Name;
 		TArray<int32> Nodes;
@@ -60,7 +60,7 @@ namespace GLTF
 		FString	      UniqueId; //will be generated in FAsset::GenerateNames
 	};
 
-	struct GLTFCORE_API FMetadata
+	struct FMetadata
 	{
 		struct FExtraData
 		{
@@ -71,12 +71,12 @@ namespace GLTF
 		float              Version;
 		TArray<FExtraData> Extras;
 
-		const FExtraData* GetExtraData(const FString& Name) const;
+		GLTFCORE_API const FExtraData* GetExtraData(const FString& Name) const;
 	};
 
-	struct GLTFCORE_API FAsset : FNoncopyable
+	struct FAsset : FNoncopyable
 	{
-		static const TSet<EExtension> SupportedExtensions;
+		static GLTFCORE_API const TSet<EExtension> SupportedExtensions;
 
 		enum EValidationCheck
 		{
@@ -122,7 +122,7 @@ namespace GLTF
 		 * @param ExtraBinBufferKBytes -  bytes to reserve for the extra binary buffer(eg. image, mime data, etc.)
 		 * @note Only reserves buffers if they had any existing data.
 		 */
-		void Clear(uint32 BinBufferKBytes, uint32 ExtraBinBufferKBytes);
+		GLTFCORE_API void Clear(uint32 BinBufferKBytes, uint32 ExtraBinBufferKBytes);
 
 		/**
 		 * Will generate names for any entities(nodes, meshes, etc.) that have the name field missing.
@@ -130,24 +130,24 @@ namespace GLTF
 		 *
 		 * @param Prefix - prefix to add to the entities name.
 		 */
-		void GenerateNames();
+		GLTFCORE_API void GenerateNames();
 
 		/**
 		 * Finds the indices for the nodes which are root nodes.
 		 *
 		 * @param NodeIndices - array with the results
 		 */
-		void GetRootNodes(TArray<int32>& NodeIndices);
+		GLTFCORE_API void GetRootNodes(TArray<int32>& NodeIndices);
 
 		/**
 		 * Returns EValidationCheck::Valid if the asset passes the post-import validation checks.
 		 */
-		EValidationCheck ValidationCheck() const;
+		GLTFCORE_API EValidationCheck ValidationCheck() const;
 
 		/**
 		* Creates and sets up FBuffer and FBufferView for a given FAccessor (at the given index 'id')
 		*/
-		FAccessor& CreateBuffersForAccessorIndex(uint32 AccessorIndex);
+		GLTFCORE_API FAccessor& CreateBuffersForAccessorIndex(uint32 AccessorIndex);
 
 	private:
 		// Binary glTF files can have embedded data after JSON.

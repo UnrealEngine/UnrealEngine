@@ -11,9 +11,9 @@ namespace GLTF { struct FAccessor; }
 
 namespace GLTF
 {
-	struct GLTFCORE_API FNode
+	struct FNode
 	{
-		struct GLTFCORE_API FLightInstanceIES
+		struct FLightInstanceIES
 		{
 			int32 Index = INDEX_NONE; // index into FAsset::LightsIES
 			
@@ -105,7 +105,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FCamera
+	struct FCamera
 	{
 		struct FPerspective
 		{
@@ -147,7 +147,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FLightIES
+	struct FLightIES
 	{
 		int32 Index; //serves as idintifer as well.
 		
@@ -164,7 +164,7 @@ namespace GLTF
 		FString UniqueId; //will be generated in FAsset::GenerateNames
 	};
 
-	struct GLTFCORE_API FLight
+	struct FLight
 	{
 		enum class EType
 		{
@@ -206,7 +206,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FSkinInfo
+	struct FSkinInfo
 	{
 		const FAccessor& InverseBindMatrices;
 		FString          Name;

@@ -7,8 +7,8 @@
 
 #include "InterchangeCameraNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangePhysicalCameraNode : public UInterchangeBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangePhysicalCameraNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 
@@ -90,8 +90,8 @@ enum class EInterchangeCameraProjectionType : uint8
 };
 
 // Primarily used for Ortho Camera
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeStandardCameraNode : public UInterchangeBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeStandardCameraNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 

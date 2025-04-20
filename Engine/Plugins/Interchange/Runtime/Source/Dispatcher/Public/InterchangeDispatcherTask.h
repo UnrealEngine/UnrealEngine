@@ -49,7 +49,7 @@ namespace UE
 		/**
 		 * Json cmd helper to be able to read and write a FTask::JsonDescription
 		 */
-		class INTERCHANGEDISPATCHER_API IJsonCmdBase
+		class IJsonCmdBase
 		{
 		public:
 			virtual ~IJsonCmdBase() = default;
@@ -84,7 +84,7 @@ namespace UE
 			bool bIsDataInitialize = false;
 		};
 
-		class INTERCHANGEDISPATCHER_API FJsonLoadSourceCmd : public IJsonCmdBase
+		class FJsonLoadSourceCmd : public IJsonCmdBase
 		{
 		public:
 			FJsonLoadSourceCmd()
@@ -121,8 +121,8 @@ namespace UE
 				return TranslatorID;
 			}
 
-			virtual FString ToJson() const;
-			virtual bool FromJson(const FString& JsonString);
+			INTERCHANGEDISPATCHER_API virtual FString ToJson() const;
+			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString);
 
 			FString GetSourceFilename() const
 			{
@@ -192,7 +192,7 @@ namespace UE
 			/**
 			 * Use this class helper to create the cmd result json string and to read it
 			 */
-			class INTERCHANGEDISPATCHER_API JsonResultParser
+			class JsonResultParser
 			{
 			public:
 				FString GetResultFilename() const
@@ -203,8 +203,8 @@ namespace UE
 				{
 					ResultFilename = InResultFilename;
 				}
-				FString ToJson() const;
-				bool FromJson(const FString& JsonString);
+				INTERCHANGEDISPATCHER_API FString ToJson() const;
+				INTERCHANGEDISPATCHER_API bool FromJson(const FString& JsonString);
 
 				static FString GetResultFilenameJsonKey()
 				{
@@ -224,7 +224,7 @@ namespace UE
 			bool bKeepFbxNamespace = false;
 		};
 
-		class INTERCHANGEDISPATCHER_API FJsonFetchPayloadCmd : public IJsonCmdBase
+		class FJsonFetchPayloadCmd : public IJsonCmdBase
 		{
 		public:
 			FJsonFetchPayloadCmd()
@@ -253,8 +253,8 @@ namespace UE
 				return TranslatorID;
 			}
 
-			virtual FString ToJson() const;
-			virtual bool FromJson(const FString& JsonString);
+			INTERCHANGEDISPATCHER_API virtual FString ToJson() const;
+			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString);
 
 			FString GetPayloadKey() const
 			{
@@ -272,7 +272,7 @@ namespace UE
 			/**
 			 * Use this class helper to create the cmd result json string and to read it
 			 */
-			class INTERCHANGEDISPATCHER_API JsonResultParser
+			class JsonResultParser
 			{
 			public:
 				FString GetResultFilename() const
@@ -283,8 +283,8 @@ namespace UE
 				{
 					ResultFilename = InResultFilename;
 				}
-				FString ToJson() const;
-				bool FromJson(const FString& JsonString);
+				INTERCHANGEDISPATCHER_API FString ToJson() const;
+				INTERCHANGEDISPATCHER_API bool FromJson(const FString& JsonString);
 
 				static FString GetResultFilenameJsonKey()
 				{
@@ -301,7 +301,7 @@ namespace UE
 		};
 
 		//Mesh payload require a transform to bake the mesh to avoid degenerate triangle when importing a small mesh scale by a scene node.
-		class INTERCHANGEDISPATCHER_API FJsonFetchMeshPayloadCmd : public FJsonFetchPayloadCmd
+		class FJsonFetchMeshPayloadCmd : public FJsonFetchPayloadCmd
 		{
 		public:
 			FJsonFetchMeshPayloadCmd()
@@ -316,8 +316,8 @@ namespace UE
 				, MeshGlobalTransform(InMeshGlobalTransform)
 			{}
 
-			virtual FString ToJson() const override;
-			virtual bool FromJson(const FString& JsonString) override;
+			INTERCHANGEDISPATCHER_API virtual FString ToJson() const override;
+			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString) override;
 
 			FTransform GetMeshGlobalTransform() const
 			{
@@ -334,7 +334,7 @@ namespace UE
 			FTransform MeshGlobalTransform = FTransform::Identity;
 		};
 
-		class INTERCHANGEDISPATCHER_API FJsonFetchAnimationQueriesCmd : public FJsonFetchPayloadCmd
+		class FJsonFetchAnimationQueriesCmd : public FJsonFetchPayloadCmd
 		{
 		public:
 			FJsonFetchAnimationQueriesCmd()
@@ -348,8 +348,8 @@ namespace UE
 			{
 			}
 
-			virtual FString ToJson() const override;
-			virtual bool FromJson(const FString& JsonString) override;
+			INTERCHANGEDISPATCHER_API virtual FString ToJson() const override;
+			INTERCHANGEDISPATCHER_API virtual bool FromJson(const FString& JsonString) override;
 
 			static FString GetQueriesJsonStringKey()
 			{
@@ -365,7 +365,7 @@ namespace UE
 			/**
 			 * Use this class helper to create the cmd result json string and to read it
 			 */
-			class INTERCHANGEDISPATCHER_API JsonAnimationQueriesResultParser
+			class JsonAnimationQueriesResultParser
 			{
 			public:
 				TMap<FString, FString> GetResultFilename() const
@@ -377,8 +377,8 @@ namespace UE
 					HashToFilenames = InHashToFilenames;
 				}
 
-				FString ToJson() const;
-				bool FromJson(const FString& JsonString);
+				INTERCHANGEDISPATCHER_API FString ToJson() const;
+				INTERCHANGEDISPATCHER_API bool FromJson(const FString& JsonString);
 
 				static FString GetHashToFilenamesKey()
 				{

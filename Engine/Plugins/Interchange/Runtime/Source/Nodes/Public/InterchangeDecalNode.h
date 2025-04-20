@@ -7,8 +7,8 @@
 
 #include "InterchangeDecalNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeDecalNode : public UInterchangeBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeDecalNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 

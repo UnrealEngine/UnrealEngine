@@ -22,8 +22,8 @@ namespace UE::Interchange
 	};
 }//ns UE::Interchange
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeTexture2DFactoryNode : public UInterchangeTextureFactoryNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeTexture2DFactoryNode : public UInterchangeTextureFactoryNode
 {
 	GENERATED_BODY()
 

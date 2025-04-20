@@ -15,8 +15,8 @@
 
 #include "InterchangeTextureLightProfileFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeTextureLightProfileFactoryNode : public UInterchangeTexture2DFactoryNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeTextureLightProfileFactoryNode : public UInterchangeTexture2DFactoryNode
 {
 	GENERATED_BODY()
 

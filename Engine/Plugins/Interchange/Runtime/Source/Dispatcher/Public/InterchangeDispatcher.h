@@ -7,30 +7,32 @@
 #include "InterchangeDispatcherTask.h"
 #include "InterchangeWorkerHandler.h"
 
+#define UE_API INTERCHANGEDISPATCHER_API
+
 namespace UE
 {
 	namespace Interchange
 	{
 
 		// Handle a list of tasks, and a set of external workers to consume them.
-		class INTERCHANGEDISPATCHER_API FInterchangeDispatcher
+		class  FInterchangeDispatcher
 		{
 		public:
-			FInterchangeDispatcher(const FString& InResultFolder);
+			UE_API FInterchangeDispatcher(const FString& InResultFolder);
 			~FInterchangeDispatcher() { TerminateProcess(); }
 
-			int32 AddTask(const FString& JsonDescription);
-			int32 AddTask(const FString& JsonDescription, FInterchangeDispatcherTaskCompleted TaskCompledDelegate);
-			TOptional<FTask> GetNextTask();
-			void SetTaskState(int32 TaskIndex, ETaskState TaskState, const FString& JsonResult, const TArray<FString>& JSonMessages);
-			void GetTaskState(int32 TaskIndex, ETaskState& TaskState, double& TaskRunningStateStartTime);
-			void GetTaskState(int32 TaskIndex, ETaskState& TaskState, FString& JsonResult, TArray<FString>& JSonMessages);
+			UE_API int32 AddTask(const FString& JsonDescription);
+			UE_API int32 AddTask(const FString& JsonDescription, FInterchangeDispatcherTaskCompleted TaskCompledDelegate);
+			UE_API TOptional<FTask> GetNextTask();
+			UE_API void SetTaskState(int32 TaskIndex, ETaskState TaskState, const FString& JsonResult, const TArray<FString>& JSonMessages);
+			UE_API void GetTaskState(int32 TaskIndex, ETaskState& TaskState, double& TaskRunningStateStartTime);
+			UE_API void GetTaskState(int32 TaskIndex, ETaskState& TaskState, FString& JsonResult, TArray<FString>& JSonMessages);
 
-			void StartProcess();
-			void StopProcess(bool bBlockUntilTerminated);
-			void TerminateProcess();
-			void WaitAllTaskToCompleteExecution();
-			bool IsOver();
+			UE_API void StartProcess();
+			UE_API void StopProcess(bool bBlockUntilTerminated);
+			UE_API void TerminateProcess();
+			UE_API void WaitAllTaskToCompleteExecution();
+			UE_API bool IsOver();
 
 			void SetInterchangeWorkerFatalError(FString& ErrorMessage)
 			{
@@ -42,8 +44,8 @@ namespace UE
 				return InterchangeWorkerFatalError;
 			}
 
-			bool IsInterchangeWorkerRunning();
-			static bool IsInterchangeWorkerAvailable();
+			UE_API bool IsInterchangeWorkerRunning();
+			static UE_API bool IsInterchangeWorkerAvailable();
 		private:
 			void SpawnHandler();
 			bool IsHandlerAlive();
@@ -67,3 +69,5 @@ namespace UE
 
 	} //ns Interchange
 }//ns UE
+
+#undef UE_API

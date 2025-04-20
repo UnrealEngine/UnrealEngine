@@ -7,7 +7,7 @@
 
 namespace GLTF
 {
-	struct GLTFCORE_API FTextureTransform
+	struct FTextureTransform
 	{
 		float Offset[2];
 		float Rotation;
@@ -21,7 +21,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FTextureMap
+	struct FTextureMap
 	{
 		int32 TextureIndex;
 		uint8 TexCoord;
@@ -47,7 +47,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FMaterial
+	struct FMaterial
 	{
 		enum class EAlphaMode
 		{
@@ -227,6 +227,6 @@ namespace GLTF
 			return AlphaMode == EAlphaMode::Opaque;
 		}
 
-		FMD5Hash GetHash() const;
+		GLTFCORE_API FMD5Hash GetHash() const;
 	};
 }  // namespace GLTF

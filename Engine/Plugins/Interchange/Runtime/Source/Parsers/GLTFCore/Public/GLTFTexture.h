@@ -8,7 +8,7 @@ struct FScriptContainerElement;
 
 namespace GLTF
 {
-	struct GLTFCORE_API FImage
+	struct FImage
 	{
 		enum class EFormat
 		{
@@ -37,7 +37,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FSampler
+	struct FSampler
 	{
 		enum class EFilter
 		{
@@ -58,7 +58,7 @@ namespace GLTF
 			ClampToEdge    = 33071
 		};
 
-		static const FSampler DefaultSampler;
+		static GLTFCORE_API const FSampler DefaultSampler;
 
 		EFilter MinFilter;
 		EFilter MagFilter;
@@ -76,7 +76,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FTexture
+	struct FTexture
 	{
 		const FImage&   Source;
 		const FSampler& Sampler;

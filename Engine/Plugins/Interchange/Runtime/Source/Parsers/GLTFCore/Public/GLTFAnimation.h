@@ -11,7 +11,7 @@ namespace GLTF
 	struct FNode;
 	struct FAccessor;
 
-	struct GLTFCORE_API FAnimation
+	struct FAnimation
 	{
 		enum class EInterpolation
 		{

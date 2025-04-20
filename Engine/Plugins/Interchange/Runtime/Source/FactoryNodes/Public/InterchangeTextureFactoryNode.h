@@ -10,8 +10,8 @@
 #include "InterchangeTextureFactoryNode.generated.h"
 
 
-UCLASS(BlueprintType, Abstract)
-class INTERCHANGEFACTORYNODES_API UInterchangeTextureFactoryNode : public UInterchangeFactoryBaseNode
+UCLASS(BlueprintType, Abstract, MinimalAPI)
+class UInterchangeTextureFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 
@@ -529,10 +529,10 @@ public:
 
 	/** Return false if the Attribute was not set previously.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Texture")
-	bool GetCustomColorSpace(ETextureColorSpace& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomColorSpace(ETextureColorSpace& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Texture")
-	bool SetCustomColorSpace(ETextureColorSpace AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomColorSpace(ETextureColorSpace AttributeValue, bool bAddApplyDelegate = true);
 
 	//////////////////////////////////////////////////////////////////////////
 	//Level of Detail

@@ -12,8 +12,8 @@
 
 #include "InterchangePhysicsAssetFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangePhysicsAssetFactoryNode : public UInterchangeFactoryBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangePhysicsAssetFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 

@@ -8,6 +8,8 @@
 
 #include "InterchangeAnimationTrackSetNode.generated.h"
 
+#define UE_API INTERCHANGENODES_API
+
 UENUM(BlueprintType)
 enum class EInterchangeAnimationPayLoadType : uint8
 {
@@ -27,7 +29,7 @@ enum class EInterchangeAnimationPayLoadType : uint8
 
 
 USTRUCT(BlueprintType)
-struct INTERCHANGENODES_API FInterchangeAnimationPayLoadKey
+struct FInterchangeAnimationPayLoadKey
 {
 	GENERATED_BODY()
 
@@ -64,12 +66,12 @@ namespace UE
 	namespace Interchange
 	{
 
-		struct INTERCHANGENODES_API FAnimationStaticData : public FBaseNodeStaticData
+		struct  FAnimationStaticData : public FBaseNodeStaticData
 		{
-			static const FAttributeKey& AnimationPayLoadUidKey();
-			static const FAttributeKey& AnimationPayLoadTypeKey();
-			static const FAttributeKey& MorphTargetAnimationPayLoadUidKey();
-			static const FAttributeKey& MorphTargetAnimationPayLoadTypeKey();
+			static UE_API const FAttributeKey& AnimationPayLoadUidKey();
+			static UE_API const FAttributeKey& AnimationPayLoadTypeKey();
+			static UE_API const FAttributeKey& MorphTargetAnimationPayLoadUidKey();
+			static UE_API const FAttributeKey& MorphTargetAnimationPayLoadTypeKey();
 		};
 	}
 }
@@ -97,12 +99,12 @@ enum class EInterchangeAimationCompletionMode : uint8
 /**
  * Class to represent a set of animation track nodes that share the same frame rate.
  */
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeAnimationTrackSetNode : public UInterchangeBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeAnimationTrackSetNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 
-	UInterchangeAnimationTrackSetNode();
+	UE_API UInterchangeAnimationTrackSetNode();
 
 public:
 	static FStringView StaticAssetTypeName()
@@ -123,43 +125,43 @@ public:
 	 * Retrieve the number of track dependencies for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSet")
-	int32 GetCustomAnimationTrackUidCount() const;
+	UE_API int32 GetCustomAnimationTrackUidCount() const;
 
 	/**
 	 * Retrieve the track dependency for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSet")
-	void GetCustomAnimationTrackUids(TArray<FString>& OutAnimationTrackUids) const;
+	UE_API void GetCustomAnimationTrackUids(TArray<FString>& OutAnimationTrackUids) const;
 
 	/**
 	 * Retrieve one track dependency for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSet")
-	void GetCustomAnimationTrackUid(const int32 Index, FString& OutAnimationTrackUid) const;
+	UE_API void GetCustomAnimationTrackUid(const int32 Index, FString& OutAnimationTrackUid) const;
 
 	/**
 	 * Add one track dependency to this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSet")
-	bool AddCustomAnimationTrackUid(const FString& AnimationTrackUid);
+	UE_API bool AddCustomAnimationTrackUid(const FString& AnimationTrackUid);
 
 	/**
 	 * Remove one track dependency from this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSet")
-	bool RemoveCustomAnimationTrackUid(const FString& AnimationTrackUid);
+	UE_API bool RemoveCustomAnimationTrackUid(const FString& AnimationTrackUid);
 
 	/**
 	 * Set the frame rate for the animations in the level sequence.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSet")
-	bool SetCustomFrameRate(const float& AttributeValue);
+	UE_API bool SetCustomFrameRate(const float& AttributeValue);
 
 	/**
 	 * Get the frame rate for the animations in the level sequence.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSet")
-	bool GetCustomFrameRate(float& AttributeValue) const;
+	UE_API bool GetCustomFrameRate(float& AttributeValue) const;
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomFrameRateKey = UE::Interchange::FAttributeKey(TEXT("FrameRate"));
@@ -170,8 +172,8 @@ private:
 /**
  * Abstract class providing the minimal services required for an animation track node.
  */
-UCLASS(Abstract)
-class INTERCHANGENODES_API UInterchangeAnimationTrackBaseNode : public UInterchangeBaseNode
+UCLASS(Abstract, MinimalAPI)
+class UInterchangeAnimationTrackBaseNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 
@@ -194,14 +196,14 @@ public:
 	 * Set how the actor's animated property should behave once its animation completes.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool SetCustomCompletionMode(const int32& AttributeValue);
+	UE_API bool SetCustomCompletionMode(const int32& AttributeValue);
 
 	/**
 	 * Get how the actor's animated property behaves once this animation is complete.
 	 * The output value will be clamped to the range of values defined in EInterchangeAimationCompletionMode.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool GetCustomCompletionMode(int32& AttributeValue) const;
+	UE_API bool GetCustomCompletionMode(int32& AttributeValue) const;
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomCompletionModeKey = UE::Interchange::FAttributeKey(TEXT("CompletionMode"));
@@ -210,8 +212,8 @@ private:
 /**
  * Class to represent an animation that instances another animation track set node.
  */
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeAnimationTrackSetInstanceNode : public UInterchangeAnimationTrackBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeAnimationTrackSetInstanceNode : public UInterchangeAnimationTrackBaseNode
 {
 	GENERATED_BODY()
 
@@ -234,49 +236,49 @@ public:
 	 * Set the time scale used for the level sequence instance.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool SetCustomTimeScale(const float& AttributeValue);
+	UE_API bool SetCustomTimeScale(const float& AttributeValue);
 
 	/**
 	 * Get the time scale used for the level sequence instance.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool GetCustomTimeScale(float& AttributeValue) const;
+	UE_API bool GetCustomTimeScale(float& AttributeValue) const;
 
 	/**
 	 * Set the level sequence instance duration in number of frames.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool SetCustomDuration(const int32& AttributeValue);
+	UE_API bool SetCustomDuration(const int32& AttributeValue);
 
 	/**
 	 * Get the level sequence instance duration in number of frames.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool GetCustomDuration(int32& AttributeValue) const;
+	UE_API bool GetCustomDuration(int32& AttributeValue) const;
 
 	/**
 	 * Set the frame where the level sequence instance starts.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool SetCustomStartFrame(const int32& AttributeValue);
+	UE_API bool SetCustomStartFrame(const int32& AttributeValue);
 
 	/**
 	 * Get the frame where the level sequence instance starts.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool GetCustomStartFrame(int32& AttributeValue) const;
+	UE_API bool GetCustomStartFrame(int32& AttributeValue) const;
 
 	/**
 	 * Set the unique id of the level sequence this instance references.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool SetCustomTrackSetDependencyUid(const FString& AttributeValue);
+	UE_API bool SetCustomTrackSetDependencyUid(const FString& AttributeValue);
 
 	/**
 	 * Get the unique id of the level sequence this instance references.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrackSetInstance")
-	bool GetCustomTrackSetDependencyUid(FString& AttributeValue) const;
+	UE_API bool GetCustomTrackSetDependencyUid(FString& AttributeValue) const;
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomStartFrameKey = UE::Interchange::FAttributeKey(TEXT("StartFrame"));
@@ -289,8 +291,8 @@ private:
  * Class to represent an animation on the property of a camera, light, or scene node
  * The list of supported properties is enumerated in EInterchangeAnimatedProperty.
  */
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeAnimationTrackNode : public UInterchangeAnimationTrackBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeAnimationTrackNode : public UInterchangeAnimationTrackBaseNode
 {
 	GENERATED_BODY()
 
@@ -313,55 +315,55 @@ public:
 	 * Set the actor dependency to this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool SetCustomActorDependencyUid(const FString& DependencyUid);
+	UE_API bool SetCustomActorDependencyUid(const FString& DependencyUid);
 
 	/**
 	 * Get the actor dependency to this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool GetCustomActorDependencyUid(FString& DependencyUid) const;
+	UE_API bool GetCustomActorDependencyUid(FString& DependencyUid) const;
 
 	UE_DEPRECATED(5.5, "SetCustomPropertyTrack using an FName has been deprecated, please use the function with the enum instead.")
-	bool SetCustomPropertyTrack(const FName& PropertyTrack);
+	UE_API bool SetCustomPropertyTrack(const FName& PropertyTrack);
 
 	UE_DEPRECATED(5.5, "SetCustomPropertyTrack using an FName has been deprecated, please use the function with the enum instead.")
-	bool GetCustomPropertyTrack(FName& PropertyTrack) const;
+	UE_API bool GetCustomPropertyTrack(FName& PropertyTrack) const;
 
 	/**
 	 * Set the property animated by this track.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool SetCustomPropertyTrack(EInterchangePropertyTracks PropertyTrack);
+	UE_API bool SetCustomPropertyTrack(EInterchangePropertyTracks PropertyTrack);
 
 	/**
 	 * Get the property animated by this track.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool GetCustomPropertyTrack(EInterchangePropertyTracks& PropertyTrack) const;
+	UE_API bool GetCustomPropertyTrack(EInterchangePropertyTracks& PropertyTrack) const;
 
 	/**
 	 * Set the payload key needed to retrieve the animation for this track.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool SetCustomAnimationPayloadKey(const FString& InUniqueId, const EInterchangeAnimationPayLoadType& InType);
+	UE_API bool SetCustomAnimationPayloadKey(const FString& InUniqueId, const EInterchangeAnimationPayLoadType& InType);
 
 	/**
 	 * Get the payload key needed to retrieve the animation for this track.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool GetCustomAnimationPayloadKey(FInterchangeAnimationPayLoadKey& AnimationPayLoadKey) const;
+	UE_API bool GetCustomAnimationPayloadKey(FInterchangeAnimationPayLoadKey& AnimationPayLoadKey) const;
 
 	/**
 	 * Set the number of frames for the animation of this track.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool SetCustomFrameCount(const int32& AttributeValue);
+	UE_API bool SetCustomFrameCount(const int32& AttributeValue);
 
 	/**
 	 * Get the number of frames for the animation of this track.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimationTrack")
-	bool GetCustomFrameCount(int32& AttributeValue) const;
+	UE_API bool GetCustomFrameCount(int32& AttributeValue) const;
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomActorDependencyKey = UE::Interchange::FAttributeKey(TEXT("ActorDependency"));
@@ -375,8 +377,8 @@ private:
 /**
  * Class to represent an animation on the transform of a camera, light, or scene node.
  */
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeTransformAnimationTrackNode : public UInterchangeAnimationTrackNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeTransformAnimationTrackNode : public UInterchangeAnimationTrackNode
 {
 	GENERATED_BODY()
 
@@ -416,14 +418,14 @@ public:
 	 *    All           = Translation | Rotation | Scale | Weight,
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | TransformAnimationTrack")
-	bool SetCustomUsedChannels(const int32& AttributeValue);
+	UE_API bool SetCustomUsedChannels(const int32& AttributeValue);
 
 	/**
 	 * Get which channels of this animation should be used. This is a bitmask.
 	 * See SetCustomUsedChannels for description of bitmask
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | TransformAnimationTrack")
-	bool GetCustomUsedChannels(int32& AttributeValue) const;
+	UE_API bool GetCustomUsedChannels(int32& AttributeValue) const;
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomUsedChannelsKey = UE::Interchange::FAttributeKey(TEXT("UsedChannels"));
@@ -432,13 +434,13 @@ private:
 /*
 * Class to hold onto the relationships between a set of animation tracks and the bones, morph targets of a skeleton.
 */
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeSkeletalAnimationTrackNode : public UInterchangeAnimationTrackBaseNode
+UCLASS(BlueprintType, MinimalAPI)
+class UInterchangeSkeletalAnimationTrackNode : public UInterchangeAnimationTrackBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	UInterchangeSkeletalAnimationTrackNode();
+	UE_API UInterchangeSkeletalAnimationTrackNode();
 
 	/**
 	 * Override Serialize() to restore SlotMaterialDependencies on load.
@@ -475,47 +477,47 @@ public:
 public:
 	/** Get the unique ID of the skeleton factory node. Return false if the attribute is not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool GetCustomSkeletonNodeUid(FString& AttributeValue) const;
+	UE_API bool GetCustomSkeletonNodeUid(FString& AttributeValue) const;
 
 	/** Set the unique ID of the skeleton factory node. Return false if the attribute could not be set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetCustomSkeletonNodeUid(const FString& AttributeValue);
+	UE_API bool SetCustomSkeletonNodeUid(const FString& AttributeValue);
 
 	/**
 	 * Set the animation sample rate. Return false if the attribute could not be set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetCustomAnimationSampleRate(const double& SampleRate);
+	UE_API bool SetCustomAnimationSampleRate(const double& SampleRate);
 
 	/**
 	 * Get the animation sample rate. Return false if the attribute is not set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool GetCustomAnimationSampleRate(double& SampleRate) const;
+	UE_API bool GetCustomAnimationSampleRate(double& SampleRate) const;
 
 	/**
 	 * Set the animation start time. Return false if the attribute could not be set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetCustomAnimationStartTime(const double& StartTime);
+	UE_API bool SetCustomAnimationStartTime(const double& StartTime);
 
 	/**
 	 * Get the animation start time. Return false if the attribute is not set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool GetCustomAnimationStartTime(double& StartTime) const;
+	UE_API bool GetCustomAnimationStartTime(double& StartTime) const;
 	
 	/**
 	 * Set the animation stop time. Return false if the attribute could not be set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetCustomAnimationStopTime(const double& StopTime);
+	UE_API bool SetCustomAnimationStopTime(const double& StopTime);
 
 	/**
 	 * Get the animation stop time. Return false if the attribute is not set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool GetCustomAnimationStopTime(double& StopTime) const;
+	UE_API bool GetCustomAnimationStopTime(double& StopTime) const;
 
 	/**
 	 * Set the source timeline animation start time. Return false if the attribute could not be set.
@@ -523,7 +525,7 @@ public:
 	 * Optional: if not set CustomAnimationStartTime will be used
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetCustomSourceTimelineAnimationStartTime(const double& StartTime);
+	UE_API bool SetCustomSourceTimelineAnimationStartTime(const double& StartTime);
 
 	/**
 	 * Get the source timeline animation start time. Return false if the attribute is not set.
@@ -531,7 +533,7 @@ public:
 	 * Optional: if not set CustomAnimationStartTime will be used
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool GetCustomSourceTimelineAnimationStartTime(double& StartTime) const;
+	UE_API bool GetCustomSourceTimelineAnimationStartTime(double& StartTime) const;
 	
 	/**
 	 * Set the source timeline animation stop time. Return false if the attribute could not be set.
@@ -539,7 +541,7 @@ public:
 	 * Optional: if not set CustomAnimationStopTime will be used
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetCustomSourceTimelineAnimationStopTime(const double& StopTime);
+	UE_API bool SetCustomSourceTimelineAnimationStopTime(const double& StopTime);
 
 	/**
 	 * Get the source timeline animation stop time. Return false if the attribute is not set.
@@ -547,23 +549,23 @@ public:
 	 * Optional: if not set CustomAnimationStopTime will be used
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool GetCustomSourceTimelineAnimationStopTime(double& StopTime) const;
+	UE_API bool GetCustomSourceTimelineAnimationStopTime(double& StopTime) const;
 
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	void GetSceneNodeAnimationPayloadKeys(TMap<FString, FString>& OutSceneNodeAnimationPayloadKeyUids, TMap<FString, uint8>& OutSceneNodeAnimationPayloadKeyTypes) const;
+	UE_API void GetSceneNodeAnimationPayloadKeys(TMap<FString, FString>& OutSceneNodeAnimationPayloadKeyUids, TMap<FString, uint8>& OutSceneNodeAnimationPayloadKeyTypes) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetAnimationPayloadKeyForSceneNodeUid(const FString& SceneNodeUid, const FString& InUniqueId, const EInterchangeAnimationPayLoadType& InType);
+	UE_API bool SetAnimationPayloadKeyForSceneNodeUid(const FString& SceneNodeUid, const FString& InUniqueId, const EInterchangeAnimationPayLoadType& InType);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	void GetMorphTargetNodeAnimationPayloadKeys(TMap<FString, FString>& OutMorphTargetNodeAnimationPayloadKeyUids, TMap<FString, uint8>& OutMorphTargetNodeAnimationPayloadKeyTypes) const;
+	UE_API void GetMorphTargetNodeAnimationPayloadKeys(TMap<FString, FString>& OutMorphTargetNodeAnimationPayloadKeyUids, TMap<FString, uint8>& OutMorphTargetNodeAnimationPayloadKeyTypes) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool SetAnimationPayloadKeyForMorphTargetNodeUid(const FString& MorphTargetNodeUid, const FString& InUniqueId, const EInterchangeAnimationPayLoadType& InType);
+	UE_API bool SetAnimationPayloadKeyForMorphTargetNodeUid(const FString& MorphTargetNodeUid, const FString& InUniqueId, const EInterchangeAnimationPayLoadType& InType);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalAnimationTrack")
-	bool IsNodeAnimatedWithBakedCurve(const FString& SceneNodeUid) const;
+	UE_API bool IsNodeAnimatedWithBakedCurve(const FString& SceneNodeUid) const;
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomSkeletonNodeUidKey = UE::Interchange::FAttributeKey(TEXT("SkeletonNodeUid"));
@@ -579,3 +581,5 @@ private:
 	UE::Interchange::TMapAttributeHelper<FString, FString>	MorphTargetPayloadKeyUidMap;
 	UE::Interchange::TMapAttributeHelper<FString, uint8>	MorphTargetPayloadKeyTypeMap;
 };
+
+#undef UE_API

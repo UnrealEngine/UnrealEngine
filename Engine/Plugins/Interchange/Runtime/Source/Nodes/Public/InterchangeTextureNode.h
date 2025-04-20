@@ -62,8 +62,8 @@ enum class EInterchangeTextureColorSpace : uint8
 	TCS_MAX,
 };
 
-UCLASS(BlueprintType, Abstract)
-class INTERCHANGENODES_API UInterchangeTextureNode : public UInterchangeBaseNode
+UCLASS(BlueprintType, Abstract, MinimalAPI)
+class UInterchangeTextureNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 

@@ -11,7 +11,7 @@ struct FMD5Hash;
 namespace GLTF
 {
 	// for storing triangle indices as a unit
-	struct GLTFCORE_API FTriangle
+	struct FTriangle
 	{
 		uint32 A, B, C;
 
@@ -23,7 +23,7 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FJointInfluence
+	struct FJointInfluence
 	{
 		FVector4 Weight;
 		uint16   ID[4];
@@ -35,59 +35,59 @@ namespace GLTF
 		}
 	};
 
-	struct GLTFCORE_API FVariantMapping
+	struct FVariantMapping
 	{
 		int32 MaterialIndex;
 		TArray<int32> VariantIndices;
 	};
 
-	struct GLTFCORE_API FAttributeAccessors
+	struct FAttributeAccessors
 	{
 		//Expects elements in the exact same order as the EMeshAttributeType.
-		FAttributeAccessors(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors, bool bInMorphTarget);
+		GLTFCORE_API FAttributeAccessors(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors, bool bInMorphTarget);
 
 	protected:
-		bool HasAttributeAccessor(const EMeshAttributeType& Type) const;
-		const FAccessor& GetAttributeAccessor(const EMeshAttributeType& Type) const;
+		GLTFCORE_API bool HasAttributeAccessor(const EMeshAttributeType& Type) const;
+		GLTFCORE_API const FAccessor& GetAttributeAccessor(const EMeshAttributeType& Type) const;
 		
-		bool AreAttributeAccessorsValid(bool& bHasData, uint32 ExpectedElementCount) const;
+		GLTFCORE_API bool AreAttributeAccessorsValid(bool& bHasData, uint32 ExpectedElementCount) const;
 
-		void HashAttributes(FMD5& MD5) const;
+		GLTFCORE_API void HashAttributes(FMD5& MD5) const;
 
 	private:
 		TArray<TPair<EMeshAttributeType, FAccessor&>> AttributeAccessors;
 		bool bMorphTarget;
 	};
 
-	struct GLTFCORE_API FMorphTarget : FAttributeAccessors
+	struct FMorphTarget : FAttributeAccessors
 	{
-		FMorphTarget(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors /*Displacements and Deltas*/);
+		GLTFCORE_API FMorphTarget(const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors /*Displacements and Deltas*/);
 
-		bool IsValid(uint32 ExpectedElementCount) const;
-		FMD5Hash GetHash() const;
+		GLTFCORE_API bool IsValid(uint32 ExpectedElementCount) const;
+		GLTFCORE_API FMD5Hash GetHash() const;
 
 		bool HasPositionDisplacements() const { return HasAttributeAccessor(EMeshAttributeType::POSITION); };
-		void GetPositionDisplacements(TArray<FVector3f>& Buffer) const;
-		int32 GetNumberOfPositionDisplacements() const;
+		GLTFCORE_API void GetPositionDisplacements(TArray<FVector3f>& Buffer) const;
+		GLTFCORE_API int32 GetNumberOfPositionDisplacements() const;
 
 		bool HasNormalDisplacements() const { return HasAttributeAccessor(EMeshAttributeType::NORMAL); };
-		void GetNormalDisplacements(TArray<FVector3f>& Buffer) const;
-		int32 GetNumberOfNormalDisplacements() const;
+		GLTFCORE_API void GetNormalDisplacements(TArray<FVector3f>& Buffer) const;
+		GLTFCORE_API int32 GetNumberOfNormalDisplacements() const;
 
 		bool HasTangentDisplacements() const { return HasAttributeAccessor(EMeshAttributeType::TANGENT); };
-		void GetTangentDisplacements(TArray<FVector4f>& Buffer) const;
-		int32 GetNumberOfTangentDisplacements() const;
+		GLTFCORE_API void GetTangentDisplacements(TArray<FVector4f>& Buffer) const;
+		GLTFCORE_API int32 GetNumberOfTangentDisplacements() const;
 
-		bool HasTexCoordDisplacements(uint32 Index) const;
-		void GetTexCoordDisplacements(uint32 Index, TArray<FVector2f>& Buffer) const;
-		int32 GetNumberOfTexCoordDisplacements(uint32 Index) const;
+		GLTFCORE_API bool HasTexCoordDisplacements(uint32 Index) const;
+		GLTFCORE_API void GetTexCoordDisplacements(uint32 Index, TArray<FVector2f>& Buffer) const;
+		GLTFCORE_API int32 GetNumberOfTexCoordDisplacements(uint32 Index) const;
 
 		bool HasColorDeltas() const { return HasAttributeAccessor(EMeshAttributeType::COLOR_0); };
-		void GetColorDeltas(TArray<FVector4f>& Buffer) const;
-		int32 GetNumberOfColorDeltas() const;
+		GLTFCORE_API void GetColorDeltas(TArray<FVector4f>& Buffer) const;
+		GLTFCORE_API int32 GetNumberOfColorDeltas() const;
 	};
 
-	struct GLTFCORE_API FPrimitive : FAttributeAccessors
+	struct FPrimitive : FAttributeAccessors
 	{
 		enum class EMode
 		{
@@ -105,8 +105,8 @@ namespace GLTF
 			Unknown = 7
 		};
 
-		static const TArray<EMode> SupportedModes;
-		static FString ToString(const EMode& Mode);
+		static GLTFCORE_API const TArray<EMode> SupportedModes;
+		static GLTFCORE_API FString ToString(const EMode& Mode);
 
 		const EMode Mode;
 		const int32 MaterialIndex;
@@ -114,31 +114,31 @@ namespace GLTF
 
 		TMap<FString, FString> Extras;
 
-		FPrimitive(EMode InMode, int32 InMaterial, const FAccessor& InIndices, const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors);
+		GLTFCORE_API FPrimitive(EMode InMode, int32 InMaterial, const FAccessor& InIndices, const TArray<TPair<EMeshAttributeType, FAccessor&>>& InAttributeAccessors);
 
-		void GenerateIsValidCache();
-		bool IsValid() const;
-		FMD5Hash GetHash() const;
+		GLTFCORE_API void GenerateIsValidCache();
+		GLTFCORE_API bool IsValid() const;
+		GLTFCORE_API FMD5Hash GetHash() const;
 
 		bool HasPositions() const { return HasAttributeAccessor(EMeshAttributeType::POSITION); }
 		bool HasNormals() const { return HasAttributeAccessor(EMeshAttributeType::NORMAL); }
 		bool HasTangents() const { return HasAttributeAccessor(EMeshAttributeType::TANGENT); }
-		bool HasTexCoords(uint32 Index) const;
+		GLTFCORE_API bool HasTexCoords(uint32 Index) const;
 		bool HasColors() const { return HasAttributeAccessor(EMeshAttributeType::COLOR_0); }
 		bool HasJointWeights() const { return HasAttributeAccessor(EMeshAttributeType::JOINTS_0) && HasAttributeAccessor(EMeshAttributeType::WEIGHTS_0); }
 
-		void GetPositions(TArray<FVector3f>& Buffer) const;
-		void GetNormals(TArray<FVector3f>& Buffer) const;
-		void GetTangents(TArray<FVector4f>& Buffer) const;
-		void GetTexCoords(uint32 Index, TArray<FVector2f>& Buffer) const;
-		void GetColors(TArray<FVector4f>& Buffer) const;
-		void GetJointInfluences(TArray<FJointInfluence>& Buffer) const;
+		GLTFCORE_API void GetPositions(TArray<FVector3f>& Buffer) const;
+		GLTFCORE_API void GetNormals(TArray<FVector3f>& Buffer) const;
+		GLTFCORE_API void GetTangents(TArray<FVector4f>& Buffer) const;
+		GLTFCORE_API void GetTexCoords(uint32 Index, TArray<FVector2f>& Buffer) const;
+		GLTFCORE_API void GetColors(TArray<FVector4f>& Buffer) const;
+		GLTFCORE_API void GetJointInfluences(TArray<FJointInfluence>& Buffer) const;
 
-		FTriangle TriangleVerts(uint32 T) const;
-		void      GetTriangleIndices(TArray<uint32>& Buffer) const;
+		GLTFCORE_API FTriangle TriangleVerts(uint32 T) const;
+		GLTFCORE_API void      GetTriangleIndices(TArray<uint32>& Buffer) const;
 
-		uint32 VertexCount() const;
-		uint32 TriangleCount() const;
+		GLTFCORE_API uint32 VertexCount() const;
+		GLTFCORE_API uint32 TriangleCount() const;
 
 		//
 		TArray<FMorphTarget> MorphTargets;
@@ -158,7 +158,7 @@ namespace GLTF
 	};
 
 
-	struct GLTFCORE_API FMesh
+	struct FMesh
 	{
 		FString				Name;
 		TArray<FPrimitive>	Primitives;
@@ -178,9 +178,9 @@ namespace GLTF
 
 		void GenerateIsValidCache(bool GenerateIsValidCacheForPrimitives = true);
 		bool IsValid() const;
-		FMD5Hash GetHash() const;
+		GLTFCORE_API FMD5Hash GetHash() const;
 
-		int32 NumberOfMorphTargetsPerPrimitive() const;
+		GLTFCORE_API int32 NumberOfMorphTargetsPerPrimitive() const;
 
 	private:
 		bool IsValidPrivate() const;

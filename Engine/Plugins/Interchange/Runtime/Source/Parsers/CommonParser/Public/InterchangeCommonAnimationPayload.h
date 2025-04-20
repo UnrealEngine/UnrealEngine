@@ -22,7 +22,7 @@ namespace UE::Interchange
 		INTERCHANGECOMMONPARSER_API FString HashString(const FString& String);
 	};
 
-	struct INTERCHANGECOMMONPARSER_API FAnimationPayloadData
+	struct FAnimationPayloadData
 	{
 		FString SceneNodeUniqueID;
 
@@ -58,13 +58,13 @@ namespace UE::Interchange
 		{
 		}
 
-		void SerializeBaked(FArchive& Ar);
+		INTERCHANGECOMMONPARSER_API void SerializeBaked(FArchive& Ar);
 
 		//Conversions:
-		void CalculateDataFor(const EInterchangeAnimationPayLoadType& ToType, const FTransform& DefaultTransform = FTransform());
+		INTERCHANGECOMMONPARSER_API void CalculateDataFor(const EInterchangeAnimationPayLoadType& ToType, const FTransform& DefaultTransform = FTransform());
 	};
 	
-	struct INTERCHANGECOMMONPARSER_API FAnimationTimeDescription
+	struct FAnimationTimeDescription
 	{
 		double BakeFrequency;
 		double RangeStartSecond;
@@ -91,7 +91,7 @@ namespace UE::Interchange
 		}
 	};
 
-	struct INTERCHANGECOMMONPARSER_API FAnimationPayloadQuery
+	struct FAnimationPayloadQuery
 	{
 		FString SceneNodeUniqueID;
 		FInterchangeAnimationPayLoadKey PayloadKey;
@@ -111,13 +111,13 @@ namespace UE::Interchange
 
 		}
 
-		FString GetHashString() const;
+		INTERCHANGECOMMONPARSER_API FString GetHashString() const;
 
-		FString ToJson() const;
-		void FromJson(const FString& JsonString);
+		INTERCHANGECOMMONPARSER_API FString ToJson() const;
+		INTERCHANGECOMMONPARSER_API void FromJson(const FString& JsonString);
 
-		static FString ToJson(const TArray<FAnimationPayloadQuery>& Queries);
-		static void FromJson(const FString& JsonString, TArray<FAnimationPayloadQuery>& Queries);
+		static INTERCHANGECOMMONPARSER_API FString ToJson(const TArray<FAnimationPayloadQuery>& Queries);
+		static INTERCHANGECOMMONPARSER_API void FromJson(const FString& JsonString, TArray<FAnimationPayloadQuery>& Queries);
 	private:
 		mutable TOptional<FString> HashStringCache;
 	};
@@ -170,7 +170,7 @@ enum class EInterchangeCurveTangentWeightMode : uint8
 * This struct contains only the key data, this is only used to pass animation data from translators to factories
 */
 USTRUCT()
-struct INTERCHANGECOMMONPARSER_API FInterchangeCurveKey
+struct FInterchangeCurveKey
 {
 	GENERATED_BODY()
 
@@ -212,10 +212,10 @@ struct INTERCHANGECOMMONPARSER_API FInterchangeCurveKey
 
 #if WITH_ENGINE
 	/** Conversion to FRichCurve */
-	void ToRichCurveKey(FRichCurveKey& OutKey) const;
+	INTERCHANGECOMMONPARSER_API void ToRichCurveKey(FRichCurveKey& OutKey) const;
 #endif
 
-	void Serialize(FArchive& Ar);
+	INTERCHANGECOMMONPARSER_API void Serialize(FArchive& Ar);
 
 	friend FArchive& operator<<(FArchive& Ar, FInterchangeCurveKey& InterchangeCurveKey)
 	{
@@ -228,7 +228,7 @@ struct INTERCHANGECOMMONPARSER_API FInterchangeCurveKey
 * This struct contains only the key data, this is only used to pass animation data from interchange worker process translators to factories.
 */
 USTRUCT()
-struct INTERCHANGECOMMONPARSER_API FInterchangeCurve
+struct FInterchangeCurve
 {
 	GENERATED_BODY()
 
@@ -237,10 +237,10 @@ struct INTERCHANGECOMMONPARSER_API FInterchangeCurve
 
 #if WITH_ENGINE
 	/** Conversion to FRichCurve */
-	void ToRichCurve(FRichCurve& OutKey) const;
+	INTERCHANGECOMMONPARSER_API void ToRichCurve(FRichCurve& OutKey) const;
 #endif
 
-	void Serialize(FArchive& Ar);
+	INTERCHANGECOMMONPARSER_API void Serialize(FArchive& Ar);
 
 	friend FArchive& operator<<(FArchive& Ar, FInterchangeCurve& InterchangeCurve)
 	{
@@ -253,7 +253,7 @@ struct INTERCHANGECOMMONPARSER_API FInterchangeCurve
 * This struct contains only the key data, this is only used to pass animation data from translators to factories.
 */
 USTRUCT()
-struct INTERCHANGECOMMONPARSER_API FInterchangeStepCurve
+struct FInterchangeStepCurve
 {
 	GENERATED_BODY()
 
@@ -265,9 +265,9 @@ struct INTERCHANGECOMMONPARSER_API FInterchangeStepCurve
 	TOptional<TArray<int32>> IntegerKeyValues;
 	TOptional<TArray<FString>> StringKeyValues;
 
-	void RemoveRedundantKeys(float Threshold);
+	INTERCHANGECOMMONPARSER_API void RemoveRedundantKeys(float Threshold);
 
-	void Serialize(FArchive& Ar);
+	INTERCHANGECOMMONPARSER_API void Serialize(FArchive& Ar);
 
 	friend FArchive& operator<<(FArchive& Ar, FInterchangeStepCurve& InterchangeStepCurve)
 	{
