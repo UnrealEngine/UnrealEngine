@@ -48,7 +48,7 @@ enum class EMovieSceneConditionCheckFrequency : uint8
 * Blueprint-friendly struct containing any context needed to evaluate conditions. 
 */
 USTRUCT(BlueprintType)
-struct MOVIESCENE_API FMovieSceneConditionContext
+struct FMovieSceneConditionContext
 {
 GENERATED_BODY()
 public:
@@ -70,7 +70,7 @@ public:
 * Container struct for instanced UMovieSceneConditions, existing only to allow property type customization for choosing conditions.
 */
 USTRUCT(BlueprintType)
-struct MOVIESCENE_API FMovieSceneConditionContainer
+struct FMovieSceneConditionContainer
 {
 	GENERATED_BODY()
 
@@ -82,8 +82,8 @@ struct MOVIESCENE_API FMovieSceneConditionContainer
  * Abstract condition class. Conditions can be applied to sections, tracks, and track rows to determine whether or not they are evaluated at runtime.
  * This allows developers to create Sequences with dynamic behavior based on gameplay state, local player state, player hardware, etc.
  */
-UCLASS(abstract, Blueprintable, DefaultToInstanced, EditInlineNew, meta = (ShowWorldContextPin), CollapseCategories)
-class MOVIESCENE_API UMovieSceneCondition
+UCLASS(abstract, Blueprintable, DefaultToInstanced, EditInlineNew, meta = (ShowWorldContextPin), CollapseCategories, MinimalAPI)
+class UMovieSceneCondition
 	: public UMovieSceneSignedObject
 {
 	GENERATED_BODY()
@@ -91,17 +91,17 @@ class MOVIESCENE_API UMovieSceneCondition
 public:
 
 	/* Called by Sequencer code to evaluate this condition, passing relevant context. Note that BindingGuid will be invalid for conditions on global sections/tracks. */
-	bool EvaluateCondition(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
+	MOVIESCENE_API bool EvaluateCondition(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
 
 	/* Called by Sequencer to compute a cache key for this condition given the passed in context.
 	*  By default, this key will be computed based on the Binding Scope, and if relevant, the binding and entity owner.
 	* If a condition returns the same cache key given the same or different contexts, it will not be rechecked, and a cached value may be used.
 	*/
-	virtual uint32 ComputeCacheKey(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, UObject* EntityOwner) const;
+	MOVIESCENE_API virtual uint32 ComputeCacheKey(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, UObject* EntityOwner) const;
 
-	virtual bool CanCacheResult(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
+	MOVIESCENE_API virtual bool CanCacheResult(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
 
-	EMovieSceneConditionScope GetConditionScope() const;
+	MOVIESCENE_API EMovieSceneConditionScope GetConditionScope() const;
 
 #if WITH_EDITORONLY_DATA
 	/* If true, will skip evaluating the condition and always return true. Useful for authoring or debugging. */
@@ -115,24 +115,24 @@ protected:
 
 	/* Override to implement your condition.*/
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor, meta=(DisplayName = "On Evaluate Condition"))
-	bool BP_EvaluateCondition(const FMovieSceneConditionContext& ConditionContext) const;
+	MOVIESCENE_API bool BP_EvaluateCondition(const FMovieSceneConditionContext& ConditionContext) const;
 
 	/* Override in native code to implement your condition. Note that BindingGuid will be invalid for conditions on global sections/tracks.*/
-	virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
+	MOVIESCENE_API virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
 	
 	/* Returns the scope of the condition, which determines whether the condition needs to be re-evaluated for different bindings or entities in the Sequence. */
 	UFUNCTION(BlueprintNativeEvent, CallInEditor, meta=(DisplayName = "Get Scope"))
-	EMovieSceneConditionScope BP_GetScope() const;
+	MOVIESCENE_API EMovieSceneConditionScope BP_GetScope() const;
 
 	/* Returns the scope of the condition, which determines whether the condition needs to be re-evaluated for different bindings or entities in the Sequence. */
-	virtual EMovieSceneConditionScope GetScopeInternal() const;
+	MOVIESCENE_API virtual EMovieSceneConditionScope GetScopeInternal() const;
 
 	/* Returns the check frequency of the condition, which determines whether the condition result can change during playback and needs to get re-evaluated. */
 	UFUNCTION(BlueprintNativeEvent, CallInEditor, meta=(DisplayName = "Get Check Frequency"))
-	EMovieSceneConditionCheckFrequency BP_GetCheckFrequency() const;
+	MOVIESCENE_API EMovieSceneConditionCheckFrequency BP_GetCheckFrequency() const;
 
 	/* Returns the check frequency of the condition, which determines whether the condition result can change during playback and needs to get re-evaluated. */
-	virtual EMovieSceneConditionCheckFrequency GetCheckFrequencyInternal() const;
+	MOVIESCENE_API virtual EMovieSceneConditionCheckFrequency GetCheckFrequencyInternal() const;
 
 protected:
 	/* If true, inverts the result of the condition check.*/

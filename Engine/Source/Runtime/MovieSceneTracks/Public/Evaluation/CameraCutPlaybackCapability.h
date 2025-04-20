@@ -23,9 +23,9 @@ namespace UE::MovieScene
 	/**
 	 * Playback capability for sequences that can run camera cuts.
 	 */
-	struct MOVIESCENETRACKS_API FCameraCutPlaybackCapability
+	struct FCameraCutPlaybackCapability
 	{
-		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FCameraCutPlaybackCapability)
+		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENETRACKS_API, FCameraCutPlaybackCapability)
 
 		/** Whether the associated sequence should execute camera cuts */
 		virtual bool ShouldUpdateCameraCut() { return true; }

@@ -89,7 +89,7 @@ struct IPlaybackCapability
 /**
  * Structure providing basic information on a playback capability type.
  */
-struct MOVIESCENE_API FPlaybackCapabilityIDInfo
+struct FPlaybackCapabilityIDInfo
 {
 #if UE_MOVIESCENE_ENTITY_DEBUG
 	/** Display name for debugging. */
@@ -100,15 +100,15 @@ struct MOVIESCENE_API FPlaybackCapabilityIDInfo
 /**
  * A registry for all known playback capability types.
  */
-class MOVIESCENE_API FPlaybackCapabilityIDRegistry
+class FPlaybackCapabilityIDRegistry
 {
 public:
 
 	/** Gets the registry. */
-	static FPlaybackCapabilityIDRegistry* Get();
+	static MOVIESCENE_API FPlaybackCapabilityIDRegistry* Get();
 
 	/** Registers a new playback capability type with the given display name. */
-	FPlaybackCapabilityID RegisterNewID(const TCHAR* InDebugName);
+	MOVIESCENE_API FPlaybackCapabilityID RegisterNewID(const TCHAR* InDebugName);
 
 private:
 
@@ -123,7 +123,7 @@ extern MOVIESCENE_API FPlaybackCapabilityIDRegistry* GPlaybackCapabilityIDRegist
  * Interface to a playback capability pointer that has a valid v-table for the debugger
  * to be able to show what it is.
  */
-struct MOVIESCENE_API IPlaybackCapabilityDebuggingTypedPtr
+struct IPlaybackCapabilityDebuggingTypedPtr
 {
 	virtual ~IPlaybackCapabilityDebuggingTypedPtr() {}
 	void* Ptr = nullptr;

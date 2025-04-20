@@ -167,7 +167,7 @@ struct FBaseParameterNameAndValue
 	{}
 
 	/** Creates a new FScalarParameterNameAndCurve for a specific scalar parameter. */
-	MOVIESCENETRACKS_API FBaseParameterNameAndValue(FName InParameterName)
+	FBaseParameterNameAndValue(FName InParameterName)
 	: ParameterName(InParameterName)
 	{}
 
@@ -187,7 +187,7 @@ struct FBoolParameterNameAndCurve : public FBaseParameterNameAndValue
 	FBoolParameterNameAndCurve()
 	{}
 
-	MOVIESCENETRACKS_API FBoolParameterNameAndCurve(FName InParameterName)
+	FBoolParameterNameAndCurve(FName InParameterName)
 	: FBaseParameterNameAndValue(InParameterName)
 	{}
 
@@ -207,7 +207,7 @@ struct FScalarParameterNameAndCurve : public FBaseParameterNameAndValue
 	FScalarParameterNameAndCurve()
 	{}
 
-	MOVIESCENETRACKS_API FScalarParameterNameAndCurve(FName InParameterName)
+	FScalarParameterNameAndCurve(FName InParameterName)
 	: FBaseParameterNameAndValue(InParameterName)
 	{}
 
@@ -227,7 +227,7 @@ struct FVector2DParameterNameAndCurves : public FBaseParameterNameAndValue
 	FVector2DParameterNameAndCurves()
 	{}
 
-	MOVIESCENETRACKS_API FVector2DParameterNameAndCurves(FName InParameterName)
+	FVector2DParameterNameAndCurves(FName InParameterName)
 	: FBaseParameterNameAndValue(InParameterName)
 	{}
 
@@ -253,7 +253,7 @@ struct FVectorParameterNameAndCurves : public FBaseParameterNameAndValue
 	FVectorParameterNameAndCurves()
 	{}
 
-	MOVIESCENETRACKS_API FVectorParameterNameAndCurves(FName InParameterName)
+	FVectorParameterNameAndCurves(FName InParameterName)
 	: FBaseParameterNameAndValue(InParameterName)
 	{}
 
@@ -282,7 +282,7 @@ struct FColorParameterNameAndCurves : public FBaseParameterNameAndValue
 	FColorParameterNameAndCurves()
 	{}
 
-	MOVIESCENETRACKS_API FColorParameterNameAndCurves(FName InParameterName)
+	FColorParameterNameAndCurves(FName InParameterName)
 	: FBaseParameterNameAndValue(InParameterName)
 	{}
 
@@ -314,7 +314,7 @@ struct FTransformParameterNameAndCurves : public FBaseParameterNameAndValue
 	FTransformParameterNameAndCurves()
 	{}
 
-	MOVIESCENETRACKS_API FTransformParameterNameAndCurves(FName InParameterName)
+	FTransformParameterNameAndCurves(FName InParameterName)
 	: FBaseParameterNameAndValue(InParameterName)
 	{}
 

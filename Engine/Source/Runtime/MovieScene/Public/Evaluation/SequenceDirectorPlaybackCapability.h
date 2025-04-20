@@ -17,20 +17,20 @@ struct FSharedPlaybackState;
 /**
  * Playback capability for sequences that have a director blueprint.
  */
-struct MOVIESCENE_API FSequenceDirectorPlaybackCapability : public IPlaybackCapability
+struct FSequenceDirectorPlaybackCapability : public IPlaybackCapability
 {
-	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FSequenceDirectorPlaybackCapability)
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, FSequenceDirectorPlaybackCapability)
 
 	/** Remove all director blueprint instances */
-	void ResetDirectorInstances();
+	MOVIESCENE_API void ResetDirectorInstances();
 
 	/** Gets a new or existing director blueprint instance for the given root or sub sequence */
-	UObject* GetOrCreateDirectorInstance(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, FMovieSceneSequenceIDRef SequenceID);
+	MOVIESCENE_API UObject* GetOrCreateDirectorInstance(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, FMovieSceneSequenceIDRef SequenceID);
 
 public:
 
 	// IPlaybackCapability interface.
-	virtual void InvalidateCachedData(UMovieSceneEntitySystemLinker* Linker) override;
+	MOVIESCENE_API virtual void InvalidateCachedData(UMovieSceneEntitySystemLinker* Linker) override;
 
 private:
 

@@ -40,9 +40,9 @@ namespace UE::MovieScene
 	/**
 	 * Playback capability for being notified of object bindings changing.
 	 */
-	struct MOVIESCENE_API IObjectBindingNotifyPlaybackCapability
+	struct IObjectBindingNotifyPlaybackCapability
 	{
-		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(IObjectBindingNotifyPlaybackCapability)
+		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, IObjectBindingNotifyPlaybackCapability)
 
 		/** Called when multiple object bindings have changed. */
 		virtual void NotifyBindingsChanged() {}
@@ -54,9 +54,9 @@ namespace UE::MovieScene
 	/**
 	 * Playback capability for storing static object binding overrides.
 	 */
-	struct MOVIESCENE_API IStaticBindingOverridesPlaybackCapability
+	struct IStaticBindingOverridesPlaybackCapability
 	{
-		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(IStaticBindingOverridesPlaybackCapability)
+		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, IStaticBindingOverridesPlaybackCapability)
 
 		virtual ~IStaticBindingOverridesPlaybackCapability() {}
 

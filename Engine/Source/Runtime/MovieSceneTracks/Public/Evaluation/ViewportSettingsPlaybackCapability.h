@@ -40,9 +40,9 @@ namespace UE::MovieScene
 /**
  * Playback capability for controlling game and editor viewports.
  */
-struct MOVIESCENETRACKS_API FViewportSettingsPlaybackCapability
+struct FViewportSettingsPlaybackCapability
 {
-	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FViewportSettingsPlaybackCapability)
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENETRACKS_API, FViewportSettingsPlaybackCapability)
 
 	/*
 	 * Set the perspective viewport settings

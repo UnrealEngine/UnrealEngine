@@ -11,9 +11,9 @@ namespace UE::MovieScene
 
 	struct FSharedPlaybackState;
 
-	struct MOVIESCENE_API ILegacyPlayerProviderPlaybackCapability
+	struct ILegacyPlayerProviderPlaybackCapability
 	{
-		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(ILegacyPlayerProviderPlaybackCapability)
+		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, ILegacyPlayerProviderPlaybackCapability)
 
 		virtual ~ILegacyPlayerProviderPlaybackCapability() {}
 

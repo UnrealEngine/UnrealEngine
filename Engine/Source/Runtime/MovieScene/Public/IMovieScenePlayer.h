@@ -37,12 +37,12 @@ namespace UE::MovieScene
 	/**
 	 * Playback capability for storing an IMovieScenePlayer unique index.
 	 */
-	struct MOVIESCENE_API FPlayerIndexPlaybackCapability
+	struct FPlayerIndexPlaybackCapability
 	{
-		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY(FPlayerIndexPlaybackCapability)
+		UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, FPlayerIndexPlaybackCapability)
 
-		static IMovieScenePlayer* GetPlayer(TSharedRef<const FSharedPlaybackState> Owner);
-		static uint16 GetPlayerIndex(TSharedRef<const FSharedPlaybackState> Owner);
+		static MOVIESCENE_API IMovieScenePlayer* GetPlayer(TSharedRef<const FSharedPlaybackState> Owner);
+		static MOVIESCENE_API uint16 GetPlayerIndex(TSharedRef<const FSharedPlaybackState> Owner);
 
 		FPlayerIndexPlaybackCapability(uint16 InPlayerIndex)
 			: PlayerIndex(InPlayerIndex)

@@ -24,7 +24,7 @@ struct FMovieSceneBindingReference;
 class UMovieSceneSpawnableBindingBase;
 
 USTRUCT(BlueprintType)
-struct MOVIESCENE_API FMovieSceneBindingResolveResult
+struct FMovieSceneBindingResolveResult
 {
 	GENERATED_BODY()
 
@@ -37,7 +37,7 @@ struct MOVIESCENE_API FMovieSceneBindingResolveResult
 * Blueprint-specific resolution context for custom bindings.
 */
 USTRUCT(BlueprintType)
-struct MOVIESCENE_API FMovieSceneBindingResolveContext
+struct FMovieSceneBindingResolveContext
 {
 	GENERATED_BODY()
 
@@ -53,16 +53,16 @@ struct MOVIESCENE_API FMovieSceneBindingResolveContext
 /**
  * A custom binding. Allows users to define their own binding resolution types, including dynamic 'Replaceable' bindings with previews in editor, as well as Spawnable types.
  */
-UCLASS(abstract, DefaultToInstanced, EditInlineNew)
-class MOVIESCENE_API UMovieSceneCustomBinding
+UCLASS(abstract, DefaultToInstanced, EditInlineNew, MinimalAPI)
+class UMovieSceneCustomBinding
 	: public UObject
 {
 public:
 
 	GENERATED_BODY()
 
-	static const int32 BaseEnginePriority;
-	static const int32 BaseCustomPriority;
+	static MOVIESCENE_API const int32 BaseEnginePriority;
+	static MOVIESCENE_API const int32 BaseCustomPriority;
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Binding")
 	static int32 GetBaseEnginePriority() { return BaseEnginePriority; }

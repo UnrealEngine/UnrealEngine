@@ -17,6 +17,8 @@
 
 #include "MovieSceneEntityGroupingSystem.generated.h"
 
+#define UE_API MOVIESCENE_API
+
 class UMovieSceneEntityGroupingSystem;
 
 namespace UE::MovieScene
@@ -35,22 +37,22 @@ struct CBatchGroupingPolicy
 /**
  * Utility class used by the grouping system's policies (see below) to manage groups.
  */
-struct MOVIESCENE_API FEntityGroupBuilder
+struct FEntityGroupBuilder
 {
-	FEntityGroupBuilder(UMovieSceneEntityGroupingSystem* InOwner, FEntityGroupingPolicyKey InPolicyKey);
+	UE_API FEntityGroupBuilder(UMovieSceneEntityGroupingSystem* InOwner, FEntityGroupingPolicyKey InPolicyKey);
 
 	/** Make a full group ID from an existing group index */
 	FEntityGroupID MakeGroupID(int32 GroupIndex) const { return FEntityGroupID(PolicyKey, GroupIndex); }
 	/** Make an invalid group ID that is associated with the policy key */
 	FEntityGroupID MakeInvalidGroupID() const { return FEntityGroupID(PolicyKey, INDEX_NONE); }
 	/** Add the entity to the given group. The entity must already have the group ID component. */
-	void AddEntityToGroup(const FMovieSceneEntityID& InEntity, const FEntityGroupID& InNewGroupID);
+	UE_API void AddEntityToGroup(const FMovieSceneEntityID& InEntity, const FEntityGroupID& InNewGroupID);
 	/** Remove the entity from the given group. The entity must already have the group ID component. */
-	void RemoveEntityFromGroup(const FMovieSceneEntityID& InEntity, const FEntityGroupID& InPreviousGroupID);
+	UE_API void RemoveEntityFromGroup(const FMovieSceneEntityID& InEntity, const FEntityGroupID& InPreviousGroupID);
 
-	int32 AllocateGroupIndex();
+	UE_API int32 AllocateGroupIndex();
 
-	void ReportUsedGroupIndex(int32 GroupIndex);
+	UE_API void ReportUsedGroupIndex(int32 GroupIndex);
 
 private:
 	UMovieSceneEntityGroupingSystem* Owner;
@@ -312,8 +314,8 @@ struct TTupleGroupingPolicy
 } // namespace UE::MovieScene
 
 
-UCLASS()
-class MOVIESCENE_API UMovieSceneEntityGroupingSystem : public UMovieSceneEntitySystem
+UCLASS(MinimalAPI)
+class UMovieSceneEntityGroupingSystem : public UMovieSceneEntitySystem
 {
 public:
 
@@ -324,7 +326,7 @@ public:
 
 	GENERATED_BODY()
 
-	UMovieSceneEntityGroupingSystem(const FObjectInitializer& ObjInit);
+	UE_API UMovieSceneEntityGroupingSystem(const FObjectInitializer& ObjInit);
 
 	/**
 	 * Add a new grouping policy that will use the given components to make up a group key.
@@ -392,13 +394,13 @@ public:
 	/**
 	 * Remove a previously added grouping policy.
 	 */
-	void RemoveGrouping(FEntityGroupingPolicyKey InPolicyKey);
+	UE_API void RemoveGrouping(FEntityGroupingPolicyKey InPolicyKey);
 
 	/**
 	 * Allocate a new group index used to uniquely identify a collection of entities that animate the same target.
 	 * Group indices are globally unique within this system, regardless of the 'type' of the target.
 	 */
-	int32 AllocateGroupIndex(FEntityGroupingPolicyKey InPolicy);
+	UE_API int32 AllocateGroupIndex(FEntityGroupingPolicyKey InPolicy);
 
 
 	/**
@@ -456,3 +458,5 @@ private:
 	friend struct UE::MovieScene::FEntityGroupBuilder;
 };
 
+
+#undef UE_API 
