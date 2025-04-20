@@ -5,6 +5,8 @@
 #include "MathUtil.h"
 #include "VectorTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -39,11 +41,11 @@ class FDynamicMesh3;
  * Current implementation is O(N*M) in the number of boundary edges (N) and boundary vertices (M).
  * Could be improved with a spatial data structure. 
  */
-class DYNAMICMESH_API FMeshResolveTJunctions
+class FMeshResolveTJunctions
 {
 public:
 	/** default tolerance is float ZeroTolerance */
-	static const double DEFAULT_TOLERANCE;  // = FMathf::ZeroTolerance;
+	static UE_API const double DEFAULT_TOLERANCE;  // = FMathf::ZeroTolerance;
 
 	/** The mesh that we are modifying */
 	FDynamicMesh3* Mesh;
@@ -67,7 +69,7 @@ public:
 	 * Run the resolve operation and modify .Mesh
 	 * @return true if the algorithm succeeds
 	 */
-	bool Apply();
+	UE_API bool Apply();
 
 };
 
@@ -121,3 +123,5 @@ public:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

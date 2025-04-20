@@ -5,6 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -17,21 +19,21 @@ namespace UE
 		/**
 		* FDynamicMeshUDIMClassifier is a utility class for identifying active UDIMs from a FDynamicMesh's UV overlay
 		 */
-		class DYNAMICMESH_API FDynamicMeshUDIMClassifier
+		class FDynamicMeshUDIMClassifier
 		{
 		public:			
-			explicit FDynamicMeshUDIMClassifier(const FDynamicMeshUVOverlay* UVOverlay, TOptional<TArray<int32>> Selection = TOptional<TArray<int32>>());
+			UE_API explicit FDynamicMeshUDIMClassifier(const FDynamicMeshUVOverlay* UVOverlay, TOptional<TArray<int32>> Selection = TOptional<TArray<int32>>());
 
-			TArray<FVector2i> ActiveTiles() const;
-			TArray<int32> TidsForTile(FVector2i TileIndexIn) const;
+			UE_API TArray<FVector2i> ActiveTiles() const;
+			UE_API TArray<int32> TidsForTile(FVector2i TileIndexIn) const;
 
-			static FVector2i ClassifyTrianglesToUDIM(const FDynamicMeshUVOverlay* UVOverlay, TArray<int32> Tids);
-			static FVector2i ClassifyBoundingBoxToUDIM(const FDynamicMeshUVOverlay* UVOverlay, const FAxisAlignedBox2d& BoundingBox);
-			static FVector2i ClassifyPointToUDIM(const FVector2f& UVPoint);
+			static UE_API FVector2i ClassifyTrianglesToUDIM(const FDynamicMeshUVOverlay* UVOverlay, TArray<int32> Tids);
+			static UE_API FVector2i ClassifyBoundingBoxToUDIM(const FDynamicMeshUVOverlay* UVOverlay, const FAxisAlignedBox2d& BoundingBox);
+			static UE_API FVector2i ClassifyPointToUDIM(const FVector2f& UVPoint);
 
 		protected:
 
-			void ClassifyUDIMs();
+			UE_API void ClassifyUDIMs();
 
 			/** The UV Overlay to analyze for UDIMs */
 			const FDynamicMeshUVOverlay* UVOverlay = nullptr;
@@ -42,3 +44,5 @@ namespace UE
 		};
 	}
 }
+
+#undef UE_API

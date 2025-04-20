@@ -10,6 +10,8 @@
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "ProjectionTargets.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -70,14 +72,14 @@ struct FSmoothFillOptions
  * This fills a hole in a mesh by doing a trivial fill, then doing a remesh, then a laplacian smooth, then a second 
  * remesh.
  */
-class DYNAMICMESH_API FSmoothHoleFiller : public IHoleFiller
+class FSmoothHoleFiller : public IHoleFiller
 {
 public:
-	FSmoothHoleFiller(FDynamicMesh3& Mesh, const FEdgeLoop& FillLoop);
+	UE_API FSmoothHoleFiller(FDynamicMesh3& Mesh, const FEdgeLoop& FillLoop);
 
 	FSmoothFillOptions FillOptions;
 
-	bool Fill(int32 GroupID) override;
+	UE_API bool Fill(int32 GroupID) override;
 
 protected:
 
@@ -90,16 +92,18 @@ protected:
 	// initialized to the average edge length of FillLoop / FillDensityScalar
 	double RemeshingTargetEdgeLength;
 
-	void SmoothAndRemeshPreserveRegion(FMeshFaceSelection& tris, bool bFinal);
+	UE_API void SmoothAndRemeshPreserveRegion(FMeshFaceSelection& tris, bool bFinal);
 
-	void SmoothAndRemesh(FMeshFaceSelection& tris);
+	UE_API void SmoothAndRemesh(FMeshFaceSelection& tris);
 
-	void ConstrainSubregionSeams(FSubRegionRemesher& Remesher, bool bConstrainROIBoundary);
+	UE_API void ConstrainSubregionSeams(FSubRegionRemesher& Remesher, bool bConstrainROIBoundary);
 
-	void DefaultConfigureRemesher(FSubRegionRemesher& Remesher, bool bConstrainROIBoundary);
+	UE_API void DefaultConfigureRemesher(FSubRegionRemesher& Remesher, bool bConstrainROIBoundary);
 
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

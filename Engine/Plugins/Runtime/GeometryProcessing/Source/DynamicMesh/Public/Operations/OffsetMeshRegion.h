@@ -8,6 +8,8 @@
 #include "MeshRegionBoundaryLoops.h"
 #include "DynamicMesh/DynamicMeshChangeTracker.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -35,7 +37,7 @@ public:
  * 
  * Each quad of the border loop is assigned it's own normal and UVs (ie each is a separate UV-island)
  */
-class DYNAMICMESH_API FOffsetMeshRegion : public FOffsetMeshRegionFixLayout
+class FOffsetMeshRegion : public FOffsetMeshRegionFixLayout
 {
 public:
 
@@ -222,7 +224,7 @@ public:
 	TArray<int32> AllModifiedAndNewTriangles;
 
 public:
-	FOffsetMeshRegion(FDynamicMesh3* mesh);
+	UE_API FOffsetMeshRegion(FDynamicMesh3* mesh);
 
 	virtual ~FOffsetMeshRegion() {}
 
@@ -244,18 +246,20 @@ public:
 	 * Apply the Offset operation to the input mesh.
 	 * @return true if the algorithm succeeds
 	 */
-	virtual bool Apply();
+	UE_API virtual bool Apply();
 
 	// The default function used for LoopEdgesShouldHaveSameGroup. 
-	static bool EdgesSeparateSameGroupsAndAreColinearAtBorder(FDynamicMesh3* Mesh,
+	static UE_API bool EdgesSeparateSameGroupsAndAreColinearAtBorder(FDynamicMesh3* Mesh,
 		int32 Eid1, int32 Eid2, bool bCheckColinearityAtBorder);
 protected:
 
-	virtual bool ApplyOffset(FOffsetInfo& Region);
+	UE_API virtual bool ApplyOffset(FOffsetInfo& Region);
 
-	virtual bool ApplyOffset_Legacy(FOffsetInfo& Region);
-	virtual bool ApplyOffset_Version1(FOffsetInfo& Region);
+	UE_API virtual bool ApplyOffset_Legacy(FOffsetInfo& Region);
+	UE_API virtual bool ApplyOffset_Version1(FOffsetInfo& Region);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

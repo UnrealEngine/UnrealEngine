@@ -8,6 +8,8 @@
 #include "Image/ImageBuilder.h"
 #include "DynamicMesh/MeshTangents.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -17,7 +19,7 @@ namespace Geometry
  * Bake Colors based on arbitrary Position/Normal sampling. Useful for (eg) baking
  * from an arbitrary function defined over space
  */
-class DYNAMICMESH_API FMeshGenericWorldPositionColorBaker : public FMeshImageBaker
+class FMeshGenericWorldPositionColorBaker : public FMeshImageBaker
 {
 public:
 	virtual ~FMeshGenericWorldPositionColorBaker() {}
@@ -35,7 +37,7 @@ public:
 	// Compute functions
 	//
 
-	virtual void Bake() override;
+	UE_API virtual void Bake() override;
 
 	//
 	// Output
@@ -56,7 +58,7 @@ protected:
  * Bake Tangent-Space Normals based on arbitrary Position/Normal sampling. Useful for (eg) 
  * baking from an arbitrary function defined over space.
  */
-class DYNAMICMESH_API FMeshGenericWorldPositionNormalBaker : public FMeshImageBaker
+class FMeshGenericWorldPositionNormalBaker : public FMeshImageBaker
 {
 public:
 	virtual ~FMeshGenericWorldPositionNormalBaker() {}
@@ -76,7 +78,7 @@ public:
 	// Compute functions
 	//
 
-	virtual void Bake() override;
+	UE_API virtual void Bake() override;
 
 	//
 	// Output
@@ -97,3 +99,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

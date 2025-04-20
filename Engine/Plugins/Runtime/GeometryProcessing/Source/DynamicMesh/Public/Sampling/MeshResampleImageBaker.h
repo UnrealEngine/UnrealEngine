@@ -7,12 +7,14 @@
 #include "Sampling/MeshImageBakingCache.h"
 #include "Image/ImageBuilder.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class DYNAMICMESH_API FMeshResampleImageBaker : public FMeshImageBaker
+class FMeshResampleImageBaker : public FMeshImageBaker
 {
 public:
 	virtual ~FMeshResampleImageBaker() {}
@@ -30,7 +32,7 @@ public:
 	// Compute functions
 	//
 
-	virtual void Bake() override;
+	UE_API virtual void Bake() override;
 
 	//
 	// Output
@@ -46,19 +48,21 @@ protected:
 
 
 
-class DYNAMICMESH_API FMeshMultiResampleImageBaker : public FMeshResampleImageBaker
+class FMeshMultiResampleImageBaker : public FMeshResampleImageBaker
 {
 public:
 
 	TMap<int32, TSharedPtr<UE::Geometry::TImageBuilder<FVector4f>, ESPMode::ThreadSafe>> MultiTextures;
 
-	virtual void Bake() override;
+	UE_API virtual void Bake() override;
 
 protected:
 
-	void InitResult();
-	void BakeMaterial(int32 MaterialID);
+	UE_API void InitResult();
+	UE_API void BakeMaterial(int32 MaterialID);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

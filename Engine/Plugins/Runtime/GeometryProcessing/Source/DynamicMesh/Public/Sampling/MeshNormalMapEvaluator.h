@@ -8,6 +8,8 @@
 #include "Sampling/MeshBakerCommon.h"
 #include "DynamicMesh/MeshTangents.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -16,19 +18,19 @@ namespace Geometry
 /**
  * A mesh evaluator for tangent space normals.
  */
-class DYNAMICMESH_API FMeshNormalMapEvaluator : public FMeshMapEvaluator
+class FMeshNormalMapEvaluator : public FMeshMapEvaluator
 {
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMeshNormalMapEvaluator() = default;
 	FMeshNormalMapEvaluator(const FMeshNormalMapEvaluator&) = default;
 	FMeshNormalMapEvaluator& operator=( const FMeshNormalMapEvaluator& ) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Begin FMeshMapEvaluator interface
 	virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
 
-	virtual const TArray<EComponents>& DataLayout() const override;
+	UE_API virtual const TArray<EComponents>& DataLayout() const override;
 
 	virtual EMeshMapEvaluatorType Type() const override { return EMeshMapEvaluatorType::Normal; }
 	// End FMeshMapEvaluator interface
@@ -36,10 +38,10 @@ public:
 	template <bool bUseDetailNormalMap>
 	static void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
 
-	static void EvaluateDefault(float*& Out, void* EvalData);
+	static UE_API void EvaluateDefault(float*& Out, void* EvalData);
 
-	static void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
-	static void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
+	static UE_API void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
+	static UE_API void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
 
 protected:
 	// Cached data
@@ -62,3 +64,4 @@ private:
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

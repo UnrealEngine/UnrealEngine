@@ -5,6 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -19,7 +21,7 @@ class FMeshConnectedComponents;
  * UV Overlay. The island topology and UV unwraps must already be created, this
  * class simply scales/rotates/translates the islands to fit.
  */
-class DYNAMICMESH_API FDynamicMeshUVPacker
+class FDynamicMeshUVPacker
 {
 public:
 	/** The UV Overlay we will be repacking */
@@ -46,8 +48,8 @@ public:
 	/** Attempt to rescale islands to match texel-to-world-space ratio across islands, based on ratio of World- and UV-space edge lengths */
 	bool bScaleIslandsByWorldSpaceTexelRatio = false;
 
-	explicit FDynamicMeshUVPacker(FDynamicMeshUVOverlay* UVOverlay);
-	explicit FDynamicMeshUVPacker(FDynamicMeshUVOverlay* UVOverlay, TUniquePtr<TArray<int32>>&& TidsToRepackIn);
+	UE_API explicit FDynamicMeshUVPacker(FDynamicMeshUVOverlay* UVOverlay);
+	UE_API explicit FDynamicMeshUVPacker(FDynamicMeshUVOverlay* UVOverlay, TUniquePtr<TArray<int32>>&& TidsToRepackIn);
 
 
 	/**
@@ -55,22 +57,24 @@ public:
 	 * All UV islands are packed into standard positive-unit-square.
 	 * Only supports single-pixel border size.
 	 */
-	bool StandardPack();
+	UE_API bool StandardPack();
 
 	/**
 	 * Uniformly scale all UV islands so that the largest fits in positive-unit-square,
 	 * and translate each islands separately so that it's bbox-min is at the origin.
 	 * So the islands are "stacked" and all fit in the unit box.
 	 */
-	bool StackPack();
+	UE_API bool StackPack();
 
 
 protected:
 
-	FMeshConnectedComponents CollectUVIslandsToPack(const FUVOverlayView& MeshView);
+	UE_API FMeshConnectedComponents CollectUVIslandsToPack(const FUVOverlayView& MeshView);
 
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

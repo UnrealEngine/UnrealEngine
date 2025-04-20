@@ -8,6 +8,8 @@
 #include "GeometryTypes.h"
 #include "DynamicMesh/DynamicMesh3.h"
 
+#define UE_API DYNAMICMESH_API
+
 class FProgressCancel;
 
 namespace UE
@@ -18,7 +20,7 @@ namespace Geometry
 /**
  * Calculate Convex Hull of a Mesh
  */
-class DYNAMICMESH_API FMeshConvexHull
+class FMeshConvexHull
 {
 public:
 	/** Input Mesh */
@@ -47,12 +49,12 @@ public:
 	 *  @param CellSizeAsPercentOfBounds	Grid cell size expressed as a percentage of the mesh bounding box size
 	 *  @param OutSamples					Indices of chosen vertices
 	 */
-	static void GridSample(const FDynamicMesh3& Mesh, 
+	static UE_API void GridSample(const FDynamicMesh3& Mesh, 
 						   int GridResolutionMaxAxis,
 						   TArray<int32>& OutSamples);
 
 	/** Used for testing/debugging */
-	static FVector3i DebugGetCellIndex(const FDynamicMesh3& Mesh,
+	static UE_API FVector3i DebugGetCellIndex(const FDynamicMesh3& Mesh,
 									   int GridResolutionMaxAxis,
 									   int VertexIndex);
 
@@ -67,21 +69,23 @@ public:
 	 * Calculate output ConvexHull mesh for vertices of input Mesh
 	 * @return true on success
 	 */
-	bool Compute(FProgressCancel* Progress = nullptr);
+	UE_API bool Compute(FProgressCancel* Progress = nullptr);
 
 	/**
 	 * Simplify the output convex hull. Assumes ConvexHull is already computed.
 	 * @return true on success
 	 */
-	static bool SimplifyHull(FDynamicMesh3& HullMesh, int32 MaxTargetFaceCount, FProgressCancel* Progress = nullptr);
+	static UE_API bool SimplifyHull(FDynamicMesh3& HullMesh, int32 MaxTargetFaceCount, FProgressCancel* Progress = nullptr);
 
 protected:
-	bool Compute_FullMesh(FProgressCancel* Progress);
-	bool Compute_VertexSubset(FProgressCancel* Progress);
+	UE_API bool Compute_FullMesh(FProgressCancel* Progress);
+	UE_API bool Compute_VertexSubset(FProgressCancel* Progress);
 private:
-	bool Compute_Helper(FProgressCancel* Progress, int32 MaxVertexIndex, TFunctionRef<FVector3d(int32)> GetVertex, TFunctionRef<bool(int32)> IsVertex, bool bTestMinDimension = true);
+	UE_API bool Compute_Helper(FProgressCancel* Progress, int32 MaxVertexIndex, TFunctionRef<FVector3d(int32)> GetVertex, TFunctionRef<bool(int32)> IsVertex, bool bTestMinDimension = true);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

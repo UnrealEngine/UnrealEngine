@@ -6,6 +6,8 @@
 #include "Selections/QuadGridPatch.h"
 #include "Math/InterpCurve.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -44,7 +46,7 @@ class FEdgeLoop;
  * Currently "updating" the bevel shape, once the topology is known, is not supported, but could be implemented
  * relatively easily, as all the relevant information is already tracked and stored.
  */
-class DYNAMICMESH_API FMeshBevel
+class FMeshBevel
 {
 public:
 
@@ -94,18 +96,18 @@ public:
 	/**
 	 * Initialize the bevel with all edges of the given GroupTopology
 	 */
-	void InitializeFromGroupTopology(const FDynamicMesh3& Mesh, const FGroupTopology& Topology);
+	UE_API void InitializeFromGroupTopology(const FDynamicMesh3& Mesh, const FGroupTopology& Topology);
 
 	/**
 	 * Initialize the bevel with the specified edges of a GroupTopology
 	 */
-	void InitializeFromGroupTopologyEdges(const FDynamicMesh3& Mesh, const FGroupTopology& Topology, const TArray<int32>& GroupEdges);
+	UE_API void InitializeFromGroupTopologyEdges(const FDynamicMesh3& Mesh, const FGroupTopology& Topology, const TArray<int32>& GroupEdges);
 
 	/**
 	 * Initialize the bevel with the specified mesh triangle edges
 	 * @param IsCornerVertex Function to determine whether a vertex should be treated as a corner when beveling. Only affects vertices with exactly two adjacent TriangleEdges; otherwise corners will be automatically detected.
 	 */
-	void InitializeFromTriangleEdges(const FDynamicMesh3& Mesh, TConstArrayView<int32> TriangleEdges, TFunctionRef<bool(int32)> IsCornerVertex);
+	UE_API void InitializeFromTriangleEdges(const FDynamicMesh3& Mesh, TConstArrayView<int32> TriangleEdges, TFunctionRef<bool(int32)> IsCornerVertex);
 
 	/**
 	 * Initialize the bevel with the specified mesh triangle edges
@@ -119,18 +121,18 @@ public:
 	* Initialize the bevel with the specified faces of a GroupTopology
 	* @return false if any selection-bowtie vertices were found, in this case we cannot compute the bevel
 	*/
-	bool InitializeFromGroupTopologyFaces(const FDynamicMesh3& Mesh, const FGroupTopology& Topology, const TArray<int32>& GroupFaces);
+	UE_API bool InitializeFromGroupTopologyFaces(const FDynamicMesh3& Mesh, const FGroupTopology& Topology, const TArray<int32>& GroupFaces);
 
 	/**
 	* Initialize the bevel with border loops of the selected triangles. 
 	* @return false if any selection-bowtie vertices were found, in this case we cannot compute the bevel
 	*/
-	bool InitializeFromTriangleSet(const FDynamicMesh3& Mesh, const TArray<int32>& Triangles);
+	UE_API bool InitializeFromTriangleSet(const FDynamicMesh3& Mesh, const TArray<int32>& Triangles);
 
 	/**
 	 * Apply the bevel operation to the mesh, and optionally track changes
 	 */
-	bool Apply(FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API bool Apply(FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
 
 
 
@@ -300,75 +302,77 @@ protected:
 
 protected:
 
-	FBevelVertex* GetBevelVertexFromVertexID(int32 VertexID, int32* IndexOut = nullptr);
+	UE_API FBevelVertex* GetBevelVertexFromVertexID(int32 VertexID, int32* IndexOut = nullptr);
 
 	// Setup phase: register Edges (spans) and (isolated) Loops that need to be beveled and precompute/store any mesh topology that must be tracked across the operation
 	// Required BevelVertex's are added by AddBevelGroupEdge()
 	// Once edges are configured, BuildVertexSets() is called to precompute the vertex topological information
 
-	void AddBevelGroupEdge(const FDynamicMesh3& Mesh, const FGroupTopology& Topology, int32 GroupEdgeID);
-	void AddBevelEdgeLoop(const FDynamicMesh3& Mesh, const FEdgeLoop& Loop);
-	void BuildVertexSets(const FDynamicMesh3& Mesh);
-	void BuildJunctionVertex(FBevelVertex& Vertex, const FDynamicMesh3& Mesh);
-	void BuildTerminatorVertex(FBevelVertex& Vertex, const FDynamicMesh3& Mesh);
+	UE_API void AddBevelGroupEdge(const FDynamicMesh3& Mesh, const FGroupTopology& Topology, int32 GroupEdgeID);
+	UE_API void AddBevelEdgeLoop(const FDynamicMesh3& Mesh, const FEdgeLoop& Loop);
+	UE_API void BuildVertexSets(const FDynamicMesh3& Mesh);
+	UE_API void BuildJunctionVertex(FBevelVertex& Vertex, const FDynamicMesh3& Mesh);
+	UE_API void BuildTerminatorVertex(FBevelVertex& Vertex, const FDynamicMesh3& Mesh);
 
 	// Unlink phase - disconnect triangles along bevel edges/loops, and at vertices. 
 	// Vertices may expand out into multiple "wedges" depending on incoming bevel-edge topology.
 
-	void UnlinkEdges( FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
-	void UnlinkBevelEdgeInterior( FDynamicMesh3& Mesh, FBevelEdge& BevelEdge, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void UnlinkEdges( FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void UnlinkBevelEdgeInterior( FDynamicMesh3& Mesh, FBevelEdge& BevelEdge, FDynamicMeshChangeTracker* ChangeTracker);
 
-	void UnlinkLoops( FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
-	void UnlinkBevelLoop( FDynamicMesh3& Mesh, FBevelLoop& BevelLoop, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void UnlinkLoops( FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void UnlinkBevelLoop( FDynamicMesh3& Mesh, FBevelLoop& BevelLoop, FDynamicMeshChangeTracker* ChangeTracker);
 
-	void UnlinkVertices( FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
-	void UnlinkJunctionVertex(FDynamicMesh3& Mesh, FBevelVertex& BevelVertex, FDynamicMeshChangeTracker* ChangeTracker);
-	void UnlinkTerminatorVertex(FDynamicMesh3& Mesh, FBevelVertex& BevelVertex, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void UnlinkVertices( FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void UnlinkJunctionVertex(FDynamicMesh3& Mesh, FBevelVertex& BevelVertex, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void UnlinkTerminatorVertex(FDynamicMesh3& Mesh, FBevelVertex& BevelVertex, FDynamicMeshChangeTracker* ChangeTracker);
 
-	void FixUpUnlinkedBevelEdges(FDynamicMesh3& Mesh);
+	UE_API void FixUpUnlinkedBevelEdges(FDynamicMesh3& Mesh);
 
 	// Displace phase - move unlinked vertices to new positions
 
-	void DisplaceVertices(FDynamicMesh3& Mesh, double Distance);
+	UE_API void DisplaceVertices(FDynamicMesh3& Mesh, double Distance);
 
 	// Meshing phase - append quad-strips between unlinked edge spans/loops, polygons at junction vertices where required,
 	// and triangles at terminator vertices
 
 	/* Meshing functions for chamfer bevel, ie no subdivisions */
-	void CreateBevelMeshing(FDynamicMesh3& Mesh);
-	void AppendJunctionVertexPolygon(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
-	void AppendTerminatorVertexTriangle(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
-	void AppendTerminatorVertexPairQuad(FDynamicMesh3& Mesh, FBevelVertex& Vertex0, FBevelVertex& Vertex1);
-	void AppendEdgeQuads(FDynamicMesh3& Mesh, FBevelEdge& Edge);
-	void AppendLoopQuads(FDynamicMesh3& Mesh, FBevelLoop& Loop);
+	UE_API void CreateBevelMeshing(FDynamicMesh3& Mesh);
+	UE_API void AppendJunctionVertexPolygon(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
+	UE_API void AppendTerminatorVertexTriangle(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
+	UE_API void AppendTerminatorVertexPairQuad(FDynamicMesh3& Mesh, FBevelVertex& Vertex0, FBevelVertex& Vertex1);
+	UE_API void AppendEdgeQuads(FDynamicMesh3& Mesh, FBevelEdge& Edge);
+	UE_API void AppendLoopQuads(FDynamicMesh3& Mesh, FBevelLoop& Loop);
 
 	/** Meshing functions for multi-segment bevel with optional round profile */
-	void CreateBevelMeshing_Multi(FDynamicMesh3& Mesh);
-	void AppendEdgeQuads_Multi(FDynamicMesh3& Mesh, FBevelEdge& Edge);
-	void AppendLoopQuads_Multi(FDynamicMesh3& Mesh, FBevelLoop& Loop);
-	void AppendJunctionVertexPolygon_Multi(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
-	void AppendTerminatorVertexTriangles_Multi(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
-	void AppendTerminatorVertexPairQuad_Multi(FDynamicMesh3& Mesh, FBevelVertex& Vertex0, FBevelVertex& Vertex1);
-	void ApplyProfileShape_Round(FDynamicMesh3& Mesh);
-	FInterpCurveVector MakeArcSplineCurve(const FVector3d& PosA, FVector3d& NormalA, const FVector3d& PosB, FVector3d& NormalB) const;
+	UE_API void CreateBevelMeshing_Multi(FDynamicMesh3& Mesh);
+	UE_API void AppendEdgeQuads_Multi(FDynamicMesh3& Mesh, FBevelEdge& Edge);
+	UE_API void AppendLoopQuads_Multi(FDynamicMesh3& Mesh, FBevelLoop& Loop);
+	UE_API void AppendJunctionVertexPolygon_Multi(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
+	UE_API void AppendTerminatorVertexTriangles_Multi(FDynamicMesh3& Mesh, FBevelVertex& Vertex);
+	UE_API void AppendTerminatorVertexPairQuad_Multi(FDynamicMesh3& Mesh, FBevelVertex& Vertex0, FBevelVertex& Vertex1);
+	UE_API void ApplyProfileShape_Round(FDynamicMesh3& Mesh);
+	UE_API FInterpCurveVector MakeArcSplineCurve(const FVector3d& PosA, FVector3d& NormalA, const FVector3d& PosB, FVector3d& NormalB) const;
 
 
 	// Normals phase - calculate normals for new geometry
 
-	void ComputeNormals(FDynamicMesh3& Mesh);
-	void ComputeUVs(FDynamicMesh3& Mesh);
-	void ComputeMaterialIDs(FDynamicMesh3& Mesh);
+	UE_API void ComputeNormals(FDynamicMesh3& Mesh);
+	UE_API void ComputeUVs(FDynamicMesh3& Mesh);
+	UE_API void ComputeMaterialIDs(FDynamicMesh3& Mesh);
 
 private:
 	// Detect and fix any bowtie vertices in the bevel operation set
 	// Called by "Apply" (because the setup methods all operate on a const Mesh) before the actual bevel operation
-	void FixBowties(FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
+	UE_API void FixBowties(FDynamicMesh3& Mesh, FDynamicMeshChangeTracker* ChangeTracker);
 
-	void InitVertexSet(const FDynamicMesh3& Mesh, FBevelVertex& Vertex);
-	void FinalizeTerminatorVertex(const FDynamicMesh3& Mesh, FBevelVertex& Vertex);
+	UE_API void InitVertexSet(const FDynamicMesh3& Mesh, FBevelVertex& Vertex);
+	UE_API void FinalizeTerminatorVertex(const FDynamicMesh3& Mesh, FBevelVertex& Vertex);
 };
 
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

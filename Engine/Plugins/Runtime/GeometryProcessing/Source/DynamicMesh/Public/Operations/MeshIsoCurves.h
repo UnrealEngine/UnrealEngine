@@ -6,6 +6,8 @@
 #include "VectorTypes.h"
 #include "GeometryTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -31,7 +33,7 @@ struct FMeshIsoCurveSettings
 /**
  * Insert edges on a mesh along the isocurve where some scalar value function over the mesh surface crosses a specified value
  */
-class DYNAMICMESH_API FMeshIsoCurves
+class FMeshIsoCurves
 {
 public:
 
@@ -47,7 +49,7 @@ public:
 	 * @param EdgeCutFn Given the vertices of an edge and their values, return the parameter where the edge should be cut. Only called if IsoValue is crossed between ValueA and ValueB.
 	 * @param IsoValue Value at which to insert a new curve on the mesh
 	 */
-	void Cut(FDynamicMesh3& Mesh, TFunctionRef<float(int32)> VertexFn, TFunctionRef<float(int32 VertA, int32 VertB, float ValueA, float ValueB)> EdgeCutFn, float IsoValue = 0);
+	UE_API void Cut(FDynamicMesh3& Mesh, TFunctionRef<float(int32)> VertexFn, TFunctionRef<float(int32 VertA, int32 VertB, float ValueA, float ValueB)> EdgeCutFn, float IsoValue = 0);
 
 	/**
 	 * Insert new edges on the given mesh along the curve where a function over the mesh vertices, and linearly interpolated over edges, crosses a given isovalue
@@ -67,7 +69,7 @@ public:
 	}
 
 private:
-	void SplitCrossingEdges(FDynamicMesh3& Mesh, const TArray<float>& VertexValues, TSet<int32>& OnCutEdges,
+	UE_API void SplitCrossingEdges(FDynamicMesh3& Mesh, const TArray<float>& VertexValues, TSet<int32>& OnCutEdges,
 		TFunctionRef<float(int32 VIDMin, int32 VIDMax, float ValMin, float ValMax)> EdgeCutFn,
 		float IsoValue);
 };
@@ -75,3 +77,5 @@ private:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

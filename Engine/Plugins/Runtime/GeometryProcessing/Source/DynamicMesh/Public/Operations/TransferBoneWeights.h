@@ -7,6 +7,8 @@
 #include "TransformTypes.h"
 #include "BoneWeights.h" // UE::AnimationCore::MaxInlineBoneWeightCount
 
+#define UE_API DYNAMICMESH_API
+
 // Forward declarations
 class FProgressCancel;
 
@@ -85,7 +87,7 @@ namespace Geometry
 
 
 
-class DYNAMICMESH_API FTransferBoneWeights
+class FTransferBoneWeights
 {
 public:
 
@@ -216,16 +218,16 @@ public:
 	 * @note Assumes that the InSourceMesh has bone attributes, use bIgnoreBoneAttributes flag to ignore the bone 
 	 * 		 attributes and skip re-indexing.
 	 */
-	FTransferBoneWeights(const FDynamicMesh3* InSourceMesh, 
+	UE_API FTransferBoneWeights(const FDynamicMesh3* InSourceMesh, 
 					     const FName& InSourceProfileName,
 					     const FDynamicMeshAABBTree3* SourceBVH = nullptr); 
 	
-	virtual ~FTransferBoneWeights();
+	UE_API virtual ~FTransferBoneWeights();
 
 	/**
 	 * @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot.
 	 */
-	virtual EOperationValidationResult Validate();
+	UE_API virtual EOperationValidationResult Validate();
 
 	/**
      * Transfer the bone weights from the source mesh to the given target mesh and store the result in the skin weight  
@@ -240,7 +242,7 @@ public:
 	 * @note Assumes that the InOutTargetMesh has bone attributes, use bIgnoreBoneAttributes flag to ignore the bone 
 	 * 		 attributes and skip re-indexing.
 	 */
-	virtual bool TransferWeightsToMesh(FDynamicMesh3& InOutTargetMesh, const FName& InTargetProfileName);
+	UE_API virtual bool TransferWeightsToMesh(FDynamicMesh3& InOutTargetMesh, const FName& InTargetProfileName);
 
 
 	/**
@@ -254,7 +256,7 @@ public:
 	 * 
 	 * @return true if the algorithm succeeds, false if it failed to find the matching point or was canceled by the user.
 	 */
-	virtual bool TransferWeightsToPoint(UE::AnimationCore::FBoneWeights& OutWeights, 
+	UE_API virtual bool TransferWeightsToPoint(UE::AnimationCore::FBoneWeights& OutWeights, 
 										const FVector3d& InPoint, 
 										const TMap<FName, uint16>* TargetBoneToIndex = nullptr,
 										const FVector3f& InNormal = FVector3f::Zero());
@@ -283,7 +285,7 @@ public:
 protected:
 	
     /** @return if true, abort the computation. */
-	virtual bool Cancelled();
+	UE_API virtual bool Cancelled();
 	
 	/** 
 	 * Find the closest point on the surface of the source mesh and return the ID of the triangle containing it and its 
@@ -291,9 +293,11 @@ protected:
 	 * 
 	 * @return true if point is found, false otherwise
 	 */
-	bool FindClosestPointOnSourceSurface(const FVector3d& InPoint, const FTransformSRT3d& InToWorld, int32& OutTriID, FVector3d& OutBary);
+	UE_API bool FindClosestPointOnSourceSurface(const FVector3d& InPoint, const FTransformSRT3d& InToWorld, int32& OutTriID, FVector3d& OutBary);
 
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "Sampling/MeshImageBakingCache.h"
 #include "Image/ImageBuilder.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -22,7 +24,7 @@ enum class EMeshPropertyBakeType
 };
 
 
-class DYNAMICMESH_API FMeshPropertyMapBaker : public FMeshImageBaker
+class FMeshPropertyMapBaker : public FMeshImageBaker
 {
 public:
 	virtual ~FMeshPropertyMapBaker() {}
@@ -37,7 +39,7 @@ public:
 	// Compute functions
 	//
 
-	virtual void Bake() override;
+	UE_API virtual void Bake() override;
 
 	//
 	// Output
@@ -53,3 +55,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

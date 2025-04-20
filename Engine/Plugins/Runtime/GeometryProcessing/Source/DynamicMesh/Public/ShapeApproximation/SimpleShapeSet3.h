@@ -13,6 +13,8 @@
 #include "TransformTypes.h"
 #include "TransformSequence.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE {
 namespace Geometry {
@@ -35,7 +37,7 @@ ENUM_CLASS_FLAGS(ESimpleShapeType);
 /**
  * FSphereShape is a 3D sphere
  */
-class DYNAMICMESH_API FSphereShape3d
+class FSphereShape3d
 {
 public:
 	FSphere3d Sphere;
@@ -54,7 +56,7 @@ public:
 /**
  * FBoxShape is a 3D oriented box
  */
-struct DYNAMICMESH_API FBoxShape3d
+struct FBoxShape3d
 {
 	FOrientedBox3d Box;
 
@@ -72,7 +74,7 @@ struct DYNAMICMESH_API FBoxShape3d
 /**
  * FCapsuleShape is a 3D oriented capsule/sphyl
  */
-struct DYNAMICMESH_API FCapsuleShape3d
+struct FCapsuleShape3d
 {
 	FCapsule3d Capsule;
 
@@ -90,7 +92,7 @@ struct DYNAMICMESH_API FCapsuleShape3d
 /**
  * FConvexShape is a 3D convex hull, currently stored as a triangle mesh
  */
-struct DYNAMICMESH_API FConvexShape3d
+struct FConvexShape3d
 {
 	FDynamicMesh3 Mesh;
 
@@ -113,7 +115,7 @@ struct DYNAMICMESH_API FConvexShape3d
  * FLevelSetShape is a 3D signed distance function sampled on a regular grid
  */
 
-struct DYNAMICMESH_API FLevelSetShape3d
+struct FLevelSetShape3d
 {
 	FTransform3d GridTransform;
 	FDenseGrid3f Grid;
@@ -151,7 +153,7 @@ struct DYNAMICMESH_API FLevelSetShape3d
  * FSimpleShapeSet stores a set of simple geometry shapes useful for things like collision detection/etc.
  * Various functions set-processing operations are supported.
  */
-struct DYNAMICMESH_API FSimpleShapeSet3d
+struct FSimpleShapeSet3d
 {
 	TArray<FSphereShape3d> Spheres;
 	TArray<FBoxShape3d> Boxes;
@@ -165,34 +167,34 @@ struct DYNAMICMESH_API FSimpleShapeSet3d
 	/**
 	 * Append elements of another shape set
 	 */
-	void Append(const FSimpleShapeSet3d& OtherShapeSet);
+	UE_API void Append(const FSimpleShapeSet3d& OtherShapeSet);
 
 
 	/**
 	 * Append elements of another shape set with given transform applied
 	 */
-	void Append(const FSimpleShapeSet3d& OtherShapeSet, const FTransform3d& Transform);
+	UE_API void Append(const FSimpleShapeSet3d& OtherShapeSet, const FTransform3d& Transform);
 
 
 	/**
 	 * Append elements of another shape set with given transforms applied
 	 */
-	void Append(const FSimpleShapeSet3d& OtherShapeSet, const TArray<FTransform3d>& TransformSequence);
+	UE_API void Append(const FSimpleShapeSet3d& OtherShapeSet, const TArray<FTransform3d>& TransformSequence);
 
 	/**
 	 * Append elements of another shape set with given transforms applied
 	 */
-	void Append(const FSimpleShapeSet3d& OtherShapeSet, const FTransformSequence3d& TransformSequence);
+	UE_API void Append(const FSimpleShapeSet3d& OtherShapeSet, const FTransformSequence3d& TransformSequence);
 
 	/**
 	 * Remove any of the elements that are fully contained in larger elements
 	 */
-	void RemoveContainedGeometry();
+	UE_API void RemoveContainedGeometry();
 
 	/**
 	 * Sort the elements by volume and then discard all but the largest MaximumCount elements
 	 */
-	void FilterByVolume(int32 MaximumCount);
+	UE_API void FilterByVolume(int32 MaximumCount);
 
 	struct FMergeShapesSettings
 	{
@@ -207,14 +209,16 @@ struct DYNAMICMESH_API FSimpleShapeSet3d
 		bool bIgnoreInternalNegativeSpace = true;
 	};
 	// Attempt to reduce the number of simple collision shapes by merging neighboring shapes, while still optionally protecting negative space
-	bool MergeShapes(int32 MergeAboveCount, const FMergeShapesSettings& MergeSettings);
+	UE_API bool MergeShapes(int32 MergeAboveCount, const FMergeShapesSettings& MergeSettings);
 
 	/**
 	 * Transform shape elements. This will be a best-effort as if there is non-uniform scaling only Convexes can be transformed correctly
 	 */
-	void ApplyTransform(const FTransform3d& Transform);
+	UE_API void ApplyTransform(const FTransform3d& Transform);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

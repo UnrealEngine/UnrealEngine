@@ -6,6 +6,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -17,7 +19,7 @@ namespace Geometry
  * group set stored on the mesh, and then N extended group layers stored in the mesh AttributeSet.
  * This struct can represent either.
  */
-struct DYNAMICMESH_API FPolygroupLayer
+struct FPolygroupLayer
 {
 	/** If true, layer is the default FDynamicMesh3 triangle groups layer */
 	bool bIsDefaultLayer = true;
@@ -42,7 +44,7 @@ struct DYNAMICMESH_API FPolygroupLayer
 	}
 
 	/** @return true if the specified layer (default or extended) exist and is initialized on the given Mesh */
-	bool CheckExists(const FDynamicMesh3* Mesh) const;
+	UE_API bool CheckExists(const FDynamicMesh3* Mesh) const;
 };
 
 
@@ -57,7 +59,7 @@ struct DYNAMICMESH_API FPolygroupLayer
  * For consistency with FDynamicMesh3, MaxGroupID is set such that all GroupIDs are less than MaxGroupID
  *
  */
-struct DYNAMICMESH_API FPolygroupSet
+struct FPolygroupSet
 {
 	const FDynamicMesh3* Mesh = nullptr;
 	const FDynamicMeshPolygroupAttribute* PolygroupAttrib = nullptr;
@@ -65,22 +67,22 @@ struct DYNAMICMESH_API FPolygroupSet
 	int32 MaxGroupID = 0; // Note: all group IDs are less than MaxGroupID
 
 	/** Initialize a PolygroupSet for the given Mesh, and standard triangle group layer */
-	explicit FPolygroupSet(const FDynamicMesh3* MeshIn);
+	UE_API explicit FPolygroupSet(const FDynamicMesh3* MeshIn);
 
 	/** Initialize a PolygroupSet for the given Mesh, and standard triangle group layer */
-	explicit FPolygroupSet(const FDynamicMesh3* MeshIn, FPolygroupLayer GroupLayer);
+	UE_API explicit FPolygroupSet(const FDynamicMesh3* MeshIn, FPolygroupLayer GroupLayer);
 
 	/** Initialize a PolygroupSet for given Mesh and specific Polygroup attribute layer */
-	explicit FPolygroupSet(const FDynamicMesh3* MeshIn, const FDynamicMeshPolygroupAttribute* PolygroupAttribIn);
+	UE_API explicit FPolygroupSet(const FDynamicMesh3* MeshIn, const FDynamicMeshPolygroupAttribute* PolygroupAttribIn);
 
 	/** Initialize a PolygroupSet for given Mesh and specific Polygroup attribute layer, found by index. If not valid, fall back to standard triangle group layer. */
-	explicit FPolygroupSet(const FDynamicMesh3* MeshIn, int32 PolygroupLayerIndex);
+	UE_API explicit FPolygroupSet(const FDynamicMesh3* MeshIn, int32 PolygroupLayerIndex);
 
 	/** Initialize a PolygroupSet for given Mesh and specific Polygroup attribute layer, found by name. If not valid, fall back to standard triangle group layer. */
-	explicit FPolygroupSet(const FDynamicMesh3* MeshIn, FName AttribName);
+	UE_API explicit FPolygroupSet(const FDynamicMesh3* MeshIn, FName AttribName);
 
 	/** Initialize a PolygroupSet by copying an existing PolygroupSet */
-	explicit FPolygroupSet(const FPolygroupSet* CopyIn);
+	UE_API explicit FPolygroupSet(const FPolygroupSet* CopyIn);
 
 
 	/** @return Mesh this PolygroupSet references  */
@@ -134,7 +136,7 @@ struct DYNAMICMESH_API FPolygroupSet
 	/**
 	 * Calculate the current maximum PolygroupID used in the active set and store in MaxGroupID member
 	 */
-	void RecalculateMaxGroupID();
+	UE_API void RecalculateMaxGroupID();
 
 	/**
 	 * Allocate a new unused PolygroupID by incrementing the MaxGroupID member
@@ -152,3 +154,5 @@ struct DYNAMICMESH_API FPolygroupSet
 
 }	// end namespace Geometry
 }	// end namespace UE
+
+#undef UE_API

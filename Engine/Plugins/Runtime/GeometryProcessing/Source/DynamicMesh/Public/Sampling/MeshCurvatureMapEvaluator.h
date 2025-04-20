@@ -4,6 +4,8 @@
 
 #include "Sampling/MeshMapEvaluator.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -15,7 +17,7 @@ class FMeshVertexCurvatureCache;
 /**
  * A mesh evaluator for mesh curvatures.
  */
-class DYNAMICMESH_API FMeshCurvatureMapEvaluator : public FMeshMapEvaluator
+class FMeshCurvatureMapEvaluator : public FMeshMapEvaluator
 {
 public:
 	enum class ECurvatureType
@@ -55,23 +57,23 @@ public:
 
 public:
 	// Begin FMeshMapEvaluator interface
-	virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
+	UE_API virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
 
-	virtual const TArray<EComponents>& DataLayout() const override;
+	UE_API virtual const TArray<EComponents>& DataLayout() const override;
 
 	virtual EMeshMapEvaluatorType Type() const override { return EMeshMapEvaluatorType::Curvature; }
 	// End FMeshMapEvaluator interface
 
-	static void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
+	static UE_API void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
 
-	static void EvaluateDefault(float*& Out, void* EvalData);
+	static UE_API void EvaluateDefault(float*& Out, void* EvalData);
 
-	static void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
+	static UE_API void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
 
-	static void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
+	static UE_API void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
 
 	/** Populate Curvatures member if valid data has not been provided */
-	void CacheDetailCurvatures();
+	UE_API void CacheDetailCurvatures();
 
 protected:
 	// Cached data
@@ -84,13 +86,14 @@ protected:
 	FVector3f PositiveColor;
 
 protected:
-	double GetCurvature(int32 vid) const;
-	void GetColorMapRange(FVector3f& NegativeColorOut, FVector3f& ZeroColorOut, FVector3f& PositiveColorOut) const;
+	UE_API double GetCurvature(int32 vid) const;
+	UE_API void GetColorMapRange(FVector3f& NegativeColorOut, FVector3f& ZeroColorOut, FVector3f& PositiveColorOut) const;
 
 private:
-	double SampleFunction(const FCorrespondenceSample& SampleData) const;
+	UE_API double SampleFunction(const FCorrespondenceSample& SampleData) const;
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

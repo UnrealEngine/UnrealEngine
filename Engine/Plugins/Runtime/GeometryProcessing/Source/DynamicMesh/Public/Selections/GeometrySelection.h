@@ -8,6 +8,8 @@
 #include "BoxTypes.h"
 #include "DynamicMesh/InfoTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -26,7 +28,7 @@ namespace Geometry
  * Note that since the ints are unsigned, IndexConstants::InvalidID
  * is not directly representable (-1 will become positive 0xFFFFFFFF). 
  */
-struct DYNAMICMESH_API FGeoSelectionID
+struct FGeoSelectionID
 {
 	/** Topology ID, stored in upper 32 bits when packed into 64-bits */
 	uint32 TopologyID;
@@ -136,7 +138,7 @@ enum class EGeometryTopologyType
  * for efficient unique adds and removals. No assumptions are made about the values,
  * they could be (eg) mesh indices, IDs of some type, or even pointer values.
  */
-struct DYNAMICMESH_API FGeometrySelection
+struct FGeometrySelection
 {
 	/** Type of geometric element represented by this selection, if applicable */
 	EGeometryElementType ElementType = EGeometryElementType::Face;
@@ -203,7 +205,7 @@ struct DYNAMICMESH_API FGeometrySelection
  * FGeometrySelectionHitQueryConfig defines the desired settings for a "hit query" on
  * selected meshes/objects. 
  */
-struct DYNAMICMESH_API FGeometrySelectionHitQueryConfig
+struct FGeometrySelectionHitQueryConfig
 {
 	/** Type of object topology to query */
 	EGeometryTopologyType TopologyType = EGeometryTopologyType::Polygroup;
@@ -241,7 +243,7 @@ enum class EGeometrySelectionChangeType
  * to indicate what type of change should be applied to a FGeometrySelection
  * (based on additional parameters, generally)
  */
-struct DYNAMICMESH_API FGeometrySelectionUpdateConfig
+struct FGeometrySelectionUpdateConfig
 {
 	EGeometrySelectionChangeType ChangeType = EGeometrySelectionChangeType::Add;
 };
@@ -254,7 +256,7 @@ struct DYNAMICMESH_API FGeometrySelectionUpdateConfig
  * 
  * (Currently there is no way to swap the order)
  */
-struct DYNAMICMESH_API FGeometrySelectionDelta
+struct FGeometrySelectionDelta
 {
 	/**
 	 * Elements removed from a FGeometrySelection during some selection edit
@@ -274,7 +276,7 @@ struct DYNAMICMESH_API FGeometrySelectionDelta
 /**
  * 3D Bounding information for a FGeometrySelection
  */
-struct DYNAMICMESH_API FGeometrySelectionBounds
+struct FGeometrySelectionBounds
 {
 	UE::Geometry::FAxisAlignedBox3d WorldBounds = UE::Geometry::FAxisAlignedBox3d::Empty();
 };
@@ -284,7 +286,7 @@ struct DYNAMICMESH_API FGeometrySelectionBounds
  * 3D Geometry representing a FGeometrySelection, for example
  * suitable for passing to rendering code, etc
  */
-struct DYNAMICMESH_API FGeometrySelectionElements
+struct FGeometrySelectionElements
 {
 	TArray<UE::Geometry::FTriangle3d> Triangles;
 	TArray<UE::Geometry::FSegment3d> Segments;
@@ -299,7 +301,7 @@ struct DYNAMICMESH_API FGeometrySelectionElements
 };
 
 
-struct DYNAMICMESH_API FGeometrySelectionUpdateResult
+struct FGeometrySelectionUpdateResult
 {
 	bool bSelectionMissed = false;
 	bool bSelectionModified = false;
@@ -326,14 +328,14 @@ struct DYNAMICMESH_API FGeometrySelectionUpdateResult
  * to determine whether an ID is selected, rather than Selection.Contains()
  * 
  */
-class DYNAMICMESH_API FGeometrySelectionEditor
+class FGeometrySelectionEditor
 {
 public:
 	/**
 	 * Initialize the Editor with the given Selection. The
 	 * TargetSelectionIn must live longer than the FGeometrySelectionEditor
 	 */
-	void Initialize(
+	UE_API void Initialize(
 		FGeometrySelection* TargetSelectionIn,
 		const FGeometrySelectionHitQueryConfig& QueryConfigIn,
 		bool bEnableTopologyIDFiltering);
@@ -342,7 +344,7 @@ public:
 	 * Initialize the Editor with the given Selection. The
 	 * TargetSelectionIn must live longer than the FGeometrySelectionEditor
 	 */
-	void Initialize(
+	UE_API void Initialize(
 		FGeometrySelection* TargetSelectionIn,
 		bool bEnableTopologyIDFiltering);
 
@@ -361,16 +363,16 @@ public:
 	 * the ElementType or TopologyType are modified. This perhaps should be revisited as they basically
 	 * always need to be the same...
 	 */
-	void UpdateQueryConfig(const FGeometrySelectionHitQueryConfig& NewConfig, bool bEnableTopologyIDFilteringIn);
+	UE_API void UpdateQueryConfig(const FGeometrySelectionHitQueryConfig& NewConfig, bool bEnableTopologyIDFilteringIn);
 
 	/** @return true if the given ID is currently selected in the Target Selection */
-	bool IsSelected(uint64 ID) const;
+	UE_API bool IsSelected(uint64 ID) const;
 
 	/** Clear the Target Selection and return change information in DeltaOut */
-	void ClearSelection(FGeometrySelectionDelta& DeltaOut);
+	UE_API void ClearSelection(FGeometrySelectionDelta& DeltaOut);
 
 	/** Remove ID from Selection */
-	bool RemoveFromSelection(uint64 ID);
+	UE_API bool RemoveFromSelection(uint64 ID);
 
 	/** Access the Selection object this Editor is modifying */
 	const FGeometrySelection& GetSelection() const { return *TargetSelection; }
@@ -420,7 +422,7 @@ public:
 	}
 
 	/** Replace the current set of selected items with those in the NewSelection, and return change information in DeltaOut */
-	bool Replace(const FGeometrySelection& NewSelection, FGeometrySelectionDelta& DeltaOut);
+	UE_API bool Replace(const FGeometrySelection& NewSelection, FGeometrySelectionDelta& DeltaOut);
 
 
 protected:
@@ -428,7 +430,7 @@ protected:
 	FGeometrySelectionHitQueryConfig QueryConfig;
 
 	bool bEnableTopologyIDFiltering = false;
-	uint64 RemapToExistingTopologyID(uint64 ID, bool& bFoundOut) const;
+	UE_API uint64 RemapToExistingTopologyID(uint64 ID, bool& bFoundOut) const;
 };
 
 
@@ -439,7 +441,7 @@ protected:
  * only be constructed based on a parent FGeometrySelectionEditor, from which it derives it's
  * configuration, which is then how the rest of the system knows what geometry to provide as a preview/etc
  */
-class DYNAMICMESH_API FGeometrySelectionPreview : public FGeometrySelectionEditor
+class FGeometrySelectionPreview : public FGeometrySelectionEditor
 {
 public:
 	FGeometrySelection PreviewSelection;
@@ -456,3 +458,5 @@ public:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

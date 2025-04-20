@@ -12,6 +12,8 @@
 #include "DenseMatrix.h"
 #include "SparseMatrix.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -20,31 +22,31 @@ namespace Geometry
 /**
  * FConstrainedMeshUVSolver is an abstract class that implements methods for setting vertex constraints and their weights.
  */
-class DYNAMICMESH_API FConstrainedMeshUVSolver : public UE::Solvers::IConstrainedMeshUVSolver
+class FConstrainedMeshUVSolver : public UE::Solvers::IConstrainedMeshUVSolver
 {
 public:
 	typedef UE::Solvers::FUVConstraint  FUVConstraint;
 	
-	FConstrainedMeshUVSolver(const FDynamicMesh3& DynamicMesh);
+	UE_API FConstrainedMeshUVSolver(const FDynamicMesh3& DynamicMesh);
 
 	virtual ~FConstrainedMeshUVSolver() 
 	{
 	};
 
 	// Add constraint associated with given vertex id.
-	void AddConstraint(const int32 VtxId, const double Weight, const FVector2d& Pos, const bool bPostFix) override;
+	UE_API void AddConstraint(const int32 VtxId, const double Weight, const FVector2d& Pos, const bool bPostFix) override;
 
 	// Update the position of an existing constraint. Bool return if a corresponding constraint weight exists.
-	bool UpdateConstraintPosition(const int32 VtxId, const FVector2d& Position, const bool bPostFix) override;
+	UE_API bool UpdateConstraintPosition(const int32 VtxId, const FVector2d& Position, const bool bPostFix) override;
 
 	// The underlying solver will have to refactor the matrix if this is done. Bool return if a corresponding constraint position exists.
-	bool UpdateConstraintWeight(const int32 VtxId, const double Weight) override;
+	UE_API bool UpdateConstraintWeight(const int32 VtxId, const double Weight) override;
 
 	// Clear all constraints associated with this uv solver.
-	void ClearConstraints() override;
+	UE_API void ClearConstraints() override;
 
 	// Test if for constraint associated with given vertex id. 
-	bool IsConstrained(const int32 VtxId) const override;
+	UE_API bool IsConstrained(const int32 VtxId) const override;
 
 protected:
 
@@ -67,7 +69,7 @@ protected:
 /**
  * FConformalMeshUVSolver is an abstract class that implements shared methods for the constrained conformal UV solvers.
  */
-class DYNAMICMESH_API FConformalMeshUVSolver : public FConstrainedMeshUVSolver
+class FConformalMeshUVSolver : public FConstrainedMeshUVSolver
 {
 public:
 	
@@ -94,7 +96,7 @@ public:
 	 * @param OutCotangentMatrix 	(optional) If not nullptr, then store the cotangent Laplacian matrix.
 	 * @param OutAreaMatrix 		(optional) If not nullptr, then store the vector area matrix.
 	 */
-	void ConstructConformalEnergyMatrix(FSparseMatrixD& OutConfromalEnergy,
+	UE_API void ConstructConformalEnergyMatrix(FSparseMatrixD& OutConfromalEnergy,
 										const bool bInAreaWeighted = false, 
 										const double InSmallTriangleArea = SMALL_NUMBER,
 										FSparseMatrixD* OutCotangentMatrix = nullptr,
@@ -116,7 +118,7 @@ protected:
 	 * 
 	 * @param OutAreaMatrix The signed vector area matrix.
 	 */
-	void ConstructVectorAreaMatrix(FSparseMatrixD& OutAreaMatrix);
+	UE_API void ConstructVectorAreaMatrix(FSparseMatrixD& OutAreaMatrix);
 
 	
 	/**
@@ -137,7 +139,7 @@ protected:
 	 * @param InSmallTriangleArea  The "floor" for the triangle area. Triangles with areas below this value are  
 	 * 						   	   considered to be triangles with SmallTriangleArea area.
 	 */
-	void ConstructWeightedVectorAreaMatrix(FSparseMatrixD& OutAreaMatrix, 
+	UE_API void ConstructWeightedVectorAreaMatrix(FSparseMatrixD& OutAreaMatrix, 
 										   double& OutMaxArea,
 										   const double InSmallTriangleArea = SMALL_NUMBER); 
 
@@ -150,7 +152,7 @@ protected:
  * 
  * However, the energy is constructed using the formulation presented in the Spectral Conformal parameterization [Mullen 2008].
  */
-class DYNAMICMESH_API FLeastSquaresConformalMeshUVSolver : public FConformalMeshUVSolver
+class FLeastSquaresConformalMeshUVSolver : public FConformalMeshUVSolver
 {
 public:
 		
@@ -164,7 +166,7 @@ public:
 	{
 	};
 
-	virtual bool SolveUVs(const FDynamicMesh3* InMesh, TArray<FVector2d>& OutUVBuffer) override;
+	UE_API virtual bool SolveUVs(const FDynamicMesh3* InMesh, TArray<FVector2d>& OutUVBuffer) override;
 
 protected:
 	
@@ -173,7 +175,7 @@ protected:
 	 * matrix (created with ConstructConformalEnergyMatrix()) but with the rows corresponding to the constraints 
 	 * (defined by ConstraintMap) to only have one non-zero value along the diagonal (set to one).
 	 */
-	void ConstructSystemMatrices(FSparseMatrixD& OutSystemMatrix);
+	UE_API void ConstructSystemMatrices(FSparseMatrixD& OutSystemMatrix);
 	
 	/**
 	 * Solve the natural/free-boundary conformal parameterization problem defined by the given system matrix
@@ -186,7 +188,7 @@ protected:
 	 * 
 	 * @return true if the solve succeded, false otherwise.
 	 */
-	bool SolveParameterization(const FSparseMatrixD& InSystemMatrix, 
+	UE_API bool SolveParameterization(const FSparseMatrixD& InSystemMatrix, 
 							   const EMatrixSolverType InMatrixSolverType, 
 							   FColumnVectorD& OutSolution);
 };
@@ -196,7 +198,7 @@ protected:
  * FConformalMeshUVSolver computes the conformal UV map using the Spectral Conformal Parameterization [Mullen 2008] 
  * method including enforcing insensitivity to sampling irregularity extension.
  */
-class DYNAMICMESH_API FSpectralConformalMeshUVSolver : public FConformalMeshUVSolver
+class FSpectralConformalMeshUVSolver : public FConformalMeshUVSolver
 {
 public:
 
@@ -210,7 +212,7 @@ public:
 	{
 	};
 
-	virtual bool SolveUVs(const FDynamicMesh3* InMesh, TArray<FVector2d>& OutUVBuffer) override;
+	UE_API virtual bool SolveUVs(const FDynamicMesh3* InMesh, TArray<FVector2d>& OutUVBuffer) override;
 
 	
 	//
@@ -231,7 +233,7 @@ public:
 	 * 
 	 * @note resets RandomStream optional variable to avoid confusion as to which one to use.
 	 */ 
-	void SetInitialSolution(const TArray<FVector2d>& InInitialUVs);
+	UE_API void SetInitialSolution(const TArray<FVector2d>& InInitialUVs);
  
 	/**
 	 * @param InRandomStream  The stream will be used to sample random values for the initial UV solution. 
@@ -239,7 +241,7 @@ public:
 	 *
 	 * @note resets InitialUVs optional variable to avoid confusion as to which one to use.
 	 */
-	void SetInitialSolution(const FRandomStream& InRandomStream);
+	UE_API void SetInitialSolution(const FRandomStream& InRandomStream);
 
 protected: 
 
@@ -253,7 +255,7 @@ protected:
 	 * 					 		 (resp.,v-coordinate) of the boundary vertices (not including any of the internal 
 	 * 							 boundaries) and 0 otherwise. V_b is the number of the boundary vertices.
 	 */
-	void ConstructSystemMatrices(FSparseMatrixD& OutConformalEnergy, 
+	UE_API void ConstructSystemMatrices(FSparseMatrixD& OutConformalEnergy, 
 								 FSparseMatrixD& OutMatrixB, 
 								 FSparseMatrixD& OutMatrixE);
 
@@ -261,7 +263,7 @@ protected:
 	 * Solve the general eigenvalue problem to compute the UV mapping using the matrices computed in 
 	 * ConstructSystemMatrices().
 	 */
-	bool SolveParameterization(const FSparseMatrixD& InConformalEnergy,
+	UE_API bool SolveParameterization(const FSparseMatrixD& InConformalEnergy,
 							   const FSparseMatrixD& InMatrixB,
 							   const FSparseMatrixD& InMatrixE,
 							   FColumnVectorD& OutSolution);
@@ -281,3 +283,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

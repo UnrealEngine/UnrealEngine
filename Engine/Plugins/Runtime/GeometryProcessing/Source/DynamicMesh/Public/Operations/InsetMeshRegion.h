@@ -8,6 +8,8 @@
 #include "MeshRegionBoundaryLoops.h"
 #include "ProjectionTargets.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -29,7 +31,7 @@ class FDynamicMeshChangeTracker;
  *
  * Each quad of the border loop is assigned it's own normal and UVs (ie each is a separate UV-island)
  */
-class DYNAMICMESH_API FInsetMeshRegion
+class FInsetMeshRegion
 {
 public:
 
@@ -108,9 +110,9 @@ public:
 
 
 public:
-	FInsetMeshRegion(FDynamicMesh3* mesh);
+	UE_API FInsetMeshRegion(FDynamicMesh3* mesh);
 
-	virtual ~FInsetMeshRegion();
+	UE_API virtual ~FInsetMeshRegion();
 
 
 	/**
@@ -130,14 +132,16 @@ public:
 	 * Apply the Inset operation to the input mesh.
 	 * @return true if the algorithm succeeds
 	 */
-	virtual bool Apply();
+	UE_API virtual bool Apply();
 
 
 protected:
 
-	virtual bool ApplyInset(FInsetInfo& Region, FMeshNormals* UseNormals = nullptr);
+	UE_API virtual bool ApplyInset(FInsetInfo& Region, FMeshNormals* UseNormals = nullptr);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Sampling/MeshBakerCommon.h"
 #include "Image/ImageBuilder.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -27,7 +29,7 @@ enum class EMeshPropertyMapType
 /**
  * A mesh evaluator for mesh properties as color data.
  */
-class DYNAMICMESH_API FMeshPropertyMapEvaluator : public FMeshMapEvaluator
+class FMeshPropertyMapEvaluator : public FMeshMapEvaluator
 {
 public:
 	EMeshPropertyMapType Property = EMeshPropertyMapType::Normal;
@@ -37,12 +39,12 @@ public:
 	FMeshPropertyMapEvaluator() = default;
 	FMeshPropertyMapEvaluator(const FMeshPropertyMapEvaluator&) = default;
 	FMeshPropertyMapEvaluator& operator=(const FMeshPropertyMapEvaluator&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Begin FMeshMapEvaluator interface
 	virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
 
-	virtual const TArray<EComponents>& DataLayout() const override;
+	UE_API virtual const TArray<EComponents>& DataLayout() const override;
 
 	virtual EMeshMapEvaluatorType Type() const override { return EMeshMapEvaluatorType::Property; }
 	// End FMeshMapEvaluator interface
@@ -50,13 +52,13 @@ public:
 	template <bool bUseDetailNormalMap>
 	static void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
 
-	static void EvaluateDefault(float*& Out, void* EvalData);
+	static UE_API void EvaluateDefault(float*& Out, void* EvalData);
 
-	static void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
-	static void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
+	static UE_API void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
+	static UE_API void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
 
 protected:
-	FVector4f GetDefaultValue(EMeshPropertyMapType InProperty) const;
+	UE_API FVector4f GetDefaultValue(EMeshPropertyMapType InProperty) const;
 	
 	// Cached data
 	const IMeshBakerDetailSampler* DetailSampler = nullptr;
@@ -101,3 +103,4 @@ private:
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

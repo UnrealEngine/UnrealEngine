@@ -3,6 +3,8 @@
 
 #include "EdgeSpan.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -20,7 +22,7 @@ class FDynamicMesh3;
  *  where the group edges are connected by an edge at the end points.
  */
 
-class DYNAMICMESH_API FWeldEdgeSequence
+class FWeldEdgeSequence
 {
 public:
 	enum class EWeldResult
@@ -74,14 +76,14 @@ public:
 	*
 	* @return EWeldResult::OK on success
 	*/
-	EWeldResult Weld();
+	UE_API EWeldResult Weld();
 
 	/**
 	 * Helper that splits the edges in the shorter span until the spans have the same number
 	 *  of edges. Weld() will automatically do this, but this is public in case the user wants
 	 *  to equalize spans that get concatenated together before all being welded at once.
 	 */
-	static EWeldResult SplitEdgesToEqualizeSpanLengths(FDynamicMesh3& Mesh, FEdgeSpan& Span1, FEdgeSpan& Span2);
+	static UE_API EWeldResult SplitEdgesToEqualizeSpanLengths(FDynamicMesh3& Mesh, FEdgeSpan& Span1, FEdgeSpan& Span2);
 protected:
 	/**
 	* Verifies validity of input edges by ensuring they are
@@ -89,7 +91,7 @@ protected:
 	*
 	* @return EWeldResult::OK on success
 	*/
-	EWeldResult CheckInput();
+	UE_API EWeldResult CheckInput();
 
 	/**
 	* Splits largest edges of the span with fewest vertices so that
@@ -97,19 +99,21 @@ protected:
 	* 
 	* @return EWeldResult::OK on success
 	*/
-	EWeldResult SplitSmallerSpan();
+	UE_API EWeldResult SplitSmallerSpan();
 
 
 	UE_DEPRECATED(5.5, "Side triangles are handled appropriately in WeldEdgeSequence")
-	EWeldResult CheckForAndCollapseSideTriangles();
+	UE_API EWeldResult CheckForAndCollapseSideTriangles();
 
 	/**
 	* Welds edge sequence together
 	*
 	* @return EWeldResult::OK on success
 	*/
-	EWeldResult WeldEdgeSequence();
+	UE_API EWeldResult WeldEdgeSequence();
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

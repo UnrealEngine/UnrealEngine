@@ -5,6 +5,8 @@
 #include "IndexTypes.h"
 #include "Templates/Function.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -24,7 +26,7 @@ class FDynamicMesh3;
  * Generally the quad triangles will not be assumed to form any consistent pattern. This complicates some of
  * the functions however, and perhaps this assumption could be optionally provided in the future
  */
-class DYNAMICMESH_API FQuadGridPatch
+class FQuadGridPatch
 {
 public:
 	int NumVertexColsU = 0;
@@ -47,19 +49,19 @@ public:
 	/**
 	 * Initialize an Nx1 grid from a list of quads (represented as a pair of triangles) and the row of vertices on the "bottom" (ie first span)
 	 */
-	void InitializeFromQuadStrip(const FDynamicMesh3& Mesh, const TArray<FIndex2i>& SequentialQuadsIn, const TArray<int32>& FirstVertexSpan );
+	UE_API void InitializeFromQuadStrip(const FDynamicMesh3& Mesh, const TArray<FIndex2i>& SequentialQuadsIn, const TArray<int32>& FirstVertexSpan );
 
 	/**
 	 * Initialize an NxM grid from a list of quads (represented as a pair of triangles) and corresponding rows of vertices. 
 	 * For N quad-rows, there must be N+1 vertex spans. 
 	 * @return false if the input data is detected to be invalid, in this case the patch is also cleared
 	 */
-	bool InitializeFromQuadPatch(const FDynamicMesh3& Mesh, const TArray<TArray<FIndex2i>>& QuadRowsIn, const TArray<TArray<int32>>& VertexSpansIn);
+	UE_API bool InitializeFromQuadPatch(const FDynamicMesh3& Mesh, const TArray<TArray<FIndex2i>>& QuadRowsIn, const TArray<TArray<int32>>& VertexSpansIn);
 
 	/**
 	 * Reverse the order of the vertex/quad rows, ie "flip" vertically
 	 */
-	void ReverseRows();
+	UE_API void ReverseRows();
 
 	/**
 	 * Append the rows of NextPatch to the rows of the current QuadGrid.
@@ -69,14 +71,14 @@ public:
 	 * @param bChecked if true, function verifies requirements and returns false if a mismatch is detected
 	 * @return true if append succeeded
 	 */
-	bool AppendQuadPatchRows(FQuadGridPatch&& NextPatch, bool bChecked);
+	UE_API bool AppendQuadPatchRows(FQuadGridPatch&& NextPatch, bool bChecked);
 
 
 	/** @return the total number of quads in the grid */
 	int32 GetNumQuads() const { return (NumVertexRowsV-1) * (NumVertexColsU-1); }
 
 	/** @return a list of all the triangles in the grid */
-	void GetAllTriangles(TArray<int32>& AllTrianglesOut) const;
+	UE_API void GetAllTriangles(TArray<int32>& AllTrianglesOut) const;
 
 	/** 
 	 * Map a row and column index pair into a single int32. 11 Bits are available for the row, and 20 for the column 
@@ -106,7 +108,7 @@ public:
 	 * @param TriIndex the index of the triangle in the quad, only 0 and 1 are valid
 	 * @return tuple of encoded (row,column) vertex span indices, in the same ordering as the identified triangle
 	 */
-	FIndex3i GetQuadTriMappedToSpanIndices(const FDynamicMesh3& Mesh, int QuadRow, int QuadIndex, int TriIndex) const;
+	UE_API FIndex3i GetQuadTriMappedToSpanIndices(const FDynamicMesh3& Mesh, int QuadRow, int QuadIndex, int TriIndex) const;
 
 
 	/**
@@ -126,26 +128,26 @@ public:
 	/**
 	 * Return vertices in specified Column
 	 */
-	bool GetVertexColumn(int32 ColumnIndex, TArray<int32>& VerticesOut) const;
+	UE_API bool GetVertexColumn(int32 ColumnIndex, TArray<int32>& VerticesOut) const;
 
 	/**
 	 * Find column that contains vertex, or InvalidID
 	 */
-	int32 FindColumnIndex(int32 VertexID) const;
+	UE_API int32 FindColumnIndex(int32 VertexID) const;
 
 	/**
 	 * Construct a new QuadGridPatch that is a subset of the current QuadGridPatch
 	 * The values (Start|End)Quad(Row|Col) define the sub-patch, the values are inclusive,
 	 * so passing (1,2,1,2) defines a 2x2 quad patch
 	 */
-	void GetSubPatchByQuadRange(int StartQuadRow, int EndQuadRow, int StartQuadCol, int EndQuadCol, FQuadGridPatch& PatchOut ) const;
+	UE_API void GetSubPatchByQuadRange(int StartQuadRow, int EndQuadRow, int StartQuadCol, int EndQuadCol, FQuadGridPatch& PatchOut ) const;
 	
 
 	/**
 	 * Split the Columns of the QuadGridPatch into new QuadGridPatches where the columns
 	 * are grouped via the PredicateFunc. 
 	 */
-	void SplitColumnsByPredicate( 
+	UE_API void SplitColumnsByPredicate( 
 		TFunctionRef<bool(int32 QuadColumn0, int32 QuadColumn1)> PredicateFunc,
 		TArray<FQuadGridPatch>& SplitPatchesOut) const;
 	
@@ -157,7 +159,7 @@ public:
 	 * so any non-planarity of the quads is ignored.
 	 * @return unsigned opening angle in degrees in range [0,180], where 0 means quads are parallel
 	 */
-	double GetQuadOpeningAngleDeg(const FDynamicMesh3& Mesh, int32 Column0, int32 Column1, int32 Row) const;
+	UE_API double GetQuadOpeningAngleDeg(const FDynamicMesh3& Mesh, int32 Column0, int32 Column1, int32 Row) const;
 
 };
 
@@ -166,3 +168,5 @@ public:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

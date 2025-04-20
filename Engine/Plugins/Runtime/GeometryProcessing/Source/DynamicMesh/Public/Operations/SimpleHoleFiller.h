@@ -10,6 +10,8 @@
 #include "GeometryTypes.h"
 #include "MeshRegionBoundaryLoops.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -21,7 +23,7 @@ class FDynamicMesh3;
  * Fill an EdgeLoop hole with triangles.
  * Supports two fill modes, either a fan connected to a new central vertex, or a triangulation of the boundary polygon
  */
-class DYNAMICMESH_API FSimpleHoleFiller : public IHoleFiller
+class FSimpleHoleFiller : public IHoleFiller
 {
 public:
 	enum class EFillType
@@ -75,7 +77,7 @@ public:
 		return EOperationValidationResult::Ok;
 	}
 
-	bool Fill(int32 GroupID = -1) override;	
+	UE_API bool Fill(int32 GroupID = -1) override;	
 
 	/**
 	 * Updates the normals and UV's of NewTriangles. UV's are taken from VidUVMaps,
@@ -95,14 +97,16 @@ public:
 	 * @returns false if there is an error, usually if VidsToUVsMap did not have an entry
 	 *  for a needed vertex ID.
 	 */
-	bool UpdateAttributes(TArray<FMeshRegionBoundaryLoops::VidOverlayMap<FVector2f>>& VidUVMaps);
+	UE_API bool UpdateAttributes(TArray<FMeshRegionBoundaryLoops::VidOverlayMap<FVector2f>>& VidUVMaps);
 
 
 protected:
-	bool Fill_Fan(int32 NewGroupID);
-	bool Fill_EarClip(int32 NewGroupID);
+	UE_API bool Fill_Fan(int32 NewGroupID);
+	UE_API bool Fill_EarClip(int32 NewGroupID);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

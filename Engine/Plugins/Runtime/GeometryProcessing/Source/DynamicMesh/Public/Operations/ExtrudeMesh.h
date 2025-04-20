@@ -9,6 +9,8 @@
 #include "GeometryTypes.h"
 #include "MeshRegionBoundaryLoops.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -36,7 +38,7 @@ public:
  * 
  * Each quad of the border loop is assigned it's own normal and UVs (ie each is a separate UV-island)
  */
-class DYNAMICMESH_API FExtrudeMesh : public FExtrudeMeshFixLayout
+class FExtrudeMesh : public FExtrudeMeshFixLayout
 {
 public:
 
@@ -99,7 +101,7 @@ public:
 	TArray<FExtrusionInfo> Extrusions;
 
 public:
-	FExtrudeMesh(FDynamicMesh3* mesh);
+	UE_API FExtrudeMesh(FDynamicMesh3* mesh);
 
 	virtual ~FExtrudeMesh() {}
 
@@ -121,14 +123,16 @@ public:
 	 * Apply the Extrude operation to the input mesh.
 	 * @return true if the algorithm succeeds
 	 */
-	virtual bool Apply();
+	UE_API virtual bool Apply();
 
 
 
 protected:
 
-	bool ApplyExtrude(FExtrusionInfo& Region, FMeshNormals* UseNormals = nullptr);
+	UE_API bool ApplyExtrude(FExtrusionInfo& Region, FMeshNormals* UseNormals = nullptr);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

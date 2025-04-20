@@ -8,6 +8,8 @@
 #include "MeshConstraints.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -17,7 +19,7 @@ namespace Geometry
 /**
  * Utility functions for configuring a FMeshConstraints instance
  */
-class DYNAMICMESH_API FMeshConstraintsUtil
+class FMeshConstraintsUtil
 {
 public:
 
@@ -30,7 +32,7 @@ public:
 	 * @param bAllowSmoothing should we allow constrained vertices to be smoothed
 	 * @param bParallel should we run the algo in parallel
 	 */
-	static void ConstrainAllSeams(FMeshConstraints& Constraints, const FDynamicMesh3& Mesh, bool bAllowSplits, bool bAllowSmoothing, bool bParallel = true);
+	static UE_API void ConstrainAllSeams(FMeshConstraints& Constraints, const FDynamicMesh3& Mesh, bool bAllowSplits, bool bAllowSmoothing, bool bParallel = true);
 
 	/**
 	 * Constrain all attribute seams for all overlays of a mesh and different types of boundaries on the mesh
@@ -44,7 +46,7 @@ public:
 	 * @param bAllowSeamCollapse should we allow seam edges to collapse
 	 * @param bParallel should we run the algo in parallel
 	 */
-	static void ConstrainAllBoundariesAndSeams(FMeshConstraints& Constraints,
+	static UE_API void ConstrainAllBoundariesAndSeams(FMeshConstraints& Constraints,
 											   const FDynamicMesh3& Mesh,
 											   EEdgeRefineFlags MeshBoundaryConstraint,
 											   EEdgeRefineFlags GroupBoundaryConstraint,
@@ -61,7 +63,7 @@ s	 * EdgeROI that are seams, as well as vertices incident to edges in EdgeROI th
 	 * @param bAllowSplits should we allow constrained edges to be split
 	 * @param bAllowSmoothing should we allow constrained vertices to be smoothed
 	 */
-	static void ConstrainSeamsInEdgeROI(FMeshConstraints& Constraints, const FDynamicMesh3& Mesh, const TArray<int>& EdgeROI, bool bAllowSplits, bool bAllowSmoothing, bool bParallel = true);
+	static UE_API void ConstrainSeamsInEdgeROI(FMeshConstraints& Constraints, const FDynamicMesh3& Mesh, const TArray<int>& EdgeROI, bool bAllowSplits, bool bAllowSmoothing, bool bParallel = true);
 
 
 	/**
@@ -73,7 +75,7 @@ s	 * EdgeROI that are seams, as well as vertices incident to edges in EdgeROI th
 	 * @param bAllowSplits should we allow constrained edges to be split
 	 * @param bAllowSmoothing should we allow constrained vertices to be smoothed
 	 */
-	static void ConstrainROIBoundariesInEdgeROI(FMeshConstraints& Constraints, 
+	static UE_API void ConstrainROIBoundariesInEdgeROI(FMeshConstraints& Constraints, 
 		const FDynamicMesh3& Mesh, 
 		const TSet<int>& EdgeROI, 
 		const TSet<int>& TriangleROI,
@@ -161,7 +163,7 @@ s	 * EdgeROI that are seams, as well as vertices incident to edges in EdgeROI th
 	 * @param VertexConstraintB [out] vertex constraint to be updated on return
 	 * @return false if no constraint is needed for this edge
 	 */
-	static bool ConstrainEdgeBoundariesAndSeams(const int EdgeID,
+	static UE_API bool ConstrainEdgeBoundariesAndSeams(const int EdgeID,
 											    const FDynamicMesh3& Mesh,
 			                                    const EEdgeRefineFlags MeshBoundaryConstraint,
 			                                    const EEdgeRefineFlags GroupBoundaryConstraint,
@@ -188,7 +190,7 @@ s	 * EdgeROI that are seams, as well as vertices incident to edges in EdgeROI th
 	 * @param Mesh the mesh to constrain
 	 * @param CornerAngleThreshold angle threshold (in degrees) above which adjacent edges are considered a corner
 	 */
-	static void SetBoundaryConstraintsWithProjection(
+	static UE_API void SetBoundaryConstraintsWithProjection(
 		FMeshConstraints& Constraints,
 		const EBoundaryType BoundaryToConstrain,
 		const FDynamicMesh3& Mesh,
@@ -203,3 +205,5 @@ private:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

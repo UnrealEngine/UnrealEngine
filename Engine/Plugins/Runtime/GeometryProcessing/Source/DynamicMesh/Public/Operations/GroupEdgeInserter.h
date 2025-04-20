@@ -6,6 +6,8 @@
 
 #include "GroupTopology.h"
 
+#define UE_API DYNAMICMESH_API
+
 class FProgressCancel;
 
 namespace UE
@@ -19,7 +21,7 @@ class FGroupTopology;
 /**
  * Used to insert group edges and group edge loops.
  */
-class DYNAMICMESH_API FGroupEdgeInserter
+class FGroupEdgeInserter
 {
 public:
 
@@ -97,7 +99,7 @@ public:
 		TSet<int32>* ProblemGroupEdgeIDsOut = nullptr;
 	};
 
-	bool InsertEdgeLoops(const FEdgeLoopInsertionParams& Params, FOptionalOutputParams OptionalOut = FOptionalOutputParams(), FProgressCancel* Progress = nullptr);
+	UE_API bool InsertEdgeLoops(const FEdgeLoopInsertionParams& Params, FOptionalOutputParams OptionalOut = FOptionalOutputParams(), FProgressCancel* Progress = nullptr);
 
 
 	/** Point along a group edge that is used as a start/endpoint for an inserted group edge. */
@@ -155,10 +157,12 @@ public:
 		EInsertionMode Mode = EInsertionMode::Retriangulate;
 	};
 
-	bool InsertGroupEdge(FGroupEdgeInsertionParams& Params, FOptionalOutputParams OptionalOut = FOptionalOutputParams(), FProgressCancel* Progress = nullptr);
+	UE_API bool InsertGroupEdge(FGroupEdgeInsertionParams& Params, FOptionalOutputParams OptionalOut = FOptionalOutputParams(), FProgressCancel* Progress = nullptr);
 
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

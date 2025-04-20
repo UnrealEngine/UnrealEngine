@@ -8,6 +8,8 @@
 #include "Misc/Optional.h"
 #include "VectorTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 class FProgressCancel;
 
 namespace UE::Geometry
@@ -22,7 +24,7 @@ public:
 	virtual ~FExtrudeBoundaryEdgesFixLayout() = default;
 };
 
-class DYNAMICMESH_API FExtrudeBoundaryEdges : public FExtrudeBoundaryEdgesFixLayout
+class FExtrudeBoundaryEdges : public FExtrudeBoundaryEdgesFixLayout
 {
 public:
 	using FFrame3d = UE::Geometry::FFrame3d;
@@ -31,7 +33,7 @@ public:
 	// Allows vertices to adjust the extrusion distance along one of their extrusion frame
 	//  axes when trying to keep edges parallel.
 	// When using extrusion frames, vertices will be moved in the XZ plane, usually along X.
-	struct DYNAMICMESH_API FExtrudeFrame
+	struct FExtrudeFrame
 	{
 		FExtrudeFrame() {}
 
@@ -44,9 +46,9 @@ public:
 			, Scaling(ScalingIn)
 		{}
 
-		FVector3d FromFramePoint(FVector3d FramePoint) const;
+		UE_API FVector3d FromFramePoint(FVector3d FramePoint) const;
 
-		FVector3d ToFramePoint(FVector3d WorldPoint) const;
+		UE_API FVector3d ToFramePoint(FVector3d WorldPoint) const;
 
 		FFrame3d Frame;
 
@@ -111,7 +113,7 @@ public:
 	TArray<int32> NewExtrudedEids;
 
 public:
-	FExtrudeBoundaryEdges(FDynamicMesh3* mesh);
+	UE_API FExtrudeBoundaryEdges(FDynamicMesh3* mesh);
 
 	virtual ~FExtrudeBoundaryEdges() {}
 
@@ -119,7 +121,7 @@ public:
 	 * Apply the operation to the input mesh.
 	 * @return true if the algorithm succeeds
 	 */
-	virtual bool Apply(FProgressCancel* Progress);
+	UE_API virtual bool Apply(FProgressCancel* Progress);
 
 	/** 
 	 * Pairs up edges across vertices to help in extrusion frame calculation. Public because it is used by
@@ -127,7 +129,7 @@ public:
 	 * 
 	 * @return false if there is an error.
 	 */
-	static bool GetInputEdgePairings(
+	static UE_API bool GetInputEdgePairings(
 		const FDynamicMesh3& Mesh, TArray<int32>& InputEids, bool bAssignAnyBoundaryNeighborToUnmatched,
 		TArray<FNewVertSourceData>& NewVertDataOut, TMap<int32, FIndex2i>& EidToIndicesIntoNewVertsOut);
 
@@ -137,9 +139,11 @@ public:
 	 * 
 	 @return false if there is an error.
 	 */
-	static bool GetExtrudeFrame(const FDynamicMesh3& Mesh, int32 Vid,
+	static UE_API bool GetExtrudeFrame(const FDynamicMesh3& Mesh, int32 Vid,
 		int32 IncomingEid, int32 OutgoingEid, FExtrudeFrame& ExtrudeFrameOut,
 		double ScalingLimit);
 };
 
 } // end namespace UE::Geometry
+
+#undef UE_API

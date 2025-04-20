@@ -28,7 +28,7 @@ namespace Geometry
    trying to guess it here, by making some assumptions about what happens. It works for now, but
    it would better if FDynamicMeshEditor returned this information.
  */
-class DYNAMICMESH_API FMeshRegionOperator
+class FMeshRegionOperator
 {
 public:
 	FDynamicMesh3* BaseMesh;

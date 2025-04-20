@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "MatrixSolver.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -22,7 +24,7 @@ namespace Geometry
  * 
  * For sparse matrices see FSparsePowerMethod.
  */
-class DYNAMICMESH_API FPowerMethod
+class FPowerMethod
 {
 public:
 	using ScalarType = typename IMatrixSolverBase::ScalarType;
@@ -97,7 +99,7 @@ public:
 	 * @param OutEigenVector Computed eigenvector corresponding to the largest (smallest) eigen value.
 	 * @param bComputeLargest If true (false) will compute the eigen pair corresponding to the largest (smallest) eigenvalue. 
 	 */
-	virtual ESolveStatus Solve(ScalarType& OutEigenValue, RealVectorType& OutEigenVector, bool bComputeLargest = false);
+	UE_API virtual ESolveStatus Solve(ScalarType& OutEigenValue, RealVectorType& OutEigenVector, bool bComputeLargest = false);
 
 	/** The tolerance value upon reaching convergence or upon hitting the max iteration. */
 	inline ScalarType GetConvergedTolerance() 
@@ -113,10 +115,10 @@ public:
 
 protected:
 	/** Checks if we reached the convergence condition ||A*x - lambda*B*x||_Inf < Tolerance */
-	virtual bool Converged(ScalarType Lambda, const RealVectorType& EVector);
+	UE_API virtual bool Converged(ScalarType Lambda, const RealVectorType& EVector);
 	
 	/** Compute the eigenvalue corresponding to the given eigenvector using the Rayleigh Quotient: lambda = x'*A*x/x'*B*x */
-	virtual ScalarType RayleighQuotient(const RealVectorType& NormalizedEVector) const;
+	UE_API virtual ScalarType RayleighQuotient(const RealVectorType& NormalizedEVector) const;
 	
 	/** Normalize the input vector. Default is L2 normalization. */
 	virtual void Normalize(RealVectorType& EVector) const 
@@ -125,16 +127,16 @@ protected:
 	}
 
 	/** Single power iteration that computes the next approximation for the eigenvector.*/
-	virtual bool Iteration(RealVectorType& EVector, bool bComputeLargest);
+	UE_API virtual bool Iteration(RealVectorType& EVector, bool bComputeLargest);
 
 	/** 
 	 * In some cases we need to solve a linear system on every iteration. This method is called outside of the loop 
 	 * to pre-factorize any matrices used in the solve.
 	 */
-	virtual bool SetupSolver(bool bComputeLargest);
+	UE_API virtual bool SetupSolver(bool bComputeLargest);
 
 	/** Check that the input user parameters are valid and matrix operators are set */
-	virtual bool VerifyUserParameters(bool bComputeLargest) const;
+	UE_API virtual bool VerifyUserParameters(bool bComputeLargest) const;
 
 	/** Is matrix B not an identity matrix*/
 	inline bool IsGeneralProblem() const 
@@ -182,7 +184,7 @@ protected:
  * @note The MatrixOperator TFunctions capture the passed-in matrices by reference, so the lifetime of these matrices 
  * must extend through the use of the FSparsePowerMethod class methods (specifically the Solve() method).
  */
-class DYNAMICMESH_API FSparsePowerMethod : public FPowerMethod
+class FSparsePowerMethod : public FPowerMethod
 {
 public:
 
@@ -239,10 +241,12 @@ public:
      * @note InMatrix is captured by reference by all TFunctions and hence we assume that the lifetime of the
      * referenced matrix extends past the use of the OutMatrixOp.
      */
-	static void CreateSparseMatrixOperator(const FSparseMatrixD& InMatrix, 
+	static UE_API void CreateSparseMatrixOperator(const FSparseMatrixD& InMatrix, 
 										   const FMatrixHints& InHints, 
 										   MatrixOperator& OutMatrixOp);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

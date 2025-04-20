@@ -8,6 +8,8 @@
 #include "Util/IndexUtil.h"
 #include "Containers/BitArray.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -18,7 +20,7 @@ class FGroupTopology;
 /**
  * FGroupTopologySelection represents a set of selected elements of a FGroupTopology
  */
-struct DYNAMICMESH_API FGroupTopologySelection
+struct FGroupTopologySelection
 {
 	TSet<int32> SelectedGroupIDs;
 	TSet<int32> SelectedCornerIDs;
@@ -146,12 +148,12 @@ private:
  * indices into the internal Corners and Edges arrays. However references to "GroupID"
  * refer to the actual group IDs in FDynamicMesh (not an index into Groups).
  */
-class DYNAMICMESH_API FGroupTopology
+class FGroupTopology
 {
 public:
 	FGroupTopology() {}
-	FGroupTopology(const FDynamicMesh3* Mesh, bool bAutoBuild);
-	FGroupTopology(const FDynamicMesh3* Mesh, const FDynamicMeshPolygroupAttribute* GroupLayer, bool bAutoBuild);
+	UE_API FGroupTopology(const FDynamicMesh3* Mesh, bool bAutoBuild);
+	UE_API FGroupTopology(const FDynamicMesh3* Mesh, const FDynamicMeshPolygroupAttribute* GroupLayer, bool bAutoBuild);
 
 	//~ If we allow deprecation warnings, we'll get a warning in destructor and assignment operator 
 	//~ about CornerVerticesFlags (which we deprecated here) whenever it's copied or destroyed.
@@ -166,7 +168,7 @@ public:
 	 * a new cloned mesh. If the given mesh is not cloned, the topology will no
 	 * longer be consistent.
 	 */
-	void RetargetOnClonedMesh(const FDynamicMesh3* Mesh);
+	UE_API void RetargetOnClonedMesh(const FDynamicMesh3* Mesh);
 
 	const FDynamicMesh3* GetMesh() const 
 	{ 
@@ -177,7 +179,7 @@ public:
 	 * Build the group topology graph.
 	 * @return true on success, false if there was an error
 	 */
-	virtual bool RebuildTopology();
+	UE_API virtual bool RebuildTopology();
 
 	/**
 	 * Optional function that will add extra corners (in addition to the ones that are always placed at junctures
@@ -200,7 +202,7 @@ public:
 	 * the topology with a particular group of extra corners during client undo/redo operations where the behavior
 	 * of ShouldAddExtraCornerAtVert may have changed in the interim.
 	 */
-	virtual bool RebuildTopologyWithSpecificExtraCorners(const TSet<int32>& ExtraCornerVids);
+	UE_API virtual bool RebuildTopologyWithSpecificExtraCorners(const TSet<int32>& ExtraCornerVids);
 
 	/** 
 	 * Adjacency of Per-Triangle integers are what define the triangle groups.
@@ -217,7 +219,7 @@ public:
 	/**
 	 * FCorner is a "corner" in the group topology, IE a vertex where 3+ groups meet.
 	 */
-	struct DYNAMICMESH_API FCorner
+	struct FCorner
 	{
 		/** Mesh Vertex ID */
 		int VertexID;		
@@ -229,7 +231,7 @@ public:
 	TArray<FCorner> Corners;
 
 	/** A Group is bounded by closed loops of FGroupEdge elements. A FGroupBoundary is one such loop. */
-	struct DYNAMICMESH_API FGroupBoundary
+	struct FGroupBoundary
 	{
 		/** Ordered list of edges forming this boundary */
 		TArray<int> GroupEdges;
@@ -240,7 +242,7 @@ public:
 	};
 
 	/** FGroup is a set of connected triangles with the same GroupID */
-	struct DYNAMICMESH_API FGroup
+	struct FGroup
 	{
 		/** GroupID for this group */
 		int GroupID;
@@ -263,7 +265,7 @@ public:
 	 * 
 	 * FGroupEdge instances are *shared* between the two FGroups on either side, via FGroupBoundary.
 	 */
-	struct DYNAMICMESH_API FGroupEdge
+	struct FGroupEdge
 	{
 		/** Groups adjoinging this edge, sorted by increasing value if both present, otherwise the second element may be InvalidID (if boundary edge). */
 		FIndex2i Groups;
@@ -281,7 +283,7 @@ public:
 		}
 
 		/** @return true if any vertex in the Span is in the Vertices set*/
-		bool IsConnectedToVertices(const TSet<int>& Vertices) const;
+		UE_API bool IsConnectedToVertices(const TSet<int>& Vertices) const;
 	};
 
 	/** List of Edges in the topology graph (each edge connects two corners/nodes) */
@@ -290,77 +292,77 @@ public:
 
 
 	/** @return the mesh vertex ID for the given Corner ID */
-	int GetCornerVertexID(int CornerID) const;
+	UE_API int GetCornerVertexID(int CornerID) const;
 
 	/** @return the Group ID for a given Vertex ID, or InvalidID if vertex is not a group corner */
-	int32 GetCornerIDFromVertexID(int32 VertexID) const;
+	UE_API int32 GetCornerIDFromVertexID(int32 VertexID) const;
 
 	/** @return the FGroup for the given GroupID, or nullptr if not found */
-	const FGroup* FindGroupByID(int GroupID) const;
+	UE_API const FGroup* FindGroupByID(int GroupID) const;
 	/** @return the list of triangles in the given GroupID, or empty list if not found */
 	const TArray<int>& GetGroupFaces(int GroupID) const { return GetGroupTriangles(GroupID); }
 	/** @return the list of triangles in the given GroupID, or empty list if not found */
-	const TArray<int>& GetGroupTriangles(int GroupID) const;
+	UE_API const TArray<int>& GetGroupTriangles(int GroupID) const;
 	/** @return the list of neighbour GroupIDs for the given GroupID, or empty list if not found */
-	const TArray<int>& GetGroupNbrGroups(int GroupID) const;
+	UE_API const TArray<int>& GetGroupNbrGroups(int GroupID) const;
 
 	/** @return true if the mesh edge identified by FMeshTriEdgeID is a group boundary edge */
-	bool IsGroupEdge(FMeshTriEdgeID TriEdgeID, bool bIncludeMeshBoundary = false) const; 
+	UE_API bool IsGroupEdge(FMeshTriEdgeID TriEdgeID, bool bIncludeMeshBoundary = false) const; 
 	/** @return the ID of the FGroupEdge that contains the given Mesh Edge ID*/
-	int FindGroupEdgeID(int MeshEdgeID) const;
+	UE_API int FindGroupEdgeID(int MeshEdgeID) const;
 	/** @return the ID of the FGroupEdge that contains the given Mesh Edge ID */
-	int FindGroupEdgeID(FMeshTriEdgeID FMeshTriEdgeID) const;
+	UE_API int FindGroupEdgeID(FMeshTriEdgeID FMeshTriEdgeID) const;
 	/** @return the list of vertices of a FGroupEdge identified by the GroupEdgeID */
-	const TArray<int>& GetGroupEdgeVertices(int GroupEdgeID) const;
+	UE_API const TArray<int>& GetGroupEdgeVertices(int GroupEdgeID) const;
 	/** @return the list of edges of a FGroupEdge identified by the GroupEdgeID */
-	const TArray<int>& GetGroupEdgeEdges(int GroupEdgeID) const;
+	UE_API const TArray<int>& GetGroupEdgeEdges(int GroupEdgeID) const;
 
 	/** Add the groups connected to the given GroupEdgeID to the GroupsOut list. This is not the either-side pair, but the set of groups on the one-ring of each connected corner. */
-	void FindEdgeNbrGroups(int GroupEdgeID, TArray<int>& GroupsOut) const;
+	UE_API void FindEdgeNbrGroups(int GroupEdgeID, TArray<int>& GroupsOut) const;
 	/** Add the groups connected to all the GroupEdgeIDs to the GroupsOut list. This is not the either-side pair, but the set of groups on the one-ring of each connected corner. */
-	void FindEdgeNbrGroups(const TArray<int>& GroupEdgeIDs, TArray<int>& GroupsOut) const;
+	UE_API void FindEdgeNbrGroups(const TArray<int>& GroupEdgeIDs, TArray<int>& GroupsOut) const;
 
 	/** Add the edges connected to the given GroupEdgeID to the EdgesOut list. This is somewhat expensive. */
-	void FindEdgeNbrEdges(int GroupEdgeID, TArray<int>& EdgesOut) const;
+	UE_API void FindEdgeNbrEdges(int GroupEdgeID, TArray<int>& EdgesOut) const;
 
 	/** @return true if the FGroupEdge identified by the GroupEdgeID is on the mesh boundary */
-	bool IsBoundaryEdge(int32 GroupEdgeID) const;
+	UE_API bool IsBoundaryEdge(int32 GroupEdgeID) const;
 	/** @return true if group edge is a "simple" edge, meaning it only has one mesh edge */
-	bool IsSimpleGroupEdge(int32 GroupEdgeID) const;
+	UE_API bool IsSimpleGroupEdge(int32 GroupEdgeID) const;
 
 	/** @return true if the FGroupEdge identified by the GroupEdgeID is an isolated loop (ie not connected to any other edges) */
-	bool IsIsolatedLoop(int32 GroupEdgeID) const;
+	UE_API bool IsIsolatedLoop(int32 GroupEdgeID) const;
 
 	/** @return arc length of edge, and optionally accumulated arclength distances for each edge vertex */
-	double GetEdgeArcLength(int32 GroupEdgeID, TArray<double>* PerVertexLengthsOut = nullptr) const;
+	UE_API double GetEdgeArcLength(int32 GroupEdgeID, TArray<double>* PerVertexLengthsOut = nullptr) const;
 
 	/** @return arclength midpoint of edge, and optionally arclength info */
-	FVector3d GetEdgeMidpoint(int32 GroupEdgeID, double* ArcLengthOut = nullptr, TArray<double>* PerVertexLengthsOut = nullptr) const;
+	UE_API FVector3d GetEdgeMidpoint(int32 GroupEdgeID, double* ArcLengthOut = nullptr, TArray<double>* PerVertexLengthsOut = nullptr) const;
 
 	/** @return average position of edge (may not be on edge for curved edges) */
-	FVector3d GetEdgeAveragePosition(int32 GroupEdgeID) const;
+	UE_API FVector3d GetEdgeAveragePosition(int32 GroupEdgeID) const;
 
 	/** Add all the groups connected to the given Corner to the GroupsOut list */
-	void FindCornerNbrGroups(int CornerID, TArray<int>& GroupsOut) const;
+	UE_API void FindCornerNbrGroups(int CornerID, TArray<int>& GroupsOut) const;
 	/** Add all the groups connected to the given Corners to the GroupsOut list */
-	void FindCornerNbrGroups(const TArray<int>& CornerIDs, TArray<int>& GroupsOut) const;
+	UE_API void FindCornerNbrGroups(const TArray<int>& CornerIDs, TArray<int>& GroupsOut) const;
 
 	/**
 	 * Helper that iterates over the group edges neighboring a particular corner.
 	 * @param ReturnTrueToContinue Function to call on all the group edges, which should return
 	 *  true if it wants iteration to continue, and false if it wants to exit early.
 	 */
-	void ForCornerNbrEdges(int CornerID, TFunctionRef<bool(int32 EdgeID)> ReturnTrueToContinue) const;
+	UE_API void ForCornerNbrEdges(int CornerID, TFunctionRef<bool(int32 EdgeID)> ReturnTrueToContinue) const;
 
 	/** Add all the Edges connected to the given Corner to the EdgesOut list. This is somewhat expensive as there is no connection from Corners to Edges, must iterate over adjacent faces */
-	void FindCornerNbrEdges(int CornerID, TArray<int>& EdgesOut) const;
+	UE_API void FindCornerNbrEdges(int CornerID, TArray<int>& EdgesOut) const;
 	/** Add all the Corners connected to the given Corner to the EdgesOut list. This is somewhat expensive as there is no connection from Corners to Corners, must iterate over adjacent faces/edges */
-	void FindCornerNbrCorners(int CornerID, TArray<int>& CornersOut) const;
+	UE_API void FindCornerNbrCorners(int CornerID, TArray<int>& CornersOut) const;
 
 	/** Add all the groups connected to the given Mesh Vertex to the GroupsOut list */
-	void FindVertexNbrGroups(int VertexID, TArray<int>& GroupsOut ) const;
+	UE_API void FindVertexNbrGroups(int VertexID, TArray<int>& GroupsOut ) const;
 	/** Add all the groups connected to the given Mesh Vertices to the GroupsOut list */
-	void FindVertexNbrGroups(const TArray<int>& VertexIDs, TArray<int>& GroupsOut) const;
+	UE_API void FindVertexNbrGroups(const TArray<int>& VertexIDs, TArray<int>& GroupsOut) const;
 
 	/**
 	 * Call EdgeFunc for each boundary edge of the given Group  (no order defined). 
@@ -417,36 +419,36 @@ public:
 	}
 
 	/** Add all the vertices of the given GroupID to the Vertices set */
-	void CollectGroupVertices(int GroupID, TSet<int>& Vertices) const;
+	UE_API void CollectGroupVertices(int GroupID, TSet<int>& Vertices) const;
 	/** Add all the group boundary vertices of the given GroupID to the Vertices set */
-	void CollectGroupBoundaryVertices(int GroupID, TSet<int>& Vertices) const;
+	UE_API void CollectGroupBoundaryVertices(int GroupID, TSet<int>& Vertices) const;
 
 	/** 
 	 * Calculate tangent of group edge, as direction from start to end endpoints
 	 * @return false if edge is degenerate or start == end 
 	 */
-	bool GetGroupEdgeTangent(int GroupEdgeID, FVector3d& TangentOut) const;
+	UE_API bool GetGroupEdgeTangent(int GroupEdgeID, FVector3d& TangentOut) const;
 
 	/**
 	 * @return a 3D frame for the given group. Based on centroid of triangle centroids, so does not necessarily lie on group surface.
 	 */
-	FFrame3d GetGroupFrame(int32 GroupID) const;
+	UE_API FFrame3d GetGroupFrame(int32 GroupID) const;
 
 	/**
 	 * @return a 3D frame for the given selection
 	 */
-	FFrame3d GetSelectionFrame(const FGroupTopologySelection& Selection, FFrame3d* InitialLocalFrame = nullptr) const;
+	UE_API FFrame3d GetSelectionFrame(const FGroupTopologySelection& Selection, FFrame3d* InitialLocalFrame = nullptr) const;
 
 	/**
 	 * @return A Bounding Box for the vertices of the current selection, with TransformFunc applied
 	 */
-	FAxisAlignedBox3d GetSelectionBounds(const FGroupTopologySelection& Selection, TFunctionRef<FVector3d(const FVector3d&)> TransformFunc) const;
+	UE_API FAxisAlignedBox3d GetSelectionBounds(const FGroupTopologySelection& Selection, TFunctionRef<FVector3d(const FVector3d&)> TransformFunc) const;
 
 
 	/**
 	 * Get the set of selected triangles for a given GroupTopologySelection
 	 */
-	void GetSelectedTriangles(const FGroupTopologySelection& Selection, TArray<int32>& Triangles) const;
+	UE_API void GetSelectedTriangles(const FGroupTopologySelection& Selection, TArray<int32>& Triangles) const;
 
 	/**
 	 * Helper function for use with ShouldAddExtraCornerAtVert. Checks that the dot product of the two mesh edge
@@ -456,7 +458,7 @@ public:
 	 * @param DotThreshold Threshold usually set equal to FMathd::Cos(ThresholdDegrees * FMathd::DegToRad). The
 	 *   parameter is not degrees just to avoid that calculation on each invocation.
 	 */ 
-	static bool IsEdgeAngleSharp(const FDynamicMesh3* Mesh, int32 SharedVid, const FIndex2i& AttachedGroupEdgeEids, double DotThreshold);
+	static UE_API bool IsEdgeAngleSharp(const FDynamicMesh3* Mesh, int32 SharedVid, const FIndex2i& AttachedGroupEdgeEids, double DotThreshold);
 
 protected:
 	const FDynamicMesh3* Mesh = nullptr;
@@ -477,7 +479,7 @@ protected:
 	 *  use the topology structures.
 	 */
 	UE_DEPRECATED(5.1, "Use ShouldVertBeCorner instead.")
-	virtual bool IsCornerVertex(int VertexID) const;
+	UE_API virtual bool IsCornerVertex(int VertexID) const;
 
 	/**
 	 * Return true if the given vertex should be a corner based on the number of adjoining group edges or based on
@@ -486,14 +488,14 @@ protected:
 	 * @param bIsExtraCornerOut Set to true if the vertex didn't have 3 or more group adjoining edges, but was forced
 	 *  to be a corner by ShouldAddExtraCornerAtVert.
 	 */
-	virtual bool ShouldVertBeCorner(int VertexID, bool* bIsExtraCornerOut = nullptr) const;
+	UE_API virtual bool ShouldVertBeCorner(int VertexID, bool* bIsExtraCornerOut = nullptr) const;
 
 	/** Return false if we had a problem finding group boundaries */
 	UE_DEPRECATED(5.1, "Use GenerateBoundaryAndGroupEdges instead.")
 	bool ExtractGroupEdges(FGroup& Group) { return false; }
 
 	// Generates group edges and boundary structs for given group. Returns false if failed to find group boundaries.
-	bool GenerateBoundaryAndGroupEdges(FGroup& Group, TMap<int32, int32>& GroupEdgeMinEidToGroupEdgeID, TBitArray<>& VertCheckedForCorner);
+	UE_API bool GenerateBoundaryAndGroupEdges(FGroup& Group, TMap<int32, int32>& GroupEdgeMinEidToGroupEdgeID, TBitArray<>& VertCheckedForCorner);
 
 	UE_DEPRECATED(5.1, "Use MakeEdgeGroupsPair instead. The returned pair cannot uniquely identify a group edge.")
 	inline FIndex2i MakeEdgeID(int MeshEdgeID) const { return MakeEdgeGroupsPair(MeshEdgeID); }
@@ -506,7 +508,7 @@ protected:
 	UE_DEPRECATED(5.1, "Group edges cannot be uniquely identified by a group pair.")
 	int FindExistingGroupEdge(int GroupID, int OtherGroupID, int FirstVertexID, int SecondVertexID) { return 0; }
 
-	void GetAllVertexGroups(int32 VertexID, TArray<int32>& GroupsOut) const;
+	UE_API void GetAllVertexGroups(int32 VertexID, TArray<int32>& GroupsOut) const;
 };
 
 FIndex2i FGroupTopology::MakeEdgeGroupsPair(int MeshEdgeID) const
@@ -545,13 +547,13 @@ bool FGroupTopologySelection::IsSelectedTriangle(const FDynamicMesh3* Mesh, cons
  * This allows algorithms to be written against FGroupTopology that will also work per-triangle.
  * (However, there is enormous overhead to doing it this way!)
  */
-class DYNAMICMESH_API FTriangleGroupTopology : public FGroupTopology
+class FTriangleGroupTopology : public FGroupTopology
 {
 public:
 	FTriangleGroupTopology() {}
-	FTriangleGroupTopology(const FDynamicMesh3* Mesh, bool bAutoBuild);
+	UE_API FTriangleGroupTopology(const FDynamicMesh3* Mesh, bool bAutoBuild);
 
-	virtual bool RebuildTopology() override;
+	UE_API virtual bool RebuildTopology() override;
 
 	virtual int GetGroupID(int TriangleID) const override
 	{
@@ -563,3 +565,4 @@ public:
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

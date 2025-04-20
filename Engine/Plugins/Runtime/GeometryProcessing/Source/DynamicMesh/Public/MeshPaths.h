@@ -5,6 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "EdgeSpan.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -15,7 +17,7 @@ namespace Geometry
   * We do not distinguish betweens spans and loops -- if the input set of edges forms a loop, it will create an FEdgeSpan with those edges.
   * If the input edges do not form loops, then paths will begin/end at vertices incident on 1 or >2 of the given edges (e.g. "dead ends" or "intersections" of paths.)
   */
-class DYNAMICMESH_API FMeshPaths
+class FMeshPaths
 {
 public:
 
@@ -32,7 +34,7 @@ public:
 	TArray<FEdgeSpan> Spans;
 
 	// Find connected simple paths made up of edges in the input Edges structure
-	bool Compute();
+	UE_API bool Compute();
 
 private:
 
@@ -45,9 +47,11 @@ private:
 	 * Consider only edges incident on CrossedVertex, which is the vertex belonging to CurrentEdge that is not FromVertex.
 	 * Do not consider an adjacent edge if CrossedVertex is incident on more than 2 input Edges (i.e. we've hit a corner).
 	 */
-	int GetNextEdge(int CurrentEdge, int FromVertex, int& CrossedVertex) const;
+	UE_API int GetNextEdge(int CurrentEdge, int FromVertex, int& CrossedVertex) const;
 
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

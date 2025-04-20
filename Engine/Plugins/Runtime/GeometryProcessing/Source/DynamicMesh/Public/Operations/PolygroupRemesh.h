@@ -17,6 +17,8 @@
 
 #include "Util/ProgressCancel.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -34,7 +36,7 @@ public:
  * PolygroupRemesh -- remesh only considering polygroup features (topological corners and bends on polygroup edges)
  * This can help clean up low poly meshes that have extra vertices along straight edges e.g. after mesh Boolean operations
  */
-class DYNAMICMESH_API FPolygroupRemesh : public FPolygroupRemeshFixLayout
+class FPolygroupRemesh : public FPolygroupRemeshFixLayout
 {
 public:
 
@@ -83,7 +85,7 @@ public:
 	 * on the positive side of the cutting plane.
 	 * @return true if operation succeeds
 	 */
-	bool Compute();
+	UE_API bool Compute();
 
 protected:
 	/** If this returns true, abort computation.  */
@@ -97,3 +99,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

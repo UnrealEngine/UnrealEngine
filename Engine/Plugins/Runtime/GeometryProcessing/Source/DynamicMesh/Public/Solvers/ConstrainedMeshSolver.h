@@ -16,7 +16,7 @@ namespace UE
 		/**
 		 * Interface to a index-based deformation solver for a 3D mesh vertex set that supports weighted point constraints.
 		 */
-		class DYNAMICMESH_API IConstrainedMeshSolver
+		class IConstrainedMeshSolver
 		{
 		public:
 
@@ -57,7 +57,7 @@ namespace UE
 		 * Extension of IConstrainedMeshSolver that supports manipulating the underlying Laplacian vectors
 		 * used in Laplacian-based Deformation Solvers.
 		 */
-		class DYNAMICMESH_API IConstrainedLaplacianMeshSolver : public IConstrainedMeshSolver
+		class IConstrainedLaplacianMeshSolver : public IConstrainedMeshSolver
 		{
 		public:
 			virtual ~IConstrainedLaplacianMeshSolver() {}
@@ -70,7 +70,7 @@ namespace UE
 		/**
 		 * Interface to a index-based UV solver for a 3D triangle mesh that supports weighted point constraints.
 		 */
-		class DYNAMICMESH_API IConstrainedMeshUVSolver
+		class IConstrainedMeshUVSolver
 		{
 		public:
 

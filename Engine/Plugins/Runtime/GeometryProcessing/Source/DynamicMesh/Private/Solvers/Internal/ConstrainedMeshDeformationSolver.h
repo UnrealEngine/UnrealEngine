@@ -13,6 +13,8 @@
 
 #include "MatrixBase.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -29,26 +31,26 @@ namespace Geometry
  *
  * Both the Laplacian weighting scheme/type and The Sparse Matrix Solver type are configurable.
  */
-class DYNAMICMESH_API FConstrainedMeshDeformationSolver : public UE::Solvers::IConstrainedMeshSolver
+class FConstrainedMeshDeformationSolver : public UE::Solvers::IConstrainedMeshSolver
 {
 public:
 	typedef UE::Solvers::FPositionConstraint  FConstraintPosition;
 
-	FConstrainedMeshDeformationSolver(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme, const EMatrixSolverType MatrixSolverType);
-	virtual ~FConstrainedMeshDeformationSolver();
+	UE_API FConstrainedMeshDeformationSolver(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme, const EMatrixSolverType MatrixSolverType);
+	UE_API virtual ~FConstrainedMeshDeformationSolver();
 
 	// Create the solver using a generic mesh type. Assume uniform weight scheme.
 	template<typename MeshType>
 	FConstrainedMeshDeformationSolver(const MeshType& Mesh, const EMatrixSolverType MatrixSolverType);
 
 	// Add constraint associated with given vertex id.  Boundary vertices will be ignored
-	void AddConstraint(const int32 VtxId, const double Weight, const FVector3d& Pos, const bool bPostFix) override;
+	UE_API void AddConstraint(const int32 VtxId, const double Weight, const FVector3d& Pos, const bool bPostFix) override;
 
 	// Update the position of an existing constraint.  Bool return if a corresponding constraint weight exists. Boundary vertices will be ignored (and return false).  
-	bool UpdateConstraintPosition(const int32 VtxId, const FVector3d& Position, const bool bPostFix) override;
+	UE_API bool UpdateConstraintPosition(const int32 VtxId, const FVector3d& Position, const bool bPostFix) override;
 
 	// The underlying solver will have to refactor the matrix if this is done. Bool return if a corresponding constraint position exists. Boundary vertices will be ignored (and return false).  
-	bool UpdateConstraintWeight(const int32 VtxId, const double Weight) override;
+	UE_API bool UpdateConstraintWeight(const int32 VtxId, const double Weight) override;
 
 	// Clear all constraints associated with this smoother
 	void ClearConstraints() override { FConstrainedMeshDeformationSolver::ClearConstraintPositions(); FConstrainedMeshDeformationSolver::ClearConstraintWeights(); }
@@ -59,21 +61,21 @@ public:
 
 
 	// Test if for constraint associated with given vertex id. Will return false for any boundary vert.
-	bool IsConstrained(const int32 VtxId) const override;
+	UE_API bool IsConstrained(const int32 VtxId) const override;
 
 	virtual bool Deform(TArray<FVector3d>& PositionBuffer) override { return false; }
 
 	// Sync constraints with internal solver.  If in the process any internal matrix factoring is dirty, it will be rebuilt.
 	// Note: this is called from within the Deform() method.   Only call this method if you want to trigger the matrix refactor yourself.
-	void UpdateSolverConstraints();
+	UE_API void UpdateSolverConstraints();
 
 
 
 public:
 	// these only apply to iterative solvers
 
-	bool SetMaxIterations(int32 MaxIterations);
-	bool SetTolerance(double Tol);
+	UE_API bool SetMaxIterations(int32 MaxIterations);
+	UE_API bool SetTolerance(double Tol);
 
 
 protected:
@@ -143,15 +145,15 @@ protected:
 
 	//void UpdateMeshWithConstraints();
 	// Respect any bPostFix constraints by moving those vertices to position defined by said constraint.
-	void UpdateWithPostFixConstraints(FSOAPositions& PositionalVector) const;
+	UE_API void UpdateWithPostFixConstraints(FSOAPositions& PositionalVector) const;
 
 
 	// converts the positionalvector to a TArray<FVector3d> where the offset in the array is implicitly the
 	// VtxId in the mesh, and not ness the matrix row id
 	// NB: the resulting array is treated as sparse and may have un-initialized elements.
-	bool CopyInternalPositions(const FSOAPositions& PositionalVector, TArray<FVector3d>& LinearArray) const;
+	UE_API bool CopyInternalPositions(const FSOAPositions& PositionalVector, TArray<FVector3d>& LinearArray) const;
 
-	bool CopyBoundaryPositions(TArray<FVector3d>& LinearArray) const;
+	UE_API bool CopyBoundaryPositions(TArray<FVector3d>& LinearArray) const;
 
 
 protected:
@@ -210,36 +212,36 @@ FConstrainedMeshDeformationSolver::FConstrainedMeshDeformationSolver(const MeshT
  *
  * Voronoi-Area Clamped Cotangent weights are used for the Laplacian, and an LU Sover
  */
-class DYNAMICMESH_API FSoftMeshDeformationSolver : public UE::Solvers::IConstrainedLaplacianMeshSolver
+class FSoftMeshDeformationSolver : public UE::Solvers::IConstrainedLaplacianMeshSolver
 {
 public:
 	typedef UE::Solvers::FPositionConstraint  FPositionConstraint;
 
-	FSoftMeshDeformationSolver(const FDynamicMesh3& DynamicMesh);
-	virtual ~FSoftMeshDeformationSolver();
+	UE_API FSoftMeshDeformationSolver(const FDynamicMesh3& DynamicMesh);
+	UE_API virtual ~FSoftMeshDeformationSolver();
 
 	//
 	// IConstrainedMeshSolver API
 	//
 
 	// Add constraint associated with given vertex id.  Boundary vertices will be ignored
-	void AddConstraint(const int32 VtxId, const double Weight, const FVector3d& Position, const bool bPostFix) override;
+	UE_API void AddConstraint(const int32 VtxId, const double Weight, const FVector3d& Position, const bool bPostFix) override;
 
 	// Update the position of an existing constraint.  Bool return if a corresponding constraint weight exists. Boundary vertices will be ignored (and return false).  
-	bool UpdateConstraintPosition(const int32 VtxId, const FVector3d& Position, const bool bPostFix) override;
+	UE_API bool UpdateConstraintPosition(const int32 VtxId, const FVector3d& Position, const bool bPostFix) override;
 
 	// The underlying solver will have to refactor the matrix if this is done. Bool return if a corresponding constraint position exists. Boundary vertices will be ignored (and return false).  
-	bool UpdateConstraintWeight(const int32 VtxId, const double Weight) override;
+	UE_API bool UpdateConstraintWeight(const int32 VtxId, const double Weight) override;
 
 	// Clear all constraints associated with this smoother
-	void ClearConstraints() override;
+	UE_API void ClearConstraints() override;
 
 	// do not support these
 	void ClearConstraintWeights() override { check(false); }
 	void ClearConstraintPositions() override { check(false); }
 
 	// Test if for constraint associated with given vertex id. Will return false for any boundary vert.
-	bool IsConstrained(const int32 VtxId) const override;
+	UE_API bool IsConstrained(const int32 VtxId) const override;
 
 	virtual bool Deform(TArray<FVector3d>& PositionBuffer) override { return false;	}
 
@@ -250,14 +252,14 @@ public:
 
 
 	// Update global scale applied to Laplacian vectors before solve.
-	virtual void UpdateLaplacianScale(double UniformScale);
+	UE_API virtual void UpdateLaplacianScale(double UniformScale);
 
 
 public:
 
 	// Sync constraints with internal solver.  If in the process any internal matrix factoring is dirty, it will be rebuilt.
 	// Note: this is called from within the Deform() method.   Only call this method if you want to trigger the matrix refactor yourself.
-	void UpdateSolverConstraints();
+	UE_API void UpdateSolverConstraints();
 
 
 protected:
@@ -276,10 +278,12 @@ protected:
 	TUniquePtr<FConstrainedSolver> ConstrainedSolver;
 
 	double LaplacianScale = 1.0;
-	bool HasLaplacianScale() const;
-	double GetLaplacianScale(int32 LinearVtxIndex) const;
+	UE_API bool HasLaplacianScale() const;
+	UE_API double GetLaplacianScale(int32 LinearVtxIndex) const;
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

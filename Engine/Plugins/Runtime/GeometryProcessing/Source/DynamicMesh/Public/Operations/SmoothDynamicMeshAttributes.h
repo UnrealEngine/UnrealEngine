@@ -6,6 +6,8 @@
 #include "Containers/Map.h"
 #include "Containers/Array.h"
 
+#define UE_API DYNAMICMESH_API
+
 // Forward declarations
 class FProgressCancel;
 namespace UE::Geometry 
@@ -63,7 +65,7 @@ namespace Geometry
  *  // Run the smoothing
  *  BlurOp.SmoothOverlay(Colors);
  */
-class DYNAMICMESH_API FSmoothDynamicMeshAttributes
+class FSmoothDynamicMeshAttributes
 {
 public:
 
@@ -131,7 +133,7 @@ protected:
 
 public:
 
-	FSmoothDynamicMeshAttributes(const FDynamicMesh3& InMesh);
+	UE_API FSmoothDynamicMeshAttributes(const FDynamicMesh3& InMesh);
 
 	virtual ~FSmoothDynamicMeshAttributes() = default;
 
@@ -147,7 +149,7 @@ public:
 protected:
 	
     /** @return if true, abort the computation. */
-	virtual bool Cancelled();
+	UE_API virtual bool Cancelled();
 
     /** @return the index of the vertex into ExpandedSelection array if Selection is not empty, otherwise returns VertexID. */
     FORCEINLINE int32 MeshVIDToSelectionIdx(int32 VertexID) const
@@ -158,3 +160,5 @@ protected:
 
 }
 }
+
+#undef UE_API

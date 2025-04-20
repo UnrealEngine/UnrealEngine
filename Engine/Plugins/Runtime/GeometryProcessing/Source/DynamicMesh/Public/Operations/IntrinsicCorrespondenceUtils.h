@@ -9,6 +9,8 @@
 #include "VectorTypes.h"
 #include "MathUtil.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -19,7 +21,7 @@ namespace IntrinsicCorrespondenceUtils
 {
 	
 	// Location on an extrinsic (surface) mesh stored as a union.
-	struct DYNAMICMESH_API FSurfacePoint
+	struct FSurfacePoint
 	{
 		enum class EPositionType
 		{
@@ -29,10 +31,10 @@ namespace IntrinsicCorrespondenceUtils
 		};
 
 		// constructors respect the correct position type
-		FSurfacePoint(); // defaults to invalid vertex position
-		FSurfacePoint(const int32 VID);
-		FSurfacePoint(const int32 EdgeID, const double Alpha);
-		FSurfacePoint(const int32 TriID, const FVector3d& BaryCentrics);
+		UE_API FSurfacePoint(); // defaults to invalid vertex position
+		UE_API FSurfacePoint(const int32 VID);
+		UE_API FSurfacePoint(const int32 EdgeID, const double Alpha);
+		UE_API FSurfacePoint(const int32 TriID, const FVector3d& BaryCentrics);
 
 		struct FVertexPosition
 		{
@@ -94,17 +96,17 @@ namespace IntrinsicCorrespondenceUtils
 	}
 
 	// A Connection stores the information needed to define a local reference direction for each vertex and triangle.
-	struct DYNAMICMESH_API FMeshConnection
+	struct FMeshConnection
 	{
 		FMeshConnection() : SurfaceMesh(nullptr) {};
 
-		FMeshConnection(const FDynamicMesh3& SurfMesh);
+		UE_API FMeshConnection(const FDynamicMesh3& SurfMesh);
 
 		/** Reset the connection to the given (not owned) surface mesh*/
-		void Reset(const FDynamicMesh3& SurfMesh);     
+		UE_API void Reset(const FDynamicMesh3& SurfMesh);     
 
 		/** Reset the connection to used a internally owned surface mesh*/
-		void Reset(TUniquePtr<FDynamicMesh3>& SurfMesh);
+		UE_API void Reset(TUniquePtr<FDynamicMesh3>& SurfMesh);
 		
 
 		
@@ -120,19 +122,19 @@ namespace IntrinsicCorrespondenceUtils
 	* This structure assumes that the surface mesh is fixed, and the intrinsic mesh shares the same vertex set as the surface mesh and
 	* is initialized with the same connectivity as the surface mesh. Note, it is assumed that the surface mesh has no bow-ties.
 	*/
-	struct DYNAMICMESH_API FNormalCoordinates : public FMeshConnection
+	struct FNormalCoordinates : public FMeshConnection
 	{
 		typedef FMeshConnection  MyBase;
 
 		FNormalCoordinates(): MyBase() {}
 
-		FNormalCoordinates(const FDynamicMesh3& SurfMesh);
+		UE_API FNormalCoordinates(const FDynamicMesh3& SurfMesh);
 
 		/** Reset the connection to the given (not owned) surface mesh*/
-		void Reset(const FDynamicMesh3& SurfMesh);
+		UE_API void Reset(const FDynamicMesh3& SurfMesh);
 
 		/** Reset the connection to used an internally owned surface mesh*/
-		void Reset(TUniquePtr<FDynamicMesh3>& SurfMesh);
+		UE_API void Reset(TUniquePtr<FDynamicMesh3>& SurfMesh);
 
 
 
@@ -175,20 +177,20 @@ namespace IntrinsicCorrespondenceUtils
 		* triangle edges of the two affected triangles prior (!) to flipping the specified edge.
 		* @return false if something failed
 		*/
-		bool  OnFlipEdge(const int32 T0ID, const FIndex3i& BeforeT0EIDs, const int32 T0OppVID,
+		UE_API bool  OnFlipEdge(const int32 T0ID, const FIndex3i& BeforeT0EIDs, const int32 T0OppVID,
 			             const int32 T1ID, const FIndex3i& BeforeT1EIDs, const int32 T1OppVID,
 			             const int32 FlippedEID);
 
 		/**
 		* @return the edgeID of the N-th out-going edge in the SurfaceMesh (counting CCW from the reference edge for this vertex).
 		*/
-		int32 GetNthEdgeID(const int32 VID, const int32 N) const;
+		UE_API int32 GetNthEdgeID(const int32 VID, const int32 N) const;
 
 		/**
 		* @return the Order of the edge EID about VID (counting CCW from the surface reference edge for this vertex).
 		* Note: this assumes that edge EID is adjacent to vertex VID - otherwise -1 is returned.
 		*/
-		int32 GetEdgeOrder(const int32 VID, const int32 SurfaceEID) const;
+		UE_API int32 GetEdgeOrder(const int32 VID, const int32 SurfaceEID) const;
 
 		TDynamicVector<int32>     NormalCoord;     // Per intrinsic edge: number of times src mesh edge crosses. By convention NormalCoord[EID] = -1 iff same as edge on surface mesh   
 		TDynamicVector<FIndex3i>  RoundaboutOrder; // Per intrinsic Triangle, per (directed) edge: indicates the closest (when traveling ccw) reference mesh edge
@@ -198,7 +200,7 @@ namespace IntrinsicCorrespondenceUtils
 
 	protected:
 		/** rebuild the normal coordinate data in this connection. Assumes the base connection data is consistent with this surface mesh*/
-		void RebuildNormalCoordinates(const FDynamicMesh3& SurfMesh);
+		UE_API void RebuildNormalCoordinates(const FDynamicMesh3& SurfMesh);
 	};
 
 
@@ -207,10 +209,10 @@ namespace IntrinsicCorrespondenceUtils
 	* This structure assumes that the surface mesh is fixed, but allows the intrinsic mesh to support operations like edge splits and triangle pokes.
 	* is initialized with the same connectivity as the surface mesh.  Note, it is assumed that the surface mesh has no bow-ties.
 	*/
-	struct DYNAMICMESH_API FSignpost : public FMeshConnection
+	struct FSignpost : public FMeshConnection
 	{
 		typedef FMeshConnection  MyBase;
-		FSignpost(const FDynamicMesh3& SurfaceMesh);
+		UE_API FSignpost(const FDynamicMesh3& SurfaceMesh);
 
 		/**
 		* Update the signpost after an edge flip.  This requires information about the both the pre and post flip state.
@@ -221,7 +223,7 @@ namespace IntrinsicCorrespondenceUtils
 		* @param Opp0NewInternalAngle - internal angle of opposing vert 0 after the flip. i.e. InternalAngles[Tris[1]][1]
 		* @param Opp1NewInternalAngle - internal angle of opposing vert 1 after the flip. i.e  InternalAngles[Tris[0]][1];
 		*/
-		void OnFlipEdge(const int32 EID, const FIndex2i AdjTris, const FIndex2i OpposingVerts, const FIndex2i PreFlipIndexOf, 
+		UE_API void OnFlipEdge(const int32 EID, const FIndex2i AdjTris, const FIndex2i OpposingVerts, const FIndex2i PreFlipIndexOf, 
 		                const double Opp0NewInternalAngle, const double Opp1NewInternalAngle);
 
 		struct FSurfaceTraceResult
@@ -373,3 +375,5 @@ namespace IntrinsicCorrespondenceUtils
 };
 };
 };
+
+#undef UE_API

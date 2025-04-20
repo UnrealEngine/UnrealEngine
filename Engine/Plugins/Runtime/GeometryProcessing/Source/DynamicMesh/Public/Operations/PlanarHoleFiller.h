@@ -13,6 +13,8 @@
 #include "Curve/GeneralPolygon2.h"
 #include "MeshBoundaryLoops.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -24,7 +26,7 @@ class FDynamicMesh3;
 /**
  * Fill a set of boundary loops with planar surfaces.  User must provide the triangulation function.
  */
-class DYNAMICMESH_API FPlanarHoleFiller : public IHoleFiller
+class FPlanarHoleFiller : public IHoleFiller
 {
 public:
 	//
@@ -59,9 +61,11 @@ public:
 		return EOperationValidationResult::Ok;
 	}
 
-	bool Fill(int GroupID = -1) override;
+	UE_API bool Fill(int GroupID = -1) override;
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

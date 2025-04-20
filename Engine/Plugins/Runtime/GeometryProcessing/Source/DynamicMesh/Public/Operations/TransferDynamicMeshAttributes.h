@@ -6,6 +6,8 @@
 #include "UObject/NameTypes.h"
 #include "TransformTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 // Forward declarations
 class FProgressCancel;
 
@@ -27,7 +29,7 @@ namespace Geometry
  * Transfer vertex colors from one mesh (source) to another (target).
  */
 
-class DYNAMICMESH_API FTransferVertexColorAttribute
+class FTransferVertexColorAttribute
 {
 public:
 
@@ -141,14 +143,14 @@ public:
 	 * 
 	 * @note Assumes that the InSourceMesh has a primary colors attribute.
 	 */
-	FTransferVertexColorAttribute(const FDynamicMesh3* InSourceMesh, const FDynamicMeshAABBTree3* SourceBVH = nullptr); 
+	UE_API FTransferVertexColorAttribute(const FDynamicMesh3* InSourceMesh, const FDynamicMeshAABBTree3* SourceBVH = nullptr); 
 	
-	virtual ~FTransferVertexColorAttribute();
+	UE_API virtual ~FTransferVertexColorAttribute();
 
 	/**
 	 * @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot.
 	 */
-	virtual EOperationValidationResult Validate();
+	UE_API virtual EOperationValidationResult Validate();
 
 	/**
      * Transfer the colors from the source mesh to the given target mesh and store the result in the primary colors attribute.
@@ -157,7 +159,7 @@ public:
      * 
      * @return true if the algorithm succeeds, false if it failed or was canceled by the user.
 	 */
-	virtual bool TransferColorsToMesh(FDynamicMesh3& InOutTargetMesh);
+	UE_API virtual bool TransferColorsToMesh(FDynamicMesh3& InOutTargetMesh);
 
 
 	/**
@@ -169,12 +171,12 @@ public:
 	 * 
 	 * @return true if the algorithm succeeds, false if it failed to find the matching point or was canceled by the user.
 	 */
-	bool TransferColorToPoint(FVector4f& OutColor, const FVector3d& InPoint, const FVector3f& InNormal = FVector3f::Zero()) const;
+	UE_API bool TransferColorToPoint(FVector4f& OutColor, const FVector3d& InPoint, const FVector3f& InNormal = FVector3f::Zero()) const;
 	
 protected:
 	
     /** @return if true, abort the computation. */
-	virtual bool Cancelled();
+	UE_API virtual bool Cancelled();
 	
 	/** 
 	 * Find the closest point on the surface of the source mesh and return the ID of the triangle containing it and its 
@@ -182,14 +184,16 @@ protected:
 	 * 
 	 * @return true if point is found, false otherwise
 	 */
-	bool FindClosestPointOnSourceSurface(const FVector3d& InPoint, const FTransformSRT3d& InToWorld, int32& OutTriID, FVector3d& OutBary) const;
+	UE_API bool FindClosestPointOnSourceSurface(const FVector3d& InPoint, const FTransformSRT3d& InToWorld, int32& OutTriID, FVector3d& OutBary) const;
 
 	/**
      * Transfer the colors from the source mesh to the given target mesh using the closest point algorithm.
      * @return the number of matching vertices / elements
 	 */
-	int32 TransferUsingClosestPoint(FDynamicMesh3& InOutTargetMesh, const TUniquePtr<FMeshNormals>& InTargetMeshNormals);
+	UE_API int32 TransferUsingClosestPoint(FDynamicMesh3& InOutTargetMesh, const TUniquePtr<FMeshNormals>& InTargetMeshNormals);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

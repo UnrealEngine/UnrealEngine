@@ -5,6 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Solvers/MeshLinearization.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 	namespace MeshDeformation
@@ -45,7 +47,7 @@ namespace UE
 		* The per-triangle data used in constructing the cotangent weighted laplacian.
 		*
 		*/
-		class DYNAMICMESH_API CotanTriangleData
+		class CotanTriangleData
 		{
 		public:
 
@@ -58,7 +60,7 @@ namespace UE
 				Initialize(DynamicMesh, TriId);
 			}
 
-			void Initialize(const FDynamicMesh3& DynamicMesh, int32 SrcTriId);
+			UE_API void Initialize(const FDynamicMesh3& DynamicMesh, int32 SrcTriId);
 
 			int32 GetLocalEdgeIdx(const int32 DynamicsMeshEdgeId) const
 			{
@@ -148,12 +150,12 @@ namespace UE
 		* The per-triangle data used in constructing the mean-value weighted laplacian.
 		*
 		*/
-		class DYNAMICMESH_API MeanValueTriangleData
+		class MeanValueTriangleData
 		{
 
 		public:
 
-			void Initialize(const FDynamicMesh3& DynamicMesh, int32 SrcTriId);
+			UE_API void Initialize(const FDynamicMesh3& DynamicMesh, int32 SrcTriId);
 
 			// return Tan(angle / 2) for the corner indicated by this vert id.
 			double GetTanHalfAngle(int32 VtxId) const
@@ -229,3 +231,5 @@ namespace UE
 		
 	}
 }
+
+#undef UE_API

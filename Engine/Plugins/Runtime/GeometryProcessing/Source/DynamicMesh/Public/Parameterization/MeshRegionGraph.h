@@ -5,6 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Selections/MeshConnectedComponents.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -23,7 +25,7 @@ namespace Geometry
  * 
  * An integer ID can be associated with each Region using the ExternalIDFunc passed to the various Build() functions.
  */
-class DYNAMICMESH_API FMeshRegionGraph
+class FMeshRegionGraph
 {
 public:
 
@@ -31,7 +33,7 @@ public:
 	 * Build a region graph for a Mesh using the given ConnectedComponents
 	 * @param ExternalIDFunc This allows the client to provide an integer ID that will be associated with each Region - called with the region index in Components
 	 */
-	void BuildFromComponents(const FDynamicMesh3& Mesh, 
+	UE_API void BuildFromComponents(const FDynamicMesh3& Mesh, 
 							 const FMeshConnectedComponents& Components,
 							 TFunctionRef<int32(int32)> ExternalIDFunc,
 							 TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; } );
@@ -40,7 +42,7 @@ public:
 	 * Build a region graph for a Mesh using the given triangle sets
 	 * @param ExternalIDFunc This allows the client to provide an integer ID that will be associated with each Region - called with the region index in TriangleSets
 	 */
-	void BuildFromTriangleSets(const FDynamicMesh3& Mesh,
+	UE_API void BuildFromTriangleSets(const FDynamicMesh3& Mesh,
 							 const TArray<TArray<int32>>& TriangleSets,
 							 TFunctionRef<int32(int32)> ExternalIDFunc,
 		                     TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; });
@@ -73,12 +75,12 @@ public:
 	/** 
 	 * @return list of Neigbour Region Indices for a Region 
 	 */
-	TArray<int32> GetNeighbours(int32 RegionIdx) const;
+	UE_API TArray<int32> GetNeighbours(int32 RegionIdx) const;
 
 	/**
 	 * @return true if the two regions are adjacent, ie they share an edge on at least one triangle
 	 */
-	bool AreRegionsConnected(int32 RegionAIndex, int32 RegionBIndex) const;
+	UE_API bool AreRegionsConnected(int32 RegionAIndex, int32 RegionBIndex) const;
 
 	/** @return true if the two triangles are in the same region */
 	bool AreTrianglesConnected(int32 TriangleA, int32 TriangleB) const
@@ -91,7 +93,7 @@ public:
 	 * A Small region is merged to it's most-similar neighbour, as defined by RegionSimilarityFunc.
 	 * The merge order is sorted by largest Similarity, ie most-similar regions are merged first.
 	 */
-	bool MergeSmallRegions(int32 SmallThreshold,
+	UE_API bool MergeSmallRegions(int32 SmallThreshold,
 						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc );
 
 	/**
@@ -99,7 +101,7 @@ public:
 	 * @param RemoveRgnIdx this region will be removed
 	 * @param MergeToRgnIdx this region will be added to
 	 */
-	bool MergeRegion(int32 RemoveRgnIdx, int32 MergeToRgnIdx);
+	UE_API bool MergeRegion(int32 RemoveRgnIdx, int32 MergeToRgnIdx);
 
 	/**
 	 * Optimize region borders by swapping triangles. The swap criteria is, if 2/3 of the
@@ -107,7 +109,7 @@ public:
 	 * This swapping process is repeated in rounds, MaxRounds times.
 	 * @return true if any swaps were applied
 	 */
-	bool OptimizeBorders(int32 MaxRounds = 25);
+	UE_API bool OptimizeBorders(int32 MaxRounds = 25);
 
 
 	/**
@@ -146,9 +148,9 @@ public:
 	TArray<int32> EmptyTriSet;
 
 protected:
-	void BuildNeigbours(int32 RegionIdx);
+	UE_API void BuildNeigbours(int32 RegionIdx);
 	
-	bool MergeSmallRegionsPass(int32 SmallThreshold,
+	UE_API bool MergeSmallRegionsPass(int32 SmallThreshold,
 						   TFunctionRef<float(int32 SmallRgnIdx, int32 NbrRgnIdx)> RegionSimilarityFunc);
 
 };
@@ -156,3 +158,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

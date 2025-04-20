@@ -15,6 +15,8 @@
 #include "Util/RefCountVector.h"
 #include "MathUtil.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -30,7 +32,7 @@ namespace Geometry
 *       no checking is done to ensure the path is continuous, in fact it could 
 *       be used to represent multiple disconnected paths.
 */
-class DYNAMICMESH_API FEdgePath
+class FEdgePath
 {
 public:
 
@@ -55,24 +57,24 @@ public:
 	inline bool IsSegment(int32 SID) const;
 	
 	/** @return requested segment if it is part of the path, otherwise return invalid segment (with EID = InvalidID) */
-	FDirectedSegment GetSegment(int32 SID) const;
+	UE_API FDirectedSegment GetSegment(int32 SID) const;
 
 	/** @return the segment ID of the {first, last} segment in the path, or InvalidID if the path is empty */
-	int32 GetHeadSegmentID() const;
-	int32 GetTailSegmentID() const;
+	UE_API int32 GetHeadSegmentID() const;
+	UE_API int32 GetTailSegmentID() const;
 
 	/** @return segment ID of {previous, next} segment in the path, or InvalidID if if no {previous, next} exists or if SID itself is not in the path  */
-	int32 GetPrevSegmentID(int32 SID) const;
-	int32 GetNextSegmentID(int32 SID) const;
+	UE_API int32 GetPrevSegmentID(int32 SID) const;
+	UE_API int32 GetNextSegmentID(int32 SID) const;
 
 	/** @return segment ID of a new segment appended to the tail of the path */
-	int32 AppendSegment(const FDirectedSegment& Segment);
+	UE_API int32 AppendSegment(const FDirectedSegment& Segment);
 
 	/** @return segment ID of a new segment inserted before the specified existing segment. If SegmentIDToInsertBefore is InvalidID, then insert at head  */
-	int32 InsertSegmentBefore(const FDirectedSegment& DirectedSegment, int32 SegmentIDToInsertBefore = InvalidID);
+	UE_API int32 InsertSegmentBefore(const FDirectedSegment& DirectedSegment, int32 SegmentIDToInsertBefore = InvalidID);
 	
 	/** remove specified segment from path. Note SID is added to an internal free list and maybe reused  */
-	void RemoveSegment(int32 SID);
+	UE_API void RemoveSegment(int32 SID);
 
 
 protected:
@@ -105,7 +107,7 @@ protected:
 * these edges are encoded with path direction as FDirectedSegments.
 * Note: The current implementation does not support closed paths or multiple paths.
 */
-class DYNAMICMESH_API FDeformableEdgePath
+class FDeformableEdgePath
 {
 public:
 	
@@ -116,7 +118,7 @@ public:
 	/**
 	* Constructor assumes the directed segments are ordered from tail (at index 0) to head
 	*/
-	FDeformableEdgePath(const FDynamicMesh3& SurfaceMeshIn, const TArray<FEdgePath::FDirectedSegment>& OriginalPathAsDirectedSegments);
+	UE_API FDeformableEdgePath(const FDynamicMesh3& SurfaceMeshIn, const TArray<FEdgePath::FDirectedSegment>& OriginalPathAsDirectedSegments);
 	
 	virtual ~FDeformableEdgePath(){}
 
@@ -140,7 +142,7 @@ public:
 	* @param DeformedPathInfo  - on return this info struct is populated
 	* @param MaxNumIterations  - the maximum number of two-edge joints that may be replaced by shorter paths.
 	*/ 
-	virtual void Minimize(FEdgePathDeformationInfo&  DeformedPathInfo, const int32 MaxNumIterations = TMathUtilConstants<int32>::MaxReal);
+	UE_API virtual void Minimize(FEdgePathDeformationInfo&  DeformedPathInfo, const int32 MaxNumIterations = TMathUtilConstants<int32>::MaxReal);
 	
 	/**
 	* @return a const reference to the edge path.
@@ -172,7 +174,7 @@ public:
 	*                            as a sequence of vertex adjacent edge-crossings very close to the vertex.. the threshold is applied in
 	*                            a post-process coalesce those crossings into a single vertex crossing.
 	*/
-	TArray<FSurfacePoint> AsSurfacePoints(double CoalesceThreshold = 0.) const;
+	UE_API TArray<FSurfacePoint> AsSurfacePoints(double CoalesceThreshold = 0.) const;
 
 protected:
 	
@@ -190,7 +192,7 @@ protected:
 	* that connects the same end points. This new path is formed by flipping the adjacent edges to the 
 	* left (or right) of the joint vertex and may have one, two, or more segments
 	*/
-	void DeformJoint(FPathJoint& PathJoint);
+	UE_API void DeformJoint(FPathJoint& PathJoint);
 
 	/**
 	* Edge flip the adjacent edges to the JointVID and collect the DeformedPath that can be used to replace the local incoming and outgoing edge path
@@ -202,7 +204,7 @@ protected:
 	* @param bClockwise   - When true, the deformation and new path are on the "left" of the original path, otherwise on the "right"
 	*                       where the path is locally viewed as traveling from bottom to top
 	*/ 
-	bool DeformJoint( const int32 IncomingEID, const int32 OutgoingEID, int32 JointVID, 
+	UE_API bool DeformJoint( const int32 IncomingEID, const int32 OutgoingEID, int32 JointVID, 
 	                  TArray<FEdgePath::FDirectedSegment>& DeformedPath, const bool bClockwise );
 	
 	/**
@@ -218,25 +220,25 @@ protected:
 	/**
 	* @return true if no part of the global path lies in the wedge (partial one-ring) on PathJoint.Interior side
 	*/ 
-	bool IsJointFlexible(const FPathJoint& PathJoint) const;
+	UE_API bool IsJointFlexible(const FPathJoint& PathJoint) const;
 	
 	/**
 	* Compute data associated with the joint formed by the specified segment (outgoing), and the preceding segment (incoming) in the path.
 	* Also update the JointAngleQueue that tracks straightness of each joint.
 	*/ 
-	void UpdateJointAndQueue(int32 OutgoingSegmentID);
+	UE_API void UpdateJointAndQueue(int32 OutgoingSegmentID);
 	
 	/**
 	* remove specified segment from the linked-list path
 	* and clean up joint-related data for the joint that ends with this segment.
 	* note: the joint data (e.g. joint angle queue) for the joint that started with this segment will be dirty.
 	*/ 
-	void RemoveSegment(int32 SID);
+	UE_API void RemoveSegment(int32 SID);
 
 	/**
 	* Splice in a path to replace the joint and update the joint angle queue.
 	*/ 
-	void ReplaceJointWithPath(const FPathJoint PathJoint, const TArray<FEdgePath::FDirectedSegment>& PathAsDirectedEdges);
+	UE_API void ReplaceJointWithPath(const FPathJoint PathJoint, const TArray<FEdgePath::FDirectedSegment>& PathAsDirectedEdges);
 
 	/**
 	* Traveling either CCW or CW around vertex CenterVID, from edge StartEID to edge EndEID, flip edges adjacent to CVID.
@@ -248,7 +250,7 @@ protected:
 	*       - no attempt is made to restore the mesh.
 	*       
 	*/
-	bool OuterArcFlipEdges(int32 StartEID, int32 EndEID, int32 CenterVID, bool bClockwise = false);
+	UE_API bool OuterArcFlipEdges(int32 StartEID, int32 EndEID, int32 CenterVID, bool bClockwise = false);
 	
 	/**
 	* Compute the two angles formed at the vertex CenterVID by the two wedges formed by splitting the local one-ring by local path
@@ -256,7 +258,7 @@ protected:
 	* 
 	* It is assumed the specified edges do in fact have vertex CVID in common, but this is not checked.
 	*/
-	void ComputeWedgeAngles(int32 IncomingEID, int32 OutgoingEID, int32 CenterVID, 
+	UE_API void ComputeWedgeAngles(int32 IncomingEID, int32 OutgoingEID, int32 CenterVID, 
 	                        double& LeftSideAngle, double& RightSideAngle) const ;
 	
 protected:
@@ -327,3 +329,5 @@ bool FEdgePath::IsSegment(int32 SID) const
 
 }; // end namespace Geometry
 }; // end namespace UE
+
+#undef UE_API

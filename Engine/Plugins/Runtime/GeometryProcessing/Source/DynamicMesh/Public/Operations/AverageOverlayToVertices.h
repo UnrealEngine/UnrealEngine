@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 
+#define UE_API DYNAMICMESH_API
+
 // Forward declarations
 namespace UE::Geometry 
 { 
@@ -21,7 +23,7 @@ namespace Geometry
 /** 
  * Compute the per-vertex values which are the weighted average of all vertex element values stored in the overlay. 
  */
-class DYNAMICMESH_API FAverageOverlayToVertices
+class FAverageOverlayToVertices
 {
 public:
 
@@ -51,7 +53,7 @@ protected:
 
 public:
 
-	FAverageOverlayToVertices(const FDynamicMesh3& InMesh);
+	UE_API FAverageOverlayToVertices(const FDynamicMesh3& InMesh);
 
 	virtual ~FAverageOverlayToVertices() = default;
 
@@ -74,3 +76,5 @@ public:
 
 }
 }
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -17,7 +19,7 @@ class FDynamicMesh3;
  * the edge without affecting the shape to try to remove it. This code does one or more passes of
  * such an optimization.
  */
-class DYNAMICMESH_API FPlanarFlipsOptimization
+class FPlanarFlipsOptimization
 {
 public:
 
@@ -36,11 +38,13 @@ public:
 	/**
 	 * Apply the operation to the mesh.
 	 */
-	void Apply();
+	UE_API void Apply();
 
 protected:
-	void ApplySinglePass();
+	UE_API void ApplySinglePass();
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

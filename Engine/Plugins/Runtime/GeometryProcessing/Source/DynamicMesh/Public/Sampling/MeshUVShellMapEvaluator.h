@@ -5,6 +5,8 @@
 #include "Sampling/MeshMapEvaluator.h"
 #include "Sampling/MeshBakerCommon.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE::Geometry
 {
 
@@ -13,7 +15,7 @@ class IMeshBakerDetailSampler;
 /**
  * A mesh evaluator for mesh properties as color data.
  */
-class DYNAMICMESH_API FMeshUVShellMapEvaluator : public FMeshMapEvaluator
+class FMeshUVShellMapEvaluator : public FMeshMapEvaluator
 {
 public:
 	FVector2d TexelSize = FVector2d::One();
@@ -29,30 +31,31 @@ public:
 	FMeshUVShellMapEvaluator() = default;
 	FMeshUVShellMapEvaluator(const FMeshUVShellMapEvaluator&) = default;
 	FMeshUVShellMapEvaluator& operator=(const FMeshUVShellMapEvaluator&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Begin FMeshMapEvaluator interface
 	virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
 
-	virtual const TArray<EComponents>& DataLayout() const override;
+	UE_API virtual const TArray<EComponents>& DataLayout() const override;
 
 	virtual EMeshMapEvaluatorType Type() const override { return EMeshMapEvaluatorType::UVShell; }
 	// End FMeshMapEvaluator interface
 
-	static void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
+	static UE_API void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
 
-	static void EvaluateDefault(float*& Out, void* EvalData);
+	static UE_API void EvaluateDefault(float*& Out, void* EvalData);
 
-	static void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
-	static void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
+	static UE_API void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
+	static UE_API void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
 
 protected:
 	// Cached data
 	const IMeshBakerDetailSampler* DetailSampler = nullptr;
 
 private:
-	FVector4f SampleFunction(const FCorrespondenceSample& SampleData) const;
+	UE_API FVector4f SampleFunction(const FCorrespondenceSample& SampleData) const;
 };
 
 } // end namespace UE::Geometry
 
+#undef UE_API

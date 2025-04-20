@@ -8,6 +8,8 @@
 #include "DenseMatrix.h"
 #include "MatrixBase.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -61,42 +63,42 @@ namespace Geometry
  *          Linear Inequality Constraints:
  */
 
-class DYNAMICMESH_API FQuadraticProgramming
+class FQuadraticProgramming
 {
 public:
 
-    FQuadraticProgramming(const FSparseMatrixD* InMatrixQ, const FColumnVectorD* InVectorF = nullptr);
+    UE_API FQuadraticProgramming(const FSparseMatrixD* InMatrixQ, const FColumnVectorD* InVectorF = nullptr);
 
     /** If true, will solve for each column x \in X in parallel. By default, parallelization is enabled. */
-    void SetEnableParallelization(const bool bEnable);
+    UE_API void SetEnableParallelization(const bool bEnable);
 
     /** Set the fixed constraints either via a sparse or a dense matrix. Calls are mutually exclusive. */
-    bool SetFixedConstraints(const TArray<int>* InFixedRowIndices, const FSparseMatrixD* InFixedValues);
-    bool SetFixedConstraints(const TArray<int>* InFixedRowIndices, const FDenseMatrixD* InFixedValues);
+    UE_API bool SetFixedConstraints(const TArray<int>* InFixedRowIndices, const FSparseMatrixD* InFixedValues);
+    UE_API bool SetFixedConstraints(const TArray<int>* InFixedRowIndices, const FDenseMatrixD* InFixedValues);
 
     /** Pre-factorizes the matrices and sets up the solver. */
-    bool PreFactorize();
+    UE_API bool PreFactorize();
     
     /**
      * @param Solution The result of the solve as a dense matrix.
 	 * @param bVariablesOnly If true, the Solution matrix only contains the rows for non-fixed (variable) rows (set via SetFixedConstraints function).
      */
-    bool Solve(FDenseMatrixD& Solution, const bool bVariablesOnly = false);
+    UE_API bool Solve(FDenseMatrixD& Solution, const bool bVariablesOnly = false);
 
     /**
      * @param Solution The result of the solve as a sparse matrix.
 	 * @param bVariablesOnly If true, the Solution matrix only contains the rows for non-fixed (variable) rows (set via SetFixedConstraints function).
      * @param Tolerance Convert dense solution to sparse by pruning any values with their absolute value below the Tolerance.
      */
-    bool Solve(FSparseMatrixD& Solution, const bool bVariablesOnly = false, const double Tolerance = SMALL_NUMBER);
+    UE_API bool Solve(FSparseMatrixD& Solution, const bool bVariablesOnly = false, const double Tolerance = SMALL_NUMBER);
 
 
     // 
     // Helper "one-function call" methods for setting up and solving the QP problems
     //
 
-    static bool SolveWithFixedConstraints(const FSparseMatrixD& MatrixQ, const FColumnVectorD* VectorF, const TArray<int>& FixedRowIndices, const FSparseMatrixD& FixedValues, FDenseMatrixD& Solution, const bool bVariablesOnly = false, TArray<int>* VariableRowIndices = nullptr);
-    static bool SolveWithFixedConstraints(const FSparseMatrixD& MatrixQ, const FColumnVectorD* VectorF, const TArray<int>& FixedRowIndices, const FSparseMatrixD& FixedValues, FSparseMatrixD& Solution, const bool bVariablesOnly = false, const double Tolerance = SMALL_NUMBER, TArray<int>* VariableRowIndices = nullptr);
+    static UE_API bool SolveWithFixedConstraints(const FSparseMatrixD& MatrixQ, const FColumnVectorD* VectorF, const TArray<int>& FixedRowIndices, const FSparseMatrixD& FixedValues, FDenseMatrixD& Solution, const bool bVariablesOnly = false, TArray<int>* VariableRowIndices = nullptr);
+    static UE_API bool SolveWithFixedConstraints(const FSparseMatrixD& MatrixQ, const FColumnVectorD* VectorF, const TArray<int>& FixedRowIndices, const FSparseMatrixD& FixedValues, FSparseMatrixD& Solution, const bool bVariablesOnly = false, const double Tolerance = SMALL_NUMBER, TArray<int>* VariableRowIndices = nullptr);
 
 
     //
@@ -104,10 +106,10 @@ public:
     // 
 
     /** How long did the last call to Solve() take in seconds. */
-    double GetSolveTimeElapsedInSec() const;
+    UE_API double GetSolveTimeElapsedInSec() const;
 
     /** Array of row indices into MatrixQ representing variables (non-fixed). */
-    TArray<int> GetVariableRowIndices() const;
+    UE_API TArray<int> GetVariableRowIndices() const;
 
 protected:
 
@@ -136,3 +138,5 @@ protected:
 
 }
 }
+
+#undef UE_API

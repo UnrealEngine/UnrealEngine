@@ -5,6 +5,8 @@
 #include "Sampling/MeshMapEvaluator.h"
 #include "Sampling/MeshBakerCommon.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -15,7 +17,7 @@ class IMeshBakerDetailSampler;
 /**
  * A mesh evaluator for mesh height as color data.
  */
-class DYNAMICMESH_API FMeshHeightMapEvaluator : public FMeshMapEvaluator
+class FMeshHeightMapEvaluator : public FMeshMapEvaluator
 {
 public:
 	enum class EHeightRangeMode
@@ -34,19 +36,19 @@ public:
 	FMeshHeightMapEvaluator& operator=(const FMeshHeightMapEvaluator&) = default;
 
 	// Begin FMeshMapEvaluator interface
-	virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
+	UE_API virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
 
-	virtual const TArray<EComponents>& DataLayout() const override;
+	UE_API virtual const TArray<EComponents>& DataLayout() const override;
 
 	virtual EMeshMapEvaluatorType Type() const override { return EMeshMapEvaluatorType::Height; }
 	// End FMeshMapEvaluator interface
 
-	static void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
+	static UE_API void EvaluateSample(float*& Out, const FCorrespondenceSample& Sample, void* EvalData);
 
-	static void EvaluateDefault(float*& Out, void* EvalData);
+	static UE_API void EvaluateDefault(float*& Out, void* EvalData);
 
-	static void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
-	static void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
+	static UE_API void EvaluateColor(const int DataIdx, float*& In, FVector4f& Out, void* EvalData);
+	static UE_API void EvaluateChannel(const int DataIdx, float*& In, float& Out, void* EvalData);
 
 protected:
 	// Cached data
@@ -54,9 +56,10 @@ protected:
 	FInterval1f CachedRange;
 	
 private:
-	float SampleFunction(const FCorrespondenceSample& SampleData) const;
+	UE_API float SampleFunction(const FCorrespondenceSample& SampleData) const;
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API

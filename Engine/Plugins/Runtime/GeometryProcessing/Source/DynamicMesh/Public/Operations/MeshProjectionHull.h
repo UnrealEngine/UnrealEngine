@@ -8,6 +8,8 @@
 #include "Polygon2.h"
 #include "DynamicMesh/DynamicMesh3.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -17,7 +19,7 @@ namespace Geometry
  * Calculate a Convex Hull for a Mesh by first Projecting all vertices to a plane, computing a
  * 2D convex polygon that contains them, and then sweeping that 2D hull to create an extruded 3D volume.
  */
-class DYNAMICMESH_API FMeshProjectionHull
+class FMeshProjectionHull
 {
 public:
 	/** Input Mesh */
@@ -70,14 +72,16 @@ public:
 	 * Calculate output 2D Convex Polygon and Swept-Polygon 3D Mesh for vertices of input Mesh
 	 * @return true on success
 	 */
-	bool Compute();
+	UE_API bool Compute();
 
 private:
 
 	// Helper to compute the 3D hull when Keep3DHullSide is not None; called by Compute after the 2D projection hull is computed
-	bool ComputeWith3DHullSide(FFrame3d CenterFrame, double ExtrudeLength);
+	UE_API bool ComputeWith3DHullSide(FFrame3d CenterFrame, double ExtrudeLength);
 
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

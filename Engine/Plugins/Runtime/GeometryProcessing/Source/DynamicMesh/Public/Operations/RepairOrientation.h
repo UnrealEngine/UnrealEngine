@@ -9,6 +9,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -17,7 +19,7 @@ namespace Geometry
 /**
  * Invert triangles as needed to a consistent ~"outward" orientation
  */
-class DYNAMICMESH_API FMeshRepairOrientation
+class FMeshRepairOrientation
 {
 public:
 	//
@@ -42,10 +44,10 @@ public:
 	}
 	
 	// locally orient connected components
-	void OrientComponents();
+	UE_API void OrientComponents();
 
 	// globally orient -- to be called after OrientComponents if a more globally consistent result is desired
-	void SolveGlobalOrientation(FDynamicMeshAABBTree3* Tree);
+	UE_API void SolveGlobalOrientation(FDynamicMeshAABBTree3* Tree);
 
 protected:
 
@@ -57,10 +59,12 @@ protected:
 	};
 	TArray<Component> Components;
 
-	void ComputeStatistics(FDynamicMeshAABBTree3* Tree);
-	void ComputeComponentStatistics(FDynamicMeshAABBTree3* Tree, Component& c);
+	UE_API void ComputeStatistics(FDynamicMeshAABBTree3* Tree);
+	UE_API void ComputeComponentStatistics(FDynamicMeshAABBTree3* Tree, Component& c);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

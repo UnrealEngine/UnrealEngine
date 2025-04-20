@@ -8,6 +8,8 @@
 #include "BoneIndices.h"
 #include "BoneWeights.h" //  UE::AnimationCore::MaxInlineBoneWeightCount;
 
+#define UE_API DYNAMICMESH_API
+
 // Forward declarations
 class FProgressCancel;
 namespace UE::Geometry 
@@ -83,7 +85,7 @@ public:
  * }
  */
 template <typename BoneIndexType, typename BoneWeightType>
-class DYNAMICMESH_API TSmoothBoneWeights
+class TSmoothBoneWeights
 {
 public:
 
@@ -165,7 +167,7 @@ protected:
  * 		}
  * }
  */
-class DYNAMICMESH_API FSmoothDynamicMeshVertexSkinWeights : public TSmoothBoneWeights<FBoneIndexType, float>
+class FSmoothDynamicMeshVertexSkinWeights : public TSmoothBoneWeights<FBoneIndexType, float>
 {
 public:
 
@@ -182,18 +184,18 @@ public:
 	 * @param InSourceMesh The mesh whose vertices contain bone weights data.
 	 * @param InProfile    The name of the skin weights profile containing the bone weights data.
 	 */
-	FSmoothDynamicMeshVertexSkinWeights(const FDynamicMesh3* InSourceMesh, const FName InProfile);
+	UE_API FSmoothDynamicMeshVertexSkinWeights(const FDynamicMesh3* InSourceMesh, const FName InProfile);
 
 	/**
 	 * @param InSourceMesh The mesh whose vertices contain bone weights data.
 	 * @param InAttribute  The skin weight attribute containing the bone data.
 	 */
-	FSmoothDynamicMeshVertexSkinWeights(const FDynamicMesh3* InSourceMesh, FDynamicMeshVertexSkinWeightsAttribute* InAttribute);
+	UE_API FSmoothDynamicMeshVertexSkinWeights(const FDynamicMesh3* InSourceMesh, FDynamicMeshVertexSkinWeightsAttribute* InAttribute);
 
 	virtual ~FSmoothDynamicMeshVertexSkinWeights() = default;
 	
 	/** @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot. */
-	virtual EOperationValidationResult Validate() override;
+	UE_API virtual EOperationValidationResult Validate() override;
 	
 	/**
 	 * Compute smoothed weights at a vertex and write the result into FDynamicMeshVertexSkinWeightsAttribute passed 
@@ -204,7 +206,7 @@ public:
 	 *
 	 * @return true if the algorithm succeeds, false if it failed or was canceled by the user.
 	 */
-	bool SmoothWeightsAtVertex(const int32 VertexID, const float VertexFalloff);
+	UE_API bool SmoothWeightsAtVertex(const int32 VertexID, const float VertexFalloff);
 
 	/**
 	 * Compute smoothed weights at vertices and neighbors within distance and write the result into 
@@ -218,7 +220,7 @@ public:
 	 *
 	 * @return true if the algorithm succeeds, false if it failed or was canceled by the user.
 	 */
-	bool SmoothWeightsAtVerticesWithinDistance(const TArray<int32>& Vertices, const float Strength, const double FloodFillUpToDistance, const int32 NumIterations);
+	UE_API bool SmoothWeightsAtVerticesWithinDistance(const TArray<int32>& Vertices, const float Strength, const double FloodFillUpToDistance, const int32 NumIterations);
 
 protected:
 	TUniquePtr<TBoneWeightsDataSource<FBoneIndexType, float>> SkinWeightsAttributeDataSource = nullptr;
@@ -228,3 +230,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "GeometryTypes.h"
 #include "IndexTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 class FProgressCancel;
 
 namespace UE
@@ -35,7 +37,7 @@ class FDynamicMesh3;
  *   o-----------------o               o-----x-----x-----o 
  */
 
-class DYNAMICMESH_API FUniformTessellate
+class FUniformTessellate
 {
 public:
 	//
@@ -120,10 +122,10 @@ public:
 	}
 
 	/** @return The number of vertices after the tessellation. */
-	static int32 ExpectedNumVertices(const FDynamicMesh3& Mesh, const int32 TessellationNum);
+	static UE_API int32 ExpectedNumVertices(const FDynamicMesh3& Mesh, const int32 TessellationNum);
 	
 	/** @return The number of triangles after the tessellation. */
-	static int32 ExpectedNumTriangles(const FDynamicMesh3& Mesh, const int32 TessellationNum);
+	static UE_API int32 ExpectedNumTriangles(const FDynamicMesh3& Mesh, const int32 TessellationNum);
 
 	/**
 	 * @return EOperationValidationResult::Ok if we can apply operation, or error code if we cannot.
@@ -146,13 +148,15 @@ public:
 	 * 
 	 * @return true if the algorithm succeeds, false if it failed or was cancelled by the user.
 	 */
-	virtual bool Compute();
+	UE_API virtual bool Compute();
 
 protected:
 
 	/** If this returns true, abort computation. */
-	virtual bool Cancelled();
+	UE_API virtual bool Cancelled();
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

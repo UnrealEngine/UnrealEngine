@@ -9,6 +9,8 @@
 #include "MathUtil.h" // for max real
 #include "TriangleTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 
 namespace UE {
@@ -197,7 +199,7 @@ public:
 * in terms of barycentric coordinates, triangle references and local path direction relative 
 * to a local frame (in the form of one of the edges of the triangle).
 */
-class DYNAMICMESH_API FMeshGeodesicSurfaceTracer
+class FMeshGeodesicSurfaceTracer
 {
 public:
 
@@ -234,7 +236,7 @@ public:
 	*
 	* NB: the BaryPoint must be a valid point within or on the boundary of the triangle.
 	*/
-	double TraceMeshFromBaryPoint(const int32 TriID, const FVector3d& BaryPoint, const FVector3d& RayDir3, double MaxDistance = TMathUtilConstants<double>::MaxReal);
+	UE_API double TraceMeshFromBaryPoint(const int32 TriID, const FVector3d& BaryPoint, const FVector3d& RayDir3, double MaxDistance = TMathUtilConstants<double>::MaxReal);
 
 	/**
 	* Populate internal SurfaceTrace array of FTraceResults while following a "straight" path on the surface of a mesh.
@@ -250,7 +252,7 @@ public:
 	* NB: the BaryPoint must be a valid point within or on the boundary of the triangle.
 	* NB: it is assumed the edge Direction.EdgeID is part of the triangle TriID.  ( otherwise the result will be unexpected)
 	*/
-	double TraceMeshFromBaryPoint(const int32 TriID, const FVector3d& BaryPoint, const FMeshSurfaceDirection& Direction, double MaxDistance = TMathUtilConstants<double>::MaxReal);
+	UE_API double TraceMeshFromBaryPoint(const int32 TriID, const FVector3d& BaryPoint, const FMeshSurfaceDirection& Direction, double MaxDistance = TMathUtilConstants<double>::MaxReal);
 
 	/**
 	* Populate internal SurfaceTrace array of FTraceResults while following a "straight" path on the surface of a mesh.
@@ -263,7 +265,7 @@ public:
 	*
 	* NB: it is assumed the edge Direction.EdgeID is adjacent to VID.  ( otherwise the result will be unexpected)
 	*/
-	double TraceMeshFromVertex( const FMeshTangentDirection& Direction, double MaxDistance);
+	UE_API double TraceMeshFromVertex( const FMeshTangentDirection& Direction, double MaxDistance);
 
 	/** Access to the last tri traced in 2d form.*/
 	const FTangentTri2& GetLastTri()
@@ -378,3 +380,4 @@ static double AsZeroToTwoPi(double AngleR)
 }; // end namespace Geometry
 }; // end namespace UE
 
+#undef UE_API

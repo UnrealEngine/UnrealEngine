@@ -12,6 +12,8 @@
 #include "Image/BoxFilter.h"
 #include "Image/BCSplineFilter.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -21,7 +23,7 @@ class FImageOccupancyMap;
 class FImageTile;
 class FMeshMapTileBuffer;
 
-class DYNAMICMESH_API FMeshMapBaker : public FMeshBaseBaker
+class FMeshMapBaker : public FMeshBaseBaker
 {
 public:
 
@@ -30,22 +32,22 @@ public:
 	//
 
 	/** Process all bakers to generate image results for each. */
-	void Bake();
+	UE_API void Bake();
 
 	/** Add a baker to be processed. */
-	int32 AddEvaluator(const TSharedPtr<FMeshMapEvaluator, ESPMode::ThreadSafe>& Eval);
+	UE_API int32 AddEvaluator(const TSharedPtr<FMeshMapEvaluator, ESPMode::ThreadSafe>& Eval);
 
 	/** @return the evaluator at the given index. */
-	FMeshMapEvaluator* GetEvaluator(int32 EvalIdx) const;
+	UE_API FMeshMapEvaluator* GetEvaluator(int32 EvalIdx) const;
 
 	/** @return the number of bake evaluators on this baker. */
-	int32 NumEvaluators() const;
+	UE_API int32 NumEvaluators() const;
 
 	/** Reset the list of bakers. */
-	void Reset();
+	UE_API void Reset();
 
 	/** @return the bake result image for a given baker index. */
-	const TArrayView<TUniquePtr<TImageBuilder<FVector4f>>> GetBakeResults(int32 EvalIdx);
+	UE_API const TArrayView<TUniquePtr<TImageBuilder<FVector4f>>> GetBakeResults(int32 EvalIdx);
 
 	/** @return true if we should abort calculation */
 	TFunction<bool(void)> CancelF = []() { return false; };
@@ -81,12 +83,12 @@ public:
 		MitchellNetravali
 	};
 	
-	void SetDimensions(FImageDimensions DimensionsIn);
-	void SetGutterEnabled(bool bEnabled);
-	void SetGutterSize(int32 GutterSizeIn);
-	void SetSamplesPerPixel(int32 SamplesPerPixelIn);
-	void SetFilter(EBakeFilterType FilterTypeIn);
-	void SetTileSize(int TileSizeIn);
+	UE_API void SetDimensions(FImageDimensions DimensionsIn);
+	UE_API void SetGutterEnabled(bool bEnabled);
+	UE_API void SetGutterSize(int32 GutterSizeIn);
+	UE_API void SetSamplesPerPixel(int32 SamplesPerPixelIn);
+	UE_API void SetFilter(EBakeFilterType FilterTypeIn);
+	UE_API void SetTileSize(int TileSizeIn);
 
 	FImageDimensions GetDimensions() const { return Dimensions; }
 	bool GetGutterEnabled() const { return bGutterEnabled; }
@@ -103,7 +105,7 @@ public:
 	 * @param Mesh the mesh to compute UV charts.
 	 * @param MeshUVCharts the triangle ID to UV Chart ID array.
 	 */
-	static void ComputeUVCharts(const FDynamicMesh3& Mesh, TArray<int32>& MeshUVCharts);
+	static UE_API void ComputeUVCharts(const FDynamicMesh3& Mesh, TArray<int32>& MeshUVCharts);
 
 	/**
 	 * Set an a Triangle ID to UV Chart ID array for TargetMesh.
@@ -149,7 +151,7 @@ public:
 
 protected:
 	/** Evaluate this sample. */
-	void BakeSample(
+	UE_API void BakeSample(
 		FMeshMapTileBuffer& TileBuffer,
 		const FMeshMapEvaluator::FCorrespondenceSample& Sample,
 		const FVector2d& QueryUVPosition,
@@ -157,13 +159,13 @@ protected:
 		const FImageOccupancyMap& OccupancyMap);
 
 	/** Initialize evaluation contexts and precompute data for bake evaluation. */
-	void InitBake();
+	UE_API void InitBake();
 
 	/** Initialize bake sample default floats and colors. */
-	void InitBakeDefaults();
+	UE_API void InitBakeDefaults();
 
 	/** Initialize filter */
-	void InitFilter();
+	UE_API void InitFilter();
 
 protected:
 	const bool bParallel = true;
@@ -204,9 +206,9 @@ protected:
 	EBakeFilterType FilterType = EBakeFilterType::BSpline;
 
 	/** Texture filters */
-	static FBoxFilter BoxFilter;
-	static FBSplineFilter BSplineFilter;
-	static FMitchellNetravaliFilter MitchellNetravaliFilter;
+	static UE_API FBoxFilter BoxFilter;
+	static UE_API FBSplineFilter BSplineFilter;
+	static UE_API FMitchellNetravaliFilter MitchellNetravaliFilter;
 
 	/** Texture filter function */
 	using TextureFilterFn = float(*)(const FVector2d& Dist);
@@ -262,3 +264,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

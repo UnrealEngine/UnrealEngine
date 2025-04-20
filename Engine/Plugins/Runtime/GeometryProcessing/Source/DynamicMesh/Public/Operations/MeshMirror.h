@@ -4,12 +4,14 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Util/ProgressCancel.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class DYNAMICMESH_API FMeshMirror
+class FMeshMirror
 {
 
 public:
@@ -42,15 +44,17 @@ public:
 	 *
 	 * @param Progress Object used to cancel the operation early. This leaves the mesh in an undefined state.
 	 */
-	void Mirror(FProgressCancel *Progress = nullptr);
+	UE_API void Mirror(FProgressCancel *Progress = nullptr);
 
 	/**
 	 * Appends a mirrored copy of the mesh to the mesh.
 	 *
 	 * @param Progress Object used to cancel the operation early. This leaves the mesh in an undefined state.
 	 */
-	void MirrorAndAppend(FProgressCancel* Progress = nullptr);
+	UE_API void MirrorAndAppend(FProgressCancel* Progress = nullptr);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

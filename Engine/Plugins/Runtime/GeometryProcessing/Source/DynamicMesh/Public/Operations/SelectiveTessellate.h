@@ -8,6 +8,8 @@
 #include "Containers/ArrayView.h"
 #include "Math/MathFwd.h"
 
+#define UE_API DYNAMICMESH_API
+
 class FProgressCancel;
 
 namespace UE
@@ -48,7 +50,7 @@ class FDynamicMesh3;
  *      - Using the new vertices (along edges and inside the triangle), provide connectivity for a triangle patch by 
  *        stitching those vertices together and creating triangles.
  */
-class DYNAMICMESH_API FTessellationPattern
+class FTessellationPattern
 {
 public:
     
@@ -180,7 +182,7 @@ protected:
      * 
      * @note Vertices should be passed in CW order.
      */
-    void ComputeInnerConcentricTriangle(const FVector3d& U,
+    UE_API void ComputeInnerConcentricTriangle(const FVector3d& U,
                                         const FVector3d& V,
                                         const FVector3d& W,
                                         const int EdgeTessellationLevel, 
@@ -201,7 +203,7 @@ protected:
  * 
  * @note Currently does not support interpolation of the GenericAttributes besides Skin Weights.
  */
-class DYNAMICMESH_API FSelectiveTessellate
+class FSelectiveTessellate
 {
 public:
 
@@ -317,7 +319,7 @@ public:
 	 * Generate tessellated geometry.
 	 * @return true if the algorithm succeeds, false if it failed or was cancelled by the user.
 	 */
-	virtual bool Compute();
+	UE_API virtual bool Compute();
 
 
 
@@ -366,21 +368,21 @@ public:
      * @param InInnerTessLevels Array of InMesh->MaxTriangleID() size, where InInnerTessLevels[TriangleID] is the 
      *                          number of new vertices along each of the edges of the first inner ring.
      */
-    static TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const FDynamicMesh3* InMesh,
+    static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const FDynamicMesh3* InMesh,
                                                                                      const TArray<int>& InEdgeTessLevels, 
                                                                                      const TArray<int>& InInnerTessLevels);
     
     /** 
      * Tessellate the whole mesh such that all the edge and inner tessellation levels are equal to InTessellationLevel. 
      */
-    static TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const FDynamicMesh3* InMesh,
+    static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const FDynamicMesh3* InMesh,
                                                                                      const int InTessellationLevel);
 
     /** 
      * Tessellate only selected triangles such that the edge and inner tessellation levels of those triangles are set to
      * InTessellationLevel.
      */
-    static TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const FDynamicMesh3* InMesh,
+    static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const FDynamicMesh3* InMesh,
                                                                                      const int InTessellationLevel,
                                                                                      const TArray<int>& InTriangleList);
 
@@ -391,7 +393,7 @@ public:
      * 
      * @note not yet implemented
      */
-    static TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const TFunctionRef<int(const int EdgeID)> InEdgeFunc, 
+    static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsTessellationPattern(const TFunctionRef<int(const int EdgeID)> InEdgeFunc, 
                                                                                      const TFunctionRef<int(const int TriangleID)> InTriFunc);
 
     
@@ -399,7 +401,7 @@ public:
      * Tessellate only triangles that belong to a given triangle group id. Triangle groups are defined by the 
      * FDynamicMesh3::GetTriangleGroup().
      */
-    static TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromTriangleGroup(const FDynamicMesh3* InMesh,
+    static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromTriangleGroup(const FDynamicMesh3* InMesh,
                                                                                           const int InTessellationLevel,
                                                                                           const int InPolygroupID);
 
@@ -410,7 +412,7 @@ public:
      * 
      * @return nullptr if InMesh has no attributes or if no polygroup layer attribute with the given name or id exists.
      */
-    static TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromPolyGroup(const FDynamicMesh3* InMesh,
+    static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromPolyGroup(const FDynamicMesh3* InMesh,
                                                                                       const int InTessellationLevel,
                                                                                       const FString& InLayerName,
                                                                                       const int InPolygroupID);
@@ -421,7 +423,7 @@ public:
      * 
      * @return nullptr if InMesh has no attributes, no material attribute or if no material attribute with the given id exists.
      */
-	static TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromMaterial(const FDynamicMesh3* InMesh,
+	static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromMaterial(const FDynamicMesh3* InMesh,
 																				 	 const int InTessellationLevel,
 																					 const int MaterialID);
 
@@ -431,7 +433,7 @@ public:
 	*
 	*  @return nullptr if InMesh has no attributes, no material attribute, if no material attribute with the given id exists, or if selection is invalid
 	*/
-	static TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromSelectionAndMaterial(const FDynamicMesh3* InMesh,
+	static UE_API TUniquePtr<FTessellationPattern> CreateConcentricRingsPatternFromSelectionAndMaterial(const FDynamicMesh3* InMesh,
 																					  const int InTessellationLevel,
 																					  const int MaterialID,
 																					  const TArray<int>& SelectedTriangles);
@@ -461,7 +463,7 @@ public:
      * @note not yet implemented
      */         
 
-    static TUniquePtr<FTessellationPattern> CreateInnerUnifromTessellationPattern(const FDynamicMesh3* InMesh,
+    static UE_API TUniquePtr<FTessellationPattern> CreateInnerUnifromTessellationPattern(const FDynamicMesh3* InMesh,
                                                                                   const TArray<int>& InEdgeTessLevels, 
                                                                                   const TArray<int>& InInnerTessLevels);
 
@@ -490,7 +492,7 @@ public:
      * @note not yet implemented
      */
     
-    static TUniquePtr<FTessellationPattern> CreateUniformTessellationPattern(const FDynamicMesh3* InMesh,
+    static UE_API TUniquePtr<FTessellationPattern> CreateUniformTessellationPattern(const FDynamicMesh3* InMesh,
                                                                              const int InTessellationLevel,
                                                                              const TArray<int>& InTriangleList);
 
@@ -499,8 +501,10 @@ public:
 protected:
 
 	/** @return true if we need to abort the computation. */
-	virtual bool Cancelled();
+	UE_API virtual bool Cancelled();
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

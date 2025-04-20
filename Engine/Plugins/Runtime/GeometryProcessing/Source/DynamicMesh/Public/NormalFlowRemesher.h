@@ -4,6 +4,8 @@
 
 #include "QueueRemesher.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -15,7 +17,7 @@ namespace Geometry
  * This class also performs a pass of edge flips aimed at further aligning triangle normals to their originals. This
  * can be helpful in fixing the occasional single "bad edge" along a sequence of feature edges.
  */
-class DYNAMICMESH_API FNormalFlowRemesher : public FQueueRemesher
+class FNormalFlowRemesher : public FQueueRemesher
 {
 public:
 
@@ -60,11 +62,11 @@ protected:
 	// Do remeshing with face-aligned projection. During the Projection step of RemeshIteration, perform N passes of 
 	// face-aligned projection (N = FaceProjectionPassesPerRemeshIteration).
 	// Additionally, do M passes of face-aligned projection after remeshing has finished (M = NumExtraProjectionIterations).
-	void RemeshWithFaceProjection();
+	UE_API void RemeshWithFaceProjection();
 
 	// Perform face-aligned projection onto the target mesh. Queue edges whose lengths change because of it.
-	void TrackedFaceProjectionPass(double& MaxDistanceMoved, bool bIsTuningIteration);
-	void TrackedFaceProjectionPass_Serial(double& MaxDistanceMoved, bool bIsTuningIteration);
+	UE_API void TrackedFaceProjectionPass(double& MaxDistanceMoved, bool bIsTuningIteration);
+	UE_API void TrackedFaceProjectionPass_Serial(double& MaxDistanceMoved, bool bIsTuningIteration);
 
 	// This is called during RemeshIteration 
 	void TrackedFullProjectionPass(bool bParallel) override
@@ -134,12 +136,14 @@ protected:
 
 	@return True iff (CurrentEdgeError > BadEdgeErrorThreshold) and (NewEdgeError < ImprovementRatioThreshold * CurrentEdgeError)
 	*/
-	bool EdgeFlipWouldReduceNormalError(int EdgeID, double BadEdgeErrorThreshold = 0.01, double ImprovementRatioThreshold = 0.75) const;
+	UE_API bool EdgeFlipWouldReduceNormalError(int EdgeID, double BadEdgeErrorThreshold = 0.01, double ImprovementRatioThreshold = 0.75) const;
 
 	/** Flip all edges for which EdgeFlipWouldReduceNormalError returns true */
-	void TrackedEdgeFlipPass();
+	UE_API void TrackedEdgeFlipPass();
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

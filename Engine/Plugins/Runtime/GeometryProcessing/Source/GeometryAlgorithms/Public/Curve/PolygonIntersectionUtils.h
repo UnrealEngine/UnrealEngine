@@ -17,7 +17,7 @@ namespace UE::Geometry
 
 	/** Produces the boolean'd result of PolygonA and PolygonB depending on the OperationType. Both polygons must be closed. */
 	template <EPolygonBooleanOp OperationType, typename GeometryType, typename RealType>
-	class GEOMETRYALGORITHMS_API TBooleanPolygon2Polygon2
+	class TBooleanPolygon2Polygon2
 	{
 	public:
 		// Input

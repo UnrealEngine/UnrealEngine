@@ -8,12 +8,14 @@
 #include "Image/ImageBuilder.h"
 #include "DynamicMesh/MeshTangents.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class DYNAMICMESH_API FMeshNormalMapBaker : public FMeshImageBaker
+class FMeshNormalMapBaker : public FMeshImageBaker
 {
 public:
 	virtual ~FMeshNormalMapBaker() {}
@@ -30,7 +32,7 @@ public:
 	// Compute functions
 	//
 
-	virtual void Bake() override;
+	UE_API virtual void Bake() override;
 
 	//
 	// Output
@@ -48,3 +50,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Sampling/SampleSetStatistics.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 	/**
@@ -59,7 +61,7 @@ namespace Geometry
  * FMeshVertexCurvatureCache calculates and stores various per-vertex Curvature types
  * for a Mesh, as well as some statistics for those values.
  */
-class DYNAMICMESH_API FMeshVertexCurvatureCache
+class FMeshVertexCurvatureCache
 {
 public:
 
@@ -81,8 +83,10 @@ public:
 	int32 Num() const { return Curvatures.Num(); }
 	const FVertexCurvature& operator[](int32 Index) const { return Curvatures[Index]; }
 
-	void BuildAll(const FDynamicMesh3& Mesh);
+	UE_API void BuildAll(const FDynamicMesh3& Mesh);
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

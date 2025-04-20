@@ -7,6 +7,8 @@
 #include "GeometryTypes.h"
 #include "MeshRegionBoundaryLoops.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 
 namespace UE
@@ -26,7 +28,7 @@ class FMeshNormals;
  *    - the entire strip becomes a separate "normal island", ie hard normals at border with existing mesh
  *    - the strip is unwrapped into a UV rectangle starting at vertex 0 and ending back at 0 again
  */
-class DYNAMICMESH_API FJoinMeshLoops
+class FJoinMeshLoops
 {
 public:
 
@@ -62,8 +64,8 @@ public:
 	TArray<int32> QuadGroups;
 
 public:
-	FJoinMeshLoops(FDynamicMesh3* Mesh);
-	FJoinMeshLoops(FDynamicMesh3* Mesh, const TArray<int32>& LoopA, const TArray<int32>& LoopB);
+	UE_API FJoinMeshLoops(FDynamicMesh3* Mesh);
+	UE_API FJoinMeshLoops(FDynamicMesh3* Mesh, const TArray<int32>& LoopA, const TArray<int32>& LoopB);
 
 	virtual ~FJoinMeshLoops() {}
 
@@ -84,7 +86,7 @@ public:
 	 * Apply the Extrude operation to the input mesh.
 	 * @return true if the algorithm succeeds
 	 */
-	virtual bool Apply();
+	UE_API virtual bool Apply();
 
 
 protected:
@@ -94,3 +96,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

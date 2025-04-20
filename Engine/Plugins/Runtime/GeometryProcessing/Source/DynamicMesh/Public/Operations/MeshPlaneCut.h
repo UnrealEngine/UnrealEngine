@@ -12,6 +12,8 @@
 
 #include "Operations/LocalPlanarSimplify.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -45,7 +47,7 @@ public:
  *	  6) (optionally) change an attribute tag for all triangles on positive side
  *    7) find loops through valid boundary edges (ie connected to splits, or on-plane edges) (if second half was kept, do this separately for each separate mesh ID label)
  */
-class DYNAMICMESH_API FMeshPlaneCut : public FMeshPlaneCutFixLayout
+class FMeshPlaneCut : public FMeshPlaneCutFixLayout
 {
 public:
 
@@ -142,7 +144,7 @@ public:
 	 * on the positive side of the cutting plane.
 	 * @return true if operation succeeds
 	 */
-	virtual bool Cut();
+	UE_API virtual bool Cut();
 
 	/**
 	 * Compute the plane cut by splitting mesh edges that cross the cut plane, but not deleting triangles on positive side.
@@ -154,7 +156,7 @@ public:
 	 * @param bAddBoundariesSecondHalf add open boundaries on "second" half to OpenBoundaries list (default true)
 	 * @return true if operation succeeds
 	 */
-	virtual bool CutWithoutDelete(bool bSplitVerticesAtPlane, float OffsetSeparatedPortion = 0.0f,
+	UE_API virtual bool CutWithoutDelete(bool bSplitVerticesAtPlane, float OffsetSeparatedPortion = 0.0f,
 		TDynamicMeshScalarTriangleAttribute<int>* TriLabels = nullptr, int NewLabelStartID = 0,
 		bool bAddBoundariesFirstHalf = true, bool bAddBoundariesSecondHalf = true);
 
@@ -178,36 +180,36 @@ public:
 	/**
 	 *  Fill cut loops with FSimpleHoleFiller
 	 */
-	virtual bool SimpleHoleFill(int ConstantGroupID = -1);
+	UE_API virtual bool SimpleHoleFill(int ConstantGroupID = -1);
 
-	virtual bool MinimalHoleFill(int ConstantGroupID = -1);
+	UE_API virtual bool MinimalHoleFill(int ConstantGroupID = -1);
 
 	/**
 	 *  Fill cut loops with FPlanarHoleFiller, using a caller-provided triangulation function
 	 */
-	virtual bool HoleFill(TFunction<TArray<FIndex3i>(const FGeneralPolygon2d&)> PlanarTriangulationFunc, bool bFillSpans, int ConstantGroupID = -1, int MaterialID = -1);
+	UE_API virtual bool HoleFill(TFunction<TArray<FIndex3i>(const FGeneralPolygon2d&)> PlanarTriangulationFunc, bool bFillSpans, int ConstantGroupID = -1, int MaterialID = -1);
 
 	
-	virtual void TransferTriangleLabelsToHoleFillTriangles(TDynamicMeshScalarTriangleAttribute<int>* TriLabels);
+	UE_API virtual void TransferTriangleLabelsToHoleFillTriangles(TDynamicMeshScalarTriangleAttribute<int>* TriLabels);
 
 protected:
 
 	UE_DEPRECATED(5.3, "Use the single-set CollapseDegenerateEdges instead")
-	void CollapseDegenerateEdges(const TSet<int>& OnCutEdges, const TSet<int>& ZeroEdges);
+	UE_API void CollapseDegenerateEdges(const TSet<int>& OnCutEdges, const TSet<int>& ZeroEdges);
 	
 	/// Collapse degenerate edges
 	/// @param Edges									Edges to consider for collapse; will updated by removing edges at they are collapsed
 	/// @param bRemoveAllDegenerateFromInputSet			Whether we should also check whether the neighbor edges removed by collapse were also in the set
 	/// 												(typically this is not needed, and has additional cost)
 	/// @param TriangleSelection						Optional set tracking an active selection. Any triangles removed by collapse will also be removed from the set.
-	void CollapseDegenerateEdges(TSet<int>& Edges, bool bRemoveAllDegenerateFromInputSet, TSet<int>* TriangleSelection = nullptr);
+	UE_API void CollapseDegenerateEdges(TSet<int>& Edges, bool bRemoveAllDegenerateFromInputSet, TSet<int>* TriangleSelection = nullptr);
 	
-	void SplitCrossingEdges(TArray<double>& Signs, TSet<int>& ZeroEdges, TSet<int>& OnCutEdges, bool bDeleteTrisOnPlane = true);
-	void SplitCrossingEdges(TArray<double>& Signs, TSet<int>& ZeroEdges, TSet<int>& OnCutEdges, TSet<int>& OnSplitEdges, bool bDeleteTrisOnPlane = true);
-	void SplitCrossingEdges(bool bDeleteTrisOnPlane, TArray<double>& Signs, TSet<int>& AlreadyOnPlaneEdges, TSet<int32>& CutPlaneEdges, 
+	UE_API void SplitCrossingEdges(TArray<double>& Signs, TSet<int>& ZeroEdges, TSet<int>& OnCutEdges, bool bDeleteTrisOnPlane = true);
+	UE_API void SplitCrossingEdges(TArray<double>& Signs, TSet<int>& ZeroEdges, TSet<int>& OnCutEdges, TSet<int>& OnSplitEdges, bool bDeleteTrisOnPlane = true);
+	UE_API void SplitCrossingEdges(bool bDeleteTrisOnPlane, TArray<double>& Signs, TSet<int>& AlreadyOnPlaneEdges, TSet<int32>& CutPlaneEdges, 
 		TSet<int>* SplitEdges = nullptr, TSet<int>* OnPlaneVertices = nullptr, TSet<int>* TriangleSelection = nullptr);
 	
-	bool ExtractBoundaryLoops(const TSet<int>& OnCutEdges, const TSet<int>& ZeroEdges, FMeshPlaneCut::FOpenBoundary& Boundary);
+	UE_API bool ExtractBoundaryLoops(const TSet<int>& OnCutEdges, const TSet<int>& ZeroEdges, FMeshPlaneCut::FOpenBoundary& Boundary);
 
 	// set of vertices lying on plane after calling SplitCrossingEdges
 	UE_DEPRECATED(5.3, "If needed, explicitly request the vertices on the cut plane the the OnPlaneVertices argument of SplitCrossingEdges")
@@ -216,11 +218,13 @@ protected:
 private:
 
 	// Helper to compute signed distances from the cutting plane for all vertices of the mesh.  Value at Invalid Vertex IDs will be set to InvalidDist.
-	void ComputeVertexSignedDistances(TArray<double>& Signs, double InvalidDist);
+	UE_API void ComputeVertexSignedDistances(TArray<double>& Signs, double InvalidDist);
 
-	bool SplitEdgesOnlyHelper(bool bAssignNewGroups, TSet<int32>* OptionalTriangleSelection, bool bAddDeprecatedResultSeedTriangles);
+	UE_API bool SplitEdgesOnlyHelper(bool bAssignNewGroups, TSet<int32>* OptionalTriangleSelection, bool bAddDeprecatedResultSeedTriangles);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

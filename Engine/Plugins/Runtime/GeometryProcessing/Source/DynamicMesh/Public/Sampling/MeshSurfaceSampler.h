@@ -6,6 +6,8 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -138,20 +140,20 @@ public:
 	 * @param UVOverlay UV overlay of Mesh
 	 * @param QueryType Type of query functions we will call. Some queries are simpler and do not require spatial data structures
 	 */
-	virtual void Initialize(const FDynamicMesh3* Mesh, const FDynamicMeshUVOverlay* UVOverlay, EMeshSurfaceSamplerQueryType QueryType);
+	UE_API virtual void Initialize(const FDynamicMesh3* Mesh, const FDynamicMeshUVOverlay* UVOverlay, EMeshSurfaceSamplerQueryType QueryType);
 
 	/**
 	 * Fill in the given SampleInfo for the given UV location.
 	 * @pre The Initialize function must have been called with EMeshSurfaceSamplerQueryType::UVOnly
 	 * @return If the query location is not on a triangle in the Mesh then return false (SampleInfo will be invalid)
 	 */
-	virtual bool QuerySampleInfo(const FVector2d& UV, FMeshUVSampleInfo& SampleInfo);
+	UE_API virtual bool QuerySampleInfo(const FVector2d& UV, FMeshUVSampleInfo& SampleInfo);
 
 	/**
 	 * Fill in the given SampleInfo for the given UV location in the given UVTriangleID.
 	 * @return If the query location is not on a triangle in the Mesh then return false (SampleInfo will be invalid)
 	 */
-	virtual bool QuerySampleInfo(int32 UVTriangleID, const FVector2d& UV, FMeshUVSampleInfo& SampleInfo);
+	UE_API virtual bool QuerySampleInfo(int32 UVTriangleID, const FVector2d& UV, FMeshUVSampleInfo& SampleInfo);
 
 protected:
 
@@ -334,3 +336,4 @@ bool TMeshSurfaceUVSampler<SampleType>::CachedSampleUV(const FMeshUVSampleInfo& 
 } // end namespace UE::Geometry
 } // end namespace UE
 
+#undef UE_API 

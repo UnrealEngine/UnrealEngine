@@ -6,6 +6,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Polygroups/PolygroupSet.h"
 
+#define UE_API DYNAMICMESH_API
+
 using UE::Geometry::FDynamicMesh3;
 
 
@@ -18,12 +20,12 @@ namespace Geometry
  * FPolygroupsGenerator generates (face/tri/poly)groups for an input mesh based on the geometry and attributes of the input mesh.
  * The various FindPolygroupsFromX() are the driving functions, each performs the full computation. 
  */
-class DYNAMICMESH_API FPolygroupsGenerator
+class FPolygroupsGenerator
 {
 public:
 
 	FPolygroupsGenerator() {}
-	FPolygroupsGenerator(FDynamicMesh3* MeshIn);
+	UE_API FPolygroupsGenerator(FDynamicMesh3* MeshIn);
 
 	// 
 	// Input parameters
@@ -59,7 +61,7 @@ public:
 	 * Find Polygroups by randomly picking initial seed triangles and then flood-filling outwards,
 	 * stopping when the opening angle at an edge is larger than the angle defined by the OneMinusCosAngleTolerance.
 	 */
-	bool FindPolygroupsFromFaceNormals(
+	UE_API bool FindPolygroupsFromFaceNormals(
 		double OneMinusCosAngleTolerance = 0.0001,
 		bool bRespectUVSeams = false,
 		bool bRespectNormalSeams = false,
@@ -68,29 +70,29 @@ public:
 	/**
 	 * Find Polygroups based on UV Islands, ie each UV Island becomes a Polygroup
 	 */
-	bool FindPolygroupsFromUVIslands(int32 UVLayer = 0);
+	UE_API bool FindPolygroupsFromUVIslands(int32 UVLayer = 0);
 
 	/**
 	 * Find PolyGroups based on Material IDs -- i.e., connected groups of triangles with the same Material ID become a PolyGroup
 	 */
-	bool FindPolygroupsFromMaterialIDs();
+	UE_API bool FindPolygroupsFromMaterialIDs();
 
 	/**
 	* Find Polygroups based on Seams in UV Overlay
 	*/
-	bool FindPolygroupsFromHardNormalSeams();
+	UE_API bool FindPolygroupsFromHardNormalSeams();
 
 	/**
 	 * Find PolyGroups based on mesh connectivity and optionally a custom indicator function
 	 * @param AreTrisConnected Optional custom function: Takes neighboring triangle IDs and returns true if they should be in the same PolyGroup
 	 * @return true if at least one polygroup was found
 	 */
-	bool FindPolygroupsFromConnectedTris(TFunction<bool(int32 TriA, int32 TriB)> AreTrisConnected = nullptr);
+	UE_API bool FindPolygroupsFromConnectedTris(TFunction<bool(int32 TriA, int32 TriB)> AreTrisConnected = nullptr);
 
 	/**
 	* Find Polygroups by trying to invert triangluation of a polygon mesh
 	*/
-	bool FindSourceMeshPolygonPolygroups(
+	UE_API bool FindSourceMeshPolygonPolygroups(
 		bool bRespectUVSeams = true,
 		bool bRespectNormalSeams = false,
 		double QuadAdjacencyWeight = 1.0,
@@ -114,7 +116,7 @@ public:
 	 * If StartingGroups are provided, then new groups are constrained to subdivide existing groups, ie
 	 * none of the new groups will cross the boundaries of the StartingGroups
 	 */
-	bool FindPolygroupsFromFurthestPointSampling(
+	UE_API bool FindPolygroupsFromFurthestPointSampling(
 		int32 NumPoints, 
 		EWeightingType WeightingType, 
 		FVector3d WeightingCoeffs = FVector3d::One(),
@@ -141,7 +143,7 @@ public:
 	* are part of a group.
 	* 
 	*/
-	bool FindPolygroupsFromAreaDensityPointSampling(
+	UE_API bool FindPolygroupsFromAreaDensityPointSampling(
 		int32 NumPoints,
 		EWeightingType WeightingType,
 		FVector3d WeightingCoeffs = FVector3d::One(),
@@ -151,27 +153,29 @@ public:
 	* Copy the computed Polygroups to the input Mesh. Will be automatically called by the 
 	* FindPolygroupsFromX() functions above if bCopyToMesh=true
 	*/
-	void CopyPolygroupsToMesh();
+	UE_API void CopyPolygroupsToMesh();
 
 	/**
 	* Copy the computed Polygroups to the given PolygroupSet and Mesh
 	*/
-	void CopyPolygroupsToPolygroupSet(FPolygroupSet& Polygroups, FDynamicMesh3& TargetMesh);
+	UE_API void CopyPolygroupsToPolygroupSet(FPolygroupSet& Polygroups, FDynamicMesh3& TargetMesh);
 
 	/**
 	 * Initialize the PolygroupEdges output member by finding all the mesh edges that are on polygroup borders.
 	 * Requires that polygroups have been computed and copied to the mesh
 	 */
-	bool FindPolygroupEdges();
+	UE_API bool FindPolygroupEdges();
 
 
 protected:
-	void PostProcessPolygroups(bool bApplyMerging, TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; });
-	void OptimizePolygroups(TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; });
+	UE_API void PostProcessPolygroups(bool bApplyMerging, TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; });
+	UE_API void OptimizePolygroups(TFunctionRef<bool(int32, int32)> TrisConnectedPredicate = [](int, int) { return true; });
 
-	void GetSeamConstraintEdges(bool bUVSeams, bool bNormalSeams, TSet<int32>& ConstraintEdgesOut) const;
+	UE_API void GetSeamConstraintEdges(bool bUVSeams, bool bNormalSeams, TSet<int32>& ConstraintEdgesOut) const;
 };
 
 
 }	// end namespace Geometry
 }	// end namespace UE
+
+#undef UE_API

@@ -8,12 +8,14 @@
 #include "Image/ImageBuilder.h"
 #include "Image/ImageDimensions.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
 {
 
-class DYNAMICMESH_API FMeshVertexBaker : public FMeshBaseBaker
+class FMeshVertexBaker : public FMeshBaseBaker
 {
 public:
 	enum class EBakeMode
@@ -41,10 +43,10 @@ public:
 	//
 
 	/** Process all bakers to generate the image result. */
-	void Bake();
+	UE_API void Bake();
 
 	/** @return the bake result image. */
-	const TImageBuilder<FVector4f>* GetBakeResult() const;
+	UE_API const TImageBuilder<FVector4f>* GetBakeResult() const;
 
 	/** if this function returns true, we should abort calculation */
 	TFunction<bool(void)> CancelF = []() { return false; };
@@ -84,9 +86,11 @@ protected:
 	BakeFn BakeInternal = nullptr;
 
 	/** Constant evaluator for empty channels. */
-	static FMeshConstantMapEvaluator ZeroEvaluator;
-	static FMeshConstantMapEvaluator OneEvaluator;
+	static UE_API FMeshConstantMapEvaluator ZeroEvaluator;
+	static UE_API FMeshConstantMapEvaluator OneEvaluator;
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

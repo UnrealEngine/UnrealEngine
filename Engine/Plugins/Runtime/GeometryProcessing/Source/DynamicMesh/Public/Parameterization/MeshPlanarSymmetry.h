@@ -7,6 +7,8 @@
 #include "Quaternion.h"
 #include "Spatial/PointHashGrid3.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -22,7 +24,7 @@ namespace Geometry
  * The Symmetry Plane is specified by a Frame3d where the XY axes define the plane and the Z axis is the plane normal.
  * So references to "Positive" side below are relative to that Z axis/plane
  */
-class DYNAMICMESH_API FMeshPlanarSymmetry
+class FMeshPlanarSymmetry
 {
 public:
 
@@ -34,13 +36,13 @@ public:
 	 * planar/mirror-symmetry relationships, as well as "on plane" vertices
 	 * @return false if any non-on-plane vertex fails to find a match. 
 	 */
-	bool Initialize(FDynamicMesh3* Mesh, FDynamicMeshAABBTree3* Spatial, FFrame3d SymmetryFrameIn);
+	UE_API bool Initialize(FDynamicMesh3* Mesh, FDynamicMeshAABBTree3* Spatial, FFrame3d SymmetryFrameIn);
 	/**
 	 * Given a Mesh and its bounding box, and a Symmetry Plane/Frame, detect any pairs of vertices with
 	 * planar/mirror-symmetry relationships, as well as "on plane" vertices
 	 * @return false if any non-on-plane vertex fails to find a match.
 	 */
-	bool Initialize(FDynamicMesh3* Mesh, const FAxisAlignedBox3d& Bounds, FFrame3d SymmetryFrameIn);
+	UE_API bool Initialize(FDynamicMesh3* Mesh, const FAxisAlignedBox3d& Bounds, FFrame3d SymmetryFrameIn);
 
 	/**
 	 * Given a Mesh and its bounding box, find a Symmetry Plane/Frame and detect any pairs of vertices with
@@ -49,41 +51,41 @@ public:
 	 * @param PreferredNormals Optionally try to find a symmetry frame aligned to any normals passed in to this array. Tries the normals in order, so the first normal that fits (if any) will be used.
 	 * @return false if any non-on-plane vertex fails to find a match.
 	 */
-	bool FindPlaneAndInitialize(FDynamicMesh3* Mesh, const FAxisAlignedBox3d& Bounds, FFrame3d& SymmetryFrameOut, TArrayView<const FVector3d> PreferredNormals = TArrayView<const FVector3d>());
+	UE_API bool FindPlaneAndInitialize(FDynamicMesh3* Mesh, const FAxisAlignedBox3d& Bounds, FFrame3d& SymmetryFrameOut, TArrayView<const FVector3d> PreferredNormals = TArrayView<const FVector3d>());
 
 	/**
 	 * @return the input Point mirrored across the Symmetry plane
 	 */
-	FVector3d GetMirroredPosition(const FVector3d& Position) const;
+	UE_API FVector3d GetMirroredPosition(const FVector3d& Position) const;
 
 	/**
 	 * @return the input Vector/Axis mirrored across the Symmetry plane
 	 */
-	FVector3d GetMirroredAxis(const FVector3d& Axis) const;
+	UE_API FVector3d GetMirroredAxis(const FVector3d& Axis) const;
 
 	/**
 	 * @return the input Quaternion mirrored across the Symmetry plane
 	 */
-	FQuaterniond GetMirroredOrientation(const FQuaterniond& Orientation) const;
+	UE_API FQuaterniond GetMirroredOrientation(const FQuaterniond& Orientation) const;
 
 	/**
 	 * @return the input Frame mirrored to the "positive" side (unchanged if it is already on the positive side)
 	 */
-	FFrame3d GetPositiveSideFrame(FFrame3d FromFrame) const;
+	UE_API FFrame3d GetPositiveSideFrame(FFrame3d FromFrame) const;
 
 
 	/**
 	 * Update all the symmetry vertex positions based on their Positive-side pair vertex.
 	 * Also snap all on-plane vertices to the symmetry plane
 	 */
-	void FullSymmetryUpdate();
+	UE_API void FullSymmetryUpdate();
 
 
 	/** @return true if the TestMesh vertices match the current tracked vertex symmetry correspondence (i.e., the TestMesh vertex IDs match the known correspondence, and have the expected mirror symmetry) */
-	bool ValidateSymmetry(const FDynamicMesh3& TestMesh) const;
+	UE_API bool ValidateSymmetry(const FDynamicMesh3& TestMesh) const;
 
 	/** @return true if the TestMesh vertices in VertexROI match the current tracked vertex symmetry correspondence (i.e., the vertex IDs match the known correspondence, and have the expected mirror symmetry) */
-	bool ValidateSymmetry(const FDynamicMesh3& TestMesh, TConstArrayView<int32> VertexROI) const;
+	UE_API bool ValidateSymmetry(const FDynamicMesh3& TestMesh, TConstArrayView<int32> VertexROI) const;
 
 	//
 	// The set of functions below are intended to be used together in situations like 3D sculpting
@@ -97,13 +99,13 @@ public:
 	 * If bForceSameSizeWithGaps is true, MirrorVertexROIOut will be the same size as VertexROI, and -1 is stored 
 	 * for vertices in VertexROI that are source vertices or on the symmetry plane. Otherwise those vertices are skipped.
 	 */
-	void GetMirrorVertexROI(const TArray<int>& VertexROI, TArray<int>& MirrorVertexROIOut, bool bForceSameSizeWithGaps) const;
+	UE_API void GetMirrorVertexROI(const TArray<int>& VertexROI, TArray<int>& MirrorVertexROIOut, bool bForceSameSizeWithGaps) const;
 
 	/**
 	 * For any vertices in VertexIndices that are on-plane, take the position in VertexPositionsInOut, apply the
 	 * on-plane constraint, and return the constrained position in VertexPositionsInOut  (ie VertexPositionsInOut is updated to new positions)
 	 */
-	void ApplySymmetryPlaneConstraints(const TArray<int>& VertexIndices, TArray<FVector3d>& VertexPositionsInOut) const;
+	UE_API void ApplySymmetryPlaneConstraints(const TArray<int>& VertexIndices, TArray<FVector3d>& VertexPositionsInOut) const;
 
 	/**
 	 * Given the pairing (SourceVertexROI, SourceVertexPositions), compute the symmetry-constrained vertex positions for
@@ -111,7 +113,7 @@ public:
 	 * by calling GetMirrorVertexROI(SourceVertexROI, MirrorVertexROI, bForceSameSizeWithGaps=true), ie all the arrays
 	 * must be the same length
 	 */
-	void ComputeSymmetryConstrainedPositions(
+	UE_API void ComputeSymmetryConstrainedPositions(
 		const TArray<int>& SourceVertexROI,
 		const TArray<int>& MirrorVertexROI,
 		const TArray<FVector3d>& SourceVertexPositions,
@@ -139,8 +141,8 @@ protected:
 	// list of vertices, size == TargetMesh.MaxVertexID()
 	TArray<FSymmetryVertex> Vertices;
 
-	void UpdateSourceVertex(int32 VertexID);
-	void UpdatePlaneVertex(int32 VertexID);
+	UE_API void UpdateSourceVertex(int32 VertexID);
+	UE_API void UpdatePlaneVertex(int32 VertexID);
 
 private:
 
@@ -173,3 +175,5 @@ private:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

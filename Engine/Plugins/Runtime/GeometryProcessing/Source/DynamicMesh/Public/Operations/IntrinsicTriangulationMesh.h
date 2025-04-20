@@ -10,6 +10,8 @@
 #include "VectorTypes.h"
 #include "MathUtil.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -60,7 +62,7 @@ namespace Geometry
 * In addition to managing vertices, triangles and edges this class also tracks edge lengths (as measured on the surface mesh)
 * and for convenience the internal angles for each triangle.
 */
-class DYNAMICMESH_API FSimpleIntrinsicEdgeFlipMesh
+class FSimpleIntrinsicEdgeFlipMesh
 {
 public:
 	
@@ -78,15 +80,15 @@ public:
 	FSimpleIntrinsicEdgeFlipMesh(){};
 
 	/** Constructor does ID-matching deep copy the basic mesh topology (but no attributes or groups) */
-	FSimpleIntrinsicEdgeFlipMesh(const FDynamicMesh3& SrcMesh);
+	UE_API FSimpleIntrinsicEdgeFlipMesh(const FDynamicMesh3& SrcMesh);
 
 	FSimpleIntrinsicEdgeFlipMesh(const FSimpleIntrinsicEdgeFlipMesh&) = delete;
 
 	/** Discard all data */
-	void Clear();
+	UE_API void Clear();
 
 	/** Reset the mesh to an ID-matching deep copy the basic mesh topology (but no attributes or groups) */
-	void Reset(const FDynamicMesh3& SrcMesh);
+	UE_API void Reset(const FDynamicMesh3& SrcMesh);
 	/**
 	* Flip a single edge in the Intrinsic Mesh.
 	* Note: After a successful flip, both triangles will share the same orientation (matching that of the pre-flip Edge.Tri.A)
@@ -97,7 +99,7 @@ public:
 	*
 	* @return a success or failure info.
 	*/
-	EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
+	UE_API EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
 
 
 	/** @return the intrinsic edge length of specified edge */
@@ -139,7 +141,7 @@ public:
 	*
 	* Note: if EID is a mesh boundary beta_{ij} is replaced by -MAX_DOUBLE
 	*/
-	FVector2d EdgeOpposingAngles(int32 EID) const;
+	UE_API FVector2d EdgeOpposingAngles(int32 EID) const;
 
 
 	/**
@@ -149,7 +151,7 @@ public:
 	*
 	* Note: if EID is a mesh boundary, cot(alpha_ij) is returned
 	*/
-	double EdgeCotanWeight(int32 EID) const;
+	UE_API double EdgeCotanWeight(int32 EID) const;
 
 	// -- Minimal mesh interface --//
 
@@ -226,7 +228,7 @@ public:
 	}
 
 	/** @return the vertex pair opposite specified edge. The second vertex may be InvalidID */
-	FIndex2i GetEdgeOpposingV(int32 EID) const;
+	UE_API FIndex2i GetEdgeOpposingV(int32 EID) const;
 
 	/** @return true if intrinsic mesh contains specified vertex */
 	inline bool IsVertex(int32 VertexID) const
@@ -353,13 +355,13 @@ protected:
 	* the order of the angles matches the order of the vertices that define the triangle, e.g. if (a, b, c) = GetTriangle()
 	* the (angle at a, angle at b, angle at c) = ComputeTriInternalAnglesR
 	*/  
-	FVector3d ComputeTriInternalAnglesR(const int32 TID) const;
+	UE_API FVector3d ComputeTriInternalAnglesR(const int32 TID) const;
 
 	/**
 	* @return the intrinsic distance between the two vertices opposite the specified edge
 	* NB: Will fail if EID is a boundary edge.
 	*/
-	double GetOpposingVerticesDistance(int32 EID) const;
+	UE_API double GetOpposingVerticesDistance(int32 EID) const;
 
 protected:
 	// basic mesh operations
@@ -368,7 +370,7 @@ protected:
 	* update the mesh topology (e.g. triangles and edges) by doing an edge flip, but does not update the intrinsic edge lengths or angles.
 	* Note: this requires precomputed FlipInfo.bHadSameOrientation. 
 	*/
-	EMeshResult FlipEdgeTopology(int32 eab, FEdgeFlipInfo& FlipInfo);
+	UE_API EMeshResult FlipEdgeTopology(int32 eab, FEdgeFlipInfo& FlipInfo);
 
 	/** update the existing edge to reference vertices 'a' and 'b'.*/
 	void SetEdgeVerticesInternal(int32 EdgeID, int32 a, int32 b)
@@ -387,7 +389,7 @@ protected:
 		Edges[EdgeID].Tri[1] = t1;
 	}
 	/** replace tOld with tNew in an existing edge */
-	int32 ReplaceEdgeTriangle(int32 eID, int32 tOld, int32 tNew);
+	UE_API int32 ReplaceEdgeTriangle(int32 eID, int32 tOld, int32 tNew);
 	/** replace eOld with eNew in and existing triangle */
 	inline int32 ReplaceTriangleEdge(int32 tID, int32 eOld, int32 eNew)
 	{
@@ -408,7 +410,7 @@ protected:
 	* note: the vertices may be the same.
 	* note: assumes EID is an edge in Triangle TID
 	*/
-	FIndex2i GetOrientedEdgeV(int32 EID, int32 TID) const;
+	UE_API FIndex2i GetOrientedEdgeV(int32 EID, int32 TID) const;
 protected:
 
 	const int32 AddOneModThree[3] = { 1, 2, 0 };
@@ -449,7 +451,7 @@ protected:
 * with the surface mesh ( "normal coordinates" or "signpost data") that can track these surface mesh locations 
 * and can be used to reconstruct paths (e.g. intrinsic edges) on the surface mesh.
 */
-class DYNAMICMESH_API FSimpleIntrinsicMesh : public FSimpleIntrinsicEdgeFlipMesh
+class FSimpleIntrinsicMesh : public FSimpleIntrinsicEdgeFlipMesh
 {
 public:
 	typedef FSimpleIntrinsicEdgeFlipMesh  MyBase;
@@ -479,7 +481,7 @@ public:
 	* 
 	* @return Ok on success, or enum value indicates why operation cannot be applied. Mesh remains unmodified on error.
 	*/
-	EMeshResult PokeTriangle(int32 TID, const FVector3d& BaryCoordinates, FPokeTriangleInfo& PokeInfo);
+	UE_API EMeshResult PokeTriangle(int32 TID, const FVector3d& BaryCoordinates, FPokeTriangleInfo& PokeInfo);
 
 
 	/**
@@ -494,7 +496,7 @@ public:
 	* 
 	* @return Ok on success, or enum value indicates why operation cannot be applied. Mesh remains unmodified on error.
 	*/
-	EMeshResult SplitEdge(int32 EdgeAB, FEdgeSplitInfo& SplitInfo, double SplitParameterT = 0.5);
+	UE_API EMeshResult SplitEdge(int32 EdgeAB, FEdgeSplitInfo& SplitInfo, double SplitParameterT = 0.5);
 
 protected:
 
@@ -502,13 +504,13 @@ protected:
 	* Updates the mesh connectivity by adding a new vertex at the vertex-averaged location. Note: this does not update any of the intrinsic lengths, positions, angles, etc.
 	* those quantities must be updated after.  See ::PokeTriangle()
 	*/ 
-	EMeshResult PokeTriangleTopology(int32 TID, FPokeTriangleInfo& PokeInfo);
+	UE_API EMeshResult PokeTriangleTopology(int32 TID, FPokeTriangleInfo& PokeInfo);
 
 	/**
 	* Updates the mesh connectivity by adding a new vertex at the vertex-averaged location. Note: this does not update any of the intrinsic lengths, positions, angles, etc.
 	* those quantities must be updated after.  See ::SplitEdge()
 	*/
-	EMeshResult SplitEdgeTopology(int32 EdgeAB, FEdgeSplitInfo& SplitInfo);
+	UE_API EMeshResult SplitEdgeTopology(int32 EdgeAB, FEdgeSplitInfo& SplitInfo);
 
 	/** allocate, or clear existing edge list for specified vertex*/
 	inline void AllocateEdgesList(int32 VertexID)
@@ -570,7 +572,7 @@ protected:
 * such as the FIntrinsicMesh and FIntrinsicEdgeFlipMesh.
 */ 
 template <typename IntrinsicMeshType>
-struct DYNAMICMESH_API TEdgeCorrespondence
+struct TEdgeCorrespondence
 {
 
 	using FEdgeAndCrossingIdx = IntrinsicCorrespondenceUtils::FNormalCoordinates::FEdgeAndCrossingIdx;
@@ -638,7 +640,7 @@ struct DYNAMICMESH_API TEdgeCorrespondence
 * 
 * Note:  This assumes but does not check that the FDynamicMesh3 "Surface Mesh" has consistent orientation of all triangles.
 */
-class DYNAMICMESH_API FIntrinsicEdgeFlipMesh : public  FSimpleIntrinsicEdgeFlipMesh
+class FIntrinsicEdgeFlipMesh : public  FSimpleIntrinsicEdgeFlipMesh
 {
 public:
 	typedef FSimpleIntrinsicEdgeFlipMesh MyBase;
@@ -647,7 +649,7 @@ public:
 	using FSurfacePoint       = IntrinsicCorrespondenceUtils::FSurfacePoint;
 	using FEdgeAndCrossingIdx = IntrinsicCorrespondenceUtils::FNormalCoordinates::FEdgeAndCrossingIdx;
 
-	FIntrinsicEdgeFlipMesh(const FDynamicMesh3& SurfaceMesh);
+	UE_API FIntrinsicEdgeFlipMesh(const FDynamicMesh3& SurfaceMesh);
 
 	FIntrinsicEdgeFlipMesh() = delete;
 	FIntrinsicEdgeFlipMesh(const FIntrinsicEdgeFlipMesh&) = delete;
@@ -669,7 +671,7 @@ public:
 	* Note: when tracing few edges, this method is preferred to using the FEdgeCorrespondence based tracing (see FEdgeCorrespondence below).  
 	* But when tracing a large percentage of the mesh edges the FEdgeCorrespondence will be faster as it reuses intermediate results.
 	*/
-	TArray<FSurfacePoint> TraceEdge(int32 IntrinsicEID, double CoalesceThreshold = 0., bool bReverse = false) const;
+	UE_API TArray<FSurfacePoint> TraceEdge(int32 IntrinsicEID, double CoalesceThreshold = 0., bool bReverse = false) const;
 
 
 	/**
@@ -678,7 +680,7 @@ public:
 	*
 	* @return a success or failure info.
 	*/
-	EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
+	UE_API EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
 
 
 	typedef TEdgeCorrespondence< FIntrinsicEdgeFlipMesh >  FEdgeCorrespondence;
@@ -704,7 +706,7 @@ public:
 	* 
 	* @return array of intrinsic edges crossed between the specified vertices.  This can be used to compute the actual MeshPoints on the surface if desired.
 	*/ 
-	TArray<FEdgeAndCrossingIdx> GetImplicitEdgeCrossings(const int32 SurfaceEID, const bool bReverse = false) const;
+	UE_API TArray<FEdgeAndCrossingIdx> GetImplicitEdgeCrossings(const int32 SurfaceEID, const bool bReverse = false) const;
 
 	/**
 	* Trace the specified surface (extrinsic) mesh edge across the intrinsic mesh.  By default this traces from vertex EdgeV.A to vertex EdgeV.B
@@ -714,7 +716,7 @@ public:
 	* 
 	* @return array of surface points defined relative to the intrinsic mesh.  In particular, the array will be a vertex followed by a sequence of (intrinsic) edge crossings.
 	*/ 
-	TArray<FSurfacePoint> TraceSurfaceEdge(int32 SurfaceEID, double CoalesceThreshold, bool bReverse = false) const;
+	UE_API TArray<FSurfacePoint> TraceSurfaceEdge(int32 SurfaceEID, double CoalesceThreshold, bool bReverse = false) const;
 
 	/**
 	* @return true if the intrinsic vertex corresponds to a surface vertex.  
@@ -761,7 +763,7 @@ protected:
 * Note:  This assumes but does not check that the FDynamicMesh3 "Surface Mesh" has consistent orientation of all triangles.
 */
 
-class DYNAMICMESH_API FIntrinsicMesh  : public  FSimpleIntrinsicMesh
+class FIntrinsicMesh  : public  FSimpleIntrinsicMesh
 {
 public:
 	typedef FSimpleIntrinsicMesh     MyBase;
@@ -776,7 +778,7 @@ public:
 	FIntrinsicMesh() = delete;
 	FIntrinsicMesh(const FIntrinsicMesh&) = delete;
 
-	FIntrinsicMesh(const FDynamicMesh3& SurfaceMesh);
+	UE_API FIntrinsicMesh(const FDynamicMesh3& SurfaceMesh);
 
 	/** @return pointer the reference mesh, note the FIntrinsicTriangulation does not manage the lifetime of this mesh */
 	const FDynamicMesh3* GetExtrinsicMesh()  const
@@ -791,7 +793,7 @@ public:
 	*
 	* @return a success or failure info.
 	*/
-	EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
+	UE_API EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
 
 	/**
 	* Insert a new vertex inside an intrinsic triangle, ie do a 1 to 3 triangle split
@@ -801,7 +803,7 @@ public:
 	* 
 	* @return Ok on success, or enum value indicates why operation cannot be applied. Mesh remains unmodified on error.
 	*/
-	EMeshResult PokeTriangle(int32 TID, const FVector3d& BaryCoordinates, FPokeTriangleInfo& PokeInfo);
+	UE_API EMeshResult PokeTriangle(int32 TID, const FVector3d& BaryCoordinates, FPokeTriangleInfo& PokeInfo);
 
 	/**
 	* Split an intrinsic edge of the mesh by inserting a vertex. This creates a new triangle on either side of the edge (ie a 2-4 split).
@@ -815,7 +817,7 @@ public:
 	* 
 	* @return Ok on success, or enum value indicates why operation cannot be applied. Mesh remains unmodified on error.
 	*/
-	EMeshResult SplitEdge(int32 EdgeAB, FEdgeSplitInfo& SplitInfo, double SplitParameterT = 0.5);
+	UE_API EMeshResult SplitEdge(int32 EdgeAB, FEdgeSplitInfo& SplitInfo, double SplitParameterT = 0.5);
 
 
 	/**
@@ -837,7 +839,7 @@ public:
 	* Note: when tracing few edges, this method is preferred to using the FEdgeCorrespondence based tracing (see FEdgeCorrespondence below).  
 	* But when tracing a large percentage of the mesh edges the FEdgeCorrespondence will be faster as it reuses intermediate results.
 	*/
-	TArray<FSurfacePoint> TraceEdge(int32 IntrinsicEID, double CoalesceThreshold = 0., bool bReverse = false) const;
+	UE_API TArray<FSurfacePoint> TraceEdge(int32 IntrinsicEID, double CoalesceThreshold = 0., bool bReverse = false) const;
 
 	/**
 	* Trace the specified surface (extrinsic) mesh edge across the intrinsic mesh.  By default this traces from vertex EdgeV.A to vertex EdgeV.B
@@ -847,7 +849,7 @@ public:
 	* 
 	* @return array of intrinsic edges crossed between the specified vertices.  This can be used to compute the actual MeshPoints on the surface if desired.
 	*/ 
-	TArray<FEdgeAndCrossingIdx> GetImplicitEdgeCrossings(const int32 SurfaceEID, const bool bReverse = false) const;
+	UE_API TArray<FEdgeAndCrossingIdx> GetImplicitEdgeCrossings(const int32 SurfaceEID, const bool bReverse = false) const;
 
 	/**
 	* Trace the specified surface (extrinsic) mesh edge across the intrinsic mesh.  By default this traces from vertex EdgeV.A to vertex EdgeV.B
@@ -857,7 +859,7 @@ public:
 	* 
 	* @return array of surface points defined relative to the intrinsic mesh.  In particular, the array will be a vertex followed by a sequence of (intrinsic) edge crossings.
 	*/ 
-	TArray<FSurfacePoint> TraceSurfaceEdge(int32 SurfaceEID, double CoalesceThreshold, bool bReverse = false) const;
+	UE_API TArray<FSurfacePoint> TraceSurfaceEdge(int32 SurfaceEID, double CoalesceThreshold, bool bReverse = false) const;
 
 
 	typedef TEdgeCorrespondence< FIntrinsicMesh >  FEdgeCorrespondence;
@@ -911,7 +913,7 @@ protected:
 * 
 * Note:  This assumes but does not check that the FDynamicMesh3 "Surface Mesh" has consistent orientation of all triangles.
 */ 
-class DYNAMICMESH_API FIntrinsicTriangulation : public  FSimpleIntrinsicMesh
+class FIntrinsicTriangulation : public  FSimpleIntrinsicMesh
 {
 
 public:
@@ -923,7 +925,7 @@ public:
 	using FPokeTriangleInfo = FSimpleIntrinsicMesh::FPokeTriangleInfo;
 	using FSurfacePoint  = IntrinsicCorrespondenceUtils::FSurfacePoint;
 
-	FIntrinsicTriangulation(const FDynamicMesh3& SrcMesh);
+	UE_API FIntrinsicTriangulation(const FDynamicMesh3& SrcMesh);
 
 	FIntrinsicTriangulation() = delete;
 	FIntrinsicTriangulation(const FIntrinsicTriangulation&) = delete;
@@ -944,7 +946,7 @@ public:
 	*                            and any resulting repetitions of vertex surface points are replaced with a single vertex surface point.
 	* @param bReverse          - if true, trace edge from EdgeV.B to EdgeV.A
 	*/
-	TArray<FIntrinsicTriangulation::FSurfacePoint> TraceEdge(int32 EID, double CoalesceThreshold = 0., bool bReverse = false) const;
+	UE_API TArray<FIntrinsicTriangulation::FSurfacePoint> TraceEdge(int32 EID, double CoalesceThreshold = 0., bool bReverse = false) const;
 
 	/**
 	* @return FSurfacePoint for the specified intrinsic vertex.
@@ -969,7 +971,7 @@ public:
 	*
 	* @return a success or failure info.
 	*/
-	EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
+	UE_API EMeshResult FlipEdge(int32 EID, FEdgeFlipInfo& EdgeFlipInfo);
 
 
 	/**
@@ -980,7 +982,7 @@ public:
 	* 
 	* @return Ok on success, or enum value indicates why operation cannot be applied. Mesh remains unmodified on error.
 	*/
-	EMeshResult PokeTriangle(int32 TID, const FVector3d& BaryCoordinates, FPokeTriangleInfo& PokeInfo);
+	UE_API EMeshResult PokeTriangle(int32 TID, const FVector3d& BaryCoordinates, FPokeTriangleInfo& PokeInfo);
 
 
 	/**
@@ -995,7 +997,7 @@ public:
 	 * 
 	 * @return Ok on success, or enum value indicates why operation cannot be applied. Mesh remains unmodified on error.
 	 */
-	EMeshResult SplitEdge(int32 EdgeAB, FEdgeSplitInfo& SplitInfo, double SplitParameterT = 0.5);
+	UE_API EMeshResult SplitEdge(int32 EdgeAB, FEdgeSplitInfo& SplitInfo, double SplitParameterT = 0.5);
 
 	
 
@@ -1014,7 +1016,7 @@ protected:
 	* @param TraceDistance  - Distance, measured on the extrinsic mesh surface to trace.
 	*
 	*/
-	double UpdateVertexByEdgeTrace(const int32 UpdateVID, const int32 StartVID, const double TracePolarDir, const double TraceDistance);
+	UE_API double UpdateVertexByEdgeTrace(const int32 UpdateVID, const int32 StartVID, const double TracePolarDir, const double TraceDistance);
 
 
 protected:
@@ -1041,3 +1043,5 @@ int32 DYNAMICMESH_API FlipToDelaunay(FIntrinsicTriangulation& IntrinsicMesh, TSe
 
 } // end namespace Geometry
 } // end namespace UE
+
+#undef UE_API

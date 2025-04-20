@@ -6,6 +6,8 @@
 #include "VectorTypes.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -30,7 +32,7 @@ enum class EMeshAttributeTransferError
 /**
  * FMeshAttributeTransfer transfers attributes from a SourceMesh to a TargetMesh
  */
-class DYNAMICMESH_API FMeshAttributeTransfer
+class FMeshAttributeTransfer
 {
 public:
 	/** The mesh that we are transferring from */
@@ -46,7 +48,7 @@ public:
 	TArray<EMeshAttributeTransferError> Errors;
 
 public:
-	FMeshAttributeTransfer(const FDynamicMesh3* SourceMeshIn, FDynamicMesh3* TargetMeshIn);
+	UE_API FMeshAttributeTransfer(const FDynamicMesh3* SourceMeshIn, FDynamicMesh3* TargetMeshIn);
 
 	virtual ~FMeshAttributeTransfer() {}
 
@@ -54,15 +56,17 @@ public:
 	 * Run the operation and modify .Mesh
 	 * @return true if the algorithm succeeds
 	 */
-	virtual bool Apply();
+	UE_API virtual bool Apply();
 
 protected:
 
 	TUniquePtr<FDynamicMeshAABBTree3> SourceSpatial;
 
 
-	bool Apply_MaterialID();
+	UE_API bool Apply_MaterialID();
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "GeometryTypes.h"
 
+#define UE_API DYNAMICMESH_API
+
 class FProgressCancel;
 
 namespace UE
@@ -20,7 +22,7 @@ class FDynamicMesh3;
  * points. The patch matches the point and normal information at the vertices of the original flat triangle.
  */
 
-class DYNAMICMESH_API FPNTriangles
+class FPNTriangles
 {
 public:
 
@@ -74,8 +76,10 @@ public:
 	 * Generate PN Triangles geometry and optionally compute quadratically varying normals.
 	 * @return true if the algorithm succeeds, false if it failed or was canceled by the user.
 	 */
-	virtual bool Compute();
+	UE_API virtual bool Compute();
 };
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

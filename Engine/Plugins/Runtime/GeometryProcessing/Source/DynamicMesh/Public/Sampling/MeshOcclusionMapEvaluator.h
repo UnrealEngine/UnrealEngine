@@ -7,6 +7,8 @@
 #include "Misc/EnumClassFlags.h"
 #include "DynamicMesh/MeshTangents.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -26,7 +28,7 @@ ENUM_CLASS_FLAGS(EMeshOcclusionMapType);
 /**
  * A mesh evaluator for occlusion data (Ambient Occlusion & Bent Normals).
  */
-class DYNAMICMESH_API FMeshOcclusionMapEvaluator : public FMeshMapEvaluator
+class FMeshOcclusionMapEvaluator : public FMeshMapEvaluator
 {
 public:
 	enum class EDistribution
@@ -57,9 +59,9 @@ public:
 
 public:
 	// Begin FMeshMapEvaluator interface
-	virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
+	UE_API virtual void Setup(const FMeshBaseBaker& Baker, FEvaluationContext& Context) override;
 
-	virtual const TArray<EComponents>& DataLayout() const override;
+	UE_API virtual const TArray<EComponents>& DataLayout() const override;
 
 	virtual EMeshMapEvaluatorType Type() const override { return EMeshMapEvaluatorType::Occlusion; }
 	// End FMeshMapEvaluator interface
@@ -83,8 +85,8 @@ protected:
 	double BiasDotThreshold = 0.25;
 	TArray<FVector3d> RayDirections;
 
-	static const FVector3d DefaultTangentNormal;
-	static const FVector3d DefaultObjectNormal;
+	static UE_API const FVector3d DefaultTangentNormal;
+	static UE_API const FVector3d DefaultObjectNormal;
 
 private:
 	template <EMeshOcclusionMapType OcclusionType, ESpace NormalSpace>
@@ -93,3 +95,5 @@ private:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

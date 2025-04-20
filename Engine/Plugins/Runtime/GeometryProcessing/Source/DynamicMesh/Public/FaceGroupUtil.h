@@ -9,6 +9,8 @@
 #include "DynamicMeshEditor.h"
 #include "Polygroups/PolygroupSet.h"
 
+#define UE_API DYNAMICMESH_API
+
 /**
  * Utility functions for dealing with Mesh FaceGroups
  */
@@ -82,7 +84,7 @@ namespace Geometry
  * FGroupVisualizationCache is intended to be used as a cache for per-group information that 
  * would be used to visualize PolyGroups, in particular drawing the Polygroup ID for each group.
  */
-class DYNAMICMESH_API FGroupVisualizationCache
+class FGroupVisualizationCache
 {
 public:
 
@@ -113,7 +115,7 @@ public:
 	 * than 2 triangles it will be "eroded" down a single triangle to determine the group "center", also somewhat expensive.
 	 * This step can be computed in parallel if bParallel is true.
 	 */
-	void UpdateGroupInfo_ConnectedComponents(
+	UE_API void UpdateGroupInfo_ConnectedComponents(
 		const FDynamicMesh3& SourceMesh,
 		const FPolygroupSet& GroupSet,
 		bool bParallel = true);
@@ -132,3 +134,5 @@ public:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "MeshRefinerBase.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -38,7 +40,7 @@ namespace Geometry
  * @todo port fast queue-based convergent remeshing
  * 
  */
-class DYNAMICMESH_API FRemesher : public FMeshRefinerBase
+class FRemesher : public FMeshRefinerBase
 {
 public:
 	//
@@ -134,7 +136,7 @@ public:
 	virtual ~FRemesher() {}
 
 	/** Set min/max edge-lengths to sane values for given target edge length */
-	void SetTargetEdgeLength(double fLength);
+	UE_API void SetTargetEdgeLength(double fLength);
 
 
 	/**
@@ -143,7 +145,7 @@ public:
 	 * between remesh passes, otherwise you will get weird results.
 	 * But you will probably still come out ahead, computation-time-wise
 	 */
-	virtual void Precompute();
+	UE_API virtual void Precompute();
 
 
 	/**
@@ -153,7 +155,7 @@ public:
 	 * - Projection pass if ProjectionMode == AfterRefinement
 	 * - number of modified edges returned in ModifiedEdgesLastPass
 	 */
-	virtual void BasicRemeshPass();
+	UE_API virtual void BasicRemeshPass();
 
 
 
@@ -242,7 +244,7 @@ protected:
 		Failed_NotAnEdge
 	};
 
-	virtual EProcessResult ProcessEdge(int edgeID);
+	UE_API virtual EProcessResult ProcessEdge(int edgeID);
 
 
 
@@ -250,47 +252,47 @@ protected:
 	// The edge needs to inherit the constraint on the other pre-existing edge that we kept.
 	// In addition, if the edge vertices were both constrained, then we /might/
 	// want to also constrain this new vertex, possibly project to constraint target. 
-	virtual void UpdateAfterSplit(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeSplitInfo& splitInfo);
+	UE_API virtual void UpdateAfterSplit(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeSplitInfo& splitInfo);
 
 	TDynamicVector<FVector3d> TempPosBuffer;	// this is a temporary buffer used by smoothing and projection
 	TArray<bool> TempFlagBuffer;				// list of which indices in TempPosBuffer were modified
 
-	virtual void InitializeVertexBufferForPass();
+	UE_API virtual void InitializeVertexBufferForPass();
 
-	virtual void ApplyVertexBuffer(bool bParallel);
+	UE_API virtual void ApplyVertexBuffer(bool bParallel);
 
 
 
 	// applies a smoothing pass to the mesh, storing intermediate positions in a buffer and then writing them at the end (so, no order effect)
-	virtual void FullSmoothPass_Buffer(bool bParallel);
+	UE_API virtual void FullSmoothPass_Buffer(bool bParallel);
 
 	// computes smoothed vertex position w/ proper constraints/etc. Does not modify mesh. 
-	virtual FVector3d ComputeSmoothedVertexPos(int VertexID,
+	UE_API virtual FVector3d ComputeSmoothedVertexPos(int VertexID,
 		TFunction<FVector3d(const FDynamicMesh3 &, int, double)> SmoothFunc, bool& bModified);
 
 	// FullSmoothPass_Buffer this to calls VertexSmoothFunc for each vertex of the mesh
-	virtual void ApplyToSmoothVertices(const TFunction<void(int)>& VertexSmoothFunc);
+	UE_API virtual void ApplyToSmoothVertices(const TFunction<void(int)>& VertexSmoothFunc);
 
 	// returns the function we want to use to compute a smoothed vertex position - will be CustomSmoothF if set, otherwise one of cotan/meanvalue/uniform
-	virtual TFunction<FVector3d(const FDynamicMesh3&, int, double)> GetSmoothFunction();
+	UE_API virtual TFunction<FVector3d(const FDynamicMesh3&, int, double)> GetSmoothFunction();
 
 
 	// Project vertices onto projection target.
-	virtual void FullProjectionPass(bool bParallel);
+	UE_API virtual void FullProjectionPass(bool bParallel);
 
 	// Project a single vertex using the given target
-	virtual void ProjectVertex(int VertexID, IProjectionTarget* UseTarget);
+	UE_API virtual void ProjectVertex(int VertexID, IProjectionTarget* UseTarget);
 
 	// used by collapse-edge to get projected position for new vertex
-	virtual FVector3d GetProjectedCollapsePosition(int VertexID, const FVector3d& vNewPos);
+	UE_API virtual FVector3d GetProjectedCollapsePosition(int VertexID, const FVector3d& vNewPos);
 
 	// Apply the given projection function to all vertices in the mesh
-	virtual void ApplyToProjectVertices(const TFunction<void(int)>& VertexProjectFunc);
+	UE_API virtual void ApplyToProjectVertices(const TFunction<void(int)>& VertexProjectFunc);
 
 	// Move all vertices in parallel. Update the timestamps.
 	// The NewVertexPosition function accepts a vertex index and returns a new vertex position, as well as setting the 
 	// bool out-param to indicate that the vertex has moved.
-	void MoveVerticesParallel(TFunction<FVector3d(int, bool&)> NewVertexPosition);
+	UE_API void MoveVerticesParallel(TFunction<FVector3d(int, bool&)> NewVertexPosition);
 
 
 	/*
@@ -388,3 +390,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

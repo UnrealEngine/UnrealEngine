@@ -15,6 +15,8 @@
 #include "QueueRemesher.h"
 #include "MeshConstraintsUtil.h"
 
+#define UE_API DYNAMICMESH_API
+
 namespace UE
 {
 namespace Geometry
@@ -24,7 +26,7 @@ namespace Geometry
 /// Construct a "minimal" fill surface for the hole. This surface is often quasi-developable, reconstructs sharp edges, 
 /// etc. There are various options.
 
-class DYNAMICMESH_API FMinimalHoleFiller : public IHoleFiller
+class FMinimalHoleFiller : public IHoleFiller
 {
 public:
 
@@ -34,7 +36,7 @@ public:
 		FillMesh(nullptr)
 	{}
 
-	bool Fill(int32 GroupID = -1) override;
+	UE_API bool Fill(int32 GroupID = -1) override;
 
 	// Settings
 	bool bIgnoreBoundaryTriangles = false;
@@ -54,24 +56,26 @@ private:
 	TMap<int, double> ExteriorAngleSums;
 	TArray<double> Curvatures;
 
-	void AddAllEdges(int EdgeID, TSet<int>& EdgeSet);
+	UE_API void AddAllEdges(int EdgeID, TSet<int>& EdgeSet);
 
-	double AspectMetric(int eid);
-	static double GetTriAspect(const FDynamicMesh3& mesh, FIndex3i& tri);
+	UE_API double AspectMetric(int eid);
+	static UE_API double GetTriAspect(const FDynamicMesh3& mesh, FIndex3i& tri);
 
-	void UpdateCurvature(int vid);
-	double CurvatureMetricCached(int a, int b, int c, int d);
-	double CurvatureMetricEval(int a, int b, int c, int d);
-	double ComputeGaussCurvature(int vid);
+	UE_API void UpdateCurvature(int vid);
+	UE_API double CurvatureMetricCached(int a, int b, int c, int d);
+	UE_API double CurvatureMetricEval(int a, int b, int c, int d);
+	UE_API double ComputeGaussCurvature(int vid);
 
 	// Steps in Fill:
-	void CollapseToMinimal();
-	void RemoveRemainingInteriorVerts();
-	void FlipToFlatter();
-	void FlipToMinimizeCurvature();
-	void FlipToImproveAspectRatios();
+	UE_API void CollapseToMinimal();
+	UE_API void RemoveRemainingInteriorVerts();
+	UE_API void FlipToFlatter();
+	UE_API void FlipToMinimizeCurvature();
+	UE_API void FlipToImproveAspectRatios();
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

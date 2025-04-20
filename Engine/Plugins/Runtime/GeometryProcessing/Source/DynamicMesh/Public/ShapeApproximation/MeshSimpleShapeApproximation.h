@@ -6,6 +6,8 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "ShapeApproximation/SimpleShapeSet3.h"
 
+#define UE_API DYNAMICMESH_API
+
 class FProgressCancel;
 
 namespace UE {
@@ -41,7 +43,7 @@ enum class EDetectedSimpleShapeType
  * can be identified and used directly, skipping the fitting process.
  *
  */
-class DYNAMICMESH_API FMeshSimpleShapeApproximation
+class FMeshSimpleShapeApproximation
 {
 public:
 	
@@ -112,7 +114,7 @@ public:
 	 * The TSharedPtrs are stored, rather than making a copy of the input meshes
 	 * @param bIsParallelSafe if true
 	 */
-	void InitializeSourceMeshes(const TArray<const FDynamicMesh3*>& InputMeshSet);
+	UE_API void InitializeSourceMeshes(const TArray<const FDynamicMesh3*>& InputMeshSet);
 
 
 	//
@@ -122,35 +124,35 @@ public:
 	/**
 	 * Fit containing axis-aligned boxes to each input mesh and store in ShapeSetOut
 	 */
-	void Generate_AlignedBoxes(FSimpleShapeSet3d& ShapeSetOut);
+	UE_API void Generate_AlignedBoxes(FSimpleShapeSet3d& ShapeSetOut);
 
 	/**
 	 * Fit containing minimal-volume oriented boxes to each input mesh and store in ShapeSetOut
 	 */
-	void Generate_OrientedBoxes(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
+	UE_API void Generate_OrientedBoxes(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
 
 	/**
 	 * Fit containing minimal-volume spheres to each input mesh and store in ShapeSetOut
 	 */
-	void Generate_MinimalSpheres(FSimpleShapeSet3d& ShapeSetOut);
+	UE_API void Generate_MinimalSpheres(FSimpleShapeSet3d& ShapeSetOut);
 
 	/**
 	 * Fit containing approximate-minimum-volume capsules to each input mesh and store in ShapeSetOut
 	 * @warning the capsule is fit by first fitting a line to the vertices, and then containing the points, so the fit can deviate quite a bit from a truly "minimal" capsule
 	 */
-	void Generate_Capsules(FSimpleShapeSet3d& ShapeSetOut);
+	UE_API void Generate_Capsules(FSimpleShapeSet3d& ShapeSetOut);
 
 	/**
 	 * Calculate 3D Convex Hulls for each input mesh and store in ShapeSetOut.
 	 * Each convex hull is stored as a triangle mesh, and optionally simplified if bSimplifyHulls=true
 	 */
-	void Generate_ConvexHulls(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
+	UE_API void Generate_ConvexHulls(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
 
 	/**
 	 * Calculate multiple 3D Convex Hulls for each input mesh and store in ShapeSetOut.
 	 * Each convex hull is stored as a triangle mesh, and optionally simplified if bSimplifyHulls=true
 	 */
-	void Generate_ConvexHullDecompositions(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
+	UE_API void Generate_ConvexHullDecompositions(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
 
 
 	/** Type/Mode for deciding 3D axis to use in Generate_ProjectedHulls() */
@@ -175,16 +177,16 @@ public:
 	 * are optionally simplified if bSimplifyHulls=true.
 	 * @param AxisMode which axis to use for the planar projection
 	 */
-	void Generate_ProjectedHulls(FSimpleShapeSet3d& ShapeSetOut, EProjectedHullAxisMode AxisMode);
+	UE_API void Generate_ProjectedHulls(FSimpleShapeSet3d& ShapeSetOut, EProjectedHullAxisMode AxisMode);
 
-	void Generate_LevelSets(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
+	UE_API void Generate_LevelSets(FSimpleShapeSet3d& ShapeSetOut, FProgressCancel* Progress = nullptr);
 	
 
 	/**
 	 * Fit containing axis-aligned box, oriented box, capsule, and sphere to each input mesh, and
 	 * store the one with smallest volume in ShapeSetOut
 	 */
-	void Generate_MinVolume(FSimpleShapeSet3d& ShapeSetOut);
+	UE_API void Generate_MinVolume(FSimpleShapeSet3d& ShapeSetOut);
 
 
 
@@ -202,11 +204,13 @@ protected:
 	TArray<FSourceMeshCache> SourceMeshCaches;
 
 
-	void DetectAndCacheSimpleShapeType(const FDynamicMesh3* SourceMesh, FSourceMeshCache& CacheOut);
-	bool GetDetectedSimpleShape(const FSourceMeshCache& Cache,
+	UE_API void DetectAndCacheSimpleShapeType(const FDynamicMesh3* SourceMesh, FSourceMeshCache& CacheOut);
+	UE_API bool GetDetectedSimpleShape(const FSourceMeshCache& Cache,
 		FSimpleShapeSet3d& ShapeSetOut, FCriticalSection& ShapeSetLock);
 };
 
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API

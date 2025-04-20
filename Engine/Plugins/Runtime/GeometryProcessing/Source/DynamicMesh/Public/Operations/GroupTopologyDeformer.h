@@ -4,6 +4,8 @@
 
 #include "EdgeSpan.h"
 
+#define UE_API DYNAMICMESH_API
+
 
 namespace UE
 {
@@ -18,7 +20,7 @@ struct FGeometrySelection;
 /**
  * Basic cache of vertex positions.
  */
-class DYNAMICMESH_API FVertexPositionCache
+class FVertexPositionCache
 {
 public:
 	TArray<int> Vertices;
@@ -65,13 +67,13 @@ public:
  * Various functions can be overrided to customize behavior.
  * 
  */
-class DYNAMICMESH_API FGroupTopologyDeformer
+class FGroupTopologyDeformer
 {
 public:
 	virtual ~FGroupTopologyDeformer() {}
 
 	/** Set the Mesh and Topology to use for the deformation */
-	void Initialize(const FDynamicMesh3* Mesh, const FGroupTopology* Topology);
+	UE_API void Initialize(const FDynamicMesh3* Mesh, const FGroupTopology* Topology);
 	
 	const FDynamicMesh3* GetMesh() const { return Mesh; }
 	const FGroupTopology* GetTopology() const { return Topology; }
@@ -83,23 +85,23 @@ public:
 	/**
 	 * Set the active handle to the given Faces
 	 */
-	virtual void SetActiveHandleFaces(const TArray<int>& FaceGroupIDs);
+	UE_API virtual void SetActiveHandleFaces(const TArray<int>& FaceGroupIDs);
 
 	/**
 	 * Set the active handle to the given Corners
 	 */
-	virtual void SetActiveHandleCorners(const TArray<int>& TopologyCornerIDs);
+	UE_API virtual void SetActiveHandleCorners(const TArray<int>& TopologyCornerIDs);
 
 	/**
 	 * Set the active handle to the given Edges
 	 */
-	virtual void SetActiveHandleEdges(const TArray<int>& TopologyEdgeIDs);
+	UE_API virtual void SetActiveHandleEdges(const TArray<int>& TopologyEdgeIDs);
 
 
 	/**
 	 * Set the active handle from GeometrySelection
 	 */
-	virtual void SetActiveHandleFromSelection(const FGeometrySelection& Selection);
+	UE_API virtual void SetActiveHandleFromSelection(const FGeometrySelection& Selection);
 
 	//
 	// Solving
@@ -109,12 +111,12 @@ public:
 	 * Update TargetMesh by first calling HandleVertexDeformFunc() to get new
 	 * handle vertex positions, then solving for new ROI vertex positions.
 	 */
-	virtual void UpdateSolution(FDynamicMesh3* TargetMesh, const TFunction<FVector3d(FDynamicMesh3* Mesh, int)>& HandleVertexDeformFunc);
+	UE_API virtual void UpdateSolution(FDynamicMesh3* TargetMesh, const TFunction<FVector3d(FDynamicMesh3* Mesh, int)>& HandleVertexDeformFunc);
 
 	/**
 	 * Restore the Handle and ROI vertex positions to their initial state
 	 */
-	virtual void ClearSolution(FDynamicMesh3* TargetMesh);
+	UE_API virtual void ClearSolution(FDynamicMesh3* TargetMesh);
 
 
 
@@ -140,23 +142,23 @@ protected:
 	// 
 
 	/** reset all internal data structures, eg when changing handle */
-	virtual void Reset();
+	UE_API virtual void Reset();
 
 	/**
 	 * Populate the internal ROI data structures based on the given HandleGroups and ROIGroups.
 	 * HandleGroups will be empty if the Handle is a set of Vertices or Edges.
 	 */
-	virtual void CalculateROI(const TArray<int>& HandleGroups, const TArray<int>& ROIGroups);
+	UE_API virtual void CalculateROI(const TArray<int>& HandleGroups, const TArray<int>& ROIGroups);
 
 	/**
 	 * Save the positions of all vertices that will be modified
 	 */
-	virtual void SaveInitialPositions();
+	UE_API virtual void SaveInitialPositions();
 
 	/**
 	 * Precompute the representation of the ROI vertices at the initial positions.
 	 */
-	virtual void ComputeEncoding();
+	UE_API virtual void ComputeEncoding();
 
 protected:
 	const FDynamicMesh3* Mesh = nullptr;
@@ -222,3 +224,5 @@ protected:
 
 } // end namespace UE::Geometry
 } // end namespace UE
+
+#undef UE_API
