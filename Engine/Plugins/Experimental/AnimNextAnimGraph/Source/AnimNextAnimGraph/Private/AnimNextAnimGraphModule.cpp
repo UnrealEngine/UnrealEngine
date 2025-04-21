@@ -17,6 +17,7 @@
 #include "TraitCore/NodeTemplateRegistry.h"
 #include "TraitCore/TraitInterfaceRegistry.h"
 #include "TraitCore/TraitRegistry.h"
+#include "Traits/ModifyCurveTrait.h"
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 #include "HAL/IConsoleManager.h"
@@ -73,7 +74,8 @@ void FAnimNextAnimGraphModule::StartupModule()
 	{
 		FAnimNextGraphReferencePose::StaticStruct(),
 		FRigVMTrait_AnimNextPublicVariables::StaticStruct(),
-		FAnimNextInjectionBlendSettings::StaticStruct()
+		FAnimNextInjectionBlendSettings::StaticStruct(),
+		FModifyCurveParameters::StaticStruct()
 	};
 
 	RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
