@@ -244,6 +244,7 @@ void FWaveformTransformationMarkerRenderer::ModifyMarkerLoopRegion(ELoopModifica
 
 	int32 FramesToShift = (SizeIncrements[SelectedIncrement] / 1000.0f) * TransformationWaveInfo.SampleRate;
 	int32 MaxFrames = TransformationWaveInfo.NumAvilableSamples;
+	BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransaction", "Modifying Marker"), nullptr);
 
 	MarkersArray->Modify();
 
@@ -487,7 +488,6 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWi
 	if (MarkerInteractionType != EMarkerInteractionType::None)
 	{
 		MarkersHandle->NotifyPreChange();
-		BeginTransaction(TEXT("PropertyEditor"), FText::Format(NSLOCTEXT("PropertyEditor", "SetNumericPropertyTransaction", "Edit {0}"), FText::FromName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers))), nullptr);
 
 		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared()).PreventThrottling();
 	}
@@ -511,10 +511,17 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 	{
 		MarkersArray->Modify();
 		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry);
-		EndTransaction();
-		MarkerInteractionType = EMarkerInteractionType::None;
 		
 		MarkersHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+
+		// If we know it was an interaction that started a transaction, end the transaction
+		if (MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandleLeft || MarkerInteractionType == EMarkerInteractionType::ScrubbingMarkerHandleRight
+			|| MarkerInteractionType == EMarkerInteractionType::LoopHandle || MarkerInteractionType == EMarkerInteractionType::MarkerHandle)
+		{
+			EndTransaction();
+		}
+
+		MarkerInteractionType = EMarkerInteractionType::None;
 		
 		return FReply::Handled().ReleaseMouseCapture();
 	}
@@ -841,24 +848,32 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 		if (IsPositionInLoopHandleArea(InLocalCursorPosition, WidgetGeometry, CuePoint, true))
 		{
 			SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry);
+			BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ResizingMarker", "ResizingMarker"), nullptr);
+			MarkersArray->Modify();
 			return EMarkerInteractionType::ScrubbingMarkerHandleLeft;
 		}
 
 		if (IsPositionInLoopHandleArea(InLocalCursorPosition, WidgetGeometry, CuePoint, false))
 		{
 			SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry);
+			BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ResizingMarker", "ResizingMarker"), nullptr);
+			MarkersArray->Modify();
 			return EMarkerInteractionType::ScrubbingMarkerHandleRight;
 		}
 	}
 
 	if (SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry))
 	{
+		BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("MoveMarker", "MoveMarker"), nullptr);
+		MarkersArray->Modify();
 		return EMarkerInteractionType::MarkerHandle;
 	}
 	
 	if (SelectLoopArea(InLocalCursorPosition, WidgetGeometry))
 	{
 		SetMarkerInInteractionRange(InLocalCursorPosition, WidgetGeometry);
+		BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("MoveLoop", "MoveLoop"), nullptr);
+		MarkersArray->Modify();
 		return EMarkerInteractionType::LoopHandle;
 	}
 
@@ -868,9 +883,11 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 void FWaveformTransformationMarkerRenderer::SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry)
 {
 	ensure(PixelsPerFrame > 0);
+	check(MarkersHandle);
 
 	const FVector2D LocalCursorPosition = GetLocalCursorPosition(MouseEvent, WidgetGeometry);
 	const float LocalCursorXClamped = FMath::Clamp(LocalCursorPosition.X, 0.f, WidgetGeometry.GetLocalSize().X);
+	MarkersHandle->NotifyPreChange();
 
 	switch (MarkerInteractionType)
 	{
@@ -939,8 +956,13 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 				.Text(LOCTEXT("WaveformTransformationMarkerRendererConvertLoop","Convert To Loop Region"))
 				.OnClicked_Lambda([this, CueToModify]() -> FReply
 					{
+						BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("ConvertMarkerToLoop", "ConvertMarkerToLoop"), nullptr);
+
+						MarkersArray->Modify();
 						MarkersArray->EnableLoopRegion(CueToModify);
 						CueToModify->FrameLength = MarkerInInteractionRange.GetMinLoopSize();
+
+						EndTransaction();
 
 						if (TSharedPtr<SWindow> LockedFadeModeMenuWindow = CreateLoopMenuWindow.Pin())
 						{

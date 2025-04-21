@@ -275,11 +275,14 @@ TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransf
 void FWaveformEditor::ToggleFadeIn()
 {
 	check(SoundWave);
+	check(GEditor != nullptr);
+	GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransaction", "ToggleFadeIn"), nullptr);
+	SoundWave->Modify();
 
 	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
 	check(TrimFadeTransformation);
 
-	SoundWave->Modify();
+	TrimFadeTransformation->Modify();
 	
 	//if fade duration is 0, assume there is no fade present and toggle on the fade with the curve data selected in the menu
 	if (TrimFadeTransformation->StartFadeTime == 0.0f)
@@ -304,6 +307,8 @@ void FWaveformEditor::ToggleFadeIn()
 	}
 
 	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+
+	GEditor->EndTransaction();
 }
 
 bool FWaveformEditor::CanFadeIn()
@@ -314,11 +319,14 @@ bool FWaveformEditor::CanFadeIn()
 void FWaveformEditor::ToggleFadeOut()
 {
 	check(SoundWave);
+	check(GEditor != nullptr);
+	GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransaction", "ToggleFadeOut"), nullptr);
+	SoundWave->Modify();
 
 	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
 	check(TrimFadeTransformation);
 
-	SoundWave->Modify();
+	TrimFadeTransformation->Modify();
 
 	//if fade duration is 0, assume there is no fade present and toggle on the fade with the curve data selected in the menu
 	if (TrimFadeTransformation->EndFadeTime == 0.0f)
@@ -343,6 +351,7 @@ void FWaveformEditor::ToggleFadeOut()
 	}
 
 	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+	GEditor->EndTransaction();
 }
 
 bool FWaveformEditor::CanFadeOut()
@@ -352,12 +361,17 @@ bool FWaveformEditor::CanFadeOut()
 
 void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 {
+	check(SoundWave);
+	check(GEditor != nullptr);
+	GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransaction", "CreateMarker"), nullptr);
+	SoundWave->Modify();
+
 	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetOrAddMarkerTransformation();
 	check(MarkerTransformation);
 
 	int32 HighestCueID = INDEX_NONE;
 
-	SoundWave->Modify();
+	MarkerTransformation->Markers->Modify();
 
 	for (FSoundWaveCuePoint CuePoint : MarkerTransformation->Markers->CuesAndLoops)
 	{
@@ -379,17 +393,26 @@ void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 
 	MarkerTransformation->Markers->CuesAndLoops.Add(NewCuePoint);
 	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+	GEditor->EndTransaction();
 }
 
 void FWaveformEditor::DeleteMarker()
 {
+	check(SoundWave);
+	check(GEditor != nullptr);
+	GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransaction", "DeleteMarker"), nullptr);
+	SoundWave->Modify();
+
 	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetOrAddMarkerTransformation();
 	check(MarkerTransformation);
 
 	int32 CueToDelete = MarkerTransformation->Markers->SelectedCue;
 
+	MarkerTransformation->Markers->Modify();
+
 	if (CueToDelete == INDEX_NONE)
 	{
+		GEditor->EndTransaction();
 		return; // No cue to selected
 	}
 
@@ -402,6 +425,10 @@ void FWaveformEditor::DeleteMarker()
 			break;
 		}
 	}
+
+	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+
+	GEditor->EndTransaction();
 }
 
 void FWaveformEditor::SkipToNextMarker()
