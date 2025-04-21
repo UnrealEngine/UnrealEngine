@@ -498,6 +498,12 @@ void UBlueprint::Serialize(FArchive& Ar)
 			FBlueprintEditorUtils::FixupVariableDescription(this, Variable);
 		}
 	}
+
+	// cooked BP macros don't work well in cooked editor mixing with uncooked BPs, so we load pacakges with macros as uncooked
+	if (!HasAnyFlags(RF_ClassDefaultObject) && Ar.IsPersistent() && BlueprintType == EBlueprintType::BPTYPE_MacroLibrary)
+	{
+		GetOutermost()->ThisShouldLoadUncooked(Ar);
+	}
 #endif // WITH_EDITORONLY_DATA
 }
 

@@ -728,6 +728,21 @@ public:
 	}
 
 	/**
+	* Call this to indicate that this package should load uncooked when possible (ie hybrid cooked editor).
+	* It requires an FArchive param to validate that we only set this flag on cooked packages. Eventually,
+	* this flag shouldn't be needed anymore, but we don't want to save this flag in source/checked in packages, 
+	* in case the particular PKG flag bit is reused, as that could confuse whatever code uses that bit in the future
+	*/
+	void ThisShouldLoadUncooked(const FArchive& Ar)
+	{
+		if (Ar.IsSaving() && Ar.IsCooking())
+		{
+			SetPackageFlags(PKG_LoadUncooked);
+		}
+	}
+
+
+	/**
 	* Sets all package flags to the specified values.
 	*
 	* @param	NewFlags		New value for package flags

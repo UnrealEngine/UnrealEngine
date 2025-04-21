@@ -135,7 +135,7 @@ enum EPackageFlags
 	PKG_Compiling					= 0x00010000,	///< package is currently being compiled
 	PKG_ContainsMap					= 0x00020000,	///< Set if the package contains a ULevel/ UWorld object
 	PKG_RequiresLocalizationGather	= 0x00040000,	///< Set if the package contains any data to be gathered by localization
-//	PKG_Unused						= 0x00080000,
+	PKG_LoadUncooked				= 0x00080000,	///< This package must be loaded uncooked from IoStore/ZenStore (set only when cooking, to communicate to zenstore via the PackageStoreOptimizer)
 	PKG_PlayInEditor				= 0x00100000,	///< Set if the package was created for the purpose of PIE
 	PKG_ContainsScript				= 0x00200000,	///< Package is allowed to contain UClass objects
 	PKG_DisallowExport				= 0x00400000,	///< Editor should not export asset in this package

@@ -863,6 +863,7 @@ void UWorld::Serialize( FArchive& Ar )
 	{
 		Ar.ThisContainsMap();
 		GetOutermost()->ThisContainsMap();
+		GetOutermost()->ThisShouldLoadUncooked(Ar);
 	}
 
 #if WITH_EDITOR

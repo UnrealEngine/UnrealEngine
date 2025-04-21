@@ -1379,6 +1379,11 @@ FPackageStoreEntryResource FPackageStoreOptimizer::CreatePackageStoreEntry(const
 			Result.Flags |= EPackageStoreEntryFlags::AutoOptional;
 		}
 	}
+
+	if (Package->PackageFlags & PKG_LoadUncooked)
+	{
+		Result.Flags |= EPackageStoreEntryFlags::LoadUncooked;
+	}
 	
 	Result.PackageName = Package->Name;
 	Result.PackageId = FPackageId::FromName(Package->Name);

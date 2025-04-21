@@ -82,6 +82,7 @@ enum class EPackageStoreEntryFlags : uint32
 	AutoOptional		= 0x00000002,
 	OptionalSegment		= 0x00000004,
 	HasCookError		= 0x00000008,
+	LoadUncooked		= 0x00000010, // This package must be loaded uncooked, when possibe, when loading from IoStore / ZenStore (i.e. HybridCookedEditor)
 };
 ENUM_CLASS_FLAGS(EPackageStoreEntryFlags);
 

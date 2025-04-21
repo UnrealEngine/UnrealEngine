@@ -6,6 +6,7 @@
 #include "Serialization/MemoryReader.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
+#include "CoreGlobalsInternal.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -26,6 +27,20 @@ EPackageStoreEntryStatus FStorageServerPackageStoreBackend::GetPackageStoreEntry
 	}
 
 	const FStoreEntry* FindEntry = StoreEntriesMap.Find(PackageId);
+
+#if WITH_EDITOR
+	// for now wrapping this in a HCE check, until we determine there are no side effects with, say, CookedCookers or UEFN
+	if (IsRunningHybridCookedEditor())
+	{
+		// if we marked the package to be uncooked at runtime, or we marked the package at cook-time to always load uncooked,
+		// return Missing for the cooked version, even if it exists in the Store
+		if ((FindEntry && !!(FindEntry->Flags & EPackageStoreEntryFlags::LoadUncooked)))
+		{
+			return EPackageStoreEntryStatus::Missing;
+		}
+	}
+#endif
+
 	if (FindEntry)
 	{
 		OutPackageStoreEntry.ShaderMapHashes = FindEntry->ShaderMapHashes;
