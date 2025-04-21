@@ -379,7 +379,8 @@ namespace UE::AnimNext
 		IBlendStack::FGraphRequestPtr ActiveGraphRequest;
 		BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
 
-		if (ActiveGraphRequest)
+		// Only override current graph's inputs if we have a valid search result.
+		if (ActiveGraphRequest && MotionMatchingState.SearchResult.SelectedAnim)
 		{
 			check(ActiveGraphRequest->AnimationGraph);
 			for (FStructView& Payload : ActiveGraphRequest->GraphPayload.Get())

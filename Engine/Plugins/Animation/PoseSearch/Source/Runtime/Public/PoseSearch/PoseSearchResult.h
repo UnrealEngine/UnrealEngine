@@ -140,7 +140,7 @@ struct POSESEARCH_API FPoseSearchBlueprintResult
 	
 	// SelectedAnim suggested play rate (it's usually calculated by estimating the ratio between the trajectory speed in the query against the speed in the result)
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	float WantedPlayRate = 0.f;
+	float WantedPlayRate = 1.f;
 
 	// SelectedAnim associated looping state
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
