@@ -1379,7 +1379,22 @@ public:
         const CScope& ReferencingScope,
         const CDefinition& Definition)
     {
-        RequirePackageDependencyIsDeclared(ReferencingVstNode, ReferencingScope, Definition);
+        /*
+          NOTE: (yiliang.siew) During backwards compatibility checks, we're trying to ascertain that the
+          previously-published version's Verse API surface is not broken by the new candidate version's. Therefore, the
+          package dependencies themselves changing between the two versions is irrelevant since they are an
+          implementation detail, and have nothing to do with actual Verse semantics. We should just negate the need for
+          this check altogether and just determine package dependencies dynamically when needed, so that we can also
+          determine strongly-connected components when doing incremental compilation to know what packages to recompile.
+         */
+        const bool bIsCurrentlyCheckingBackwardsCompatibility =
+            ReferencingScope.GetPackage()->_Role == Cases<EPackageRole::GeneralCompatConstraint,
+                                                          EPackageRole::PersistenceSoftCompatConstraint,
+                                                          EPackageRole::PersistenceCompatConstraint>;
+        if (!bIsCurrentlyCheckingBackwardsCompatibility)
+        {
+            RequirePackageDependencyIsDeclared(ReferencingVstNode, ReferencingScope, Definition);
+        }
         ULANG_ASSERTF(_CurrentTaskPhase >= Deferred_ValidateAttributes, "Should not reach here until attributes have been analyzed.");
         if (!Definition.IsAccessibleFrom(ReferencingScope))
         {
