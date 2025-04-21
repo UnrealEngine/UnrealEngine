@@ -6,7 +6,6 @@
 #include "SActionButton.h"
 #include "SAssetSearchBox.h"
 #include "SContentBrowser.h"
-#include "SFilterList.h"
 #include "SNavigationBar.h"
 #include "SPositiveActionButton.h"
 #include "ToolMenu.h"
@@ -232,13 +231,12 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
         FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 
 		static const FName ToolBarMenuName("ContentBrowser.ToolBar");
-        UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(ToolBarMenuName, NAME_None, EMultiBoxType::SlimWrappingToolBar);
+        UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(ToolBarMenuName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
         ToolBar->SetStyleSet(&UE::ContentBrowser::Private::FContentBrowserStyle::Get());
         ToolBar->StyleName = ToolBarMenuName; // Style name is the same as the menu entry name
 
-		FToolMenuSection& NewSection = ToolBar->FindOrAddSection("New");
-
-        NewSection.AddDynamicEntry(
+        ToolBar->FindOrAddSection("New")
+        .AddDynamicEntry(
             "New",
             FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
             {
@@ -260,7 +258,7 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                             .Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
                             .Text(LOCTEXT("AddAssetButton", "Add"));
 
-						InSection.AddEntry(
+                    	InSection.AddEntry(
 							FToolMenuEntry::InitWidget(
 								"NewButton",
 								NewButton,
@@ -272,9 +270,8 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
                 }
             }));
 
-		FToolMenuSection& SaveSection = ToolBar->FindOrAddSection("Save", {}, FToolMenuInsert("New", EToolMenuInsertType::After));
-		
-        SaveSection.AddDynamicEntry(
+        ToolBar->FindOrAddSection("Save", { }, FToolMenuInsert("New", EToolMenuInsertType::After))
+        .AddDynamicEntry(
             "Save",
             FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
             {
@@ -344,53 +341,46 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 
         if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
         {
-			FToolMenuSection& FilterSection = ToolBar->FindOrAddSection("Filter", {}, FToolMenuInsert("Save", EToolMenuInsertType::After));
-        	FilterSection.ResizeParams.Wrapping.Allow = true;
-        	FilterSection.ResizeParams.Wrapping.Priority = 10;
+            ToolBar->FindOrAddSection("Filter", { }, FToolMenuInsert("Save", EToolMenuInsertType::After))
+            .AddDynamicEntry(
+                "Filter",
+                FNewToolMenuSectionDelegate::CreateLambda(
+                [](FToolMenuSection& InSection)
+                {
+                    if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
+                    {
+                        if (Context->ContentBrowser.IsValid())
+                        {
+                            const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
 
-        	FilterSection.AddDynamicEntry(
-				"Filter",
-				FNewToolMenuSectionDelegate::CreateLambda(
-					[](FToolMenuSection& InSection)
-					{
-						if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
-						{
-							if (Context->ContentBrowser.IsValid())
-							{
-								const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
+                            if (!ContentBrowser->FilterComboButton.IsValid())
+                            {
+                                return;
+                            }
 
-								if (!ContentBrowser->FilterComboButton.IsValid())
-								{
-									return;
-								}
+                            FToolMenuEntry& FilterEntry = InSection.AddEntry(
+                                FToolMenuEntry::InitWidget(
+                                    "Filter",
+                                    SNew(SBox)
+                                    .HAlign(HAlign_Left)
+                                    .VAlign(VAlign_Center)
+                                    [
+                                        ContentBrowser->FilterComboButton.ToSharedRef()
+                                    ],
+                                    LOCTEXT("Filter", "Filter")
+                                ));
 
-								FToolMenuEntry& FilterEntry = InSection.AddEntry(
-									FToolMenuEntry::InitWidget(
-										"Filter",
-										SNew(SBox)
-										.HAlign(HAlign_Left)
-										.VAlign(VAlign_Center)
-										[
-											ContentBrowser->FilterComboButton.ToSharedRef()
-										],
-										LOCTEXT("Filter", "Filter")
-									));
+                            FilterEntry.WidgetData.StyleParams.HorizontalAlignment = HAlign_Left;
+                            FilterEntry.WidgetData.StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_Auto;
 
-								FilterEntry.WidgetData.StyleParams.HorizontalAlignment = HAlign_Left;
-								FilterEntry.WidgetData.StyleParams.SizeRule = FSizeParam::ESizeRule::SizeRule_Auto;
+                            // ... no label when in the toolbar
+                            FilterEntry.ToolBarData.LabelOverride = FText::GetEmpty();
+                        }
+                    }
+                }));
 
-								// ... no label when in the toolbar
-								FilterEntry.ToolBarData.LabelOverride = FText::GetEmpty();
-							}
-						}
-					}));
-
-			FToolMenuSection& SearchSection = ToolBar->FindOrAddSection("Search", {}, FToolMenuInsert("Filter", EToolMenuInsertType::After));
-        	SearchSection.ResizeParams.Wrapping.Allow = true;
-        	SearchSection.ResizeParams.Wrapping.Mode = UE::Slate::PrioritizedWrapBox::EWrapMode::Parent;
-        	SearchSection.ResizeParams.Wrapping.Priority = 10;
-
-        	SearchSection.AddDynamicEntry(
+            ToolBar->FindOrAddSection("Search", { }, FToolMenuInsert("Filter", EToolMenuInsertType::After))
+            .AddDynamicEntry(
                 "Search",
                 FNewToolMenuSectionDelegate::CreateLambda(
                 [](FToolMenuSection& InSection)
@@ -447,62 +437,6 @@ FDelayedAutoRegisterHelper SContentBrowser::ToolBarMenuRegistration(
 
                         				return FOptionalSize();
                         			}));
-                        }
-                    }
-                }));
-
-        	// Filters (plural) is the individual tag widgets, not the dropdown menu
-			FToolMenuSection& FiltersSection = ToolBar->FindOrAddSection("Filters", {}, FToolMenuInsert("Sort", EToolMenuInsertType::After));
-        	FiltersSection.ResizeParams.Wrapping.Allow = true;
-        	FiltersSection.ResizeParams.Wrapping.Priority = 20;
-        	FiltersSection.ResizeParams.Wrapping.Mode = UE::Slate::PrioritizedWrapBox::EWrapMode::Parent; // Always wrap when too long, don't wait to hit the Preferred size threshold
-        	FiltersSection.ResizeParams.Wrapping.VerticalOverflowBehavior = UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior::ExpandProportional;
-
-        	FiltersSection.AddDynamicEntry(
-                "Filters",
-                FNewToolMenuSectionDelegate::CreateLambda(
-                [](FToolMenuSection& InSection)
-                {
-                    if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
-                    {
-                        if (Context->ContentBrowser.IsValid())
-                        {
-                            const TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
-
-                            // Should have been initialized in SContentBrowser::CreateAssetView
-                            if (!ensure(ContentBrowser->LegacyContentSourceWidgets->FilterListPtr.IsValid()))
-                            {
-                                return;
-                            }
-
-                            FToolMenuEntry& FilterListEntry =
-                                InSection.AddEntry(
-                                FToolMenuEntry::InitWidget(
-                                    "FilterList",
-                                    SNew(SBox)
-                                    .Padding(FMargin(-3))
-                                    [
-                                    	ContentBrowser->LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()
-                                    ],
-                                    FText::GetEmpty()));
-
-                        	const TAttribute<EVisibility> FilterListVisibility = TAttribute<EVisibility>::Create(
-                        		TAttribute<EVisibility>::FGetter::CreateSPLambda(
-                        			ContentBrowser,
-                        			[WeakContentBrowser = ContentBrowser.ToWeakPtr()]() -> EVisibility
-                        			{
-                        				if (WeakContentBrowser.IsValid())
-                        				{
-                        					return WeakContentBrowser.Pin()->GetFilterLayout() == EFilterBarLayout::Horizontal ? EVisibility::Visible : EVisibility::Collapsed;
-                        				}
-
-                        				return EVisibility::Collapsed;
-                        			}));
-
-                        	FilterListEntry.Visibility = FilterListVisibility;
-							FilterListEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_StretchContent;
-                        	FilterListEntry.WidgetData.StyleParams.FillSizeMin = 0.1f;
-                        	FilterListEntry.WidgetData.StyleParams.FillSize = 1.0f;
                         }
                     }
                 }));

@@ -692,7 +692,7 @@ private:
 	
 	/** Executed when the legacy content source is enabled. */
 	void OnLegacyContentSourceDisabled();
-
+	
 	/** Create the content browser widgets (SPathView, SAssetView, search and filter bars etc) */
 	TSharedRef<SWidget> CreateLegacyAssetViewWidgets();
 	
@@ -750,9 +750,6 @@ private:
 
 		/** The number of fixed slots in the splitter, slots after this number are collection view slots */
 		int32 SourceTreeSplitterNumFixedSlots = 0;
-
-		/** The containing widget for the vertical filter view */
-		TSharedPtr<SBox> VerticalFilterViewContainer;
 	};
 
 	TSharedPtr<FLegacyContentSourceWidgets> LegacyContentSourceWidgets;
