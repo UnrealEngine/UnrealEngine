@@ -1971,7 +1971,7 @@ export class PerforceContext {
 
 			let [err, output] = reason
 			// If perforce doesn't detect revisions in the given range, return an empty set of revisions
-			if (output.includes("no file(s) integrated.")) {
+			if (output.includes("no file(s) integrated.") || output.includes("no permission for operation on file(s).")) {
 				return []
 			}
 			throw err
