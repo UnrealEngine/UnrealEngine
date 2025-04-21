@@ -23,6 +23,11 @@ void ULearningAgentsRecording::ResetRecording()
 	ForceMarkDirty();
 }
 
+void ULearningAgentsRecording::AppendRecording()
+{
+	AppendRecordingFromFile(RecordingFile);
+}
+
 void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File)
 {
 	TArray<uint8> RecordingData;
@@ -31,7 +36,7 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File)
 	{
 		if (RecordingData.Num() < sizeof(int32) * 3)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load network. Incorrect Format."), *GetName());
+			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load recording. Incorrect Format."), *GetName());
 			return;
 		}
 

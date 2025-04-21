@@ -66,6 +66,10 @@ public:
 	UFUNCTION(CallInEditor, Category = "LearningAgents")
 	void ResetRecording();
 
+	/** Appends the recording from "RecordingFile" to this recording.  */
+	UFUNCTION(CallInEditor, Category = "LearningAgents")
+	void AppendRecording();
+
 	/** Load this recording from a file. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (RelativePath))
 	void LoadRecordingFromFile(const FFilePath& File);
@@ -126,6 +130,10 @@ public:
 	void ForceMarkDirty();
 
 public:
+
+	/** A recording file. Used in combination with the "AppendRecording" button in the editor. */
+	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
+	FFilePath RecordingFile;
 
 	/** Set of records. */
 	UPROPERTY(EditInstanceOnly, Category = "LearningAgents")
