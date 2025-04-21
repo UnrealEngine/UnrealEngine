@@ -16,12 +16,22 @@ const FVector3d FDynamicMesh3::InvalidVertex = FVector3d(TNumericLimits<double>:
 constexpr FIndex3i  FDynamicMesh3::InvalidTriangle;
 constexpr FIndex2i  FDynamicMesh3::InvalidEdge;
 
+FDynamicMesh3::FDynamicMesh3() : FDynamicMesh3(false, false, false, false) {}
+
 FDynamicMesh3::FDynamicMesh3(bool bWantNormals, bool bWantColors, bool bWantUVs, bool bWantTriGroups)
 {
 	if ( bWantNormals )   { VertexNormals = TDynamicVector<FVector3f>{}; }
 	if ( bWantColors )    { VertexColors = TDynamicVector<FVector3f>{}; }
 	if ( bWantUVs )       { VertexUVs = TDynamicVector<FVector2f>{}; }
 	if ( bWantTriGroups ) { TriangleGroups = TDynamicVector<int>{}; }
+}
+
+FDynamicMesh3::FDynamicMesh3(EMeshComponents flags)
+	: FDynamicMesh3(((int)flags & (int)EMeshComponents::VertexNormals) != 0,
+	                ((int)flags & (int)EMeshComponents::VertexColors) != 0,
+	                ((int)flags & (int)EMeshComponents::VertexUVs) != 0,
+	                ((int)flags & (int)EMeshComponents::FaceGroups) != 0)
+{
 }
 
 // normals/colors/uvs will only be copied if they exist
