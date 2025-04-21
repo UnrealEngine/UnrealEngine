@@ -33,7 +33,11 @@ private:
 	TArray<TSharedRef<const FManagedArrayCollection>> GetCleanedCollectionLodValues(UE::Dataflow::FContext& Context) const;
 	UE::Dataflow::TConnectionReference<FManagedArrayCollection> GetConnectionReference(int32 Index) const;
 
-	/** Input cloth collection for this LOD. */
+	/** Input cloth collections for this LOD -- Array connection. Individual CollectionLods will be ignored if there is a CollectionLodsArray connection. */
+	UPROPERTY(Meta = (DataflowInput))
+	TArray<FManagedArrayCollection> CollectionLodsArray;
+
+	/** Input cloth collection for this LOD. Individual CollectionLods will be ignored if there is a CollectionLodsArray connection. */
 	UPROPERTY()
 	TArray<FManagedArrayCollection> CollectionLods;
 
@@ -41,6 +45,6 @@ private:
 	UPROPERTY(Meta = (DataflowOutput))
 	TObjectPtr<const UChaosClothAsset> ClothAsset;
 
-	static constexpr int32 NumRequiredInputs = 0;
+	static constexpr int32 NumRequiredInputs = 1;
 	static constexpr int32 NumInitialCollectionLods = 1;
 };

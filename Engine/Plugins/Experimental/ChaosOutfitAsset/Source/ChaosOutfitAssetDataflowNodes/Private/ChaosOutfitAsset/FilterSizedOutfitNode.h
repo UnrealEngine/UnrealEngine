@@ -36,15 +36,14 @@ private:
 
 	/**
 	 * The name of the body size to use to filter.
-	 * If the input Size Name is empty, the output will be set to a name set from the body part measurements (if provided).
-	 * Requires the Target Body to be empty for the input Size Name to have an effect.
+	 * If the input Size Name is empty, the output will be set to a name set from the Target Body's measurements.
 	 */
 	UPROPERTY(EditAnywhere, Category = "FilterSizedOutfit", Meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "SizeName", EditCondition = "TargetBody == nullptr"))
 	FString SizeName;
 
 	/**
 	 * The target body skeletal mesh containing the measurements to select the required size to use to filter.
-	 * The input Size Name is ignored when a valid target body is specified, and the selected size is returned as the output Size Name.
+	 * The target body is unused if Size Name is a valid name.
 	 */
 	UPROPERTY(EditAnywhere, Category = "FilterSizedOutfit", Meta = (DataflowInput))
 	TObjectPtr<const USkeletalMesh> TargetBody;

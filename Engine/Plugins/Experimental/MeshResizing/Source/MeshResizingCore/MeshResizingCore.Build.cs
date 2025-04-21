@@ -15,6 +15,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"GeometryCore",
 					"HairStrandsCore",
+					"MeshDescription"
 				}
 			);
 		}

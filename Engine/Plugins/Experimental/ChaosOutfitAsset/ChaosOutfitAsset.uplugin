@@ -41,6 +41,10 @@
 		{
 			"Name": "Dataflow",
 			"Enabled": true
+		},
+		{
+			"Name": "MeshResizing",
+			"Enabled": true
 		}
 	]
 }

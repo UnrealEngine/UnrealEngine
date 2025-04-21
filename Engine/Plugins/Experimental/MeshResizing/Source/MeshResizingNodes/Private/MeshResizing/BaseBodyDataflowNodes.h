@@ -54,9 +54,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "SkeletalMesh", meta = (DisplayName = "LOD Level"));
 	int32 LODLevel = 0;
 
+#if WITH_EDITORONLY_DATA
 	/** Record ImportedVertices (if available) as NonManifold mapping data. This requires Editor-Only data.*/
 	UPROPERTY(EditAnywhere, Category = "SkeletalMesh")
 	bool bRecordImportedVertices = true;
+
+	/** Generate from mesh description. Requires Editor-Only data.*/
+	UPROPERTY(EditAnywhere, Category = "SkeletalMesh")
+	bool bUseMeshDescription = false;
+#endif
 };
 
 

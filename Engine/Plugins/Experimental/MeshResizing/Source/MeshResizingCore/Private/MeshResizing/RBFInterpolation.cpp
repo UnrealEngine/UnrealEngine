@@ -15,7 +15,12 @@ namespace UE::MeshResizing
 	{
 		static void UpdateInterpolationData(const GroomBinding_RBFWeighting::FPointsSampler& PointsSampler, const GroomBinding_RBFWeighting::FWeightsBuilder& InterpolationWeights, FMeshResizingRBFInterpolationData& OutData)
 		{
-			OutData.SampleIndices = PointsSampler.SampleIndices;
+			OutData.SampleIndices.SetNumUninitialized(PointsSampler.SampleIndices.Num());
+			for (int32 Index = 0; Index < PointsSampler.SampleIndices.Num(); ++Index)
+			{
+				OutData.SampleIndices[Index] = (int32)PointsSampler.SampleIndices[Index];
+			}
+
 			OutData.SampleRestPositions = PointsSampler.SamplePositions;
 			OutData.InterpolationWeights = InterpolationWeights.InverseEntries;
 		}
@@ -154,11 +159,42 @@ namespace UE::MeshResizing
 			Positions.Emplace(FVector3f(BaseMesh.GetVertexRef(VertexIndex)));
 		}
 
+		GenerateWeights(TConstArrayView<FVector3f>(Positions), NumInterpolationPoints, OutData);
+	}
+
+	void FRBFInterpolation::GenerateWeights(const FMeshDescription& BaseMesh, int32 NumInterpolationPoints, FMeshResizingRBFInterpolationData& OutData)
+	{
+		// Groom binding sampler expects points to be a contiguous array of FVector3f. Just copy that way for now.
+		TArray<FVector3f> Positions;
+		TArray<int32> CompactToVertID;
+		Positions.Reserve(BaseMesh.Vertices().Num());
+		CompactToVertID.Reserve(BaseMesh.Vertices().Num());
+		bool bCompactMatchesVertID = true;
+		for (const int32 VertexIndex : BaseMesh.Vertices().GetElementIDs())
+		{
+			Positions.Emplace(BaseMesh.GetVertexPosition(VertexIndex));
+			const int32 CompactIndex = CompactToVertID.Emplace(VertexIndex);
+			bCompactMatchesVertID = bCompactMatchesVertID && (CompactIndex == VertexIndex);
+		}
+
+		GenerateWeights(TConstArrayView<FVector3f>(Positions), NumInterpolationPoints, OutData);
+		if (!bCompactMatchesVertID)
+		{
+			// Update SampleIndices to be the true VertexIDs, not the CompactIDs
+			for (int32& SampleIndex : OutData.SampleIndices)
+			{
+				SampleIndex = CompactToVertID[SampleIndex];
+			}
+		}
+	}
+
+	void FRBFInterpolation::GenerateWeights(const TConstArrayView<FVector3f>& SourcePositions, int32 NumInterpolationPoints, FMeshResizingRBFInterpolationData& OutData)
+	{
 		// Consider all points to be valid for now
 		TArray<bool> ValidPoints;
-		ValidPoints.Init(true, BaseMesh.VertexCount());
+		ValidPoints.Init(true, SourcePositions.Num());
 
-		GroomBinding_RBFWeighting::FPointsSampler PointsSampler(ValidPoints, Positions.GetData(), NumInterpolationPoints);
+		GroomBinding_RBFWeighting::FPointsSampler PointsSampler(ValidPoints, SourcePositions.GetData(), NumInterpolationPoints);
 		const uint32 SampleCount = PointsSampler.SamplePositions.Num();
 		GroomBinding_RBFWeighting::FWeightsBuilder InterpolationWeights(SampleCount, SampleCount, PointsSampler.SamplePositions.GetData(), PointsSampler.SamplePositions.GetData());
 		Private::UpdateInterpolationData(PointsSampler, InterpolationWeights, OutData);
@@ -169,5 +205,26 @@ namespace UE::MeshResizing
 		TArray<FVector3f> SampleDeformations;
 		Private::UpdateMeshSamples(TargetPositions, InterpolationData, SampleDeformations);
 		Private::ApplyRBFDeformation(InterpolationData, SampleDeformations, bInterpolateNormals, DeformingMesh);
+	}
+
+	void FRBFInterpolation::DeformPoints(const FMeshDescription& TargetMesh, const FMeshResizingRBFInterpolationData& InterpolationData, bool bInterpolateNormals, UE::Geometry::FDynamicMesh3& DeformingMesh)
+	{
+		TArray<FVector3f> TargetPositions;
+		TargetPositions.Reserve(InterpolationData.SampleIndices.Num());
+		for(int32 Index = 0; Index < InterpolationData.SampleIndices.Num(); ++Index)
+		{
+			const int32 SampleIndex = InterpolationData.SampleIndices[Index];
+			if (ensure(TargetMesh.IsVertexValid(SampleIndex)))
+			{
+				TargetPositions.Emplace(TargetMesh.GetVertexPosition(SampleIndex));
+			}
+			else
+			{
+				// Just use Source positions
+				TargetPositions.Emplace(InterpolationData.SampleRestPositions[Index]);
+			}
+		}
+
+		DeformPoints(TargetPositions, InterpolationData, bInterpolateNormals, DeformingMesh);
 	}
 }

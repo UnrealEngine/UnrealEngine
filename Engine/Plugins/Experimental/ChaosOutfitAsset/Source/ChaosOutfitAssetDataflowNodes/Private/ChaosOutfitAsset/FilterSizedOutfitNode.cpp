@@ -31,23 +31,21 @@ void FChaosOutfitAssetFilterSizedOutfitNode::Evaluate(UE::Dataflow::FContext& Co
 			FCollectionOutfitConstFacade InOutfitFacade(InOutfit->GetOutfitCollection());
 			if (InOutfitFacade.IsValid())
 			{
-				FString InSizeName;
-
-				if (const TObjectPtr<const USkeletalMesh>& InTargetBody = GetValue(Context, &TargetBody))
+				FString InSizeName = GetValue(Context, &SizeName);
+				if (!InSizeName.IsEmpty() && !InOutfit->HasBodySize(InSizeName))
 				{
-					// Selection by matching target body
-					const int32 ClosestBodySize = InOutfitFacade.FindClosestBodySize(*InTargetBody);
-					InSizeName = InOutfitFacade.GetBodySizeName(ClosestBodySize);  // Empty string when ClosestBodySize == INDEX_NONE
+					// Only show a warning when the size name is non empty
+					Context.Warning(FString::Printf(TEXT("The given body size [%s] doesn't exist in the input Outfit."), *InSizeName), this, Out);
+					InSizeName.Reset();
 				}
-				else
+
+				if (InSizeName.IsEmpty())
 				{
-					// Selection by name
-					InSizeName = GetValue(Context, &SizeName);
-					if (!InSizeName.IsEmpty() && !InOutfit->HasBodySize(InSizeName))
+					if (const TObjectPtr<const USkeletalMesh>& InTargetBody = GetValue(Context, &TargetBody))
 					{
-						// Only show a warning when the size name is non empty
-						Context.Warning(FString::Printf(TEXT("The given body size [%s] doesn't exist in the input Outfit."), *SizeName), this, Out);
-						InSizeName.Reset();
+						// Selection by matching target body
+						const int32 ClosestBodySize = InOutfitFacade.FindClosestBodySize(*InTargetBody);
+						InSizeName = InOutfitFacade.GetBodySizeName(ClosestBodySize);  // Empty string when ClosestBodySize == INDEX_NONE
 					}
 				}
 

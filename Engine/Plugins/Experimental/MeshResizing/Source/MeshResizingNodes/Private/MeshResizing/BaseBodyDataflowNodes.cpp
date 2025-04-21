@@ -7,6 +7,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "MeshDescriptionToDynamicMesh.h"
 #include "SkeletalMeshLODModelToDynamicMesh.h"
 #include "SkeletalMeshLODRenderDataToDynamicMesh.h"
 #include "UDynamicMesh.h"
@@ -32,9 +33,9 @@ void FSkeletalMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 	{
 		if (const USkeletalMesh* const InSkeletalMesh = GetValue(Context, &SkeletalMesh))
 		{
+#if WITH_EDITORONLY_DATA
 			if (bRecordImportedVertices)
 			{
-#if WITH_EDITORONLY_DATA
 				if (const FSkeletalMeshModel* const MeshModel = InSkeletalMesh->GetImportedModel())
 				{
 					if (MeshModel->LODModels.IsValidIndex(LODLevel))
@@ -74,11 +75,25 @@ void FSkeletalMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 						return;
 					}
 				}
-#else
-				// Add error message about how this doesn't work? TBH not sure what to do here because if you started with the imported vertices and now they're gone, everything down stream is going to be broken
-#endif
+			}
+			else if (bUseMeshDescription)
+			{
+				if (const FMeshDescription* const MeshDescription = InSkeletalMesh->GetMeshDescription(LODLevel))
+				{
+					TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+					NewMesh->Reset();
+
+					UE::Geometry::FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
+					FMeshDescriptionToDynamicMesh Converter;
+					Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
+					Converter.Convert(MeshDescription, DynMesh, true);
+
+					SetValue(Context, NewMesh, &Mesh);
+					return;
+				}
 			}
 			else
+#endif
 			{
 				if (const FSkeletalMeshRenderData* const RenderData = InSkeletalMesh->GetResourceForRendering())
 				{

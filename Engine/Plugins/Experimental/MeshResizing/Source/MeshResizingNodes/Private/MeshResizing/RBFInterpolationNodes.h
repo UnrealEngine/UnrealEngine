@@ -10,6 +10,7 @@
 
 class UDataflowMesh;
 class UMaterialInterface;
+class USkeletalMesh;
 
 /**
  * Sample points and generate RBF Interpolation data for a given Source mesh.
@@ -39,8 +40,8 @@ private:
 	FMeshResizingRBFInterpolationData InterpolationData;
 
 	/** The number of interpolation points to be sampled. */
-	UPROPERTY(EditAnywhere, Category = "RBF Resizing Weights", meta = (Min = 1))
-	int32 NumInterpolationPoints = 1000;
+	UPROPERTY(EditAnywhere, Category = "RBF Resizing Weights", meta = (Min = 1, DataflowInput))
+	int32 NumInterpolationPoints = 1500;
 
 	//~ Begin FDataflowNode interface
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override; 
@@ -72,11 +73,28 @@ private:
 
 	/** The mesh being resized */
 	UPROPERTY(meta = (DataflowInput))
-	TObjectPtr<UDataflowMesh> MeshToResize;
+	TObjectPtr<const UDataflowMesh> MeshToResize;
+
+#if WITH_EDITORONLY_DATA
+	// Skeletal mesh target requires access to the MeshDescription, which is Editor-only
+	/** Use a skeletal mesh for the target mesh (instead of a dynamic mesh)*/
+	UPROPERTY(EditAnywhere, Category = "RBF Resize")
+	bool bUseSkeletalMeshTarget = false;
 
 	/** The target mesh that corresponds with the SourceMesh used to generate the InterpolationData. Must have matching vertices with SourceMesh */
-	UPROPERTY(meta = (DataflowInput))
-	TObjectPtr<UDataflowMesh> TargetMesh;
+	UPROPERTY(meta = (DataflowInput, EditCondition = "UseSkeletalMeshTarget"))
+	TObjectPtr<const USkeletalMesh> TargetSkeletalMesh;
+
+	UPROPERTY(EditAnywhere, Category = "RBF Resize", meta = (DataflowInput, EditCondition = "UseSkeletalMeshTarget", ClampMin = 0))
+	int32 TargetSkeletalMeshLODIndex = 0;
+
+#else
+	static constexpr bool bUseSkeletalMeshTarget = false;
+#endif
+
+	/** The target mesh that corresponds with the SourceMesh used to generate the InterpolationData. Must have matching vertices with SourceMesh */
+	UPROPERTY(meta = (DataflowInput, EditCondition = "!bUseSkeletalMeshTarget"))
+	TObjectPtr<const UDataflowMesh> TargetMesh;
 
 	/** The pre-calculated base RBF interpolation data.*/
 	UPROPERTY(meta = (DataflowInput))
@@ -84,7 +102,7 @@ private:
 
 	/** The resulting resized mesh */
 	UPROPERTY(meta = (DataflowOutput, DataflowPassthrough = "MeshToResize"))
-	TObjectPtr<UDataflowMesh> ResizedMesh;
+	TObjectPtr<const UDataflowMesh> ResizedMesh;
 
 	/** Whether or not to interpolate the normals as well as the positions*/
 	UPROPERTY(EditAnywhere, Category = "RBF Resize")

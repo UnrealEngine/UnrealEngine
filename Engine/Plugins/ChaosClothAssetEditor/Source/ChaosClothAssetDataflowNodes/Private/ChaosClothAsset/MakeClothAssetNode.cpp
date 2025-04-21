@@ -20,6 +20,7 @@ FChaosClothAssetMakeClothAssetNode::FChaosClothAssetMakeClothAssetNode(const UE:
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterOutputConnection(&ClothAsset);
+	RegisterInputConnection(&CollectionLodsArray);
 
 	for (int32 Index = 0; Index < NumInitialCollectionLods; ++Index)
 	{
@@ -90,43 +91,75 @@ TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetMakeClothAsset
 	using namespace UE::Chaos::ClothAsset;
 
 	TArray<TSharedRef<const FManagedArrayCollection>> CollectionLodValues;
-	CollectionLodValues.Reserve(CollectionLods.Num());
-
 	int32 LastValidLodIndex = INDEX_NONE;
-	for (int32 LodIndex = 0; LodIndex < CollectionLods.Num(); ++LodIndex)
+	auto AddCleanedCollectionLod = [this, &LastValidLodIndex, &CollectionLodValues](int32 LodIndex, TSharedRef<FManagedArrayCollection> CollectionLodValue)
+		{
+			FCollectionClothFacade ClothFacade(CollectionLodValue);
+			if (ClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
+			{
+				FClothGeometryTools::CleanupAndCompactMesh(CollectionLodValue);
+				LastValidLodIndex = LodIndex;
+			}
+			else if (LastValidLodIndex >= 0)
+			{
+				ClothFacade.DefineSchema();
+				ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
+
+				FClothDataflowTools::LogAndToastWarning(*this,
+					LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
+					FText::Format(
+						LOCTEXT("InvalidInputLodNDetails",
+							"Invalid or empty input LOD for LOD {0}.\n"
+							"Using the previous valid LOD {1} instead."),
+						LodIndex,
+						LastValidLodIndex));
+			}
+			else
+			{
+				FClothDataflowTools::LogAndToastWarning(*this,
+					LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
+					LOCTEXT("InvalidInputLod0Details",
+						"Invalid or empty input LOD for LOD 0.\n"
+						"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
+				return;
+			}
+			CollectionLodValues.Emplace(MoveTemp(CollectionLodValue));
+		};
+
+
+	if (IsConnected(&CollectionLodsArray))
 	{
-		TSharedRef<FManagedArrayCollection> CollectionLodValue = MakeShared<FManagedArrayCollection>(GetValue<FManagedArrayCollection>(Context, GetConnectionReference(LodIndex)));
+		bool bAlsoHasElementConnections = false;
+		for (int32 LodIndex = 0; LodIndex < CollectionLods.Num(); ++LodIndex)
+		{
+			if (IsConnected(GetConnectionReference(LodIndex)))
+			{
+				bAlsoHasElementConnections = true;
+				break;
+			}
+		}
 
-		FCollectionClothFacade ClothFacade(CollectionLodValue);
-		if (ClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
+		if (bAlsoHasElementConnections)
 		{
-			FClothGeometryTools::CleanupAndCompactMesh(CollectionLodValue);
-			LastValidLodIndex = LodIndex;
+			Context.Warning(TEXT("Connections found both to CollectionsLodsArray and individual CollectionLods. Only CollectionsLodArray will be used"), this);
 		}
-		else if (LastValidLodIndex >= 0)
-		{
-			ClothFacade.DefineSchema();
-			ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
 
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
-				FText::Format(
-					LOCTEXT("InvalidInputLodNDetails",
-						"Invalid or empty input LOD for LOD {0}.\n"
-						"Using the previous valid LOD {1} instead."),
-					LodIndex,
-					LastValidLodIndex));
-		}
-		else
+		const TArray<FManagedArrayCollection>& InCollectionLodsArray = GetValue(Context, &CollectionLodsArray);
+
+		CollectionLodValues.Reserve(InCollectionLodsArray.Num());
+
+		for (int32 LodIndex = 0; LodIndex < InCollectionLodsArray.Num(); ++LodIndex)
 		{
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
-				LOCTEXT("InvalidInputLod0Details",
-					"Invalid or empty input LOD for LOD 0.\n"
-					"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
-			break;
+			AddCleanedCollectionLod(LodIndex, MakeShared<FManagedArrayCollection>(InCollectionLodsArray[LodIndex]));
 		}
-		CollectionLodValues.Emplace(MoveTemp(CollectionLodValue));
+	}
+	else
+	{
+		CollectionLodValues.Reserve(CollectionLods.Num());
+		for (int32 LodIndex = 0; LodIndex < CollectionLods.Num(); ++LodIndex)
+		{
+			AddCleanedCollectionLod(LodIndex, MakeShared<FManagedArrayCollection>(GetValue<FManagedArrayCollection>(Context, GetConnectionReference(LodIndex))));			
+		}
 	}
 	return CollectionLodValues;
 }

@@ -12,6 +12,7 @@
 #include "ChaosOutfitAsset/OutfitCollection.h"
 #include "ChaosOutfitAsset/SizedOutfitSource.h"
 #include "Engine/SkeletalMesh.h"
+#include "MeshResizing/RBFInterpolation.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -695,6 +696,9 @@ void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const F
 	if (!BodySizeName.IsEmpty())
 	{
 		TArray<FString> BodyPartsSkeletalMeshes;
+		TArray<TArray<int32>> InterpolationData_SampleIndices;
+		TArray<TArray<FVector3f>> InterpolationData_SampleRestPositions;
+		TArray<TArray<float>> InterpolationData_InterpolationWeights;
 		BodyPartsSkeletalMeshes.Reserve(SizedOutfitSource.SourceBodyParts.Num());
 		TMap<FString, float> Measurements;
 		for (const TObjectPtr<const USkeletalMesh>& SourceBodyPart : SizedOutfitSource.SourceBodyParts)
@@ -714,9 +718,26 @@ void UChaosOutfit::Add(const FChaosSizedOutfitSource& SizedOutfitSource, const F
 					}
 				}
 				BodyPartsSkeletalMeshes.Emplace(SourceBodyPart->GetPathName());
+#if WITH_EDITORONLY_DATA
+				if (SizedOutfitSource.NumResizingInterpolationPoints > 0)
+				{
+					FMeshResizingRBFInterpolationData InterpData;
+					if (const FMeshDescription* const MeshDescription = SourceBodyPart->GetMeshDescription(0))
+					{
+						UE::MeshResizing::FRBFInterpolation::GenerateWeights(*MeshDescription, SizedOutfitSource.NumResizingInterpolationPoints, InterpData);
+					}
+					InterpolationData_SampleIndices.Emplace(MoveTemp(InterpData.SampleIndices));
+					InterpolationData_SampleRestPositions.Emplace(MoveTemp(InterpData.SampleRestPositions));
+					InterpolationData_InterpolationWeights.Emplace(MoveTemp(InterpData.InterpolationWeights));
+				}
+#endif
 			}
 		}
-		BodySize = InOutfitFacade.AddBodySize(BodySizeName, BodyPartsSkeletalMeshes, Measurements);
+		FCollectionOutfitConstFacade::FRBFInterpolationDataWrapper InterpolationData;
+		InterpolationData.SampleIndices = TConstArrayView<TArray<int32>>(InterpolationData_SampleIndices);
+		InterpolationData.SampleRestPositions = TConstArrayView<TArray<FVector3f>>(InterpolationData_SampleRestPositions);
+		InterpolationData.InterpolationWeights = TConstArrayView<TArray<float>>(InterpolationData_InterpolationWeights);
+		BodySize = InOutfitFacade.AddBodySize(BodySizeName, BodyPartsSkeletalMeshes, Measurements, InterpolationData);
 	}
 	else
 	{

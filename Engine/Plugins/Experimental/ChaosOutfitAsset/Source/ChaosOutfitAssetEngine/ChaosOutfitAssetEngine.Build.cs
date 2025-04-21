@@ -26,6 +26,7 @@ public class ChaosOutfitAssetEngine : ModuleRules
 				"ChaosClothAssetEngine",
 				"ClothingSystemRuntimeCommon",
 				"Engine",
+				"MeshResizingCore",
 				"RenderCore",
 				"RHI",
 			}

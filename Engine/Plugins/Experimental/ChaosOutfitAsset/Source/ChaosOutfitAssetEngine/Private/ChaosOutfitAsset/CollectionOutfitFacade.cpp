@@ -89,6 +89,9 @@ namespace UE::Chaos::OutfitAsset
 			struct
 			{
 				TManagedArrayPtr<FString> SkeletalMesh;  // Body parts skeletal mesh (several per sizes, e.g. body, head)
+				TManagedArrayPtr<TArray<int32>> RBFInterpolationSampleIndices; // Precomputed RBF interpolation sample indices
+				TManagedArrayPtr<TArray<FVector3f>> RBFInterpolationSampleRestPositions; // Precomputed RBF interpolation sample rest positions
+				TManagedArrayPtr<TArray<float>> RBFInterpolationWeights; // Precomputed RBF interpolation weights
 			} BodyParts;
 
 			struct
@@ -111,6 +114,9 @@ namespace UE::Chaos::OutfitAsset
 				BodySizes.BodyPartsStart = ManagedArrayCollection.FindAttribute<int32>(Attribute::BodySizes::BodyPartsStart, Group::BodySizes);
 				BodySizes.BodyPartsCount = ManagedArrayCollection.FindAttribute<int32>(Attribute::BodySizes::BodyPartsCount, Group::BodySizes);
 				BodyParts.SkeletalMesh = ManagedArrayCollection.FindAttribute<FString>(Attribute::BodyParts::SkeletalMesh, Group::BodyParts);
+				BodyParts.RBFInterpolationSampleIndices = ManagedArrayCollection.FindAttribute<TArray<int32>>(Attribute::BodyParts::RBFInterpolationSampleIndices, Group::BodyParts);
+				BodyParts.RBFInterpolationSampleRestPositions = ManagedArrayCollection.FindAttribute<TArray<FVector3f>>(Attribute::BodyParts::RBFInterpolationSampleRestPositions, Group::BodyParts);
+				BodyParts.RBFInterpolationWeights = ManagedArrayCollection.FindAttribute<TArray<float>>(Attribute::BodyParts::RBFInterpolationWeights, Group::BodyParts);
 				Measurements.Name = ManagedArrayCollection.FindAttribute<FString>(Attribute::Measurements::Name, Group::Measurements);
 			}
 
@@ -129,6 +135,9 @@ namespace UE::Chaos::OutfitAsset
 					BodySizes.BodyPartsStart &&
 					BodySizes.BodyPartsCount &&
 					BodyParts.SkeletalMesh &&
+					BodyParts.RBFInterpolationSampleIndices &&
+					BodyParts.RBFInterpolationSampleRestPositions &&
+					BodyParts.RBFInterpolationWeights &&
 					Measurements.Name;
 			}
 
@@ -148,6 +157,9 @@ namespace UE::Chaos::OutfitAsset
 					BodySizes.BodyPartsStart = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsStart, Group::BodySizes, Group::BodyParts);
 					BodySizes.BodyPartsCount = &ManagedArrayCollection.AddAttribute<int32>(Attribute::BodySizes::BodyPartsCount, Group::BodySizes);
 					BodyParts.SkeletalMesh = &ManagedArrayCollection.AddAttribute<FString>(Attribute::BodyParts::SkeletalMesh, Group::BodyParts);
+					BodyParts.RBFInterpolationSampleIndices = &ManagedArrayCollection.AddAttribute<TArray<int32>>(Attribute::BodyParts::RBFInterpolationSampleIndices, Group::BodyParts);
+					BodyParts.RBFInterpolationSampleRestPositions = &ManagedArrayCollection.AddAttribute<TArray<FVector3f>>(Attribute::BodyParts::RBFInterpolationSampleRestPositions, Group::BodyParts);
+					BodyParts.RBFInterpolationWeights = &ManagedArrayCollection.AddAttribute<TArray<float>>(Attribute::BodyParts::RBFInterpolationWeights, Group::BodyParts);
 					Measurements.Name = &ManagedArrayCollection.AddAttribute<FString>(Attribute::Measurements::Name, Group::Measurements);
 				}
 			}
@@ -545,6 +557,46 @@ namespace UE::Chaos::OutfitAsset
 		}
 		return TConstArrayView<FString>();
 	}
+	
+	int32 FCollectionOutfitConstFacade::GetBodySizeBodyPartOffset(const int32 BodySize) const
+	{
+		check(IsValid());
+		if (GetOutfitCollection()->BodySizes.BodyPartsStart->IsValidIndex(BodySize))
+		{
+			return (*GetOutfitCollection()->BodySizes.BodyPartsStart)[BodySize];
+		}
+		return INDEX_NONE;
+	}
+
+	int32 FCollectionOutfitConstFacade::GetBodySizeBodyPartCount(const int32 BodySize) const
+	{
+		check(IsValid());
+		if (GetOutfitCollection()->BodySizes.BodyPartsStart->IsValidIndex(BodySize))
+		{
+			return (*GetOutfitCollection()->BodySizes.BodyPartsCount)[BodySize];
+		}
+		return 0;
+	}
+
+	FCollectionOutfitConstFacade::FRBFInterpolationDataWrapper FCollectionOutfitConstFacade::GetBodySizeInterpolationData(const int32 BodySize) const
+	{
+		check(IsValid());
+		FRBFInterpolationDataWrapper Result;
+		if (GetOutfitCollection()->BodySizes.BodyPartsStart->IsValidIndex(BodySize))
+		{
+			const int32 BodyPartsStart = (*GetOutfitCollection()->BodySizes.BodyPartsStart)[BodySize];
+			const int32 BodyPartsCount = (*GetOutfitCollection()->BodySizes.BodyPartsCount)[BodySize];
+			if (BodyPartsCount &&
+				GetOutfitCollection()->BodyParts.RBFInterpolationSampleIndices->IsValidIndex(BodyPartsStart) &&
+				GetOutfitCollection()->BodyParts.RBFInterpolationSampleIndices->IsValidIndex(BodyPartsStart + BodyPartsCount - 1))
+			{
+				Result.SampleIndices = TConstArrayView<TArray<int32>>(GetOutfitCollection()->BodyParts.RBFInterpolationSampleIndices->GetData() + BodyPartsStart, BodyPartsCount);
+				Result.SampleRestPositions = TConstArrayView<TArray<FVector3f>>(GetOutfitCollection()->BodyParts.RBFInterpolationSampleRestPositions->GetData() + BodyPartsStart, BodyPartsCount);
+				Result.InterpolationWeights = TConstArrayView<TArray<float>>(GetOutfitCollection()->BodyParts.RBFInterpolationWeights->GetData() + BodyPartsStart, BodyPartsCount);
+			}
+		}
+		return Result;
+	}
 
 	TMap<FString, float> FCollectionOutfitConstFacade::GetBodySizeMeasurements(const int32 BodySize) const
 	{
@@ -591,7 +643,7 @@ namespace UE::Chaos::OutfitAsset
 		check(IsValid());
 	}
 
-	int32 FCollectionOutfitFacade::AddBodySize(const FString& Name, const TConstArrayView<FString> BodyPartsSkeletalMeshes, const TMap<FString, float>& Measurements)
+	int32 FCollectionOutfitFacade::AddBodySize(const FString& Name, const TConstArrayView<FString> BodyPartsSkeletalMeshes, const TMap<FString, float>& Measurements, const FRBFInterpolationDataWrapper& InterpolationData)
 	{
 		using namespace OutfitCollection;
 		check(IsValid());
@@ -614,9 +666,20 @@ namespace UE::Chaos::OutfitAsset
 		if (BodyPartsCount)
 		{
 			BodyPartsStart = GetOutfitCollection()->ManagedArrayCollection.AddElements(BodyPartsCount, Group::BodyParts);
+			const bool bInterpolationDataValid =
+				InterpolationData.SampleIndices.Num() == BodyPartsCount &&
+				InterpolationData.SampleRestPositions.Num() == BodyPartsCount &&
+				InterpolationData.InterpolationWeights.Num() == BodyPartsCount;
+				
 			for (int32 Index = 0; Index < BodyPartsCount; ++Index)
 			{
 				(*GetOutfitCollection()->BodyParts.SkeletalMesh)[BodyPartsStart + Index] = BodyPartsSkeletalMeshes[Index];
+				if (bInterpolationDataValid)
+				{
+					(*GetOutfitCollection()->BodyParts.RBFInterpolationSampleIndices)[BodyPartsStart + Index] = InterpolationData.SampleIndices[Index];
+					(*GetOutfitCollection()->BodyParts.RBFInterpolationSampleRestPositions)[BodyPartsStart + Index] = InterpolationData.SampleRestPositions[Index];
+					(*GetOutfitCollection()->BodyParts.RBFInterpolationWeights)[BodyPartsStart + Index] = InterpolationData.InterpolationWeights[Index];
+				}
 			}
 		}
 		else
@@ -757,7 +820,8 @@ namespace UE::Chaos::OutfitAsset
 			RemappedBodySize[BodySize - SelectedBodySize] = AddBodySize(
 				Other.GetBodySizeName(BodySize),
 				Other.GetBodySizeBodyPartsSkeletalMeshes(BodySize),
-				Other.GetBodySizeMeasurements(BodySize));
+				Other.GetBodySizeMeasurements(BodySize),
+				Other.GetBodySizeInterpolationData(BodySize));
 		}
 
 		// Merge sized outfits

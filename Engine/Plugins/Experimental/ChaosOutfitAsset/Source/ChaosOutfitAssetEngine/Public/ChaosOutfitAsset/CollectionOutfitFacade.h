@@ -4,11 +4,13 @@
 
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "ChaosOutfitAsset/OutfitCollection.h"
 
 template<typename T> class TManagedArray;
 class UChaosClothAssetBase;
 class USkeletalMesh;
 struct FManagedArrayCollection;
+struct FMeshResizingRBFInterpolationData;
 
 namespace UE::Chaos::OutfitAsset
 {
@@ -24,6 +26,13 @@ namespace UE::Chaos::OutfitAsset
 	class FCollectionOutfitConstFacade
 	{
 	public:
+		struct CHAOSOUTFITASSETENGINE_API FRBFInterpolationDataWrapper
+		{
+			TConstArrayView<TArray<int32>> SampleIndices;
+			TConstArrayView<TArray<FVector3f>> SampleRestPositions;
+			TConstArrayView<TArray<float>> InterpolationWeights;
+		};
+
 		CHAOSOUTFITASSETENGINE_API explicit FCollectionOutfitConstFacade(const TSharedRef<const FManagedArrayCollection>& InManagedArrayCollection);
 		CHAOSOUTFITASSETENGINE_API explicit FCollectionOutfitConstFacade(const FManagedArrayCollection& InManagedArrayCollection);
 
@@ -79,6 +88,15 @@ namespace UE::Chaos::OutfitAsset
 		/** Return the body part skeletal meshes path name for the specified body size. */
 		CHAOSOUTFITASSETENGINE_API TConstArrayView<FString> GetBodySizeBodyPartsSkeletalMeshes(const int32 BodySize) const;
 
+		/** Return the body size body part offset (to index into the global body part array). Returns INDEX_NONE if BodySize is invalid.*/
+		CHAOSOUTFITASSETENGINE_API int32 GetBodySizeBodyPartOffset(const int32 BodySize) const;
+
+		/** Return the body size body part count. Returns 0 if BodySize is invalid.*/
+		CHAOSOUTFITASSETENGINE_API int32 GetBodySizeBodyPartCount(const int32 BodySize) const;
+
+		/** Return  for the specified body size. */
+		CHAOSOUTFITASSETENGINE_API FRBFInterpolationDataWrapper GetBodySizeInterpolationData(const int32 BodySize) const;
+
 		/** Return the body measurements stored for this specified body size. */
 		CHAOSOUTFITASSETENGINE_API TMap<FString, float> GetBodySizeMeasurements(const int32 BodySize) const;
 
@@ -120,13 +138,15 @@ namespace UE::Chaos::OutfitAsset
 		CHAOSOUTFITASSETENGINE_API int32 AddBodySize(
 			const FString& Name,
 			const TConstArrayView<FString> BodyPartsSkeletalMeshes,
-			const TMap<FString, float>& Measurements);
+			const TMap<FString, float>& Measurements,
+			const FRBFInterpolationDataWrapper& InterpolationData);
 
 		/** Find or add a new body size and returns its index. */
 		int32 FindOrAddBodySize(const FString& Name)
 		{
 			const int32 BodySize = FindBodySize(Name);
-			return BodySize != INDEX_NONE ? BodySize : AddBodySize(Name, {}, {});
+
+			return BodySize != INDEX_NONE ? BodySize : AddBodySize(Name, {}, {}, {});
 		}
 
 		/**

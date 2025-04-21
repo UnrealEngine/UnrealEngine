@@ -105,6 +105,11 @@ public:
 		return Pieces;
 	}
 
+	TArray<FChaosOutfitPiece>& GetPieces()
+	{
+		return Pieces;
+	}
+
 	const FManagedArrayCollection& GetOutfitCollection() const
 	{
 		return OutfitCollection;

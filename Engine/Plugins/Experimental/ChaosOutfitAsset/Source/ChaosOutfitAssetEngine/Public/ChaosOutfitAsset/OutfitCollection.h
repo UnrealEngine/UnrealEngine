@@ -43,6 +43,9 @@ namespace UE::Chaos::OutfitAsset
 			namespace BodyParts
 			{
 				CHAOSOUTFITASSETENGINE_API extern const FName SkeletalMesh;  // FString
+				CHAOSOUTFITASSETENGINE_API extern const FName RBFInterpolationSampleIndices;  // TArray<int32>
+				CHAOSOUTFITASSETENGINE_API extern const FName RBFInterpolationSampleRestPositions;  // TArray<FVector3f>
+				CHAOSOUTFITASSETENGINE_API extern const FName RBFInterpolationWeights;  // TArray<float>
 			}
 			namespace Measurements
 			{
@@ -53,4 +56,7 @@ namespace UE::Chaos::OutfitAsset
 
 	/** Default body size name, when an outfit is created without any specific body size. */
 	CHAOSOUTFITASSETENGINE_API extern const FName DefaultBodySize;
+
+	/** Default number of RBF Interpolation points used for RBF Resizing */
+	inline constexpr int32 DefaultNumRBFInterpolationPoints = 1500;
 }  // namespace UE::Chaos::OutfitAsset

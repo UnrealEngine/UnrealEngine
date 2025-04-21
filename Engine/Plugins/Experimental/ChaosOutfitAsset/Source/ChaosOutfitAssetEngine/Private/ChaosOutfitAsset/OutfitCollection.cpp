@@ -47,6 +47,9 @@ namespace UE::Chaos::OutfitAsset
 			namespace BodyParts
 			{
 				const FName SkeletalMesh(TEXT("SkeletalMesh"));  // FString
+				const FName RBFInterpolationSampleIndices(TEXT("RBFInterpolationSampleIndices"));  // TArray<int32>
+				const FName RBFInterpolationSampleRestPositions(TEXT("RBFInterpolationSampleRestPositions"));  // TArray<FVector3f>
+				const FName RBFInterpolationWeights(TEXT("RBFInterpolationWeights"));  // // TArray<float>
 			}
 			// Measurements group
 			namespace Measurements
