@@ -21,6 +21,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bFlushGrassStreaming(false)
 	, bFlushStreamingManagers(false)
 	, VirtualTextureFeedbackFactor(1)
+	, bRebuildLumenSceneBetweenRenderLayers(false)
 {
 }
 
@@ -69,6 +70,14 @@ void UMovieGraphGlobalGameOverridesNode::BuildNewProcessCommandLineArgsImpl(TArr
 	if (bFlushStreamingManagers)
 	{
 		InOutDeviceProfileCvars.AddUnique(TEXT("r.Streaming.SyncStatesWhenBlocking=1"));
+	}
+
+	if (bRebuildLumenSceneBetweenRenderLayers)
+	{
+		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.Radiosity.UpdateFactor=1"));
+		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.SurfaceCache.CardCaptureFactor=1"));
+		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.SurfaceCache.Feedback=0"));
+		InOutDeviceProfileCvars.AddUnique(TEXT("r.LumenScene.SurfaceCache.RecaptureEveryFrame=1"));
 	}
 
 	// Like the extra cvars applied in ApplySettings(), the below are applied to allow MRQ to function correctly.
@@ -171,6 +180,14 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 	if (bFlushStreamingManagers)
 	{
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousStreamingManagerSyncState, TEXT("r.Streaming.SyncStatesWhenBlocking"), 1, bOverrideValues);
+	}
+
+	if (bRebuildLumenSceneBetweenRenderLayers)
+	{
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenRadiosityUpdateFactor, TEXT("r.LumenScene.Radiosity.UpdateFactor"), 1, bOverrideValues);
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenSurfaceCacheCardCaptureFactor, TEXT("r.LumenScene.SurfaceCache.CardCaptureFactor"), 1, bOverrideValues);
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenSurfaceCacheFeedback, TEXT("r.LumenScene.SurfaceCache.Feedback"), 0, bOverrideValues);
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(NodeCDO->PreviousLumenSurfaceCacheRecaptureEveryFrame, TEXT("r.LumenScene.SurfaceCache.RecaptureEveryFrame"), 1, bOverrideValues);
 	}
 
 	MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_BOOL(PreviousAlphaOutput, TEXT("r.PostProcessing.PropagateAlpha"), UE::MoviePipeline::GetAlphaOutputOverride(), bOverrideValues);

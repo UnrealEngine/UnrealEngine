@@ -97,6 +97,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_VirtualTextureFeedbackFactor : 1;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bRebuildLumenSceneBetweenRenderLayers : 1;
+
 	/**
 	 * Optional game mode to override the map's default game mode with. This can be useful if the game's normal mode
 	 * displays UI elements or loading screens that you don't want captured.
@@ -201,6 +204,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering", meta = (EditCondition = "bOverride_VirtualTextureFeedbackFactor"))
 	int32 VirtualTextureFeedbackFactor;
 
+	/**
+	 * When rendering multiple Render Layers, Lumen's surface cache may not be able to keep up with content switching between hidden/visible
+	 * states. This setting mitigates the problem by resetting the surface cache for each Render Layer on each frame. Enabling this setting
+	 * has a performance cost. Disabling Screen Traces can also improve consistency when using Render Layers with Lumen. This setting may be
+	 * removed in a future engine release if it is no longer needed.
+	 *
+	 * Configures the following Console Variables:
+	 *
+	 * - r.LumenScene.Radiosity.UpdateFactor = 1
+	 * - r.LumenScene.SurfaceCache.CardCaptureFactor = 1
+	 * - r.LumenScene.SurfaceCache.Feedback = 0
+	 * - r.LumenScene.SurfaceCache.RecaptureEveryFrame = 1
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lumen Render Layers (Experimental)", meta = (EditCondition = "bOverride_bRebuildLumenSceneBetweenRenderLayers"))
+	bool bRebuildLumenSceneBetweenRenderLayers;
+
 private:
 	Scalability::FQualityLevels PreviousQualityLevels;
 	int32 PreviousTextureStreaming;
@@ -210,6 +229,10 @@ private:
 	int32 PreviousFoliageDitheredLOD;
 	int32 PreviousFoliageForceLOD;
 	int32 PreviousStreamingManagerSyncState;
+	int32 PreviousLumenRadiosityUpdateFactor;
+	int32 PreviousLumenSurfaceCacheCardCaptureFactor;
+	int32 PreviousLumenSurfaceCacheFeedback;
+	int32 PreviousLumenSurfaceCacheRecaptureEveryFrame;
 	int32 PreviousAnimationUROEnabled;
 	int32 PreviousSkyLightRealTimeReflectionCaptureTimeSlice;
 	int32 PreviousVolumetricRenderTarget;
