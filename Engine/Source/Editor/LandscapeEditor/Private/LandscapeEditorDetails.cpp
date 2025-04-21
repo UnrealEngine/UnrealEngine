@@ -197,8 +197,6 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	Customization_CopyPaste->CustomizeDetails(DetailBuilder);
 	Customization_MiscTools = MakeShareable(new FLandscapeEditorDetailCustomization_MiscTools);
 	Customization_MiscTools->CustomizeDetails(DetailBuilder);
-	Customization_Blueprint = MakeShareable(new FLandscapeEditorDetailCustomization_Blueprint);
-	Customization_Blueprint->CustomizeDetails(DetailBuilder);
 
 	// Brushes:
 	Customization_AlphaBrush = MakeShareable(new FLandscapeEditorDetailCustomization_AlphaBrush);
@@ -207,6 +205,10 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	// Hide Layers/LayersBrushStack when New Landscape tab is active
 	if (LandscapeEdMode->CanHaveLandscapeLayersContent() && LandscapeEdMode->CurrentTool->GetToolName() != FName("NewLandscape"))
 	{
+		// Blueprint tool
+		Customization_Blueprint = MakeShareable(new FLandscapeEditorDetailCustomization_Blueprint);
+		Customization_Blueprint->CustomizeDetails(DetailBuilder);
+
 		// Layers
 		Customization_Layers = MakeShareable(new FLandscapeEditorDetailCustomization_Layers);
 		Customization_Layers->CustomizeDetails(DetailBuilder);

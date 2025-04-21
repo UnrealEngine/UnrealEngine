@@ -62,6 +62,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "LandscapeBlueprintBrushBase.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "VisualLogger/VisualLogger.h"
@@ -118,6 +119,7 @@ FEdModeLandscape::FEdModeLandscape()
 	, bNeedsUpdateLayerUsageInformation(false)
 	, bUpdatingLandscapeInfo(false)
 	, bNeedsUpdateTargetLayerList(false)
+	, bHasMapChanged(false)
 {
 	using namespace UE::Landscape::Editor;
 	
@@ -340,12 +342,22 @@ void FEdModeLandscape::SetLandscapeInfo(ULandscapeInfo* InLandscapeInfo)
 	check(!InLandscapeInfo || InLandscapeInfo->SupportsLandscapeEditing());
 	if (CurrentToolTarget.LandscapeInfo != InLandscapeInfo)
 	{
+		TGuardValue<bool> GuardFlag(bUpdatingLandscapeInfo, true);
+		CurrentToolTarget.LandscapeInfo = InLandscapeInfo;
+
+		// There should always be a valid selected layer before setting up tools and UI 
+		// This may happen when switching between landscapes in the same level, opening new maps, etc.
+		if (CanHaveLandscapeLayersContent())
 		{
-			TGuardValue<bool> GuardFlag(bUpdatingLandscapeInfo, true);
-			CurrentToolTarget.LandscapeInfo = InLandscapeInfo;
-			UpdateTargetList();
-			UpdateToolModes();
+			const ULandscapeEditLayerBase* EditLayer = GetEditLayer(GetCurrentLayerIndex());
+			if (GetCurrentLayerIndex() == INDEX_NONE || EditLayer == nullptr)
+			{
+				SetCurrentLayer(0);
+			}
 		}
+		UpdateTargetList();
+		UpdateToolModes();
+
 		RefreshDetailPanel();
 	}
 }
@@ -483,6 +495,7 @@ void FEdModeLandscape::Enter()
 	OnWorldChangeDelegateHandle                 = FEditorSupportDelegates::WorldChange.AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
 	OnLevelsChangedDelegateHandle				= GetWorld()->OnLevelsChanged().AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
 	OnMaterialCompilationFinishedDelegateHandle = UMaterial::OnMaterialCompilationFinished().AddRaw(this, &FEdModeLandscape::OnMaterialCompilationFinished);
+	OnMapChangedDelegateHandle = LevelEditorModule.OnMapChanged().AddSP(this, &FEdModeLandscape::HandleOnMapChanged);
 
 	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
 	{
@@ -643,6 +656,9 @@ void FEdModeLandscape::Enter()
 
 	// Set the inspected object to empty when entering edit mode
 	SetInspectedObjects({});
+
+	// Make sure HasMapChanged is reset when entering edit mode
+	bHasMapChanged = false;
 }
 
 /** FEdMode: Called when the mode is exited */
@@ -674,6 +690,7 @@ void FEdModeLandscape::Exit()
 	}
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	LevelEditorModule.OnMapChanged().Remove(OnMapChangedDelegateHandle);
 	if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
 	{
 		FirstLevelEditor->GetEditorModeManager().OnIsEditingDisallowedChanged().Remove(OnIsEditingDisallowedChangedHandle);
@@ -727,8 +744,13 @@ void FEdModeLandscape::Exit()
 	LandscapeTargetList.Empty();
 	TargetLayerStartingIndex = 0;
 
-	// Save UI settings to config file
-	UISettings->Save();
+	// When switching maps we've already saved and reset the UI settings in HandleOnMapChanged()
+	if (!bHasMapChanged)
+	{
+		// Save UI settings to config file
+		UISettings->Save();
+	}
+	bHasMapChanged = false;
 
 	// Save the last used view mode 
 	CurrentLandscapeViewMode = static_cast<ELandscapeViewMode::Type>(GLandscapeViewMode);
@@ -2532,6 +2554,11 @@ void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& 
 		}
 	}
 
+	// Force UISettings to be cleared to reset transient properties
+	SaveAndResetUISettings();
+	// Load back the saved properties
+	UISettings->Load();
+
 	SetLandscapeInfo(InLandscapeInfo.Get());
 	// force a Leave and Enter the current tool, in case it has something about the current landscape cached
 	SetCurrentTool(CurrentToolIndex);
@@ -2973,6 +3000,13 @@ void FEdModeLandscape::HandleLevelsChanged()
 		SetCurrentTool("Select");
 		SetCurrentTool("Sculpt");
 	}
+}
+
+void FEdModeLandscape::HandleOnMapChanged(UWorld* World, EMapChangeType ChangeType)
+{
+	// Mark the flag so we don't overwrite saved data during Exit()
+	bHasMapChanged = true;
+	SaveAndResetUISettings();
 }
 
 void FEdModeLandscape::OnMaterialCompilationFinished(UMaterialInterface* MaterialInterface)
@@ -4293,6 +4327,18 @@ void FEdModeLandscape::OnLevelActorRemoved(AActor* InActor)
 	{
 		UpdateBrushList();
 		RefreshDetailPanel();
+	}
+}
+
+void FEdModeLandscape::SaveAndResetUISettings()
+{
+	if (UISettings != nullptr)
+	{
+		UISettings->Save();
+		
+		// Recreate object to reset all values
+		UISettings = NewObject<ULandscapeEditorObject>(GetTransientPackage(), TEXT("UISettings"), RF_Transactional);
+		UISettings->SetParent(this);
 	}
 }
 

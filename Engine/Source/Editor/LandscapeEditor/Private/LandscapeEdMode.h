@@ -33,6 +33,8 @@ struct FHeightmapToolTarget;
 struct FViewportActionKeyInput;
 struct FViewportClick;
 template<class ToolTarget> class FLandscapeToolCopyPaste;
+class UWorld;
+enum class EMapChangeType : uint8;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLandscapeEdMode, Log, All);
 
@@ -622,6 +624,10 @@ public:
 	/** Handle notification that visible levels may have changed and we should update the editable landscapes list */
 	void HandleLevelsChanged();
 
+	/** Handle when map changes and UWorld is updated */
+	void HandleOnMapChanged(UWorld* World, EMapChangeType ChangeType);
+	void SaveAndResetUISettings();
+
 	void OnMaterialCompilationFinished(UMaterialInterface* MaterialInterface);
 
 	void ReimportData(const FLandscapeTargetListInfo& TargetInfo);
@@ -686,6 +692,7 @@ private:
 
 	FDelegateHandle OnWorldChangeDelegateHandle;
 	FDelegateHandle OnLevelsChangedDelegateHandle;
+	FDelegateHandle OnMapChangedDelegateHandle;
 	FDelegateHandle OnMaterialCompilationFinishedDelegateHandle;
 
 	FDelegateHandle OnLevelActorDeletedDelegateHandle;
@@ -703,6 +710,9 @@ private:
 	bool bNeedsUpdateLayerUsageInformation;
 	bool bUpdatingLandscapeInfo;
 	bool bNeedsUpdateTargetLayerList;
+
+	/** When the map is changed, use this flag to make sure Exit() does not overwrite saved UISettings with default data */
+	bool bHasMapChanged;
 
 	/** The landscape mode panel has the ability to display the properties of certain UObjects if needed (to bypass the fact that the standard details 
 	 panel is not able to display anything else than actors and components) */

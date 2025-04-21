@@ -1300,7 +1300,6 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 	LandscapeEdMode->SetCurrentTargetLayer(NAME_None, nullptr);
 	LandscapeEdMode->SetCurrentTool("Select"); // change tool so switching back to the manage mode doesn't give "New Landscape" again
 	LandscapeEdMode->SetCurrentTool("Sculpt"); // change to sculpting mode and tool
-	LandscapeEdMode->SetCurrentLayer(0);
 
 	World->GetSubsystem<ULandscapeSubsystem>()->ChangeGridSize(LandscapeInfo, UISettings->WorldPartitionGridSize);
 
