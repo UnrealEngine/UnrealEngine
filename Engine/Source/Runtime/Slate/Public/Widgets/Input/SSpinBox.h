@@ -101,6 +101,7 @@ public:
 		, _Justification(ETextJustify::Left)
 		, _KeyboardType(Keyboard_Default)
 		, _PreventThrottling(true)
+		, _RevertTextOnEscape(true)
 	{}
 
 	/** The style used to draw this spinbox */
@@ -180,6 +181,8 @@ public:
 		SLATE_ATTRIBUTE(TSharedPtr< INumericTypeInterface<NumericType> >, TypeInterface)
 		/** If refresh requests for the viewport should happen for all value changes **/
 		SLATE_ARGUMENT(bool, PreventThrottling)
+		/** If the text should be reverted when pressing the escape key **/
+		SLATE_ARGUMENT(bool, RevertTextOnEscape)
 		/** Menu extender for the right-click context menu */
 		SLATE_EVENT(FMenuExtensionDelegate, ContextMenuExtender)
 
@@ -321,6 +324,7 @@ public:
 	SLATE_API void SetTextBlockFont(FSlateFontInfo InFont);
 	SLATE_API void SetTextJustification(ETextJustify::Type InJustification);
 	SLATE_API void SetTextClearKeyboardFocusOnCommit(bool bNewValue);
+	SLATE_API void SetTextRevertTextOnEscape(bool bNewValue);
 	SLATE_API void SetTextSelectAllTextOnCommit(bool bNewValue);
 
 	/** Reset the cached string. Typically used when the value is the same but the display format changed (through the callback). */

@@ -171,7 +171,7 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 				.Font(InArgs._Font)
 				.SelectAllTextWhenFocused(true)
 				.Text(this, &SSpinBox<NumericType>::GetValueAsText)
-				.RevertTextOnEscape(true)
+				.RevertTextOnEscape(InArgs._RevertTextOnEscape)
 				.OnIsTypedCharValid(this, &SSpinBox<NumericType>::IsCharacterValid)
 				.OnTextChanged(this, &SSpinBox<NumericType>::TextField_OnTextChanged)
 				.OnTextCommitted(this, &SSpinBox<NumericType>::TextField_OnTextCommitted)
@@ -846,6 +846,10 @@ void SSpinBox<NumericType>::SetTextClearKeyboardFocusOnCommit(bool bNewValue)
 template <typename NumericType>
 void SSpinBox<NumericType>::SetTextSelectAllTextOnCommit(bool bNewValue)
 { EditableText->SetSelectAllTextOnCommit(bNewValue); }
+
+template <typename NumericType>
+void SSpinBox<NumericType>::SetTextRevertTextOnEscape(bool bNewValue)
+{ EditableText->SetRevertTextOnEscape(bNewValue); }
 
 template <typename NumericType>
 void SSpinBox<NumericType>::EnterTextMode()
