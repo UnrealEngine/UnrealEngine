@@ -125,7 +125,7 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 		Flag <<= 1;
 	}
 
-	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Updated with flags %i"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetName().ToString(), InFlags)
+	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Updated with flags %i"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetName().ToString(), InFlags)
 }
 
 void UText3DRendererBase::Clear()

@@ -59,6 +59,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 		{
 			constexpr bool bReset = false;
 			const FTransform& CharacterTransform = InCharacter->GetTransform(bReset);
+			CharacterKernings[InIndex]->SetRelativeTransform(FTransform::Identity);
 			CharacterMeshes[InIndex]->SetRelativeTransform(CharacterTransform);
 		});
 
@@ -102,6 +103,9 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 			StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag());
 			StaticMeshComponent->SetCastShadow(RenderingExtension->GetTextCastShadow());
 			StaticMeshComponent->SetCastHiddenShadow(RenderingExtension->GetTextCastHiddenShadow());
+			StaticMeshComponent->SetAffectDynamicIndirectLighting(RenderingExtension->GetTextAffectDynamicIndirectLighting());
+			StaticMeshComponent->SetAffectIndirectLightingWhileHidden(RenderingExtension->GetTextAffectIndirectLightingWhileHidden());
+			StaticMeshComponent->SetHoldout(RenderingExtension->GetTextHoldout());
 		}
 	}
 }
@@ -181,8 +185,6 @@ bool UText3DStaticMeshesRenderer::AllocateCharacterComponents(int32 Num)
 		return false;
 	}
 
-	UText3DComponent* TextComponent = GetText3DComponent();
-
 	// Add characters
 	if (FMath::Sign(DeltaNum) > 0)
 	{
@@ -193,20 +195,15 @@ bool UText3DStaticMeshesRenderer::AllocateCharacterComponents(int32 Num)
 
 			const FName CharacterKerningComponentName = MakeUniqueObjectName(this, USceneComponent::StaticClass(), FName(*FString::Printf(TEXT("CharacterKerning%d"), GlyphId)));
 			USceneComponent* CharacterKerningComponent = NewObject<USceneComponent>(this, CharacterKerningComponentName, RF_Transient);
-
 			CharacterKerningComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
 			CharacterKerningComponent->RegisterComponent();
 			CharacterKernings.Add(CharacterKerningComponent);
 
 			const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(*FString::Printf(TEXT("StaticMeshComponent%d"), GlyphId)));
 			UStaticMeshComponent* StaticMeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName, RF_Transient);
-			StaticMeshComponent->RegisterComponent();
-			StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag());
-			StaticMeshComponent->SetHiddenInGame(TextComponent->bHiddenInGame);
-			StaticMeshComponent->SetCastShadow(TextComponent->CastsShadow());
-			CharacterMeshes.Add(StaticMeshComponent);
-
 			StaticMeshComponent->AttachToComponent(CharacterKerningComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			StaticMeshComponent->RegisterComponent();
+			CharacterMeshes.Add(StaticMeshComponent);
 		}
 	}
 	// Remove characters

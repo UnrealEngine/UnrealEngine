@@ -17,20 +17,27 @@ public:
 		: UText3DExtensionBase(/** Priority */4)
 	{}
 
-	virtual void SetTextCastShadow(bool bInValue)
-	{
-	}
-
 	virtual bool GetTextCastShadow() const
 	{
 		return true;
 	}
 
-	virtual void SetTextCastHiddenShadow(bool bInValue)
+	virtual bool GetTextCastHiddenShadow() const
 	{
+		return false;
 	}
 
-	virtual bool GetTextCastHiddenShadow() const
+	virtual bool GetTextAffectDynamicIndirectLighting() const
+	{
+		return false;
+	}
+
+	virtual bool GetTextAffectIndirectLightingWhileHidden() const
+	{
+		return false;
+	}
+	
+	virtual bool GetTextHoldout() const
 	{
 		return false;
 	}

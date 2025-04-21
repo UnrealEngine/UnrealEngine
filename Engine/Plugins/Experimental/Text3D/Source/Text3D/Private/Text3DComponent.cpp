@@ -305,9 +305,9 @@ void UText3DComponent::Serialize(FArchive& InArchive)
 				DefaultLayoutExtension->SetScaleProportionally(bScaleProportionally_DEPRECATED);
 			}
 			
-			if (RenderingExtension)
+			if (UText3DDefaultRenderingExtension* DefaultRenderingExtension = GetCastedRenderingExtension<UText3DDefaultRenderingExtension>())
 			{
-				RenderingExtension->SetTextCastShadow(bCastShadow_DEPRECATED);
+				DefaultRenderingExtension->SetCastShadow(bCastShadow_DEPRECATED);
 			}
 
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -783,9 +783,9 @@ bool UText3DComponent::CastsShadow() const
 
 void UText3DComponent::SetCastShadow(bool NewCastShadow)
 {
-	if (RenderingExtension)
+	if (UText3DDefaultRenderingExtension* DefaultRenderingExtension = GetCastedRenderingExtension<UText3DDefaultRenderingExtension>())
 	{
-		RenderingExtension->SetTextCastShadow(NewCastShadow);
+		DefaultRenderingExtension->SetCastShadow(NewCastShadow);
 	}
 }
 
@@ -814,16 +814,21 @@ void UText3DComponent::SetTextRendererClass(const TSubclassOf<UText3DRendererBas
 
 void UText3DComponent::RebuildInternal(bool bCleanCache)
 {
+	if (IsTemplate(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
 	if (!IsRegistered())
 	{
 		return;
 	}
-	
+
 	if (UE::IsSavingPackage(this))
 	{
 		return;
 	}
-	
+
 	if (!TextRenderer)
 	{
 		UE_LOG(LogText3D, Error, TEXT("Text3D renderer is not valid, cannot proceed"));
@@ -941,7 +946,8 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 void UText3DComponent::OnTextChanged()
 {
-	RequestUpdate(EText3DRendererFlags::All);
+	constexpr bool bImmediate = true;
+	RequestUpdate(EText3DRendererFlags::All, bImmediate);
 }
 
 void UText3DComponent::OnFontPropertiesChanged()
