@@ -192,7 +192,16 @@ export class IPC {
 			userTags.add(tag)
 		}
 	
-		const result  = await trackChange(this.robo, this.ipcLogger, trackedCL, userTags, queryObj)
+		var result
+		try {
+			result  = await trackChange(this.robo, this.ipcLogger, trackedCL, userTags, queryObj)
+		}
+		catch (reason) {
+			result = {
+				success: false,
+				message: reason
+			}
+		}
 
 		if (result.success) {
 			return {...OPERATION_SUCCESS, data: result.data }
