@@ -74,16 +74,17 @@ namespace UE::ContentBrowser::Private
 
 		Set("ContentBrowser.DefaultFolderColor", FStyleColors::AccentFolder);
 
-		if (Editor::ContentBrowser::IsNewStyleEnabled())
+		FSlateBrush* AssetTreeHeaderBrush = new FSlateColorBrush(FStyleColors::Panel);
+		FSlateBrush* AssetTreeBodyBrush = new FSlateColorBrush(FStyleColors::Recessed);
+
+		if (!Editor::ContentBrowser::IsNewStyleEnabled())
 		{
-			Set("ContentBrowser.AssetTreeHeaderBrush", new FSlateColorBrush(FStyleColors::Panel));
-			Set("ContentBrowser.AssetTreeBodyBrush", new FSlateColorBrush(FStyleColors::Recessed));
+			AssetTreeHeaderBrush = new FSlateColorBrush(FStyleColors::Panel);
+			AssetTreeBodyBrush = new FSlateColorBrush(FStyleColors::Recessed);
 		}
-		else
-		{
-			Set("ContentBrowser.AssetTreeHeaderBrush", new FSlateColorBrush(FStyleColors::Header));
-			Set("ContentBrowser.AssetTreeBodyBrush", new FSlateColorBrush(FStyleColors::Recessed));
-		}
+
+		Set("ContentBrowser.AssetTreeHeaderBrush", AssetTreeHeaderBrush);
+		Set("ContentBrowser.AssetTreeBodyBrush", AssetTreeBodyBrush);
 
 		FExpandableAreaStyle AssetTreeExpandableAreaStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FExpandableAreaStyle>("ExpandableArea");
 
@@ -336,11 +337,19 @@ namespace UE::ContentBrowser::Private
 
 		ContentBrowserToolBarStyle.SetSeparatorBrush(FSlateNoResource());
 		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(4.0f, 0.0f));
+
 		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 		{
+			// Hide separators
+			ContentBrowserToolBarStyle.SetSeparatorThickness(0.0f);
+			ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(0.0f, 0.0f));
+
+			ContentBrowserToolBarStyle.SetBlockPadding(FMargin(2.0f, 0.0f)); // Effectively makes custom widgets look like buttons
+
 			ContentBrowserToolBarStyle.SetAllowWrapButton(false); // Never show the wrap button, just clip
 			ContentBrowserToolBarStyle.SetIconSize(FVector2D(16.0f, 16.0f));
 			ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 4.0f, 2.0f));
+			ContentBrowserToolBarStyle.SetAllowWrappingDefault(false);
 		}
 		else
 		{
@@ -408,6 +417,18 @@ namespace UE::ContentBrowser::Private
 			Set("ContentBrowser.Sources.PanelIcon.Closed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/SidePanelLeftClosed", DefaultIconSize));
 			Set("ContentBrowser.Sources.ProjectIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-closed", DefaultIconSize));
 			Set("ContentBrowser.Sources.CreateIcon", new IMAGE_BRUSH_SVG("Starship/Common/PlaceActors", DefaultIconSize));
+		}
+
+		// Filter View, mostly matches AssetTree
+		{
+			static constexpr float FilterViewHorizontalPadding = 10.0f;
+			static constexpr float FilterViewVerticalHeaderPadding = FilterViewHorizontalPadding - 6.0f;
+
+			Set("ContentBrowser.VerticalFilterViewHeaderBrush", AssetTreeHeaderBrush);
+			Set("ContentBrowser.VerticalFilterViewHeaderPadding", FMargin(FilterViewHorizontalPadding, FilterViewVerticalHeaderPadding));
+			Set("ContentBrowser.VerticalFilterViewHeaderTextHeight", CoreStyleConstants::Icon24x24.Y); // Based on button height when dictated by an icon, matches AssetTree header
+
+			Set("ContentBrowser.VerticalFilterViewBodyBrush", AssetTreeHeaderBrush); // Body is the same as the header brush/color
 		}
 
 		FSlateStyleRegistry::RegisterSlateStyle(*this);
