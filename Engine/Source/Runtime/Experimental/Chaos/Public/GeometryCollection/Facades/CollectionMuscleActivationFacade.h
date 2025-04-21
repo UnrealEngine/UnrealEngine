@@ -8,6 +8,11 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GeometryCollection/Facades/CollectionSelectionFacade.h"
 
+namespace Chaos
+{
+	class FLinearCurve;
+}
+
 namespace GeometryCollection::Facades
 {
 	//Activation data for each muscle
@@ -43,6 +48,7 @@ namespace GeometryCollection::Facades
 		static CHAOS_API const FName FiberStreamline;
 		static CHAOS_API const FName FiberStreamlineRestLength;
 		static CHAOS_API const FName MuscleActivationCurveName;
+		static CHAOS_API const FName LengthActivationCurve;
 
 		CHAOS_API FMuscleActivationFacade(FManagedArrayCollection& InCollection);
 		CHAOS_API FMuscleActivationFacade(const FManagedArrayCollection& InCollection);
@@ -84,6 +90,9 @@ namespace GeometryCollection::Facades
 			float InFiberLengthRatioAtMaxActivation,
 			float InMuscleLengthRatioThresholdForMaxActivation,
 			float InInflationVolumeScale);
+		CHAOS_API void UpdateGlobalLengthActivationCurve(const Chaos::FLinearCurve& InGlobalLengthActivationCurve);
+		CHAOS_API void UpdateLengthActivationCurve(int32 MuscleIndex, const Chaos::FLinearCurve& InLengthActivationCurve);
+		CHAOS_API Chaos::FLinearCurve GetLengthActivationCurve(int32 MuscleIndex) const;
 		CHAOS_API TArray<TArray<TArray<FVector3f>>> BuildStreamlines(const TArray<int32>& Origin, const TArray<int32>& Insertion,
 			 int32 NumLinesMultiplier, int32 MaxStreamlineIterations, int32 MaxPointsPerLine);
 		CHAOS_API int32 AssignCurveName(const FString& CurveName, const FString& MuscleName);
@@ -103,5 +112,6 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<TArray<TArray<FVector3f>>> FiberStreamlineAttribute;
 		TManagedArrayAccessor<TArray<float>> FiberStreamlineRestLengthAttribute;
 		TManagedArrayAccessor<FString> MuscleActivationCurveNameAttribute;
+		TManagedArrayAccessor<Chaos::FLinearCurve> LengthActivationCurveAttribute;
 	};
 }

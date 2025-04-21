@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Chaos/Curve.h"
 #include "Chaos/Framework/Parallel.h"
 #include "Chaos/XPBDCorotatedConstraints.h"
 #include "GeometryCollection/Facades/CollectionMuscleActivationFacade.h"
@@ -9,7 +10,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogMuscleActivationConstraint, Log, All);
 
 namespace Chaos::Softs
 {
-
 	using Chaos::TVec3;
 	typedef GeometryCollection::Facades::FMuscleActivationFacade Facade;
 	typedef GeometryCollection::Facades::FMuscleActivationData Data;
@@ -65,7 +65,13 @@ namespace Chaos::Softs
 						MuscleActivation.Add(0.f);
 						MuscleVertexOffset.Add(FMuscleActivation.MuscleVertexOffset(MuscleIdx));
 						MuscleVertexCount.Add(FMuscleActivation.NumMuscleVertices(MuscleIdx));
+						LengthActivationCurves.Add(FMuscleActivation.GetLengthActivationCurve(MuscleIdx));
 					}
+				}
+				else
+				{
+					UE_LOG(LogMuscleActivationConstraint, Error, TEXT("Muscle Idx[%d] has invalid geometry index[%d]."), 
+						MuscleIdx, MuscleActivationData.GeometryGroupIndex);
 				}
 			}
 		}
@@ -87,8 +93,16 @@ namespace Chaos::Softs
 					}
 					else
 					{
-						// linear muscle activation model: muscle reaches max activation 1 at threshold length
-						MuscleActivation[MuscleIdx] = FMath::Clamp((1.f - MuscleLengthRatio) / (1 - MuscleLengthRatioThresholdForMaxActivation[MuscleIdx]), 0.f, 1.f);
+						float NormalizedMuscleLengthLevel = FMath::Clamp((1.f - MuscleLengthRatio) / (1 - MuscleLengthRatioThresholdForMaxActivation[MuscleIdx]), 0.f, 1.f);
+						if (LengthActivationCurves[MuscleIdx].GetNumKeys())
+						{
+							MuscleActivation[MuscleIdx] = LengthActivationCurves[MuscleIdx].Eval(NormalizedMuscleLengthLevel);
+						}
+						else
+						{
+							// no keys, default to linear muscle activation model: muscle reaches max activation 1 at threshold length
+							MuscleActivation[MuscleIdx] = NormalizedMuscleLengthLevel;
+						}
 					}
 				}
 			}
@@ -164,6 +178,7 @@ namespace Chaos::Softs
 		TArray<float> FiberLengthRatioAtMaxActivation;
 		TArray<float> MuscleLengthRatioThresholdForMaxActivation;
 		TArray<float> InflationVolumeScale;
+		TArray<Chaos::FLinearCurve> LengthActivationCurves;
 		TArray<int32> MuscleVertexOffset;
 		TArray<int32> MuscleVertexCount;
 	};

@@ -7,6 +7,7 @@
 #include "UObject/Class.h"
 #include "Curves/KeyHandle.h"
 #include "Curves/RealCurve.h"
+#include "Chaos/Curve.h"
 #include "RichCurve.generated.h"
 
 /** If using RCIM_Cubic, this enum describes how the tangents should be controlled in editor. */
@@ -334,6 +335,9 @@ public:
 
 	/** Allocates a duplicate of the curve */
 	virtual FIndexedCurve* Duplicate() const final { return new FRichCurve(*this); }
+
+	/** Convert a rich curve to Chaos FLinearCurve */
+	ENGINE_API void ConvertToChaosCurve(Chaos::FLinearCurve& OutCurve) const;
 
 private:
 	ENGINE_API void RemoveRedundantKeysInternal(float Tolerance, int32 InStartKeepKey, int32 InEndKeepKey, FFrameRate SampleRate);

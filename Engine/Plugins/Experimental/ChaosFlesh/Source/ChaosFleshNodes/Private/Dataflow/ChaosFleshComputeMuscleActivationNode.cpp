@@ -9,6 +9,7 @@
 #include "BonePose.h"
 #include "ChaosFlesh/ChaosFlesh.h"
 #include "ChaosFlesh/TetrahedralCollection.h"
+#include "Chaos/Curve.h"
 #include "Dataflow/DataflowSelection.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
@@ -335,6 +336,8 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 		.SetCanHidePin(true)
 		.SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection, &Collection);
+	// Set default linear curve
+	FLengthActivationUtils::SetDefaultLengthActivationCurve(GlobalLengthActivationCurve);
 }
 
 
@@ -352,6 +355,12 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 					GlobalFiberLengthRatioAtMaxActivation,
 					GlobalMuscleLengthRatioThresholdForMaxActivation,
 					GlobalInflationVolumeScale);
+			if (bUseLengthActivationCurve)
+			{
+				Chaos::FLinearCurve ChaosCurve;
+				GlobalLengthActivationCurve.GetRichCurveConst()->ConvertToChaosCurve(ChaosCurve);
+				MuscleActivation.UpdateGlobalLengthActivationCurve(ChaosCurve);
+			}
 			if (ParameterMethod == EParameterMethod::Custom)
 			{
 				// match muscle names and override parameters
@@ -367,6 +376,12 @@ void FSetMuscleActivationParameterNode::Evaluate(UE::Dataflow::FContext& Context
 							Params.FiberLengthRatioAtMaxActivation,
 							Params.MuscleLengthRatioThresholdForMaxActivation,
 							Params.InflationVolumeScale);
+						if (Params.bUseLengthActivationCurve)
+						{
+							Chaos::FLinearCurve ChaosCurve;
+							Params.LengthActivationCurve.GetRichCurveConst()->ConvertToChaosCurve(ChaosCurve);
+							MuscleActivation.UpdateLengthActivationCurve(MuscleIndex, ChaosCurve);
+						}
 					}
 				}
 			}

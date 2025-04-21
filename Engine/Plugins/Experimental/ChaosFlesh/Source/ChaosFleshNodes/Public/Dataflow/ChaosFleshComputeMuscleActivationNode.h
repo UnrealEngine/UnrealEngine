@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEngine.h"
 #include "Dataflow/DataflowFunctionProperty.h"
+#include "Curves/CurveFloat.h"
 
 #include "ChaosFleshComputeMuscleActivationNode.generated.h"
 
@@ -80,6 +81,22 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+class FLengthActivationUtils
+{
+public:
+	/** Sets a default linear (0,0) -> (1,1) curve */
+	static void SetDefaultLengthActivationCurve(FRuntimeFloatCurve& OutCurve)
+	{
+		FRichCurve* RichCurve = OutCurve.GetRichCurve();
+		if (RichCurve)
+		{
+			RichCurve->Reset();
+			RichCurve->AddKey(0.0f, 0.0f);
+			RichCurve->AddKey(1.0f, 1.0f);
+		}
+	}
+};
+
 /**
 * Struct data structure to store per-muscle activation parameters
 */
@@ -99,6 +116,15 @@ struct FPerMuscleParameter
 	float MuscleLengthRatioThresholdForMaxActivation = 0.75f;
 	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (ClampMin = "0"))
 	float InflationVolumeScale = 1.f;
+	UPROPERTY(EditAnywhere, meta = (InlineEditConditionToggle), Category = "Muscle Activation Parameters")
+	bool bUseLengthActivationCurve = false;
+	UPROPERTY(EditAnywhere, Category = "Muscle Activation Parameters", meta = (EditCondition = "bUseLengthActivationCurve"))
+	FRuntimeFloatCurve LengthActivationCurve;
+
+	FPerMuscleParameter()
+	{
+		FLengthActivationUtils::SetDefaultLengthActivationCurve(LengthActivationCurve);
+	}
 };
 
 UENUM()
@@ -145,6 +171,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0"))
 	float GlobalInflationVolumeScale = 1.f;
 	
+	UPROPERTY(EditAnywhere, meta = (InlineEditConditionToggle), Category = "Global Parameters")
+	bool bUseLengthActivationCurve = false;
+
+	/** Curve editor for muscle length-activation curve. Default: linear
+	* X-axis: normalized muscle length level from 0 (rest state) to 1 (muscle length ratio = Muscle Length Ratio Threshold For Max Activation)
+	* Y-axis: muscle activation from 0 to 1 */
+	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (EditCondition = "bUseLengthActivationCurve"))
+	FRuntimeFloatCurve GlobalLengthActivationCurve;
+
 	/** Use minimum muscle lengths across this animation asset to infer MuscleLengthRatioThresholdForMaxActivation*/
 	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (DataflowInput))
 	TObjectPtr<UAnimSequence> AnimationAsset = nullptr;

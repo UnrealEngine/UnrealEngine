@@ -18,6 +18,7 @@
 #include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/Convex.h"
 #include "Chaos/Matrix.h"
+#include "Chaos/Curve.h"
 
 inline FArchive& operator<<(FArchive& Ar, TArray<FVector3f>*& ValueIn)
 {

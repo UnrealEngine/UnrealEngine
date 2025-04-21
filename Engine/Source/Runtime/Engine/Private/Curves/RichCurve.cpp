@@ -1669,6 +1669,16 @@ void FRichCurve::CompressCurve(FCompressedRichCurve& OutCurve, float ErrorThresh
 	}
 }
 
+void FRichCurve::ConvertToChaosCurve(Chaos::FLinearCurve& OutCurve) const
+{
+	OutCurve.Keys.Reset();
+
+	for (const FRichCurveKey& Key: Keys)
+	{
+		OutCurve.Keys.Add({ Key.Time, Key.Value });
+	}
+}
+
 struct Quantized16BitKeyTimeAdapter
 {
 	static constexpr float QuantizationScale = 1.0f / 65535.0f;
