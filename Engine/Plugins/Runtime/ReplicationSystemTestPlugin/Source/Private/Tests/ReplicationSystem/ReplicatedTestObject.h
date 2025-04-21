@@ -36,6 +36,9 @@ public:
 	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override {}
 	virtual bool IsSupportedForNetworking() const override { return true; }
 
+	virtual void OnSubObjectCreated(UObject* SubObject) {}
+	virtual void OnSubObjectDestroyed(UObject* SubObject) {}
+
 	/** Cached NetRefHandle to simplify testing. DO NOT use this for multi-system tests. */
 	UE::Net::FNetRefHandle NetRefHandle;
 
@@ -443,11 +446,36 @@ public:
 		LastRepOrderCounter = ++RepOrderCounter;
 	}
 
+	int32 CreationOrder = INDEX_NONE;
+
 public:
 	static uint32 RepOrderCounter;
 
 	// Network data only for test
 	TArray<UE::Net::FReplicationFragment*> ReplicationFragments;
+};
+
+UCLASS()
+class UReplicatedObjectTestSubObjectCreationOrder : public UReplicatedTestObject
+{
+	GENERATED_BODY()
+
+public:
+	UReplicatedObjectTestSubObjectCreationOrder() {}
+
+	// Network interface must be part of base.
+	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) {};
+
+public:
+	virtual void OnSubObjectCreated(UObject* SubObject) override
+	{
+		if (UReplicatedSubObjectOrderObject* SubObjectOrder = Cast<UReplicatedSubObjectOrderObject>(SubObject))
+		{
+			SubObjectOrder->CreationOrder = ++CurrentCreationOrder;
+		}
+	}
+
+	int32 CurrentCreationOrder = 0;
 };
 
 UCLASS()

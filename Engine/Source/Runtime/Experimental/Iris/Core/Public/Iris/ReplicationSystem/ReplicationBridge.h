@@ -103,7 +103,10 @@ public:
 	enum class ESubObjectInsertionOrder : uint8
 	{
 		None,
+		/** Insert the subobject so it will replicate before the other subobject. */
 		ReplicateWith,
+		/** Insert the subobject at the start of the list so it can be created and replicated first */
+		InsertAtStart,
 	};
 
 	/**

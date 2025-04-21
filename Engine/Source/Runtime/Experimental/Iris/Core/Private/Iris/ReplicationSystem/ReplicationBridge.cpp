@@ -570,7 +570,21 @@ void UReplicationBridge::InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRef
 	using namespace UE::Net::Private;
 
 	EAddSubObjectFlags AddSubObjectFlags = EAddSubObjectFlags::Default;
-	AddSubObjectFlags |= InsertionOrder == ESubObjectInsertionOrder::None ? EAddSubObjectFlags::None : EAddSubObjectFlags::ReplicateWithSubObject;
+
+	switch(InsertionOrder)
+	{
+		case ESubObjectInsertionOrder::None: 
+			break;
+		case ESubObjectInsertionOrder::ReplicateWith:
+			AddSubObjectFlags |= EAddSubObjectFlags::ReplicateWithSubObject;
+			break;
+		case ESubObjectInsertionOrder::InsertAtStart:
+			AddSubObjectFlags |= EAddSubObjectFlags::InsertAtStart;
+			break;
+		default:
+			checkf(false, TEXT("Missing implementation of ESubObjectInsertionOrder enum"));
+			break;
+	}
 
 	if (NetRefHandleManager->AddSubObject(OwnerHandle, SubObjectHandle, InsertRelativeToSubObjectHandle, AddSubObjectFlags))
 	{
