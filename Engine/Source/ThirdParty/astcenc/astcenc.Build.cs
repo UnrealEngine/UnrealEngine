@@ -17,12 +17,12 @@ public class astcenc : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			DynamicLibNamePrefix = "astcenc_thunk_osx64_";
+			DynamicLibNamePrefix = "libastcenc_thunk_osx64_";
 			DynamicLibNameSuffix = ".dylib";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			DynamicLibNamePrefix = "astcenc_thunk_linux64_";
+			DynamicLibNamePrefix = "libastcenc_thunk_linux64_";
 			DynamicLibNameSuffix = ".so";
 		}
 		else

@@ -105999,12 +105999,12 @@
     <File Name="Engine/Source/ThirdParty/astcenc/5.0.1/lib/Linux/Release/libastcenc-sse4.1-static.a" Hash="3c9f4f5316a45eac747cebd7069bfce24fe74c6d" />
     <File Name="Engine/Source/ThirdParty/astcenc/5.0.1/lib/Mac/Release/libastcenc-static.a" Hash="083fc4f1c62ec576842e4b5032c26957daf78448" />
     <File Name="Engine/Source/ThirdParty/astcenc/5.0.1/lib/Win64/Release/astcenc-sse4.1-static.lib" Hash="543dc1e0bd67338229b5a58199b13c8975abb9f9" />
-    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/astcenc_thunk_linux64_4.2.0.so" Hash="f273f56cfecb49f625693770c1244f92548dbd51" />
-    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/astcenc_thunk_linux64_5.0.1.so" Hash="ea23b0e2e85a44421a8c9cc5ca3bc4196b27c11d" />
-    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/astcenc_thunk_osx64_4.2.0.dylib" Hash="277214ed8cb08df7d204ef53282162b7840aa943" IsExecutable="true" />
-    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/astcenc_thunk_osx64_5.0.1.dylib" Hash="75b423fb9c81d5ef04006ee78329a10fb3758c28" IsExecutable="true" />
     <File Name="Engine/Source/ThirdParty/astcenc/Thunks/astcenc_thunk_win64_4.2.0.dll" Hash="c6b332f0828b9194dca553831138838ecf01d98b" />
     <File Name="Engine/Source/ThirdParty/astcenc/Thunks/astcenc_thunk_win64_5.0.1.dll" Hash="2d75900b81ec9ed1fb7db87fefa8457b0aad0e27" />
+    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/libastcenc_thunk_linux64_4.2.0.so" Hash="f273f56cfecb49f625693770c1244f92548dbd51" />
+    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/libastcenc_thunk_linux64_5.0.1.so" Hash="ea23b0e2e85a44421a8c9cc5ca3bc4196b27c11d" />
+    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/libastcenc_thunk_osx64_4.2.0.dylib" Hash="277214ed8cb08df7d204ef53282162b7840aa943" IsExecutable="true" />
+    <File Name="Engine/Source/ThirdParty/astcenc/Thunks/libastcenc_thunk_osx64_5.0.1.dylib" Hash="75b423fb9c81d5ef04006ee78329a10fb3758c28" IsExecutable="true" />
     <File Name="Engine/Source/ThirdParty/astcenc/astc-encoder.LICENSE" Hash="11056df909d599b77a1ada8ae0262a1c852158a1" />
     <File Name="Engine/Source/ThirdParty/astcenc/astc-encoder_v5.1.0.license" Hash="0f537cd563e0557455b3f346b55ecf1618209329" />
     <File Name="Engine/Source/ThirdParty/coremod/coremod-4.2.6/config.guess" Hash="da265566082a521910f7c608888fe9bebf373684" />

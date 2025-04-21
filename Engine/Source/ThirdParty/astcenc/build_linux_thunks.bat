@@ -11,8 +11,8 @@ mkdir tmp\4.2.0
 
 rem 5.0.1
 %CLANG_PATH%/bin/clang++.exe --target=x86_64-unknown-linux-gnu -DASTC_SUPPORTS_RDO --sysroot=%CLANG_PATH% %SWITCHES% %LibCxxIncludes% -I5.0.1/Source -o tmp/5.0.1/astc_thunk.cpp.o -c astc_thunk.cpp
-%CLANG_PATH%/bin/clang++.exe --target=x86_64-unknown-linux-gnu -fuse-ld=lld --sysroot=%CLANG_PATH% -shared tmp/5.0.1/astc_thunk.cpp.o -o Thunks/astcenc_thunk_linux64_5.0.1.so -LD:/devel/35.00/Engine/Source/ThirdParty/astcenc/5.0.1/lib/Linux/Release/ -lastcenc-sse4.1-static
+%CLANG_PATH%/bin/clang++.exe --target=x86_64-unknown-linux-gnu -fuse-ld=lld --sysroot=%CLANG_PATH% -shared tmp/5.0.1/astc_thunk.cpp.o -o Thunks/libastcenc_thunk_linux64_5.0.1.so -LD:/devel/35.00/Engine/Source/ThirdParty/astcenc/5.0.1/lib/Linux/Release/ -lastcenc-sse4.1-static
 
 rem 4.2.0
 %CLANG_PATH%/bin/clang++.exe --target=x86_64-unknown-linux-gnu --sysroot=%CLANG_PATH% %SWITCHES% %LibCxxIncludes% -I4.2.0/Source -o tmp/4.2.0/astc_thunk.cpp.o -c astc_thunk.cpp
-%CLANG_PATH%/bin/clang++.exe --target=x86_64-unknown-linux-gnu -fuse-ld=lld --sysroot=%CLANG_PATH% -shared tmp/4.2.0/astc_thunk.cpp.o -o Thunks/astcenc_thunk_linux64_4.2.0.so -LD:/devel/35.00/Engine/Source/ThirdParty/astcenc/4.2.0/lib/Linux/Release/ -lastcenc-sse4.1-static
+%CLANG_PATH%/bin/clang++.exe --target=x86_64-unknown-linux-gnu -fuse-ld=lld --sysroot=%CLANG_PATH% -shared tmp/4.2.0/astc_thunk.cpp.o -o Thunks/libastcenc_thunk_linux64_4.2.0.so -LD:/devel/35.00/Engine/Source/ThirdParty/astcenc/4.2.0/lib/Linux/Release/ -lastcenc-sse4.1-static
