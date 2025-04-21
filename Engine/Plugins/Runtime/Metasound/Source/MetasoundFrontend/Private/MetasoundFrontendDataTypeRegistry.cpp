@@ -1503,9 +1503,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					const TSharedRef<IDataTypeRegistryEntry, ESPMode::ThreadSafe>* Entry = RegisteredDataTypes.Find(InDataTypeName);
 
-					if (ensureMsgf(nullptr != Entry, TEXT("Data type not registered [Name:%s]"), *InDataTypeName.ToString()))
+					if (nullptr != Entry)
 					{
 						return &Entry->Get();
+					}
+					else
+					{
+						UE_LOG(LogMetaSound, Error, TEXT("Data type is not registered [Name:%s]"), *InDataTypeName.ToString());
 					}
 				}
 
