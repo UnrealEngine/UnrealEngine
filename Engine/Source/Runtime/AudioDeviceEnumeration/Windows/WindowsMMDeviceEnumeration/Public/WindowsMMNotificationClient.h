@@ -41,7 +41,7 @@ namespace Audio
 		WINDOWSMMDEVICEENUMERATION_API FString GetFriendlyName(const TComPtr<IMMDevice>& InDevice);
 
 		WINDOWSMMDEVICEENUMERATION_API TComPtr<IMMDevice> GetDevice(const FString InDeviceID) const;
-		WINDOWSMMDEVICEENUMERATION_API uint32 ReleaseClient() { return Release(); }
+		WINDOWSMMDEVICEENUMERATION_API uint32 ReleaseClient();
 
 		WINDOWSMMDEVICEENUMERATION_API void RegisterDeviceChangedListener(Audio::IAudioMixerDeviceChangedListener* DeviceChangedListener);
 		WINDOWSMMDEVICEENUMERATION_API void UnRegisterDeviceDeviceChangedListener(Audio::IAudioMixerDeviceChangedListener* DeviceChangedListener);

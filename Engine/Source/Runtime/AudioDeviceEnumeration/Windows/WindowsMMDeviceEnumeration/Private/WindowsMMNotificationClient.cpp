@@ -247,6 +247,11 @@ namespace Audio
 		return {};
 	}
 
+	uint32 FWindowsMMNotificationClient::ReleaseClient()
+	{
+		return Release();
+	}
+
 	FString FWindowsMMNotificationClient::GetFriendlyName(const TComPtr<IMMDevice>& InDevice)
 	{
 		FString FriendlyName = TEXT("[No Friendly Name for Device]");
