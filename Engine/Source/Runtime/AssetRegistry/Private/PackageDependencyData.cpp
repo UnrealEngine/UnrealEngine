@@ -1,7 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PackageDependencyData.h"
+
 #include "Algo/Unique.h"
+#include "Misc/StringBuilder.h"
+#include "String/Find.h"
+#include "UObject/NameTypes.h"
 
 FName FPackageDependencyData::GetImportPackageName(TConstArrayView<FObjectImport> ImportMap, int32 ImportIndex)
 {
@@ -50,13 +54,45 @@ void FPackageDependencyData::LoadDependenciesFromPackageHeader(FName SourcePacka
 {
 	using namespace UE::AssetRegistry;
 
+	// ExternalActor imports of their outer can be treated as editor-only imports because ExternalActors are EditorOnly
+	// packages. References to ExternalActors can occur from collector assets that find all ExternalActor packages in
+	// a plugin. When propagating should-be-cooked rules or chunk assignment rules in the AssetManager, we don't want
+	// to pull in/set the chunk of the world containing the plugin's actor. SavePackage records the import of the
+	// externalactor's world package so we would ordinarily mark it as UsedInGame in the loop below. But we override
+	// that for AssetRegistry dependencies so that the AssetManager propagation does not pull in the map package when
+	// an actor is referenced from a collector. We implement that here by naming convention.
+	// See also FAssetRegistryGenerator::ComputePackageDifferences.
+	FStringView ExternalActorFolder(FPackagePath::GetExternalActorsFolderName());
+	TStringBuilder<FName::StringBufferSize> SourceStr(InPlace, SourcePackageName);
+	FStringView ExternalActorWorldRelPath;
+	if (int32 FolderIndex = UE::String::FindFirst(SourceStr, ExternalActorFolder, ESearchCase::IgnoreCase);
+		FolderIndex != INDEX_NONE)
+	{
+		ExternalActorWorldRelPath = SourceStr.ToView().RightChop(FolderIndex + ExternalActorFolder.Len());
+	}
+	auto IsWorldOfExternalActor = [ExternalActorWorldRelPath](FName DependencyPackageName)
+		{
+			TStringBuilder<256> TargetStr(InPlace, DependencyPackageName);
+			FStringView TargetMountPoint = FPathViews::GetMountPointNameFromPath(TargetStr);
+			FStringView TargetRelativePath = FStringView(TargetStr).RightChop(TargetMountPoint.Len() + 1);
+			return (INDEX_NONE !=
+				UE::String::FindFirst(ExternalActorWorldRelPath, TargetRelativePath, ESearchCase::IgnoreCase));
+		};
+
 	PackageDependencies.Reset(ImportMap.Num() + SoftPackageReferenceList.Num());
 	check(ImportMap.Num() == ImportUsedInGame.Num());
 	for (int32 ImportIdx = 0; ImportIdx < ImportMap.Num(); ++ImportIdx)
 	{
 		FName DependencyPackageName = GetImportPackageName(ImportMap, ImportIdx);
 		EDependencyProperty DependencyProperty = EDependencyProperty::Hard;
-		DependencyProperty |= ImportUsedInGame[ImportIdx] ? EDependencyProperty::Game : EDependencyProperty::None;
+		bool bUsedInGame = ImportUsedInGame[ImportIdx];
+
+		if (!ExternalActorWorldRelPath.IsEmpty())
+		{
+			bUsedInGame &= !IsWorldOfExternalActor(DependencyPackageName);
+		}
+
+		DependencyProperty |= bUsedInGame ? EDependencyProperty::Game : EDependencyProperty::None;
 		PackageDependencies.Add({ DependencyPackageName, DependencyProperty });
 	}
 
@@ -72,7 +108,14 @@ void FPackageDependencyData::LoadDependenciesFromPackageHeader(FName SourcePacka
 		FName DependencyPackageName = SoftPackageReferenceList[SoftPackageIdx];
 		FAssetIdentifier AssetId(DependencyPackageName);
 		EDependencyProperty DependencyProperty = EDependencyProperty::None;
-		DependencyProperty |= (SoftPackageUsedInGame[SoftPackageIdx] ? EDependencyProperty::Game : EDependencyProperty::None);
+
+		bool bUsedInGame = SoftPackageUsedInGame[SoftPackageIdx];
+		if (!ExternalActorWorldRelPath.IsEmpty())
+		{
+			bUsedInGame &= !IsWorldOfExternalActor(DependencyPackageName);
+		}
+
+		DependencyProperty |= (bUsedInGame ? EDependencyProperty::Game : EDependencyProperty::None);
 
 		// Don't need to remove duplicates here because SavePackage only writes unique elements into SoftPackageReferenceList
 		PackageDependencies.Add({ DependencyPackageName, DependencyProperty });
@@ -80,11 +123,21 @@ void FPackageDependencyData::LoadDependenciesFromPackageHeader(FName SourcePacka
 
 	for (const TPair<FName, EExtraDependencyFlags>& Pair : ExtraPackageDependencies)
 	{
+		FName DependencyPackageName = Pair.Key;
 		EDependencyProperty DependencyProperty = EDependencyProperty::None;
 		DependencyProperty |= EnumHasAnyFlags(Pair.Value, EExtraDependencyFlags::Build)
 			? EDependencyProperty::Build : EDependencyProperty::None;
+
+		if (!ExternalActorWorldRelPath.IsEmpty())
+		{
+			if (IsWorldOfExternalActor(DependencyPackageName))
+			{
+				continue;
+			}
+		}
+
 		// Don't need to remove duplicates here because SavePackage only writes unique elements into PackageBuildDependencies
-		PackageDependencies.Add({ Pair.Key, DependencyProperty });
+		PackageDependencies.Add({ DependencyPackageName, DependencyProperty });
 	}
 
 	SearchableNameDependencies.Reset(SearchableNames.Num());

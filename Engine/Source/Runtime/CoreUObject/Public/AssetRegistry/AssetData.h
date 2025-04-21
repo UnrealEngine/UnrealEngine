@@ -101,6 +101,7 @@ struct FAssetRegistryVersion
 		AssetPackageDataHasPackageLocation,	// Added PackageLocation to AssetPackageData.
 		MarshalledTextAsUTF8String,			// Replaced 2 byte wide string with UTF8 String
 		PackageSavedHash,					// Replaced FAssetPackageData::PackageGuid with PackageSavedHash
+		ExternalActorToWorldIsEditorOnly,   // FPackageDependencyData::LoadDependenciesFromPackageHeader changed how it calculates PackageDependencies
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
