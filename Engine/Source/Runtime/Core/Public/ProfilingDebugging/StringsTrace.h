@@ -16,6 +16,12 @@ CORE_API UE_TRACE_EVENT_BEGIN_EXTERN(Strings, FName, NoSync|Definition32bit)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, DisplayAnsi)
 UE_TRACE_EVENT_END()
 
+#if !UE_TRACE_ENABLED
+#define UE_API FORCEINLINE
+#else
+#define UE_API CORE_API
+#endif
+
 /**
  * Utility class to trace deduplicated strings, FNames and static strings. Each function returning a
  * reference that can be used when tracing events.
@@ -44,7 +50,7 @@ public:
 	 * @param Name Name to trace.
 	 * @return Id that can be used to reference the name.
 	 */
-	CORE_API static UE::Trace::FEventRef32 GetNameRef(const FName& Name);
+	UE_API static UE::Trace::FEventRef32 GetNameRef(const FName& Name);
 
 	/**
 	 * Gets the trace id of a static string. Will use the address of the string
@@ -53,7 +59,7 @@ public:
 	 * @param String Static string
 	 * @return Id that can be used to reference the string.
 	 */
-	CORE_API static UE::Trace::FEventRef64 GetStaticStringRef(const TCHAR* String);
+	UE_API static UE::Trace::FEventRef64 GetStaticStringRef(const TCHAR* String);
 	
 	/**
 	 * Gets the trace id of a static string. Will use the address of the string
@@ -62,7 +68,7 @@ public:
 	 * @param String Static string
 	 * @return Id that can be used to reference the string.
 	 */
-	CORE_API static UE::Trace::FEventRef64 GetStaticStringRef(const ANSICHAR* String);
+	UE_API static UE::Trace::FEventRef64 GetStaticStringRef(const ANSICHAR* String);
 
 	/**
 	 * On a new connection callback.
@@ -76,3 +82,5 @@ FORCEINLINE UE::Trace::FEventRef64 FStringTrace::GetStaticStringRef(const TCHAR*
 FORCEINLINE UE::Trace::FEventRef64 FStringTrace::GetStaticStringRef(const ANSICHAR* String) { return UE::Trace::FEventRef64(0,0); }
 FORCEINLINE void FStringTrace::OnConnection() {};
 #endif
+
+#undef UE_API

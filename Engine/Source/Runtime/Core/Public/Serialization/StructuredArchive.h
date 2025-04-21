@@ -17,6 +17,12 @@
 #include "Serialization/StructuredArchiveSlots.h"
 #include "Templates/UniqueObj.h"
 
+#if !WITH_TEXT_ARCHIVE_SUPPORT
+	#define UE_API FORCEINLINE
+#else
+	#define UE_API CORE_API
+#endif
+
 class FStructuredArchive;
 
 namespace UE::StructuredArchive::Private
@@ -67,22 +73,22 @@ public:
 	 *
 	 * @param InFormatter Formatter for the archive data
 	 */
-	CORE_API explicit FStructuredArchive(FArchiveFormatterType& InFormatter);
+	UE_API explicit FStructuredArchive(FArchiveFormatterType& InFormatter);
 	
 	/**
 	 * Default destructor. Closes the archive.
 	 */
-	CORE_API ~FStructuredArchive();
+	UE_API ~FStructuredArchive();
 
 	/**
 	 * Start writing to the archive, and gets an interface to the root slot.
 	 */
-	CORE_API FStructuredArchiveSlot Open();
+	UE_API FStructuredArchiveSlot Open();
 
 	/**
 	 * Flushes any remaining scope to the underlying formatter and closes the archive.
 	 */
-	CORE_API void Close();
+	UE_API void Close();
 
 	/**
 	 * Gets the serialization context from the underlying archive.
@@ -247,3 +253,5 @@ namespace UE::StructuredArchive::Private
 		return StructuredArchive.Formatter;
 	}
 }
+
+#undef UE_API

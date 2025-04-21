@@ -301,7 +301,7 @@ inline dtReal dtVlenSqr(const dtReal* v)
 ///  @param[in]		v1	A point. [(x, y, z)]
 ///  @param[in]		v2	A point. [(x, y, z)]
 /// @return The distance between the two points.
-NAVMESH_API inline dtReal dtVdist(const dtReal* v1, const dtReal* v2)
+inline dtReal dtVdist(const dtReal* v1, const dtReal* v2)
 {
 	const dtReal dx = v2[0] - v1[0];
 	const dtReal dy = v2[1] - v1[1];

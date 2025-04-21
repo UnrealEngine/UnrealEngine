@@ -14,6 +14,12 @@
 #include "Templates/EnableIf.h"
 #include "Templates/IsEnumClass.h"
 
+#if !WITH_TEXT_ARCHIVE_SUPPORT
+	#define UE_API FORCEINLINE
+#else
+	#define UE_API CORE_API
+#endif
+
 class FName;
 class FString;
 class FStructuredArchive;
@@ -45,38 +51,38 @@ namespace UE::StructuredArchive::Private
 class FStructuredArchiveSlot final : public UE::StructuredArchive::Private::FSlotBase
 {
 public:
-	CORE_API FStructuredArchiveRecord EnterRecord();
-	CORE_API FStructuredArchiveArray EnterArray(int32& Num);
-	CORE_API FStructuredArchiveStream EnterStream();
-	CORE_API FStructuredArchiveMap EnterMap(int32& Num);
-	CORE_API FStructuredArchiveSlot EnterAttribute(FArchiveFieldName AttributeName);
-	CORE_API TOptional<FStructuredArchiveSlot> TryEnterAttribute(FArchiveFieldName AttributeName, bool bEnterWhenWriting);
+	UE_API FStructuredArchiveRecord EnterRecord();
+	UE_API FStructuredArchiveArray EnterArray(int32& Num);
+	UE_API FStructuredArchiveStream EnterStream();
+	UE_API FStructuredArchiveMap EnterMap(int32& Num);
+	UE_API FStructuredArchiveSlot EnterAttribute(FArchiveFieldName AttributeName);
+	UE_API TOptional<FStructuredArchiveSlot> TryEnterAttribute(FArchiveFieldName AttributeName, bool bEnterWhenWriting);
 
 	// We don't support chaining writes to a single slot, so this returns void.
-	CORE_API void operator << (uint8& Value);
-	CORE_API void operator << (uint16& Value);
-	CORE_API void operator << (uint32& Value);
-	CORE_API void operator << (uint64& Value);
-	CORE_API void operator << (int8& Value);
-	CORE_API void operator << (int16& Value);
-	CORE_API void operator << (int32& Value);
-	CORE_API void operator << (int64& Value);
-	CORE_API void operator << (float& Value);
-	CORE_API void operator << (double& Value);
-	CORE_API void operator << (bool& Value);
-	CORE_API void operator << (UTF32CHAR& Value);
-	CORE_API void operator << (FString& Value);
-	CORE_API void operator << (FName& Value);
-	CORE_API void operator << (UObject*& Value);
+	UE_API void operator << (uint8& Value);
+	UE_API void operator << (uint16& Value);
+	UE_API void operator << (uint32& Value);
+	UE_API void operator << (uint64& Value);
+	UE_API void operator << (int8& Value);
+	UE_API void operator << (int16& Value);
+	UE_API void operator << (int32& Value);
+	UE_API void operator << (int64& Value);
+	UE_API void operator << (float& Value);
+	UE_API void operator << (double& Value);
+	UE_API void operator << (bool& Value);
+	UE_API void operator << (UTF32CHAR& Value);
+	UE_API void operator << (FString& Value);
+	UE_API void operator << (FName& Value);
+	UE_API void operator << (UObject*& Value);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	CORE_API void operator << (Verse::VCell*& Value);
+	UE_API void operator << (Verse::VCell*& Value);
 #endif
-	CORE_API void operator << (FText& Value);
-	CORE_API void operator << (FWeakObjectPtr& Value);
-	CORE_API void operator << (FSoftObjectPtr& Value);
-	CORE_API void operator << (FSoftObjectPath& Value);
-	CORE_API void operator << (FLazyObjectPtr& Value);
-	CORE_API void operator << (FObjectPtr& Value);
+	UE_API void operator << (FText& Value);
+	UE_API void operator << (FWeakObjectPtr& Value);
+	UE_API void operator << (FSoftObjectPtr& Value);
+	UE_API void operator << (FSoftObjectPath& Value);
+	UE_API void operator << (FLazyObjectPtr& Value);
+	UE_API void operator << (FObjectPtr& Value);
 
 	template <typename T>
 	FORCEINLINE void operator<<(TEnumAsByte<T>& Value)
@@ -114,8 +120,8 @@ public:
 		}
 	}
 
-	CORE_API void Serialize(TArray<uint8>& Data);
-	CORE_API void Serialize(void* Data, uint64 DataSize);
+	UE_API void Serialize(TArray<uint8>& Data);
+	UE_API void Serialize(void* Data, uint64 DataSize);
 	CORE_API bool IsFilled() const;
 
 private:
@@ -137,13 +143,13 @@ private:
 class FStructuredArchiveRecord final : public UE::StructuredArchive::Private::FSlotBase
 {
 public:
-	CORE_API FStructuredArchiveSlot EnterField(FArchiveFieldName Name);
-	CORE_API FStructuredArchiveRecord EnterRecord(FArchiveFieldName Name);
-	CORE_API FStructuredArchiveArray EnterArray(FArchiveFieldName Name, int32& Num);
-	CORE_API FStructuredArchiveStream EnterStream(FArchiveFieldName Name);
-	CORE_API FStructuredArchiveMap EnterMap(FArchiveFieldName Name, int32& Num);
+	UE_API FStructuredArchiveSlot EnterField(FArchiveFieldName Name);
+	UE_API FStructuredArchiveRecord EnterRecord(FArchiveFieldName Name);
+	UE_API FStructuredArchiveArray EnterArray(FArchiveFieldName Name, int32& Num);
+	UE_API FStructuredArchiveStream EnterStream(FArchiveFieldName Name);
+	UE_API FStructuredArchiveMap EnterMap(FArchiveFieldName Name, int32& Num);
 
-	CORE_API TOptional<FStructuredArchiveSlot> TryEnterField(FArchiveFieldName Name, bool bEnterForSaving);
+	UE_API TOptional<FStructuredArchiveSlot> TryEnterField(FArchiveFieldName Name, bool bEnterForSaving);
 
 	template<typename T> FORCEINLINE FStructuredArchiveRecord& operator<<(UE::StructuredArchive::Private::TNamedValue<T> Item)
 	{
@@ -165,7 +171,7 @@ private:
 class FStructuredArchiveArray final : public UE::StructuredArchive::Private::FSlotBase
 {
 public:
-	CORE_API FStructuredArchiveSlot EnterElement();
+	UE_API FStructuredArchiveSlot EnterElement();
 
 	template<typename T> FORCEINLINE FStructuredArchiveArray& operator<<(T& Item)
 	{
@@ -186,7 +192,7 @@ private:
 class FStructuredArchiveStream final : public UE::StructuredArchive::Private::FSlotBase
 {
 public:
-	CORE_API FStructuredArchiveSlot EnterElement();
+	UE_API FStructuredArchiveSlot EnterElement();
 
 	template<typename T> FORCEINLINE FStructuredArchiveStream& operator<<(T& Item)
 	{
@@ -208,7 +214,7 @@ private:
 class FStructuredArchiveMap final : public UE::StructuredArchive::Private::FSlotBase
 {
 public:
-	CORE_API FStructuredArchiveSlot EnterElement(FString& Name);
+	UE_API FStructuredArchiveSlot EnterElement(FString& Name);
 
 private:
 	friend FStructuredArchive;
@@ -467,3 +473,5 @@ FORCEINLINE_DEBUGGABLE void operator<<(FStructuredArchiveSlot Slot, TArray<uint8
 	}
 
 #endif
+
+#undef UE_API

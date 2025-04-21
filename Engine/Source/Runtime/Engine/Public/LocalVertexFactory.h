@@ -209,13 +209,13 @@ protected:
 /**
  * Shader parameters for all LocalVertexFactory derived classes.
  */
-class ENGINE_API FLocalVertexFactoryShaderParametersBase : public FVertexFactoryShaderParameters
+class FLocalVertexFactoryShaderParametersBase : public FVertexFactoryShaderParameters
 {
-	DECLARE_TYPE_LAYOUT(FLocalVertexFactoryShaderParametersBase, NonVirtual);
+	DECLARE_EXPORTED_TYPE_LAYOUT(FLocalVertexFactoryShaderParametersBase, ENGINE_API, NonVirtual);
 public:
-	void Bind(const FShaderParameterMap& ParameterMap);
+	ENGINE_API void Bind(const FShaderParameterMap& ParameterMap);
 
-	void GetElementShaderBindingsBase(
+	ENGINE_API void GetElementShaderBindingsBase(
 		const class FSceneInterface* Scene,
 		const FSceneView* View,
 		const FMeshMaterialShader* Shader,
@@ -243,7 +243,7 @@ public:
 /** Shader parameter class used by FLocalVertexFactory only - no derived classes. */
 class FLocalVertexFactoryShaderParameters : public FLocalVertexFactoryShaderParametersBase
 {
-	DECLARE_TYPE_LAYOUT(FLocalVertexFactoryShaderParameters, NonVirtual);
+	DECLARE_EXPORTED_TYPE_LAYOUT(FLocalVertexFactoryShaderParameters, ENGINE_API, NonVirtual);
 public:
 	void Bind(const FShaderParameterMap& ParameterMap);
 

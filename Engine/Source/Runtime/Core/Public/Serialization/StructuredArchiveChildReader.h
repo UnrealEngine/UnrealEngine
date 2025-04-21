@@ -8,6 +8,12 @@
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/StructuredArchiveSlots.h"
 
+#if !WITH_TEXT_ARCHIVE_SUPPORT
+	#define UE_API FORCEINLINE
+#else
+	#define UE_API CORE_API
+#endif
+
 class FStructuredArchive;
 class FStructuredArchiveFormatter;
 
@@ -23,8 +29,8 @@ class FStructuredArchiveFormatter;
 class FStructuredArchiveChildReader
 {
 public:
-	CORE_API explicit FStructuredArchiveChildReader(FStructuredArchiveSlot InSlot);
-	CORE_API ~FStructuredArchiveChildReader();
+	UE_API explicit FStructuredArchiveChildReader(FStructuredArchiveSlot InSlot);
+	UE_API ~FStructuredArchiveChildReader();
 
 	// Non-copyable
 	FStructuredArchiveChildReader(FStructuredArchiveChildReader&&) = delete;
@@ -59,3 +65,5 @@ FORCEINLINE FStructuredArchiveChildReader::~FStructuredArchiveChildReader()
 }
 
 #endif
+
+#undef UE_API
