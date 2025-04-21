@@ -134,8 +134,6 @@ void UMoverComponent::UninitializeComponent()
 		SimBlackboard->InvalidateAll();
 	}
 
-	SimBlackboard = nullptr;
-
 	Super::UninitializeComponent();
 }
 
