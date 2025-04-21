@@ -95,6 +95,14 @@ void USoundNodeRandom::PostLoad()
 	FixHasBeenUsedArray();
 }
 
+void USoundNodeRandom::PostEditImport()
+{
+	Super::PostEditImport();
+	
+	FixWeightsArray();
+	FixHasBeenUsedArray();
+}
+
 int32 USoundNodeRandom::ChooseNodeIndex(FActiveSound& ActiveSound)
 {
 	int32 NodeIndex = 0;

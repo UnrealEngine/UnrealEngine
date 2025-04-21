@@ -75,6 +75,7 @@ class USoundNodeRandom : public USoundNode
 public:
 	//~ Begin UObject Interface
 	virtual void PostLoad() override;
+	virtual void PostEditImport() override;
 	//~ End UObject Interface
 
 	//~ Begin USoundNode Interface.
