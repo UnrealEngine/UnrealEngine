@@ -184,6 +184,8 @@ namespace Metasound
 
 #if WITH_EDITORONLY_DATA
 			FMetaSoundClassInterfaceInfo InterfaceInfo;
+
+			bool InheritsInterface(FName InterfaceName, const  FMetasoundFrontendVersionNumber& VersionNumber = { 0, 0 }) const;
 #endif // WITH_EDITORONLY_DATA
 
 			// If true, class info is valid and accurately reflects

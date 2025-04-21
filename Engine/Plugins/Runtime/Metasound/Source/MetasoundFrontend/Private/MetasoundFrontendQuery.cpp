@@ -228,6 +228,25 @@ namespace Metasound
 			return bSuccess;
 		}
 
+#if WITH_EDITORONLY_DATA
+		bool FMetaSoundClassInfo::InheritsInterface(FName InterfaceName, const  FMetasoundFrontendVersionNumber& VersionNumber) const
+		{
+			if (bIsValid==false)
+			{
+				return false;
+			}
+
+			if (!VersionNumber.IsValid())
+			{
+				// match name only...
+				return InterfaceInfo.InheritedInterfaces.ContainsByPredicate([InterfaceName](const FMetasoundFrontendVersion& VersionInfo) { return VersionInfo.Name == InterfaceName; });
+			}
+			
+			// require exact version match...
+			const FMetasoundFrontendVersion OfInterest = {InterfaceName, VersionNumber };
+			return InterfaceInfo.InheritedInterfaces.Contains(OfInterest);
+		}
+#endif
 	} // namespace Frontend
 
 	namespace FrontendQueryPrivate
