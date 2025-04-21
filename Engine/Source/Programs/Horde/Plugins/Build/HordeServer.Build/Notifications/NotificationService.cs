@@ -579,10 +579,17 @@ namespace HordeServer.Notifications
 				_jobDurationHistogram.Record(duration.TotalSeconds, tags);
 			}
 
-			JobStepOutcome jobOutcome = job.Batches.SelectMany(x => x.Steps).Min(x => x.Outcome);
-			DateTime? startTime = job.Batches.Select(x => x.StartTimeUtc).Min();
-			DateTime? finishTime = job.Batches.Select(x => x.FinishTimeUtc).Max();
-			RecordMetric("job", jobOutcome, startTime, finishTime);
+			try
+			{
+				JobStepOutcome jobOutcome = job.Batches.SelectMany(x => x.Steps).Min(x => x.Outcome);
+				DateTime? startTime = job.Batches.Select(x => x.StartTimeUtc).Min();
+				DateTime? finishTime = job.Batches.Select(x => x.FinishTimeUtc).Max();
+				RecordMetric("job", jobOutcome, startTime, finishTime);
+			}
+			catch (Exception e)
+			{
+				_logger.LogWarning(e, "Failed to Record job metric for {JobId}", job.Id);
+			}
 
 			// TODO: record metrics for individual steps
 			// foreach (IJobStepBatch Batch in Job.Batches)
