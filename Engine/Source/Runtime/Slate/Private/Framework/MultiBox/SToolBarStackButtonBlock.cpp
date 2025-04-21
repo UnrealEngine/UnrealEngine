@@ -283,7 +283,8 @@ void SToolBarStackButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 
 	TSharedRef<SWidget> ButtonContent = SNullWidget::NullWidget;
 	if (MultiBox->GetType() == EMultiBoxType::SlimHorizontalToolBar
-		|| MultiBox->GetType() == EMultiBoxType::SlimHorizontalUniformToolBar)
+		|| MultiBox->GetType() == EMultiBoxType::SlimHorizontalUniformToolBar
+		|| MultiBox->GetType() == EMultiBoxType::SlimWrappingToolBar)
 	{
 		const FVector2f IconSize = ToolBarStyle.IconSize;
 

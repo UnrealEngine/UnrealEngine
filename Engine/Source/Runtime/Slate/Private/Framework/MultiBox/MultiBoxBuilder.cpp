@@ -19,6 +19,69 @@
 #include "Framework/MultiBox/SGroupMarkerBlock.h"
 #include "Styling/ToolBarStyle.h"
 
+namespace UE::Slate::Private
+{
+	/** Utility to set a Target attribute to the given Source attribute, if the target is not already set. */
+	template <typename AttributeType>
+	static void ApplyUnsetAttributeOverride(TAttribute<AttributeType>* InTargetAttribute, const TAttribute<AttributeType>* InSourceAttribute)
+	{
+		if (InTargetAttribute->IsSet() && !InTargetAttribute->IsBound())
+		{
+			// If the target is already set, don't override it
+			return;
+		}
+
+		if (InSourceAttribute->IsSet())
+		{
+			// Target is not set, and source is, so override Target with Source
+			*InTargetAttribute = *InSourceAttribute;
+		}
+	}
+
+	/** Applies section-level overrides to the given block, if any. Currently only affects Resize parameters. */
+	static void ApplySectionOverridesToBlock(
+		const TSharedRef<FMultiBlock>& InMultiBlock,
+		const TAttribute<FMenuEntryResizeParams>& InSectionResizeParams)
+	{
+		// If per-entry resize params aren't set, and section params are, inject those of the section
+		if (InSectionResizeParams.IsSet())
+		{
+			TAttribute<FMenuEntryResizeParams> BlockResizeParamsAttribute = InMultiBlock->GetResizeParams();
+			if (!BlockResizeParamsAttribute.IsSet())
+			{
+				BlockResizeParamsAttribute = InSectionResizeParams;
+			}
+			else if (BlockResizeParamsAttribute.IsSet() && !BlockResizeParamsAttribute.IsBound())
+			{
+				const FMenuEntryResizeParams& SectionResizeParams = InSectionResizeParams.Get();
+
+				FMenuEntryResizeParams BlockResizeParams = BlockResizeParamsAttribute.Get();
+				ApplyUnsetAttributeOverride(&BlockResizeParams.Wrapping.Allow, &SectionResizeParams.Wrapping.Allow);
+				ApplyUnsetAttributeOverride(&BlockResizeParams.Wrapping.Priority, &SectionResizeParams.Wrapping.Priority);
+
+				BlockResizeParamsAttribute = BlockResizeParams;
+			}
+			else if (BlockResizeParamsAttribute.IsBound())
+			{
+				// Intercept and inject wrapping properties
+				TAttribute<FMenuEntryResizeParams> NewResizeParams(
+					TAttribute<FMenuEntryResizeParams>::Create(
+						TAttribute<FMenuEntryResizeParams>::FGetter::CreateLambda([BlockResizeParamsAttribute, SectionResizeParams = InSectionResizeParams.Get()]
+						{
+							FMenuEntryResizeParams ResizeParams = BlockResizeParamsAttribute.Get();
+							ApplyUnsetAttributeOverride(&ResizeParams.Wrapping.Allow, &SectionResizeParams.Wrapping.Allow);
+							ApplyUnsetAttributeOverride(&ResizeParams.Wrapping.Priority, &SectionResizeParams.Wrapping.Priority);
+
+							return ResizeParams;
+						})));
+
+				BlockResizeParamsAttribute = NewResizeParams;
+			}
+
+			InMultiBlock->SetResizeParams(InSectionResizeParams);
+		}
+	}
+}
 
 FMultiBoxBuilder::FMultiBoxBuilder( const EMultiBoxType InType, FMultiBoxCustomization InCustomization, const bool bInShouldCloseWindowAfterMenuSelection, const TSharedPtr< const FUICommandList >& InCommandList, TSharedPtr<FExtender> InExtender, FName InTutorialHighlightName, FName InMenuName )
 	: MultiBox( FMultiBox::Create( InType, (InMenuName != NAME_None) ? FMultiBoxCustomization::AllowCustomization(InMenuName) : InCustomization, bInShouldCloseWindowAfterMenuSelection ) )
@@ -243,7 +306,7 @@ TSharedRef< class SWidget > FMenuBuilder::MakeWidget( FMultiBox::FOnMakeMultiBox
 	return MultiBox->MakeWidget(bSearchable, InMakeMultiBoxBuilderOverride, MaxHeightAttribute);
 }
 
-void FMenuBuilder::BeginSection(FName InExtensionHook, const TAttribute< FText >& InHeadingText, const TAttribute<EVisibility>& InVisibility)
+void FMenuBuilder::BeginSection(FName InExtensionHook, const TAttribute< FText >& InHeadingText, const TAttribute<EVisibility>& InVisibility, const TAttribute<FMenuEntryResizeParams>& InResizeParams)
 {
 	check(CurrentSectionExtensionHook == NAME_None && !bSectionNeedsToBeApplied);
 
@@ -255,6 +318,7 @@ void FMenuBuilder::BeginSection(FName InExtensionHook, const TAttribute< FText >
 	CurrentSectionExtensionHook = InExtensionHook;
 	CurrentSectionHeadingText = InHeadingText.Get();
 	CurrentSectionVisibility = InVisibility;
+	CurrentSectionResizeParams = InResizeParams;
 
 	// Do apply the section beginning if we are in developer "show me all the hooks" mode
 	if (FMultiBoxSettings::DisplayMultiboxHooks.Get())
@@ -272,6 +336,7 @@ void FMenuBuilder::EndSection()
 	bSectionNeedsToBeApplied = false;
 	CurrentSectionHeadingText = FText::GetEmpty();
 	CurrentSectionVisibility = EVisibility::Visible;
+	CurrentSectionResizeParams = TAttribute<FMenuEntryResizeParams>();
 
 	ApplyHook(SectionExtensionHook, EExtensionHook::After);
 }
@@ -412,15 +477,23 @@ void FMenuBuilder::AddWidget( TSharedRef<SWidget> InWidget, const FText& Label, 
 
 void FMenuBuilder::AddWidget(const TSharedRef<SWidget>& InWidget, const FText& InLabel, const FMenuEntryStyleParams& InStyleParams, const bool bInSearchable, const TAttribute<FText>& InToolTipText, const TAttribute<FSlateIcon>& InIcon, const TAttribute<EVisibility>& InVisibility)
 {
+	AddWidget(InWidget, InLabel, InStyleParams, FMenuEntryResizeParams(), bInSearchable, InToolTipText, InIcon);
+}
+
+void FMenuBuilder::AddWidget(const TSharedRef<SWidget>& InWidget, const FText& InLabel, const FMenuEntryStyleParams& InStyleParams, const TAttribute<FMenuEntryResizeParams>& InResizeParams, const bool bInSearchable, const TAttribute<FText>& InToolTipText, const TAttribute<FSlateIcon>& InIcon, const TAttribute<EVisibility>& InVisibility)
+{
 	ApplySectionBeginning();
 
 	TSharedRef<FWidgetBlock> NewWidgetBlock = MakeShared<FWidgetBlock>(InWidget, InLabel, InToolTipText, InStyleParams, InIcon);
 	NewWidgetBlock->SetSearchable( bInSearchable );
+	NewWidgetBlock->SetResizeParams(InResizeParams);
 
 	if (InVisibility.IsSet())
 	{
 		NewWidgetBlock->SetVisibilityOverride(InVisibility);
 	}
+
+	UE::Slate::Private::ApplySectionOverridesToBlock(NewWidgetBlock, CurrentSectionResizeParams);
 
 	MultiBox->AddMultiBlock( NewWidgetBlock );
 }
@@ -452,7 +525,8 @@ void FMenuBuilder::ApplySectionBeginning()
 	{
 		if (!CurrentSectionHeadingText.IsEmpty())
 		{
-			TSharedRef<FHeadingBlock> HeadingBlock = MakeShareable( new FHeadingBlock(CurrentSectionExtensionHook, CurrentSectionHeadingText) ) ;
+			TSharedRef<FHeadingBlock> HeadingBlock = MakeShared<FHeadingBlock>(CurrentSectionExtensionHook, CurrentSectionHeadingText);
+			HeadingBlock->SetResizeParams(CurrentSectionResizeParams);
 
 			if (CurrentSectionVisibility.IsSet())
 			{
@@ -560,6 +634,8 @@ void FToolBarBuilder::AddToolBarButton(
 	NewToolBarButtonBlock->SetVisibilityOverride(InVisibilityOverride);
 	NewToolBarButtonBlock->SetResizeParams(InResizeParams);
 
+	UE::Slate::Private::ApplySectionOverridesToBlock(NewToolBarButtonBlock, CurrentSectionResizeParams);
+
 	MultiBox->AddMultiBlock( NewToolBarButtonBlock );
 
 	ApplyHook(InExtensionHook, EExtensionHook::After);
@@ -644,6 +720,8 @@ void FToolBarBuilder::AddToolBarButton(
 	NewToolBarButtonBlock->SetVisibilityOverride(InVisibilityOverride);
 	NewToolBarButtonBlock->SetResizeParams(InResizeParams);
 
+	UE::Slate::Private::ApplySectionOverridesToBlock(NewToolBarButtonBlock, CurrentSectionResizeParams);
+
 	MultiBox->AddMultiBlock( NewToolBarButtonBlock );
 
 	ApplyHook(InExtensionHook, EExtensionHook::After);
@@ -680,6 +758,8 @@ void FToolBarBuilder::AddComboButton(
 	NewToolBarComboButtonBlock->SetStyleNameOverride(CurrentStyleOverride);
 	NewToolBarComboButtonBlock->SetVisibilityOverride(InVisibilityOverride);
 	NewToolBarComboButtonBlock->SetResizeParams(InResizeParams);
+
+	UE::Slate::Private::ApplySectionOverridesToBlock(NewToolBarComboButtonBlock, CurrentSectionResizeParams);
 
 	MultiBox->AddMultiBlock( NewToolBarComboButtonBlock );
 }
@@ -821,6 +901,8 @@ void FToolBarBuilder::AddWidgetInternal(
 	NewWidgetBlock->SetCustomMenuDelegate(InCustomMenuDelegate);
 	NewWidgetBlock->SetVisibilityOverride(InVisibilityOverride);
 	NewWidgetBlock->SetResizeParams(InResizeParams);
+
+	UE::Slate::Private::ApplySectionOverridesToBlock(NewWidgetBlock, CurrentSectionResizeParams);
 }
 
 void FToolBarBuilder::AddSeparator(
@@ -836,12 +918,14 @@ void FToolBarBuilder::AddSeparator(
 	NewSeparatorBlock->SetVisibilityOverride(InVisibilityOverride);
 	NewSeparatorBlock->SetResizeParams(InResizeParams);
 
+	UE::Slate::Private::ApplySectionOverridesToBlock(NewSeparatorBlock, CurrentSectionResizeParams);
+
 	MultiBox->AddMultiBlock(NewSeparatorBlock);
 
 	ApplyHook(InExtensionHook, EExtensionHook::After);
 }
 
-void FToolBarBuilder::BeginSection(FName InExtensionHook, bool bInSectionShouldHaveSeparator)
+void FToolBarBuilder::BeginSection(FName InExtensionHook, bool bInSectionShouldHaveSeparator, const TAttribute<FMenuEntryResizeParams>& InResizeParams)
 {
 	checkf(CurrentSectionExtensionHook == NAME_None && !bSectionNeedsToBeApplied, TEXT("Did you forget to call EndSection()?"));
 
@@ -852,7 +936,8 @@ void FToolBarBuilder::BeginSection(FName InExtensionHook, bool bInSectionShouldH
 	bSectionNeedsToBeApplied = true;
 	bSectionShouldHaveSeparator = bInSectionShouldHaveSeparator;
 	CurrentSectionExtensionHook = InExtensionHook;
-	
+	CurrentSectionResizeParams = InResizeParams;
+
 	// Do apply the section beginning if we are in developer "show me all the hooks" mode
 	if (FMultiBoxSettings::DisplayMultiboxHooks.Get())
 	{
@@ -866,6 +951,7 @@ void FToolBarBuilder::EndSection()
 {
 	FName SectionExtensionHook = CurrentSectionExtensionHook;
 	CurrentSectionExtensionHook = NAME_None;
+	CurrentSectionResizeParams = TAttribute<FMenuEntryResizeParams>();
 	bSectionNeedsToBeApplied = false;
 
 	ApplyHook(SectionExtensionHook, EExtensionHook::After);
@@ -893,6 +979,7 @@ void FToolBarBuilder::ApplySectionBeginning()
 		{
 			TSharedRef<FToolBarSeparatorBlock> NewSeparatorBlock = MakeShared<FToolBarSeparatorBlock>(CurrentSectionExtensionHook);
 			NewSeparatorBlock->SetStyleNameOverride(CurrentStyleOverride);
+			NewSeparatorBlock->SetResizeParams(CurrentSectionResizeParams);
 
 			MultiBox->AddMultiBlock(NewSeparatorBlock);
 		}

@@ -12,6 +12,28 @@
 class SToolTip;
 class SWidget;
 
+/** Types specific to SlimWrappingToolBar (and it's variants). */
+namespace UE::Slate::PrioritizedWrapBox
+{
+	enum class EWrapMode : uint8
+	{
+		Preferred = 0,					// Wraps at the line length specified in PreferredSize
+		Parent = 1,						// Wraps at the wrap box's resulting/actual size
+	};
+
+	/**
+	 * The behavior when a slot's desired height exceeds the allotted/available size (including MaxLineHeight when specified)
+	 * By default this Clips.
+	 */
+	enum class EVerticalOverflowBehavior : uint8
+	{
+		Clip = 0,						// Always Clip to the line height as it's been calculated so far, excluding this slots height from affecting the line height
+		ExpandProportional = 1,			// Uses the desired height of the slot, maintaining the total area after clamping the width to the available space
+
+		Default = Clip,
+	};
+}
+
 /**
  * Types of MultiBoxes
  */
@@ -41,6 +63,9 @@ enum class EMultiBoxType : uint8
 
 	/** A toolbar with horizontally-oriented buttons that tries to arrange all toolbar items uniformly */
 	SlimHorizontalUniformToolBar,
+
+	/** Horizontal tool bar that can (optionally) wrap to subsequent rows */
+	SlimWrappingToolBar,
 };
 
 
@@ -255,4 +280,25 @@ struct FMenuEntryResizeParams
 
 	/** If true (default), this entry will be visible in a toolbar overflow menu. If false, this entry will disappear when it overflows. */
 	TAttribute<bool> VisibleInOverflow;
+
+	struct FWrappingParams
+	{
+		// Keep default values separate from the attributes. This allows the attributes to act like unset optionals by default.
+		static constexpr bool DefaultAllowWrapping = true;
+		static constexpr int32 DefaultPriority = 0;
+		static constexpr UE::Slate::PrioritizedWrapBox::EWrapMode DefaultMode = UE::Slate::PrioritizedWrapBox::EWrapMode::Parent;
+		static constexpr UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior DefaultVerticalOverflowBehavior = UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior::Default;
+
+		/** If true (default), allow this entry to be wrapped to the next line during resizing of toolbars. If false, this entry will never be wrapped. */
+		TAttribute<bool> Allow;
+
+		/** Override to specify a wrap priority, where a higher priority means the entry will be wrapped to the next line first. */
+		TAttribute<int32> Priority;
+
+		/** Override to specify the wrap mode. By default, this is "Preferred". */
+		TAttribute<UE::Slate::PrioritizedWrapBox::EWrapMode> Mode;
+
+		/** Override to specify the vertical overflow behavior. By default, this is "ClipOrExpandProportional". */
+		TOptional<UE::Slate::PrioritizedWrapBox::EVerticalOverflowBehavior> VerticalOverflowBehavior;
+	} Wrapping;
 };

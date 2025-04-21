@@ -151,6 +151,11 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	bool bAllowWrapButton = true;
 	FToolBarStyle& SetAllowWrapButton(bool bInAllowWrapButton) { bAllowWrapButton = bInAllowWrapButton; return *this; }
 
+	/** Set to false if the toolbar should not wrap (to the next line) by default, but can be overridden per section or entry */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
+	bool bAllowWrappingDefault = true;
+	FToolBarStyle& SetAllowWrappingDefault(bool bInAllowWrapping) { bAllowWrappingDefault = bInAllowWrapping; return *this; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FDeprecateSlateVector2D IconSize;
 	FToolBarStyle& SetIconSize(const UE::Slate::FDeprecateVector2DParameter& InIconSize) { IconSize = InIconSize; return *this; }

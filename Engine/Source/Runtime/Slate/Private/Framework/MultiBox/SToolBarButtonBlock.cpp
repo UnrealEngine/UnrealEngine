@@ -245,6 +245,7 @@ void SToolBarButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, con
 
 	IconWidget->AddLayer(TAttribute<const FSlateBrush*>(this, &SToolBarButtonBlock::GetOverlayIconBrush));
 	const bool bIsSlimHorizontalUniformToolBar = MultiBox->GetType() == EMultiBoxType::SlimHorizontalUniformToolBar;
+	const bool bIsSlimWrappingToolBar = MultiBox->GetType() == EMultiBoxType::SlimWrappingToolBar;
 
 	const TSharedRef<STextBlock> TextBlock =
 	SNew(STextBlock)
@@ -274,7 +275,8 @@ void SToolBarButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, con
 	// Create the content for our button
 	TSharedRef<SWidget> ButtonContent = SNullWidget::NullWidget;
 	if (MultiBox->GetType() == EMultiBoxType::SlimHorizontalToolBar 
-		|| bIsSlimHorizontalUniformToolBar)
+		|| bIsSlimHorizontalUniformToolBar
+		|| bIsSlimWrappingToolBar)
 	{
 		const FVector2f IconSize = ToolBarStyle.IconSize;
 

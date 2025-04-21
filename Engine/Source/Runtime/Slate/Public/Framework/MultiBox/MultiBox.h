@@ -872,7 +872,7 @@ public:
 
 private:
 	/** Adds a block Widget to this widget */
-	SLATE_API void AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHorizontalBox> HorizontalBox, TSharedPtr<SVerticalBox> VerticalBox, EMultiBlockLocation::Type InLocation, bool bSectionContainsIcons, TSharedPtr<const FToolBarComboButtonBlock> OptionsBlock);
+	SLATE_API void AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHorizontalBox> HorizontalBox, TSharedPtr<SVerticalBox> VerticalBox, TSharedPtr<SPanel> Panel, EMultiBlockLocation::Type InLocation, bool bSectionContainsIcons, TSharedPtr<const FToolBarComboButtonBlock> OptionsBlock);
 
 	/**
 	 * Updates the preview block being dragged.  The drag area is where the users dragged block will be dropped
@@ -958,6 +958,9 @@ private:
 
 	/** Box panel used for vertically-oriented boxes, e.g., vertical toolbar or menu */
 	TSharedPtr<SVerticalBox> MainVerticalBox;
+
+	/** Box panel used for other boxes, e.g., horizontal wrapping toolbar */
+	TSharedPtr<SPanel> MainPanelBox;
 
 	/** Specialized box widget to handle clipping of toolbars and menubars */
 	TSharedPtr<class SClippingHorizontalBox> ClippedHorizontalBox;

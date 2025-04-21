@@ -85,6 +85,7 @@ public:
 	/** Optional override placement to customize menu placement once opened via e.g. a toolbar menu button */
 	TAttribute<EMenuPlacement> PlacementOverride;
 
+	/** Various Resize parameters and overrides, will take precedent over those stored in FToolMenuEntryWidgetData for ToolBar entries. */
 	FMenuEntryResizeParams ResizeParams;
 
 	/** Optional action override to use when the entry appears in a toolbar */
@@ -113,6 +114,9 @@ public:
 
 	/** Various Style parameters and overrides */
 	FMenuEntryStyleParams StyleParams;
+
+	/** Various Resize parameters and overrides */
+	FMenuEntryResizeParams ResizeParams;
 };
 
 struct FToolMenuCustomWidgetContext

@@ -139,6 +139,9 @@ public:
 
 	EToolMenuSectionAlign Alignment;
 
+	/** Section-level resize parameters. */
+	FMenuEntryResizeParams ResizeParams;
+
 private:
 
 	bool bIsRegistering;

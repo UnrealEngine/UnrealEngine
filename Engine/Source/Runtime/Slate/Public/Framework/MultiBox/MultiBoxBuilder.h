@@ -349,15 +349,16 @@ public:
 	 */
 	SLATE_API void AddMenuSeparator(FName InExtensionHook = NAME_None, const TAttribute<EVisibility>& InVisibility = TAttribute<EVisibility>());
 	SLATE_API void AddSeparator(FName InExtensionHook = NAME_None, const TAttribute<EVisibility>& InVisibility = TAttribute<EVisibility>());
-	
+
 	/**
 	 * Starts a section on to the extender section hook stack
 	 * 
 	 * @param InExtensionHook	The section hook. Can be NAME_None
 	 * @param InHeadingText		The heading text to use. If none, only a separator is used
 	 * @param InVisibility Optional Visibility Override. Can be used to show/hide this Section dynamically.
+	 * @param InResizeParams	Optional resize parameters and overrides, @see FMenuEntryResizeParams
 	 */
-	SLATE_API void BeginSection( FName InExtensionHook, const TAttribute< FText >& InHeadingText = TAttribute<FText>(), const TAttribute<EVisibility>& InVisibility = TAttribute<EVisibility>() );
+	SLATE_API void BeginSection( FName InExtensionHook, const TAttribute< FText >& InHeadingText = TAttribute<FText>(), const TAttribute<EVisibility>& InVisibility = TAttribute<EVisibility>(), const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>() );
 
 	/**
 	 * Ends the current section
@@ -411,6 +412,20 @@ public:
 	SLATE_API void AddWidget(const TSharedRef<SWidget>& InWidget, const FText& InLabel, const FMenuEntryStyleParams& InStyleParams, bool bInSearchable = true, const TAttribute<FText>& InToolTipText = FText(), const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const TAttribute<EVisibility>& InVisibility = TAttribute<EVisibility>());
 
 	/**
+	 * Adds any widget to the menu
+	 *
+	 * @param	InWidget			The widget that should be shown in the menu
+	 * @param	InLabel				Optional label text to be added to the left of the content
+	 * @param	InStyleParams		Optional style parameters and overrides, @see FMenuEntryStyleParams
+	 * @param	InResizeParams		Optional resize parameters and overrides, @see FMenuEntryResizeParams
+	 * @param	bInSearchable		If true, widget will be searchable (default == true)
+	 * @param	InToolTipText		Optional tooltip text to be added to the widget and label
+	 * @param	InIcon				Optional icon to be shown to the left of the label/content
+	 */
+	SLATE_API void AddWidget(const TSharedRef<SWidget>& InWidget, const FText& InLabel, const FMenuEntryStyleParams& InStyleParams, const TAttribute<FMenuEntryResizeParams>& InResizeParams, bool bInSearchable = true, const TAttribute<FText>& InToolTipText = FText(), const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const TAttribute<EVisibility>& InVisibility = TAttribute<EVisibility>());
+
+
+	/**
 	* Adds the widget the multibox will use for searching
 	*/
 	SLATE_API void AddSearchWidget();
@@ -454,6 +469,9 @@ private:
 
 	/** Keep track of current section visibility, in case the section needs to be dynamically hidden */
 	TAttribute<EVisibility> CurrentSectionVisibility;
+
+	/** Resize parameters for the current section */
+	TAttribute<FMenuEntryResizeParams> CurrentSectionResizeParams;
 
 	/** True if there is a pending section that needs to be applied */
 	bool bSectionNeedsToBeApplied;
@@ -723,11 +741,12 @@ public:
 	/**
 	 * Starts a section on to the extender section hook stack
 	 *
-	 * @param InExtensionHook	The section hook. Can be NAME_None
+	 * @param InExtensionHook				The section hook. Can be NAME_None
 	 * @param bInSectionShouldHaveSeparator	Whether this section should have a separator to its left (this doesn't apply
+	 * @param InResizeParams				Optional resize parameters to control how this section behaves during toolbar resizing. Note that this currently only supports wrapping options.
 	 * to the first section added, because that never gets a separator).
 	 */
-	SLATE_API void BeginSection(FName InExtensionHook, bool bInSectionShouldHaveSeparator = true);
+	SLATE_API void BeginSection(FName InExtensionHook, bool bInSectionShouldHaveSeparator = true, const TAttribute<FMenuEntryResizeParams>& InResizeParams = TAttribute<FMenuEntryResizeParams>());
 
 	/**
 	 * Ends the current section
@@ -782,6 +801,9 @@ protected:
 private:
 	/** Current extension hook name for sections to determine where sections begin and end */
 	FName CurrentSectionExtensionHook;
+
+	/** Resize parameters for the current section */
+	TAttribute<FMenuEntryResizeParams> CurrentSectionResizeParams;
 
 	FName CurrentStyleOverride;
 
