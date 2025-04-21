@@ -25,7 +25,7 @@ namespace MeshCardRepresentation
 
 	// Util
 	ENGINE_API FVector3f GetAxisAlignedDirection(uint32 AxisAlignedDirectionIndex);
-	ENGINE_API void SetCardsFromBounds(FMeshCardsBuildData& CardData);
+	ENGINE_API void SetCardsFromBounds(FMeshCardsBuildData& CardData, bool bCardCoversHalfBounds = false);
 };
 
 template<typename T>

@@ -114,7 +114,7 @@ FVector3f MeshCardRepresentation::GetAxisAlignedDirection(uint32 AxisAlignedDire
 	return Direction;
 }
 
-void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData)
+void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData, bool bCardCoversHalfBounds)
 {
 	CardData.CardBuildData.SetNum(6);
 
@@ -136,9 +136,17 @@ void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData)
 		OBB.Extent.Y = FMath::Abs(OBB.AxisY.Dot(MeshExtent));
 		OBB.Extent.Z = FMath::Abs(OBB.AxisZ.Dot(MeshExtent));
 
-		// Shrink and shift the card box to cover half the mesh bounds along Z and then bump it forward a bit
-		OBB.Extent.Z = OBB.Extent.Z * 0.5f + CardZOffset;
-		OBB.Origin = MeshCenter + OBB.Extent.Z * OBB.AxisZ;
+		if (bCardCoversHalfBounds)
+		{
+			// Shrink and shift the card box to cover half the mesh bounds along Z and then bump it forward a bit
+			OBB.Extent.Z = OBB.Extent.Z * 0.5f + CardZOffset;
+			OBB.Origin = MeshCenter + OBB.Extent.Z * OBB.AxisZ;
+		}
+		else
+		{
+			OBB.Extent.Z += CardZOffset;
+			OBB.Origin = MeshCenter + CardZOffset * OBB.AxisZ;
+		}
 
 		CardData.CardBuildData[DirectionIndex].OBB = OBB;
 		CardData.CardBuildData[DirectionIndex].AxisAlignedDirectionIndex = DirectionIndex;
