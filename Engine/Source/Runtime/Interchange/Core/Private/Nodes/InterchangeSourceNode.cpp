@@ -206,3 +206,13 @@ bool UInterchangeSourceNode::SetCustomUseAssetTypeSubPathSuffix(const bool& Attr
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(UseAssetTypeSubPathSuffix, bool);
 }
 
+INTERCHANGECORE_API bool UInterchangeSourceNode::GetCustomReimportStrategyFlags(uint8& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(ReimportStrategyFlags, uint8);
+}
+
+INTERCHANGECORE_API bool UInterchangeSourceNode::SetCustomReimportStrategyFlags(uint8 AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(ReimportStrategyFlags, uint8)
+}
+

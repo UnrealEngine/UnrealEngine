@@ -3,15 +3,10 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
-#include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeUtilities.h"
-#include "Types/AttributeStorage.h"
-#include "UObject/Class.h"
-#include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
-#include "UObject/UObjectGlobals.h"
 
 #include "InterchangeSourceNode.generated.h"
 
@@ -188,6 +183,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomUseAssetTypeSubPathSuffix(const bool& Suffix);
 
+	/** Get the reimport strategy based on EReimportStrategyFlags */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomReimportStrategyFlags(uint8& StrategyFlag) const;
+
+	/** Set the reimport strategy based on EReimportStrategyFlags */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomReimportStrategyFlags(uint8 StrategyFlag);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateNumerator);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateDenominator);
@@ -200,6 +203,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseLegacySkeletalMeshBakeTransform);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SubPathPrefix);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseAssetTypeSubPathSuffix);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(ReimportStrategyFlags);
 
 	// Extra InformationTo show in the Config Panel.
 	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation;

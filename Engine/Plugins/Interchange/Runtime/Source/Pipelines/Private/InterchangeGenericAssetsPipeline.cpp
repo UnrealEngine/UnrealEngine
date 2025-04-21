@@ -1273,6 +1273,9 @@ void UInterchangeGenericAssetsPipeline::ExecutePipeline(UInterchangeBaseNodeCont
 
 	// Setup the source node sub paths, which will be used here but also by all other pipelines that run after us and create asset factory nodes
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(InBaseNodeContainer);
+
+	SourceNode->SetCustomReimportStrategyFlags(int8(ReimportStrategy));
+
 	if (bAssetTypeSubFolders)
 	{
 		SourceNode->SetCustomUseAssetTypeSubPathSuffix(bAssetTypeSubFolders);

@@ -1153,6 +1153,12 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneVariantSetNodePreImport(const
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(BaseNodeContainer);
 	UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(FactoryNode, SourceNode);
 
+	// The reimport strategy should be the one from the InterchangeAssetsPipeline not the Level
+	if (EReimportStrategyFlags ReimportStrategy; SourceNode->GetCustomReimportStrategyFlags(reinterpret_cast<uint8&>(ReimportStrategy)))
+	{
+		FactoryNode->SetReimportStrategyFlags(ReimportStrategy);
+	}
+
 	TArray<FString> VariantSetUids;
 	SceneVariantSetNode.GetCustomVariantSetUids(VariantSetUids);
 
