@@ -25,7 +25,7 @@ FAutoConsoleVariable CVarDisableRootMotionAttrContributions(
 	TEXT("If enabled, contributions from root motion attributes will be ignored in favor of other Mover influences"),
 	ECVF_Cheat);
 
-static float ExcessiveLinearVelocitySquaredThreshold = 400.f * 400.f;
+static float ExcessiveLinearVelocitySquaredThreshold = 2000.f * 2000.f;
 FAutoConsoleVariableRef CVarExcessiveLinearSpeedSquaredThreshold(
 	TEXT("mover.debug.RootMotionAttributesExcessiveSpeedSq"),
 	ExcessiveLinearVelocitySquaredThreshold,
