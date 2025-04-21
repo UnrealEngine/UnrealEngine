@@ -103,7 +103,7 @@
 	<Property Name="bAllowParallelExecutor" Value="$(AllowParallelExecutor)" />
 
 	<!-- Option to include source code docs in the resulting installed engine build -->
-	<Option Name="IncludeDocs" Restrict="true|false" DefaultValue="true" Description="Include the source code docs in the resulting installed engine build"/>
+	<Option Name="IncludeDocs" Restrict="true|false" DefaultValue="false" Description="Include the source code docs in the resulting installed engine build"/>
 
 	<!-- The local output directory -->
 	<Property Name="LocalInstalledDir" Value="$(BuiltDirectory)/Windows"/>
