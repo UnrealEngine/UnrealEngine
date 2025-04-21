@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Stats/ThreadIdleStats.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <D3D11.h>
@@ -108,7 +109,11 @@ bool FReflexMaxTickRateHandler::HandleMaxTickRate(float DesiredMaxTickRate)
 			}
 
 			NvAPI_Status StatusSleep = NVAPI_OK;
-			StatusSleep = NvAPI_D3D_Sleep(static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice()));
+			IUnknown* const Unknown = static_cast<IUnknown*>(GDynamicRHI->RHIGetNativeDevice());
+			{
+				UE::Stats::FThreadIdleStats::FScopeIdle Scope;
+				StatusSleep = NvAPI_D3D_Sleep(Unknown);
+			}
 
 			return true;
 		}
