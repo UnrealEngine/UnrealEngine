@@ -45,17 +45,18 @@ EText3DExtensionResult UText3DDefaultCharacterExtension::PreRendererUpdate(EText
 	}
 
 	const FString FormattedTextStr = Text3DComponent->GetFormattedText().ToString();
+
 	const TArray<FText3DCharacterMetadata> TextCharacterMetadata = UE::Text3D::Utilities::GetCharacterMetadata(*TypeFaceEntry, FormattedTextStr);
 
 	AllocateTextCharacters(TextCharacterMetadata.Num());
 
-	for (TConstEnumerateRef<TObjectPtr<UText3DCharacterBase>> TextCharacter : EnumerateRange(TextCharacters))
+	for (TConstEnumerateRef<TObjectPtr<UText3DCharacterBase>> Character : EnumerateRange(TextCharacters))
 	{
-		const FText3DCharacterMetadata& Metadata = TextCharacterMetadata[TextCharacter.GetIndex()];
+		const FText3DCharacterMetadata& Metadata = TextCharacterMetadata[Character.GetIndex()];
 #if WITH_EDITORONLY_DATA
-		(*TextCharacter)->SetCharacter(FString::Printf(TEXT("%i - %c"), Metadata.TextIndex, FormattedTextStr[Metadata.TextIndex]));
+		(*Character)->SetCharacter(FString::Printf(TEXT("%c"), FormattedTextStr[Metadata.TextIndex]));
 #endif
-		(*TextCharacter)->SetCharacterMetadata(Metadata);
+		(*Character)->SetCharacterMetadata(Metadata);
 	}
 
 	return EText3DExtensionResult::Finished;

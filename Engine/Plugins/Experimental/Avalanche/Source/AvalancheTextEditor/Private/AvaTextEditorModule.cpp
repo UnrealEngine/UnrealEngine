@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTextEditorModule.h"
+
 #include "AvaInteractiveToolsDelegates.h"
 #include "AvaText3DComponent.h"
 #include "AvaTextActor.h"
@@ -9,7 +10,6 @@
 #include "ColorPicker/AvaViewportColorPickerActorClassRegistry.h"
 #include "ColorPicker/AvaViewportColorPickerAdapter.h"
 #include "DMObjectMaterialProperty.h"
-#include "DetailsView/AvaLinearGradientSettingsCustomization.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAvalancheComponentVisualizersModule.h"
 #include "IDynamicMaterialEditorModule.h"
@@ -20,10 +20,9 @@
 
 void FAvaTextEditorModule::StartupModule()
 {
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaTextEditorModule::PostEngineInit);
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAvaTextEditorModule::RegisterComponentVisualizers);
 
 	FAvaTextEditorCommands::Register();
-	RegisterCustomLayouts();
 
 	RegisterDynamicMaterialPropertyGenerator();
 
@@ -35,49 +34,15 @@ void FAvaTextEditorModule::ShutdownModule()
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 
 	FAvaTextEditorCommands::Unregister();
-
-	if (UObjectInitialized() && !IsEngineExitRequested())
-	{
-		UnregisterCustomLayouts();
-	}
-}
-
-void FAvaTextEditorModule::PostEngineInit()
-{
-	if (FSlateApplication::IsInitialized())
-	{
-		RegisterComponentVisualizers();
-	}
 }
 
 void FAvaTextEditorModule::RegisterComponentVisualizers()
 {
-	IAvalancheComponentVisualizersModule& AvaComponentVisualizerModule = IAvalancheComponentVisualizersModule::Get();
-
-	AvaComponentVisualizerModule.RegisterComponentVisualizer<UAvaText3DComponent, FAvaTextVisualizer>(&Visualizers);
-}
-
-void FAvaTextEditorModule::RegisterCustomLayouts()
-{
-	static FName PropertyEditor("PropertyEditor");
-
-	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditor);
-
-	// Text
-	PropertyModule.RegisterCustomPropertyTypeLayout(FAvaLinearGradientSettings::StaticStruct()->GetFName()
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAvaLinearGradientSettingsCustomization::MakeInstance));
-}
-
-void FAvaTextEditorModule::UnregisterCustomLayouts()
-{
-	static FName PropertyEditor("PropertyEditor");
-
-	if (FModuleManager::Get().IsModuleLoaded(PropertyEditor))
+	if (FSlateApplication::IsInitialized())
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditor);
+		IAvalancheComponentVisualizersModule& AvaComponentVisualizerModule = IAvalancheComponentVisualizersModule::Get();
 
-		// Text
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FAvaLinearGradientSettings::StaticStruct()->GetFName());
+		AvaComponentVisualizerModule.RegisterComponentVisualizer<UText3DComponent, FAvaTextVisualizer>(&Visualizers);
 	}
 }
 

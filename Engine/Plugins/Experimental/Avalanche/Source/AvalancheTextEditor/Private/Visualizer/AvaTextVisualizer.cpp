@@ -68,18 +68,21 @@ UActorComponent* FAvaTextVisualizer::GetEditedComponent() const
 
 TMap<UObject*, TArray<FProperty*>> FAvaTextVisualizer::GatherEditableProperties(UObject* InObject) const
 {
-	if (UAvaText3DComponent* Component = Cast<UAvaText3DComponent>(InObject))
+	if (const UText3DComponent* Component = Cast<UText3DComponent>(InObject))
 	{
-		return {{
-			Component,
-			{
-				HasMaxHeightProperty,
-				MaxWidthProperty,
-				HasMaxHeightProperty,
-				MaxHeightProperty,
-				ScaleProportionallyProperty
-			}
-		}};
+		if (UText3DDefaultLayoutExtension* DefaultLayoutExtension = Component->GetCastedLayoutExtension<UText3DDefaultLayoutExtension>())
+		{
+			return {{
+				DefaultLayoutExtension,
+				{
+					HasMaxHeightProperty,
+					MaxWidthProperty,
+					HasMaxHeightProperty,
+					MaxHeightProperty,
+					ScaleProportionallyProperty
+				}
+			}};
+		}
 	}
 
 	return {};
@@ -99,25 +102,25 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(MaxHeightProxy->Component.Get())))
+			if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(MaxHeightProxy->Component.Get())))
 			{
 				FScopedTransaction Transaction(LOCTEXT("ToggleText3DHasMaxHeight", "Toggle Text 3D Has Max Height"));
 
-				if (AActor* const Text3DActor = AvaTextComponent->GetOwner())
+				if (AActor* const Text3DActor = Text3DComponent->GetOwner())
 				{
 					Text3DActor->Modify();
-					AvaTextComponent->Modify();
+					Text3DComponent->Modify();
 
 					// If max height is off, we will toggle it on later.
-					if (!AvaTextComponent->HasMaxHeight() && AvaTextComponent->GetMaxHeight() == GetDefault<UAvaText3DComponent>()->GetMaxHeight())
+					if (!Text3DComponent->HasMaxHeight() && Text3DComponent->GetMaxHeight() == GetDefault<UText3DComponent>()->GetMaxHeight())
 					{
 						// Set a sensible default value
-						Bounds = GetComponentBounds(AvaTextComponent);
+						Bounds = GetComponentBounds(Text3DComponent);
 						float NewMaxHeight = (Bounds.Max.Z - Bounds.Min.Z) * 1.25f;
-						AvaTextComponent->SetMaxHeight(NewMaxHeight);
+						Text3DComponent->SetMaxHeight(NewMaxHeight);
 					}					
 
-					AvaTextComponent->SetHasMaxHeight(!AvaTextComponent->HasMaxHeight());
+					Text3DComponent->SetHasMaxHeight(!Text3DComponent->HasMaxHeight());
 				}
 			}
 
@@ -130,11 +133,11 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(MaxHeightHandleProxy->Component.Get())))
+			if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(MaxHeightHandleProxy->Component.Get())))
 			{
-				TextComponent = AvaTextComponent;
+				TextComponent = Text3DComponent;
 				bEditingHeight = true;
-				StartEditing(InViewportClient, AvaTextComponent);
+				StartEditing(InViewportClient, Text3DComponent);
 			}
 
 			return true;
@@ -146,25 +149,25 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(MaxWidthProxy->Component.Get())))
+			if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(MaxWidthProxy->Component.Get())))
 			{
 				FScopedTransaction Transaction(LOCTEXT("ToggleText3DHasMaxWidth", "Toggle Text 3D Has Max Width"));
 
-				if (AActor* const Text3DActor = AvaTextComponent->GetOwner())
+				if (AActor* const Text3DActor = Text3DComponent->GetOwner())
 				{
 					Text3DActor->Modify();
-					AvaTextComponent->Modify();
+					Text3DComponent->Modify();
 
 					// If max width is off, we will toggle it on later.
-					if (!AvaTextComponent->HasMaxWidth() && AvaTextComponent->GetMaxWidth() == GetDefault<UAvaText3DComponent>()->GetMaxWidth())
+					if (!Text3DComponent->HasMaxWidth() && Text3DComponent->GetMaxWidth() == GetDefault<UText3DComponent>()->GetMaxWidth())
 					{
 						// Set a sensible default value
-						Bounds = GetComponentBounds(AvaTextComponent);
+						Bounds = GetComponentBounds(Text3DComponent);
 						float NewMaxWidth = (Bounds.Max.Y - Bounds.Min.Y) * 1.25f;
-						AvaTextComponent->SetMaxWidth(NewMaxWidth);
+						Text3DComponent->SetMaxWidth(NewMaxWidth);
 					}
 
-					AvaTextComponent->SetHasMaxWidth(!AvaTextComponent->HasMaxWidth());
+					Text3DComponent->SetHasMaxWidth(!Text3DComponent->HasMaxWidth());
 				}
 			}
 
@@ -177,11 +180,11 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(MaxWidthHandleProxy->Component.Get())))
+			if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(MaxWidthHandleProxy->Component.Get())))
 			{
-				TextComponent = AvaTextComponent;
+				TextComponent = Text3DComponent;
 				bEditingWidth = true;
-				StartEditing(InViewportClient, AvaTextComponent);
+				StartEditing(InViewportClient, Text3DComponent);
 			}
 
 			return true;
@@ -193,15 +196,15 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(ScaleProportionallyProxy->Component.Get())))
+			if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(ScaleProportionallyProxy->Component.Get())))
 			{
 				FScopedTransaction Transaction(LOCTEXT("ToggleText3DScaleProportionally", "Toggle Text 3D Scale Proportionally"));
 
-				if (AActor* const Text3DActor = AvaTextComponent->GetOwner())
+				if (AActor* const Text3DActor = Text3DComponent->GetOwner())
 				{
 					Text3DActor->Modify();
-					AvaTextComponent->Modify();
-					AvaTextComponent->SetScaleProportionally(!AvaTextComponent->ScalesProportionally());
+					Text3DComponent->Modify();
+					Text3DComponent->SetScaleProportionally(!Text3DComponent->ScalesProportionally());
 				}
 			}
 			
@@ -222,13 +225,13 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(GradientStartHandleProxy->Component.Get())))
+			if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(GradientStartHandleProxy->Component.Get())))
 			{
-				TextComponent = AvaTextComponent;
+				TextComponent = Text3DComponent;
 				bEditingGradientRotation_StartHandle = true;
-				GradientEditBeginLocation_StartHandle = GetGradientStartHandleLocation(AvaTextComponent);
-				GradientEditBeginLocation_Center = GetGradientCenterHandleLocation(AvaTextComponent);
-				StartEditing(InViewportClient, AvaTextComponent);
+				GradientEditBeginLocation_StartHandle = GetGradientStartHandleLocation(Text3DComponent);
+				GradientEditBeginLocation_Center = GetGradientCenterHandleLocation(Text3DComponent);
+				StartEditing(InViewportClient, Text3DComponent);
 			}
 
 			return true;
@@ -240,13 +243,13 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(GradientEndHandleProxy->Component.Get())))
+			if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(GradientEndHandleProxy->Component.Get())))
 			{
-				TextComponent = AvaTextComponent;
+				TextComponent = Text3DComponent;
 				bEditingGradientRotation_EndHandle = true;
-				GradientEditBeginLocation_EndHandle = GetGradientEndHandleLocation(AvaTextComponent);
-				GradientEditBeginLocation_Center = GetGradientCenterHandleLocation(AvaTextComponent);
-				StartEditing(InViewportClient, AvaTextComponent);
+				GradientEditBeginLocation_EndHandle = GetGradientEndHandleLocation(Text3DComponent);
+				GradientEditBeginLocation_Center = GetGradientCenterHandleLocation(Text3DComponent);
+				StartEditing(InViewportClient, Text3DComponent);
 			}
 
 			return true;
@@ -258,11 +261,11 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(GradientCenterHandleProxy->Component.Get())))
+			if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(GradientCenterHandleProxy->Component.Get())))
 			{
-				TextComponent = AvaTextComponent;
+				TextComponent = Text3DComponent;
 				bEditingGradientOffset = true;
-				StartEditing(InViewportClient, AvaTextComponent);
+				StartEditing(InViewportClient, Text3DComponent);
 			}
 
 			return true;
@@ -274,11 +277,11 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(GradientSmoothnessHandleProxy->Component.Get())))
+			if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(GradientSmoothnessHandleProxy->Component.Get())))
 			{
-				TextComponent = AvaTextComponent;
+				TextComponent = Text3DComponent;
 				bEditingGradientSmoothness = true;
-				StartEditing(InViewportClient, AvaTextComponent);
+				StartEditing(InViewportClient, Text3DComponent);
 				return true;
 			}			
 		}
@@ -289,11 +292,11 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 		{
 			EndEditing();
 
-			if (UAvaText3DComponent* AvaTextComponent = Cast<UAvaText3DComponent>(const_cast<UActorComponent*>(KerningHandleProxy->Component.Get())))
+			if (UText3DComponent* Text3DComponent = Cast<UText3DComponent>(const_cast<UActorComponent*>(KerningHandleProxy->Component.Get())))
 			{
-				TextComponent = AvaTextComponent;
+				TextComponent = Text3DComponent;
 				EditingKerningIndex = KerningHandleProxy->Index;
-				StartEditing(InViewportClient, AvaTextComponent);
+				StartEditing(InViewportClient, Text3DComponent);
 				return true;
 			}			
 		}
@@ -302,56 +305,56 @@ bool FAvaTextVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewportCl
 	return false;
 }
 
-FVector FAvaTextVisualizer::GetGradientSmoothnessHandleLocation(const UAvaText3DComponent* InAvaTextComponent) const
+FVector FAvaTextVisualizer::GetGradientSmoothnessHandleLocation(const UText3DComponent* InTextComponent) const
 {
 	using namespace UE::Ava::Private;
 	
-	return GetGradientCenterHandleLocation(InAvaTextComponent) + FVector(0, FTextVisualizerStatics::GradientSmoothnessHandleOffset, 0);
+	return GetGradientCenterHandleLocation(InTextComponent) + FVector(0, FTextVisualizerStatics::GradientSmoothnessHandleOffset, 0);
 }
 
 bool FAvaTextVisualizer::GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const
 {
-	if (const UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+	if (const UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 	{
 		if (bEditingWidth)
 		{
-			OutLocation = GetWidthHandleLocation(AvaTextComponent);
+			OutLocation = GetWidthHandleLocation(Text3DComponent);
 			return true;
 		}
 
 		if (bEditingHeight)
 		{
-			OutLocation = GetHeightHandleLocation(AvaTextComponent);
+			OutLocation = GetHeightHandleLocation(Text3DComponent);
 			return true;
 		}
 
 		if (bEditingGradientRotation_StartHandle)
 		{
-			OutLocation = GetGradientStartHandleLocation(AvaTextComponent);
+			OutLocation = GetGradientStartHandleLocation(Text3DComponent);
 			return true;
 		}
 		
 		if (bEditingGradientRotation_EndHandle)
 		{
-			OutLocation = GetGradientEndHandleLocation(AvaTextComponent);
+			OutLocation = GetGradientEndHandleLocation(Text3DComponent);
 			return true;
 		}
 		
 		if (bEditingGradientOffset)
 		{
-			OutLocation = GetGradientCenterHandleLocation(AvaTextComponent);
+			OutLocation = GetGradientCenterHandleLocation(Text3DComponent);
 			return true;
 		}
 
 		if (bEditingGradientSmoothness)
 		{
-			OutLocation = GetGradientSmoothnessHandleLocation(AvaTextComponent);
+			OutLocation = GetGradientSmoothnessHandleLocation(Text3DComponent);
 			return true;
 		}
 
 		if (EditingKerningIndex != INDEX_NONE)
 		{
-			OutLocation = GetKerningHandleLocation(AvaTextComponent, EditingKerningIndex);
+			OutLocation = GetKerningHandleLocation(Text3DComponent, EditingKerningIndex);
 			return true;
 		}
 	}
@@ -461,7 +464,7 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 	
 	if (bEditingWidth)
 	{
-		if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+		if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 		{
 			if (GetViewportWidgetMode(InViewportClient) == UE::Widget::WM_Translate)
 			{
@@ -469,7 +472,7 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 				{
 					float MaxWidth = InitialMaxWidth;
 
-					switch (AvaTextComponent->GetHorizontalAlignment())
+					switch (Text3DComponent->GetHorizontalAlignment())
 					{
 						case EText3DHorizontalTextAlignment::Left:
 							MaxWidth += InAccumulatedTranslation.Y;
@@ -491,11 +494,11 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 						bHasBeenModified = true;
 					}
 
-					if (AActor* const Text3DActor = AvaTextComponent->GetOwner())
+					if (AActor* const Text3DActor = Text3DComponent->GetOwner())
 					{
 						Text3DActor->Modify();
-						AvaTextComponent->Modify();
-						AvaTextComponent->SetMaxWidth(MaxWidth);
+						Text3DComponent->Modify();
+						Text3DComponent->SetMaxWidth(MaxWidth);
 					}
 
 					return true;
@@ -508,7 +511,7 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 	}
 	else if (bEditingHeight)
 	{
-		if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+		if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 		{
 			if (GetViewportWidgetMode(InViewportClient) == UE::Widget::WM_Translate)
 			{
@@ -516,7 +519,7 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 				{
 					float MaxHeight = InitialMaxHeight;
 
-					switch (AvaTextComponent->GetVerticalAlignment())
+					switch (Text3DComponent->GetVerticalAlignment())
 					{
 						case EText3DVerticalTextAlignment::FirstLine:
 							MaxHeight += InAccumulatedTranslation.Z / TopHeightFraction;
@@ -542,11 +545,11 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 						bHasBeenModified = true;
 					}
 
-					if (AActor* const Text3DActor = AvaTextComponent->GetOwner())
+					if (AActor* const Text3DActor = Text3DComponent->GetOwner())
 					{
 						Text3DActor->Modify();
-						AvaTextComponent->Modify();
-						AvaTextComponent->SetMaxHeight(MaxHeight);
+						Text3DComponent->Modify();
+						Text3DComponent->SetMaxHeight(MaxHeight);
 					}
 
 					return true;
@@ -559,7 +562,7 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 	}
 	else if (bEditingGradientRotation_EndHandle || bEditingGradientRotation_StartHandle)
 	{
-		if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+		if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 		{
 			if (GetViewportWidgetMode(InViewportClient) == UE::Widget::WM_Translate)
 			{
@@ -591,7 +594,7 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 						bHasBeenModified = true;
 					}
 					
-					if (UText3DDefaultMaterialExtension* MaterialExtension = AvaTextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
+					if (UText3DDefaultMaterialExtension* MaterialExtension = Text3DComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 					{
 						MaterialExtension->Modify();
 						MaterialExtension->SetGradientRotation(GradientRot);
@@ -606,14 +609,14 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 	}
 	else if (bEditingGradientOffset)
 	{
-		if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+		if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 		{
 			if (GetViewportWidgetMode(InViewportClient) == UE::Widget::WM_Translate)
 			{
 				if (GetViewportWidgetAxisList(InViewportClient) & EAxisList::YZ)
 				{
-					const AActor* Text3DActor = AvaTextComponent->GetOwner();
-					UText3DDefaultMaterialExtension* MaterialExtension = AvaTextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>();
+					const AActor* Text3DActor = Text3DComponent->GetOwner();
+					UText3DDefaultMaterialExtension* MaterialExtension = Text3DComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>();
 
 					if (Text3DActor && MaterialExtension)
 					{
@@ -649,13 +652,13 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 	}
 	else if (bEditingGradientSmoothness)
 	{
-		if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+		if (UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 		{
 			if (GetViewportWidgetMode(InViewportClient) == UE::Widget::WM_Scale)
 			{
 				if (GetViewportWidgetAxisList(InViewportClient) & EAxisList::Z)
 				{
-					if (UText3DDefaultMaterialExtension* MaterialExtension = AvaTextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
+					if (UText3DDefaultMaterialExtension* MaterialExtension = Text3DComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 					{
 						MaterialExtension->SetFlags(RF_Transactional);
 						MaterialExtension->Modify();
@@ -683,13 +686,13 @@ bool FAvaTextVisualizer::HandleInputDeltaInternal(FEditorViewportClient* InViewp
 	}
 	else if (EditingKerningIndex != INDEX_NONE)
 	{
-		if (const UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+		if (const UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 		{
 			if (GetViewportWidgetMode(InViewportClient) == UE::Widget::WM_Translate)
 			{
 				if (GetViewportWidgetAxisList(InViewportClient) & EAxisList::Y)
 				{
-					if (UText3DDefaultCharacter* Character = AvaTextComponent->GetCastedCharacter<UText3DDefaultCharacter>(EditingKerningIndex))
+					if (UText3DDefaultCharacter* Character = Text3DComponent->GetCastedCharacter<UText3DDefaultCharacter>(EditingKerningIndex))
 					{
 						Character->SetFlags(RF_Transactional);
 						Character->Modify();
@@ -720,12 +723,12 @@ void FAvaTextVisualizer::TrackingStopped(FEditorViewportClient* InViewportClient
 {
 	if (bEditingGradientRotation_EndHandle || bEditingGradientRotation_StartHandle)
 	{
-		if (const UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(GetEditedComponent()))
+		if (const UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(GetEditedComponent()))
 		{
 			// handles positions need to be refreshed every time we release the mouse, so that clockwise vs. counterclockwise interaction works properly
-			GradientEditBeginLocation_StartHandle = GetGradientStartHandleLocation(AvaTextComponent);
-			GradientEditBeginLocation_EndHandle = GetGradientEndHandleLocation(AvaTextComponent);
-			GradientEditBeginLocation_Center = GetGradientCenterHandleLocation(AvaTextComponent);
+			GradientEditBeginLocation_StartHandle = GetGradientStartHandleLocation(Text3DComponent);
+			GradientEditBeginLocation_EndHandle = GetGradientEndHandleLocation(Text3DComponent);
+			GradientEditBeginLocation_Center = GetGradientCenterHandleLocation(Text3DComponent);
 		}
 	}
 
@@ -742,49 +745,49 @@ bool FAvaTextVisualizer::ResetValue(FEditorViewportClient* InViewportClient, HHi
 		return Super::ResetValue(InViewportClient, HitProxy);
 	}
 
-	UAvaText3DComponent* AvaTextComponent = TextComponent.Get();
+	UText3DComponent* Text3DComponent = TextComponent.Get();
 
-	if (!AvaTextComponent)
+	if (!Text3DComponent)
 	{
 		return Super::ResetValue(InViewportClient, HitProxy);
 	}
 
-	AvaTextComponent->SetFlags(RF_Transactional);
+	Text3DComponent->SetFlags(RF_Transactional);
 
 	if (HitProxy->IsA(HAvaTextMaxTextWidthProxy::StaticGetType()))
 	{
 		FScopedTransaction Transaction(NSLOCTEXT("AvaText3DVisualizer", "VisualizerResetValue", "Visualizer Reset Value"));
-		AvaTextComponent->Modify();
+		Text3DComponent->Modify();
 
-		AvaTextComponent->SetHasMaxWidth(false);
-		AvaTextComponent->SetMaxWidth(GetDefault<UText3DDefaultLayoutExtension>()->GetMaxWidth());
+		Text3DComponent->SetHasMaxWidth(false);
+		Text3DComponent->SetMaxWidth(GetDefault<UText3DDefaultLayoutExtension>()->GetMaxWidth());
 
-		FAvaVisualizerBase::NotifyPropertyModified(AvaTextComponent, MaxWidthProperty, EPropertyChangeType::ValueSet);
+		FAvaVisualizerBase::NotifyPropertyModified(Text3DComponent, MaxWidthProperty, EPropertyChangeType::ValueSet);
 	}
 	else if (HitProxy->IsA(HAvaTextMaxTextHeightProxy::StaticGetType()))
 	{
 		FScopedTransaction Transaction(NSLOCTEXT("AvaTextVisualizer", "VisualizerResetValue", "Visualizer Reset Value"));
-		AvaTextComponent->Modify();
+		Text3DComponent->Modify();
 
-		AvaTextComponent->SetHasMaxHeight(false);
-		AvaTextComponent->SetMaxHeight(GetDefault<UText3DDefaultLayoutExtension>()->GetMaxHeight());
+		Text3DComponent->SetHasMaxHeight(false);
+		Text3DComponent->SetMaxHeight(GetDefault<UText3DDefaultLayoutExtension>()->GetMaxHeight());
 
-		FAvaVisualizerBase::NotifyPropertyModified(AvaTextComponent, MaxHeightProperty, EPropertyChangeType::ValueSet);
+		FAvaVisualizerBase::NotifyPropertyModified(Text3DComponent, MaxHeightProperty, EPropertyChangeType::ValueSet);
 	}
 	else if (HitProxy->IsA(HAvaTextScaleProportionallyProxy::StaticGetType()))
 	{
 		FScopedTransaction Transaction(NSLOCTEXT("AvaTextVisualizer", "VisualizerResetValue", "Visualizer Reset Value"));
-		AvaTextComponent->Modify();
+		Text3DComponent->Modify();
 
-		AvaTextComponent->SetScaleProportionally(false);
+		Text3DComponent->SetScaleProportionally(false);
 
-		FAvaVisualizerBase::NotifyPropertyModified(AvaTextComponent, ScaleProportionallyProperty, EPropertyChangeType::ValueSet);
+		FAvaVisualizerBase::NotifyPropertyModified(Text3DComponent, ScaleProportionallyProperty, EPropertyChangeType::ValueSet);
 	}
 	else if (HitProxy->IsA(HAvaTextCharacterKerningHandleProxy::StaticGetType()))
 	{
 		FScopedTransaction Transaction(NSLOCTEXT("AvaTextVisualizer", "VisualizerResetValue", "Visualizer Reset Value"));
 
-		if (UText3DDefaultCharacter* Character = AvaTextComponent->GetCastedCharacter<UText3DDefaultCharacter>(EditingKerningIndex))
+		if (UText3DDefaultCharacter* Character = Text3DComponent->GetCastedCharacter<UText3DDefaultCharacter>(EditingKerningIndex))
 		{
 			Character->Modify();
 			const UText3DDefaultCharacter* CDO = GetDefault<UText3DDefaultCharacter>();
@@ -889,13 +892,13 @@ FVector FAvaTextVisualizer::GetHeightHandleLocation(const UText3DComponent* InTe
 	return IconLocation;
 }
 
-void FAvaTextVisualizer::GetTextActorGradientControlsLocations(const UAvaText3DComponent* InAvaTextComponent, FVector& OutGradientCenterLocation, FVector& OutGradientStartLocation, FVector& OutGradientEndLocation) const
+void FAvaTextVisualizer::GetTextActorGradientControlsLocations(const UText3DComponent* InTextComponent, FVector& OutGradientCenterLocation, FVector& OutGradientStartLocation, FVector& OutGradientEndLocation) const
 {
 	using namespace UE::Ava::Private;
-	if (IsValid(InAvaTextComponent))
+	if (IsValid(InTextComponent))
 	{
-		const AActor* const Text3DActor = InAvaTextComponent->GetOwner();
-		const UText3DDefaultMaterialExtension* MaterialExtension = InAvaTextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>();
+		const AActor* const Text3DActor = InTextComponent->GetOwner();
+		const UText3DDefaultMaterialExtension* MaterialExtension = InTextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>();
 
 		if (Text3DActor && MaterialExtension)
 		{
@@ -919,9 +922,9 @@ void FAvaTextVisualizer::GetTextActorGradientControlsLocations(const UAvaText3DC
 	}
 }
 
-FVector FAvaTextVisualizer::GetGradientEndHandleLocation(const UAvaText3DComponent* InAvaTextComponent) const
+FVector FAvaTextVisualizer::GetGradientEndHandleLocation(const UText3DComponent* InTextComponent) const
 {
-	if (IsValid(InAvaTextComponent))
+	if (IsValid(InTextComponent))
 	{
 		FVector GradientCenter;
 		FVector GradientStart;
@@ -935,9 +938,9 @@ FVector FAvaTextVisualizer::GetGradientEndHandleLocation(const UAvaText3DCompone
 	return FVector::Zero();
 }
 
-FVector FAvaTextVisualizer::GetGradientCenterHandleLocation(const UAvaText3DComponent* InAvaTextComponent) const
+FVector FAvaTextVisualizer::GetGradientCenterHandleLocation(const UText3DComponent* InTextComponent) const
 {
-	if (IsValid(InAvaTextComponent))
+	if (IsValid(InTextComponent))
 	{
 		FVector GradientCenter;
 		FVector GradientStart;
@@ -951,9 +954,9 @@ FVector FAvaTextVisualizer::GetGradientCenterHandleLocation(const UAvaText3DComp
 	return FVector::Zero();
 }
 
-FVector FAvaTextVisualizer::GetGradientStartHandleLocation(const UAvaText3DComponent* InAvaTextComponent) const
+FVector FAvaTextVisualizer::GetGradientStartHandleLocation(const UText3DComponent* InTextComponent) const
 {
-	if (IsValid(InAvaTextComponent))
+	if (IsValid(InTextComponent))
 	{
 		FVector GradientCenter;
 		FVector GradientStart;
@@ -967,7 +970,7 @@ FVector FAvaTextVisualizer::GetGradientStartHandleLocation(const UAvaText3DCompo
 	return FVector::Zero();
 }
 
-FVector FAvaTextVisualizer::GetKerningHandleLocation(const UAvaText3DComponent* InTextComponent, int32 InIndex) const
+FVector FAvaTextVisualizer::GetKerningHandleLocation(const UText3DComponent* InTextComponent, int32 InIndex) const
 {
 	if (IsValid(InTextComponent))
 	{
@@ -980,7 +983,7 @@ FVector FAvaTextVisualizer::GetKerningHandleLocation(const UAvaText3DComponent* 
 				CharacterLocation *= LayoutExtension->GetTextScale();
 			}
 
-			return InTextComponent->GetComponentTransform().TransformPositionNoScale(CharacterLocation);
+			return InTextComponent->GetComponentTransform().TransformPosition(CharacterLocation);
 		}
 	}
 
@@ -1001,53 +1004,53 @@ void FAvaTextVisualizer::DrawVisualizationNotEditing(const UActorComponent* InCo
 {
 	Super::DrawVisualizationNotEditing(InComponent, InView, InPDI, InOutIconIndex);
 
-	const UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(InComponent);
+	const UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(InComponent);
 
-	if (!AvaTextComponent)
+	if (!Text3DComponent)
 	{
 		return;
 	}
 	
-	StoreTextMetrics(AvaTextComponent);
+	StoreTextMetrics(Text3DComponent);
 
-	DrawMaxTextSizeVisualization(AvaTextComponent, InView, InPDI);
+	DrawMaxTextSizeVisualization(Text3DComponent, InView, InPDI);
 
-	DrawMaxTextWidthButton(AvaTextComponent, InView, InPDI, InOutIconIndex, AvaTextComponent->HasMaxWidth() ? Enabled : Disabled);
+	DrawMaxTextWidthButton(Text3DComponent, InView, InPDI, InOutIconIndex, Text3DComponent->HasMaxWidth() ? Enabled : Disabled);
 	++InOutIconIndex;
 
-	DrawMaxTextHeightButton(AvaTextComponent, InView, InPDI, InOutIconIndex, AvaTextComponent->HasMaxHeight() ? Enabled : Disabled);
+	DrawMaxTextHeightButton(Text3DComponent, InView, InPDI, InOutIconIndex, Text3DComponent->HasMaxHeight() ? Enabled : Disabled);
 	++InOutIconIndex;
 
-	DrawScaleProportionallyButton(AvaTextComponent, InView, InPDI, InOutIconIndex, AvaTextComponent->ScalesProportionally() ? Enabled : Disabled);
+	DrawScaleProportionallyButton(Text3DComponent, InView, InPDI, InOutIconIndex, Text3DComponent->ScalesProportionally() ? Enabled : Disabled);
 	++InOutIconIndex;
 
-	if (AvaTextComponent->HasMaxWidth())
+	if (Text3DComponent->HasMaxWidth())
 	{
-		DrawMaxTextWidthHandle(AvaTextComponent, InView, InPDI, Inactive);
+		DrawMaxTextWidthHandle(Text3DComponent, InView, InPDI, Inactive);
 	}
 
-	if (AvaTextComponent->HasMaxHeight())
+	if (Text3DComponent->HasMaxHeight())
 	{
-		DrawMaxTextHeightHandle(AvaTextComponent, InView, InPDI, Inactive);
+		DrawMaxTextHeightHandle(Text3DComponent, InView, InPDI, Inactive);
 	}
 	
-	if (const UText3DDefaultMaterialExtension* MaterialExtension = AvaTextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
+	if (const UText3DDefaultMaterialExtension* MaterialExtension = Text3DComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 	{
 		if (MaterialExtension->GetStyle() == EText3DMaterialStyle::Gradient)
 		{
-			DrawEditGradientButton(AvaTextComponent, InView, InPDI, InOutIconIndex, bShowGradientControls ? Enabled : Disabled);
+			DrawEditGradientButton(Text3DComponent, InView, InPDI, InOutIconIndex, bShowGradientControls ? Enabled : Disabled);
 
 			if (bShowGradientControls)
 			{
-				DrawGradientHandles(AvaTextComponent, InView, InPDI);
+				DrawGradientHandles(Text3DComponent, InView, InPDI);
 			}
 		}
 	}
 
-	AvaTextComponent->ForEachCharacter([this, AvaTextComponent, InView, InPDI](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16)
+	Text3DComponent->ForEachCharacter([this, Text3DComponent, InView, InPDI](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16)
 	{
-		const FVector CharacterLocation = GetKerningHandleLocation(AvaTextComponent, InIndex);
-		DrawCharacterKerningHandle(AvaTextComponent, InView, InPDI, CharacterLocation, InIndex, Inactive);
+		const FVector CharacterLocation = GetKerningHandleLocation(Text3DComponent, InIndex);
+		DrawCharacterKerningHandle(Text3DComponent, InView, InPDI, CharacterLocation, InIndex, Inactive);
 	});
 }
 
@@ -1056,34 +1059,34 @@ void FAvaTextVisualizer::DrawVisualizationEditing(const UActorComponent* InCompo
 {
 	Super::DrawVisualizationNotEditing(InComponent, InView, InPDI, InOutIconIndex);
 
-	const UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(InComponent);
+	const UText3DComponent* const Text3DComponent = Cast<UText3DComponent>(InComponent);
 
-	if (!AvaTextComponent)
+	if (!Text3DComponent)
 	{
 		return;
 	}
 
-	StoreTextMetrics(AvaTextComponent);
+	StoreTextMetrics(Text3DComponent);
 
-	DrawMaxTextSizeVisualization(AvaTextComponent, InView, InPDI);
+	DrawMaxTextSizeVisualization(Text3DComponent, InView, InPDI);
 
 	if (bEditingWidth)
 	{
-		DrawMaxTextWidthButton(AvaTextComponent, InView, InPDI, InOutIconIndex, AvaTextComponent->HasMaxWidth() ? Enabled : Disabled);
-		DrawMaxTextWidthHandle(AvaTextComponent, InView, InPDI, Inactive);
+		DrawMaxTextWidthButton(Text3DComponent, InView, InPDI, InOutIconIndex, Text3DComponent->HasMaxWidth() ? Enabled : Disabled);
+		DrawMaxTextWidthHandle(Text3DComponent, InView, InPDI, Inactive);
 		++InOutIconIndex;
 	}
 	
 	if (bEditingHeight)
 	{
-		DrawMaxTextHeightButton(AvaTextComponent, InView, InPDI, InOutIconIndex, AvaTextComponent->HasMaxHeight() ? Enabled : Disabled);
-		DrawMaxTextHeightHandle(AvaTextComponent, InView, InPDI, Inactive);
+		DrawMaxTextHeightButton(Text3DComponent, InView, InPDI, InOutIconIndex, Text3DComponent->HasMaxHeight() ? Enabled : Disabled);
+		DrawMaxTextHeightHandle(Text3DComponent, InView, InPDI, Inactive);
 		++InOutIconIndex;
 	}
 
 	if (bEditingWidth || bEditingHeight)
 	{
-		DrawScaleProportionallyButton(AvaTextComponent, InView, InPDI, InOutIconIndex, AvaTextComponent->ScalesProportionally() ? Enabled : Disabled);
+		DrawScaleProportionallyButton(Text3DComponent, InView, InPDI, InOutIconIndex, Text3DComponent->ScalesProportionally() ? Enabled : Disabled);
 		++InOutIconIndex;
 	}
 
@@ -1093,12 +1096,12 @@ void FAvaTextVisualizer::DrawVisualizationEditing(const UActorComponent* InCompo
 		{
 			if (MaterialExtension->GetStyle() == EText3DMaterialStyle::Gradient)
 			{
-				DrawEditGradientButton(AvaTextComponent, InView, InPDI, InOutIconIndex, bShowGradientControls ? Enabled : Disabled);
+				DrawEditGradientButton(Text3DComponent, InView, InPDI, InOutIconIndex, bShowGradientControls ? Enabled : Disabled);
 				++InOutIconIndex;
 
 				if (bShowGradientControls)
 				{
-					DrawGradientHandles(AvaTextComponent, InView, InPDI);
+					DrawGradientHandles(Text3DComponent, InView, InPDI);
 				}
 			}
 		}
@@ -1106,10 +1109,10 @@ void FAvaTextVisualizer::DrawVisualizationEditing(const UActorComponent* InCompo
 
 	if (EditingKerningIndex != INDEX_NONE)
 	{
-		AvaTextComponent->ForEachCharacter([this, AvaTextComponent, InView, InPDI](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16)
+		Text3DComponent->ForEachCharacter([this, Text3DComponent, InView, InPDI](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16)
 		{
-			const FVector CharacterLocation = GetKerningHandleLocation(AvaTextComponent, InIndex);
-			DrawCharacterKerningHandle(AvaTextComponent, InView, InPDI, CharacterLocation, InIndex, InIndex == EditingKerningIndex ? Active : Inactive);
+			const FVector CharacterLocation = GetKerningHandleLocation(Text3DComponent, InIndex);
+			DrawCharacterKerningHandle(Text3DComponent, InView, InPDI, CharacterLocation, InIndex, InIndex == EditingKerningIndex ? Active : Inactive);
 		});
 	}
 }
@@ -1208,10 +1211,10 @@ bool FAvaTextVisualizer::DrawGradientSmoothnessHandle(const UText3DComponent* In
 	return false;
 }
 
-void FAvaTextVisualizer::DrawGradientHandles(const UAvaText3DComponent* InAvaTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI) const
+void FAvaTextVisualizer::DrawGradientHandles(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI) const
 {
 	using namespace UE::Ava::Private;
-	if (!InAvaTextComponent)
+	if (!InTextComponent)
 	{
 		return;
 	}
@@ -1220,18 +1223,18 @@ void FAvaTextVisualizer::DrawGradientHandles(const UAvaText3DComponent* InAvaTex
 	FVector GradientLineStart;
 	FVector GradientLineEnd;
 
-	GetTextActorGradientControlsLocations(InAvaTextComponent, GradientCenter, GradientLineStart, GradientLineEnd);
+	GetTextActorGradientControlsLocations(InTextComponent, GradientCenter, GradientLineStart, GradientLineEnd);
 	
 	InPDI->DrawLine(GradientLineStart, GradientLineEnd, FLinearColor::White,SDPG_Foreground );
 
 	if (UText3DDefaultMaterialExtension* MaterialExtension = TextComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 	{
-		DrawGradientLineStartHandle(InAvaTextComponent, InView, InPDI, GradientLineStart, MaterialExtension->GetGradientColorB());
-		DrawGradientLineEndHandle(InAvaTextComponent, InView, InPDI, GradientLineEnd, MaterialExtension->GetGradientColorA());
+		DrawGradientLineStartHandle(InTextComponent, InView, InPDI, GradientLineStart, MaterialExtension->GetGradientColorB());
+		DrawGradientLineEndHandle(InTextComponent, InView, InPDI, GradientLineEnd, MaterialExtension->GetGradientColorA());
 	}
 
-	DrawGradientCenterHandle(InAvaTextComponent, InView, InPDI, GradientCenter);
-	DrawGradientSmoothnessHandle(InAvaTextComponent, InView, InPDI, GradientCenter + FVector(0, FTextVisualizerStatics::GradientSmoothnessHandleOffset, 0));
+	DrawGradientCenterHandle(InTextComponent, InView, InPDI, GradientCenter);
+	DrawGradientSmoothnessHandle(InTextComponent, InView, InPDI, GradientCenter + FVector(0, FTextVisualizerStatics::GradientSmoothnessHandleOffset, 0));
 	
 }
 
@@ -1451,12 +1454,12 @@ void FAvaTextVisualizer::DrawMaxTextHeightHandle(const UText3DComponent* InTextC
 	InPDI->SetHitProxy(nullptr);
 }
 
-void FAvaTextVisualizer::DrawGradientLineStartHandle(const UAvaText3DComponent* InAvaTextComponent, const FSceneView* InView, 
+void FAvaTextVisualizer::DrawGradientLineStartHandle(const UText3DComponent* InTextComponent, const FSceneView* InView, 
 	FPrimitiveDrawInterface* InPDI, const FVector& InLocation, const FLinearColor& InColor) const
 {
 	static constexpr float BaseSize = 1.5f;
 
-	if (!InAvaTextComponent)
+	if (!InTextComponent)
 	{
 		return;
 	}
@@ -1472,9 +1475,9 @@ void FAvaTextVisualizer::DrawGradientLineStartHandle(const UAvaText3DComponent* 
 	const float IconSize = BaseSize * GetIconSizeScale(InView, IconLocation);
 
 	// in case gradient center handle is on top of this handle, or almost on top of it, don't enable interaction
-	if (FVector::Distance(InLocation, GetGradientCenterHandleLocation(InAvaTextComponent)) > BaseSize/2.0)
+	if (FVector::Distance(InLocation, GetGradientCenterHandleLocation(InTextComponent)) > BaseSize/2.0)
 	{
-		InPDI->SetHitProxy(new HAvaTextGradientLineStartHandleProxy(InAvaTextComponent));
+		InPDI->SetHitProxy(new HAvaTextGradientLineStartHandleProxy(InTextComponent));
 	}
 	
 	InPDI->DrawSprite(IconLocation, IconSize, IconSize, UVSprite->GetResource(), InColor,
@@ -1482,12 +1485,12 @@ void FAvaTextVisualizer::DrawGradientLineStartHandle(const UAvaText3DComponent* 
 	InPDI->SetHitProxy(nullptr);
 }
 
-void FAvaTextVisualizer::DrawGradientLineEndHandle(const UAvaText3DComponent* InAvaTextComponent, const FSceneView* InView, 
+void FAvaTextVisualizer::DrawGradientLineEndHandle(const UText3DComponent* InTextComponent, const FSceneView* InView, 
 	FPrimitiveDrawInterface* InPDI, const FVector& InLocation, const FLinearColor& InColor) const
 {
 	static constexpr float BaseSize = 1.5f;
 
-	if (!InAvaTextComponent)
+	if (!InTextComponent)
 	{
 		return;
 	}
@@ -1503,9 +1506,9 @@ void FAvaTextVisualizer::DrawGradientLineEndHandle(const UAvaText3DComponent* In
 	const float IconSize = BaseSize * GetIconSizeScale(InView, IconLocation);
 
 	// in case gradient center handle is on top of this handle, or almost on top of it, don't enable interaction
-	if (FVector::Distance(InLocation, GetGradientCenterHandleLocation(InAvaTextComponent)) > BaseSize/2.0)
+	if (FVector::Distance(InLocation, GetGradientCenterHandleLocation(InTextComponent)) > BaseSize/2.0)
 	{
-		InPDI->SetHitProxy(new HAvaTextGradientLineEndHandleProxy(InAvaTextComponent));
+		InPDI->SetHitProxy(new HAvaTextGradientLineEndHandleProxy(InTextComponent));
 	}
 	
 	InPDI->DrawSprite(IconLocation, IconSize, IconSize, UVSprite->GetResource(), InColor,
@@ -1513,7 +1516,7 @@ void FAvaTextVisualizer::DrawGradientLineEndHandle(const UAvaText3DComponent* In
 	InPDI->SetHitProxy(nullptr);
 }
 
-void FAvaTextVisualizer::DrawCharacterKerningHandle(const UAvaText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
+void FAvaTextVisualizer::DrawCharacterKerningHandle(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
 	const FVector& InLocation, uint16 InCharacterIndex, const FLinearColor& InColor) const
 {
 	static constexpr float BaseSize = 1.f;

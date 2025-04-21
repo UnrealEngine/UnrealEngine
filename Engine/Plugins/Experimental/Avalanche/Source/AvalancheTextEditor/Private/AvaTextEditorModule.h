@@ -25,12 +25,7 @@ public:
 private:
 	TArray<TSharedPtr<FComponentVisualizer>> Visualizers;
 
-	void PostEngineInit();
-
 	void RegisterComponentVisualizers();
-
-	void RegisterCustomLayouts();
-	void UnregisterCustomLayouts();
 
 	void RegisterDynamicMaterialPropertyGenerator();
 };

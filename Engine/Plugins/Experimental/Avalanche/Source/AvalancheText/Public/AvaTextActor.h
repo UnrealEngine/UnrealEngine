@@ -9,7 +9,10 @@
 class UText3DCharacterTransform;
 struct FAvaColorChangeData;
 
-UCLASS(MinimalAPI, ClassGroup = (Text3D), DisplayName = "Motion Design Text", meta = (ComponentWrapperClass))
+/**
+ * This actor is getting replaced by AText3DActor, do not use anymore
+ */
+UCLASS(MinimalAPI, NotPlaceable, ClassGroup = (Text3D), DisplayName = "Motion Design Text", meta = (ComponentWrapperClass))
 class AAvaTextActor : public AActor
 {
 	GENERATED_BODY()

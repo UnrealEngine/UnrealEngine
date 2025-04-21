@@ -53,8 +53,9 @@ public:
 		return UpdatePriority;
 	}
 
+	TEXT3D_API UText3DComponent* GetText3DComponent() const;
+
 protected:
-	UText3DComponent* GetText3DComponent() const;
 	void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false) const;
 
 private:

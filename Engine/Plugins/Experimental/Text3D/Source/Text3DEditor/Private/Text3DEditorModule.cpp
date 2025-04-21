@@ -3,14 +3,18 @@
 #include "Text3DEditorModule.h"
 
 #include "Commands/Text3DEditorFontSelectorCommands.h"
+#include "Customizations/Text3DEditorCharacterPropertyTypeCustomization.h"
 #include "Customizations/Text3DEditorFontPropertyTypeCustomization.h"
 #include "Customizations/Text3DEditorHorizontalPropertyTypeCustomization.h"
 #include "Customizations/Text3DEditorVerticalPropertyTypeCustomization.h"
+#include "Customizations/Text3DEditorTextComponentDetailCustomization.h"
 #include "Engine/Font.h"
+#include "Extensions/Text3DDefaultCharacterExtension.h"
 #include "Logs/Text3DEditorLogs.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Styles/Text3DEditorStyle.h"
+#include "Text3DComponent.h"
 #include "Text3DTypes.h"
 #include "UObject/ReflectedTypeAccessors.h"
 
@@ -20,6 +24,8 @@ IMPLEMENT_MODULE(FText3DEditorModule, Text3DEditor)
 
 void FText3DEditorModule::StartupModule()
 {
+	using namespace UE::Text3DEditor::Customization;
+
 	// Init style set
 	FText3DEditorStyle::Get();
 
@@ -38,6 +44,13 @@ void FText3DEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(RegisteredTypeNames.Add_GetRef(UFont::StaticClass()->GetFName())
 		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorFontPropertyTypeCustomization::MakeInstance)
 		, MakeShared<FText3DEditorFontPropertyTypeIdentifier>());
+
+	PropertyModule.RegisterCustomPropertyTypeLayout(RegisteredTypeNames.Add_GetRef(FUInt16Property::StaticClass()->GetFName())
+	 	, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorCharacterPropertyTypeCustomization::MakeInstance)
+	 	, MakeShared<FText3DEditorCharacterPropertyTypeIdentifier>());
+
+	PropertyModule.RegisterCustomClassLayout(RegisteredTypeNames.Add_GetRef(UText3DComponent::StaticClass()->GetFName())
+		, FOnGetDetailCustomizationInstance::CreateStatic(&FText3DEditorTextComponentDetailCustomization::MakeInstance));
 }
 
 void FText3DEditorModule::ShutdownModule()
@@ -49,6 +62,7 @@ void FText3DEditorModule::ShutdownModule()
 		for (const FName& RegisteredTypeName : RegisteredTypeNames)
 		{
 			PropertyModule->UnregisterCustomPropertyTypeLayout(RegisteredTypeName);
+			PropertyModule->UnregisterCustomClassLayout(RegisteredTypeName);
 		}
 	}
 

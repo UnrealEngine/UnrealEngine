@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Text3DCharacterExtensionBase.h"
-#include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DDefaultCharacterExtension.generated.h"
 
 class UText3DDefaultCharacter;
@@ -29,7 +28,7 @@ protected:
 	void AllocateTextCharacters(uint16 InCharacterCount);
 
 	/** Characters composing the active text */
-	UPROPERTY(VisibleAnywhere, EditFixedSize, Instanced, Category = "Character", meta = (TitleProperty="Character", EditFixedOrder, AllowPrivateAccess = "true"))
+	UPROPERTY()
 	TArray<TObjectPtr<UText3DCharacterBase>> TextCharacters;
 
 	/** Pool of characters to reuse when text changes to avoid creating new objects */

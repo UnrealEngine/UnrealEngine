@@ -17,6 +17,7 @@ public class Text3DEditor : ModuleRules
 			"FreeType2",
 			"InputCore",
 			"Projects",
+			"PropertyEditor",
 			"SlateCore",
 			"Slate",
 			"Text3D",

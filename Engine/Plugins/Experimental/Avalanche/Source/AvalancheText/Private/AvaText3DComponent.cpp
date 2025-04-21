@@ -21,25 +21,9 @@
 UAvaText3DComponent::UAvaText3DComponent()
 {
 	SetExtrude(0.0f);
-	SetBevel(0.0f);
-	SetBevelType(EText3DBevelType::Convex);
-	SetBevelSegments(8);
-
-	SetHorizontalAlignment(EText3DHorizontalTextAlignment::Left);
-	SetVerticalAlignment(EText3DVerticalTextAlignment::FirstLine);
-
-	SetHasMaxWidth(false);
-	SetHasMaxHeight(false);
 	SetScaleProportionally(false);
-
-	SetKerning(0.f);
-	SetWordSpacing(0.f);
-	SetLineSpacing(0.f);
-
 	SetMaxWidth(100.f);
 	SetMaxHeight(100.f);
-
-	bEnforceUpperCase = false;
 }
 
 void UAvaText3DComponent::Serialize(FArchive& InArchive)

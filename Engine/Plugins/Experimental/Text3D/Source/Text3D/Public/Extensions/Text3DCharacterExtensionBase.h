@@ -36,4 +36,10 @@ public:
 	{
 		return {};
 	}
+
+#if WITH_EDITORONLY_DATA
+	/** Used for detail customization within editor */
+	UPROPERTY(EditInstanceOnly, Transient, Category="Character", meta=(TextCharacterSelector, AllowPrivateAccess=true))
+	uint16 TextCharacterIndex = 0;
+#endif
 };

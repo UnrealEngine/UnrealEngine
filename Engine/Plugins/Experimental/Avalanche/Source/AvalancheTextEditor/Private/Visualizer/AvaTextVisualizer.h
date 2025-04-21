@@ -5,7 +5,7 @@
 #include "AvaVisBase.h"
 
 class FProperty;
-class UAvaText3DComponent;
+class UText3DComponent;
 class UText3DComponent;
 
 struct HAvaTextMaxTextHeightProxy : HAvaHitProxy
@@ -146,7 +146,7 @@ protected:
 	FProperty* ScaleProportionallyProperty;
 	FProperty* CharacterKerningProperty;
 
-	TWeakObjectPtr<UAvaText3DComponent> TextComponent;
+	TWeakObjectPtr<UText3DComponent> TextComponent;
 	mutable FBox Bounds;
 	mutable int32 LineCount;
 	float LineHeight;
@@ -196,7 +196,7 @@ protected:
 	static bool DrawGradientSmoothnessHandle(const UText3DComponent* InTextComponent, const FSceneView* InView,
 		FPrimitiveDrawInterface* InPDI, FVector InHandleLocation);
 
-	void DrawGradientHandles(const UAvaText3DComponent* InAvaText3DComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI) const;
+	void DrawGradientHandles(const UText3DComponent* InText3DComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI) const;
 
 	FBox GetBoundsMax(const UText3DComponent* InTextComp) const;
 	
@@ -204,14 +204,14 @@ protected:
 	
 	FVector GetHeightHandleLocation(const UText3DComponent* InTextComp) const;
 	
-	void GetTextActorGradientControlsLocations(const UAvaText3DComponent* InAvaText3DComponent,
+	void GetTextActorGradientControlsLocations(const UText3DComponent* InText3DComponent,
 		FVector& OutGradientCenterLocation, FVector& OutGradientStartLocation, FVector& OutGradientEndLocation) const;
 	
-	FVector GetGradientEndHandleLocation(const UAvaText3DComponent* InTextComponent) const;
-	FVector GetGradientCenterHandleLocation(const UAvaText3DComponent* InTextComponent) const;
-	FVector GetGradientStartHandleLocation(const UAvaText3DComponent* InTextComponent) const;
-	FVector GetGradientSmoothnessHandleLocation(const UAvaText3DComponent* InAvaText3DComponent) const;
-	FVector GetKerningHandleLocation(const UAvaText3DComponent* InTextComponent, int32 InIndex) const;
+	FVector GetGradientEndHandleLocation(const UText3DComponent* InTextComponent) const;
+	FVector GetGradientCenterHandleLocation(const UText3DComponent* InTextComponent) const;
+	FVector GetGradientStartHandleLocation(const UText3DComponent* InTextComponent) const;
+	FVector GetGradientSmoothnessHandleLocation(const UText3DComponent* InText3DComponent) const;
+	FVector GetKerningHandleLocation(const UText3DComponent* InTextComponent, int32 InIndex) const;
 
 	void DrawMaxTextWidthButton(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
 		int32 InIconIndex, const FLinearColor& InColor) const;
@@ -231,12 +231,12 @@ protected:
 	void DrawMaxTextHeightHandle(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
 		const FLinearColor& InColor) const;
 
-	void DrawGradientLineStartHandle(const UAvaText3DComponent* InTextComponent, const FSceneView* InView,
+	void DrawGradientLineStartHandle(const UText3DComponent* InTextComponent, const FSceneView* InView,
 		FPrimitiveDrawInterface* InPDI, const FVector& InLocation, const FLinearColor& InColor) const;
 
-	void DrawGradientLineEndHandle(const UAvaText3DComponent* InTextComponent, const FSceneView* InView,
+	void DrawGradientLineEndHandle(const UText3DComponent* InTextComponent, const FSceneView* InView,
 		FPrimitiveDrawInterface* InPDI, const FVector& InLocation, const FLinearColor& InColor) const;
 	
-	void DrawCharacterKerningHandle(const UAvaText3DComponent* InTextComponent, const FSceneView* InView,
+	void DrawCharacterKerningHandle(const UText3DComponent* InTextComponent, const FSceneView* InView,
 		FPrimitiveDrawInterface* InPDI, const FVector& InLocation, uint16 InCharacterIndex, const FLinearColor& InColor) const;
 };

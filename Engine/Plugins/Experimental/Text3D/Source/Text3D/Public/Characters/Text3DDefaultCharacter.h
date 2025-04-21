@@ -38,10 +38,10 @@ protected:
 	virtual TOptional<float> GetCharacterKerning() const override;
 	//~ End UText3DCharacterBase
 
-	UPROPERTY(EditInstanceOnly, Getter="GetKerningOverride", Setter="SetKerningOverride", Category="Character", meta=(InlineEditConditionToggle, AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Getter="GetKerningOverride", Setter="SetKerningOverride", Category="Character", meta=(AllowPrivateAccess = "true"))
 	bool bKerningOverride = false;
 
 	/** Kerning adjusts the space between this character */
 	UPROPERTY(EditInstanceOnly, Getter, Setter, Category="Character", meta=(EditCondition="bKerningOverride", AllowPrivateAccess = "true"))
-	float Kerning;
+	float Kerning = 0.f;
 };

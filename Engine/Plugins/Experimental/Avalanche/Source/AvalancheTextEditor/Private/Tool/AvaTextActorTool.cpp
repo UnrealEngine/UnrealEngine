@@ -2,15 +2,15 @@
 
 #include "Tool/AvaTextActorTool.h"
 #include "AvaInteractiveToolsSettings.h"
-#include "AvaTextActor.h"
 #include "AvaTextActorFactory.h"
 #include "AvaTextEditorCommands.h"
 #include "Builders/AvaInteractiveToolsToolBuilder.h"
 #include "IAvalancheComponentVisualizersModule.h"
+#include "Text3DActor.h"
 
 UAvaTextActorTool::UAvaTextActorTool()
 {
-	ActorClass = AAvaTextActor::StaticClass();
+	ActorClass = AText3DActor::StaticClass();
 }
 
 void UAvaTextActorTool::OnRegisterTool(IAvalancheInteractiveToolsModule* InAITModule)
