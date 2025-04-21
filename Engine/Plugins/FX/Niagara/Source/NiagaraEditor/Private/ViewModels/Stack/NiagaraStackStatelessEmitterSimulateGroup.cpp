@@ -337,6 +337,7 @@ void UNiagaraStackStatelessModuleItem::Delete()
 	if (StatelessModule != nullptr && StatelessModule->CanDisableModule())
 	{
 		StatelessModule->Modify();
+		UEngine::CopyPropertiesForUnrelatedObjects(StatelessModule->GetClass()->GetDefaultObject(), StatelessModule);
 		StatelessModule->SetIsModuleEnabled(false);
 		StatelessModule->PostEditChange();
 		OnDataObjectModified().Broadcast({ StatelessModule }, ENiagaraDataObjectChange::Changed);
