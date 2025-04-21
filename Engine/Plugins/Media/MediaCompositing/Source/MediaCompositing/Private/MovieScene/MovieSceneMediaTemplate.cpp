@@ -26,12 +26,6 @@
 
 #define MOVIESCENEMEDIATEMPLATE_TRACE_EVALUATION 0
 
-static TAutoConsoleVariable<bool> CVarBlockOnFetchScrub(
-	TEXT("MediaTrack.BlockOnFetchScrub"),
-	false,	// Should be disabled by default, but can be re-enabled in case of undesirable side effects in some use cases.
-	TEXT("Enable/Disable BlockOnFetch while scrubbing."),
-	ECVF_Default);
-
 static TAutoConsoleVariable<bool> CVarUpdatePlaybackRange(
 	TEXT("MediaTrack.UpdatePlaybackRange"),
 	false, // Disabled by default until issues with Electra are ironed out.
@@ -51,6 +45,7 @@ static TAutoConsoleVariable<bool> CVarAvoidSeekOnJump(
 struct FMediaSectionBaseMediaSourceOptions
 {
 	FMediaSourceCacheSettings CacheSettings;
+	bool bSynchronousScrubbing = false;
 };
 
 namespace UE::MediaSectionBaseMediaUtils
@@ -531,7 +526,7 @@ struct FMediaSectionExecutionToken
 		}
 
 		if ((Context.GetStatus() == EMovieScenePlayerStatus::Scrubbing || Context.GetStatus() == EMovieScenePlayerStatus::Stopped)
-			&& CVarBlockOnFetchScrub.GetValueOnGameThread() == false)
+			&& GetBaseMediaSourceOptions().bSynchronousScrubbing == false)
 		{
 			// When scrubbing, seek requests are non-blocking.
 			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
@@ -610,6 +605,7 @@ void FMovieSceneMediaSectionTemplate::Evaluate(const FMovieSceneEvaluationOperan
 
 		FMediaSectionBaseMediaSourceOptions Options;
 		Options.CacheSettings = Params.CacheSettings;
+		Options.bSynchronousScrubbing = false; // not relevant during pre-roll
 		ExecutionTokens.Add(FMediaSectionPreRollExecutionToken(MediaSource, Options, Params.MediaSourceProxy, Params.MediaSourceProxyIndex, FTimespan(StartTicks)));
 	}
 	else if (!Context.IsPostRoll() && (Context.GetTime().FrameNumber < Params.SectionEndFrame))
@@ -643,8 +639,11 @@ void FMovieSceneMediaSectionTemplate::Evaluate(const FMovieSceneEvaluationOperan
 			);
 		#endif
 
+		const UMovieSceneMediaTrack* MediaTrack = MediaSection->GetTypedOuter<UMovieSceneMediaTrack>();
+
 		FMediaSectionBaseMediaSourceOptions Options;
 		Options.CacheSettings = Params.CacheSettings;
+		Options.bSynchronousScrubbing = MediaTrack ? MediaTrack->bSynchronousScrubbing : false;
 		ExecutionTokens.Add(FMediaSectionExecutionToken(MediaSource, Options, Params.MediaSourceProxy, Params.MediaSourceProxyIndex, ProxyTextureBlend, bCanPlayerBeOpen, FTimespan(FrameTicks), FTimespan(FrameDurationTicks), PlayerPlaybackRange));
 	}
 }
