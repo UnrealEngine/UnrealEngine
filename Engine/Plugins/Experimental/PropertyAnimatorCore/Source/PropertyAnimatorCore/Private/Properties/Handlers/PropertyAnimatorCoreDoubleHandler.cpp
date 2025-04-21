@@ -85,3 +85,11 @@ bool UPropertyAnimatorCoreDoubleHandler::SubtractValue(const FPropertyAnimatorCo
 
 	return true;
 }
+
+bool UPropertyAnimatorCoreDoubleHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Double);
+	OutValue.SetValueDouble(PropertyHash, 0.0);
+	return true;
+}

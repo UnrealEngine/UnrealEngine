@@ -193,9 +193,8 @@ FPropertyAnimatorCoreData::FPropertyAnimatorCoreData(AActor* InActor, const FStr
 		// Use resolver if owner was not found
 		if (!FoundObject && Resolver && MemberProperty)
 		{
-			const FPropertyAnimatorCoreData ActorData(InActor, nullptr, nullptr);
 			TSet<FPropertyAnimatorCoreData> ResolvableProperties;
-			Resolver->GetResolvableProperties(ActorData, ResolvableProperties);
+			Resolver->GetTemplateProperties(InActor, ResolvableProperties);
 
 			for (const FPropertyAnimatorCoreData& ResolvableProperty : ResolvableProperties)
 			{
@@ -454,6 +453,22 @@ TArray<FProperty*> FPropertyAnimatorCoreData::GetChainProperties() const
 		, [](const TFieldPath<FProperty>& InProperty)
 		{
 			return InProperty.Get();
+		}
+	);
+
+	return Properties;
+}
+
+TArray<FName> FPropertyAnimatorCoreData::GetChainPropertyNames() const
+{
+	TArray<FName> Properties;
+
+	Algo::Transform(
+		ChainProperties
+		, Properties
+		, [](const TFieldPath<FProperty>& InProperty)
+		{
+			return InProperty->GetFName();
 		}
 	);
 

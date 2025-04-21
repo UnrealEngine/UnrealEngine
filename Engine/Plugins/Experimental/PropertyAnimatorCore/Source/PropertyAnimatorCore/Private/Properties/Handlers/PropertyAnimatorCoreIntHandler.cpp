@@ -80,3 +80,11 @@ bool UPropertyAnimatorCoreIntHandler::SubtractValue(const FPropertyAnimatorCoreD
 
 	return true;
 }
+
+bool UPropertyAnimatorCoreIntHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Int32);
+	OutValue.SetValueInt32(PropertyHash, 0);
+	return true;
+}

@@ -7,18 +7,27 @@
 #include "Text3DCharacterBase.generated.h"
 
 /** Holds data for a single character in Text3D */
-UCLASS(AutoExpandCategories=(Character))
+UCLASS(MinimalAPI, AutoExpandCategories=(Character))
 class UText3DCharacterBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
+	static TEXT3D_API FName GetRelativeLocationPropertyName();
+	static TEXT3D_API FName GetRelativeRotationPropertyName();
+	static TEXT3D_API FName GetRelativeScalePropertyName();
+
 	TEXT3D_API FTransform& GetTransform(bool bInReset);
 
 #if WITH_EDITORONLY_DATA
 	void SetCharacter(const FString& InCharacter)
 	{
 		Character = InCharacter;
+	}
+
+	const FString& GetCharacter() const
+	{
+		return Character;
 	}
 #endif
 	
@@ -32,24 +41,27 @@ public:
 		return Metadata;
 	}
 
-	void SetRelativeLocation(const FVector& InLocation);
+	UFUNCTION()
+	TEXT3D_API void SetRelativeLocation(const FVector& InLocation);
 	const FVector& GetRelativeLocation() const
 	{
 		return RelativeLocation;
 	}
 
-	void SetRelativeRotation(const FRotator& InRotation);
+	UFUNCTION()
+	TEXT3D_API void SetRelativeRotation(const FRotator& InRotation);
 	const FRotator& GetRelativeRotation() const
 	{
 		return RelativeRotation;
 	}
 
-	void SetRelativeScale(const FVector& InScale);
+	UFUNCTION()
+	TEXT3D_API void SetRelativeScale(const FVector& InScale);
 	const FVector& GetRelativeScale() const
 	{
 		return RelativeScale;
 	}
-	
+
 	/** Get character custom kerning if supported */
 	virtual TOptional<float> GetCharacterKerning() const
 	{
@@ -72,13 +84,13 @@ protected:
 	FString Character;
 #endif
 
-	UPROPERTY(EditInstanceOnly, Getter, Setter, Category="Character", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Character", meta=(AllowPrivateAccess = "true"))
 	FVector RelativeLocation = FVector::ZeroVector;
 	
-	UPROPERTY(EditInstanceOnly, Getter, Setter, Category="Character", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Character", meta=(AllowPrivateAccess = "true"))
 	FRotator RelativeRotation = FRotator::ZeroRotator;
 	
-	UPROPERTY(EditInstanceOnly, Getter, Setter, Category="Character", meta=(Delta="0.05", MotionDesignVectorWidget, AllowPreserveRatio="XYZ", ClampMin="0", AllowPrivateAccess = "true"))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Character", meta=(Delta="0.05", MotionDesignVectorWidget, AllowPreserveRatio="XYZ", ClampMin="0", AllowPrivateAccess = "true"))
 	FVector RelativeScale = FVector::OneVector;
 
 	/** Final transform after all extensions are applied */

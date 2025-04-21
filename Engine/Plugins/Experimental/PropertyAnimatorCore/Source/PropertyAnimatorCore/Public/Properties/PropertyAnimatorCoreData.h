@@ -123,6 +123,9 @@ struct FPropertyAnimatorCoreData
 	/** The chain properties from member to inner property */
 	PROPERTYANIMATORCORE_API TArray<FProperty*> GetChainProperties() const;
 
+	/** The chain property names from member to inner property */
+	PROPERTYANIMATORCORE_API TArray<FName> GetChainPropertyNames() const;
+
 	/** Checks if the property is settable via setter */
 	PROPERTYANIMATORCORE_API bool HasSetter() const;
 
@@ -161,7 +164,7 @@ struct FPropertyAnimatorCoreData
 	}
 
 	/** Gets the children of this property */
-	TArray<FPropertyAnimatorCoreData> GetChildrenProperties(int32 InDepthSearch = 3) const;
+	PROPERTYANIMATORCORE_API TArray<FPropertyAnimatorCoreData> GetChildrenProperties(int32 InDepthSearch = 3) const;
 
 	/** Checks if this property contains a specific type */
 	template<typename InPropertyClass

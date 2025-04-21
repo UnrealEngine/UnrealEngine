@@ -19,5 +19,6 @@ public:
 	virtual bool IsAdditiveSupported() const override;
 	virtual bool AddValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue) override;
 	virtual bool SubtractValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue) override;
+	virtual bool GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue) override;
 	//~ End UPropertyAnimatorCoreHandlerBase
 };

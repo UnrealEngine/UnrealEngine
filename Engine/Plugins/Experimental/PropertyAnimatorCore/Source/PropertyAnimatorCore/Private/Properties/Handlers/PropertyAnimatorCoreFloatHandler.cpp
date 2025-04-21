@@ -85,3 +85,11 @@ bool UPropertyAnimatorCoreFloatHandler::SubtractValue(const FPropertyAnimatorCor
 
 	return true;
 }
+
+bool UPropertyAnimatorCoreFloatHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Float);
+	OutValue.SetValueFloat(PropertyHash, 0.f);
+	return true;
+}

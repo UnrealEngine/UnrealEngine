@@ -4,6 +4,7 @@
 
 #include "Containers/Ticker.h"
 #include "Logs/PropertyAnimatorCoreLog.h"
+#include "Misc/EnumerateRange.h"
 #include "Properties/PropertyAnimatorCoreResolver.h"
 #include "Properties/Converters/PropertyAnimatorCoreConverterBase.h"
 #include "Properties/Handlers/PropertyAnimatorCoreHandlerBase.h"
@@ -125,13 +126,16 @@ void UPropertyAnimatorCoreContext::PostLoad()
 	CheckEditConverterRule();
 	CheckEditResolver();
 
-	AnimatedProperty.GeneratePropertyPath();
-
-	if (AnimatedProperty.IsResolvable())
+	if (UPropertyAnimatorCoreResolver* PropertyResolver = AnimatedProperty.GetPropertyResolver())
 	{
-		DeltaPropertyValues.Reset();
-		OriginalPropertyValues.Reset();
+		TSet<FPropertyAnimatorCoreData> ResolvedProperties;
+		if (PropertyResolver->FixUpProperty(AnimatedProperty))
+		{
+			UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Fixed up property %s using %s resolver"), *AnimatedProperty.GetPropertyDisplayName(), *PropertyResolver->GetResolverName().ToString())
+		}
 	}
+
+	AnimatedProperty.GeneratePropertyPath();
 
 	for (const FPropertyAnimatorCoreData& Property : ResolveProperty(/** Evaluation */false))
 	{
@@ -405,11 +409,8 @@ void UPropertyAnimatorCoreContext::Restore()
 	{
 		for (const FPropertyAnimatorCoreData& ResolvedProperty : ResolveProperty(false))
 		{
-			// Reset original value
-			if (Handler->SetValue(ResolvedProperty, OriginalPropertyValues))
-			{
-				OriginalPropertyValues.RemovePropertyByName(ResolvedProperty.GetLocatorPathHash());
-			}
+			// Set original value
+			Handler->SetValue(ResolvedProperty, OriginalPropertyValues);
 		}
 
 		OriginalPropertyValues.Reset();
@@ -419,10 +420,7 @@ void UPropertyAnimatorCoreContext::Restore()
 		for (const FPropertyAnimatorCoreData& ResolvedProperty : ResolveProperty(false))
 		{
 			// Subtract delta value
-			if (Handler->SubtractValue(ResolvedProperty, DeltaPropertyValues))
-			{
-				DeltaPropertyValues.RemovePropertyByName(ResolvedProperty.GetLocatorPathHash());
-			}
+			Handler->SubtractValue(ResolvedProperty, DeltaPropertyValues);
 		}
 	}
 
@@ -454,6 +452,9 @@ void UPropertyAnimatorCoreContext::Save()
 		{
 			const FProperty* Property = PropertyData.GetLeafProperty();
 			DeltaPropertyValues.AddProperty(Name, Property);
+
+			// Save default value (zero)
+			Handler->GetDefaultValue(PropertyData, DeltaPropertyValues);
 		}
 	}
 }

@@ -85,9 +85,6 @@ public:
 	/** Is this resolver registered */
 	PROPERTYANIMATORCORE_API bool IsResolverClassRegistered(const UClass* InResolverClass) const;
 
-	/** Get all resolvable properties for an object property */
-	PROPERTYANIMATORCORE_API void GetResolvableProperties(const FPropertyAnimatorCoreData& InPropertyData, TSet<FPropertyAnimatorCoreData>& OutProperties) const;
-
 	/** Register a time source class to control clock for animators */
 	PROPERTYANIMATORCORE_API bool RegisterTimeSourceClass(UClass* InTimeSourceClass);
 

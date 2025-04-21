@@ -53,5 +53,11 @@ public:
 	{
 		return false;
 	}
+
+	/** Get the default value for this property, init to zero */
+	virtual bool GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
+	{
+		return false;
+	}
 };
 

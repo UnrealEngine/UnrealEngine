@@ -80,3 +80,11 @@ bool UPropertyAnimatorCoreVectorHandler::SubtractValue(const FPropertyAnimatorCo
 
 	return true;
 }
+
+bool UPropertyAnimatorCoreVectorHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Struct, TBaseStructure<FVector>::Get());
+	OutValue.SetValueStruct(PropertyHash, FVector::ZeroVector);
+	return true;
+}

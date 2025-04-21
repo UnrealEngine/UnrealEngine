@@ -16,5 +16,6 @@ public:
 	virtual bool IsPropertySupported(const FPropertyAnimatorCoreData& InPropertyData) const override;
 	virtual bool GetValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue) override;
 	virtual bool SetValue(const FPropertyAnimatorCoreData& InPropertyData, const FInstancedPropertyBag& InValue) override;
+	virtual bool GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue) override;
 	//~ End UPropertyAnimatorCoreHandlerBase
 };

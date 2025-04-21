@@ -39,3 +39,11 @@ bool UPropertyAnimatorCoreBoolHandler::SetValue(const FPropertyAnimatorCoreData&
 
 	return true;
 }
+
+bool UPropertyAnimatorCoreBoolHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Bool);
+	OutValue.SetValueBool(PropertyHash, false);
+	return true;
+}

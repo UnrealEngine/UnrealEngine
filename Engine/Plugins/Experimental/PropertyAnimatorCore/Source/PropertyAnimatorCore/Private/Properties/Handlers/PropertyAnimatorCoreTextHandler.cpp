@@ -91,3 +91,11 @@ bool UPropertyAnimatorCoreTextHandler::SubtractValue(const FPropertyAnimatorCore
 
 	return true;
 }
+
+bool UPropertyAnimatorCoreTextHandler::GetDefaultValue(const FPropertyAnimatorCoreData& InPropertyData, FInstancedPropertyBag& OutValue)
+{
+	const FName PropertyHash(InPropertyData.GetLocatorPathHash());
+	OutValue.AddProperty(PropertyHash, EPropertyBagPropertyType::Text);
+	OutValue.SetValueText(PropertyHash, FText::GetEmpty());
+	return true;
+}

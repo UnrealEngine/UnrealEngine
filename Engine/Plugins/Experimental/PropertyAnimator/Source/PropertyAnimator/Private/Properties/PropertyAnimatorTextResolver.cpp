@@ -2,6 +2,8 @@
 
 #include "Properties/PropertyAnimatorTextResolver.h"
 
+#include "Characters/Text3DCharacterBase.h"
+#include "Misc/EnumerateRange.h"
 #include "Presets/PropertyAnimatorCorePresetArchive.h"
 #include "Text3DComponent.h"
 
@@ -60,10 +62,36 @@ void UPropertyAnimatorTextResolver::SetDirection(EPropertyAnimatorTextResolverRa
 	Direction = InDirection;
 }
 
-void UPropertyAnimatorTextResolver::GetResolvableProperties(const FPropertyAnimatorCoreData& InParentProperty, TSet<FPropertyAnimatorCoreData>& OutProperties)
+bool UPropertyAnimatorTextResolver::FixUpProperty(FPropertyAnimatorCoreData& InOldProperty)
 {
-	const AActor* Actor = InParentProperty.GetOwningActor();
-	if (!Actor || InParentProperty.IsResolved())
+	if (InOldProperty.GetPropertyResolver() != this)
+	{
+		return false;
+	}
+
+	TSet<FPropertyAnimatorCoreData> TemplateProperties;
+	const TArray<FName> SearchPaths = InOldProperty.GetChainPropertyNames();
+	GetTemplateProperties(InOldProperty.GetOwningActor(), TemplateProperties, &SearchPaths);
+
+	if (TemplateProperties.Num() != 1)
+	{
+		return false;
+	}
+
+	FPropertyAnimatorCoreData TemplateProperty = TemplateProperties.Array()[0];
+	if (TemplateProperty == InOldProperty)
+	{
+		return false;
+	}
+
+	InOldProperty = TemplateProperty;
+	return true;
+}
+
+void UPropertyAnimatorTextResolver::GetTemplateProperties(UObject* InContext, TSet<FPropertyAnimatorCoreData>& OutProperties, const TArray<FName>* InSearchPath)
+{
+	const AActor* Actor = Cast<AActor>(InContext);
+	if (!Actor)
 	{
 		return;
 	}
@@ -74,23 +102,57 @@ void UPropertyAnimatorTextResolver::GetResolvableProperties(const FPropertyAnima
 		return;
 	}
 
-	USceneComponent* TextRootComponent = TextComponent->GetChildComponent(0);
-	if (!TextRootComponent)
+	TArray<FPropertyAnimatorCoreData> TemplateProperties;
+
+	FProperty* RelativeLocation = FindFProperty<FProperty>(UText3DCharacterBase::StaticClass(), UText3DCharacterBase::GetRelativeLocationPropertyName());
+	FPropertyAnimatorCoreData RelativeLocationProperty(TextComponent, RelativeLocation, nullptr, GetClass());
+	TemplateProperties.Add(RelativeLocationProperty);
+
+	FProperty* RelativeRotation = FindFProperty<FProperty>(UText3DCharacterBase::StaticClass(), UText3DCharacterBase::GetRelativeRotationPropertyName());
+	FPropertyAnimatorCoreData RelativeRotationProperty(TextComponent, RelativeRotation, nullptr, GetClass());
+	TemplateProperties.Add(RelativeRotationProperty);
+
+	FProperty* RelativeScale = FindFProperty<FProperty>(UText3DCharacterBase::StaticClass(), UText3DCharacterBase::GetRelativeScalePropertyName());
+	FPropertyAnimatorCoreData RelativeScaleProperty(TextComponent, RelativeScale, nullptr, GetClass());
+	TemplateProperties.Add(RelativeScaleProperty);
+
+	if (!InSearchPath || InSearchPath->IsEmpty())
 	{
+		OutProperties.Append(TemplateProperties);
 		return;
 	}
 
-	FProperty* RelativeLocation = FindFProperty<FProperty>(TextRootComponent->GetClass(), TEXT("RelativeLocation"));
-	FPropertyAnimatorCoreData RelativeLocationProperty(TextRootComponent, RelativeLocation, nullptr, GetClass());
-	OutProperties.Add(RelativeLocationProperty);
+	while (!TemplateProperties.IsEmpty())
+	{
+		FPropertyAnimatorCoreData TemplateProperty = TemplateProperties.Pop();
+		const TArray<FName> ChainPropertyNames = TemplateProperty.GetChainPropertyNames();
+		for (TConstEnumerateRef<FName> TemplatePathPart : EnumerateRange(ChainPropertyNames))
+		{
+			if (!InSearchPath->IsValidIndex(TemplatePathPart.GetIndex()))
+			{
+				break;
+			}
 
-	FProperty* RelativeRotation = FindFProperty<FProperty>(TextRootComponent->GetClass(), TEXT("RelativeRotation"));
-	FPropertyAnimatorCoreData RelativeRotationProperty(TextRootComponent, RelativeRotation, nullptr, GetClass());
-	OutProperties.Add(RelativeRotationProperty);
+			const FName& SearchPathPart = (*InSearchPath)[TemplatePathPart.GetIndex()];
+			if (SearchPathPart != (*TemplatePathPart))
+			{
+				break;
+			}
 
-	FProperty* RelativeScale = FindFProperty<FProperty>(TextRootComponent->GetClass(), TEXT("RelativeScale3D"));
-	FPropertyAnimatorCoreData RelativeScaleProperty(TextRootComponent, RelativeScale, nullptr, GetClass());
-	OutProperties.Add(RelativeScaleProperty);
+			if (ChainPropertyNames.Num() < InSearchPath->Num())
+			{
+				int32 DepthSearch = InSearchPath->Num() - ChainPropertyNames.Num();
+				TemplateProperties.Append(TemplateProperty.GetChildrenProperties(DepthSearch));
+				break;
+			}
+
+			if (TemplatePathPart.GetIndex() == InSearchPath->Num() - 1)
+			{
+				OutProperties.Add(TemplateProperty);
+				break;
+			}
+		}
+	}
 }
 
 void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCoreData& InTemplateProperty, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInForEvaluation)
@@ -100,8 +162,8 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 		return;
 	}
 
-	const USceneComponent* TextRootComponent = Cast<USceneComponent>(InTemplateProperty.GetOwningComponent());
-	if (!TextRootComponent)
+	const UText3DComponent* TextComponent = Cast<UText3DComponent>(InTemplateProperty.GetOwningComponent());
+	if (!TextComponent)
 	{
 		return;
 	}
@@ -109,16 +171,16 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 	const TArray<FProperty*> ChainProperties = InTemplateProperty.GetChainProperties();
 
 	// Gather each character in the text
-	for (int32 ComponentIndex = 0; ComponentIndex < TextRootComponent->GetNumChildrenComponents(); ComponentIndex++)
+	for (int32 CharacterIndex = 0; CharacterIndex < TextComponent->GetCharacterCount(); CharacterIndex++)
 	{
-		USceneComponent* CharacterKerningComponent = TextRootComponent->GetChildComponent(ComponentIndex);
+		UText3DCharacterBase* Character = TextComponent->GetCharacter(CharacterIndex);
 
-		if (!CharacterKerningComponent)
+		if (!Character)
 		{
 			continue;
 		}
 
-		FPropertyAnimatorCoreData CharacterProperty(CharacterKerningComponent, ChainProperties);
+		FPropertyAnimatorCoreData CharacterProperty(Character, ChainProperties);
 		OutProperties.Add(CharacterProperty);
 	}
 
@@ -146,13 +208,6 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 				EndPercentage = Temp;
 				OffsetPercentage *= -1;
 			}
-			else if (Direction == EPropertyAnimatorTextResolverRangeDirection::FromCenter)
-			{
-				constexpr float MidPercentage = 0.5f;
-				const float Expansion = EndPercentage / 2.f;
-				StartPercentage = MidPercentage - Expansion;
-				EndPercentage = MidPercentage + Expansion;
-			}
 
 			BeginIndex = StartPercentage * MaxIndex + OffsetPercentage * MaxIndex;
 			EndIndex = EndPercentage * MaxIndex + OffsetPercentage * MaxIndex;
@@ -172,13 +227,6 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 				CharacterEnd = Temp;
 				CharacterOffset *= -1;
 			}
-			else if (Direction == EPropertyAnimatorTextResolverRangeDirection::FromCenter)
-			{
-				const int32 CharacterMid = MaxIndex / 2;
-				const int32 Expansion = CharacterEnd / 2;
-				CharacterStart = CharacterMid - Expansion;
-				CharacterEnd = CharacterMid + Expansion;
-			}
 
 			BeginIndex = CharacterStart + CharacterOffset;
 			EndIndex = CharacterEnd + CharacterOffset;
@@ -187,53 +235,43 @@ void UPropertyAnimatorTextResolver::ResolveProperties(const FPropertyAnimatorCor
 
 		case EPropertyAnimatorTextResolverRangeUnit::Word:
 		{
-			if (const UText3DComponent* TextComponent = TextRootComponent->GetTypedOuter<UText3DComponent>())
+			const FText3DStatistics& TextStats = TextComponent->GetStatistics();
+
+			if (TextStats.Words.IsEmpty())
 			{
-				const FText3DStatistics& TextStats = TextComponent->GetStatistics();
+				break;
+			}
 
-				if (TextStats.Words.IsEmpty())
+			const int32 WordCount = TextStats.Words.Num();
+			int32 WordStart = WordStartIndex;
+			int32 WordEnd = WordEndIndex;
+			int32 WordOffset = WordOffsetIndex;
+
+			if (Direction == EPropertyAnimatorTextResolverRangeDirection::RightToLeft)
+			{
+				const int32 Temp = WordCount - WordStart;
+				WordStart = WordCount - WordEnd;
+				WordEnd = Temp;
+				WordOffset *= -1;
+			}
+
+			if (WordStart != WordEnd)
+			{
+				WordStart += WordOffset;
+				WordEnd += WordOffset - 1;
+
+				if (TextStats.Words.IsValidIndex(WordStart))
 				{
-					break;
+					BeginIndex = TextStats.Words[WordStart].RenderRange.BeginIndex;
 				}
 
-				const int32 WordCount = TextStats.Words.Num();
-				int32 WordStart = WordStartIndex;
-				int32 WordEnd = WordEndIndex;
-				int32 WordOffset = WordOffsetIndex;
-
-				if (Direction == EPropertyAnimatorTextResolverRangeDirection::RightToLeft)
+				if (TextStats.Words.IsValidIndex(WordEnd))
 				{
-					const int32 Temp = WordCount - WordStart;
-					WordStart = WordCount - WordEnd;
-					WordEnd = Temp;
-					WordOffset *= -1;
+					EndIndex = TextStats.Words[WordEnd].RenderRange.EndIndex;
 				}
-				else if (Direction == EPropertyAnimatorTextResolverRangeDirection::FromCenter)
+				else if (WordEnd >= WordCount && WordStart < WordCount)
 				{
-					const int32 WordMid = FMath::CeilToInt(WordCount / 2.f);
-					const int32 Expansion = FMath::CeilToInt(WordEnd / 2.f);
-					WordStart = WordMid - Expansion;
-					WordEnd = WordMid + Expansion;
-				}
-
-				if (WordStart != WordEnd)
-				{
-					WordStart += WordOffset;
-					WordEnd += WordOffset - 1;
-
-					if (TextStats.Words.IsValidIndex(WordStart))
-					{
-						BeginIndex = TextStats.Words[WordStart].RenderRange.BeginIndex;
-					}
-
-					if (TextStats.Words.IsValidIndex(WordEnd))
-					{
-						EndIndex = TextStats.Words[WordEnd].RenderRange.EndIndex;
-					}
-					else if (WordEnd >= WordCount && WordStart < WordCount)
-					{
-						EndIndex = TextStats.Words.Last().RenderRange.EndIndex;
-					}
+					EndIndex = TextStats.Words.Last().RenderRange.EndIndex;
 				}
 			}
 		}

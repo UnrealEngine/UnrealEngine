@@ -8,6 +8,7 @@
 #include "UObject/Object.h"
 #include "PropertyAnimatorCoreBase.generated.h"
 
+class FObjectPreSaveContext;
 class UPropertyAnimatorCoreComponent;
 class UPropertyAnimatorCoreTimeSourceBase;
 
@@ -239,6 +240,7 @@ protected:
 #if WITH_EDITOR
 	PROPERTYANIMATORCORE_API virtual void PreEditUndo() override;
 	PROPERTYANIMATORCORE_API virtual void PostEditUndo() override;
+	PROPERTYANIMATORCORE_API virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	PROPERTYANIMATORCORE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject
@@ -334,7 +336,10 @@ private:
 
 	void OnObjectReplaced(const TMap<UObject*, UObject*>& InReplacementMap);
 
-	void OnPropertyGroupsChanged();
+#if WITH_EDITOR
+	/** Needed to restore properties and stop animation before world is saved */
+	void OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext InContext);
+#endif
 
 	void OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent InType);
 

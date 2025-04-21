@@ -3,27 +3,22 @@
 #include "Presets/PropertyAnimatorPresetTextScale.h"
 
 #include "Animators/PropertyAnimatorCoreBase.h"
+#include "Characters/Text3DCharacterBase.h"
 #include "Properties/PropertyAnimatorTextResolver.h"
 #include "Properties/PropertyAnimatorFloatContext.h"
 #include "Text3DComponent.h"
 
 void UPropertyAnimatorPresetTextScale::GetPresetProperties(const AActor* InActor, const UPropertyAnimatorCoreBase* InAnimator, TSet<FPropertyAnimatorCoreData>& OutProperties) const
 {
-	const UText3DComponent* TextComponent = InActor->FindComponentByClass<UText3DComponent>();
+	UText3DComponent* TextComponent = InActor->FindComponentByClass<UText3DComponent>();
 	if (!TextComponent)
 	{
 		return;
 	}
 
-	USceneComponent* TextRootComponent = TextComponent->GetChildComponent(0);
-	if (!TextRootComponent)
-	{
-		return;
-	}
-
-	const FName ScalePropertyName = USceneComponent::GetRelativeScale3DPropertyName();
-	FProperty* ScaleProperty = FindFProperty<FProperty>(USceneComponent::StaticClass(), ScalePropertyName);
+	const FName ScalePropertyName = UText3DCharacterBase::GetRelativeScalePropertyName();
+	FProperty* ScaleProperty = FindFProperty<FProperty>(UText3DCharacterBase::StaticClass(), ScalePropertyName);
 	check(ScaleProperty);
 
-	OutProperties.Add(FPropertyAnimatorCoreData(TextRootComponent, ScaleProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
+	OutProperties.Add(FPropertyAnimatorCoreData(TextComponent, ScaleProperty, nullptr, UPropertyAnimatorTextResolver::StaticClass()));
 }

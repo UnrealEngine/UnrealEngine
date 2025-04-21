@@ -4,6 +4,21 @@
 
 #include "Text3DComponent.h"
 
+FName UText3DCharacterBase::GetRelativeLocationPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, RelativeLocation);
+}
+
+FName UText3DCharacterBase::GetRelativeRotationPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, RelativeRotation);
+}
+
+FName UText3DCharacterBase::GetRelativeScalePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UText3DCharacterBase, RelativeScale);
+}
+
 FTransform& UText3DCharacterBase::GetTransform(bool bInReset)
 {
 	if (bInReset)
@@ -25,7 +40,7 @@ void UText3DCharacterBase::SetRelativeLocation(const FVector& InLocation)
 	{
 		return;
 	}
-	
+
 	RelativeLocation = InLocation;
 	OnCharacterDataChanged();
 }
@@ -36,7 +51,7 @@ void UText3DCharacterBase::SetRelativeRotation(const FRotator& InRotation)
 	{
 		return;
 	}
-	
+
 	RelativeRotation = InRotation;
 	OnCharacterDataChanged();
 }
@@ -47,7 +62,7 @@ void UText3DCharacterBase::SetRelativeScale(const FVector& InScale)
 	{
 		return;
 	}
-	
+
 	RelativeScale = InScale;
 	OnCharacterDataChanged();
 }
@@ -82,6 +97,7 @@ void UText3DCharacterBase::OnCharacterDataChanged() const
 {
 	if (UText3DComponent* Component = GetTypedOuter<UText3DComponent>())
 	{
-		Component->RequestUpdate(EText3DRendererFlags::Layout);
+		constexpr bool bImmediate = true;
+		Component->RequestUpdate(EText3DRendererFlags::Layout, bImmediate);
 	}
 }

@@ -10,6 +10,11 @@
 #include "Settings/PropertyAnimatorCoreSettings.h"
 #include "Subsystems/PropertyAnimatorCoreSubsystem.h"
 #include "TimeSources/PropertyAnimatorCoreTimeSourceBase.h"
+#include "UObject/ObjectSaveContext.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
 
 UPropertyAnimatorCoreBase::FOnAnimatorUpdated UPropertyAnimatorCoreBase::OnAnimatorAddedDelegate;
 UPropertyAnimatorCoreBase::FOnAnimatorUpdated UPropertyAnimatorCoreBase::OnAnimatorRemovedDelegate;
@@ -37,6 +42,7 @@ UPropertyAnimatorCoreBase::UPropertyAnimatorCoreBase()
 
 #if WITH_EDITOR
 		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPropertyAnimatorCoreBase::OnObjectReplaced);
+		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UPropertyAnimatorCoreBase::OnPreSaveWorld);
 #endif
 	}
 }
@@ -122,6 +128,7 @@ void UPropertyAnimatorCoreBase::BeginDestroy()
 
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
 #endif
 }
 
@@ -185,6 +192,18 @@ void UPropertyAnimatorCoreBase::PostEditUndo()
 
 	constexpr bool bForceReset = true;
 	RestoreProperties(bForceReset);
+}
+
+void UPropertyAnimatorCoreBase::PreEditChange(FProperty* InPropertyAboutToChange)
+{
+	Super::PreEditChange(InPropertyAboutToChange);
+
+	if (InPropertyAboutToChange
+		&& InPropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(UPropertyAnimatorCoreBase, bAnimatorEnabled))
+	{
+		constexpr bool bForceReset = true;
+		RestoreProperties(bForceReset);
+	}
 }
 
 void UPropertyAnimatorCoreBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -609,6 +628,19 @@ void UPropertyAnimatorCoreBase::OnObjectReplaced(const TMap<UObject*, UObject*>&
 		return true;
 	}, bResolve);
 }
+
+#if WITH_EDITOR
+void UPropertyAnimatorCoreBase::OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext InContext)
+{
+	if (InWorld != GetWorld())
+	{
+		return;
+	}
+
+	constexpr bool bForce = true;
+	RestoreProperties(bForce);
+}
+#endif
 
 void UPropertyAnimatorCoreBase::RestoreProperties(bool bInForce)
 {

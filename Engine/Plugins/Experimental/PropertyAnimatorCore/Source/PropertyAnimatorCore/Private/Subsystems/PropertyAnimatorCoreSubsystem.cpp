@@ -936,17 +936,6 @@ bool UPropertyAnimatorCoreSubsystem::IsResolverClassRegistered(const UClass* InR
 	return false;
 }
 
-void UPropertyAnimatorCoreSubsystem::GetResolvableProperties(const FPropertyAnimatorCoreData& InPropertyData, TSet<FPropertyAnimatorCoreData>& OutProperties) const
-{
-	for (const TWeakObjectPtr<UPropertyAnimatorCoreResolver>& ResolverWeak : ResolversWeak)
-	{
-		if (UPropertyAnimatorCoreResolver* Resolver = ResolverWeak.Get())
-		{
-			Resolver->GetResolvableProperties(InPropertyData, OutProperties);
-		}
-	}
-}
-
 bool UPropertyAnimatorCoreSubsystem::RegisterTimeSourceClass(UClass* InTimeSourceClass)
 {
 	if (!IsValid(InTimeSourceClass))

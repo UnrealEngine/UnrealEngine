@@ -497,6 +497,11 @@ bool UPropertyAnimatorCoreComponent::EvaluateAnimators()
 		return false;
 	}
 
+	if (UE::IsSavingPackage(this))
+	{
+		return true;
+	}
+
 	const UWorld* World = GetWorld();
 	const bool bIsSupportedWorld = IsValid(World) && (World->IsGameWorld() || World->IsEditorWorld());
 

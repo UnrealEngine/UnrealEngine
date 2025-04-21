@@ -27,10 +27,16 @@ public:
 		: ResolverName(InResolverName)
 	{}
 
-	/** Get properties found inside parent property */
-	virtual void GetResolvableProperties(const FPropertyAnimatorCoreData& InParentProperty, TSet<FPropertyAnimatorCoreData>& OutProperties) {}
+	/** Tries to resolve old property against new one */
+	virtual bool FixUpProperty(FPropertyAnimatorCoreData& InOldProperty)
+	{
+		return false;
+	}
 
-	/** Called when we actually need the underlying properties */
+	/** Get template properties based on context */
+	virtual void GetTemplateProperties(UObject* InContext, TSet<FPropertyAnimatorCoreData>& OutProperties, const TArray<FName>* InSearchPath = nullptr) {}
+
+	/** Called when we actually need the underlying properties of a template property */
 	virtual void ResolveProperties(const FPropertyAnimatorCoreData& InTemplateProperty, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInForEvaluation) {}
 
 	FName GetResolverName() const

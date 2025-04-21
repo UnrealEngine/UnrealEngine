@@ -18,8 +18,7 @@ UENUM()
 enum class EPropertyAnimatorTextResolverRangeDirection : uint8
 {
 	LeftToRight,
-	RightToLeft,
-	FromCenter
+	RightToLeft
 };
 
 /**
@@ -105,7 +104,8 @@ public:
 	}
 
 	//~ Begin UPropertyAnimatorCoreResolver
-	virtual void GetResolvableProperties(const FPropertyAnimatorCoreData& InParentProperty, TSet<FPropertyAnimatorCoreData>& OutProperties) override;
+	virtual bool FixUpProperty(FPropertyAnimatorCoreData& InOldProperty) override;
+	virtual void GetTemplateProperties(UObject* InContext, TSet<FPropertyAnimatorCoreData>& OutProperties, const TArray<FName>* InSearchPath) override;
 	virtual void ResolveProperties(const FPropertyAnimatorCoreData& InTemplateProperty, TArray<FPropertyAnimatorCoreData>& OutProperties, bool bInForEvaluation) override;
 	virtual bool ImportPreset(const UPropertyAnimatorCorePresetBase* InPreset, const TSharedRef<FPropertyAnimatorCorePresetArchive>& InValue) override;
 	virtual bool ExportPreset(const UPropertyAnimatorCorePresetBase* InPreset, TSharedPtr<FPropertyAnimatorCorePresetArchive>& OutValue) const override;
