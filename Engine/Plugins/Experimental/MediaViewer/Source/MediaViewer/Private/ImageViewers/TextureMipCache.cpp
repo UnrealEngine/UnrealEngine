@@ -72,4 +72,4 @@ void FTextureMipCache::CreateMipImage(int32 InMipLevel)
 		: EMipState::Failed;	
 }
 
-}; // UE::MediaViewer::Private
+} // UE::MediaViewer::Private

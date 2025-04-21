@@ -65,8 +65,8 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 		.Padding(0.f, 0.f, 5.f, 0.f)
 		[
 			SNew(STextBlock)
-				.Text(Item->GetItemTypeDisplayName())
-				.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text(Item->GetItemTypeDisplayName())
 		];
 
 	if (!Item->IsTransient())
