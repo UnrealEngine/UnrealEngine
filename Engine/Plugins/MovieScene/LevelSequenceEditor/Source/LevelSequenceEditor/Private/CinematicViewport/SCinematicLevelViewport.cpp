@@ -299,6 +299,11 @@ public:
 							{
 								TSharedRef<SFilmOverlayOptions> FilmOverlayOptions =
 									SNew(SFilmOverlayOptions, OverlayWidgetPinned);
+									
+								FilmOverlayOptions->SetVisibility(TAttribute<EVisibility>::CreateLambda([]
+								{
+									return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
+								}));
 
 								if (const TSharedPtr<FUICommandList> CommandListPinned = CommandListWeak.Pin())
 								{
