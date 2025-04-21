@@ -36,13 +36,17 @@ void FAESGCMHandlerComponent::SetEncryptionData(const FEncryptionData& Encryptio
 		return;
 	}
 
-	// Generate random bytes used for encryption packets
-	EPlatformCryptoResult RandResult = EncryptionContext->CreateRandomBytes(OutIV);
-	if (RandResult == EPlatformCryptoResult::Failure)
+	// Generate random bytes used for encryption packets, make sure first IV byte is non-zero value
+	do
 	{
-		UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::SetEncryptionData: failed to generate IV."));
-		return;
+		EPlatformCryptoResult RandResult = EncryptionContext->CreateRandomBytes(OutIV);
+		if (RandResult == EPlatformCryptoResult::Failure)
+		{
+			UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::SetEncryptionData: failed to generate IV."));
+			return;
+		}
 	}
+	while (OutIV[0] == 0);
 	
 	// Dummy IV and AuthTag values, Decrytor/Encryptor will be reset with actual values before each use
 	uint8 DummyIV[IVSizeInBytes] = { 0 };
@@ -83,6 +87,20 @@ bool FAESGCMHandlerComponent::IsValid() const
 	return true;
 }
 
+
+// Incoming & Outgoing pakcets will always operate on byte level. No bit-aligned stuff is supported here for efficiency reasons.
+
+// Encrypted packed layout: 
+// [iv:12] [auth:16] [ciphertext:N]
+// where low byte of first IV byte is non-zero value
+
+// Unencrypted packed layout:
+// [0] [plaintext:N]
+// where first byte is 0 to signal unencrypted packet
+
+// Any further packet handler is expected to encode their bit-length explicitly if they operate on non-byte aligned packet sizes
+// In typical use case there will be OodleNetworkHandler that is byte aligned and it encodes uncompressed length
+
 void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 {
 	using namespace UE::Net;
@@ -92,11 +110,15 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 	FBitReader& Packet = PacketRef.Packet;
 	FInPacketTraits& Traits = PacketRef.Traits;
 
+	int64 PacketBytes = Packet.GetNumBytes();
+
 	// Handle this packet
-	if (IsValid() && Packet.GetNumBytes() > 0)
+	if (IsValid() && PacketBytes > 0)
 	{
-		// Check first bit to see whether payload is encrypted
-		if (Packet.ReadBit() != 0)
+		uint8* PacketData = Packet.GetData();
+
+		// If first byte is nonzero, then payload is encrypted
+		if (PacketData[0] != 0)
 		{
 			// If the key hasn't been set yet, we can't decrypt, so ignore this packet. We don't set an error in this case because it may just be an out-of-order packet.
 			if (!Decryptor.IsValid())
@@ -106,10 +128,12 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 				return;
 			}
 
-			TStaticArray<uint8, IVSizeInBytes> IV;
-			if (Packet.GetBytesLeft() >= IVSizeInBytes)
+			// First 12 bytes is IV
+			TArrayView<uint8> IV { PacketData, IVSizeInBytes };
+			if (PacketBytes >= IV.Num())
 			{
-				Packet.SerializeBits(IV.GetData(), IV.Num() * 8);
+				PacketData += IV.Num();
+				PacketBytes -= IV.Num();
 			}
 			else
 			{
@@ -121,10 +145,12 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 				return;
 			}
 
-			TStaticArray<uint8, AuthTagSizeInBytes> AuthTag;
-			if (Packet.GetBytesLeft() >= AuthTagSizeInBytes)
+			// Then there are 16 bytes of AuthTag
+			TArrayView<uint8> AuthTag { PacketData, AuthTagSizeInBytes };
+			if (PacketBytes >= AuthTag.Num())
 			{
-				Packet.SerializeBits(AuthTag.GetData(), AuthTag.Num() * 8);
+				PacketData += AuthTag.Num();
+				PacketBytes -= AuthTag.Num();
 			}
 			else
 			{
@@ -136,16 +162,7 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 				return;
 			}
 
-			// Copy remaining bits to a TArray so that they are byte-aligned.
-			if (Packet.GetBytesLeft() > 0)
-			{
-				Ciphertext.Reset();
-				Ciphertext.AddUninitialized(Packet.GetBytesLeft());
-				Ciphertext[Ciphertext.Num() - 1] = 0;
-
-				Packet.SerializeBits(Ciphertext.GetData(), Packet.GetBitsLeft());
-			}
-			else
+			if (PacketBytes == 0)
 			{
 				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: missing ciphertext"));
 
@@ -155,11 +172,15 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 				return;
 			}
 
-			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AESGCM packet handler received %ld bytes before decryption."), Ciphertext.Num());
+			// Rest of bytes is ciphertext
+			TArrayView<uint8> CipherText { PacketData, static_cast<int32>(PacketBytes) };
 
-			EPlatformCryptoResult DecryptResult = EPlatformCryptoResult::Failure;
-			TArray<uint8> Plaintext = Decrypt(Ciphertext, IV, AuthTag, DecryptResult);
+			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AESGCM packet handler received %d bytes before decryption."), CipherText.Num());
 
+			uint8 PlainText[MAX_PACKET_SIZE];
+
+			// Decrypt payload and verify AuthTag
+			EPlatformCryptoResult DecryptResult = Decrypt(PlainText, CipherText, IV, AuthTag);
 			if (DecryptResult == EPlatformCryptoResult::Failure)
 			{
 				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: failed to decrypt packet."));
@@ -170,37 +191,12 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 				return;
 			}
 
-			if (Plaintext.Num() == 0)
-			{
-				Packet.SetData(nullptr, 0);
-				return;
-			}
-
-			// Look for the termination bit that was written in Outgoing() to determine the exact bit size.
-			uint8 LastByte = Plaintext.Last();
-
-			if (LastByte != 0)
-			{
-				int32 BitSize = (Plaintext.Num() * 8) - 1;
-
-				// Bit streaming, starts at the Least Significant Bit, and ends at the MSB.
-				while (!(LastByte & 0x80))
-				{
-					LastByte *= 2;
-					BitSize--;
-				}
-
-				UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  Have %d bits after decryption."), BitSize);
-
-				Packet.SetData(MoveTemp(Plaintext), BitSize);
-			}
-			else
-			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: malformed packet, last byte was 0."));
-
-				Packet.SetError();
-				AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESZeroLastByte);
-			}
+			Packet.SetData(PlainText, CipherText.Num() * 8);
+		}
+		else
+		{
+			// Skip first zero byte, rest of bytes contains unencrypted data
+			Packet.Skip(8);
 		}
 	}
 }
@@ -212,143 +208,178 @@ void FAESGCMHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Tra
 	// Handle this packet
 	if (IsValid() && Packet.GetNumBytes() > 0)
 	{
-		// Allow for encryption enabled bit and termination bit. Allow resizing to account for encryption padding.
-		FBitWriter NewPacket(Packet.GetNumBits() + 2, true);
-		NewPacket.WriteBit(bEncryptionEnabled ? 1 : 0);
-
-		if (NewPacket.IsError())
-		{
-			UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to write encryption bit."));
-			Packet.SetError();
-			return;
-		}
-
 		if (bEncryptionEnabled)
 		{
 			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AESGCM packet handler sending %ld bits before encryption."), Packet.GetNumBits());
 
-			// Write a termination bit so that the receiving side can calculate the exact number of bits sent.
-			// Same technique used in UNetConnection.
-			Packet.WriteBit(1);
+			TStaticArray<uint8, AuthTagSizeInBytes> AuthTag;
+			TArrayView<uint8> Payload { Packet.GetData(), static_cast<int32>(Packet.GetNumBytes()) };
 
-			if (Packet.IsError())
+			// Prepare new IV for encryption
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to write termination bit."));
-				return;
+				// Use 64-bit counter in bytes [1,9], leave byte [0] unchanged as that is non-zero indication that packet is encrypted
+				uint8* CounterLocation = OutIV.GetData() + 1;
+
+				// This place does not need completely new random value every time, just a unique value for each packet.
+				// Incrementing IV bytes as 64-bit integer with wrap-around is enough for this use case.
+				uint64 Counter = INTEL_ORDER64(FPlatformMemory::ReadUnaligned<uint64>(CounterLocation));
+				FPlatformMemory::WriteUnaligned(CounterLocation, INTEL_ORDER64(Counter + 1));
 			}
 
-			// Prepare new IV values for encryption.
-			// This place does not need completely new random value every time, just a unique value for each packet.
-			// Incrementing IV bytes as 64-bit integer with wrap-around is enough for this use case.
-			uint64 Counter = INTEL_ORDER64(FPlatformMemory:: ReadUnaligned<uint64>(OutIV.GetData()));
-			FPlatformMemory::WriteUnaligned(OutIV.GetData(), INTEL_ORDER64(Counter + 1));
+			TArrayView<uint8> PlainText = { Packet.GetData(), static_cast<int32>(Packet.GetNumBytes()) };
+			uint8 CipherText[MAX_PACKET_SIZE];
 
-			TStaticArray<uint8, AuthTagSizeInBytes> OutAuthTag;
-
-			EPlatformCryptoResult EncryptResult = EPlatformCryptoResult::Failure;
-			TArray<uint8> OutCiphertext = Encrypt(TArrayView<uint8>(Packet.GetData(), Packet.GetNumBytes()), OutIV, OutAuthTag, EncryptResult);
-
+			// Encrypt payload & write AuthTag
+			EPlatformCryptoResult EncryptResult = Encrypt(CipherText, PlainText, OutIV, AuthTag);
 			if (EncryptResult == EPlatformCryptoResult::Failure)
 			{
 				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to encrypt packet."));
 				Packet.SetError();
 				return;
 			}
-			else
+			 
+			// Make sure there is enough space allocated for outgoing packet memory
+			int64 NewPacketByteCount = IVSizeInBytes + AuthTagSizeInBytes + PlainText.Num();
+			if (NewPacketByteCount * 8 > Packet.GetMaxBits())
 			{
-				NewPacket.Serialize(OutIV.GetData(), OutIV.Num());
-				NewPacket.Serialize(OutAuthTag.GetData(), OutAuthTag.Num());
-				NewPacket.Serialize(OutCiphertext.GetData(), OutCiphertext.Num());
-
-				if (NewPacket.IsError())
-				{
-					UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to write ciphertext to packet."));
-					Packet.SetError();
-					return;
-				}
-
-				UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  AESGCM packet handler sending %" INT64_FMT " bytes after encryption."), NewPacket.GetNumBytes());
+				// Allocate max MAX_PACKET_SIZE bytes, just like PacketHandler does, so packet memory can be reused later
+				check(NewPacketByteCount <= MAX_PACKET_SIZE);
+				Packet = FBitWriter(MAX_PACKET_SIZE * 8);
 			}
+
+			uint8* NewPacketData = Packet.GetData();
+
+			// Copy the IV, AuthTag and encrypted payload to new packet
+			FPlatformMemory::Memcpy(NewPacketData, OutIV.GetData(), OutIV.Num());
+			NewPacketData += OutIV.Num();
+
+			FPlatformMemory::Memcpy(NewPacketData, AuthTag.GetData(), AuthTag.Num());
+			NewPacketData += AuthTag.Num();
+			
+			FPlatformMemory::Memcpy(NewPacketData, CipherText, PlainText.Num());
+
+			// Set how many valid bits there are in the new packet
+			Packet.SetNumBits(NewPacketByteCount * 8);
+
+			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  AESGCM packet handler sending %" INT64_FMT " bytes after encryption."), Packet.GetNumBytes());
 		}
 		else
 		{
-			NewPacket.SerializeBits(Packet.GetData(), Packet.GetNumBits());
-		}
+			// Make sure packet has space available for extra 8 bits
+			if (Packet.AllowAppend(8))
+			{
+				// Reserve one byte in packet data in the beginning
+				uint8* PacketData = Packet.GetData();
+				FPlatformMemory::Memmove(PacketData + 1, PacketData, Packet.GetNumBytes());
 
-		Packet = MoveTemp(NewPacket);
+				// First byte 0 means that packet contains unencrypted payload
+				PacketData[0] = 0;
+
+				// Include first 8 bits in new packet data
+				Packet.SetNumBits(8 + Packet.GetNumBits());
+			}
+			else
+			{
+				Packet.SetOverflowed(Packet.GetNumBits());
+			}
+		}
 	}
 }
 
-TArray<uint8> FAESGCMHandlerComponent::Decrypt(const TArrayView<const uint8> InCiphertext, const TArrayView<const uint8> IV, const TArrayView<const uint8> AuthTag, EPlatformCryptoResult& DecryptResult)
+EPlatformCryptoResult FAESGCMHandlerComponent::Decrypt(TArrayView<uint8> OutPlaintext, const TArrayView<const uint8> InCiphertext, const TArrayView<const uint8> IV, const TArrayView<const uint8> AuthTag)
 {
-	DecryptResult = EPlatformCryptoResult::Failure;
-
-	TArray<uint8> OutPlaintext;
-
 	EPlatformCryptoResult Result = Decryptor->Reset(IV);
-	if (Result == EPlatformCryptoResult::Success)
-	{
-		Result = Decryptor->SetAuthTag(AuthTag);
-		if (Result == EPlatformCryptoResult::Success)
-		{
-			OutPlaintext.AddUninitialized(Decryptor->GetUpdateBufferSizeBytes(InCiphertext) + Decryptor->GetFinalizeBufferSizeBytes());
 
-			int32 UpdateBytesWritten = 0;
-			Result = Decryptor->Update(InCiphertext, OutPlaintext, UpdateBytesWritten);
-			if (Result == EPlatformCryptoResult::Success)
-			{
-				int32 FinalizeBytesWritten = 0;
-				Result = Decryptor->Finalize(TArrayView<uint8>(OutPlaintext.GetData() + UpdateBytesWritten, OutPlaintext.Num() - UpdateBytesWritten), FinalizeBytesWritten);
-				if (Result == EPlatformCryptoResult::Success)
-				{
-					OutPlaintext.SetNum(UpdateBytesWritten + FinalizeBytesWritten);
-					DecryptResult = EPlatformCryptoResult::Success;
-				}
-			}
-		}
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
 	}
 
-	return OutPlaintext;
+	Result = Decryptor->SetAuthTag(AuthTag);
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
+	}
+
+	if (OutPlaintext.Num() < Decryptor->GetUpdateBufferSizeBytes(InCiphertext) + Decryptor->GetFinalizeBufferSizeBytes())
+	{
+		// not enough space in plaintext output array
+		return EPlatformCryptoResult::Failure;
+	}
+
+	int32 UpdateBytesWritten = 0;
+	Result = Decryptor->Update(InCiphertext, OutPlaintext, UpdateBytesWritten);
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
+	}
+
+	int32 FinalizeBytesWritten = 0;
+	Result = Decryptor->Finalize(TArrayView<uint8>(OutPlaintext.GetData() + UpdateBytesWritten, OutPlaintext.Num() - UpdateBytesWritten), FinalizeBytesWritten);
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
+	}
+
+	if (UpdateBytesWritten + FinalizeBytesWritten != InCiphertext.Num())
+	{
+		// AES GCM mode always decrypts to same amount of bytes as ciphertext
+		return EPlatformCryptoResult::Failure;
+	}
+
+	return EPlatformCryptoResult::Success;
 }
 
-TArray<uint8> FAESGCMHandlerComponent::Encrypt(const TArrayView<const uint8> InPlaintext, const TArrayView<const uint8> IV, TArrayView<uint8> OutAuthTag, EPlatformCryptoResult& EncryptResult)
+EPlatformCryptoResult FAESGCMHandlerComponent::Encrypt(TArrayView<uint8> OutCipherText, const TArrayView<const uint8> InPlaintext, const TArrayView<const uint8> IV, TArrayView<uint8> OutAuthTag)
 {
-	EncryptResult = EPlatformCryptoResult::Failure;
-
-	TArray<uint8> OutCiphertext;
-
 	EPlatformCryptoResult Result = Encryptor->Reset(IV);
-	if (Result == EPlatformCryptoResult::Success)
-	{
-		OutCiphertext.AddUninitialized(Encryptor->GetUpdateBufferSizeBytes(InPlaintext) + Encryptor->GetFinalizeBufferSizeBytes());
 
-		int32 UpdateBytesWritten = 0;
-		Result = Encryptor->Update(InPlaintext, OutCiphertext, UpdateBytesWritten);
-		if (Result == EPlatformCryptoResult::Success)
-		{
-			int32 FinalizeBytesWritten = 0;
-			Result = Encryptor->Finalize(TArrayView<uint8>(OutCiphertext.GetData() + UpdateBytesWritten, OutCiphertext.Num() - UpdateBytesWritten), FinalizeBytesWritten);
-			if (Result == EPlatformCryptoResult::Success)
-			{
-				int32 AuthTagBytesWritten = 0;
-				Result = Encryptor->GenerateAuthTag(OutAuthTag, AuthTagBytesWritten);
-				if (Result == EPlatformCryptoResult::Success)
-				{
-					OutCiphertext.SetNum(UpdateBytesWritten + FinalizeBytesWritten);
-					EncryptResult = EPlatformCryptoResult::Success;
-				}
-			}
-		}
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
 	}
 
-	return OutCiphertext;
+	if (OutCipherText.Num() < Encryptor->GetUpdateBufferSizeBytes(InPlaintext) + Encryptor->GetFinalizeBufferSizeBytes())
+	{
+		// not enough space in ciphertext output array
+		return EPlatformCryptoResult::Failure;
+	}
+
+	int32 UpdateBytesWritten = 0;
+	Result = Encryptor->Update(InPlaintext, OutCipherText, UpdateBytesWritten);
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
+	}
+
+	int32 FinalizeBytesWritten = 0;
+	Result = Encryptor->Finalize(TArrayView<uint8>(OutCipherText.GetData() + UpdateBytesWritten, OutCipherText.Num() - UpdateBytesWritten), FinalizeBytesWritten);
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
+	}
+
+	int32 AuthTagBytesWritten = 0;
+	Result = Encryptor->GenerateAuthTag(OutAuthTag, AuthTagBytesWritten);
+	if (Result != EPlatformCryptoResult::Success)
+	{
+		return Result;
+	}
+
+	if (UpdateBytesWritten + FinalizeBytesWritten != InPlaintext.Num())
+	{
+		// AES GCM mode always encrypts to same amount of bytes as plaintext
+		return EPlatformCryptoResult::Failure;
+	}
+
+	return EPlatformCryptoResult::Success;
 }
 
 int32 FAESGCMHandlerComponent::GetReservedPacketBits() const
 {
-	// Worst case includes the encryption enabled bit, the termination bit, padding up to the next whole byte, and a block of padding.
-	// Now also includes initialization vector and auth tag
-	return 2 + 7 + ((BlockSizeInBytes + IVSizeInBytes + AuthTagSizeInBytes) * 8);
+	// Worst case includes the IV and AuthTag
+	// For unencrypted packets it is just an extra one byte, which is smaller
+	return (IVSizeInBytes + AuthTagSizeInBytes) * 8;
 }
 
 void FAESGCMHandlerComponent::CountBytes(FArchive& Ar) const
@@ -367,6 +398,4 @@ void FAESGCMHandlerComponent::CountBytes(FArchive& Ar) const
 		LocalContext->CountBytes(Ar);
 	}
 	*/
-
-	Ciphertext.CountBytes(Ar);
 }

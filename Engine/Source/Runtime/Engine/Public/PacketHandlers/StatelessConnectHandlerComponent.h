@@ -436,6 +436,8 @@ private:
 	/** The net driver associated with this handler - for performing connectionless sends */
 	UNetDriver* Driver;
 
+	/** Cache memory of previously used packets to avoid memory allocations */
+	FBitWriter OldPacket;
 
 	/** Serverside variables */
 
