@@ -228,12 +228,27 @@ struct FText3DCharacterMetadata
 	uint16 Height = 0;
 	/** Actual render bounds */
 	FBox MeshBounds = FBox(ForceInitToZero);
+	/** Offset around glyph due to font face */
+	FVector MeshOffset = FVector::ZeroVector;
+};
+
+struct FText3DTypeFaceMetrics
+{
+	float FontHeight = 0.f;
+	/** Height above baseline */
+	float FontAscender = 0.f;
+	/** Height below baseline */
+	float FontDescender = 0.f;
 };
 
 namespace UE::Text3D::Metrics
 {
 	/** Original value to match size across different Text3D version */
-	static constexpr float FontSize = 48;
+	static constexpr float FontSize = 64;
+	/** Value used to match size across Text3D implementation */
+	static constexpr float SlateFontSize = 48;
 	/** Scale used to transform freetype face result to get normalized values */
 	static constexpr float FontSizeInverse = 1.0f / FontSize;
+	/** DPI used to match slate */
+	static constexpr float FontDPI = 96.f;
 }

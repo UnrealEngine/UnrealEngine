@@ -69,7 +69,10 @@ struct FText3DCachedMesh
 	TObjectPtr<UStaticMesh> Mesh;
 
 	UPROPERTY()
-	FBox MeshBounds;
+	FBox MeshBounds = FBox(ForceInitToZero);
+
+	UPROPERTY()
+	FVector MeshOffset = FVector::ZeroVector;
 };
 
 USTRUCT()

@@ -33,18 +33,21 @@ public:
 	void MirrorGroups(const float Extrude);
 
 	/** Move the mesh pivot based on pivot ratio 0-1 */
-	void MovePivot(const FVector& InNewPivot) const;
+	void MovePivot(const FVector& InNewPivot);
 
 	void BuildMesh(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial);
 
 	/** Get actual glyph bounds once built */
 	FBox GetMeshBounds() const;
 
+	/** Get actual glyph offset */
+	FVector GetMeshOffset() const;
+
 private:
+	FVector MeshOffset = FVector::ZeroVector;
 	TSharedPtr<FText3DGlyph> Glyph;
 	TSharedRef<FText3DGlyphData> Data;
 	TSharedPtr<FText3DGlyphContourList> Contours;
-
 
 	/**
 	 * Create 'Front' part of glyph.

@@ -279,3 +279,26 @@ TArray<FText3DCharacterMetadata> UE::Text3D::Utilities::GetCharacterMetadata(con
 
 	return CharacterIndexes;
 }
+
+FText3DTypeFaceMetrics UE::Text3D::Utilities::GetTypeFaceMetrics(const FTypefaceEntry& InTypeFace)
+{
+	FText3DTypeFaceMetrics Metrics;
+
+	const FFontFaceDataConstPtr FaceData = InTypeFace.Font.GetFontFaceData();
+
+	if (FaceData.IsValid() && FaceData->HasData() && !FaceData->GetData().IsEmpty())
+	{
+		const TArray<uint8> Data = FaceData->GetData();
+
+		FT_Face FreeTypeFace;
+		FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), Data.GetData(), Data.Num(), 0, &FreeTypeFace);
+
+		Metrics.FontAscender = FreeTypeFace->ascender * UE::Text3D::Metrics::FontSizeInverse;
+		Metrics.FontDescender = FreeTypeFace->descender * UE::Text3D::Metrics::FontSizeInverse;
+		Metrics.FontHeight = FreeTypeFace->height * UE::Text3D::Metrics::FontSizeInverse;
+
+		FT_Done_Face(FreeTypeFace);
+	}
+
+	return Metrics;
+}

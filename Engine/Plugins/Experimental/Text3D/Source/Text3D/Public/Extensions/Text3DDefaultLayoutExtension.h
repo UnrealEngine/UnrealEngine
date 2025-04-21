@@ -7,8 +7,9 @@
 #include "Text3DDefaultLayoutExtension.generated.h"
 
 class FText3DLayout;
-struct FTextBlockStyle;
 struct FPropertyChangedEvent;
+struct FTextBlockStyle;
+struct FText3DTypeFaceMetrics;
 
 UCLASS(MinimalAPI)
 class UText3DDefaultLayoutExtension : public UText3DLayoutExtensionBase
@@ -222,4 +223,6 @@ private:
 
 	/** Determines how text is laid out, ie. parsing line breaks. */
 	TSharedPtr<ITextLayoutMarshaller> TextLayoutMarshaller;
+
+	FText3DTypeFaceMetrics TypeFaceMetrics;
 };

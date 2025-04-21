@@ -250,7 +250,8 @@ void FCachedFontData::LoadFreeTypeFace(uint32 InTypefaceIndex)
 	if (const FT_Face* FreeTypeface = &TypefaceFontDataMap[InTypefaceIndex].GetTypeface())
 	{
 		TypefaceFontDataMap[InTypefaceIndex].SetTypefaceFontDataHash(HashCombine(0, GetTypeHash(Typeface.Font)));
-		FT_Set_Pixel_Sizes(*FreeTypeface, 0, UE::Text3D::Metrics::FontSize);
+		FT_Set_Char_Size(*FreeTypeface, UE::Text3D::Metrics::FontSize, UE::Text3D::Metrics::FontSize, UE::Text3D::Metrics::FontDPI, UE::Text3D::Metrics::FontDPI);
+		FT_Set_Pixel_Sizes(*FreeTypeface, UE::Text3D::Metrics::FontSize, UE::Text3D::Metrics::FontSize);
 	}
 }
 
@@ -331,6 +332,7 @@ FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGly
 	MeshCreator.BuildMesh(CachedMesh.Mesh, Subsystem->DefaultMaterial);
 
 	CachedMesh.MeshBounds = MeshCreator.GetMeshBounds();
+	CachedMesh.MeshOffset = MeshCreator.GetMeshOffset();
 
 	return &CachedMesh;
 }

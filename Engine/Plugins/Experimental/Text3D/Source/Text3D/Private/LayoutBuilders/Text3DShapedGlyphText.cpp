@@ -11,7 +11,6 @@ FText3DShapedGlyphText::FText3DShapedGlyphText()
 
 void FText3DShapedGlyphText::Reset()
 {
-	FontHeight = 0.0f;
 	PivotHAlignment = EText3DHorizontalTextAlignment::Left;
 	PivotVAlignment = EText3DVerticalTextAlignment::Bottom;
 	Kernings.Reset();
@@ -41,13 +40,6 @@ void FText3DShapedGlyphText::CalculateWidth()
 
 		for (TConstEnumerateRef<FShapedGlyphEntry> CurrentGlyph : EnumerateRange(GlyphLine->GlyphsToRender))
 		{
-			// Trim for proper positioning
-			if (!CurrentGlyph->bIsVisible && CurrentGlyph.GetIndex() == 0)
-			{
-				LayoutIndex++;
-				continue;
-			}
-
 			const int32* CharacterIndex = CharacterGlyphMap.Find(LayoutIndex);
 			const float CurrentKerning = !!CharacterIndex ? Kernings[*CharacterIndex] : Kerning;
 			const float GlyphAdv = GlyphLine->GetWidthAdvance(CurrentGlyph.GetIndex(), CurrentKerning, WordSpacing);

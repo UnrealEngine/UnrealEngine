@@ -18,6 +18,7 @@
 #include "Styling/SlateTypes.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
+#include "Utilities/Text3DUtilities.h"
 
 FName UText3DDefaultLayoutExtension::GetUseMaxWidthPropertyName()
 {
@@ -169,7 +170,7 @@ void UText3DDefaultLayoutExtension::SetScaleProportionally(const bool Value)
 
 float UText3DDefaultLayoutExtension::GetTextHeight() const
 {
-	return ShapedText->Lines.Num() * ShapedText->FontHeight + (ShapedText->Lines.Num() - 1) * LineSpacing;
+	return ShapedText->Lines.Num() * TypeFaceMetrics.FontHeight + (ShapedText->Lines.Num() - 1) * LineSpacing;
 }
 
 FVector UText3DDefaultLayoutExtension::GetTextScale() const
@@ -208,14 +209,29 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 
 	if (EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
 	{
-		FSlateFontInfo FontInfo(Text3DComponent->GetFont(), UE::Text3D::Metrics::FontSize);
+		FSlateFontInfo FontInfo(Text3DComponent->GetFont(), UE::Text3D::Metrics::SlateFontSize);
 		FontInfo.CompositeFont = FStyleDefaults::GetFontInfo().CompositeFont;
 		FontInfo.TypefaceFontName = Text3DComponent->GetTypeface();
 		FontStyle->SetFont(FontInfo);
+
+		UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
+
+		const uint32 TypefaceIndex = Text3DComponent->GetTypeFaceIndex();
+		FCachedFontData& CachedFontData = Subsystem->GetCachedFontData(Text3DComponent->GetFont(), TypefaceIndex);
+		const FT_Face Face = CachedFontData.GetFreeTypeFace(TypefaceIndex);
+
+		if (!Face)
+		{
+			UE_LOG(LogText3D, Error, TEXT("Failed to load font face data '%s' in Text3D layout extension"), *CachedFontData.GetFontName());
+			return EText3DExtensionResult::Failed;
+		}
+
+		TypeFaceMetrics.FontHeight = Face->size->metrics.height * UE::Text3D::Metrics::FontSizeInverse;
+		TypeFaceMetrics.FontAscender = Face->size->metrics.ascender * UE::Text3D::Metrics::FontSizeInverse;
+		TypeFaceMetrics.FontDescender = Face->size->metrics.descender * UE::Text3D::Metrics::FontSizeInverse;
 	}
 
 	ShapedText->Reset();
-	ShapedText->FontHeight = FontStyle->Font.Size;
 	FText3DLayoutShaper::Get()->ShapeBidirectionalText(*FontStyle, Text3DComponent->GetFormattedText().ToString(), TextLayout, TextLayoutMarshaller, ShapedText->Lines);
 
 	const int32 ApproximateGlyphNum = Algo::TransformAccumulate(ShapedText->Lines,
@@ -294,10 +310,10 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 					Shift = FVector::ZeroVector;
 					break;
 				case EText3DHorizontalTextAlignment::Center:
-					Shift = GlyphSize / 2;
+					Shift.Y = (GlyphSize.Y / 2);
 					break;
 				case EText3DHorizontalTextAlignment::Right:
-					Shift = GlyphSize;
+					Shift.Y = GlyphSize.Y;
 					break;
 				}
 
@@ -306,7 +322,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DR
 					Shift.Y += ShapedText->Kernings[*CharacterIndex];
 				}
 
-				CharacterTransform.Accumulate(FTransform(Location + FVector(0, Shift.Y, 0)));
+				CharacterTransform.Accumulate(FTransform(Location + Shift));
 
 				for (UText3DTransformExtensionBase* TransformExtension : TransformExtensions)
 				{
@@ -391,7 +407,7 @@ FVector UText3DDefaultLayoutExtension::GetLineLocation(int32 LineIndex) const
 	if (VerticalAlignment != EText3DVerticalTextAlignment::FirstLine)
 	{
 		// First align it to Top
-		VerticalOffset -= ShapedText->FontHeight;
+		VerticalOffset -= TypeFaceMetrics.FontAscender;
 
 		if (VerticalAlignment == EText3DVerticalTextAlignment::Center)
 		{
@@ -399,11 +415,11 @@ FVector UText3DDefaultLayoutExtension::GetLineLocation(int32 LineIndex) const
 		}
 		else if (VerticalAlignment == EText3DVerticalTextAlignment::Bottom)
 		{
-			VerticalOffset += TotalHeight;
+			VerticalOffset += TotalHeight + TypeFaceMetrics.FontDescender;
 		}
 	}
 
-	VerticalOffset -= LineIndex * (ShapedText->FontHeight + LineSpacing);
+	VerticalOffset -= LineIndex * (TypeFaceMetrics.FontHeight + LineSpacing);
 
 	return FVector(0.0f, HorizontalOffset, VerticalOffset);
 }

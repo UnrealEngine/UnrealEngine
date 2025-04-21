@@ -19,9 +19,6 @@ struct FText3DShapedGlyphText
 	/** Maps character layout index to character index */
 	TMap<int32, int32> CharacterGlyphMap;
 
-	/** Font height expected */
-	float FontHeight;
-
 	/** Pivot Horizontal alignment */
 	EText3DHorizontalTextAlignment PivotHAlignment;
 

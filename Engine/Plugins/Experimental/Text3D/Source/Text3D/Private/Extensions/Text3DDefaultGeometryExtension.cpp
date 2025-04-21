@@ -141,6 +141,7 @@ UStaticMesh* UText3DDefaultGeometryExtension::GetGlyphMesh(UText3DCharacterBase*
 	const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(GlyphIndex, GlyphMeshParameters);
 	checkf(GlyphMesh != nullptr, TEXT("Invalid glyph mesh returned"));
 	InCharacter->GetCharacterMetadata().MeshBounds = GlyphMesh->MeshBounds;
+	InCharacter->GetCharacterMetadata().MeshOffset = GlyphMesh->MeshOffset;
 	return GlyphMesh->Mesh;
 }
 
