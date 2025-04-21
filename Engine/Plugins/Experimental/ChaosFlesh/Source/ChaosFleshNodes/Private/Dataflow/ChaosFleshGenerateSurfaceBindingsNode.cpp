@@ -593,9 +593,13 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 				}
 				const TArray<TArray<uint32>>& NeighborNodes = RenderMeshNeighborNodes[LOD];
 				OrphansCopy = Orphans;
-				TSet<int32> OrphanSet(Orphans);
+				TBitArray<> IsOrphan(false, RenderMeshVertices[LOD].Num());
 				while (bDoOrphanReparenting && Orphans.Num())
 				{
+					for (int32 Orphan : Orphans)
+					{
+						IsOrphan[Orphan] = true;
+					}
 					// Find the orphan with the fewest number of orphan neighbors, and the 
 					// most non-orphans in their 1 ring.
 					int32 Orphan = INDEX_NONE;
@@ -613,7 +617,7 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 						int32 NonOrphanCount = 0;
 						for (int32 j = 0; j < Neighbors.Num(); j++)
 						{
-							if (OrphanSet.Contains(Neighbors[j]))
+							if (IsOrphan[Neighbors[j]])
 							{
 								OrphanCount++;
 							}
@@ -644,7 +648,7 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 					for (int32 i = 0; i < Neighbors.Num(); i++)
 					{
 						const uint32 Neighbor = Neighbors[i];
-						if (OrphanSet.Contains(Neighbor))
+						if (IsOrphan[Neighbor])
 						{
 							continue;
 						}
@@ -698,7 +702,7 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 					} // end for all neighbors
 
 					// Whether or not we successfully reparented, remove the orphan from the list.
-					OrphanSet.Remove(Orphan);
+					IsOrphan[Orphan] = false;
 					Orphans.Remove(Orphan);
 					if (FoundBinding)
 					{

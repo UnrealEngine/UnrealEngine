@@ -116,7 +116,7 @@ void FCreateTetrahedronDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 					TArray<int32> SortedVertices = VertexToDeleteSet.Array(); SortedVertices.Sort();
 					if (VertexToDeleteSet.Num()) TetCollection.RemoveElements(FGeometryCollection::VerticesGroup, SortedVertices);
 				}
-			});
+			}, ProcessGeometryIndices.Num() < 2? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 
 			auto AppendProcessedGeometry = [&ProcessGeometryIndices, &CollectionBuffer, &Source, &Target]()
 			{

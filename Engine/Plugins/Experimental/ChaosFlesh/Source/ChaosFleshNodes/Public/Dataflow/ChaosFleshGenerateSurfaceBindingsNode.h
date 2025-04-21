@@ -71,7 +71,7 @@ private:
 	TArray<FString> GeometryGroupGuidsIn;
 
 	/** Use the import geometry of the skeletal mesh. */
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "UseSkeletalMeshImportModel", EditCondition = "MeshInputType == EChaosFleshGenerateSurfaceBindingsMeshInputType::SkeletalMesh", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "UseSkeletalMeshImportModel", EditCondition = "SkeletalMeshIn != nullptr"))
 	bool bUseSkeletalMeshImportModel = false;
 
 	/** Enable binding to the exterior hull of the tetrahedron mesh. */
