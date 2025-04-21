@@ -8,6 +8,8 @@
 class FCanvas;
 class UAssetUserData;
 
+// Externally-Timed subtitles must be manually added and removed with USubtitlesSubsystem::QueueSubtitle and ::StopSubtitle.
+// For the initial delay before becoming visible, use USubtitleAssetUserData::StartOffset instead of this enum.
 UENUM()
 enum class ESubtitleTiming : uint8
 {
