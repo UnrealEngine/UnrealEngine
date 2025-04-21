@@ -49,7 +49,7 @@ void FVideoExample3Subject::MediaSamplerMain()
 					VideoSample.Width = 1920;
 					VideoSample.Height = 1080;
 					VideoSample.Data.SetNumUninitialized(VideoSample.Width * VideoSample.Height * 4);
-					VideoSample.Time = FPlatformTime::Seconds() - Start;
+					VideoSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 					uint8* Buffer = VideoSample.Data.GetData();
 					const FColor Colour = FColor::MakeRandomColor();

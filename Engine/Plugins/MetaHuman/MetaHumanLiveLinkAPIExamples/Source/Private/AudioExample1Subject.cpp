@@ -44,9 +44,10 @@ void FAudioExample1Subject::MediaSamplerMain()
 			AudioSample.Data.Add(Value); // Channel 2
 		}
 
-		// A timestamp for the audio sample. Absolute value is not
-		// important, but relative values between samples are.
-		AudioSample.Time = FPlatformTime::Seconds() - Start;
+		// A timestamp for the audio sample. This timestamp is measured as the number
+		// of seconds past midnight (to sub-second accuracy). Typically the sample's 
+		// timecode would be used here, but for this example just use current time.
+		AudioSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 		// Pass audio sample to realtime animation - this requires
 		// a move operation to avoid an expensive copy of the PCM data.

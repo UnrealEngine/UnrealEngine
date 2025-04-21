@@ -44,9 +44,10 @@ void FVideoExample1Subject::MediaSamplerMain()
 			Buffer[3] = 255;	  // Alpha = 255 for fully opaque. The alpha value is not relevant for processing.
 		}
 
-		// A timestamp for the video sample. Absolute value is not
-		// important, but relative values between samples are.
-		VideoSample.Time = FPlatformTime::Seconds() - Start;
+		// A timestamp for the video sample. This timestamp is measured as the number
+		// of seconds past midnight (to sub-second accuracy). Typically the sample's 
+		// timecode would be used here, but for this example just use current time.
+		VideoSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 		// Pass video sample to realtime animation - this requires
 		// a move operation to avoid an expensive copy of the pixel data.

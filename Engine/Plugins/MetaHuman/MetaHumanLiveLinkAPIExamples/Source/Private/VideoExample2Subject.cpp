@@ -58,7 +58,7 @@ void FVideoExample2Subject::MediaSamplerMain()
 						{
 							VideoSample.Width = ImageWrapper->GetWidth();
 							VideoSample.Height = ImageWrapper->GetHeight();
-							VideoSample.Time = FPlatformTime::Seconds() - Start;
+							VideoSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 							AddVideoSample(MoveTemp(VideoSample));
 

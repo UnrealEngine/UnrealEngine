@@ -32,7 +32,7 @@ void FAudioExample2Subject::MediaSamplerMain()
 				FAudioSample AudioSample;
 				AudioSample.NumChannels = *WAVInfo.pChannels;
 				AudioSample.SampleRate = *WAVInfo.pSamplesPerSec;
-				AudioSample.Time = FPlatformTime::Seconds();
+				AudioSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
 
 				for (AudioSample.NumSamples = 0; AudioSample.NumSamples < AudioSample.SampleRate / 20 && Sample < TotalNumSamples; ++AudioSample.NumSamples, ++Sample) // A 20th of a seconds worth
 				{
