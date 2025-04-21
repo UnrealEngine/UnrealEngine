@@ -2,6 +2,7 @@
 
 
 #include "Sound/SoundClass.h"
+#include "Engine/AssetUserData.h"
 #include "Engine/Engine.h"
 #include "Sound/AudioOutputTarget.h"
 #include "UObject/UObjectIterator.h"
@@ -301,6 +302,50 @@ FString USoundClass::GetDesc( void )
 	return( FString::Printf( TEXT( "Children: %d" ), ChildClasses.Num() ) );
 }
 
+void USoundClass::AddAssetUserData(UAssetUserData* InUserData)
+{
+	if (InUserData != nullptr)
+	{
+		UAssetUserData* ExistingData = GetAssetUserDataOfClass(InUserData->GetClass());
+		if (ExistingData != nullptr)
+		{
+			AssetUserData.Remove(ExistingData);
+		}
+		AssetUserData.Add(InUserData);
+	}
+}
+
+UAssetUserData* USoundClass::GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	for (int32 DataIdx = 0; DataIdx < AssetUserData.Num(); DataIdx++)
+	{
+		UAssetUserData* Datum = AssetUserData[DataIdx];
+		if (Datum != nullptr && Datum->IsA(InUserDataClass))
+		{
+			return Datum;
+		}
+	}
+	return nullptr;
+}
+
+void USoundClass::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	for (int32 DataIdx = 0; DataIdx < AssetUserData.Num(); DataIdx++)
+	{
+		UAssetUserData* Datum = AssetUserData[DataIdx];
+		if (Datum != nullptr && Datum->IsA(InUserDataClass))
+		{
+			AssetUserData.RemoveAt(DataIdx);
+			return;
+		}
+	}
+}
+
+const TArray<UAssetUserData*>* USoundClass::GetAssetUserDataArray() const
+{
+	return &ToRawPtrTArrayUnsafe(AssetUserData);
+}
+
 #if WITH_EDITOR
 bool USoundClass::RecurseCheckChild( USoundClass* ChildSoundClass )
 {
@@ -376,7 +421,6 @@ TSharedPtr<ISoundClassAudioEditor> USoundClass::GetSoundClassAudioEditor()
 {
 	return SoundClassAudioEditor;
 }
-
 
 #endif
 

@@ -7,6 +7,7 @@
 #include "AudioDynamicParameter.h"
 #include "IAudioExtensionPlugin.h"
 #include "IAudioModulation.h"
+#include "Interfaces/Interface_AssetUserData.h"
 #include "Sound/AudioOutputTarget.h"
 #include "Sound/SoundModulationDestination.h"
 #include "UObject/ObjectMacros.h"
@@ -20,8 +21,7 @@
 
 #include "SoundClass.generated.h"
 
-
-
+class UAssetUserData;
 
 USTRUCT()
 struct FSoundClassEditorData
@@ -205,7 +205,7 @@ public:
 
 
 UCLASS(config = Engine, hidecategories = Object, editinlinenew, BlueprintType, MinimalAPI)
-class USoundClass : public UObject
+class USoundClass : public UObject, public IInterface_AssetUserData
 {
 	GENERATED_UCLASS_BODY()
 
@@ -224,6 +224,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = General)
 	TObjectPtr<USoundClass> ParentClass;
 
+	/** Array of user data stored with the asset */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Advanced)
+	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
+	
 #if WITH_EDITORONLY_DATA
 	/** EdGraph based representation of the SoundClass */
 	TObjectPtr<class UEdGraph> SoundClassGraph;
@@ -248,6 +252,13 @@ public:
 	 */
 	ENGINE_API void Interpolate( float InterpValue, FSoundClassProperties& Current, const FSoundClassProperties& Start, const FSoundClassProperties& End );
 
+	//~ Begin IInterface_AssetUserData Interface
+	ENGINE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
+	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	ENGINE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	ENGINE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	//~ End IInterface_AssetUserData Interface
+	
 	// Sound Class Editor functionality
 #if WITH_EDITOR
 	/** 
@@ -282,7 +293,7 @@ public:
 
 	/** Gets the sound cue graph editor implementation. */
 	static ENGINE_API TSharedPtr<ISoundClassAudioEditor> GetSoundClassAudioEditor();
-
+	
 private:
 
 	/** Ptr to interface to sound class editor operations. */
