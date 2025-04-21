@@ -58,31 +58,9 @@ void FVirtualizationOperation::ParseDefinition(const FString& InDefinition)
 
 bool FVirtualizationOperation::Activate()
 {
+	FVirtualizationToolDefinition* ModifyableDefinition = const_cast<FVirtualizationToolDefinition*>(GetTypedDefinition<FVirtualizationToolDefinition>());
+	ModifyableDefinition->bValidateExecutableExists = false;
 	bIsValidSetup = FValidatorRunExecutable::Activate();
-	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
-	static TArray<FString> ValidExtensions =
-	{
-#if PLATFORM_WINDOWS
-		TEXT(".exe"),
-		TEXT(".bat"),
-#elif PLATFORM_MAC
-		TEXT(".app"),
-		TEXT(".sh"),
-		TEXT(".command"),
-		TEXT(""),
-#elif PLATFORM_LINUX
-		TEXT(".sh"),
-		TEXT(""),
-#endif
-	};
-
-	bIsValidSetup = bIsValidSetup && !TypedDefinition->ExecutablePath.IsEmpty();
-
-	if(!ValidExtensions.Contains(FPaths::GetExtension(TypedDefinition->ExecutablePath, true)))
-	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Task '%s' executable has an invalid extension for this platform: %s"), *ValidatorName, *TypedDefinition->ExecutablePath);
-		bIsValidSetup = false;
-	}
 
 	return bIsValidSetup;
 }

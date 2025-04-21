@@ -157,7 +157,7 @@ bool FValidatorRunExecutable::Activate()
 			bIsValidSetup = false;
 		}
 
-		if(!FPaths::FileExists(TypedDefinition->ExecutablePath))
+		if(TypedDefinition->bValidateExecutableExists && !FPaths::FileExists(TypedDefinition->ExecutablePath))
 		{
 			ActivationErrors.Add(FString::Printf(TEXT("Task '%s' executable is not found on disk: %s."), *ValidatorName, *TypedDefinition->ExecutablePath));
 			bIsValidSetup = false;
@@ -261,6 +261,7 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine)
 	}
 
 	{
+
 		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexError, InLine);
 		if(Regex.FindNext())
 		{

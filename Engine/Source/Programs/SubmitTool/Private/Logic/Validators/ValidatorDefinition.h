@@ -222,6 +222,9 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	UPROPERTY()
 	bool bLaunchReallyHidden = true;
 
+	UPROPERTY()
+	bool bValidateExecutableExists = true;
+
 	///
 	///	Path to the executable that this validator runs
 	/// 
