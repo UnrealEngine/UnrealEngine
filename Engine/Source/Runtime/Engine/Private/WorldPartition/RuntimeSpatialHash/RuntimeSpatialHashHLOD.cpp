@@ -371,14 +371,17 @@ static void UpdateHLODGridsActors(UWorld* World, const UActorDescContainerInstan
 	TMap<FName, ASpatialHashRuntimeGridInfo*> ExistingGridActors;
 	for (UActorDescContainerInstance::TConstIterator<ASpatialHashRuntimeGridInfo> Iterator(ContainerInstance); Iterator; ++Iterator)
 	{
-		if (ASpatialHashRuntimeGridInfo* GridActor = CastChecked<ASpatialHashRuntimeGridInfo>(Iterator->GetActor()))
+		if (Iterator->IsLoaded())
 		{
-			const FSpatialHashRuntimeGrid* HLODGrid = HLODGrids.Find(GridActor->GridSettings.GridName);
-			if (HLODGrid && GridActor->GridSettings.Priority && GridActor->GridSettings.HLODLayer)
-			{
-				check(GridActor->GetContentBundleGuid() == ContainerInstance->GetContentBundleGuid());
-				ExistingGridActors.Emplace(GridActor->GridSettings.GridName, GridActor);
-			}
+		    if (ASpatialHashRuntimeGridInfo* GridActor = CastChecked<ASpatialHashRuntimeGridInfo>(Iterator->GetActor()))
+		    {
+			    const FSpatialHashRuntimeGrid* HLODGrid = HLODGrids.Find(GridActor->GridSettings.GridName);
+			    if (HLODGrid && GridActor->GridSettings.Priority && GridActor->GridSettings.HLODLayer)
+			    {
+				    check(GridActor->GetContentBundleGuid() == ContainerInstance->GetContentBundleGuid());
+				    ExistingGridActors.Emplace(GridActor->GridSettings.GridName, GridActor);
+			    }
+		    }
 		}
 	}
 

@@ -303,6 +303,22 @@ bool UWorldPartitionBuilder::Run(UWorld* World, FPackageSourceControlHelper& Pac
 	return PostRun(World, PackageHelper, bResult);
 }
 
+bool UWorldPartitionBuilder::IsForceIncludedDataLayer(const UDataLayerInstance* InDataLayerInstance) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FName DataLayerShortName(InDataLayerInstance->GetDataLayerShortName());
+	return IncludedDataLayers.Contains(InDataLayerInstance->GetAsset()) || DataLayerShortNames.Contains(DataLayerShortName);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+bool UWorldPartitionBuilder::IsForceExcludedDataLayer(const UDataLayerInstance* InDataLayerInstance) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FName DataLayerShortName(InDataLayerInstance->GetDataLayerShortName());
+	return ExcludedDataLayers.Contains(InDataLayerInstance->GetAsset()) || ExcludedDataLayerShortNames.Contains(DataLayerShortName);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 void UWorldPartitionBuilder::LoadDataLayers(UWorld* InWorld)
 {
 	if (UWorldPartition* WorldPartition = InWorld->GetWorldPartition())
@@ -314,26 +330,30 @@ void UWorldPartitionBuilder::LoadDataLayers(UWorld* InWorld)
 		bool bUpdateEditorCells = false;
 		DataLayerManager->ForEachDataLayerInstance([&bUpdateEditorCells, this](UDataLayerInstance* DataLayer)
 		{
-			const FName DataLayerShortName(DataLayer->GetDataLayerShortName());
+			// Forced inclusion
+			const bool bForceIncludeEditorDataLayer = bLoadNonDynamicDataLayers && !DataLayer->IsRuntime();
+			const bool bIsForceIncluded = IsForceIncludedDataLayer(DataLayer) || bForceIncludeEditorDataLayer;
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			// Load all Non Excluded Data Layers + Non DynamicallyLoaded Data Layers + Initially Active Data Layers + Data Layers provided by builder
-			const bool bLoadedInEditor = !ExcludedDataLayers.Contains(DataLayer->GetAsset()) && !ExcludedDataLayerShortNames.Contains(DataLayerShortName) && ((bLoadNonDynamicDataLayers && !DataLayer->IsRuntime()) ||
-											(bLoadInitiallyActiveDataLayers && DataLayer->GetInitialRuntimeState() == EDataLayerRuntimeState::Activated) ||
-											IncludedDataLayers.Contains(DataLayer->GetAsset()) || DataLayerShortNames.Contains(DataLayerShortName));
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
-			if (DataLayer->IsLoadedInEditor() != bLoadedInEditor)
+			// Forced exclusion
+			const bool bForceExcludeNonInitiallyActivatedRuntimeDataLayer = (bExcludeNonInitiallyActivatedRuntimeDataLayer && DataLayer->IsRuntime()) ? DataLayer->GetInitialRuntimeState() != EDataLayerRuntimeState::Activated : false;
+			const bool bIsForceExcluded = IsForceExcludedDataLayer(DataLayer) || bForceExcludeNonInitiallyActivatedRuntimeDataLayer;
+
+			// Default state
+			const bool bIsDefaultLoaded = DataLayer->IsLoadedInEditor();
+
+			// Final state
+			const bool bShouldBeLoaded = !bIsForceExcluded && (bIsForceIncluded || bIsDefaultLoaded);
+			if (DataLayer->IsLoadedInEditor() != bShouldBeLoaded)
 			{
 				bUpdateEditorCells = true;
-				DataLayer->SetIsLoadedInEditor(bLoadedInEditor, /*bFromUserChange*/false);
-				if (RequiresCommandletRendering() && bLoadedInEditor)
+				DataLayer->SetIsLoadedInEditor(bShouldBeLoaded, /*bFromUserChange*/false);
+				if (RequiresCommandletRendering() && bShouldBeLoaded)
 				{
 					DataLayer->SetIsInitiallyVisible(true);
 				}
 			}
 			
-			UE_LOG(LogWorldPartitionBuilder, Display, TEXT("DataLayer '%s' Loaded: %d"), *UDataLayerInstance::GetDataLayerText(DataLayer).ToString(), bLoadedInEditor ? 1 : 0);
+			UE_LOG(LogWorldPartitionBuilder, Display, TEXT("DataLayer '%s' Loaded: %d"), *UDataLayerInstance::GetDataLayerText(DataLayer).ToString(), bShouldBeLoaded ? 1 : 0);
 			
 			return true;
 		});
