@@ -124,13 +124,13 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 	static_cast<FSearchResult&>(InteractionSearchResult) = SearchResult;
 	InteractionSearchResult.SearchIndex = SearchIndex;
 
-	const int32 AnimContextsNum = SearchContext.AnimContexts.Num();
+	const int32 AnimContextsNum = SearchContext.Num();
 	InteractionSearchResult.ActorRootTransforms.SetNum(AnimContextsNum);
 	InteractionSearchResult.ActorRootBoneTransforms.SetNum(AnimContextsNum);
 
 	for (int32 AnimContextIndex = 0; AnimContextIndex < AnimContextsNum; ++AnimContextIndex)
 	{
-		const UObject* AnimContext = SearchContext.AnimContexts[AnimContextIndex].Get();
+		const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex);
 		const USkeleton* Skeleton = AnimContext ? GetContextSkeleton(AnimContext) : nullptr;
 		const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(AnimContextIndex);
 		if (Skeleton && PoseHistory)
@@ -157,9 +157,9 @@ static bool IsPoseSearchResultUsable(int32 SearchIndex, TConstArrayView<FSearchR
 		return false;
 	}
 
-	for (const TWeakObjectPtr<const UObject>& SearchAnimContext : SearchContexts[SearchIndex].AnimContexts)
+	for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContexts[SearchIndex].Num(); ++AnimContextIndex)
 	{
-		if (const UObject* ValidSearchAnimContext = SearchAnimContext.Get())
+		if (const UObject* ValidSearchAnimContext = SearchContexts[SearchIndex].GetAnimContext(AnimContextIndex))
 		{
 			if (VisitedAnimContexts.Find(ValidSearchAnimContext))
 			{
@@ -208,8 +208,8 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 					return true;
 				}
 
-				const int32 NumRolesA = SearchContexts[IndexA].Roles.Num();
-				const int32 NumRolesB = SearchContexts[IndexB].Roles.Num();
+				const int32 NumRolesA = SearchContexts[IndexA].Num();
+				const int32 NumRolesB = SearchContexts[IndexB].Num();
 
 				if (NumRolesA > NumRolesB)
 				{
@@ -232,10 +232,11 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 			{
 				SearchResults.Add(InitSearchResult(PoseSearchResults[SearchIndex], SearchContexts[SearchIndex], SearchIndex));
 
-				for (const TWeakObjectPtr<const UObject>& SearchAnimContext : SearchContexts[SearchIndex].AnimContexts)
+				for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContexts[SearchIndex].Num(); ++AnimContextIndex)
 				{
-					check(SearchAnimContext.Get());
-					VisitedAnimContexts.Add(SearchAnimContext.Get());
+					const UObject* SearchAnimContext = SearchContexts[SearchIndex].GetAnimContext(AnimContextIndex);
+					check(SearchAnimContext);
+					VisitedAnimContexts.Add(SearchAnimContext);
 				}
 			}
 		}
@@ -313,38 +314,11 @@ const UE::PoseSearch::IPoseHistory* FInteractionSearchContextBase::GetPoseHistor
 
 bool FInteractionSearchContextBase::IsEquivalent(const FInteractionSearchContextBase& Other) const
 {
-	if (Database != Other.Database)
-	{
-		return false;
-	}
-
-	const int32 Num = AnimContexts.Num();
-	if (Num != Other.AnimContexts.Num())
-	{
-		return false;
-	}
-
-	int32 CommonRoledAnimContexts = 0;
-	for (int32 IndexThis = 0; IndexThis < Num; ++IndexThis)
-	{
-		for (int32 IndexOther = 0; IndexOther < Num; ++IndexOther)
-		{
-			if (AnimContexts[IndexThis] == Other.AnimContexts[IndexOther] &&
-				PoseHistories[IndexThis] == Other.PoseHistories[IndexOther] &&
-				Roles[IndexThis] == Other.Roles[IndexOther])
-			{
-				++CommonRoledAnimContexts;
-			}
-		}
-	}
-
-	// using >= in case there are duplicated AnimContexts in this or Other (this->IsValid() should be false!)
-	if (CommonRoledAnimContexts >= Num)
-	{
-		return true;
-	}
-
-	return false;
+	// skipping bDisableCollisions for equality
+	return Database == Other.Database &&
+		AnimContexts == Other.AnimContexts &&
+		PoseHistories == Other.PoseHistories &&
+		Roles == Other.Roles;
 }
 
 #if ENABLE_VISUAL_LOG
@@ -424,6 +398,15 @@ bool FInteractionSearchContextBase::CheckForConsistency() const
 		}
 	}
 
+	for (int32 IndexA = 1; IndexA < Num; ++IndexA)
+	{
+		// AnimContexts must be sorted to have deterministic searches across multiple frames
+		if (AnimContexts[IndexA - 1].Get() >= AnimContexts[IndexA].Get())
+		{
+			return false;
+		}
+	}
+
 	for (int32 IndexA = 0; IndexA < Num; ++IndexA)
 	{
 		for (int32 IndexB = IndexA + 1; IndexB < Num; ++IndexB)
@@ -495,9 +478,9 @@ void FInteractionIsland::FPreTickFunction::ExecuteTick(float DeltaTime, enum ELe
 
 		for (const FInteractionSearchContext& SearchContext : Island->SearchContexts)
 		{
-			for (int32 Index = 0; Index < SearchContext.AnimContexts.Num(); ++Index)
+			for (int32 Index = 0; Index < SearchContext.Num(); ++Index)
 			{
-				if (const UObject* AnimContext = SearchContext.AnimContexts[Index].Get())
+				if (const UObject* AnimContext = SearchContext.GetAnimContext(Index))
 				{
 					if (const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(Index))
 					{
@@ -1018,15 +1001,14 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 			return false;
 		}
 
-		const int32 NumRoles = SearchContext.AnimContexts.Num();
-		check(NumRoles == SearchContext.PoseHistories.Num());
-
+		const int32 NumRoles = SearchContext.Num();
+		
 		AnimContexts.Reset();
 		PoseHistories.Reset();
 
 		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 		{
-			const UObject* SearchContextAnimContext = SearchContext.AnimContexts[RoleIndex].Get();
+			const UObject* SearchContextAnimContext = SearchContext.GetAnimContext(RoleIndex);
 			if (!SearchContextAnimContext)
 			{
 				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread null anim context"));
@@ -1049,7 +1031,7 @@ bool FInteractionIsland::DoSearch_AnyThread(const UObject* AnimContext, const TC
 		FPoseSearchFutureProperties PoseSearchFutureProperties;
 
 		// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
-		PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles, PoseHistories, 
+		PoseSearchResults[SearchIndex] = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.GetRoles(), PoseHistories,
 			AssetsToSearch, SearchContext.GetContinuingProperties(), PoseSearchFutureProperties, FPoseSearchEvent());
 	}
 		
@@ -1069,16 +1051,16 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 	for (const FInteractionSearchResult& SearchResult : SearchResults)
 	{
 		const FInteractionSearchContext& SearchContext = SearchContexts[SearchResult.SearchIndex];
-		for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.AnimContexts.Num(); ++AnimContextIndex)
+		for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.Num(); ++AnimContextIndex)
 		{
 			bool bAnimContextFound = false;
 			if (bCompareOwningActors)
 			{
-				bAnimContextFound = GetContextOwningActor(SearchContext.AnimContexts[AnimContextIndex].Get()) == Actor;
+				bAnimContextFound = GetContextOwningActor(SearchContext.GetAnimContext(AnimContextIndex)) == Actor;
 			}
 			else
 			{
-				bAnimContextFound = SearchContext.AnimContexts[AnimContextIndex].Get() == AnimContext;
+				bAnimContextFound = SearchContext.GetAnimContext(AnimContextIndex) == AnimContext;
 			}		
 
 			if (bAnimContextFound)
@@ -1102,7 +1084,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 				Result.SelectedDatabase = Database;
 				Result.SearchCost = SearchResult.PoseCost;
 				Result.bIsInteraction = true;
-				Result.Role = SearchContext.Roles[AnimContextIndex];
+				Result.Role = SearchContext.GetRole(AnimContextIndex);
 
 				// figuring out the WantedPlayRate
 				Result.WantedPlayRate = 1.f;
@@ -1127,7 +1109,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 					Result.ActorRootBoneTransforms.SetNum(NumRoles);
 					Result.AnimContexts.SetNum(NumRoles);
 
-					const FRoleToIndex InteractionSearchContextRoleToIndex = MakeRoleToIndex(SearchContext.Roles);
+					const FRoleToIndex InteractionSearchContextRoleToIndex = MakeRoleToIndex(SearchContext.GetRoles());
 
 					for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < NumRoles; ++MultiAnimAssetRoleIndex)
 					{
@@ -1135,7 +1117,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 						{
 							Result.ActorRootTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootTransforms[*InteractionSearchContextRoleIndex];
 							Result.ActorRootBoneTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootBoneTransforms[*InteractionSearchContextRoleIndex];
-							Result.AnimContexts[MultiAnimAssetRoleIndex] = SearchContext.AnimContexts[*InteractionSearchContextRoleIndex].Get();
+							Result.AnimContexts[MultiAnimAssetRoleIndex] = SearchContext.GetAnimContext(*InteractionSearchContextRoleIndex);
 						}
 						else
 						{
@@ -1154,7 +1136,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 					Result.ActorRootBoneTransforms = SearchResult.ActorRootBoneTransforms;
 					
 					Result.AnimContexts.SetNum(1);
-					Result.AnimContexts[0] = SearchContext.AnimContexts[0].Get();
+					Result.AnimContexts[0] = SearchContext.GetAnimContext(0);
 				}
 
 				// we found our AnimContext: we can stop searching
@@ -1176,9 +1158,7 @@ const FInteractionSearchResult* FInteractionIsland::FindSearchResult(const FInte
 	for (const FInteractionSearchResult& SearchResult : SearchResults)
 	{
 		const FInteractionSearchContext& LocalSearchContext = SearchContexts[SearchResult.SearchIndex];
-		if (LocalSearchContext.Database == SearchContext.Database &&
-			LocalSearchContext.AnimContexts == SearchContext.AnimContexts &&
-			LocalSearchContext.Roles == SearchContext.Roles)
+		if (LocalSearchContext.IsEquivalent(SearchContext))
 		{
 			return &SearchResult;
 		}

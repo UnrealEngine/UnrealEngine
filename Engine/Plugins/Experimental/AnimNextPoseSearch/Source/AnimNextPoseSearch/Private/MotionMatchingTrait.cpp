@@ -507,11 +507,12 @@ namespace UE::AnimNext
 								Task.bWarpUsingRootBone = SharedData->GetbWarpUsingRootBone(Binding);
 								Task.WarpingRotationRatio = SharedData->GetWarpingRotationRatio(Binding);
 								Task.WarpingTranslationRatio = SharedData->GetWarpingTranslationRatio(Binding);
+								Task.WarpingRotationCurveName = SharedData->GetWarpingRotationCurveName(Binding);
+								Task.WarpingTranslationCurveName = SharedData->GetWarpingTranslationCurveName(Binding);
 #if ENABLE_ANIM_DEBUG
 								// Debug Object for VisualLogger
 								Task.HostObject = Context.GetHostObject();
 #endif // ENABLE_ANIM_DEBUG 
-
 								Context.AppendTask(Task);
 							}
 						}
@@ -581,7 +582,11 @@ void FAnimNextMotionMatchingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 	{
 		return;
 	}
-			
+
+	bool OutHasElement = false;
+	const float FinalWarpingRotationRatio = FMath::Clamp(Keyframe->Get()->Curves.Get(WarpingRotationCurveName, OutHasElement, WarpingRotationRatio), 0.f, 1.f);
+	const float FinalWarpingTranslationRatio = FMath::Clamp(Keyframe->Get()->Curves.Get(WarpingTranslationCurveName, OutHasElement, WarpingTranslationRatio), 0.f, 1.f);
+
 	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;
 	FullAlignedTransforms.SetNum(NumRoles);
 
@@ -592,7 +597,7 @@ void FAnimNextMotionMatchingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 	const FTransform& MeshWithOffset = MeshWithoutOffset;
 
 	// NoTe: keep in mind DeltaAlignment is relative to the previous execution frame so we still need to extract and and apply the current animation root motion transform to get to the current frame full aligned transform.
-	const FTransform DeltaAlignment = CalculateDeltaAlignment(MeshWithoutOffset, MeshWithOffset, FullAlignedTransforms[CurrentResultRoleIndex], WarpingRotationRatio, WarpingTranslationRatio);
+	const FTransform DeltaAlignment = CalculateDeltaAlignment(MeshWithoutOffset, MeshWithOffset, FullAlignedTransforms[CurrentResultRoleIndex], FinalWarpingRotationRatio, FinalWarpingTranslationRatio);
 	
 	const FTransform DeltaAlignmentWithRootMotion = DeltaAlignment * RootMotionDelta;
 

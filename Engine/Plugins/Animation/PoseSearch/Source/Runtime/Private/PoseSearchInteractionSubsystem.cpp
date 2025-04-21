@@ -176,9 +176,9 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(float DeltaSeconds)
 	{
 		bool Contains(const FInteractionSearchContext& SearchContext) const
 		{
-			for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
+			for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.Num(); ++AnimContextIndex)
 			{
-				if (AnimContextToTickPriority.Find(AnimContext.Get()))
+				if (AnimContextToTickPriority.Find(SearchContext.GetAnimContext(AnimContextIndex)))
 				{
 					return true;
 				}
@@ -188,9 +188,9 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(float DeltaSeconds)
 
 		void Add(const FInteractionSearchContext& SearchContext, int32 SearchContextIndex)
 		{
-			for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.AnimContexts.Num(); ++AnimContextIndex)
+			for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.Num(); ++AnimContextIndex)
 			{
-				if (const UObject* AnimContext = SearchContext.AnimContexts[AnimContextIndex].Get())
+				if (const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex))
 				{
 					if (int32* TickPriority = AnimContextToTickPriority.Find(AnimContext))
 					{
@@ -239,21 +239,28 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(float DeltaSeconds)
 	TArray<FInteractionSearchContextGroup, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> SearchContextGroups;
 	for (int32 SearchContextIndex = 0; SearchContextIndex < SearchContexts.Num(); ++SearchContextIndex)
 	{
+		// evaluating where to place SearchContext..
 		const FInteractionSearchContext& SearchContext = SearchContexts[SearchContextIndex];
 
 		int32 MainSearchContextGroupIndex = INDEX_NONE;
 		for (int32 SearchContextGroupIndex = 0; SearchContextGroupIndex < SearchContextGroups.Num();)
 		{
+			// ..if SearchContextGroups[SearchContextGroupIndex] contains ANY of the AnimContexts from SearchContext..
 			if (SearchContextGroups[SearchContextGroupIndex].Contains(SearchContext))
 			{
 				if (MainSearchContextGroupIndex == INDEX_NONE)
 				{
+					// ..we add SearchContext to SearchContextGroups[SearchContextGroupIndex] 
+					// and set MainSearchContextGroupIndex to SearchContextGroupIndex to know what is the group containing SearchContext, so..
 					MainSearchContextGroupIndex = SearchContextGroupIndex;
 					SearchContextGroups[MainSearchContextGroupIndex].Add(SearchContext, SearchContextIndex);
 					++SearchContextGroupIndex;
 				}
 				else
 				{
+					// ..in case SearchContext has already being inserted in MainSearchContextGroupIndex group 
+					// we merge the newly found SearchContextGroups[SearchContextGroupIndex] to SearchContextGroups[MainSearchContextGroupIndex]
+					// (containing another of the the AnimContexts)
 					SearchContextGroups[MainSearchContextGroupIndex].Merge(SearchContextGroups[SearchContextGroupIndex]);
 					SearchContextGroups.RemoveAt(SearchContextGroupIndex);
 				}
@@ -284,11 +291,12 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(float DeltaSeconds)
 			const FInteractionSearchContext& SearchContext = SearchContexts[SearchContextsIndex];
 			// if there're at least two AnimContext(s) potentially interacting with each other 
 			// (where the search involves 2+ characters) tick dependencies are required to be thread safe
-			bAreTickDependenciesRequired |= SearchContext.AnimContexts.Num() > 1;
+			bAreTickDependenciesRequired |= SearchContext.Num() > 1;
 			Island.AddSearchContext(SearchContext);
 		}
 
 		// sorting SearchContextGroup.AnimContextToTickPriority by TickPriority
+		// (using SortedByTickPriorityAnimContexts since SearchContextGroup.AnimContextToTickPriority it's a TMap)
 		SortedByTickPriorityAnimContexts.Reset();
 		SortedByTickPriorityAnimContexts.Reserve(SearchContextGroup.AnimContextToTickPriority.Num());
 		for (const FInteractionSearchContextGroup::FAnimContextToTickPriorityPair& AnimContextToTickPriorityPair : SearchContextGroup.AnimContextToTickPriority)
@@ -301,7 +309,10 @@ void UPoseSearchInteractionSubsystem::RegenerateAllIslands(float DeltaSeconds)
 				return B.Value < A.Value;
 			});
 
-		// injecting tick dependencies between island AnimContext
+		// injecting tick dependencies between island AnimContext following their TickPriorities, 
+		// so the AnimContext with the highest TickPriority will be elected as "Main Actor", being evaluated, 
+		// and performing all the island searches, before any other Actor in the same island\
+		// (that'll end up using the cached search results in a multithread manner)
 		for (const FInteractionSearchContextGroup::FAnimContextToTickPriorityPair& SortedByTickPriorityAnimContext : SortedByTickPriorityAnimContexts)
 		{
 			Island.InjectToActor(SortedByTickPriorityAnimContext.Key, bAreTickDependenciesRequired);
@@ -337,9 +348,9 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 		FIslandAnimContexts& IslandAnimContexts = IslandsAnimContexts.AddDefaulted_GetRef();
 		for (const FInteractionSearchContext& SearchContext : Island->GetSearchContexts())
 		{
-			for (const TWeakObjectPtr<const UObject>& AnimContextPtr : SearchContext.AnimContexts)
+			for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.Num(); ++AnimContextIndex)
 			{
-				if (const UObject* AnimContext = AnimContextPtr.Get())
+				if (const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex))
 				{
 					IslandAnimContexts.Add(AnimContext);
 				}
@@ -842,13 +853,19 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 			//
 			// CharB/RoleA - CharB/RoleB -> invalid because of same CharB
 
-			for (const TPair<const UPoseSearchDatabase*, FRoledAnimContextInfos>& DatabaseToRoledAnimContextInfosPair : DatabaseToRoledAnimContextInfos)
+			for (TPair<const UPoseSearchDatabase*, FRoledAnimContextInfos>& DatabaseToRoledAnimContextInfosPair : DatabaseToRoledAnimContextInfos)
 			{
 				const UPoseSearchDatabase* Database = DatabaseToRoledAnimContextInfosPair.Key;
 				check(Database->Schema);
 				const TArray<FPoseSearchRoledSkeleton>& RoledSkeletons = Database->Schema->GetRoledSkeletons();
 				const int32 CombinationCardinality = RoledSkeletons.Num();
-				const FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfosPair.Value;
+				FRoledAnimContextInfos& RoledAnimContextInfos = DatabaseToRoledAnimContextInfosPair.Value;
+
+				// sort RoledAnimContextInfos to generate deterministic SearchContext across multiple frames!
+				RoledAnimContextInfos.Sort([](const FRoledAnimContextInfo& RoledAnimContextInfoA, const FRoledAnimContextInfo& RoledAnimContextInfoB)
+					{
+						return RoledAnimContextInfoA.AnimContextInfo->AnimContext < RoledAnimContextInfoB.AnimContextInfo->AnimContext;
+					});
 
 				GenerateCombinations(RoledAnimContextInfos.Num(), CombinationCardinality,
 					// Combination is an array of indexes in RoledAnimContextInfos: 0 <= Combination[i] < RoledAnimContextInfos.Num()
@@ -883,9 +900,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 							const FRoledAnimContextInfo& RoledAnimContextInfo = RoledAnimContextInfos[RoledAnimContextIndex];
 
 							check(RoledAnimContextInfo.PoseHistory && RoledAnimContextInfo.Availability);
-							SearchContext.AnimContexts.Add(RoledAnimContextInfo.AnimContextInfo->AnimContext);
-							SearchContext.Roles.Add(RoledAnimContextInfo.Role);
-							SearchContext.PoseHistories.Add(RoledAnimContextInfo.PoseHistory->AsWeak());
+							SearchContext.Add(RoledAnimContextInfo.AnimContextInfo->AnimContext, RoledAnimContextInfo.PoseHistory, RoledAnimContextInfo.Role);
 							SearchContext.bDisableCollisions |= RoledAnimContextInfo.Availability->bDisableCollisions;
 							SearchContext.TickPriorities.Add(RoledAnimContextInfo.Availability->TickPriority);
 							
@@ -898,7 +913,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 						for (const FPoseSearchRoledSkeleton& RoledSkeleton : RoledSkeletons)
 						{
 							// CombinationCardinality is usually 2-3, so we can search the SearchContext.Roles array for duplicates without requiring a faster container like TSet
-							if (!SearchContext.Roles.Contains(RoledSkeleton.Role))
+							if (!SearchContext.GetRoles().Contains(RoledSkeleton.Role))
 							{
 								return false;
 							}
@@ -938,6 +953,8 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 						{
 							check(!ContainedSearchContext.IsEquivalent(SearchContext));
 						}
+
+						check(SearchContext.CheckForConsistency());
 #endif // DO_CHECK
 						SearchContexts.Emplace(SearchContext);
 						return true;
@@ -966,9 +983,9 @@ void UPoseSearchInteractionSubsystem::OnInteractionStart(UE::PoseSearch::FValidI
 		TArray<AActor*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Actors;
 		TArray<UPrimitiveComponent*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PrimitiveComponents;
 
-		for (const TWeakObjectPtr<const UObject>& AnimContextPtr : ValidInteractionSearch.SearchContext.AnimContexts)
+		for (int32 AnimContextIndex = 0; AnimContextIndex < ValidInteractionSearch.SearchContext.Num(); ++AnimContextIndex)
 		{
-			if (const UObject* AnimContext = AnimContextPtr.Get())
+			if (const UObject* AnimContext = ValidInteractionSearch.SearchContext.GetAnimContext(AnimContextIndex))
 			{
 				AActor* Actor = const_cast<AActor*>(GetContextOwningActor(AnimContext));
 				check(Actor);
@@ -1250,9 +1267,9 @@ void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 
 			for (const FInteractionSearchContext& SearchContext : Island->GetSearchContexts())
 			{
-				for (int32 Index = 0; Index < SearchContext.AnimContexts.Num(); ++Index)
+				for (int32 Index = 0; Index < SearchContext.Num(); ++Index)
 				{
-					if (const UObject* AnimContext = SearchContext.AnimContexts[Index].Get())
+					if (const UObject* AnimContext = SearchContext.GetAnimContext(Index))
 					{
 						const FPoseSearchInteractionAvailability& DebugAvailability = SearchContext.DebugAvailabilities[Index];
 						float MaxBroadPhaseRadius;

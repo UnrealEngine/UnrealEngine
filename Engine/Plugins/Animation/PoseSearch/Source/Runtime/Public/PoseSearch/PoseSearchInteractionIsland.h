@@ -19,16 +19,36 @@ struct IInteractionIslandDependency;
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchContextBase
 {
+private:
 	TArray<TWeakObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
 	TArray<TWeakPtr<const UE::PoseSearch::IPoseHistory, ESPMode::ThreadSafe>, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
 	TArray<UE::PoseSearch::FRole, TInlineAllocator<PreallocatedRolesNum>> Roles;
 
+public:
 	TWeakObjectPtr<const UPoseSearchDatabase> Database;
 	bool bDisableCollisions = false;
 
+	void Add(const UObject* AnimContext, const UE::PoseSearch::IPoseHistory* PoseHistory, const UE::PoseSearch::FRole Role)
+	{
+		check(AnimContext && PoseHistory);
+		
+		// AnimContexts must be sorted to have deterministic searches across multiple frames
+		// as well as for faster IsEquivalent implementation
+		check(AnimContexts.IsEmpty() || GetAnimContext(AnimContexts.Num() - 1) < AnimContext);
+
+		AnimContexts.Add(AnimContext);
+		PoseHistories.Add(PoseHistory->AsWeak());
+		Roles.Add(Role);
+	}
+
+	int32 Num() const { return AnimContexts.Num(); }
+	const UObject* GetAnimContext(int32 Index) const { return AnimContexts[Index].Get(); }
+	const UE::PoseSearch::IPoseHistory* GetPoseHistory(int32 Index) const;
+	const UE::PoseSearch::FRole GetRole(int32 Index) const { return Roles[Index]; }
+	const TConstArrayView<UE::PoseSearch::FRole> GetRoles() const { return Roles; }
+
 	bool IsValid() const { return !AnimContexts.IsEmpty(); }
 	bool IsEquivalent(const FInteractionSearchContextBase& Other) const;
-	const UE::PoseSearch::IPoseHistory* GetPoseHistory(int32 Index) const;
 
 #if ENABLE_VISUAL_LOG
 	void VLogContext(const FColor& Color) const;

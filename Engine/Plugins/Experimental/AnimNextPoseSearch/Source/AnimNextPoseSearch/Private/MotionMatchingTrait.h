@@ -105,6 +105,12 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	float WarpingTranslationRatio = 1.f;
 
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	FName WarpingRotationCurveName;
+
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	FName WarpingTranslationCurveName;
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(Databases) \
@@ -130,6 +136,8 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(bWarpUsingRootBone) \
 		GeneratorMacro(WarpingRotationRatio) \
 		GeneratorMacro(WarpingTranslationRatio) \
+		GeneratorMacro(WarpingRotationCurveName) \
+		GeneratorMacro(WarpingTranslationCurveName) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FMotionMatchingTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -184,6 +192,8 @@ struct FAnimNextMotionMatchingTask : public FAnimNextEvaluationTask
 	bool bWarpUsingRootBone = true;
 	float WarpingRotationRatio = 1.f;
 	float WarpingTranslationRatio = 1.f;
+	FName WarpingRotationCurveName;
+	FName WarpingTranslationCurveName;
 
 #if ENABLE_ANIM_DEBUG
 	// Debug Object for VisualLogger
