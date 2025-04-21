@@ -143,6 +143,11 @@ private:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "LearningAgents")
 	bool bIsRecording = false;
 
+// ----- Private Functions -----
+private:
+	
+	void SaveSchemaConfig();
+
 // ----- Private Data ----- 
 private:
 
