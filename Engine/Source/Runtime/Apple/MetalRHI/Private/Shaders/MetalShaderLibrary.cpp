@@ -157,10 +157,10 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 		TUniquePtr<FLazyMetalLib>& LazyLibrary = LazyLibraries[LibraryIndex];
 		UE::TScopeLock Lock(LazyLibrary->LibraryLock);
 		
-		check(LazyLibrary->Data.Get() != nullptr);
-		
 		if (LazyLibrary->Library.get() == nullptr)
 		{
+			check(LazyLibrary->Data.Get() != nullptr);
+			
 			NS::Error* Error;
 			if (LazyLibrary->Data->MappedRegion.IsValid())
 			{
@@ -189,6 +189,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 			
 			if (LazyLibrary->Library.get() == nullptr)
 			{
+				UE_LOG(LogMetal, Error, TEXT("Metal library creationg error: %s"), *NSStringToFString(Error->description()));
 				UE_LOG(LogMetal, Fatal, TEXT("Failed to create library: %s"), *LazyLibrary->MetalLibraryFilePath);
 			}
 		}
