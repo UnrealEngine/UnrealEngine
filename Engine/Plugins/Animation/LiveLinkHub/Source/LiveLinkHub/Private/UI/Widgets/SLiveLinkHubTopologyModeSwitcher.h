@@ -6,6 +6,10 @@
 #include "Widgets/SCompoundWidget.h"
 
 #include "LiveLinkHub.h"
+#include "Styling/ISlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Styling/ToolBarStyle.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 
@@ -33,19 +37,38 @@ public:
 			ModeTooltip = FText::Format(LOCTEXT("ReadOnlyToolTip", "{0}\nNote: Since the mode was set by a command line, it cannot be changed at runtime."), ModeTooltip);
 		}
 
+		HubModeIcon = FSlateStyleRegistry::FindSlateStyle("LiveLinkStyle")->GetBrush("LiveLinkHub.HubMode");
+		SpokeModeIcon = FSlateStyleRegistry::FindSlateStyle("LiveLinkStyle")->GetBrush("LiveLinkHub.SpokeMode");
+
+		const FToolBarStyle& ToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolbar");
+
 		ChildSlot
 		[
-			SAssignNew(ModeButton, SButton)
-			.ContentPadding(FMargin(0.0f, 2.0f))
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			.IsEnabled(!bReadOnly)
+			SAssignNew(ModeButton, SComboButton)
+			.ContentPadding(FMargin(0.0))
+			.ButtonStyle(&ToolbarStyle.ButtonStyle)
+			.ComboButtonStyle(&ToolbarStyle.ComboButtonStyle)
+			.ForegroundColor(FSlateColor::UseStyle())
 			.ToolTipText(ModeTooltip)
-			.OnClicked(this, &SLiveLinkHubTopologyModeSwitcher::OnModeClicked)
+			.ButtonContent()
 			[
-				SAssignNew(ButtonContent, STextBlock)
-				.Text(GetModeLabel(Mode))
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SImage)
+					.DesiredSizeOverride(FVector2D{16, 16})
+					.Image(this, &SLiveLinkHubTopologyModeSwitcher::GetModeIcon)
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(FMargin(4.0, 0.0, 0.0, 0.0))
+				.AutoWidth()
+				[
+					SAssignNew(ButtonContent, STextBlock)
+					.Text(UEnum::GetDisplayValueAsText(Mode))
+				]
 			]
+			.OnGetMenuContent(this, &SLiveLinkHubTopologyModeSwitcher::OnGetMenuContent)
 		];
 
 		LiveLinkHub->OnTopologyModeChanged().AddSP(this, &SLiveLinkHubTopologyModeSwitcher::OnModeChanged);
@@ -78,14 +101,63 @@ private:
 			OtherMode = ELiveLinkTopologyMode::Hub;
 		}
 		
-		ButtonContent->SetText(GetModeLabel(Mode));
+		ButtonContent->SetText(UEnum::GetDisplayValueAsText(Mode));
 		ModeButton->SetToolTipText(FText::Format(LOCTEXT("ButtonContentToolTip", "{0}\nClick to change to {1} mode"), GetModeTooltip(Mode), UEnum::GetDisplayValueAsText(OtherMode)));
 	}
 
-	/** Returns the label for the mode button. */
-	static FText GetModeLabel(ELiveLinkTopologyMode InMode)
+	const FSlateBrush* GetModeIcon() const
 	{
-		return FText::Format(LOCTEXT("ModeLabel", "Mode: {0}"), UEnum::GetDisplayValueAsText(InMode));
+		const ELiveLinkTopologyMode Mode =  FLiveLinkHub::Get()->GetTopologyMode();
+		if (Mode == ELiveLinkTopologyMode::Spoke)
+		{
+			return SpokeModeIcon;
+		}
+		else
+		{
+			return HubModeIcon;
+		}
+	}
+
+	TSharedRef<SWidget> OnGetMenuContent() const
+	{
+
+		const bool CloseAfterSelection = true;
+		FMenuBuilder MenuBuilder(CloseAfterSelection, NULL);
+
+		MenuBuilder.BeginSection("OperationMode", LOCTEXT("OperationModeLabel", "Operation Mode"));
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("SpokeModeEntry", "Spoke"),
+			GetModeTooltip(ELiveLinkTopologyMode::Spoke),
+			FSlateIcon("LiveLinkStyle", "LiveLinkHub.SpokeMode"),
+			FExecuteAction::CreateStatic([]()
+			{
+				const ELiveLinkTopologyMode Mode = FLiveLinkHub::Get()->GetTopologyMode();
+				if (Mode != ELiveLinkTopologyMode::Spoke)
+				{
+					FLiveLinkHub::Get()->ToggleTopologyMode();
+				}
+			}),
+			NAME_None,
+			EUserInterfaceActionType::Button);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HubModeEntry", "Hub"),
+			GetModeTooltip(ELiveLinkTopologyMode::Hub),
+			FSlateIcon("LiveLinkStyle", "LiveLinkHub.HubMode"),
+			FExecuteAction::CreateStatic([]()
+			{
+				const ELiveLinkTopologyMode Mode = FLiveLinkHub::Get()->GetTopologyMode();
+				if (Mode != ELiveLinkTopologyMode::Hub)
+				{
+					FLiveLinkHub::Get()->ToggleTopologyMode();
+				}
+			}),
+			NAME_None,
+			EUserInterfaceActionType::Button);
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
 	}
 
 	/** Returns the tooltip for a mode. */
@@ -98,9 +170,13 @@ private:
 
 private:
 	/** Button that's responsible for switching the topology mode of the app. */
-	TSharedPtr<SButton> ModeButton;
+	TSharedPtr<SComboButton> ModeButton;
 	/** Text indicating the current mode. */
 	TSharedPtr<STextBlock> ButtonContent;
+	/** Icon for Hub mode. */
+	const FSlateBrush* HubModeIcon = nullptr;
+	/** Icon for Spoke mode. */
+	const FSlateBrush* SpokeModeIcon = nullptr;
 };
 
 #undef LOCTEXT_NAMESPACE

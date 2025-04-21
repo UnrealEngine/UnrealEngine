@@ -301,7 +301,7 @@ class FLiveLinkHubCreatorAppMode : public FLiveLinkHubApplicationMode
 {
 public:
 	FLiveLinkHubCreatorAppMode(TSharedPtr<FLiveLinkHubApplicationBase> App)
-		: FLiveLinkHubApplicationMode("CreatorMode", LOCTEXT("CreatorModeLabel", "Creator Mode"), App)
+		: FLiveLinkHubApplicationMode("CreatorMode", LOCTEXT("CreatorModeLabel", "Live Data"), App)
 	{
 
 		TabLayout = FTabManager::NewLayout("LiveLinkHubCreatorMode_v1.1");
@@ -381,8 +381,6 @@ public:
 			)
 		);
 		
-		ToolbarExtender->AddToolBarExtension("Asset", EExtensionHook::After, App->GetToolkitCommands(), FToolBarExtensionDelegate::CreateRaw(this, &FLiveLinkHubCreatorAppMode::AddRecordingInfoToolbarExtension));
-
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSourcesTabSummoner>(App, PanelController));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSourceDetailsTabSummoner>(App, PanelController));
 		TabFactories.RegisterFactory(MakeShared<FLiveLinkHubSubjectsTabSummoner>(App, PanelController));
@@ -413,6 +411,7 @@ public:
 	{
 		FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
 		return {
+			SNew(SBox).Padding(FMargin(0,0,20,0)) [ SNew(SLiveLinkRecordingSessionInfo) ],
 			LiveLinkHubModule.GetRecordingController()->MakeRecordToolbarEntry(),
 			SNew(SLiveLinkTimecode)
 		}; 
@@ -422,6 +421,7 @@ public:
 	{
 		return {
 			SNew(STextBlock)
+			.Margin(FMargin(0.0, 0.0, 4.0, 0.0))
 			.Text_Raw(this, &FLiveLinkHubCreatorAppMode::GetLoadedConfigText)
 		};
 	}
@@ -453,21 +453,6 @@ private:
 
 		return FText::GetEmpty();
 	}
-
-	/** Adds the take and slate widgets to the toolbar.  */
-	void AddRecordingInfoToolbarExtension(FToolBarBuilder& Builder)
-	{
-		Builder.AddWidget(
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0)
-			.VAlign(VAlign_Fill)
-			[
-				SNew(SLiveLinkRecordingSessionInfo)
-			], /*TutorialHighlightName*/NAME_None, /*bSearchable*/ false, EHorizontalAlignment::HAlign_Right
-		);
-	}
-
 
 protected:
 

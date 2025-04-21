@@ -179,12 +179,8 @@ FLiveLinkHubCaptureManagerMode::~FLiveLinkHubCaptureManagerMode() = default;
 TArray<TSharedRef<SWidget>> FLiveLinkHubCaptureManagerMode::GetStatusBarWidgets_Impl()
 {
 	return {
-		SNew(SBox)
-		.Padding(0, 4.0, 0, 0)
-		[
-			SNew(STextBlock)
-			.Text(this, &FLiveLinkHubCaptureManagerMode::GetDiscoveredClientsText)
-		]
+		SNew(STextBlock)
+		.Text(this, &FLiveLinkHubCaptureManagerMode::GetDiscoveredClientsText)
 	};
 }
 

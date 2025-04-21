@@ -120,12 +120,6 @@ void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit>
 		.AutoWidth()
 		.Padding(4.0f)
 		[
-			SNew(SLiveLinkHubTopologyModeSwitcher)
-		]
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(4.0f)
-		[
 			SNew(SLiveLinkHubMemoryStats)
 		];
 

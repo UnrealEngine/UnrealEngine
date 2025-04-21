@@ -4,10 +4,12 @@
 
 #include "EditorFontGlyphs.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "ILiveLinkModule.h"
 #include "Internationalization/Text.h"
 #include "ISettingsModule.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
+#include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -19,29 +21,32 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub"
 
+FSlateColor SLiveLinkTimecode::GetIconColor() const
+{
+	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettinsgs = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+	const bool bCustomTimeStepEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsCustomTimeStepSource;
+
+	TSharedPtr<FSlateStyleSet> Style = ILiveLinkModule::Get().GetStyle();
+	if (bCustomTimeStepEnabled)
+	{
+		return TimeAndSyncSettinsgs->IsCustomTimeStepValid() ? Style->GetSlateColor("LiveLink.Color.Valid") : Style->GetSlateColor("LiveLink.Color.Error");
+	}
+	return FSlateColor(FLinearColor::Gray);
+}
+
 FSlateColor SLiveLinkTimecode::GetStatusColor() const
 {
 	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettinsgs = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
 	const bool bTimecodeSourceEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsTimecodeSource;
-	const bool bCustomTimeStepEnabled = TimeAndSyncSettinsgs->bUseLiveLinkHubAsCustomTimeStepSource;
 
-	if (bCustomTimeStepEnabled)
-	{
-		// Get synchronization state? 
-		if (!TimeAndSyncSettinsgs->IsCustomTimeStepValid())
-		{
-			return FSlateColor(FColor::Red);
-		}
-	}
+	TSharedPtr<FSlateStyleSet> Style = ILiveLinkModule::Get().GetStyle();
 
 	if (bTimecodeSourceEnabled)
 	{
-		return TimeAndSyncSettinsgs->IsTimecodeProviderValid() ? FSlateColor(FColor::Green) : FSlateColor(FColor::Red);
+		return TimeAndSyncSettinsgs->IsTimecodeProviderValid() ? Style->GetSlateColor("LiveLink.Color.Valid") : Style->GetSlateColor("LiveLink.Color.Error");
 	}
-	else
-	{
-		return FSlateColor(FLinearColor::Gray);
-	}
+		
+	return FSlateColor(FLinearColor::Gray);
 }
 
 FText SLiveLinkTimecode::GetTimecodeTooltip() const
@@ -89,10 +94,9 @@ void SLiveLinkTimecode::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		.Padding(5, 0, 3, 0)
 		[
-			SNew(STextBlock)
-				.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
-				.ColorAndOpacity(this, &SLiveLinkTimecode::GetStatusColor)
-				.Text(FEditorFontGlyphs::Circle)
+			SNew(SImage)
+			.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.TimecodeGenlock").GetIcon())
+			.ColorAndOpacity(this, &SLiveLinkTimecode::GetIconColor)
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()

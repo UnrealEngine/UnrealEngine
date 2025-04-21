@@ -20,9 +20,9 @@ struct LIVELINKMESSAGEBUSFRAMEWORK_API FLiveLinkMessageAnnotation
 UENUM()
 enum class ELiveLinkTopologyMode : uint8
 {
-	Hub   			UMETA(ToolTip = "LiveLinkHub instance can receive data from other hub instances in Spoke mode and transmit it to Unreal Editor instances."),
-	Spoke 			UMETA(ToolTip = "LiveLinkHub instance can only transmit data it to a LiveLinkHub instance in Hub mode."),
-	UnrealClient 	UMETA(ToolTip = "Unreal Editor client that can only transmit data it to a LiveLinkHub instance in Hub mode."),
+	Hub   			UMETA(ToolTip = "LiveLinkHub instance that can receive data from other hub instances and transmit it to Unreal Editor instances."),
+	Spoke 			UMETA(ToolTip = "LiveLinkHub instance can only transmit data to other LiveLinkHub instances."),
+	UnrealClient 	UMETA(ToolTip = "Unreal Editor instance that can only receive data from LiveLinkHub"),
 	External 		UMETA(ToolTip = "Client that can transmit to Hubs, Spokes and UnrealClients. (Default mode for message bus providers)")
 };
 

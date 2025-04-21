@@ -23,6 +23,9 @@ public:
 	void Construct(const FArguments& InArgs);
 
 private:
+	/** Returns the color of the icon depending on whether timecode and genlock is set up correctly. */
+	FSlateColor GetIconColor() const;
+
 	/** Indicate the status of the time code send status */
 	FSlateColor GetStatusColor() const;
 

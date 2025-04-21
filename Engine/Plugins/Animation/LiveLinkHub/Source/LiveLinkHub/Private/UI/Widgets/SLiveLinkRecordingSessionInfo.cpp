@@ -14,7 +14,7 @@
 
 void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 {
-	const double IntraElementPadding = 6.0;
+	const FMargin IntraElementPadding = FMargin(6.0, 4.0);
 
 	ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
 
@@ -26,7 +26,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		[
 			SNew(STextBlock)
-			.Margin(FMargin(IntraElementPadding, 0.0))
+			.Margin(IntraElementPadding)
 			.Text(LOCTEXT("SessionEditLabel", "Session"))
 		]
 		+ SHorizontalBox::Slot()
@@ -35,6 +35,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		[
 			SNew(SEditableTextBox)
 			.MinDesiredWidth(60)
+			.Padding(IntraElementPadding)
 			.Text_Lambda([&SessionInfo] { return FText::FromString(SessionInfo.GetSessionName()); })
 			.OnTextCommitted_Lambda([&SessionInfo]
 				(const FText& InText, ETextCommit::Type)
@@ -47,7 +48,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		[
 			SNew(STextBlock)
-			.Margin(FMargin(IntraElementPadding, 0.0))
+			.Margin(IntraElementPadding)
 			.Text(LOCTEXT("SlateEditLabel", "Slate"))
 		]
 		+ SHorizontalBox::Slot()
@@ -55,6 +56,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		[
 			SNew(SEditableTextBox)
+			.Padding(IntraElementPadding)
 			.MinDesiredWidth(60)
 			.Text_Lambda([&SessionInfo] { return FText::FromString(SessionInfo.GetSlateName()); })
 			.OnTextCommitted_Lambda([&SessionInfo]
@@ -68,7 +70,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		.AutoWidth()
 		[
 			SNew(STextBlock)
-			.Margin(FMargin(IntraElementPadding, 0.0))
+			.Margin(IntraElementPadding)
 			.Text(LOCTEXT("TakeEditLabel", "Take"))
 		]
 		+ SHorizontalBox::Slot()
@@ -77,6 +79,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		[
 			SNew(SEditableTextBox)
 			.MinDesiredWidth(20)
+			.Padding(IntraElementPadding)
 			.Text_Lambda([&SessionInfo] { return FText::FromString(LexToString(SessionInfo.GetTakeNumber())); })
 			.OnTextCommitted_Lambda(
 				[&SessionInfo]
@@ -90,7 +93,7 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 		+ SHorizontalBox::Slot()
 		.VAlign(VAlign_Center)
 		.AutoWidth()
-		.Padding(IntraElementPadding, 0.0)
+		.Padding(IntraElementPadding)
 		[
 			SNew(SPositiveActionButton)
 			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
