@@ -112,7 +112,6 @@
 #include "CurveModel.h"
 #include "Sequencer/SLoadAnimToControlRig.h"
 #include "FrontendFilterBase.h"
-#include "InstancedPropertyBagStructureDataProvider.h"
 #include "Editor/RigVMEditorTools.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
@@ -1488,149 +1487,6 @@ void FControlRigParameterTrackEditor::ConvertIsLayered(UMovieSceneControlRigPara
 
 	const bool bSetAdditive = !ControlRig->IsAdditive();
 	UControlRigSequencerEditorLibrary::SetControlRigLayeredMode(Track, bSetAdditive);
-}
-
-void FControlRigParameterTrackEditor::RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack)
-{
-	CreateAndShowRigSettingsWindow(InTrack);
-}
-
-bool FControlRigParameterTrackEditor::CanRecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack)
-{
-	UControlRig* ControlRig = InTrack->GetControlRig();
-	if (!ensure(ControlRig))
-	{
-		return false;
-	}
-
-	if (ControlRig->GetPublicVariables().Num() == 0)
-	{
-		// no public variable means the rig is not configurable
-		return false;
-	}
-
-	return true;
-}
-
-
-void FControlRigParameterTrackEditor::CreateAndShowRigSettingsWindow(UMovieSceneControlRigParameterTrack* Track)
-{
-	if (RecreateControlRigWithNewSettingsWindow.IsValid())
-	{
-		FSlateApplication::Get().RequestDestroyWindow(RecreateControlRigWithNewSettingsWindow.Pin().ToSharedRef());
-	}
-	
-	SettingsForNewControlRig.Reset();
-	
-	UControlRig* ControlRig = Track->GetControlRig();
-	
-	TArray<FPropertyBagPropertyDesc> BagProperties;
-	TArray<const FProperty*> SourceProperties;
-	TArray<FRigVMExternalVariable> PublicVariables = ControlRig->GetPublicVariables();
-	for (const FRigVMExternalVariable& Variable : PublicVariables)
-	{
-		const FProperty* SourceProperty = ControlRig->GetClass()->FindPropertyByName(Variable.Name);
-		SourceProperties.Add(SourceProperty);
-		
-		BagProperties.Add(FPropertyBagPropertyDesc(Variable.Name , SourceProperty));
-		
-	}
-
-	SettingsForNewControlRig.AddProperties(BagProperties);
-
-	for (const FProperty* SourceProperty : SourceProperties)
-	{
-		SettingsForNewControlRig.SetValue(SourceProperty->GetFName(), SourceProperty, ControlRig); 
-	}
-	
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	FStructureDetailsViewArgs StructureDetailsViewArgs;
-	
-	TSharedRef<IStructureDetailsView> DetailsView=
-		FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor")
-		.CreateStructureProviderDetailView(
-			DetailsViewArgs,
-			StructureDetailsViewArgs,
-			MakeShared<FInstancePropertyBagStructureDataProvider>(SettingsForNewControlRig));
-
-	DetailsView->GetOnFinishedChangingPropertiesDelegate().AddLambda(
-		[WeakTrack = TWeakObjectPtr(Track), WeakRig = TWeakObjectPtr(ControlRig), WeakThis = SharedThis(this).ToWeakPtr()]( const FPropertyChangedEvent& )
-		{
-			if (!WeakThis.IsValid())
-			{
-				return;
-			}
-				
-			TSharedPtr<FControlRigParameterTrackEditor> TrackEditor = WeakThis.Pin();
-			if (!WeakTrack.IsValid())
-			{
-				return;
-			}
-			
-			UMovieSceneControlRigParameterTrack* Track = WeakTrack.Get();
-			UControlRig* ControlRig = Track->GetControlRig();
-					
-			if (!WeakRig.IsValid() || WeakRig != ControlRig)
-			{
-				return;
-			}
-			
-			const FScopedTransaction Transaction(LOCTEXT("RecreateControlRigWithNewSettings_Transaction", "Recreated Control Rig with New Settings"));
-			Track->Modify();
-			ControlRig->Modify();
-
-			ControlRig->Initialize();
-			
-			for (const FPropertyBagPropertyDesc& PropertyDesc : TrackEditor->SettingsForNewControlRig.GetPropertyBagStruct()->GetPropertyDescs())
-			{
-				FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
-				if (ensure(Variable.IsValid()))
-				{
-					if (Variable.Property->GetClass() == PropertyDesc.CachedProperty->GetClass())
-					{
-						// copy from property bag to control rig
-						void * TargetAddress = Variable.Property->ContainerPtrToValuePtr<void>(ControlRig);
-						void const* SourceAddress = TrackEditor->SettingsForNewControlRig.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
-						Variable.Property->CopyCompleteValue(TargetAddress, SourceAddress);
-					}
-				}
-			}
-			
-			ControlRig->Evaluate_AnyThread();
-
-			for (UMovieSceneSection* Section : Track->GetAllSections())
-			{
-				if (Section)
-				{
-					UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
-					if (CRSection)
-					{
-						Section->Modify();
-						CRSection->ClearAllParameters();
-						CRSection->RecreateWithThisControlRig(CRSection->GetControlRig(), true);
-					}
-				}
-			}
-
-			TrackEditor->GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-		});
-	
-	
-	TSharedRef<SWindow> Window = SNew(SWindow)
-	.Title( LOCTEXT("RecreateControlRigWithNewSettingsSettingsWindowTitle", "Recreate Control Rig With New Settings") )
-	.bDragAnywhere(true)
-	.Type(EWindowType::Normal)
-	.IsTopmostWindow(true)
-	.SizingRule( ESizingRule::Autosized )
-	.FocusWhenFirstShown(true)
-	.ActivationPolicy(EWindowActivationPolicy::FirstShown)
-	[
-		DetailsView->GetWidget().ToSharedRef()
-	];
-	
-	RecreateControlRigWithNewSettingsWindow = Window;
-	FSlateApplication::Get().AddWindow( Window, true);
 }
 
 void FControlRigParameterTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
@@ -5192,18 +5048,6 @@ void FControlRigParameterTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBu
 					   NAME_None,
 					   EUserInterfaceActionType::ToggleButton);
 			}
-
-
-			MenuBuilder.AddMenuEntry(
-				   LOCTEXT("RecreateControlRigWithNewSettingsSettings", "Recreate Control Rig With New Settings"),
-				   LOCTEXT("RecreateControlRigWithNewSettingsSettingsToolTip", "Recreate Control Rig With New Settings"),
-				   FSlateIcon(),
-				   FUIAction(
-					   FExecuteAction::CreateRaw(this, &FControlRigParameterTrackEditor::RecreateControlRigWithNewSettings, Track),
-					   FCanExecuteAction::CreateRaw(this, &FControlRigParameterTrackEditor::CanRecreateControlRigWithNewSettings, Track)
-				   ),
-				   NAME_None,
-				   EUserInterfaceActionType::Button);
 		}
 		MenuBuilder.EndSection();
 	}

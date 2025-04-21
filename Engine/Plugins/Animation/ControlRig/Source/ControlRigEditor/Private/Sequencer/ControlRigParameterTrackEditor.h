@@ -260,17 +260,6 @@ private:
 	/** Convert an absolute control rit to a layered control rig */
 	void ConvertIsLayered(UMovieSceneControlRigParameterTrack* Track);
 
-	
-	/** Change rig settings and recreates the rig using the new settings */
-	void RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* Track);
-	
-	bool CanRecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* Track);
-
-	void CreateAndShowRigSettingsWindow(UMovieSceneControlRigParameterTrack* Track);
-private:
-	FInstancedPropertyBag SettingsForNewControlRig;
-	TWeakPtr<SWindow> RecreateControlRigWithNewSettingsWindow;
-public:
 	/** Set Up EditMode for Specified Control Rig*/
 	void SetUpEditModeIfNeeded(UControlRig* ControlRig);
 
