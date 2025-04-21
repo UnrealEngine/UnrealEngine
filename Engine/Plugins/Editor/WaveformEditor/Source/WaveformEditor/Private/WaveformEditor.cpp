@@ -1225,6 +1225,12 @@ void FWaveformEditor::OnAssetReimport(UObject* ReimportedObject, bool bSuccessfu
 }
 
 
+void FWaveformEditor::NotifyPreChange(FEditPropertyChain* PropertyAboutToChange)
+{
+	check(TransportController != nullptr);
+	bWasPlayingBeforeChange = TransportController->IsPlaying();
+}
+
 void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged)
 {	
 	TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* PropertyNode = PropertyThatChanged->GetActiveMemberNode();
@@ -1257,6 +1263,7 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 			PlaybackTimeBeforeTransformInteraction = LastReceivedPlaybackPercent * (TransformationChainConfig.EndTime - TransformationChainConfig.StartTime);
 			StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime;
 			AudioComponent->Stop();
+			bWasPlayingBeforeChange = false;
 		}
 	}
 
@@ -1305,6 +1312,11 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 				break;
 			default:
 				break;
+			}
+
+			if (bWasPlayingBeforeChange)
+			{
+				AudioComponent->Play();
 			}
 		}
 

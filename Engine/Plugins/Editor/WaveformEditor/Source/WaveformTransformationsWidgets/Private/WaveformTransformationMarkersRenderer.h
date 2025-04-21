@@ -42,6 +42,7 @@ private:
 	bool SetMarkerInInteractionRange(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
 	bool SelectLoopArea(const FVector2D& InLocalCursorPosition, const FGeometry& WidgetGeometry);
 	void SetActiveLoopRegion(int32 CuePointID);
+	void PreviewSelectedLoop();
 	void SetIsPreviewingLoopRegion(double InStartTime, double InEndTime, bool bIsPreviewing);
 	static FVector2D GetLocalCursorPosition(const FPointerEvent& MouseEvent, const FGeometry& EventGeometry);
 

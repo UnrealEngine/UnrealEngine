@@ -42,7 +42,7 @@ public:
 	void OnAssetReimport(UObject* ReimportedObject, bool bSuccessfullReimport);
 
 	/** FNotifyHook interface */
-	void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override {};
+	void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
 	void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged) override;
 
 	/** FEditorUndo interface */
@@ -152,6 +152,7 @@ private:
 	TObjectPtr<UAudioComponent> AudioComponent = nullptr;
 	bool bWasPlayingBeforeScrubbing = false;
 	bool bIsInteractingWithTransformations = false;
+	bool bWasPlayingBeforeChange = false;
 	float LastReceivedPlaybackPercent = 0.f;
 	EAudioComponentPlayState TransformInteractionPlayState = EAudioComponentPlayState::Stopped;
 	float PlaybackTimeBeforeTransformInteraction = 0.f;
