@@ -3,7 +3,10 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "Logging/LogMacros.h"
 #include "UObject/NameTypes.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogMediaViewer, Log, All);
 
 namespace UE::MediaViewer
 {

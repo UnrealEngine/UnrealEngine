@@ -15,6 +15,7 @@
 #include "Library/MediaViewerLibraryIni.h"
 #include "MediaViewer.h"
 #include "MediaViewerCommands.h"
+#include "MediaViewerContentBrowserIntegration.h"
 #include "MediaViewerStyle.h"
 #include "Misc/NotNull.h"
 #include "Modules/ModuleManager.h"
@@ -24,6 +25,8 @@
 #include "Widgets/SMediaViewerTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+
+DEFINE_LOG_CATEGORY(LogMediaViewer);
 
 #define LOCTEXT_NAMESPACE "MediaViewerModule"
 
@@ -324,6 +327,7 @@ void FMediaViewerModule::StartupModule()
 	FMediaViewerCommands::Register();
 	FMediaViewerStyle::Get();
 	RegisterDefaultImageViewers();
+	FMediaViewerContentBrowserIntegration::Get()->Integrate();
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 	LevelEditorModule.OnLevelEditorCreated().AddLambda(
@@ -342,6 +346,7 @@ void FMediaViewerModule::ShutdownModule()
 	UnregisterAllImageViewers();
 	UnregisterLevelEditorMenuItems();
 	FMediaViewerCommands::Unregister();
+	FMediaViewerContentBrowserIntegration::Get()->Disintegrate();
 }
 
 void FMediaViewerModule::OnTabClosed(TSharedRef<SDockTab> InDockTab)
