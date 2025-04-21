@@ -572,10 +572,9 @@ void FD3D12CommandContext::HandleResourceTransitions(const FD3D12TransitionData*
 
 	for (const FRHITransitionInfo& Info : TransitionData->TransitionInfos)
 	{
-		const bool bUAVAccessAfter = EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::UAVMask);
-
-		// The transition SRV->UAV needs a UAV barrier then to work correctly otherwise there is no synchronization at all
-		bUAVBarrier |= bUAVAccessAfter;
+		bUAVBarrier |=
+			EnumHasAnyFlags(Info.AccessBefore, ERHIAccess::UAVMask)
+			&& EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::UAVMask);
 
 		// Very specific case that needs to be removed with EB
 		// a UAV -> SRVMAsk on the AsyncPipe get split in two: UAV->SRVCompute on Async and SRVCompute->SRVMask on Gfx

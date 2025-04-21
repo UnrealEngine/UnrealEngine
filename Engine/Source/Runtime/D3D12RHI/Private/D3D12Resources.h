@@ -189,10 +189,11 @@ class FD3D12Resource : public FThreadSafeRefCountedObject, public FD3D12DeviceCh
 	friend class FD3D12Buffer;
 private:
 	TRefCountPtr<ID3D12Resource> Resource;
-	// Since certain formats cannot be aliased in D3D12, we have to create a separate ID3D12Resource that aliases the
-	// resource's memory and use this separate resource to create the UAV.
-	// TODO: UE-116727: request better DX12 API support and clean this up.
-	TRefCountPtr<ID3D12Resource> UAVAccessResource;
+#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
+	// Since certain formats cannot be aliased in D3D12, we create a placed UAV
+	// that aliases them. This resource description is used to create that UAV.
+	TUniquePtr<D3D12_RESOURCE_DESC> UAVAccessResourceDesc;
+#endif
 	TRefCountPtr<FD3D12Heap> Heap;
 
 	FD3D12ResidencyHandle* ResidencyHandle = nullptr; // Residency handle owned by this object
@@ -270,8 +271,18 @@ public:
 	operator ID3D12Resource&() { return *Resource; }
 
 	ID3D12Resource* GetResource() const { return Resource.GetReference(); }
-	ID3D12Resource* GetUAVAccessResource() const { return UAVAccessResource.GetReference(); }
-	void SetUAVAccessResource(ID3D12Resource* InUAVAccessResource) { UAVAccessResource = InUAVAccessResource; }
+
+#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
+	const D3D12_RESOURCE_DESC* GetUAVAccessResourceDesc() const
+	{
+		return UAVAccessResourceDesc.Get();
+	}
+
+	void SetUAVAccessResourceDesc(const D3D12_RESOURCE_DESC& InUAVAccessResourceDesc)
+	{
+		UAVAccessResourceDesc = MakeUnique<D3D12_RESOURCE_DESC>(InUAVAccessResourceDesc);
+	}
+#endif
 
 	inline void* Map(const D3D12_RANGE* ReadRange = nullptr)
 	{
@@ -435,7 +446,7 @@ public:
 			bSRV(!EnumHasAnyFlags(Desc.Flags, D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)),
 			bDSV(EnumHasAnyFlags(Desc.Flags, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)),
 			bRTV(EnumHasAnyFlags(Desc.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)),
-			bUAV(EnumHasAnyFlags(Desc.Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) || Desc.NeedsUAVAliasWorkarounds()),
+			bUAV(EnumHasAnyFlags(Desc.Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)),
 			bWritable(bDSV || bRTV || bUAV),
 			bSRVOnly(bSRV && !bWritable),
 			bBuffer(Desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER),
