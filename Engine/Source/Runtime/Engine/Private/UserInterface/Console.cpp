@@ -565,8 +565,27 @@ void UConsole::UpdateCompleteIndices()
 			}
 		}
 
-		AutoComplete.Sort();
-	}	
+		AutoComplete.Sort([this](const FAutoCompleteCommand& A, const FAutoCompleteCommand& B)
+			{
+				// Give preference to commands that actually begin with what the user's typed so far
+				if (A.Command.StartsWith(TypedStr))
+				{
+					if (!B.Command.StartsWith(TypedStr))
+					{
+						return true;
+					}
+				}
+				else
+				{
+					if (B.Command.StartsWith(TypedStr))
+					{
+						return false;
+					}
+				}
+
+				return A < B;
+			});
+	}
 }
 
 void UConsole::SetAutoCompleteFromHistory()
