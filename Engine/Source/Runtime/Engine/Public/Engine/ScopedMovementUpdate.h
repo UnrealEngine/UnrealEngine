@@ -20,8 +20,28 @@ namespace EScopedUpdate
 {
 	enum Type
 	{
+		/** Apply changes immediately, this cannot be nested inside deferred updates */
 		ImmediateUpdates,
-		DeferredUpdates	
+
+		/** Apply changes when the last FScopedMovementUpdate on the stack ends. These can be safely nested */
+		DeferredUpdates,
+
+		/**
+		 * Experimental.
+		 * 
+		 * Defer the expensive aspects of updating a component's transform to later on the
+		 * frame instead of happening immediately upon the end of this movement scope.
+		 *
+		 * This includes:
+		 * - The call to PropagateTransformUpdate, which is where actual physics BodyInstance will be updated with
+		 *   the component's transform information.
+		 * - The updating overlaps for this component that may have occurred as a result of this component moving.
+		 * - Dispatching of any potential FHitResults (collision responses) that may have occurred as a result of
+		 *   this component moving.
+		 *
+		 * @see USceneComponent::ProcessDeferredMovementGroup
+		 */
+		DeferredGroupUpdates,
 	};
 }
 
@@ -60,6 +80,9 @@ public:
 
 	/** Return true if deferring updates, false if updates are applied immediately. */
 	ENGINE_API bool IsDeferringUpdates() const;
+
+	/** Return true if this movement update should be deferred and applied later in the frame as part of a larger group of components. */
+	ENGINE_API bool IsGroupUpdate() const;
 	
 	/** Revert movement to the initial location of the Component at the start of the scoped update. Also clears pending overlaps and sets bHasMoved to false. */
 	ENGINE_API void RevertMove();
@@ -106,6 +129,26 @@ public:
 	/** Registers that this move is a teleport */
 	ENGINE_API void SetHasTeleported(ETeleportType InTeleportType);
 
+	/** The type of teleport which this scoped move should use to determine overlaps. */
+	ENGINE_API ETeleportType GetTeleportType() const;
+	
+	/** True if this scoped movement resulted in the component being moved */
+	ENGINE_API bool GetHasMoved() const;
+	
+	/** 
+	* If not INDEX_NONE, overlaps at this index and beyond in PendingOverlaps are at the final destination
+	*/
+	ENGINE_API int32 GetFinalOverlapCandidatesIndex() const;
+	
+	/** The current overlap state of this scoped move. */
+	ENGINE_API EOverlapState GetOverlapState() const;
+	
+	/** The initial transform when this scoped movement began. */
+	ENGINE_API const FTransform& GetInitialTransform() const;
+	
+	/** The owning scene component this scoped movement is modifying. */
+	ENGINE_API USceneComponent* GetOwner() const;
+
 protected:
 	/** Fills in the list of overlaps at the end location (in EndOverlaps). Returns pointer to the list, or null if it can't be computed. */
 	ENGINE_API TOptional<TOverlapArrayView> GetOverlapsAtEnd(class UPrimitiveComponent& PrimComponent, TInlineOverlapInfoArray& OutEndOverlaps, bool bTransformChanged) const;
@@ -118,10 +161,10 @@ private:
 	
 	// This class can only be created on the stack, otherwise the ordering constraints
 	// of the constructor and destructor between encapsulated scopes could be violated.
-	ENGINE_API void*	operator new		(size_t);
-	void*	operator new[]		(size_t);
-	ENGINE_API void	operator delete		(void *);
-	void	operator delete[]	(void*);
+	ENGINE_API void* operator new (size_t) = delete;
+	void* operator new[] (size_t) = delete;
+	ENGINE_API void	operator delete (void *) = delete;
+	void operator delete[] (void*) = delete;
 
 protected:
 	USceneComponent* Owner;
@@ -142,6 +185,11 @@ protected:
 	uint8 bDeferUpdates:1;
 	uint8 bHasMoved:1;
 	uint8 bRequireOverlapsEventFlag:1;
+	
+	/**
+	* True when DeferredGroupUpdates is the type applied. See notes above.
+	*/
+	uint8 bIsGroupDeferedUpdate : 1;
 
 	friend class USceneComponent;
 };
@@ -157,6 +205,11 @@ FORCEINLINE const FScopedMovementUpdate* FScopedMovementUpdate::GetOuterDeferred
 FORCEINLINE bool FScopedMovementUpdate::IsDeferringUpdates() const
 {
 	return bDeferUpdates;
+}
+
+FORCEINLINE bool FScopedMovementUpdate::IsGroupUpdate() const
+{
+	return bIsGroupDeferedUpdate;
 }
 
 FORCEINLINE bool FScopedMovementUpdate::HasMoved(EHasMovedTransformOption CheckTransform) const
@@ -213,4 +266,34 @@ FORCEINLINE_DEBUGGABLE void FScopedMovementUpdate::SetHasTeleported(ETeleportTyp
 {
 	// Request an initialization. Teleport type can only go higher - i.e. if we have requested a reset, then a teleport will still reset fully
 	TeleportType = ((InTeleportType > TeleportType) ? InTeleportType : TeleportType); 
+}
+
+FORCEINLINE ETeleportType FScopedMovementUpdate::GetTeleportType() const
+{
+	return TeleportType;
+}
+
+FORCEINLINE bool FScopedMovementUpdate::GetHasMoved() const
+{
+	return bHasMoved;
+}
+
+FORCEINLINE int32 FScopedMovementUpdate::GetFinalOverlapCandidatesIndex() const
+{
+	return FinalOverlapCandidatesIndex;
+}
+
+FORCEINLINE FScopedMovementUpdate::EOverlapState FScopedMovementUpdate::GetOverlapState() const
+{
+	return CurrentOverlapState;
+}
+
+FORCEINLINE const FTransform& FScopedMovementUpdate::GetInitialTransform() const
+{
+	return InitialTransform;
+}
+
+FORCEINLINE USceneComponent* FScopedMovementUpdate::GetOwner() const
+{
+	return Owner;
 }

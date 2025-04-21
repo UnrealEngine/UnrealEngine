@@ -253,7 +253,7 @@ public:
 	UFUNCTION(BlueprintSetter)
 	ENGINE_API void SetShouldUpdatePhysicsVolume(bool bInShouldUpdatePhysicsVolume);
 
-	/** If true, this component stops the the walk up the attachment chain in GetActorPositionForRenderer(). Instead this component's child will be used as the attachment root. */
+	/** If true, this component stops the walk up the attachment chain in GetActorPositionForRenderer(). Instead this component's child will be used as the attachment root. */
 	UPROPERTY()
 	uint8 bIsNotRenderAttachmentRoot : 1;
 
@@ -263,6 +263,12 @@ protected:
 
 	/** If true, OnUpdateTransform virtual will be called each time this component is moved. */
 	uint8 bWantsOnUpdateTransform:1;
+	
+	/**
+    * If true, then this scene component has requested to have some movement
+    * applied as part of a deferred group. 
+    */
+    uint8 bHasGroupedMoveThisFrame : 1 = false;
 
 private:
 	uint8 bNetUpdateTransform : 1;
@@ -308,6 +314,19 @@ public:
 
 	/** Returns the current scoped movement update, or NULL if there is none. @see FScopedMovementUpdate */
 	ENGINE_API FScopedMovementUpdate* GetCurrentScopedMovement() const;
+
+	/**
+	* Process a single instance of a scoped movement. This is called from the world when we are flushing the 
+	* deferred group movement queue.
+	* @see UWorld::ProcessPendingGroupMoves
+	*/
+	void ProcessDeferredMovementGroup(const struct FDeferredComponentMoveData& MoveData);
+
+	/**
+	 * @return true if grouped component movement can be used, set by s.GroupedComponentMovement.Enable
+	 */
+	UFUNCTION()
+	static ENGINE_API bool IsGroupedComponentMovementEnabled();
 
 private:
 	/** Stack of current movement scopes. */
@@ -993,12 +1012,17 @@ protected:
 
 	ENGINE_API bool IsDeferringMovementUpdates(const FScopedMovementUpdate& ScopedUpdate) const;
 
+	ENGINE_API bool HasGroupedMovementUpdate(const FScopedMovementUpdate& ScopedUpdate) const;
+
 public:
 	/** Call UpdateComponentToWorld if bComponentToWorldUpdated is false. */
 	ENGINE_API void ConditionalUpdateComponentToWorld();
 
 	/** Returns true if movement is currently within the scope of an FScopedMovementUpdate. */
 	ENGINE_API bool IsDeferringMovementUpdates() const;
+
+	/** Returns true if this component is part of a grouped movement update that will apply later */
+	ENGINE_API bool HasGroupedMovementUpdates() const;
 
 	/** Called when AttachParent changes, to allow the scene to update its attachment state. */
 	virtual void OnAttachmentChanged() {}
@@ -1735,10 +1759,10 @@ private:
 
 	// This class can only be created on the stack, otherwise the ordering constraints
 	// of the constructor and destructor between encapsulated scopes could be violated.
-	void*	operator new		(size_t);
-	void*	operator new[]		(size_t);
-	void	operator delete		(void *);
-	void	operator delete[]	(void*);
+	void* operator new (size_t) = delete;
+	void* operator new[] (size_t) = delete;
+	void operator delete (void *) = delete;
+	void operator delete[] (void*) = delete;
 };
 
 FORCEINLINE_DEBUGGABLE FScopedMovementUpdate* USceneComponent::GetCurrentScopedMovement() const
@@ -1760,11 +1784,14 @@ FORCEINLINE_DEBUGGABLE bool USceneComponent::IsDeferringMovementUpdates() const
 	return false;
 }
 
-FORCEINLINE_DEBUGGABLE void USceneComponent::BeginScopedMovementUpdate(FScopedMovementUpdate& ScopedUpdate)
+FORCEINLINE_DEBUGGABLE bool USceneComponent::HasGroupedMovementUpdates() const
 {
-	checkSlow(IsInGameThread());
-	checkSlow(IsDeferringMovementUpdates(ScopedUpdate));
-	ScopedMovementStack.Push(&ScopedUpdate);
+	if (ScopedMovementStack.Num() > 0)
+	{
+		checkSlow(HasGroupedMovementUpdate(*ScopedMovementStack.Last()));
+		return true;
+	}
+	return false;
 }
 
 FORCEINLINE_DEBUGGABLE bool USceneComponent::GetShouldUpdatePhysicsVolume() const

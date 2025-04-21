@@ -260,6 +260,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	FTransform GetBaseVisualComponentTransform() const;
 
+	/** Sets whether this mover component can use grouped movement updates, which improve performance but can cause attachments to update later than expected */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	void SetUseDeferredGroupMovement(bool bEnable);
+
+	/** Returns true if this component is actually using grouped movement updates, which checks the flag and any global settings */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	bool IsUsingDeferredGroupMovement() const;
+	
 public:
 
 	/**
@@ -634,6 +642,19 @@ private:
 	/** Whether or not gravity is overridden on this actor. Otherwise, fall back on world settings. See @SetGravityOverride */
 	UPROPERTY(EditDefaultsOnly, Category="Mover|Gravity")
 	bool bHasGravityOverride = false;
+
+	/**
+     * If true, then the transform updates applied in UMoverComponent::SetFrameStateFromContext will use a "deferred group move"
+     * to improve performance.
+     *
+     * It is not recommended that you enable this when you need exact, high fidelity characters such as your player character.
+     * This is mainly a benefit for scenarios with large amounts of NPCs or lower fidelity characters where it is acceptable
+     * to not have immediately applied transforms.
+     *
+     * This only does something if the "s.GroupedComponentMovement.Enable" CVar is set to true.
+     */
+    UPROPERTY(EditDefaultsOnly, Category="Mover", meta = (EditCondition = "Engine.SceneComponent.IsGroupedComponentMovementEnabled"))
+    bool bUseDeferredGroupMovement = false;
 
 	/** Transient flag indicating whether we are executing OnRegister(). */
 	bool bInOnRegister = false;

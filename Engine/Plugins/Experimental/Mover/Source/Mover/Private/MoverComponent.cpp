@@ -787,9 +787,27 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 		const FVector WorldVelocity = MoverState->GetVelocity_WorldSpace();
 
 		// Apply the desired transform to the scene component
-		FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-		UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, ETeleportType::TeleportPhysics);
-		UpdatedComponent->ComponentVelocity = WorldVelocity;
+
+		// If we can, then we can utilize grouped movement updates to reduce the number of calls to SendPhysicsTransform
+		if (IsUsingDeferredGroupMovement())
+		{
+			// Signal to the USceneComponent that we are moving that this should be in a grouped update
+			// and not apply changes on the physics thread immediately
+			FScopedMovementUpdate MovementUpdate(
+				UpdatedComponent,
+				EScopedUpdate::DeferredGroupUpdates,
+				/*bRequireOverlapsEventFlagToQueueOverlaps*/ true);
+
+			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, ETeleportType::TeleportPhysics);
+			UpdatedComponent->ComponentVelocity = WorldVelocity;
+		}
+		else
+		{
+			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
+			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, ETeleportType::TeleportPhysics);
+			UpdatedComponent->ComponentVelocity = WorldVelocity;
+		}
 	}
 }
 
@@ -1712,7 +1730,7 @@ void UMoverComponent::SetUpdatedComponent(USceneComponent* NewUpdatedComponent)
 	if (UpdatedComponent)
 	{
 		UpdatedComponent->SetShouldUpdatePhysicsVolume(false);
-		UpdatedComponent->SetPhysicsVolume(NULL, true);
+		UpdatedComponent->SetPhysicsVolume(nullptr, true);
 		UpdatedComponent->PhysicsVolumeChangedDelegate.RemoveDynamic(this, &UMoverComponent::PhysicsVolumeChanged);
 
 		// remove from tick prerequisite
@@ -1876,6 +1894,18 @@ void UMoverComponent::SetBaseVisualComponentTransform(const FTransform& Componen
 FTransform UMoverComponent::GetBaseVisualComponentTransform() const
 {
 	return BaseVisualComponentTransform;
+}
+
+void UMoverComponent::SetUseDeferredGroupMovement(bool bEnable)
+{
+	bUseDeferredGroupMovement = bEnable;
+
+	// TODO update any necessary dependencies as needed
+}
+
+bool UMoverComponent::IsUsingDeferredGroupMovement() const
+{
+	return bUseDeferredGroupMovement && USceneComponent::IsGroupedComponentMovementEnabled();
 }
 
 TArray<FTrajectorySampleInfo> UMoverComponent::GetFutureTrajectory(float FutureSeconds, float SamplesPerSecond)

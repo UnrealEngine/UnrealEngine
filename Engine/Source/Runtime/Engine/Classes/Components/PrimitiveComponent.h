@@ -13,6 +13,7 @@
 #include "Templates/SubclassOf.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/ScopedMovementUpdate.h"
+#include "Engine/OverlapInfo.h"
 #include "Components/SceneComponent.h"
 #include "Components/ActorPrimitiveComponentInterface.h"
 #include "RenderCommandFence.h"
@@ -1243,7 +1244,7 @@ protected:
 	/** Set of components that this component is currently overlapping. */
 	TArray<FOverlapInfo> OverlappingComponents;
 
-private:
+public:
 	/** Convert a set of overlaps from a sweep to a subset that includes only those at the end location (filling in OverlapsAtEndLocation). */
 	template<typename AllocatorType>
 	bool ConvertSweptOverlapsToCurrentOverlaps(TArray<FOverlapInfo, AllocatorType>& OutOverlapsAtEndLocation, const TOverlapArrayView& SweptOverlaps, int32 SweptOverlapsIndex, const FVector& EndLocation, const FQuat& EndRotationQuat);
@@ -1252,6 +1253,7 @@ private:
 	template<typename AllocatorType>
 	bool ConvertRotationOverlapsToCurrentOverlaps(TArray<FOverlapInfo, AllocatorType>& OutOverlapsAtEndLocation, const TOverlapArrayView& CurrentOverlaps);
 
+private:
 	template<typename AllocatorType>
 	bool GetOverlapsWithActor_Template(const AActor* Actor, TArray<FOverlapInfo, AllocatorType>& OutOverlaps) const;
 

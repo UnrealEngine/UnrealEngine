@@ -16,6 +16,7 @@ FScopedMovementUpdate::FScopedMovementUpdate( class USceneComponent* Component, 
 , bDeferUpdates(ScopeBehavior == EScopedUpdate::DeferredUpdates)
 , bHasMoved(false)
 , bRequireOverlapsEventFlag(bRequireOverlapsEventFlagToQueueOverlaps)
+, bIsGroupDeferedUpdate(ScopeBehavior == EScopedUpdate::DeferredGroupUpdates)
 {
 	if (IsValid(Component))
 	{
@@ -38,9 +39,23 @@ FScopedMovementUpdate::FScopedMovementUpdate( class USceneComponent* Component, 
 
 				bDeferUpdates = true;
 			}
-		}			
+		}
 
-		if (bDeferUpdates)
+		// Do not allow for GROUP deferred updates if there is already an outer scope 
+		// which is not part of the group.
+		
+		// Safe gaurd against other possible input scopes so that you can only use grouped updates on their own, not with others
+		if (bIsGroupDeferedUpdate && OuterDeferredScope && !OuterDeferredScope->bIsGroupDeferedUpdate)
+		{
+			UE_LOG(LogScopedMovementUpdate, Warning, TEXT("FScopedMovementUpdate attempting to use group updates within an ungrouped scope, will use deferred updates instead."));
+			bIsGroupDeferedUpdate = false;
+
+			// Fallback to just using normal deferred updates 
+			bDeferUpdates = true;
+		}
+
+		// Probably better to have a "Begin Grouped movement update" instead to keep them separate. 
+		if (bDeferUpdates || bIsGroupDeferedUpdate)
 		{
 			Component->BeginScopedMovementUpdate(*this);
 		}
@@ -51,12 +66,13 @@ FScopedMovementUpdate::FScopedMovementUpdate( class USceneComponent* Component, 
 		// Having no owner should be a no-op on all moves, but if someone requests deferred updates on a null component
 		// we should not return true for IsDeferringUpdates() so force it off here.
 		bDeferUpdates = false;
+		bIsGroupDeferedUpdate = false;
 	}
 }
 
 FScopedMovementUpdate::~FScopedMovementUpdate()
 {
-	if (bDeferUpdates && IsValid(Owner))
+	if ((bDeferUpdates || bIsGroupDeferedUpdate) && IsValid(Owner))
 	{
 		Owner->EndScopedMovementUpdate(*this);
 	}

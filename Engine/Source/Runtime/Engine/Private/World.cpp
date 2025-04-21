@@ -226,6 +226,14 @@ static TAutoConsoleVariable<int32> CVarPurgeEditorSceneDuringPIE(
 	TEXT("0 to keep editor scene fully initialized during PIE (default)\n")
 	TEXT("1 to purge editor scene from memory during PIE and restore when the session finishes."));
 
+static int32 GGroupedComponentMovementBufferSize = 20;
+static FAutoConsoleVariableRef CVarGroupedComponentMovementBufferSize(
+	TEXT("s.GroupedComponentMovement.BufferSize"),
+	GGroupedComponentMovementBufferSize,
+	TEXT("If s.GroupedComponentMovement.Enable is enabled, sets the max number of grouped component moves that can accumulate before it immediately flushes them.\n")
+	TEXT("It will always flush any remaining updates at the end of the current tick group"),
+	ECVF_Default);
+
 namespace UE::Private::World
 {
 	struct FStreamingLevelsToConsiderIterationScope
@@ -3347,6 +3355,67 @@ void UWorld::EnableActorTickAndUserCallbacks(bool bEnable)
 	bEnableActorTickAndUserCallbacks = bEnable;
 }
 #endif
+
+void UWorld::PushComponentGroupMove(const FScopedMovementUpdate* Scope)
+{
+	if (!ensure(USceneComponent::IsGroupedComponentMovementEnabled()))
+	{
+		return;
+	}
+
+	if (!Scope)
+	{
+		return;
+	}
+
+	check(IsInGameThread());
+	
+	FDeferredComponentMoveData& GroupedMoveData = DeferredComponentMoves.AddDefaulted_GetRef();
+
+	GroupedMoveData.ComponentToMove = MakeWeakObjectPtr<USceneComponent>(Scope->GetOwner());
+	GroupedMoveData.InitialTransform = Scope->GetInitialTransform();
+	GroupedMoveData.PendingOverlaps = Scope->GetPendingOverlaps();
+	GroupedMoveData.BlockingHits = Scope->GetPendingBlockingHits();
+	GroupedMoveData.bHasTransformMovedForGroupUpdate |= Scope->IsTransformDirty();
+	GroupedMoveData.bHasMoved |= Scope->GetHasMoved();
+	GroupedMoveData.OverlapState = Scope->GetOverlapState();
+	GroupedMoveData.TeleportType = Scope->GetTeleportType();
+	GroupedMoveData.FinalOverlapCandidatesIndex = Scope->GetFinalOverlapCandidatesIndex();
+
+	// Do an incremental update if needed
+	ProcessPendingGroupMoves(false);
+}
+
+void UWorld::ProcessPendingGroupMoves(bool bProcessAllMoves)
+{
+	if (bProcessAllMoves)
+	{
+		if (DeferredComponentMoves.Num() == 0)
+		{
+			return;
+		}
+	}
+	else if (DeferredComponentMoves.Num() < GGroupedComponentMovementBufferSize)
+	{
+		// Don't incrementally process until it hits the buffer size
+		return;
+	}
+
+	check(IsInGameThread());
+	ensure(USceneComponent::IsGroupedComponentMovementEnabled());
+	TRACE_CPUPROFILER_EVENT_SCOPE(ProcessPendingGroupMoves);
+
+	// Apply the movement updates of any component who has requested a move be deferred for later
+	for (const FDeferredComponentMoveData& MoveData : DeferredComponentMoves)
+	{
+		if (USceneComponent* SceneComp = MoveData.ComponentToMove.Get())
+		{
+			SceneComp->ProcessDeferredMovementGroup(MoveData);
+		}
+	}
+
+	DeferredComponentMoves.Reset();
+}
 
 void UWorld::SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState)
 {

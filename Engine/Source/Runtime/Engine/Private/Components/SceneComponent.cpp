@@ -8,6 +8,7 @@
 #include "Components/SceneComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "EngineStats.h"
 #include "Components/StaticMeshComponent.h"
 #include "AI/NavigationSystemBase.h"
@@ -55,6 +56,15 @@ namespace SceneComponentStatics
 
 namespace SceneComponentCVars
 {
+	bool bEnableGroupedComponentMovement = false;
+	static FAutoConsoleVariableRef CVarEnableGroupedComponentMovement(
+		TEXT("s.GroupedComponentMovement.Enable"),
+		bEnableGroupedComponentMovement,
+		TEXT("Scene Component bEnableGroupedComponentMovement:\n")
+		TEXT("\tTrue: Allows the deferring of propagating component transforms when using scoped movements using EScopedUpdate::DeferredGroupUpdates.\n")
+		TEXT("\tFalse: Transforms will always be propagated immediately upon the ending of a movement scope."),
+		ECVF_Default);
+
 	bool bCheckRootComponentReplicationOnAttachedChildren = true;
 	static FAutoConsoleVariableRef CVarCheckRootComponentReplicationOnAttachedChildren(
 		TEXT("s.CheckRootComponentReplicationOnAttachedChildren"),
@@ -1035,6 +1045,11 @@ bool USceneComponent::IsDeferringMovementUpdates(const FScopedMovementUpdate& Sc
 	return ScopedUpdate.IsDeferringUpdates();
 }
 
+bool USceneComponent::HasGroupedMovementUpdate(const FScopedMovementUpdate& ScopedUpdate) const
+{
+	return ScopedUpdate.IsGroupUpdate();
+}
+
 bool USceneComponent::UpdateOverlaps(const TOverlapArrayView* PendingOverlaps /* = nullptr */, bool bDoNotifies /* = true */, const TOverlapArrayView* OverlapsAtEndLocation /* = nullptr */)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USceneComponent::UpdateOverlaps)
@@ -1048,6 +1063,156 @@ bool USceneComponent::UpdateOverlaps(const TOverlapArrayView* PendingOverlaps /*
 	}
 
 	return bSkipUpdateOverlaps;
+}
+
+static TOptional<TOverlapArrayView> GetOverlapsAtEnd(
+	UPrimitiveComponent& PrimComponent, 
+	TInlineOverlapInfoArray& OutEndOverlaps,
+	const FDeferredComponentMoveData& GroupedMoveData)
+{
+	const bool bTransformChanged = GroupedMoveData.bHasTransformMovedForGroupUpdate;
+	
+	TOptional<TOverlapArrayView> Result;
+	switch (GroupedMoveData.OverlapState)
+	{
+	case FScopedMovementUpdate::EOverlapState::eUseParent:
+		{
+			// Only rotation could have possibly changed
+			if (bTransformChanged && PrimComponent.AreSymmetricRotations(GroupedMoveData.InitialTransform.GetRotation(), PrimComponent.GetComponentQuat(), PrimComponent.GetComponentScale()))
+			{
+				if (PrimComponent.ConvertRotationOverlapsToCurrentOverlaps(OutEndOverlaps, PrimComponent.GetOverlapInfos()))
+				{
+					Result = OutEndOverlaps;
+				}
+			}
+			else
+			{
+				// Use current overlaps (unchanged)
+				Result = PrimComponent.GetOverlapInfos();
+			}
+			break;
+		}
+	case FScopedMovementUpdate::EOverlapState::eUnknown:
+	case FScopedMovementUpdate::EOverlapState::eForceUpdate:
+		{
+			break;
+		}
+	case FScopedMovementUpdate::EOverlapState::eIncludesOverlaps:
+		{
+			if (GroupedMoveData.FinalOverlapCandidatesIndex == INDEX_NONE)
+			{
+				// Overlapping nothing
+				Result = OutEndOverlaps;
+			}
+			else
+			{
+				// Fill in EndOverlaps with overlaps valid at the end location.
+				const bool bMatchingScale = FTransform::AreScale3DsEqual(GroupedMoveData.InitialTransform, PrimComponent.GetComponentTransform());
+				if (bMatchingScale)
+				{
+					const bool bHasEndOverlaps = PrimComponent.ConvertSweptOverlapsToCurrentOverlaps(
+						OutEndOverlaps, GroupedMoveData.PendingOverlaps, GroupedMoveData.FinalOverlapCandidatesIndex,
+						PrimComponent.GetComponentLocation(), PrimComponent.GetComponentQuat());
+
+					if (bHasEndOverlaps)
+					{
+						Result = OutEndOverlaps;
+					}
+				}
+			}
+			break;
+		}
+	default:
+		{
+			checkf(false, TEXT("Unknown FScopedMovementUpdate::EOverlapState value"));
+			break;
+		}
+	}
+
+	return Result;
+}
+
+void USceneComponent::ProcessDeferredMovementGroup(const FDeferredComponentMoveData& GroupedMoveData)
+{
+	ensure(IsGroupedComponentMovementEnabled());
+	
+	// If we need to apply the deferred movement group, then do so here so it all happens at once
+	if (!bHasGroupedMoveThisFrame)
+	{
+		ensureMsgf(false, TEXT("Attempting to move a deferred group when none have been applied"));
+		return;
+	}
+
+	// The expense part of moving scene components comes here, as this function will block the async physics thread
+	if (GroupedMoveData.bHasTransformMovedForGroupUpdate)
+	{
+		// Actually propagate the transform update for the grouped move now all at once
+		PropagateTransformUpdate(true, EUpdateTransformFlags::None, GroupedMoveData.TeleportType);
+	}
+
+	if (GroupedMoveData.bHasTransformMovedForGroupUpdate || GroupedMoveData.bHasMoved)
+	{
+		if (UPrimitiveComponent* PrimitiveThis = Cast<UPrimitiveComponent>(this))
+		{
+			// NOTE: UpdateOverlaps filters events to only consider overlaps where bGenerateOverlapEvents is true for both components, so it's ok if we queued up other overlaps.
+			TInlineOverlapInfoArray EndOverlaps;
+			const TOverlapArrayView PendingOverlaps(GroupedMoveData.PendingOverlaps);
+			const TOptional<TOverlapArrayView> EndOverlapsOptional = GetOverlapsAtEnd(*PrimitiveThis, EndOverlaps, GroupedMoveData);
+			UpdateOverlaps(&PendingOverlaps, true, EndOverlapsOptional.IsSet() ? &(EndOverlapsOptional.GetValue()) : nullptr);
+		}
+		else
+		{
+			UpdateOverlaps(nullptr, true, nullptr);
+		}
+	}
+
+	// Dispatch all deferred blocking hits
+	if (GroupedMoveData.BlockingHits.Num() > 0)
+	{
+		if (AActor* const Owner = GetOwner())
+		{
+			// If we have blocking hits, we must be a primitive component.
+			UPrimitiveComponent* PrimitiveThis = CastChecked<UPrimitiveComponent>(this);
+			for (const FHitResult& Hit : GroupedMoveData.BlockingHits)
+			{
+				// Overlaps may have caused us to be destroyed, as could other queued blocking hits.
+				if (!IsValid(PrimitiveThis))
+				{
+					break;
+				}
+	
+				// Collision response may change (due to overlaps or multiple blocking hits), make sure it's still considered blocking.
+				if (PrimitiveThis->GetCollisionResponseToComponent(Hit.GetComponent()) == ECR_Block)
+				{
+					PrimitiveThis->DispatchBlockingHit(*Owner, Hit);
+				}
+			}
+		}
+	}
+
+	// Reset our flag for if we have a deferred move this frame
+	bHasGroupedMoveThisFrame = false;
+}
+
+bool USceneComponent::IsGroupedComponentMovementEnabled()
+{
+	return SceneComponentCVars::bEnableGroupedComponentMovement;	
+}
+
+void USceneComponent::BeginScopedMovementUpdate(FScopedMovementUpdate& ScopedUpdate)
+{
+	checkSlow(IsInGameThread());
+	checkSlow(IsDeferringMovementUpdates(ScopedUpdate) || HasGroupedMovementUpdate(ScopedUpdate));
+
+	// What happens if your component is in a grouped update here, but gets moved elsewhere too? 	
+	if (ScopedUpdate.bIsGroupDeferedUpdate && IsGroupedComponentMovementEnabled())
+	{		
+		// TODO_BH: How do we want to handle multiple group moves per frame? 
+		// We would need to keep track of an array of deferred moves to apply at once instead of just one GroupedMoveData instance
+		bHasGroupedMoveThisFrame = true;
+	}
+
+	ScopedMovementStack.Push(&ScopedUpdate);
 }
 
 void USceneComponent::EndScopedMovementUpdate(class FScopedMovementUpdate& CompletedScope)
@@ -1070,52 +1235,71 @@ void USceneComponent::EndScopedMovementUpdate(class FScopedMovementUpdate& Compl
 		{
 			// This was the last item on the stack, time to apply the updates if necessary
 			const bool bTransformChanged = CurrentScopedUpdate->IsTransformDirty();
-			if (bTransformChanged)
-			{
-				// Pass teleport flag if set
-				PropagateTransformUpdate(true, EUpdateTransformFlags::None, CurrentScopedUpdate->TeleportType);
-			}
 
-			// We may have moved somewhere and then moved back to the start, we still need to update overlaps if we touched things along the way.
-			// If no movement and no change in transform, nothing changed.
-			if (bTransformChanged || CurrentScopedUpdate->bHasMoved)
+			// For group updates, we want to note the current state but do all the work later on in tick
+			// If group movements are disabled, then just proceed as normal.
+			if (CurrentScopedUpdate->bIsGroupDeferedUpdate && IsGroupedComponentMovementEnabled())
 			{
-				UPrimitiveComponent* PrimitiveThis = Cast<UPrimitiveComponent>(this);
-				if (PrimitiveThis)
-				{
-					// NOTE: UpdateOverlaps filters events to only consider overlaps where bGenerateOverlapEvents is true for both components, so it's ok if we queued up other overlaps.
-					TInlineOverlapInfoArray EndOverlaps;
-					const TOverlapArrayView PendingOverlaps(CurrentScopedUpdate->GetPendingOverlaps());
-					const TOptional<TOverlapArrayView> EndOverlapsOptional = CurrentScopedUpdate->GetOverlapsAtEnd(*PrimitiveThis, EndOverlaps, bTransformChanged);
-					UpdateOverlaps(&PendingOverlaps, true, EndOverlapsOptional.IsSet() ? &(EndOverlapsOptional.GetValue()) : nullptr);
-				}
-				else
-				{
-					UpdateOverlaps(nullptr, true, nullptr);
-				}
-			}
+				ensure(bHasGroupedMoveThisFrame == true);
+				
+				// Notify the outer world of this component's desire to be updated in a 
+				// deferred movement group, later in the frame 
+				UWorld* World = GetWorld();
+				check(World);
 
-			// Dispatch all deferred blocking hits
-			if (CurrentScopedUpdate->BlockingHits.Num() > 0)
+				World->PushComponentGroupMove(CurrentScopedUpdate);					
+			}
+			else
 			{
-				AActor* const Owner = GetOwner();
-				if (Owner)
+				if (bTransformChanged)
 				{
-					// If we have blocking hits, we must be a primitive component.
-					UPrimitiveComponent* PrimitiveThis = CastChecked<UPrimitiveComponent>(this);
-					for (const FHitResult& Hit : CurrentScopedUpdate->BlockingHits)
+					// Pass teleport flag if set
+					// Note: This call to "PropagateTransformUpdate" is what will eventually block our async physics thread, 
+					// and is what we want to avoid when doing "grouped updates"
+					PropagateTransformUpdate(true, EUpdateTransformFlags::None, CurrentScopedUpdate->TeleportType);
+				}
+
+				// We may have moved somewhere and then moved back to the start, we still need to update overlaps if we touched things along the way.
+				// If no movement and no change in transform, nothing changed.
+				if (bTransformChanged || CurrentScopedUpdate->bHasMoved)
+				{
+					UPrimitiveComponent* PrimitiveThis = Cast<UPrimitiveComponent>(this);
+					if (PrimitiveThis)
 					{
-						// Overlaps may have caused us to be destroyed, as could other queued blocking hits.
-						if (!IsValid(PrimitiveThis))
-						{
-							break;
-						}
+						// NOTE: UpdateOverlaps filters events to only consider overlaps where bGenerateOverlapEvents is true for both components, so it's ok if we queued up other overlaps.
+						TInlineOverlapInfoArray EndOverlaps;
+						const TOverlapArrayView PendingOverlaps(CurrentScopedUpdate->GetPendingOverlaps());
+						const TOptional<TOverlapArrayView> EndOverlapsOptional = CurrentScopedUpdate->GetOverlapsAtEnd(*PrimitiveThis, EndOverlaps, bTransformChanged);
+						UpdateOverlaps(&PendingOverlaps, true, EndOverlapsOptional.IsSet() ? &(EndOverlapsOptional.GetValue()) : nullptr);
+					}
+					else
+					{
+						UpdateOverlaps(nullptr, true, nullptr);
+					}
+				}
 
-						// Collision response may change (due to overlaps or multiple blocking hits), make sure it's still considered blocking.
-						if (PrimitiveThis->GetCollisionResponseToComponent(Hit.GetComponent()) == ECR_Block)
+				// Dispatch all deferred blocking hits
+				if (CurrentScopedUpdate->BlockingHits.Num() > 0)
+				{
+					AActor* const Owner = GetOwner();
+					if (Owner)
+					{
+						// If we have blocking hits, we must be a primitive component.
+						UPrimitiveComponent* PrimitiveThis = CastChecked<UPrimitiveComponent>(this);
+						for (const FHitResult& Hit : CurrentScopedUpdate->BlockingHits)
 						{
-							PrimitiveThis->DispatchBlockingHit(*Owner, Hit);
-						}						
+							// Overlaps may have caused us to be destroyed, as could other queued blocking hits.
+							if (!IsValid(PrimitiveThis))
+							{
+								break;
+							}
+
+							// Collision response may change (due to overlaps or multiple blocking hits), make sure it's still considered blocking.
+							if (PrimitiveThis->GetCollisionResponseToComponent(Hit.GetComponent()) == ECR_Block)
+							{
+								PrimitiveThis->DispatchBlockingHit(*Owner, Hit);
+							}
+						}
 					}
 				}
 			}
