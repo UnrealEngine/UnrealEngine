@@ -40,8 +40,6 @@ void SConfigEditor::Construct(const FArguments& InArgs, TWeakFieldPtr<FProperty>
 
 	EditProperty = InEditProperty;
 
-	LocalConfigCache = MakeShareable(new FConfigCacheIni(EConfigCacheType::Temporary));
-
 	// initialize details view
 	FDetailsViewArgs DetailsViewArgs;
 	{
@@ -96,15 +94,18 @@ void SConfigEditor::CreateDisplayObjectForSelectedTargetPlatform()
 	PropHelper->EditProperty = EditProperty.Get();
 	FString ClassConfigName = PropHelper->EditProperty->GetOwnerClass()->ClassConfigName.ToString();
 
-	FConfigFile PlatformIniFile;
-	LocalConfigCache->LoadLocalIniFile(PlatformIniFile, *ClassConfigName, true, *SelectedTargetPlatform);
-
-	for (const auto& IniFile : PlatformIniFile.Branch->Hierarchy)
+	if (FConfigCacheIni* PlatformConfigCache = FConfigCacheIni::ForPlatform(*SelectedTargetPlatform))
 	{
-		UPropertyConfigFileDisplayRow* ConfigFilePropertyObj = NewObject<UPropertyConfigFileDisplayRow>(GetTransientPackage(), *IniFile.Value);
-		ConfigFilePropertyObj->InitWithConfigAndProperty(IniFile.Value, PropHelper->EditProperty.Get());
+		if (FConfigBranch* Branch = PlatformConfigCache->FindBranch(*ClassConfigName, ClassConfigName))
+		{
+			for (const auto& IniFile : Branch->Hierarchy)
+			{
+				UPropertyConfigFileDisplayRow* ConfigFilePropertyObj = NewObject<UPropertyConfigFileDisplayRow>(GetTransientPackage(), *IniFile.Value);
+				ConfigFilePropertyObj->InitWithConfigAndProperty(IniFile.Value, PropHelper->EditProperty.Get());
 
-		PropHelper->ConfigFilePropertyObjects.Add(ConfigFilePropertyObj);
+				PropHelper->ConfigFilePropertyObjects.Add(ConfigFilePropertyObj);
+			}
+		}
 	}
 
 	DetailsView->SetObject(PropHelper.Get());

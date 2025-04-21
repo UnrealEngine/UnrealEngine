@@ -52,9 +52,6 @@ private:
 	// The display area for the config hierarchy editor.
 	TSharedPtr<SWidget> PropertyValueEditor;
 
-	// We keep a cache of config files for the provided platforms.
-	TSharedPtr<FConfigCacheIni> LocalConfigCache;
-
 	// The bulk of the display of this hierarchy.
 	TSharedPtr<IDetailsView> DetailsView;
 
