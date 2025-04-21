@@ -22,8 +22,10 @@ struct FMoverCVDSimDataWrapper : public FChaosVDWrapperDataBase
 	int32 ParticleID = INDEX_NONE;
 
 	TArray<uint8> SyncStateBytes;
+	TArray<uint8> SyncStateDataCollectionBytes;
 	TArray<uint8> InputCmdBytes;
 	TArray<uint8> InputMoverDataCollectionBytes;
+	TArray<uint8> LocalSimDataBytes;
 
 	MOVERCVDDATA_API bool Serialize(FArchive& Ar);
 };

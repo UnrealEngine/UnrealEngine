@@ -38,6 +38,11 @@ public:
 	{
 		return *this;
 	}
+
+	virtual FArchive& operator<<(struct FWeakObjectPtr& Value)
+	{
+		return *this;
+	}
 };
 class FSkipObjectRefsMemoryReader : public FMemoryReader
 {
@@ -48,6 +53,11 @@ public:
 	}
 
 	virtual FArchive& operator<<(struct FObjectPtr& Value)
+	{
+		return *this;
+	}
+
+	virtual FArchive& operator<<(struct FWeakObjectPtr& Value)
 	{
 		return *this;
 	}
@@ -63,7 +73,7 @@ void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDa
 		FMemoryReader ArReader(InSimDataWrapper.InputCmdBytes, true);
 		OutInputCmd = MakeShared<FMoverInputCmdContext>();
 		FMoverInputCmdContext::StaticStruct()->SerializeBin(ArReader, OutInputCmd.Get());
-		// Input cmd's Collection of Custom Input Structs
+		// Input cmd's Collection of custom structs
 		FSkipObjectRefsMemoryReader ArInputCollectionReader(InSimDataWrapper.InputMoverDataCollectionBytes, true);
 		OutInputCmd->InputCollection.SerializeDebugData(ArInputCollectionReader);
 	}
@@ -74,7 +84,13 @@ void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDa
 		FMemoryReader ArReader(InSimDataWrapper.SyncStateBytes, true);
 		OutSyncState = MakeShared<FMoverSyncState>();
 		FMoverSyncState::StaticStruct()->SerializeBin(ArReader, OutSyncState.Get());
+		// Sync State's Collection of custom structs
+		FSkipObjectRefsMemoryReader ArInputCollectionReader(InSimDataWrapper.SyncStateDataCollectionBytes, true);
+		OutInputCmd->InputCollection.SerializeDebugData(ArInputCollectionReader);
+	}
 
+	{
+		FSkipObjectRefsMemoryReader ArReader(InSimDataWrapper.LocalSimDataBytes, true);
 		OutLocalSimData = MakeShared<FMoverDataCollection>();
 		OutLocalSimData->SerializeDebugData(ArReader);
 	}
@@ -93,8 +109,7 @@ void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, cons
 		// This is not version friendly, we need to instead use SerializeTagParticles. Slower and Sergio is working on a faster version, but it's not available yet.
 		InInputCmd.StaticStruct()->SerializeBin(ArWriter, &const_cast<FMoverInputCmdContext&>(InInputCmd));
 	}
-
-	// Input cmd's Collection of Custom Input Structs
+	// Input cmd's Collection of custom structs
 	{
 		FSkipObjectRefsMemoryWriter ArWriter(OutSimDataWrapper.InputMoverDataCollectionBytes, true);
 		const_cast<FMoverInputCmdContext&>(InInputCmd).InputCollection.SerializeDebugData(ArWriter);
@@ -105,8 +120,15 @@ void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, cons
 		FMemoryWriter ArWriter(OutSimDataWrapper.SyncStateBytes, true);
 		// This is not version friendly, we need to instead use SerializeTagParticles. Slower and Sergio is working on a faster version, but it's not available yet.
 		InSyncState.StaticStruct()->SerializeBin(ArWriter, &const_cast<FMoverSyncState&>(InSyncState));
+	}
+	{
+		FSkipObjectRefsMemoryWriter ArWriter(OutSimDataWrapper.SyncStateDataCollectionBytes, true);
+		const_cast<FMoverSyncState&>(InSyncState).SyncStateCollection.SerializeDebugData(ArWriter);
+	}
 
-		// Local Sim Data Collection
+	// Local sim data (catch all other structs we want to record)
+	{
+		FSkipObjectRefsMemoryWriter ArWriter(OutSimDataWrapper.LocalSimDataBytes, true);
 		if (LocalSimData)
 		{
 			(const_cast<FMoverDataCollection*>(LocalSimData))->SerializeDebugData(ArWriter);

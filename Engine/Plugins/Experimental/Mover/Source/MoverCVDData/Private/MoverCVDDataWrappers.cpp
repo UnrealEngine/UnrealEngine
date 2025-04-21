@@ -14,8 +14,10 @@ bool FMoverCVDSimDataWrapper::Serialize(FArchive& Ar)
 	Ar << SolverID;
 	Ar << ParticleID;
 	Ar << SyncStateBytes;
+	Ar << SyncStateDataCollectionBytes;
 	Ar << InputCmdBytes;
 	Ar << InputMoverDataCollectionBytes;
+	Ar << LocalSimDataBytes;
 
 	return !Ar.IsError();
 }
