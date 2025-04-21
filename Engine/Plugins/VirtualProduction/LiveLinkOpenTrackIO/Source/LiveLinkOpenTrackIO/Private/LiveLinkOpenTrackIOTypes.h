@@ -180,7 +180,7 @@ struct FLiveLinkOpenTrackIOStaticCamera
 	UPROPERTY()
 	FLiveLinkOpenTrackIOFrameRate CaptureFrameRate;
 
-	/** Object representing the sensor dimenions. */
+	/** Object representing the sensor dimensions. */
 	UPROPERTY()
 	FLiveLinkOpenTrackIOSensorDimensions ActiveSensorPhysicalDimensions;
 
@@ -228,7 +228,7 @@ struct FLiveLinkOpenTrackIOStaticCamera
 	 * to the value of the parameter divided by 360 times the capture frame rate.
 	 */
 	UPROPERTY(meta = (ClampMin = "0.0", ClampMax = "360.0"))
-	float ShutterAngle = 0.0;
+	float ShutterAngle = 180.0;
 };
 
 USTRUCT()

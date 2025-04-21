@@ -107,7 +107,7 @@ const uint32 OpenTrackIOHeaderId = 0x4F54726B;
 const uint8 JSON_Encoding = 0x01;
 const uint8 CBOR_Encoding = 0x02;
 
-uint16 ByteSwap(uint16 InVal)
+FORCEINLINE uint16 ByteSwap(uint16 InVal)
 {
 #if PLATFORM_LITTLE_ENDIAN
 	return BYTESWAP_ORDER16(InVal);
@@ -116,7 +116,7 @@ uint16 ByteSwap(uint16 InVal)
 #endif
 }
 
-uint32 ByteSwap(uint32 InVal)
+FORCEINLINE uint32 ByteSwap(uint32 InVal)
 {
 #if PLATFORM_LITTLE_ENDIAN
 	return BYTESWAP_ORDER32(InVal);

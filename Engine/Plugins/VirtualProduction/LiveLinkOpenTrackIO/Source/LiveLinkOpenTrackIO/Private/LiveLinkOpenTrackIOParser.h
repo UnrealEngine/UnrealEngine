@@ -13,9 +13,10 @@ namespace UE::OpenTrackIO::Private
 {
 	/**
 	 * Try to parse a JSON string and return an optional FLiveLinkOpenTrackIOData type.  If parsing fails
-	 * a unset optional will be returned.  If parsing succeeds then data will be returned.
+	 * an unset optional will be returned.  If parsing succeeds then data will be returned.
 	 *
-	 * It is assumed that the JSON blob conforms to the minimal JSON 
+	 * It is assumed that the JSON blob conforms to the minimal JSON. If it does not conform to the
+	 * minimal JSON then an unset optional will be returned.
 	 */
 	TOptional<FLiveLinkOpenTrackIOData> ParseJsonBlob(const FString& JsonBlob);
 

@@ -72,6 +72,8 @@ struct FLiveLinkOpenTrackIODatagramHeader
 	/** Helper function to return the size of the payload by and-ing the last 15 bits. */
 	uint16 GetPayloadSize() const
 	{
+		static_assert(sizeof(FLiveLinkOpenTrackIODatagramHeader) == 16, "OpenTrackIO header is expected to be 16 bytes.");
+		
 		return LastSegmentFlagAndPayloadLength & 0x7FFF;
 	}
 	

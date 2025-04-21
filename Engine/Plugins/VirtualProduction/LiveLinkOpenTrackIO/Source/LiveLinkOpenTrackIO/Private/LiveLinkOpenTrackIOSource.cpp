@@ -42,9 +42,9 @@ TOptional<FIPv4Endpoint> ParseEndpoint(const FString& InEndpointString)
 	if (bParsedAddr)
 	{
 		// Detect 169.254.x.x addresses.
-		if (Endpoint.Address.A == 169 &&	Endpoint.Address.B == 254)
+		if (Endpoint.Address.A == 169 && Endpoint.Address.B == 254)
 		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Detected IPv4 address in the form of 169.254.x.x. This is a link assigned address and may prevent you from reach external endpoints. "));
+			UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Detected IPv4 address in the form of 169.254.x.x. This is a link assigned address and may prevent you from reaching external endpoints. "));
 		}
 
 		return Endpoint;
@@ -382,7 +382,7 @@ bool FLiveLinkOpenTrackIOSource::OpenSockets()
 	}
 	else
 	{
-		int32 PortNo = UnicastSocket->GetPortNo();
+		const int32 PortNo = UnicastSocket->GetPortNo();
 		FString IpPortStr = FString::Format(TEXT("{0}:{1}"), {UnicastEndpoint.Address.ToString(), PortNo});
 		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("OpenTrackIO unicast socket socket bound to '%s'."), *IpPortStr);
 
