@@ -120,6 +120,8 @@ public:
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs, const FName& InstanceName, const FContentBrowserConfig* Config );
 
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+
 	/** Sets up an inline-name for the creation of a new asset using the specified path and the specified class and/or factory */
 	void CreateNewAsset(const FString& DefaultAssetName, const FString& PackagePath, UClass* AssetClass, UFactory* Factory);
 

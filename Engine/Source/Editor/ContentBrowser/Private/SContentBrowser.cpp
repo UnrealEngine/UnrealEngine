@@ -396,6 +396,17 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	// Update the breadcrumb trail path
 	OnContentBrowserSettingsChanged(NAME_None);
 }
+
+void SContentBrowser::OnDragLeave(const FDragDropEvent& DragDropEvent)
+{
+	SCompoundWidget::OnDragLeave(DragDropEvent);
+	// Always dismiss the ContentDrawer if the drag leave the ContentBrowser
+	if (bIsDrawer)
+	{
+		GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->DismissContentBrowserDrawer();
+	}
+}
+
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SContentBrowser::BindCommands()
