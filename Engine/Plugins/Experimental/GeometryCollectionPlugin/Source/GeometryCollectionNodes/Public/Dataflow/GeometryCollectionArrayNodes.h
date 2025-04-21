@@ -590,6 +590,32 @@ public:
 	FDataflowGetArrayElementNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+
+
+/**
+ * Append an element to an array of ManagedArrayCollections.
+ */
+USTRUCT()
+struct FDataflowMakeManagedArrayCollectionArrayNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMakeManagedArrayCollectionArrayNode, "MakeManagedArrayCollectionArray", "Utilities|Array", "Make Managed Array Collection")
+
+private:
+	/** Array to append to. If no input connection, a new array will be created */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Array", DataflowIntrinsic))
+	TArray<FManagedArrayCollection> Array;
+
+	/** The element to append.*/
+	UPROPERTY(meta = (DataflowInput))
+	FManagedArrayCollection Element;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FDataflowMakeManagedArrayCollectionArrayNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionArrayNodes();

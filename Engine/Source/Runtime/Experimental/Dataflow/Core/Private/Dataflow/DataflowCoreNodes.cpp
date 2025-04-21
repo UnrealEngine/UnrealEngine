@@ -12,6 +12,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowBranchNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSelectNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPrintNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowForceDependencyNode);
 	}
 }
 
@@ -198,4 +199,21 @@ void FDataflowPrintNode::Evaluate(UE::Dataflow::FContext& Context, const FDatafl
 {
 	const FString InValue = "Result=" + GetValue(Context, &Value);
 	Context.Info(InValue, this, nullptr);
+}
+
+FDataflowForceDependencyNode::FDataflowForceDependencyNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&DependentValue);
+	RegisterInputConnection(&Value);
+	RegisterOutputConnection(&Value, &Value);
+}
+
+void FDataflowForceDependencyNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Value))
+	{
+		FindInput(&DependentValue)->PullValue(Context);
+		ForwardInput(Context, &Value, &Value);
+	}
 }

@@ -111,6 +111,32 @@ public:
 	FDataflowStringConvertibleTypes Value;
 };
 
+/**
+* Force an evaluation dependency between two values
+*/
+USTRUCT()
+struct FDataflowForceDependencyNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowForceDependencyNode, "ForceDependency", "FlowControl", "")
+
+public:
+	FDataflowForceDependencyNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const;
+
+
+public:
+
+	/* Evaluating Value will force an evaluation of DependentValue*/
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Value"))
+	FDataflowAnyType Value;
+
+	/* Evaluating Value will force an evaluation of DependentValue*/
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowAnyType DependentValue;
+};
+
 namespace UE::Dataflow
 {
 	void RegisterCoreNodes();
