@@ -801,6 +801,7 @@ public:
 	struct ENGINE_API FAsyncTermBodyPayload
 	{
 		FAsyncTermBodyPayload();
+		FPhysicsActorHandle GetPhysicsActor() const { return ActorHandle; }
 
 	private:
 		FPhysicsActorHandle ActorHandle;

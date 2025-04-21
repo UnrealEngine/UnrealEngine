@@ -22,6 +22,7 @@ public:
 	virtual void OnAsyncCreatePhysicsState() override;
 	virtual void OnAsyncDestroyPhysicsState() override;
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 	virtual UClass* GetEditorProxyClass() const override;
@@ -34,7 +35,6 @@ public:
 	virtual bool IsNavigationRelevant() const override;
 	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const override;
 	virtual bool ShouldSkipNavigationDirtyAreaOnAddOrRemove() override { return true; }
-	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
 	//~ End FFastGeoPrimitiveComponent interface
 
 protected:
@@ -68,9 +68,9 @@ private:
 	};
 	FBoxSphereBounds CalculateBounds(EBoundsType BoundsType);
 	void CreateAllInstanceBodies();
+	static TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects(TArray<FBodyInstance*> InInstanceBodies);
 
 private:
-
 	// Persistent Data
 	TArray<FInstancedStaticMeshInstanceData> PerInstanceSMData;
 	int32 InstancingRandomSeed = 0;

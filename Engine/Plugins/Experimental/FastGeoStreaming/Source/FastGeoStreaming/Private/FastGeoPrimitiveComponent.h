@@ -124,6 +124,7 @@ public:
 	virtual void InitializeDynamicProperties() override;
 	virtual void OnAsyncCreatePhysicsState() override;
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsState() override;
 	virtual bool IsCollisionEnabled() const override;
 #if WITH_EDITOR
@@ -162,7 +163,6 @@ protected:
 	FPrimitiveSceneDesc BuildSceneDesc();
 
 	//~ Begin Physics
-	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const;
 	virtual bool IsStaticPhysics() const;
 	virtual UObject* GetSourceObject() const;
 	virtual UPhysicalMaterial* GetPhysicalMaterial() const { return nullptr; }

@@ -388,21 +388,6 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 	}
 }
 
-TArray<Chaos::FPhysicsObject*> FFastGeoPrimitiveComponent::GetAllPhysicsObjects() const
-{
-	auto GetPhysicsObject = [this]() -> Chaos::FPhysicsObject*
-	{
-		if (!BodyInstance.IsValidBodyInstance())
-		{
-			return nullptr;
-		}
-		return BodyInstance.GetPhysicsActor()->GetPhysicsObject();
-	};
-
-	TArray<Chaos::FPhysicsObject*> Bodies = { GetPhysicsObject() };
-	return Bodies;
-}
-
 void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState);
@@ -447,9 +432,11 @@ void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 			// Assign BodyInstanceOwner
 			if (Chaos::FSingleParticlePhysicsProxy* ProxyHandle = BodyInstance.GetPhysicsActor())
 			{
-				TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects();
-				FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects);
-				Interface->SetUserDefinedEntity(PhysicsObjects, &BodyInstanceOwner);
+				if (Chaos::FPhysicsObject* PhysicsObject = BodyInstance.IsValidBodyInstance() ? BodyInstance.GetPhysicsActor()->GetPhysicsObject() : nullptr)
+				{
+					TArrayView<Chaos::FPhysicsObject*> PhysicsObjects(&PhysicsObject, 1);
+					FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects)->SetUserDefinedEntity(PhysicsObjects, &BodyInstanceOwner);
+				}
 			}
 		}
 	}
@@ -459,18 +446,19 @@ void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
 
-	// Remove all user defined entities here
-	TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects();
-	FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects)->SetUserDefinedEntity(PhysicsObjects, nullptr);
-
-	// Reset BodyInstanceOwner
-	BodyInstanceOwner.Uninitialize();
-
 	check(!AsyncTermBodyPayload.IsSet());
 	AsyncTermBodyPayload = BodyInstance.StartAsyncTermBody_GameThread();
 	check(!BodyInstance.IsValidBodyInstance());
 
 	Super::OnAsyncDestroyPhysicsStateBegin_GameThread();
+}
+
+void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
+{
+	Super::OnAsyncDestroyPhysicsStateEnd_GameThread();
+
+	// Reset BodyInstanceOwner
+	BodyInstanceOwner.Uninitialize();
 }
 
 void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsState()
@@ -480,6 +468,13 @@ void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsState()
 	// We tell the BodyInstance to shut down the physics-engine data.
 	if (ensure(AsyncTermBodyPayload.IsSet()))
 	{
+		// Remove all user defined entities
+		if (Chaos::FPhysicsObject* PhysicsObject = AsyncTermBodyPayload->GetPhysicsActor() ? AsyncTermBodyPayload->GetPhysicsActor()->GetPhysicsObject() : nullptr)
+		{
+			TArrayView<Chaos::FPhysicsObject*> PhysicsObjects(&PhysicsObject, 1);
+			FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects)->SetUserDefinedEntity(PhysicsObjects, nullptr);
+		}
+
 		FBodyInstance::AsyncTermBody(AsyncTermBodyPayload.GetValue());
 		AsyncTermBodyPayload.Reset();
 	}

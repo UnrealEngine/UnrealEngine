@@ -41,8 +41,8 @@ public:
 	virtual void OnAsyncCreatePhysicsState();
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread();
 	virtual void OnAsyncDestroyPhysicsState();
+	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread();
 	void OnAsyncCreatePhysicsStateEnd_GameThread();
-	void OnAsyncDestroyPhysicsStateEnd_GameThread();
 
 	FFastGeoComponentCluster* GetOwnerComponentCluster() const;
 	UFastGeoContainer* GetOwnerContainer() const;
