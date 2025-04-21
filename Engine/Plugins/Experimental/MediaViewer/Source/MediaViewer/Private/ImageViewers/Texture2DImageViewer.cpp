@@ -173,7 +173,7 @@ TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::FItem::Clone() const
 
 FString FTexture2DImageViewer::FItem::GetReferencerName() const
 {
-	static const FString ReferencerName = TEXT("FTexture2DImageViewer");
+	static const FString ReferencerName = TEXT("FTexture2DImageViewer::FItem");
 	return ReferencerName;
 }
 
@@ -197,7 +197,7 @@ FTexture2DImageViewer::FTexture2DImageViewer(const FGuid& InId, TNotNull<UTextur
 		InTexture->GetPlatformData()->Mips.Num(),
 		FText::FromName(InTexture->GetFName())
 	})
-	, MipCache(InTexture)
+	, SampleCache(InTexture)
 {
 	TextureSettings.Texture = InTexture;
 
@@ -232,31 +232,20 @@ TOptional<TVariant<FColor, FLinearColor>> FTexture2DImageViewer::GetPixelColor(c
 		return {};
 	}
 
-	UTexture2D* Texture = TextureSettings.Texture;
-
-	if (!Texture)
+	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
 		return {};
 	}
 
-	const FIntPoint TextureSize = {static_cast<int32>(Texture->Source.GetSizeX()), static_cast<int32>(Texture->Source.GetSizeY())};
-
-	if (InPixelCoords.X >= TextureSize.X || InPixelCoords.Y >= TextureSize.Y)
+	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
 	{
-		return {};
+		TVariant<FColor, FLinearColor> PixelColorVariant;
+		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+
+		return PixelColorVariant;
 	}
 
-	const FImage* CachedMip = MipCache.GetMipImage(InMipLevel);
-
-	if (!CachedMip)
-	{
-		return {};
-	}
-
-	TVariant<FColor, FLinearColor> Pixel;
-	Pixel.Set<FLinearColor>(CachedMip->GetOnePixelLinear(InPixelCoords.X, InPixelCoords.Y));
-
-	return Pixel;
+	return {};
 }
 
 TSharedPtr<FStructOnScope> FTexture2DImageViewer::GetCustomSettingsOnScope() const

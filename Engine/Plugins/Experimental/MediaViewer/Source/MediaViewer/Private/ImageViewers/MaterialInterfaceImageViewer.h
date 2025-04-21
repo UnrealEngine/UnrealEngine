@@ -7,7 +7,7 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "UObject/GCObject.h"
 
-#include "ImageViewers/TextureMipCache.h"
+#include "ImageViewers/TextureSampleCache.h"
 #include "Templates/SharedPointer.h"
 
 #include "MaterialInterfaceImageViewer.generated.h"
@@ -80,7 +80,7 @@ public:
 		virtual TSharedPtr<FSlateBrush> CreateThumbnail() override;
 		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
 		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
-		//~ End FMediaViewerLibraryItem	
+		//~ End FMediaViewerLibraryItem
 
 		//~ Begin FGCObject
 		virtual FString GetReferencerName() const override;
@@ -113,7 +113,7 @@ public:
 
 protected:
 	FMaterialInterfaceImageViewerSettings MaterialSettings;
-	FTextureMipCache MipCache;
+	mutable FTextureSampleCache SampleCache;
 
 	void CreateBrush();
 

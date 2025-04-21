@@ -189,7 +189,7 @@ TSharedPtr<FMediaImageViewer> FMaterialInterfaceImageViewer::FItem::CreateImageV
 
 FString FMaterialInterfaceImageViewer::FItem::GetReferencerName() const
 {
-	static const FString ReferencerName = TEXT("FMaterialInterfaceImageViewer");
+	static const FString ReferencerName = TEXT("FMaterialInterfaceImageViewer::FItem");
 	return ReferencerName;
 }
 
@@ -251,34 +251,25 @@ TOptional<TVariant<FColor, FLinearColor>> FMaterialInterfaceImageViewer::GetPixe
 {
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	UTextureRenderTarget2D* RenderTarget = MaterialSettings.RenderTarget;
-
-	if (!RenderTarget)
+	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	const FIntPoint RenderTargetSize = {static_cast<int32>(RenderTarget->Source.GetSizeX()), static_cast<int32>(RenderTarget->Source.GetSizeY())};
-
-	if (InPixelCoords.X >= RenderTargetSize.X || InPixelCoords.Y >= RenderTargetSize.Y)
+	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
 	{
-		return {};
+		TVariant<FColor, FLinearColor> PixelColorVariant;
+		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+
+		return PixelColorVariant;
 	}
 
-	const FImage* CachedMip = MipCache.GetMipImage(InMipLevel);
-
-	if (!CachedMip)
-	{
-		return {};
-	}
-
-	TVariant<FColor, FLinearColor> Pixel;
-	Pixel.Set<FLinearColor>(CachedMip->GetOnePixelLinear(InPixelCoords.X, InPixelCoords.Y));
-
-	return Pixel;
+	return {};
 }
 
 TSharedPtr<FStructOnScope> FMaterialInterfaceImageViewer::GetCustomSettingsOnScope() const
@@ -331,7 +322,7 @@ void FMaterialInterfaceImageViewer::CreateBrush()
 	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::RenderMaterial(MaterialSettings.MaterialInterface);
 	MaterialSettings.RenderTarget = RenderTarget;
 
-	MipCache = FTextureMipCache(RenderTarget);
+	SampleCache = FTextureSampleCache(RenderTarget);
 
 	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
 }
@@ -341,7 +332,7 @@ void FMaterialInterfaceImageViewer::RenderMaterial()
 	if (::IsValid(MaterialSettings.MaterialInterface) && ::IsValid(MaterialSettings.RenderTarget))
 	{
 		FMediaViewerUtils::RenderMaterial(MaterialSettings.MaterialInterface, MaterialSettings.RenderTarget);
-		MipCache.Invalidate();
+		SampleCache.MarkDirty();
 	}
 }
 

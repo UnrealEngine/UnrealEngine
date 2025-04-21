@@ -21,6 +21,8 @@ public:
 
 	const FLinearColor* GetPixelColor(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime = {});
 
+	void MarkDirty();
+
 	void Invalidate();
 
 protected:
@@ -31,7 +33,8 @@ protected:
 		FLinearColor Color;
 	};
 
-	UTexture* Texture;
+	UTexture* Texture = nullptr;
+	bool bDirty = true;
 	TOptional<FPixelColorSample> PixelColorSample;
 };
 

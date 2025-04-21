@@ -10,7 +10,6 @@ namespace UE::MediaViewer::Private
 {
 
 FTextureSampleCache::FTextureSampleCache()
-	: Texture(nullptr)
 {
 }
 
@@ -26,7 +25,7 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 		return nullptr;
 	}
 
-	const bool bNeedsUpdate = !PixelColorSample.IsSet() || InPixelCoordinates != PixelColorSample->Coordinates
+	const bool bNeedsUpdate = bDirty || !PixelColorSample.IsSet() || InPixelCoordinates != PixelColorSample->Coordinates
 		|| (InTime.IsSet() && (PixelColorSample->Time != InTime.GetValue()));
 
 	if (bNeedsUpdate)
@@ -35,8 +34,6 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 		(
 			[this, InPixelCoordinates, InTime](FRHICommandListImmediate& RHICmdList)
 			{
-				PixelColorSample.Reset();
-
 				if (FTextureResource* TextureResource = Texture->GetResource())
 				{
 					const FIntVector Size = TextureResource->TextureRHI->GetSizeXYZ();
@@ -51,8 +48,12 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 							InTime,
 							Data[0]
 						};
+						bDirty = false;
+						return;
 					}
 				}
+
+				PixelColorSample.Reset();
 			}
 		);
 	}
@@ -63,6 +64,11 @@ const FLinearColor* FTextureSampleCache::GetPixelColor(const FIntPoint& InPixelC
 	}
 
 	return nullptr;
+}
+
+void FTextureSampleCache::MarkDirty()
+{
+	bDirty = true;
 }
 
 void FTextureSampleCache::Invalidate()

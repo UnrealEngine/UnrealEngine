@@ -6,7 +6,7 @@
 #include "ImageViewer/MediaImageViewer.h"
 #include "UObject/GCObject.h"
 
-#include "ImageViewers/TextureMipCache.h"
+#include "ImageViewers/TextureSampleCache.h"
 #include "Templates/SharedPointer.h"
 
 #include "ViewportImageViewer.generated.h"
@@ -53,7 +53,7 @@ protected:
 	static void RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget, bool bResizeTargetToViewport = true);
 
 	FViewportImageViewerSettings ViweportSettings;
-	FTextureMipCache MipCache;
+	mutable FTextureSampleCache SampleCache;
 
 	virtual FViewport* GetViewport() const = 0;
 

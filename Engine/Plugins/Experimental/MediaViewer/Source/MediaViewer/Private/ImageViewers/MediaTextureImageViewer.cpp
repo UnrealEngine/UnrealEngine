@@ -172,32 +172,17 @@ FMediaTextureImageViewer::FMediaTextureImageViewer(const FGuid& InId, TNotNull<U
 {
 	MediaTextureSettings.MediaTexture = InMediaTexture;
 
-	const FIntPoint Size = {
-		FMath::RoundToInt(InMediaTexture->GetSurfaceWidth()),
-		FMath::RoundToInt(InMediaTexture->GetSurfaceHeight())
-	};
-
-	if (Size.X < 2 || Size.Y < 2)
+	if (ImageInfo.Size.X < 2 || ImageInfo.Size.Y < 2)
 	{
 		return;
 	}
-	
-	MediaTextureSettings.TextureRenderMaterial = UMaterialInstanceDynamic::Create(
-		FMediaViewerUtils::GetTextureRenderMaterial(),
-		GetTransientPackage()
-	);
-
-	MediaTextureSettings.TextureRenderMaterial->SetTextureParameterValue(
-		FMediaViewerUtils::TextureRenderMaterial_TextureParameterName,
-		InMediaTexture
-	);
-
-	MediaTextureSettings.RenderTarget = FMediaViewerUtils::RenderMaterial(MediaTextureSettings.TextureRenderMaterial);
 
 	Brush = MakeShared<FSlateImageBrush>(
 		InMediaTexture,
-		FVector2D(InMediaTexture->GetSurfaceWidth(), InMediaTexture->GetSurfaceHeight())
+		FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y)
 	);
+
+	SampleCache = FTextureSampleCache(InMediaTexture);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::CreateLibraryItem() const
@@ -220,33 +205,30 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::CreateLibraryItem(
 
 TOptional<TVariant<FColor, FLinearColor>> FMediaTextureImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	// Always mark the sample cache dirty. We have no control over the state of the media texture.
+	SampleCache.MarkDirty();
+
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	UTextureRenderTarget2D* RenderTarget = MediaTextureSettings.RenderTarget;
-
-	if (!RenderTarget)
+	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	const FIntPoint RenderTargetSize = {static_cast<int32>(RenderTarget->Source.GetSizeX()), static_cast<int32>(RenderTarget->Source.GetSizeY())};
-
-	if (InPixelCoords.X >= RenderTargetSize.X || InPixelCoords.Y >= RenderTargetSize.Y)
+	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
 	{
-		return {};
+		TVariant<FColor, FLinearColor> PixelColorVariant;
+		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+
+		return PixelColorVariant;
 	}
 
-	TArray64<uint8> MipData;
-
-	if (!RenderTarget->Source.GetMipData(MipData, InMipLevel))
-	{
-		return {};
-	}
-
-	return FMediaViewerUtils::GetPixelColor(MipData, RenderTarget->GetFormat(), RenderTargetSize, InPixelCoords, InMipLevel);
+	return {};
 }
 
 TSharedPtr<FStructOnScope> FMediaTextureImageViewer::GetCustomSettingsOnScope() const
@@ -269,30 +251,6 @@ FString FMediaTextureImageViewer::GetReferencerName() const
 {
 	static const FString ReferencerName = TEXT("FMediaTextureImageViewer");
 	return ReferencerName;
-}
-
-void FMediaTextureImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
-{
-	if (MediaTextureSettings.bRealTime)
-	{
-		if (UMediaTexture* MediaTexture = MediaTextureSettings.MediaTexture)
-		{
-			const FIntPoint Size = {
-				FMath::RoundToInt(MediaTexture->GetSurfaceWidth()),
-				FMath::RoundToInt(MediaTexture->GetSurfaceHeight())
-			};
-
-			if (Size.X > 1 && Size.Y > 1)
-			{
-				FMediaViewerUtils::RenderMaterial(
-					MediaTextureSettings.TextureRenderMaterial,
-					MediaTextureSettings.RenderTarget
-				);
-			}
-		}
-	}
-
-	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);
 }
 
 } // UE::MediaViewer::Private

@@ -35,34 +35,25 @@ TOptional<TVariant<FColor, FLinearColor>> FViewportImageViewer::GetPixelColor(co
 {
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	UTextureRenderTarget2D* RenderTarget = ViweportSettings.RenderTarget;
-
-	if (!RenderTarget)
+	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	const FIntPoint RenderTargetSize = {static_cast<int32>(RenderTarget->Source.GetSizeX()), static_cast<int32>(RenderTarget->Source.GetSizeY())};
-
-	if (InPixelCoords.X >= RenderTargetSize.X || InPixelCoords.Y >= RenderTargetSize.Y)
+	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
 	{
-		return {};
+		TVariant<FColor, FLinearColor> PixelColorVariant;
+		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+
+		return PixelColorVariant;
 	}
 
-	const FImage* CachedMip = MipCache.GetMipImage(InMipLevel);
-
-	if (!CachedMip)
-	{
-		return {};
-	}
-
-	TVariant<FColor, FLinearColor> Pixel;
-	Pixel.Set<FLinearColor>(CachedMip->GetOnePixelLinear(InPixelCoords.X, InPixelCoords.Y));
-
-	return Pixel;
+	return {};
 }
 
 TSharedPtr<FStructOnScope> FViewportImageViewer::GetCustomSettingsOnScope() const
@@ -111,9 +102,9 @@ void FViewportImageViewer::CreateBrush()
 	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::CreateRenderTarget(ImageInfo.Size, /* Transparent */ false);
 	ViweportSettings.RenderTarget = RenderTarget;
 
-	MipCache = FTextureMipCache(RenderTarget);
-
 	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+
+	SampleCache = FTextureSampleCache(RenderTarget);
 }
 
 void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget, 
@@ -133,7 +124,7 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 	ENQUEUE_RENDER_COMMAND(CopyViewportRenderTarget)(
 		[Viewport = InViewport, RenderTarget = InRenderTarget](FRHICommandListImmediate& InRHICmdList)
 		{
-			FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GetRenderTargetResource();;
+			FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GetRenderTargetResource();
 
 			if (!RenderTargetResource)
 			{
@@ -178,7 +169,7 @@ void FViewportImageViewer::RenderViewport()
 
 	RenderViewport(TNotNull<FViewport*>(Viewport), TNotNull<UTextureRenderTarget2D*>(ViweportSettings.RenderTarget));
 
-	MipCache.Invalidate();
+	SampleCache.MarkDirty();
 }
 
 } // UE::MediaViewer::Private

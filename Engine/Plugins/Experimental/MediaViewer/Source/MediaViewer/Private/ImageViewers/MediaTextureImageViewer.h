@@ -7,13 +7,12 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "UObject/GCObject.h"
 
+#include "ImageViewers/TextureSampleCache.h"
 #include "Templates/SharedPointer.h"
 
 #include "MediaTextureImageViewer.generated.h"
 
-class UMaterialInstanceDynamic;
 class UMediaTexture;
-class UTextureRenderTarget2D;
 
 USTRUCT()
 struct FMediaTextureImageViewerSettings
@@ -25,12 +24,6 @@ struct FMediaTextureImageViewerSettings
 
 	UPROPERTY(VisibleAnywhere, Category = "Texture")
 	TObjectPtr<UMediaTexture> MediaTexture;
-
-	UPROPERTY(VisibleAnywhere, Category = "Material")
-	TObjectPtr<UTextureRenderTarget2D> RenderTarget;
-
-	UPROPERTY(VisibleAnywhere, Category = "Material")
-	TObjectPtr<UMaterialInstanceDynamic> TextureRenderMaterial;
 };
 
 namespace UE::MediaViewer::Private
@@ -97,10 +90,7 @@ public:
 
 protected:
 	FMediaTextureImageViewerSettings MediaTextureSettings;
-
-	//~ Begin FMediaImageViewer
-	virtual void PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry) override;
-	//~ End FMediaImageViewer
+	mutable FTextureSampleCache SampleCache;
 };
 
 } // UE::MediaViewer::Private

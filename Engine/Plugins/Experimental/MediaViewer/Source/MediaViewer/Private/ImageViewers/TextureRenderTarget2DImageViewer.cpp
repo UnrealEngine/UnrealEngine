@@ -173,6 +173,8 @@ FTextureRenderTarget2DImageViewer::FTextureRenderTarget2DImageViewer(const FGuid
 		InRenderTarget,
 		FVector2D(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight())
 	);
+	
+	SampleCache = FTextureSampleCache(InRenderTarget);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::CreateLibraryItem() const
@@ -195,39 +197,30 @@ TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::CreateLib
 
 TOptional<TVariant<FColor, FLinearColor>> FTextureRenderTarget2DImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	// Always mark the sample cache dirty. We have no control over the state of the media texture.
+	SampleCache.MarkDirty();
+
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	UTextureRenderTarget2D* RenderTarget = RenderTargetSettings.RenderTarget;
-
-	if (!RenderTarget)
+	if (InPixelCoords.X >= ImageInfo.Size.X || InPixelCoords.Y >= ImageInfo.Size.Y)
 	{
+		SampleCache.Invalidate();
 		return {};
 	}
 
-	const FIntPoint RenderTargetSize = {static_cast<int32>(RenderTarget->Source.GetSizeX()), static_cast<int32>(RenderTarget->Source.GetSizeY())};
-
-	if (InPixelCoords.X >= RenderTargetSize.X || InPixelCoords.Y >= RenderTargetSize.Y)
+	if (const FLinearColor* PixelColor = SampleCache.GetPixelColor(InPixelCoords))
 	{
-		return {};
+		TVariant<FColor, FLinearColor> PixelColorVariant;
+		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+
+		return PixelColorVariant;
 	}
 
-	TArray64<uint8> MipData;
-
-	if (!RenderTarget->Source.GetMipData(MipData, InMipLevel))
-	{
-		return {};
-	}
-
-	return FMediaViewerUtils::GetPixelColor(
-		MipData, 
-		GetPixelFormatFromRenderTargetFormat(RenderTarget->RenderTargetFormat), 
-		RenderTargetSize,
-		InPixelCoords, 
-		InMipLevel
-	);
+	return {};
 }
 
 TSharedPtr<FStructOnScope> FTextureRenderTarget2DImageViewer::GetCustomSettingsOnScope() const

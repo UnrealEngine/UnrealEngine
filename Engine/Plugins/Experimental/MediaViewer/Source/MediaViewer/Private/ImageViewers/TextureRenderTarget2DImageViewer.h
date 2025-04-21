@@ -7,6 +7,7 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "UObject/GCObject.h"
 
+#include "ImageViewers/TextureSampleCache.h"
 #include "Templates/SharedPointer.h"
 
 #include "TextureRenderTarget2DImageViewer.generated.h"
@@ -86,6 +87,7 @@ public:
 
 protected:
 	FTextureRenderTarget2DImageViewerSettings RenderTargetSettings;
+	mutable FTextureSampleCache SampleCache;
 };
 
 } // UE::MediaViewer::Private

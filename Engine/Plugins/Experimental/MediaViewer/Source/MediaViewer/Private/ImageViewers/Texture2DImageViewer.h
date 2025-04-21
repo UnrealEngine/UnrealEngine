@@ -7,7 +7,7 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "UObject/GCObject.h"
 
-#include "ImageViewers/TextureMipCache.h"
+#include "ImageViewers/TextureSampleCache.h"
 #include "Templates/SharedPointer.h"
 
 #include "Texture2DImageViewer.generated.h"
@@ -94,7 +94,7 @@ public:
 
 protected:
 	FTexture2DImageViewerSettings TextureSettings;
-	FTextureMipCache MipCache;
+	mutable FTextureSampleCache SampleCache;
 };
 
 } // UE::MediaViewer::Private
