@@ -276,7 +276,95 @@ bool FUncontrolledChangelistsModule::AddToUncontrolledChangelist(const TArray<FS
 		AddedAssetsCache.Remove(FullPath);
 	}
 
-	return AddFilesToDefaultUncontrolledChangelist(FullPaths, FUncontrolledChangelistState::ECheckFlags::NotCheckedOut);
+	// Group files by their UncontrolledChangelist and then add each group to it's corresponding UncontrolledChangelist.
+	TMap<FUncontrolledChangelist, TArray<FString>> UncontrolledChangelistToFullPaths;
+	GroupFilesByUncontrolledChangelist(MoveTemp(FullPaths), UncontrolledChangelistToFullPaths);
+
+	bool bAreAllFilesAdded = true;
+
+	for (const TTuple<FUncontrolledChangelist, TArray<FString>>& Pair : UncontrolledChangelistToFullPaths)
+	{
+		const FUncontrolledChangelist& UncontrolledChangelist = Pair.Key;
+		const TArray<FString>& UncontrolledChangelistFilenames = Pair.Value;
+
+		bAreAllFilesAdded &= AddFilesToUncontrolledChangelist(UncontrolledChangelist, UncontrolledChangelistFilenames, FUncontrolledChangelistState::ECheckFlags::NotCheckedOut);
+	}
+
+	return bAreAllFilesAdded;
+}
+
+bool FUncontrolledChangelistsModule::RemoveFromUncontrolledChangelist(const TArray<FString>& InFilenames)
+{
+	if (!IsEnabled())
+	{
+		return false;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FUncontrolledChangelistsModule::RemoveFromUncontrolledChangelist);
+
+	TArray<FString> FullPaths;
+	FullPaths.Reserve(InFilenames.Num());
+	Algo::Transform(InFilenames, FullPaths, [](const FString& Filename) { return FPaths::ConvertRelativePathToFull(Filename); });
+
+	if (HasCustomProjectFilter())
+	{
+		FullPaths.RemoveAll([this](const FString& Filename)
+		{
+			return !DoesFilePassCustomProjectFilter(Filename);
+		});
+	}
+
+	// Remove from reconcile cache
+	for (const FString& FullPath : FullPaths)
+	{
+		AddedAssetsCache.Remove(FullPath);
+	}
+
+	// Group files by their UncontrolledChangelist and then remove each group from it's corresponding UncontrolledChangelist.
+	TMap<FUncontrolledChangelist, TArray<FString>> UncontrolledChangelistToFullPaths;
+	GroupFilesByUncontrolledChangelist(MoveTemp(FullPaths), UncontrolledChangelistToFullPaths);
+
+	bool bAreAnyFilesRemoved = false;
+
+	for (const TTuple<FUncontrolledChangelist, TArray<FString>>& Pair : UncontrolledChangelistToFullPaths)
+	{
+		const FUncontrolledChangelist& UncontrolledChangelist = Pair.Key;
+		const TArray<FString>& UncontrolledChangelistFilenames = Pair.Value;
+
+		bAreAnyFilesRemoved |= RemoveFilesFromUncontrolledChangelist(UncontrolledChangelist, UncontrolledChangelistFilenames);
+	}
+
+	return bAreAnyFilesRemoved;
+}
+
+void FUncontrolledChangelistsModule::GroupFilesByUncontrolledChangelist(TArray<FString>&& InFilenames, TMap<FUncontrolledChangelist, TArray<FString>>& OutUncontrolledChangelistToFilenames) const
+{
+	for (const TTuple<FUncontrolledChangelist, TSharedRef<FUncontrolledChangelistState>>& Pair : UncontrolledChangelistsStateCache)
+	{
+		const FUncontrolledChangelist& UncontrolledChangelist = Pair.Key;
+		const FUncontrolledChangelistStateRef& UncontrolledChangelistState = Pair.Value;
+
+		TArray<FString>& UncontrolledChangelistFilenames = OutUncontrolledChangelistToFilenames.FindOrAdd(UncontrolledChangelist);
+
+		for (const FString& Filename : InFilenames)
+		{
+			if (UncontrolledChangelistState->ContainsFilename(Filename))
+			{
+				UncontrolledChangelistFilenames.Add(Filename);
+			}
+		}
+
+		for (const FString& Filename : UncontrolledChangelistFilenames)
+		{
+			InFilenames.Remove(Filename);
+		}
+	}
+
+	TArray<FString>& DefaultUncontrolledChangelistFilenames = OutUncontrolledChangelistToFilenames.FindOrAdd(FUncontrolledChangelist{ FUncontrolledChangelist::DEFAULT_UNCONTROLLED_CHANGELIST_GUID });
+	for (const FString& Filename : InFilenames)
+	{
+		DefaultUncontrolledChangelistFilenames.Add(Filename);
+	}
 }
 
 void FUncontrolledChangelistsModule::UpdateStatus()
@@ -341,7 +429,10 @@ bool FUncontrolledChangelistsModule::OnReconcileAssets()
 	Scope.EnterProgressFrame(0.f, LOCTEXT("ReconcileAssetsProgress", "Reconciling assets"));
 
 	CleanAssetsCaches();
-	bool bHasStateChanged = AddFilesToDefaultUncontrolledChangelist(AddedAssetsCache.Array(), FUncontrolledChangelistState::ECheckFlags::All);
+
+	bool bHasStateChanged = AddFilesToUncontrolledChangelist(
+		FUncontrolledChangelist{ FUncontrolledChangelist::DEFAULT_UNCONTROLLED_CHANGELIST_GUID },
+		AddedAssetsCache.Array(), FUncontrolledChangelistState::ECheckFlags::All);
 
 	AddedAssetsCache.Empty();
 
@@ -596,8 +687,11 @@ void FUncontrolledChangelistsModule::MoveFilesToUncontrolledChangelist(const TAr
 	RevertOperation->SetSoftRevert(true);
 	SourceControlProvider.Execute(RevertOperation, Filenames);
 
+	// Remove files from any existing UncontrolledChangelist
+	bHasStateChanged = RemoveFromUncontrolledChangelist(Filenames);
+
 	// Add all files to their UncontrolledChangelist
-	bHasStateChanged = (*ChangelistState)->AddFiles(Filenames, FUncontrolledChangelistState::ECheckFlags::None);
+	bHasStateChanged |= (*ChangelistState)->AddFiles(Filenames, FUncontrolledChangelistState::ECheckFlags::None);
 
 	if (bHasStateChanged)
 	{
@@ -910,14 +1004,32 @@ void FUncontrolledChangelistsModule::CleanAssetsCaches()
 	}
 }
 
-bool FUncontrolledChangelistsModule::AddFilesToDefaultUncontrolledChangelist(const TArray<FString>& InFilenames, const FUncontrolledChangelistState::ECheckFlags InCheckFlags)
+bool FUncontrolledChangelistsModule::AddFilesToUncontrolledChangelist(const FUncontrolledChangelist& InUncontrolledChangelist, const TArray<FString>& InFilenames, const FUncontrolledChangelistState::ECheckFlags InCheckFlags)
 {
 	bool bHasStateChanged = false;
 
-	FUncontrolledChangelistStateRef UncontrolledChangelistState = GetDefaultUncontrolledChangelistState();
+	if (FUncontrolledChangelistStatePtr UncontrolledChangelistState = GetUncontrolledChangelistState(InUncontrolledChangelist))
+	{
+		// Try to add files, they will be added only if they pass the required checks
+		bHasStateChanged = UncontrolledChangelistState->AddFiles(InFilenames, InCheckFlags);
+	}
 
-	// Try to add files, they will be added only if they pass the required checks
-	bHasStateChanged = UncontrolledChangelistState->AddFiles(InFilenames, InCheckFlags);
+	if (bHasStateChanged)
+	{
+		OnStateChanged();
+	}
+
+	return bHasStateChanged;
+}
+
+bool FUncontrolledChangelistsModule::RemoveFilesFromUncontrolledChangelist(const FUncontrolledChangelist& InUncontrolledChangelist, const TArray<FString>& InFilenames)
+{
+	bool bHasStateChanged = false;
+
+	if (FUncontrolledChangelistStatePtr UncontrolledChangelistState = GetUncontrolledChangelistState(InUncontrolledChangelist))
+	{
+		bHasStateChanged = UncontrolledChangelistState->RemoveFiles(InFilenames);
+	}
 
 	if (bHasStateChanged)
 	{
@@ -929,15 +1041,24 @@ bool FUncontrolledChangelistsModule::AddFilesToDefaultUncontrolledChangelist(con
 
 FUncontrolledChangelistStateRef FUncontrolledChangelistsModule::GetDefaultUncontrolledChangelistState()
 {
-	FUncontrolledChangelist DefaultUncontrolledChangelist(FUncontrolledChangelist::DEFAULT_UNCONTROLLED_CHANGELIST_GUID);
-	FUncontrolledChangelistStateRef* DefaultUncontrolledChangelistState = UncontrolledChangelistsStateCache.Find(DefaultUncontrolledChangelist);
+	return GetUncontrolledChangelistState(FUncontrolledChangelist{ FUncontrolledChangelist::DEFAULT_UNCONTROLLED_CHANGELIST_GUID }).ToSharedRef();
+}
 
-	if (DefaultUncontrolledChangelistState != nullptr)
+FUncontrolledChangelistStatePtr FUncontrolledChangelistsModule::GetUncontrolledChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist)
+{
+	FUncontrolledChangelistStateRef* UncontrolledChangelistState = UncontrolledChangelistsStateCache.Find(InUncontrolledChangelist);
+
+	if (UncontrolledChangelistState != nullptr)
 	{
-		return *DefaultUncontrolledChangelistState;
+		return *UncontrolledChangelistState;
 	}
 
-	return UncontrolledChangelistsStateCache.Emplace(DefaultUncontrolledChangelist, MakeShared<FUncontrolledChangelistState>(DefaultUncontrolledChangelist, FUncontrolledChangelistState::DEFAULT_UNCONTROLLED_CHANGELIST_DESCRIPTION));
+	if (InUncontrolledChangelist.IsDefault())
+	{
+		return UncontrolledChangelistsStateCache.Emplace(InUncontrolledChangelist, MakeShared<FUncontrolledChangelistState>(InUncontrolledChangelist, FUncontrolledChangelistState::DEFAULT_UNCONTROLLED_CHANGELIST_DESCRIPTION));
+	}
+
+	return nullptr;
 }
 
 bool FUncontrolledChangelistsModule::HasCustomProjectFilter() const

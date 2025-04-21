@@ -142,6 +142,13 @@ public:
 	bool RemoveFiles(const TArray<FSourceControlStateRef>& InFileStates);
 
 	/**
+	 * Removes the given filenames from the file states or offline files.
+	 * @param 	InFilenames 	The filenames to be removed.
+	 * @return 	True if a change has been performed in the Uncontrolled Changelist State.
+	 */
+	bool RemoveFiles(const TArray<FString>& InFilenames);
+
+	/**
 	 * Updates the status of all files contained in this changelist.
 	 * @return 	True if the state has been modified.
 	 */

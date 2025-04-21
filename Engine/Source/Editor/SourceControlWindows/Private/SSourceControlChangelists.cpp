@@ -1773,7 +1773,7 @@ void SSourceControlChangelistsWidget::GetSelectedFiles(TArray<FString>& OutContr
 
 void SSourceControlChangelistsWidget::GetSelectedFileStates(TArray<FSourceControlStateRef>& OutControlledFileStates, TArray<FSourceControlStateRef>& OutUncontrolledFileStates)
 {
-	TArray<TSharedPtr<IChangelistTreeItem>> SelectedItems = FileListView->GetSelectedItems();
+	TArray<TSharedPtr<IChangelistTreeItem>> SelectedItems = GetActiveFileListView().GetSelectedItems();
 
 	for (const TSharedPtr<IChangelistTreeItem>& Item : SelectedItems)
 	{
@@ -2803,6 +2803,11 @@ TValueOrError<void, void> SSourceControlChangelistsWidget::TryMoveFiles()
 			{
 				UncontrolledChangelistsModule.MoveFilesToUncontrolledChangelist(SelectedControlledFileStates, SelectedUnControlledFileStates, NewUncontrolledChangelist.GetValue());
 			}
+			// SelectedControlledFiles can contain UnsavedAssets when offline even if both sets of states are empty.
+			else if (!SelectedControlledFiles.IsEmpty())
+			{
+				UncontrolledChangelistsModule.MoveFilesToUncontrolledChangelist(SelectedControlledFiles, NewUncontrolledChangelist.GetValue());
+			}
 		});
 	}
 	else // Move files to an existing changelist or uncontrolled changelist.
@@ -2864,13 +2869,18 @@ TValueOrError<void, void> SSourceControlChangelistsWidget::TryMoveFiles()
 
 			GetSelectedFileStates(SelectedControlledFileStates, SelectedUnControlledFileStates);
 
-			if ((!SelectedControlledFileStates.IsEmpty()) || (!SelectedUnControlledFileStates.IsEmpty()))
+			ExecuteUncontrolledChangelistOperation(LOCTEXT("Moving_Uncontrolled_Changelist_To", "Moving uncontrolled files..."), [&]()
 			{
-				ExecuteUncontrolledChangelistOperation(LOCTEXT("Moving_Uncontrolled_Changelist_To", "Moving uncontrolled files..."), [&]()
+				if ((!SelectedControlledFileStates.IsEmpty()) || (!SelectedUnControlledFileStates.IsEmpty()))
 				{
 					FUncontrolledChangelistsModule::Get().MoveFilesToUncontrolledChangelist(SelectedControlledFileStates, SelectedUnControlledFileStates, UncontrolledChangelist);
-				});
-			}
+				}
+				// SelectedControlledFiles can contain UnsavedAssets when offline even if both sets of states are empty.
+				else if (!SelectedControlledFiles.IsEmpty())
+				{
+					FUncontrolledChangelistsModule::Get().MoveFilesToUncontrolledChangelist(SelectedControlledFiles, UncontrolledChangelist);
+				}
+			});
 		}
 	}
 	if (bFailed)
@@ -2986,6 +2996,13 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 				}
 				const bool bOnlyDirty = false;
 				UEditorLoadingAndSavingUtils::SavePackages(Packages, bOnlyDirty);
+
+				// Request a changelists refresh in the next tick
+				bShouldRefresh = true;
+
+			}), FCanExecuteAction::CreateLambda([this]
+			{
+				return HasFilesSelected();
 			})));
 
 		Section.AddMenuEntry(
@@ -2998,6 +3015,7 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 				
 				TArray<FString> SelectedFiles;
 				GetSelectedFiles(SelectedFiles, SelectedFiles);
+				
 				TArray<FString> PackageNames;
 				for (const FString& Filename : SelectedFiles)
 				{
@@ -3009,12 +3027,6 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 					return;
 				}
 				
-				// Handles almost everything else
-				if (TryMoveFiles().HasError())
-				{
-					return;
-				}
-
 				// Actually save the assets
 				TArray<UPackage*> Packages;
 				Packages.Reserve(PackageNames.Num());
@@ -3034,6 +3046,17 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 				}
 				const bool bOnlyDirty = false;
 				UEditorLoadingAndSavingUtils::SavePackages(Packages, bOnlyDirty);
+
+				// Move the files only after saving the packages.
+				// If we are moving files to an uncontrolled changelist, they will be reverted from source control during the move.
+				TryMoveFiles();
+				
+				// Request a changelists refresh in the next tick
+				bShouldRefresh = true;
+
+			}), FCanExecuteAction::CreateLambda([this]
+			{
+				return HasFilesSelected();
 			})));
 
 		Section.AddSeparator("ActionSeparator");

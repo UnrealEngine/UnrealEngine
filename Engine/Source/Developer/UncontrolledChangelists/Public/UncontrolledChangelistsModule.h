@@ -231,6 +231,18 @@ private:
 	bool AddToUncontrolledChangelist(const TArray<FString>& InFilenames);
 
 	/**
+	 * Removes the given files from their associated Uncontrolled Changelist, if any.  Also removes them from files to reconcile.
+	 * @return true if any of the given files are removed.
+	 */
+	bool RemoveFromUncontrolledChangelist(const TArray<FString>& InFilenames);
+
+	/**
+	 * Groups the given files by their associated Uncontrolled Changelist and returns the groupings in the given map.
+	 * Any of the files that are not already associated with an Uncontrolled Changelist will be added to the default Uncontrolled Changelist's group.
+	 */
+	void GroupFilesByUncontrolledChangelist(TArray<FString>&& InFilenames, TMap<FUncontrolledChangelist, TArray<FString>>& OutUncontrolledChangelistToFilenames) const;
+
+	/**
 	 * True if we have custom projects and calling DoesFilePassCustomProjectFilter could ever return something aside from true.
 	 */
 	bool HasCustomProjectFilter() const;
@@ -314,15 +326,31 @@ private:
 	void CleanAssetsCaches();
 
 	/**
-	 * Try to add the provided filenames to the default Uncontrolled Changelist.
-	 * @param 	InFilenames 	The files to add.
-	 * @param 	InCheckFlags 	The required checks to check the file against before adding.
-	 * @return 	True file have been added.
+	 * Try to add the provided filenames to the given Uncontrolled Changelist.
+	 * @param	InUncontrolledChangelist	The Uncontrolled Changelist to add to.
+	 * @param	InFilenames 				The files to add.
+	 * @param	InCheckFlags 				The required checks to check the file against before adding.
+	 * @return	True files have been added.
 	 */
-	bool AddFilesToDefaultUncontrolledChangelist(const TArray<FString>& InFilenames, const FUncontrolledChangelistState::ECheckFlags InCheckFlags);
+	bool AddFilesToUncontrolledChangelist(const FUncontrolledChangelist& InUncontrolledChangelist, const TArray<FString>& InFilenames, const FUncontrolledChangelistState::ECheckFlags InCheckFlags);
+
+	/**
+	 * Try to remove the provided filenames from the given Uncontrolled Changelist.
+	 * @param	InUncontrolledChangelist	The Uncontrolled Changelist to remove from.
+	 * @param	InFilenames 				The files to remove.
+	 * @return	True files have been removed.
+	 */
+	bool RemoveFilesFromUncontrolledChangelist(const FUncontrolledChangelist& InUncontrolledChangelist, const TArray<FString>& InFilenames);
 
 	/** Returns the default Uncontrolled Changelist state, creates it if it does not exist. */
 	FUncontrolledChangelistStateRef GetDefaultUncontrolledChangelistState();
+
+	/**
+	 * Returns the given Uncontrolled Changelist state if it exists.
+	 * If the given Uncontrolled Changelist is the default one and it does not exist, then it will be created and returned.
+	 * Otherwise, if not the default Uncontrolled Changelist, then nullptr will be returned if it does not exist.
+	 */
+	FUncontrolledChangelistStatePtr GetUncontrolledChangelistState(const FUncontrolledChangelist& InUncontrolledChangelist);
 
 private:
 	friend FUncontrolledChangelistsDiscoverAssetsTask;

@@ -93,7 +93,19 @@ TArray<FString> FUncontrolledChangelistState::GetFilenames() const
 
 bool FUncontrolledChangelistState::ContainsFilename(const FString& PackageFilename) const
 {
-	return  OfflineFiles.Contains(PackageFilename) || Algo::AnyOf(Files, [&PackageFilename](const TSharedRef<ISourceControlState>& FileState){ return FileState->GetFilename() == PackageFilename; });
+	if (OfflineFiles.Contains(PackageFilename))
+	{
+		return true;
+	}
+
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+	if (FSourceControlStatePtr FileState = SourceControlProvider.GetState(PackageFilename, EStateCacheUsage::Use))
+	{
+		return Files.Contains(FileState.ToSharedRef());
+	}
+
+	return  false;
 }
 
 void FUncontrolledChangelistState::Serialize(TSharedRef<FJsonObject> OutJsonObject, const TFunction<bool(const FString&)>& FilenameFilter) const
@@ -226,6 +238,25 @@ bool FUncontrolledChangelistState::RemoveFiles(const TArray<FSourceControlStateR
 	for (const FSourceControlStateRef& FileState : InFileStates)
 	{
 		bOutChanged |= (Files.Remove(FileState) > 0);
+	}
+
+	return bOutChanged;
+}
+
+bool FUncontrolledChangelistState::RemoveFiles(const TArray<FString>& InFilenames)
+{
+	bool bOutChanged = false;
+
+	ISourceControlProvider& SourceControlProvider = ISourceControlModule::Get().GetProvider();
+
+	for (const FString& Filename : SourceControlHelpers::AbsoluteFilenames(InFilenames))
+	{
+		bOutChanged |= (OfflineFiles.Remove(Filename) > 0);
+		
+		if (FSourceControlStatePtr FileState = SourceControlProvider.GetState(Filename, EStateCacheUsage::Use))
+		{
+			bOutChanged |= (Files.Remove(FileState.ToSharedRef()) > 0);
+		}
 	}
 
 	return bOutChanged;
