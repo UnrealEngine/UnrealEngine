@@ -1290,9 +1290,13 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			// Migrated actors are unique to the server instance that currently owns their memory and are not replicated to other servers.
 			if (World)
 			{
+				// Notify replication systems that this actor has been destroyed.
+#if UE_WITH_IRIS
+				EndReplication(EEndPlayReason::Destroyed);
+#endif // UE_WITH_IRIS
+
 				UE::Net::Private::FNetPropertyConditionManager::Get().NotifyObjectDestroyed(this);
 
-				// Notify net drivers that this actor has been destroyed.
 				if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
 				{
 					for (FNamedNetDriver& Driver : Context->ActiveNetDrivers)

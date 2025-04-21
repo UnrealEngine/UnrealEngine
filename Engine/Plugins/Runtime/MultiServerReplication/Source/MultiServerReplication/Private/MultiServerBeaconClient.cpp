@@ -2,6 +2,7 @@
 
 #include "MultiServerBeaconClient.h"
 #include "MultiServerBeaconHostObject.h"
+#include "MultiServerNetDriver.h"
 #include "MultiServerNode.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -132,6 +133,8 @@ bool AMultiServerBeaconClient::InitBase()
 {
 	if (Super::InitBase() && NetDriver)
 	{
+		ensureMsgf(NetDriver->IsA<UMultiServerNetDriver>(), TEXT("Multi-server beacon NetDriver should be a subclass of UMultiServerNetDriver to function correctly. Check the NetDriverDefinition for MultiServerNetDriver."));
+
 		NetDriver->SetUsingRemoteObjectReferences(!!UE_WITH_REMOTE_OBJECT_HANDLE && GMultiServerAllowRemoteObjectReferences);
 		return true;
 	}

@@ -39,6 +39,7 @@ UMultiServerNode* UMultiServerNode::Create(const FMultiServerNodeCreateParams& P
 
 	if (bResult)
 	{
+		NewNode->RegisterTickEvents();
 		return NewNode;
 	}
 	else
@@ -48,6 +49,13 @@ UMultiServerNode* UMultiServerNode::Create(const FMultiServerNodeCreateParams& P
 	}
 	
 	return nullptr;
+}
+
+void UMultiServerNode::BeginDestroy()
+{
+	UnregisterTickEvents();
+
+	Super::BeginDestroy();
 }
 
 bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params)
@@ -149,6 +157,50 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 	}
 
 	return true;
+}
+
+void UMultiServerNode::RegisterTickEvents()
+{
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		TickDispatchDelegateHandle = World->OnTickDispatch().AddUObject(this, &UMultiServerNode::InternalTickDispatch);
+		TickFlushDelegateHandle = World->OnTickFlush().AddUObject(this, &UMultiServerNode::InternalTickFlush);
+	}
+}
+
+void UMultiServerNode::UnregisterTickEvents()
+{
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		World->OnTickDispatch().Remove(TickDispatchDelegateHandle);
+		World->OnTickFlush().Remove(TickFlushDelegateHandle);
+	}
+}
+
+void UMultiServerNode::InternalTickDispatch(float DeltaSeconds)
+{
+	ForEachNetDriver([DeltaSeconds](UNetDriver* NetDriver)
+		{
+			if (NetDriver->GetWorld())
+			{
+				NetDriver->TickDispatch(DeltaSeconds);
+				NetDriver->PostTickDispatch();
+			}
+		});
+}
+
+void UMultiServerNode::InternalTickFlush(float DeltaSeconds)
+{
+	ForEachNetDriver([DeltaSeconds](UNetDriver* NetDriver)
+		{
+			if (NetDriver->GetWorld())
+			{
+				NetDriver->TickFlush(DeltaSeconds);
+				NetDriver->PostTickFlush();
+			}
+		});
 }
 
 AMultiServerBeaconClient* UMultiServerNode::GetBeaconClientForRemotePeer(FStringView RemotePeerId)
