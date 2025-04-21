@@ -216,7 +216,7 @@ public:
 	/** Group Filter Functions */
 
 	void EnableAllGroupFilters(const bool bInEnable);
-	bool IsGroupFilterActive(const FString& InGroupName) const;
+	bool IsGroupFilterActive() const;
 
 	/** Misc Functions */
 

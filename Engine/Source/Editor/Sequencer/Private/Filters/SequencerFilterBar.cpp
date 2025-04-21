@@ -344,15 +344,15 @@ void FSequencerFilterBar::ToggleMuteFilters()
 
 bool FSequencerFilterBar::CanResetFilters() const
 {
-	const TArray<TSharedRef<FFilterCategory>> Categories = { GetClassTypeCategory(), GetComponentTypeCategory(), GetMiscCategory() };
-	const TArray<TSharedRef<FSequencerTrackFilter>> ClassAndCompFilters = GetCommonFilters(Categories);
-	return HasEnabledFilter(ClassAndCompFilters);
+	return HasAnyFiltersEnabled();
 }
 
 void FSequencerFilterBar::ResetFilters()
 {
 	EnableAllFilters(false, {});
 	EnableCustomTextFilters(false);
+	EnableAllGroupFilters(false);
+	LevelFilter->ResetFilter();
 }
 
 FString FSequencerFilterBar::GetTextFilterString() const
@@ -501,7 +501,7 @@ TSharedPtr<FSequencerTrackFilter_CustomText> FSequencerFilterBar::FindCustomText
 
 bool FSequencerFilterBar::HasAnyFiltersEnabled() const
 {
-	return HasEnabledCommonFilters() || HasEnabledCustomTextFilters();
+	return HasEnabledCommonFilters() || HasEnabledCustomTextFilters() || AnyInternalFilterActive();
 }
 
 bool FSequencerFilterBar::IsFilterActiveByDisplayName(const FString& InFilterName) const
@@ -1283,7 +1283,7 @@ void FSequencerFilterBar::EnableAllGroupFilters(const bool bInEnable)
 	}
 }
 
-bool FSequencerFilterBar::IsGroupFilterActive(const FString& InGroupName) const
+bool FSequencerFilterBar::IsGroupFilterActive() const
 {
 	return GroupFilter->HasActiveGroupFilter();
 }

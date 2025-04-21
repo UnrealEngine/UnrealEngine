@@ -699,14 +699,7 @@ bool FSequencerTrackFilterMenu::CanResetFilters() const
 		return true;
 	}
 
-	const TArray<TSharedRef<FFilterCategory>> Categories = {
-		FilterBar->GetClassTypeCategory(),
-		FilterBar->GetComponentTypeCategory(),
-		FilterBar->GetMiscCategory()
-	};
-	const TArray<TSharedRef<FSequencerTrackFilter>> ClassAndCompFilters = FilterBar->GetCommonFilters(Categories);
-
-	return FilterBar->HasEnabledFilter(ClassAndCompFilters) || FilterBar->HasEnabledCustomTextFilters();
+	return FilterBar->CanResetFilters();
 }
 
 void FSequencerTrackFilterMenu::ResetFilters()

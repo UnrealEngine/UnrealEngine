@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/SequencerTrackFilter_Level.h"
 #include "Engine/Level.h"
@@ -210,6 +210,8 @@ void FSequencerTrackFilter_Level::UpdateWorld(UWorld* const InWorld)
 
 void FSequencerTrackFilter_Level::HandleLevelsChanged()
 {
+	AllWorldLevels.Empty();
+
 	if (!CachedWorld.IsValid())
 	{
 		ResetFilter();
@@ -226,7 +228,6 @@ void FSequencerTrackFilter_Level::HandleLevelsChanged()
 
 	// Build a list of level names contained in the current world
 	TSet<FString> OldWorldLevels = AllWorldLevels;
-	AllWorldLevels.Empty();
 	for (const ULevel* const Level : WorldLevels)
 	{
 		if (IsValid(Level))
