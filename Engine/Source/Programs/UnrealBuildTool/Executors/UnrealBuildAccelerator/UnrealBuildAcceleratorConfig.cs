@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using EpicGames.Core;
+using System;
+using System.Collections.Generic;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -11,6 +13,36 @@ namespace UnrealBuildTool
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "UnrealBuildTool naming style")]
 	class UnrealBuildAcceleratorConfig
 	{
+		/// <summary>
+		/// List of provider names for remote connections.
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[CommandLine("-UBAProviders=", ListSeparator = '+')]
+		public string[] Providers { get; set; } = [];
+
+		/// <summary>
+		/// List of provider names for remote connections from ini
+		/// It is recommended to set Providers in ini so the setting can be shared with the uba controller in editor, such as
+		/// Windows:	%ProgramData%/Epic/Unreal Engine/Engine/Config/SystemEngine.ini
+		/// Mac:		~/Library/Application Support/Epic/Unreal Engine/Engine/Config/SystemEngine.ini
+		/// Linux:		~/.config/Epic/Unreal Engine/Engine/Config/SystemEngine.ini
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "Providers")]
+		public List<string> IniProviders { get; set; } = [];
+
+		/// <summary>
+		/// List of provider names for remote connections
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		public string[] BuildMachineProviders { get; set; } = [];
+
+		/// <summary>
+		/// List of provider names for remote connections from ini
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "BuildMachineProviders")]
+		public List<string> IniBuildMachineProviders { get; set; } = [];
+
+
 		/// <summary>
 		/// When set to true, UBA will not use any remote help
 		/// </summary>

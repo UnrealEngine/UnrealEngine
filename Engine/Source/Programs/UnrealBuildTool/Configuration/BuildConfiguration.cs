@@ -44,7 +44,7 @@ namespace UnrealBuildTool
 		/// Priority order for remote executors (XGE, SNDBS, FASTBuild, UBA)
 		/// </summary>
 		[XmlConfigFile]
-		public string[] RemoteExecutorPriority { get; set; } = new string[] { "XGE", "SNDBS", "FASTBuild", "UBA" };
+		public string[] RemoteExecutorPriority { get; set; } = ["XGE", "SNDBS", "FASTBuild", "UBA"];
 
 		/// <summary>
 		/// Whether the UnrealBuildAccelerator executor will be used.
@@ -52,20 +52,18 @@ namespace UnrealBuildTool
 		[XmlConfigFile]
 		[CommandLine("-UBA", Value = "true")]
 		[CommandLine("-NoUBA", Value = "false")]
-		public bool bAllowUBAExecutor { get; set; } = false;
+		public bool bAllowUBAExecutor { get; set; } = true;
 
 		/// <summary>
 		/// Whether the UnrealBuildAccelerator (local only) executor will be used.
 		/// </summary>
-		[XmlConfigFile]
-		[CommandLine("-UBALocal", Value = "true")]
-		[CommandLine("-NoUBALocal", Value = "false")]
+		[XmlConfigFile(Deprecated = true)]
+		[Obsolete("Replace with bAllowUBAExecutor")]
 		public bool bAllowUBALocalExecutor
 		{
-			get => bAllowUBAExecutor || _bAllowUBALocalExecutorPrivate;
-			set => _bAllowUBALocalExecutorPrivate = value;
+			get => bAllowUBAExecutor;
+			set => bAllowUBAExecutor = value;
 		}
-		private bool _bAllowUBALocalExecutorPrivate = true;
 
 		/// <summary>
 		/// Whether XGE may be used if available, default is true.

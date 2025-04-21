@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using EpicGames.Horde.Projects;
+using EpicGames.UBA;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -10,9 +14,6 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Core;
-using EpicGames.UBA;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 using UnrealBuildTool.Artifacts;
 
@@ -76,7 +77,7 @@ namespace UnrealBuildTool
 			base.Dispose(disposing);
 		}
 
-		public override string Name => "Unreal Build Accelerator";
+		public override string Name => !UBAConfig.bDisableRemote && _agentCoordinators.Count > 0 ? "Unreal Build Accelerator" : "Unreal Build Accelerator local";
 
 		public static new bool IsAvailable()
 		{
@@ -126,6 +127,7 @@ namespace UnrealBuildTool
 
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
+				ConfigCache.ReadSettings(targetDescriptor.ProjectFile?.Directory, BuildHostPlatform.Current.Platform, UBAConfig);
 				if (targetDescriptor.HotReloadMode != HotReloadMode.Disabled)
 				{
 					UBAConfig.CacheServer = null; // Disable cache server when using hot reload path (there would likely never be any cache hits anyway
@@ -317,6 +319,10 @@ namespace UnrealBuildTool
 			if (inputActions.Count() < NumParallelProcesses && !UBAConfig.bForceBuildAllRemote)
 			{
 				UBAConfig.bDisableRemote = true;
+			}
+
+			if (UBAConfig.bDisableRemote)
+			{
 				UBAConfig.Zone = "local";
 			}
 
@@ -1166,27 +1172,6 @@ namespace UnrealBuildTool
 			{
 				_bActionsChanged = true;
 			}
-		}
-	}
-
-	/// <summary>
-	/// UBAExecutor, but force local only compiles regardless of other settings
-	/// </summary>
-	class UBALocalExecutor : UBAExecutor
-	{
-		public override string Name => "Unreal Build Accelerator local";
-
-		public static new bool IsAvailable()
-		{
-			return EpicGames.UBA.Utils.IsAvailable();
-		}
-
-		public UBALocalExecutor(int maxLocalActions, bool bAllCores, bool bCompactOutput, Microsoft.Extensions.Logging.ILogger logger, IEnumerable<TargetDescriptor> targetDescriptors)
-			: base(maxLocalActions, bAllCores, bCompactOutput, logger, targetDescriptors)
-		{
-			UBAConfig.bDisableRemote = true;
-			UBAConfig.bForceBuildAllRemote = false;
-			UBAConfig.Zone = "local";
 		}
 	}
 }

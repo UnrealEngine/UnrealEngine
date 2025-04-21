@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -706,50 +705,32 @@ namespace UnrealBuildTool
 
 	class UBAAgentCoordinatorHorde : IUBAAgentCoordinator, IDisposable
 	{
-		public string? Server => _hordeConfig.HordeServer;
-		public bool Enabled => !_hordeConfig.bDisableHorde;
 		public string ConnectionModeString => (Enum.TryParse(_hordeConfig.HordeConnectionMode, true, out ConnectionMode cm) ? cm : ConnectionMode.Direct).ToString();
 
-		public static List<IUBAAgentCoordinator> Init(ILogger logger, UBAExecutor executor, IEnumerable<TargetDescriptor> targetDescriptors, UnrealBuildAcceleratorConfig ubaConfig, ref string remoteConnectionMode)
-		{
-			List<IUBAAgentCoordinator> outCoordinators = new();
-			List<UBAAgentCoordinatorHorde> hordeAgentCoordinators = new();
-			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
-			{
-				hordeAgentCoordinators.Add(new UBAAgentCoordinatorHorde(logger, ubaConfig, targetDescriptor.AdditionalArguments, targetDescriptor.ProjectFile?.Directory));
-			}
-			hordeAgentCoordinators.RemoveAll(x => !x.Enabled);
-			remoteConnectionMode = hordeAgentCoordinators.FirstOrDefault()?.ConnectionModeString ?? "Local";
-			outCoordinators.AddRange(hordeAgentCoordinators.DistinctBy(x => x.Server));
+		public static string ProviderPrefix = "Uba.Provider.Horde";
 
-			// Some users want their extra local horde. This is the very simplified version with much fewer settings
+		public static IEnumerable<IUBAAgentCoordinator> Init(ILogger logger, UBAExecutor executor, IEnumerable<TargetDescriptor> targetDescriptors, UnrealBuildAcceleratorConfig ubaConfig, ref string remoteConnectionMode)
+		{
+			IEnumerable<string> providers = Unreal.IsBuildMachine()
+				? [.. ubaConfig.BuildMachineProviders, .. ubaConfig.IniBuildMachineProviders]
+				: [.. ubaConfig.Providers, .. ubaConfig.IniProviders];
+
+
+			if (!providers.Any())
 			{
-				UnrealBuildAcceleratorHordeConfig2 config2 = new();
-				XmlConfig.ApplyTo(config2);
-				if (!String.IsNullOrEmpty(config2.HordeServer))
-				{
-					UnrealBuildAcceleratorHordeConfig extraHordeConfig = new();
-					extraHordeConfig.HordeServer = config2.HordeServer;
-					extraHordeConfig.bDisableHorde = config2.bDisableHorde;
-					UBAAgentCoordinatorHorde extraHorde = new(logger, ubaConfig, extraHordeConfig);
-					if (extraHorde.Enabled)
-					{
-						outCoordinators.Add(extraHorde);
-					}
-				}
+				providers = [ProviderPrefix];
 			}
-			return outCoordinators;
+
+			IEnumerable<UBAAgentCoordinatorHorde> coordinators = providers.Distinct().Where(x => x.StartsWith(ProviderPrefix))
+				.SelectMany(provider => targetDescriptors.Select(targetDescriptor => new UBAAgentCoordinatorHorde(logger, ubaConfig, provider, targetDescriptor.AdditionalArguments, targetDescriptor.ProjectFile?.Directory)))
+				.Where(x => !x._hordeConfig.bDisableHorde && !String.IsNullOrWhiteSpace(x._hordeConfig.HordeServer))
+				.DistinctBy(x => HashCode.Combine(x._hordeConfig.HordeServer, x._hordeConfig.HordeCondition, x._hordeConfig.HordeCluster, x._hordeConfig.HordePool, x._hordeConfig.HordeConnectionMode));
+
+			remoteConnectionMode = coordinators.FirstOrDefault()?.ConnectionModeString ?? "Local";
+			return coordinators;
 		}
 
-		public UBAAgentCoordinatorHorde(ILogger logger, UnrealBuildAcceleratorConfig ubaConfig, UnrealBuildAcceleratorHordeConfig hordeConfig)
-		{
-			_logger = logger;
-			_title = "Horde2";
-			_ubaConfig = ubaConfig;
-			_hordeConfig = hordeConfig;
-		}
-
-		public UBAAgentCoordinatorHorde(ILogger logger, UnrealBuildAcceleratorConfig ubaConfig, CommandLineArguments? additionalArguments = null, DirectoryReference? projectDir = null)
+		public UBAAgentCoordinatorHorde(ILogger logger, UnrealBuildAcceleratorConfig ubaConfig, string provider, CommandLineArguments? additionalArguments = null, DirectoryReference? projectDir = null)
 		{
 			_logger = logger;
 			_title = "Horde";
@@ -757,11 +738,15 @@ namespace UnrealBuildTool
 
 			_hordeConfig = new();
 
-			ConfigCache.ReadSettings(projectDir, BuildHostPlatform.Current.Platform, _hordeConfig);
-			if (_hordeConfig.HordeEnabled?.Equals("False", StringComparison.OrdinalIgnoreCase) == true || (_hordeConfig.HordeEnabled?.Equals("BuildMachineOnly", StringComparison.OrdinalIgnoreCase) == true && !Unreal.IsBuildMachine()))
+			ConfigHierarchy engineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectDir, BuildHostPlatform.Current.Platform);
+			ConfigHierarchySection section = engineIni.FindSection(provider);
+			_hordeConfig.LoadConfigProvider(engineIni, provider);
+
+			if (provider == ProviderPrefix)
 			{
-				_hordeConfig.bDisableHorde = true;
+				XmlConfig.ApplyTo(_hordeConfig);
 			}
+
 			if (Unreal.IsBuildMachine())
 			{
 				string? hordeUrl = System.Environment.GetEnvironmentVariable("UE_HORDE_URL");
@@ -769,8 +754,13 @@ namespace UnrealBuildTool
 				{
 					_hordeConfig.HordeServer = hordeUrl;
 				}
-			}	
-			XmlConfig.ApplyTo(_hordeConfig);
+			}
+
+			if (_hordeConfig.HordeEnabled?.Equals("False", StringComparison.OrdinalIgnoreCase) == true || (_hordeConfig.HordeEnabled?.Equals("BuildMachineOnly", StringComparison.OrdinalIgnoreCase) == true && !Unreal.IsBuildMachine()))
+			{
+				_hordeConfig.bDisableHorde = true;
+			}
+
 			additionalArguments?.ApplyTo(_hordeConfig);
 
 			// Sentry is currently unsupported for non-Windows and non-x64
@@ -778,6 +768,15 @@ namespace UnrealBuildTool
 			{
 				_hordeConfig.UBASentryUrl = null;
 			}
+
+			// Normalize URLs and pools
+			_hordeConfig.HordeServer = _hordeConfig.HordeServer?.TrimEnd('/').ToLowerInvariant();
+			_hordeConfig.DefaultHordePool = _hordeConfig.DefaultHordePool?.ToLowerInvariant();
+			_hordeConfig.OverrideHordePool = _hordeConfig.OverrideHordePool?.ToLowerInvariant();
+			_hordeConfig.WindowsHordePool = _hordeConfig.WindowsHordePool?.ToLowerInvariant();
+			_hordeConfig.MacHordePool = _hordeConfig.MacHordePool?.ToLowerInvariant();
+			_hordeConfig.LinuxHordePool = _hordeConfig.LinuxHordePool?.ToLowerInvariant();
+			_hordeConfig.UBASentryUrl = _hordeConfig.UBASentryUrl?.TrimEnd('/').ToLowerInvariant();
 		}
 
 		public DirectoryReference? GetUBARootDir()
