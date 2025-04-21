@@ -39,6 +39,8 @@ public:
 	
 private:
 
+	void UpdateState(IRewindDebugger* RewindDebugger);
+	
 	// UI
 	
 	void GenerateMenu();
@@ -71,8 +73,6 @@ private:
 		TArray<FObjectInfo> ObjectInfos;			// Associated object's information for the extracted trajectories
 		TArray<FSkeletalMeshInfo> SkelMeshInfos;	// Associated object's skeletal mesh info for the extracted trajectories.	
 		TArray<FDebugInfo> DebugInfos;				// Associated debug information for extracted trajectories
-
-		bool bWasPIESimulating = false;				// Used to request a trajectory extraction operation.
 		
 		/** Reset extension's state */
 		void Reset()
@@ -84,8 +84,6 @@ private:
 			ObjectInfos.Reset();
 			SkelMeshInfos.Reset();
 			DebugInfos.Reset();
-
-			bWasPIESimulating = false;
 		}
 	} State;
 	
