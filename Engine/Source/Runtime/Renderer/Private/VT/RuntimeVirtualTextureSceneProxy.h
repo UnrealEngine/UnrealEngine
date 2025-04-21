@@ -23,6 +23,9 @@ public:
 	 */
 	void Release();
 
+	/** Mark the object as no longer used. This can happen in the edge case where two components in a scene use the same runtime virtual texture asset. */
+	void MarkUnused();
+
 	/**
 	 * Mark an area of the associated runtime virtual texture as dirty. 
 	 * @param Bounds World-space bounds of the area of the runtime virtual texture to invalidate
