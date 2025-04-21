@@ -510,12 +510,6 @@ public:
 	void NotifyDeletedGfxPipeline(class FVulkanRHIGraphicsPipelineState* Pipeline);
 	void NotifyDeletedComputePipeline(class FVulkanComputePipeline* Pipeline);
 
-	FVulkanCommandListContext* AcquireDeferredContext(ERHIPipeline Pipeline);
-	void ReleaseDeferredContext(FVulkanCommandListContext* InContext);
-
-	FVulkanCommandListContext* AcquireParallelRenderContext(FVulkanParallelRenderPassInfo* ParallelRenderPassInfo);
-	void ReleaseParallelRenderContext(FVulkanCommandListContext* InContext);
-
 	void VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name);
 	const FOptionalVulkanDeviceExtensions& GetOptionalExtensions() const
 	{
@@ -667,10 +661,7 @@ private:
 
 	TMap<uint32, FSamplerStateRHIRef> SamplerMap;
 
-	FCriticalSection ContextCS;
 	FVulkanCommandListContextImmediate* ImmediateContext;
-	TRHIPipelineArray<TArray<FVulkanCommandListContext*>> CommandContexts;
-	TArray<FVulkanCommandListContext*> ParallelRenderContexts;
 
 	FVulkanDynamicRHI* RHI = nullptr;
 	

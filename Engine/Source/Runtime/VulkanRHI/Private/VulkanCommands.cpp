@@ -919,6 +919,5 @@ void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask)
 {
 	check(IsSingleRHIPipeline(Pipeline));
-	FVulkanCommandListContext* CmdContext = Device->AcquireDeferredContext(Pipeline);
-	return CmdContext;
+	return new FVulkanCommandListContext(*Device, Pipeline, &Device->GetImmediateContext());
 }

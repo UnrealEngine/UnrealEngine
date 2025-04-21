@@ -239,7 +239,7 @@ void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIP
 		}
 		else
 		{
-			Device->ReleaseDeferredContext(VulkanContext);
+			delete VulkanContext;
 		}
 	}
 }
@@ -248,7 +248,7 @@ IRHIComputeContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallel
 {
 	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = (FVulkanParallelRenderPassInfo*)ParallelRenderPass.RHIPlatformData;
 	checkf(VulkanParallelRenderPassInfo, TEXT("Must begin parallel render pass on parent context before creating parallel contexts!"));
-	return Device->AcquireParallelRenderContext(VulkanParallelRenderPassInfo);
+	return new FVulkanCommandListContext(*Device, &Device->GetImmediateContext(), VulkanParallelRenderPassInfo);
 }
 
 static FCriticalSection GSecondaryPayloadsCS;
@@ -260,10 +260,11 @@ IRHIPlatformCommandList* FVulkanDynamicRHI::RHIFinalizeParallelContext(IRHICompu
 	{
 		FScopeLock Lock(&GSecondaryPayloadsCS);
 		FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = VulkanContext->GetParallelRenderPassInfo();
+		checkf(VulkanParallelRenderPassInfo, TEXT("Attempting to call RHIFinalizeParallelContext on a non-parallel context!"));
 		VulkanContext->Finalize(VulkanParallelRenderPassInfo->SecondaryPayloads);
 	}
 
-	Device->ReleaseParallelRenderContext(VulkanContext);
+	delete VulkanContext;
 	return nullptr;
 }
 
@@ -321,6 +322,8 @@ bool FVulkanDynamicRHI::ProcessSubmissionQueue()
 
 bool FVulkanDynamicRHI::WaitAndProcessInterruptQueue()
 {
+	SCOPED_NAMED_EVENT_TEXT("WaitAndProcessInterruptQueue", FColor::Orange);
+
 	bool bProgress = false;
 
 	// Wait for progress

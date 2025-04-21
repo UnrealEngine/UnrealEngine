@@ -8,6 +8,7 @@
 #include "VulkanDevice.h"
 #include "VulkanMemory.h"
 #include "VulkanContext.h"
+#include "VulkanCommandBuffer.h"
 
 int32 GWaitForIdleOnSubmit = 0;
 FAutoConsoleVariableRef CVarVulkanWaitForIdleOnSubmit(
@@ -66,6 +67,15 @@ FVulkanQueue::~FVulkanQueue()
 	if (TimelineSempahore)
 	{
 		TimelineSempahore->Release();
+	}
+
+	for (TArray<FVulkanCommandBufferPool*>& CommandBufferPoolArray : CommandBufferPools)
+	{
+		for (FVulkanCommandBufferPool* CommandBufferPool : CommandBufferPoolArray)
+		{
+			delete CommandBufferPool;
+		}
+		CommandBufferPoolArray.Reset();
 	}
 }
 
@@ -347,6 +357,8 @@ void FVulkanQueue::Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFe
 
 int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 {
+	SCOPED_NAMED_EVENT_TEXT("ProcessInterruptQueue", FColor::Orange);
+
 	if (bUseTimelineSemaphores)
 	{
 		checkSlow(TimelineSempahore);
@@ -522,3 +534,22 @@ UE::RHI::GPUProfiler::FQueue FVulkanQueue::GetProfilerQueue() const
 	return ProfilerQueue;
 }
 #endif // RHI_NEW_GPU_PROFILER
+
+FVulkanCommandBufferPool* FVulkanQueue::AcquireCommandBufferPool(EVulkanCommandBufferType CommandBufferType)
+{
+	FScopeLock Lock(&CommandBufferPoolCS);
+	TArray<FVulkanCommandBufferPool*>& CommandBufferPoolArray = CommandBufferPools[(int32)CommandBufferType];
+	if (CommandBufferPoolArray.Num())
+	{
+		return CommandBufferPoolArray.Pop(EAllowShrinking::No);
+	}
+	return new FVulkanCommandBufferPool(Device, *this, CommandBufferType);
+}
+
+void FVulkanQueue::ReleaseCommandBufferPool(FVulkanCommandBufferPool* CommandBufferPool)
+{
+	FScopeLock Lock(&CommandBufferPoolCS);
+	check(&CommandBufferPool->GetQueue() == this);
+	TArray<FVulkanCommandBufferPool*>& CommandBufferPoolArray = CommandBufferPools[(int32)CommandBufferPool->GetCommandBufferType()];
+	CommandBufferPoolArray.Add(CommandBufferPool);
+}

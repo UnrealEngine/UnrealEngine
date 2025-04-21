@@ -15,12 +15,13 @@
 FVulkanContextCommon::FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue, EVulkanCommandBufferType InCommandBufferType)
 	: Device(InDevice)
 	, Queue(InQueue)
-	, Pool(InDevice, InQueue, InCommandBufferType)
+	, Pool(*InQueue.AcquireCommandBufferPool(InCommandBufferType))
 {
 }
 
 FVulkanContextCommon::~FVulkanContextCommon()
 {
+	Queue.ReleaseCommandBufferPool(&Pool);
 }
 
 void FVulkanContextCommon::NewPayload()
@@ -204,6 +205,8 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FV
 	, GpuProfiler(this, &InDevice)
 #endif
 {
+	checkf(CurrentParallelRenderPassInfo, TEXT("Secondary command buffers should be created with a FVulkanParallelRenderPassInfo."));
+
 	// Only graphic commands can be used
 	PendingGfxState = new FVulkanPendingGfxState(Device);
 
@@ -225,9 +228,12 @@ FVulkanCommandListContext::~FVulkanCommandListContext()
 	if (GSupportsTimestampRenderQueries)
 	{
 #if (RHI_NEW_GPU_PROFILER == 0)
-		FrameTiming->Release();
-		delete FrameTiming;
-		FrameTiming = nullptr;
+		if (FrameTiming)
+		{
+			FrameTiming->Release();
+			delete FrameTiming;
+			FrameTiming = nullptr;
+		}
 #endif
 	}
 

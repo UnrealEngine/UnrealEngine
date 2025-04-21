@@ -1421,17 +1421,6 @@ void FVulkanDevice::InitGPU()
 
 	ImmediateContext = new FVulkanCommandListContextImmediate(*this);
 
-	extern TAutoConsoleVariable<int32> GRHIThreadCvar;
-	if (GRHIThreadCvar->GetInt() > 1)
-	{
-		int32 Num = FTaskGraphInterface::Get().GetNumWorkerThreads();
-		for (int32 Index = 0; Index < Num; Index++)
-		{
-			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(*this, ERHIPipeline::Graphics, ImmediateContext);
-			CommandContexts[ERHIPipeline::Graphics].Add(CmdContext);
-		}
-	}
-
 #if VULKAN_SUPPORTS_VALIDATION_CACHE
 	if (OptionalDeviceExtensions.HasEXTValidationCache)
 	{
@@ -1488,18 +1477,6 @@ void FVulkanDevice::Destroy()
 	
 	delete DescriptorPoolsManager;
 	DescriptorPoolsManager = nullptr;
-
-	for (int32 PipelineIndex = 0; PipelineIndex < (int32)ERHIPipeline::Num; ++PipelineIndex)
-	{
-		TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[PipelineIndex];
-
-		for (int32 ContextIndex = Contexts.Num() - 1; ContextIndex >= 0; --ContextIndex)
-		{
-			delete Contexts[ContextIndex];
-		}
-
-		Contexts.Reset();
-	}
 
 	delete ImmediateContext;
 	ImmediateContext = nullptr;
@@ -1615,52 +1592,6 @@ void FVulkanDevice::NotifyDeletedComputePipeline(class FVulkanComputePipeline* P
 	{
 		PipelineStateCache->NotifyDeletedComputePipeline(Pipeline);
 	}
-}
-
-FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext(ERHIPipeline Pipeline)
-{
-	FScopeLock Lock(&ContextCS);
-
-	TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[Pipeline];
-
-	if (Contexts.Num() == 0)
-	{
-		return new FVulkanCommandListContext(*this, Pipeline, ImmediateContext);
-	}
-
-	return Contexts.Pop(EAllowShrinking::No);
-}
-
-void FVulkanDevice::ReleaseDeferredContext(FVulkanCommandListContext* InContext)
-{
-	check(InContext);
-	FScopeLock Lock(&ContextCS);
-	TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[InContext->GetPipeline()];
-	Contexts.Push(InContext);
-}
-
-FVulkanCommandListContext* FVulkanDevice::AcquireParallelRenderContext(FVulkanParallelRenderPassInfo* ParallelRenderPassInfo)
-{
-	FScopeLock Lock(&ContextCS);
-	FVulkanCommandListContext* ParallelRenderContext = nullptr;
-	if (ParallelRenderContexts.Num() > 0)
-	{
-		ParallelRenderContext = ParallelRenderContexts.Pop(EAllowShrinking::No);
-		ParallelRenderContext->SetParallelRenderPassInfo(ParallelRenderPassInfo);
-	}
-	else
-	{
-		ParallelRenderContext = new FVulkanCommandListContext(*this, ImmediateContext, ParallelRenderPassInfo);
-	}
-	return ParallelRenderContext;
-}
-
-void FVulkanDevice::ReleaseParallelRenderContext(FVulkanCommandListContext* InContext)
-{
-	check(InContext);
-	FScopeLock Lock(&ContextCS);
-	InContext->SetParallelRenderPassInfo(nullptr);
-	ParallelRenderContexts.Push(InContext);
 }
 
 void FVulkanDevice::VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name)

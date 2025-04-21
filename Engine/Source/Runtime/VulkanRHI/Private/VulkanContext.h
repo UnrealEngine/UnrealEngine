@@ -201,7 +201,7 @@ private:
 	void NewPayload();
 	void EndPayload();
 
-	FVulkanCommandBufferPool Pool;
+	FVulkanCommandBufferPool& Pool;
 
 	TArray<FVulkanPayload*> Payloads;
 	EPhase CurrentPhase = EPhase::Wait;
@@ -444,7 +444,7 @@ private:
 	void RegisterGPUDispatch(FIntVector GroupCount)	                        { GpuProfiler.RegisterGPUDispatch(GroupCount); }
 
 	FVulkanGPUProfiler GpuProfiler;
-	FVulkanGPUTiming* FrameTiming;
+	FVulkanGPUTiming* FrameTiming = nullptr;
 #endif
 
 	template <typename TRHIShader>

@@ -8,6 +8,7 @@
 
 #include "VulkanConfiguration.h"
 #include "VulkanBarriers.h"
+#include "VulkanCommandBuffer.h"
 
 class FVulkanDynamicRHI;
 class FVulkanDevice;
@@ -60,6 +61,9 @@ public:
 	{
 		return Queue;
 	}
+
+	FVulkanCommandBufferPool* AcquireCommandBufferPool(EVulkanCommandBufferType CommandBufferType);
+	void ReleaseCommandBufferPool(FVulkanCommandBufferPool* CommandBufferPool);
 
 	VkPipelineStageFlags GetSupportedStageBits() const
 	{
@@ -117,12 +121,14 @@ private:
 	EVulkanQueueType QueueType;
 	FVulkanDevice& Device;
 
+	FCriticalSection CommandBufferPoolCS;
+	TStaticArray<TArray<FVulkanCommandBufferPool*>, (int32)EVulkanCommandBufferType::Count> CommandBufferPools;
+
 	const bool bUseTimelineSemaphores;
 	VulkanRHI::FSemaphore* TimelineSempahore = nullptr;
 	uint64 NextTimelineSemaphoreValue = 1;
 	uint64 CompletedTimelineSemaphoreValue = 0;
 
-	mutable FCriticalSection CS;
 	uint64 SubmitCounter;
 	VkPipelineStageFlags SupportedStages = VK_PIPELINE_STAGE_NONE;
 	VkAccessFlags SupportedAccess = VK_ACCESS_NONE;
