@@ -50,7 +50,9 @@
 	PARTICLE_MODULE(SolveVelocitiesAndForces) \
 	/* Post Solve */ \
 	PARTICLE_MODULE(CameraOffset) \
+	PARTICLE_MODULE(Null) /* DecalAttributes */ \
 	PARTICLE_MODULE(DynamicMaterialParameters) \
+	PARTICLE_MODULE(Null) /* LightAttributes */ \
 	PARTICLE_MODULE(MeshIndex) \
 	PARTICLE_MODULE(MeshRotationRate) \
 	PARTICLE_MODULE(ScaleColor) \

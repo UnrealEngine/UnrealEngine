@@ -107,4 +107,6 @@ namespace NiagaraStatelessCommon
 {
 	extern void Initialize();
 	extern void UpdateSettings();
+
+	extern FNiagaraVariableBase ConvertParticleVariableToStateless(const FNiagaraVariableBase& InVariable);
 }

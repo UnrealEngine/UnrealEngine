@@ -15,7 +15,7 @@ class UMaterialInterface;
 class FNiagaraEmitterInstance;
 class SWidget;
 
-UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Decal Renderer"))
+UCLASS(editinlinenew, MinimalAPI, meta = (DisplayName = "Decal Renderer", SupportsStateless))
 class UNiagaraDecalRendererProperties : public UNiagaraRendererProperties
 {
 public:
@@ -65,6 +65,11 @@ public:
 	static const float GetDefaultDecalFade() { return 1.0f; }
 	static const int32 GetDefaultDecalSortOrder() { return 0; }
 	static const FNiagaraBool GetDefaultDecalVisible() { return FNiagaraBool(true); }
+
+	static FNiagaraVariable GetDecalOrientationVariable();
+	static FNiagaraVariable GetDecalSizeVariable();
+	static FNiagaraVariable GetDecalFadeVariable();
+	static FNiagaraVariable GetDecalVisibleVariable();
 
 	/** What material to use for the decal. */
 	UPROPERTY(EditAnywhere, Category = "Decal Rendering")

@@ -169,6 +169,13 @@ namespace NiagaraStatelessCommon
 		}
 		GUpdatedFeatureMask.Reset();
 	}
+
+	FNiagaraVariableBase ConvertParticleVariableToStateless(const FNiagaraVariableBase& InVariable)
+	{
+		FNiagaraVariableBase Variable = InVariable;
+		Variable.RemoveRootNamespace(FNiagaraConstants::ParticleAttributeNamespaceString);
+		return Variable;
+	}
 } //NiagaraStatelessCommon
 
 const FNiagaraStatelessGlobals& FNiagaraStatelessGlobals::Get()

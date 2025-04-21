@@ -297,12 +297,34 @@ const UNiagaraStatelessEmitterTemplate* UNiagaraStatelessEmitter::GetEmitterTemp
 void UNiagaraStatelessEmitter::CacheFromCompiledData()
 {
 	StatelessEmitterData = MakeShareable(new FNiagaraStatelessEmitterData(), FNiagaraRenderThreadDeletor<FNiagaraStatelessEmitterData>());
+	StatelessEmitterData->bCanEverExecute = true;
 
 #if WITH_NIAGARA_DEBUG_EMITTER_NAME
 	StatelessEmitterData->DebugSimulationName = GetPackage()->GetFName();
 	StatelessEmitterData->DebugEmitterName = GetFName();
 #endif
 	StatelessEmitterData->EmitterTemplate = GetEmitterTemplate();
+
+	// Determine feature mask (needed before we build the data set)
+	// Determine our supported feature set mask
+	// If we can not execute on any enabled units then the emitter is considered disabled
+	StatelessEmitterData->FeatureMask = FNiagaraStatelessGlobals::Get().FeatureMask;
+	StatelessEmitterData->FeatureMask &= ENiagaraStatelessFeatureMask(AllowedFeatureMask);
+
+	for (const UNiagaraStatelessModule* Module : Modules)
+	{
+		if (Module->IsModuleEnabled())
+		{
+			StatelessEmitterData->FeatureMask &= Module->GetFeatureMask();
+		}
+	}
+
+	if (StatelessEmitterData->FeatureMask == ENiagaraStatelessFeatureMask::None)
+	{
+		StatelessEmitterData->bCanEverExecute = false;
+		UE_LOG(LogNiagara, Log, TEXT("Stateless Emitter (%s) can not execute on any available path and will be disabled."), *GetFullName());
+		return;
+	}
 
 	// Build data set
 	BuildCompiledDataSet();
@@ -343,30 +365,8 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 		}
 	}
 
-	StatelessEmitterData->bCanEverExecute = NiagaraStatelessInternal::IsValid(*StatelessEmitterData);
+	StatelessEmitterData->bCanEverExecute &= NiagaraStatelessInternal::IsValid(*StatelessEmitterData);
 	StatelessEmitterData->bCanEverExecute &= IsAllowedByScalability();
-
-	// Determine our supported feature set mask
-	// If we can not execute on any enabled units then the emitter is considered disabled
-	if (StatelessEmitterData->bCanEverExecute)
-	{
-		StatelessEmitterData->FeatureMask = FNiagaraStatelessGlobals::Get().FeatureMask;
-		StatelessEmitterData->FeatureMask &= ENiagaraStatelessFeatureMask(AllowedFeatureMask);
-
-		for (const UNiagaraStatelessModule* Module : Modules)
-		{
-			if (Module->IsModuleEnabled())
-			{
-				StatelessEmitterData->FeatureMask &= Module->GetFeatureMask();
-			}
-		}
-
-		if (StatelessEmitterData->FeatureMask == ENiagaraStatelessFeatureMask::None)
-		{
-			StatelessEmitterData->bCanEverExecute = false;
-			UE_LOG(LogNiagara, Verbose, TEXT("Stateless Emitter (%s) can not execute on any available path and will be disabled."), *GetFullName());
-		}
-	}
 
 	// Resolve scalability settings
 	ResolveScalabilitySettings();
@@ -523,12 +523,17 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 		}
 
 		// Remove any variables we don't output
+		// Note: We only need to do this for GPU path as it can't vary the outputs
 		TConstArrayView<FNiagaraVariableBase> OutputComponents = EmitterTemplate->GetOututputComponents();
-		for (auto it=AvailableVariables.CreateIterator(); it; ++it)
+		if (EnumHasAnyFlags(StatelessEmitterData->FeatureMask, ENiagaraStatelessFeatureMask::ExecuteGPU))
 		{
-			if (!OutputComponents.Contains(*it))
+			for (auto it = AvailableVariables.CreateIterator(); it; ++it)
 			{
-				it.RemoveCurrent();
+				if (!OutputComponents.Contains(*it))
+				{
+					UE_LOG(LogNiagara, Log, TEXT("Removed variable '%s' for emitter '%s' as it's not part of the output components"), *it->GetName().ToString(), *GetFullName());
+					it.RemoveCurrent();
+				}
 			}
 		}
 

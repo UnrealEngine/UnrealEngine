@@ -13,10 +13,12 @@
 #include "Stateless/Modules/NiagaraStatelessModule_CalculateAccurateVelocity.h"
 #include "Stateless/Modules/NiagaraStatelessModule_CameraOffset.h"
 #include "Stateless/Modules/NiagaraStatelessModule_CurlNoiseForce.h"
+#include "Stateless/Modules/NiagaraStatelessModule_DecalAttributes.h"
 #include "Stateless/Modules/NiagaraStatelessModule_Drag.h"
 #include "Stateless/Modules/NiagaraStatelessModule_GravityForce.h"
 #include "Stateless/Modules/NiagaraStatelessModule_InitializeParticle.h"
 #include "Stateless/Modules/NiagaraStatelessModule_InitialMeshOrientation.h"
+#include "Stateless/Modules/NiagaraStatelessModule_LightAttributes.h"
 #include "Stateless/Modules/NiagaraStatelessModule_MeshIndex.h"
 #include "Stateless/Modules/NiagaraStatelessModule_MeshRotationRate.h"
 #include "Stateless/Modules/NiagaraStatelessModule_RotateAroundPoint.h"
@@ -91,7 +93,9 @@ void UNiagaraStatelessEmitterDefault::InitModulesAndAttributes()
 		UNiagaraStatelessModule_SolveVelocitiesAndForces::StaticClass(),
 		// Post Solve
 		UNiagaraStatelessModule_CameraOffset::StaticClass(),
+		UNiagaraStatelessModule_DecalAttributes::StaticClass(),
 		UNiagaraStatelessModule_DynamicMaterialParameters::StaticClass(),
+		UNiagaraStatelessModule_LightAttributes::StaticClass(),
 		UNiagaraStatelessModule_MeshIndex::StaticClass(),
 		UNiagaraStatelessModule_MeshRotationRate::StaticClass(),
 		UNiagaraStatelessModule_ScaleColor::StaticClass(),

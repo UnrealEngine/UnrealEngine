@@ -33,30 +33,6 @@ namespace NiagaraDecalRendererPropertiesLocal
 		return Variable;
 	}
 
-	static FNiagaraVariable GetDecalOrientationVariable()
-	{
-		static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetQuatDef(), TEXT("Particles.DecalOrientation"), UNiagaraDecalRendererProperties::GetDefaultOrientation());
-		return Variable;
-	}
-
-	static FNiagaraVariable GetDecalSizeVariable()
-	{
-		static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Particles.DecalSize"), UNiagaraDecalRendererProperties::GetDefaultDecalSize());
-		return Variable;
-	}
-
-	static FNiagaraVariable GetDecalFadeVariable()
-	{
-		static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.DecalFade"), UNiagaraDecalRendererProperties::GetDefaultDecalFade());
-		return Variable;
-	}
-
-	static FNiagaraVariable GetDecalVisibleVariable()
-	{
-		static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Particles.DecalVisible"), UNiagaraDecalRendererProperties::GetDefaultDecalVisible());
-		return Variable;
-	}
-
 	static void SetupBindings(UNiagaraDecalRendererProperties* Props)
 	{
 		if (Props->PositionBinding.IsValid())
@@ -64,12 +40,12 @@ namespace NiagaraDecalRendererPropertiesLocal
 			return;
 		}
 		Props->PositionBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_POSITION);
-		Props->DecalOrientationBinding.Setup(GetDecalOrientationVariable(), GetDecalOrientationVariable());
-		Props->DecalSizeBinding.Setup(GetDecalSizeVariable(), GetDecalSizeVariable());
-		Props->DecalFadeBinding.Setup(GetDecalFadeVariable(), GetDecalFadeVariable());
+		Props->DecalOrientationBinding.Setup(UNiagaraDecalRendererProperties::GetDecalOrientationVariable(), UNiagaraDecalRendererProperties::GetDecalOrientationVariable());
+		Props->DecalSizeBinding.Setup(UNiagaraDecalRendererProperties::GetDecalSizeVariable(), UNiagaraDecalRendererProperties::GetDecalSizeVariable());
+		Props->DecalFadeBinding.Setup(UNiagaraDecalRendererProperties::GetDecalFadeVariable(), UNiagaraDecalRendererProperties::GetDecalFadeVariable());
 		Props->DecalSortOrderBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_UNIQUE_ID);
 		Props->DecalColorBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_COLOR);
-		Props->DecalVisibleBinding.Setup(GetDecalVisibleVariable(), GetDecalVisibleVariable());
+		Props->DecalVisibleBinding.Setup(UNiagaraDecalRendererProperties::GetDecalVisibleVariable(), UNiagaraDecalRendererProperties::GetDecalVisibleVariable());
 		Props->RendererVisibilityTagBinding = FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 
 	#if WITH_EDITORONLY_DATA
@@ -389,5 +365,34 @@ UMaterialInterface* UNiagaraDecalRendererProperties::GetMaterial(const FNiagaraE
 
 	return MaterialInterface ? MaterialInterface : ToRawPtr(Material);
 }
+
+FNiagaraVariable UNiagaraDecalRendererProperties::GetDecalOrientationVariable()
+{
+	using namespace NiagaraDecalRendererPropertiesLocal;
+	static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetQuatDef(), TEXT("Particles.DecalOrientation"), UNiagaraDecalRendererProperties::GetDefaultOrientation());
+	return Variable;
+}
+
+FNiagaraVariable UNiagaraDecalRendererProperties::GetDecalSizeVariable()
+{
+	using namespace NiagaraDecalRendererPropertiesLocal;
+	static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Particles.DecalSize"), UNiagaraDecalRendererProperties::GetDefaultDecalSize());
+	return Variable;
+}
+
+FNiagaraVariable UNiagaraDecalRendererProperties::GetDecalFadeVariable()
+{
+	using namespace NiagaraDecalRendererPropertiesLocal;
+	static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.DecalFade"), UNiagaraDecalRendererProperties::GetDefaultDecalFade());
+	return Variable;
+}
+
+FNiagaraVariable UNiagaraDecalRendererProperties::GetDecalVisibleVariable()
+{
+	using namespace NiagaraDecalRendererPropertiesLocal;
+	static FNiagaraVariable Variable = MakeNiagaraVariableWithValue(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Particles.DecalVisible"), UNiagaraDecalRendererProperties::GetDefaultDecalVisible());
+	return Variable;
+}
+
 
 #undef LOCTEXT_NAMESPACE
