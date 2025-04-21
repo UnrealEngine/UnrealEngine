@@ -150,7 +150,7 @@ FCardRepresentationAsyncQueue* GCardRepresentationAsyncQueue = NULL;
 #if WITH_EDITORONLY_DATA
 
 // DDC key for card representation data, must be changed when modifying the generation code or data format
-#define CARDREPRESENTATION_DERIVEDDATA_VER TEXT("59BE661D-D92C-4158-B14D-3C384D5F5FEF")
+#define CARDREPRESENTATION_DERIVEDDATA_VER TEXT("C832711A-D404-4898-80FE-21B263DEF19E")
 
 void AppendMeshCardConstantsToClassSchema(FAppendToClassSchemaContext& Context)
 {

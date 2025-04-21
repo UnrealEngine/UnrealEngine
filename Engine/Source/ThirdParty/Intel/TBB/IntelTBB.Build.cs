@@ -1,103 +1,151 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using UnrealBuildTool;
+using System.Collections.Generic;
 using System.IO;
+using UnrealBuildTool;
 
 public class IntelTBB : ModuleRules
 {
-	protected virtual bool bUseWinTBB { get => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64; }
-	protected virtual bool bIncludeDLLRuntimeDependencies { get => true; }
-
 	public IntelTBB(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
 		
-		string IntelTBBPath = Path.Combine(Target.UEThirdPartySourceDirectory, "Intel/TBB/IntelTBB-2019u8");
-		string IntelTBBIncludePath = Path.Combine(IntelTBBPath, "include");
-		string IntelTBBLibPath = Path.Combine(IntelTBBPath, "lib");
+		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		PublicSystemIncludePaths.Add(IntelTBBIncludePath);		
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "oneTBB-2021.13.0");
 
-		if (bUseWinTBB)
+		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
+
+		string LibPostfix = bDebug ? "_debug" : "";
+
+		if (bDebug)
 		{
-			string PlatformSubPath = "Win64";
-			string IntelTBBBinaries = Path.Combine(Target.UEThirdPartyBinariesDirectory, "Intel", "TBB", "Win64");
-			
-			string LibDirTBB = Path.Combine(IntelTBBLibPath, PlatformSubPath, "vc14");
-			string LibDirTBBMalloc = LibDirTBB;
-			
-			if (Target.WindowsPlatform.Architecture == UnrealArch.Arm64)
+			PublicDefinitions.Add("TBB_USE_DEBUG=1");
+		}
+
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+		{
+			string PlatformDirectory = Path.Combine(
+				DeploymentDirectory,
+				"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(),
+				Target.Architecture.WindowsLibDir);
+
+			string BinDirectory = Path.Combine(PlatformDirectory, "bin");
+			string LibDirectory = Path.Combine(PlatformDirectory, "lib");
+
+			PublicSystemLibraryPaths.Add(LibDirectory);
+
+			List<string> TBBLibraries = new List<string> {
+				"tbb12",
+				"tbbmalloc"
+			};
+
+			if (Target.Architecture.bIsX64)
 			{
-				LibDirTBBMalloc = Path.Combine(LibDirTBBMalloc, Target.Architecture.WindowsLibDir);
+				TBBLibraries.Add("tbbmalloc_proxy");
 			}
 
-			PublicSystemLibraryPaths.Add(LibDirTBB);
-			PublicSystemLibraryPaths.Add(LibDirTBBMalloc);
+			foreach (string TBBLibrary in TBBLibraries)
+			{
+				string TBBDllName = TBBLibrary + LibPostfix + ".dll";
+				string TBBLibName = TBBLibrary + LibPostfix + ".lib";
 
-			// Disable the #pragma comment(lib, ...) used by default in TBB & MallocTBB...
+				PublicAdditionalLibraries.Add(
+					Path.Combine(LibDirectory, TBBLibName));
+
+				RuntimeDependencies.Add(
+					Path.Combine("$(TargetOutputDir)", TBBDllName),
+					Path.Combine(BinDirectory, TBBDllName));
+
+				if (bDebug)
+				{
+					string TBBPdbName = TBBLibrary + LibPostfix + ".pdb";
+
+					RuntimeDependencies.Add(
+						Path.Combine("$(TargetOutputDir)", TBBPdbName),
+						Path.Combine(BinDirectory, TBBPdbName),
+						StagedFileType.DebugNonUFS);
+				}
+			}
+
+			// Disable the #pragma comment(lib, ...) used by default in tbb & tbbmalloc.
 			// We want to explicitly include the libraries.
-			PublicDefinitions.Add("__TBBMALLOC_NO_IMPLICIT_LINKAGE=1");
 			PublicDefinitions.Add("__TBB_NO_IMPLICIT_LINKAGE=1");
-
-			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
-			{
-				PublicDefinitions.Add("TBB_USE_DEBUG=1");
-				PublicAdditionalLibraries.Add(Path.Combine(LibDirTBB, "tbb_debug.lib"));
-				PublicAdditionalLibraries.Add(Path.Combine(LibDirTBBMalloc, "tbbmalloc_debug.lib"));
-				if (bIncludeDLLRuntimeDependencies)
-				{
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbb_debug.dll"), Path.Combine(LibDirTBB, "tbb_debug.dll"));
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbb_debug.pdb"), Path.Combine(LibDirTBB, "tbb_debug.pdb"), StagedFileType.DebugNonUFS);
-
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbbmalloc_debug.dll"), Path.Combine(LibDirTBB, "tbbmalloc_debug.dll"));
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbbmalloc_debug.pdb"), Path.Combine(LibDirTBB, "tbbmalloc_debug.pdb"), StagedFileType.DebugNonUFS);
-				}
-			}
-			else
-			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibDirTBB, "tbb.lib"));
-				PublicAdditionalLibraries.Add(Path.Combine(LibDirTBBMalloc, "tbbmalloc.lib"));
-				if (bIncludeDLLRuntimeDependencies)
-				{
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbb.dll"), Path.Combine(IntelTBBBinaries, "tbb.dll"));
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbb.pdb"), Path.Combine(IntelTBBBinaries, "tbb.pdb"), StagedFileType.DebugNonUFS);
-
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbbmalloc.dll"), Path.Combine(IntelTBBBinaries, "tbbmalloc.dll"));
-					RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", "tbbmalloc.pdb"), Path.Combine(IntelTBBBinaries, "tbbmalloc.pdb"), StagedFileType.DebugNonUFS);
-				}
-			}
+			PublicDefinitions.Add("__TBBMALLOC_NO_IMPLICIT_LINKAGE=1");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			string LibDir = Path.Combine(IntelTBBLibPath, "Mac");
-			string IntelTBBBinaries = Path.Combine(Target.UEThirdPartyBinariesDirectory, "Intel", "TBB", "Mac");
-			
-			PublicAdditionalLibraries.Add(Path.Combine(IntelTBBBinaries, "libtbb.dylib"));
-			PublicAdditionalLibraries.Add(Path.Combine(IntelTBBBinaries, "libtbbmalloc.dylib"));
+			string LibDirectory = Path.Combine(
+				DeploymentDirectory,
+				"Mac",
+				"lib");
 
-			RuntimeDependencies.Add(Path.Combine(IntelTBBBinaries, "libtbb.dylib"));
-			RuntimeDependencies.Add(Path.Combine(IntelTBBBinaries, "libtbbmalloc.dylib"));
+			List<string> TBBLibraries = new List<string> {
+				"tbb" + LibPostfix,
+				"tbb" + LibPostfix + ".12",
+				"tbb" + LibPostfix + ".12.13",
+				"tbbmalloc" + LibPostfix,
+				"tbbmalloc" + LibPostfix + ".2",
+				"tbbmalloc" + LibPostfix + ".2.13",
+				"tbbmalloc_proxy" + LibPostfix,
+				"tbbmalloc_proxy" + LibPostfix + ".2",
+				"tbbmalloc_proxy" + LibPostfix + ".2.13"
+			};
+
+			foreach (string TBBLibrary in TBBLibraries)
+			{
+				string TBBLibName = "lib" + TBBLibrary + ".dylib";
+
+				PublicAdditionalLibraries.Add(
+					Path.Combine(LibDirectory, TBBLibName));
+
+				RuntimeDependencies.Add(
+					Path.Combine("$(TargetOutputDir)", TBBLibName),
+					Path.Combine(LibDirectory, TBBLibName));
+			}
 		}
-		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
 			bUseRTTI = false;
 			bEnableExceptions = false;
 			PublicDefinitions.Add("TBB_USE_EXCEPTIONS=0");
 
-			string LibDir = Path.Combine(IntelTBBLibPath, "Linux");
-			string IntelTBBBinaries = Path.Combine(Target.UEThirdPartyBinariesDirectory, "Intel", "TBB", "Linux");
-			
-			if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
-			{
-				PublicDefinitions.Add("TBB_USE_DEBUG=1");
-				PublicAdditionalLibraries.Add(Path.Combine(LibDir, "libtbb_debug.a"));
-				PublicAdditionalLibraries.Add(Path.Combine(LibDir, "libtbbmalloc_debug.a"));
+			string LibDirectory = Path.Combine(
+				DeploymentDirectory,
+				"Unix",
+				Target.Architecture.LinuxName,
+				"lib");
 
-			}
-			else
+			List<string> TBBLibraries = new List<string> {
+				"tbb" + LibPostfix + ".so",
+				"tbb" + LibPostfix + ".so.12",
+				"tbb" + LibPostfix + ".so.12.13",
+				"tbbmalloc" + LibPostfix + ".so",
+				"tbbmalloc" + LibPostfix + ".so.2",
+				"tbbmalloc" + LibPostfix + ".so.2.13",
+				"tbbmalloc_proxy" + LibPostfix + ".so",
+				"tbbmalloc_proxy" + LibPostfix + ".so.2",
+				"tbbmalloc_proxy" + LibPostfix + ".so.2.13"
+			};
+
+			foreach (string TBBLibrary in TBBLibraries)
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibDir, "libtbb.a"));
-				PublicAdditionalLibraries.Add(Path.Combine(LibDir, "libtbbmalloc.a"));
+				string TBBLibName = "lib" + TBBLibrary;
+
+				// The shared library file names with a version suffix
+				// confuse the extension stripping that UBT does, causing it
+				// to pass extra malformed '-l' options to the linker. We only
+				// need to include one anyway, so only add the non-suffixed
+				// ".so" as an additional library.
+				if (TBBLibName.EndsWith(".so"))
+				{
+					PublicAdditionalLibraries.Add(
+						Path.Combine(LibDirectory, TBBLibName));
+				}
+
+				RuntimeDependencies.Add(
+					Path.Combine("$(TargetOutputDir)", TBBLibName),
+					Path.Combine(LibDirectory, TBBLibName));
 			}
 		}
 	}

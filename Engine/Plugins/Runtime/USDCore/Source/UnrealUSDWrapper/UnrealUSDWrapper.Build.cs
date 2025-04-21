@@ -35,16 +35,11 @@ namespace UnrealBuildTool.Rules
 				var EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
 				var PythonSourceTPSDir = Path.Combine(EngineDir, "Source", "ThirdParty", "Python3", Target.Platform.ToString());
 				var PythonBinaryTPSDir = Path.Combine(EngineDir, "Binaries", "ThirdParty", "Python3", Target.Platform.ToString());
-				string IntelTBBBinaries = Path.Combine(Target.UEThirdPartyBinariesDirectory, "Intel", "TBB", Target.Platform.ToString());
-				string IntelTBBIncludes = Path.Combine(Target.UEThirdPartySourceDirectory, "Intel", "TBB", "IntelTBB-2019u8", "include");
 				string USDLibsDir = Path.Combine(ModuleDirectory, "..", "ThirdParty", "USD", "lib");
 
 				if (Target.Platform == UnrealTargetPlatform.Win64)
 				{
 					PublicDefinitions.Add("USD_USES_SYSTEM_MALLOC=1");
-
-					// TBB
-					// Don't need to handle it for Windows or Mac as IntelTBB.Build.cs already does it
 
 					// Python3
 					PublicSystemIncludePaths.Add(Path.Combine(PythonSourceTPSDir, "include"));
@@ -76,13 +71,6 @@ namespace UnrealBuildTool.Rules
 				{
 					PublicDefinitions.Add("USD_USES_SYSTEM_MALLOC=0"); // USD uses tbb malloc on Linux
 
-					// TBB
-					PublicSystemIncludePaths.Add(IntelTBBIncludes);
-					PrivateRuntimeLibraryPaths.Add(IntelTBBBinaries);
-					PublicAdditionalLibraries.Add(Path.Combine(IntelTBBBinaries, "libtbb.so"));
-					RuntimeDependencies.Add(Path.Combine(IntelTBBBinaries, "libtbb.so"));
-					RuntimeDependencies.Add(Path.Combine(IntelTBBBinaries, "libtbb.so.2"));
-
 					// Python3
 					PublicSystemIncludePaths.Add(Path.Combine(PythonSourceTPSDir, "include"));
 					PublicSystemLibraryPaths.Add(Path.Combine(PythonBinaryTPSDir, "lib"));
@@ -110,9 +98,6 @@ namespace UnrealBuildTool.Rules
 					PublicDefinitions.Add("USD_USES_SYSTEM_MALLOC=0");
 
 					List<string> RuntimeModulePaths = new List<string>();
-
-					// TBB
-					// Don't need to handle it for Windows or Mac as IntelTBB.Build.cs already does it
 
 					// Python3
 					PublicSystemIncludePaths.Add(Path.Combine(PythonSourceTPSDir, "include"));

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using UnrealBuildTool;
-using System.IO;
 using System.Collections.Generic;
+using System.IO;
+using UnrealBuildTool;
 
 public class Embree : ModuleRules
 {
@@ -10,54 +10,108 @@ public class Embree : ModuleRules
 	{
 		Type = ModuleType.External;
 
-		// EMBREE
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			string SDKDir = Target.UEThirdPartySourceDirectory + "Intel/Embree/Embree3122/Win64/";
+		PublicDependencyModuleNames.Add("IntelTBB");
 
-			PublicSystemIncludePaths.Add(SDKDir + "include");
-			PublicAdditionalLibraries.Add(SDKDir + "lib/embree3.lib");
-			PublicAdditionalLibraries.Add(SDKDir + "lib/tbb.lib");
-			RuntimeDependencies.Add("$(TargetOutputDir)/embree3.dll", SDKDir + "lib/embree3.dll");
-			RuntimeDependencies.Add("$(TargetOutputDir)/tbb12.dll", SDKDir + "lib/tbb12.dll");
-			PublicDelayLoadDLLs.Add("embree3.dll");
-			PublicDelayLoadDLLs.Add("tbb12.dll");
+		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
+
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "embree-4.3.3");
+
+		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
+
+		string LibPostfix = bDebug ? "_d" : "";
+
+		// Embree is not supported on Windows ARM64 with MSVC
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.Architecture.bIsX64)
+		{
+			string PlatformDirectory = Path.Combine(
+				DeploymentDirectory,
+				"VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(),
+				Target.Architecture.WindowsLibDir);
+
+			string BinDirectory = Path.Combine(PlatformDirectory, "bin");
+			string LibDirectory = Path.Combine(PlatformDirectory, "lib");
+
+			PublicSystemLibraryPaths.Add(LibDirectory);
+
+			string EmbreeDllName = "embree4" + LibPostfix + ".dll";
+			string EmbreeLibName = "embree4" + LibPostfix + ".lib";
+
+			PublicAdditionalLibraries.Add(
+				Path.Combine(LibDirectory, EmbreeLibName));
+
+			RuntimeDependencies.Add(
+				Path.Combine("$(TargetOutputDir)", EmbreeDllName),
+				Path.Combine(BinDirectory, EmbreeDllName));
+
+			PublicDelayLoadDLLs.Add(EmbreeDllName);
+
 			PublicDefinitions.Add("USE_EMBREE=1");
-			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=3");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=4");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			string SDKDir = Target.UEThirdPartySourceDirectory + "Intel/Embree/Embree3122/MacOSX/";
-			string LibDir = Path.Combine(SDKDir, "lib");
+			string LibDirectory = Path.Combine(
+				DeploymentDirectory,
+				"Mac",
+				"lib");
 
-			PublicSystemIncludePaths.Add(Path.Combine(SDKDir, "include"));
-			PublicAdditionalLibraries.Add(Path.Combine(LibDir, "libembree3.3.dylib"));
-			RuntimeDependencies.Add("$(TargetOutputDir)/libembree3.3.dylib", Path.Combine(LibDir, "libembree3.3.dylib"));
-			if (Target.Architectures.Contains(UnrealArch.X64))
+			List<string> EmbreeLibraries = new List<string> {
+				"embree4" + LibPostfix,
+				"embree4" + LibPostfix + ".4",
+				"embree4" + LibPostfix + ".4.3.3"
+			};
+
+			foreach (string EmbreeLibrary in EmbreeLibraries)
 			{
-				string DylibPath = Path.Combine(LibDir, "libtbb.12.dylib");
-				PublicAdditionalLibraries.Add(DylibPath);
+				string EmbreeLibName = "lib" + EmbreeLibrary + ".dylib";
 
-				// we don't want to linnk this on arm64, as the embree dylib has it statically linked in
-				DependenciesToSkipPerArchitecture[Path.GetFullPath(DylibPath)] = new List<UnrealArch>() { UnrealArch.Arm64 };
+				PublicAdditionalLibraries.Add(
+					Path.Combine(LibDirectory, EmbreeLibName));
 
-				RuntimeDependencies.Add("$(TargetOutputDir)/libtbb.12.dylib", Path.Combine(LibDir, "libtbb.12.dylib"));
+				RuntimeDependencies.Add(
+					Path.Combine("$(TargetOutputDir)", EmbreeLibName),
+					Path.Combine(LibDirectory, EmbreeLibName));
 			}
-			PublicDefinitions.Add("USE_EMBREE=1");
-			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=3");
-		}
-		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture == UnrealArch.X64) // no support for arm64 yet
-		{
-			string IntelEmbreeLibs = Target.UEThirdPartyBinariesDirectory + "Intel/Embree/Embree3122";
-			string IncludeDir = Target.UEThirdPartySourceDirectory + "Intel/Embree/Embree3122/Linux/x86_64-unknown-linux-gnu";
-			string SDKDir = Path.Combine(IntelEmbreeLibs, "Linux/x86_64-unknown-linux-gnu/lib");
 
-			PublicSystemIncludePaths.Add(Path.Combine(IncludeDir, "include"));
-			PublicAdditionalLibraries.Add(Path.Combine(SDKDir, "libembree3.so"));
-			RuntimeDependencies.Add(Path.Combine(SDKDir, "libembree3.so"));
-			RuntimeDependencies.Add(Path.Combine(SDKDir, "libembree3.so.3"));
 			PublicDefinitions.Add("USE_EMBREE=1");
-			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=3");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=4");
+		}
+		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+		{
+			string LibDirectory = Path.Combine(
+				DeploymentDirectory,
+				"Unix",
+				Target.Architecture.LinuxName,
+				"lib");
+
+			List<string> EmbreeLibraries = new List<string> {
+				"embree4" + LibPostfix + ".so",
+				"embree4" + LibPostfix + ".so.4",
+				"embree4" + LibPostfix + ".so.4.3.3"
+			};
+
+			foreach (string EmbreeLibrary in EmbreeLibraries)
+			{
+				string EmbreeLibName = "lib" + EmbreeLibrary;
+
+				// The shared library file names with a version suffix
+				// confuse the extension stripping that UBT does, causing it
+				// to pass extra malformed '-l' options to the linker. We only
+				// need to include one anyway, so only add the non-suffixed
+				// ".so" as an additional library.
+				if (EmbreeLibName.EndsWith(".so"))
+				{
+					PublicAdditionalLibraries.Add(
+						Path.Combine(LibDirectory, EmbreeLibName));
+				}
+
+				RuntimeDependencies.Add(
+					Path.Combine("$(TargetOutputDir)", EmbreeLibName),
+					Path.Combine(LibDirectory, EmbreeLibName));
+			}
+
+			PublicDefinitions.Add("USE_EMBREE=1");
+			PublicDefinitions.Add("USE_EMBREE_MAJOR_VERSION=4");
 		}
 		else
 		{

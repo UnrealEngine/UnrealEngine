@@ -39,8 +39,8 @@ SetupIntermediateDirectory() {
 
     cp "$EnginePath/Binaries/ThirdParty/FreeImage/Mac/$dylibLibFreeImage" "$Dylibs"
     cp "$EnginePath/Binaries/Mac/DatasmithSDK/DatasmithSDK.dylib" "$Dylibs"
-    cp "$EnginePath/Binaries/ThirdParty/Intel/TBB/Mac/$dylibLibTbb" "$Dylibs"
-    cp "$EnginePath/Binaries/ThirdParty/Intel/TBB/Mac/$dylibLibTbbMalloc" "$Dylibs"
+    cp "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibLibTbb" "$Dylibs"
+    cp "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibLibTbbMalloc" "$Dylibs"
 
     chmod 777 "$Dylibs/$dylibLibFreeImage"
     chmod 777 "$Dylibs/$dylibLibTbb"

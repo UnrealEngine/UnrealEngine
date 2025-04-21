@@ -134,7 +134,7 @@ static int32 ComputeNumMipLevels(const FIntVector3& InVirtualVolumeMin, const FI
 
 static const FString& GetDerivedDataVersion()
 {
-	static FString CachedVersionString = TEXT("49DD2D7C-C346-4A02-963A-D3F81E7E1601");	// Bump this if you want to ignore all cached data so far.
+	static FString CachedVersionString = TEXT("B1CA5F6B-AC98-4040-90C0-4817E50088C9");	// Bump this if you want to ignore all cached data so far.
 	return CachedVersionString;
 }
 

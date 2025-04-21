@@ -19,14 +19,12 @@ public class OpenVDB : ModuleRules
 		bUseRTTI = false;
 		bEnableExceptions = false;
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openvdb-8.1.0");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "openvdb-12.0.0");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
 		PublicDefinitions.Add("OPENVDB_STATICLIB");
-		PublicDefinitions.Add("OPENVDB_OPENEXR_STATICLIB");
 		PublicDefinitions.Add("NOMINMAX");
-		PublicDefinitions.Add("VDB_WITH_EPIC_EXTENSIONS=1");
 
 		string LibPostfix = bDebug ? "_d" : "";
 

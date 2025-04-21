@@ -140,7 +140,7 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData);
 
 // DDC key for distance field data, must be changed when modifying the generation code or data format
-#define DISTANCEFIELD_DERIVEDDATA_VER TEXT("9137A53B-09F6-4C2F-86E1-29FE6834D74B")
+#define DISTANCEFIELD_DERIVEDDATA_VER TEXT("DC2427EE-AD20-4226-ADAD-15CAEB4FC9AB")
 
 void AppendDistanceFieldConstantsToClassSchema(FAppendToClassSchemaContext& Context)
 {

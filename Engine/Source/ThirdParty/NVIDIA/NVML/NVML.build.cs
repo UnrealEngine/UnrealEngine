@@ -45,6 +45,8 @@ public class NVML : ModuleRules
 		// Add additional public lib for NVMLWrapper lib
 		if (AdditionalLibraryPath != "" && File.Exists(AdditionalLibraryPath))
 		{
+			PublicDependencyModuleNames.Add("IntelTBB");
+
 			PublicAdditionalLibraries.Add(AdditionalLibraryPath);
 		}
 

@@ -89,8 +89,8 @@ SetUpDll() {
 }
 
 SetUpThirdPartyDll $dylibLibFreeImage "$EnginePath/Binaries/ThirdParty/FreeImage/Mac/$dylibLibFreeImage"
-SetUpThirdPartyDll $dylibtbb "$EnginePath/Binaries/ThirdParty/Intel/TBB/Mac/$dylibtbb"
-SetUpThirdPartyDll $dylibtbbmalloc "$EnginePath/Binaries/ThirdParty/Intel/TBB/Mac/$dylibtbbmalloc"
+SetUpThirdPartyDll $dylibtbb "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibtbb"
+SetUpThirdPartyDll $dylibtbbmalloc "$EnginePath/Source/ThirdParty/Intel/TBB/Deploy/oneTBB-2021.13.0/Mac/lib/$dylibtbbmalloc"
 
 SetUpDll DatasmithUE4ArchiCAD.dylib
 SetUpDll DatasmithUE4ArchiCAD-Mac-Debug.dylib

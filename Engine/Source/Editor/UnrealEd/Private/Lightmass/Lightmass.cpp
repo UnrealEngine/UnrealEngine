@@ -3040,7 +3040,7 @@ bool FLightmassProcessor::BeginRun()
 		TEXT("Binaries/Win64/UnrealLightmass-Json.dll"),
 		TEXT("Binaries/Win64/UnrealLightmass-SSL.dll"),
 		TEXT("Binaries/Win64/UnrealLightmass-BuildSettings.dll"),
-		TEXT("Binaries/Win64/embree3.dll"),
+		TEXT("Binaries/Win64/embree4.dll"),
 		TEXT("Binaries/Win64/tbb12.dll"),
 		TEXT("Binaries/Win64/tbbmalloc.dll")
 	};
@@ -3063,9 +3063,9 @@ bool FLightmassProcessor::BeginRun()
 		TEXT("Binaries/Mac/UnrealLightmass-SSL.dylib"),
 		TEXT("Binaries/Mac/UnrealLightmass-SwarmInterface.dylib"),
 		TEXT("Binaries/Mac/UnrealLightmass-BuildSettings.dylib"),
-		TEXT("Binaries/Mac/libembree3.3.dylib"),
-		TEXT("Binaries/Mac/libtbb.12.dylib"),
-		TEXT("Binaries/Mac/libtbbmalloc.dylib")
+		TEXT("Binaries/Mac/libembree4.4.3.3.dylib"),
+		TEXT("Binaries/Mac/libtbb.12.13.dylib"),
+		TEXT("Binaries/Mac/libtbbmalloc.2.13.dylib")
 	};
 #elif PLATFORM_LINUX
 	static const FString LightmassExecutable64 = FPaths::EngineDir() / TEXT("Binaries/Linux/UnrealLightmass");
