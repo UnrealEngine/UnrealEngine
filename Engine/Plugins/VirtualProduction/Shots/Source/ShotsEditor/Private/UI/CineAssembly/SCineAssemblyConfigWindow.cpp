@@ -291,9 +291,9 @@ void SCineAssemblyConfigWindow::EvaluateTokenString(FTemplateString& StringToEva
 	if ((CurrentTime - LastTokenUpdateTime).GetSeconds() >= 1.0f)
 	{
 		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(CineAssemblyToConfigure->AssemblyName.Template, FNamingTokenFilterArgs({ UCineAssemblyNamingTokens::TokenNamespace }));
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(StringToEvaluate.Template, FNamingTokenFilterArgs({ UCineAssemblyNamingTokens::TokenNamespace }));
 
-		CineAssemblyToConfigure->AssemblyName.Resolved = Result.EvaluatedText;
+		StringToEvaluate.Resolved = Result.EvaluatedText;
 		LastTokenUpdateTime = CurrentTime;
 	}
 }

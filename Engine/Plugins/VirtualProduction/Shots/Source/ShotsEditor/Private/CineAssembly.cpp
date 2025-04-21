@@ -73,6 +73,18 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 			}
 		}
 	}
+
+	// Reset the list of SubAssembly names to create from the Schema
+	SubAssemblyNames.Reset();
+	if (BaseSchema)
+	{
+		for (const FString& SubAssemblyName : BaseSchema->SubsequencesToCreate)
+		{
+			FTemplateString NewTemplateName;
+			NewTemplateName.Template = SubAssemblyName;
+			SubAssemblyNames.Add(NewTemplateName);
+		}
+	}
 }
 
 void UCineAssembly::CreateSubAssemblies()
@@ -108,16 +120,34 @@ void UCineAssembly::CreateSubAssemblies()
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
 	// Create a new CineAssembly for each subsequence, set its playback range to match the parent sequence, and add it to the subsequence track
-	for (const FString& Subsequence : BaseSchema->SubsequencesToCreate)
+	for (FTemplateString& SubAssemblyName : SubAssemblyNames)
 	{
+		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
+		UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
+		NamingTokenContext->Assembly = this;
+
+		FNamingTokenFilterArgs FilterArgs;
+		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
+		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(SubAssemblyName.Template, FilterArgs, { NamingTokenContext });
+		SubAssemblyName.Resolved = Result.EvaluatedText;
+
+		const FString SubAssemblyFilename = FPaths::GetBaseFilename(SubAssemblyName.Resolved.ToString());
+
+		if (SubAssemblyFilename.IsEmpty())
+		{
+			continue;
+		}
+
 		// Add a subsequence track to the assembly's sequence
 		UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(MovieScene->AddTrack(UMovieSceneSubTrack::StaticClass()));
-		SubTrack->SetDisplayName(FText::FromString(FPaths::GetPathLeaf(Subsequence)));
+		SubTrack->SetDisplayName(FText::FromString(SubAssemblyFilename));
 
 		// Before creating each subassembly, sanity check that each one will actually have a unique name (in case there are duplicates in the schema description)
 		FString UniquePackageName;
 		FString UniqueAssetName;
-		AssetTools.CreateUniqueAssetName(PackagePath / Subsequence, TEXT(""), UniquePackageName, UniqueAssetName);
+		AssetTools.CreateUniqueAssetName(PackagePath / SubAssemblyName.Resolved.ToString(), TEXT(""), UniquePackageName, UniqueAssetName);
 
 		const FString SubAssemblyPath = FPaths::GetPath(UniquePackageName);
 		UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, SubAssemblyPath, UCineAssembly::StaticClass(), NewObject<UCineAssemblyFactory>()));

@@ -96,6 +96,10 @@ public:
 	UPROPERTY()
 	FString AssemblyNote;
 
+	/** Array of template names (possibly containing tokens), based on the schema, used to create the SubAssemblies */
+	UPROPERTY()
+	TArray<FTemplateString> SubAssemblyNames;
+
 	/** Array of Subsequence Sections created based on the schema */
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneSubSection>> SubAssemblies;
