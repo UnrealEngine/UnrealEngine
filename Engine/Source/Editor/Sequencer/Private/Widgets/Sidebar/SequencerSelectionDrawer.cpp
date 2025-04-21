@@ -299,25 +299,15 @@ void FSequencerSelectionDrawer::BuildKeySelectionDetails(const TSharedRef<FSeque
 void FSequencerSelectionDrawer::BuildTrackAreaDetails(const TSharedRef<FSequencerSelection>& InSelection, FMenuBuilder& MenuBuilder)
 {
 	TArray<TWeakObjectPtr<>> AllSectionObjects; 
-	TArray<TWeakObjectPtr<>> WeakTrackObjects;
-	TArray<TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>> SelectedTrackRows;
 
 	for (const FViewModelPtr TrackAreaItem : InSelection->TrackArea)
 	{
 		if (const TViewModelPtr<FSectionModel> SectionModel = TrackAreaItem.ImplicitCast())
 		{
-			if (UMovieSceneSection* Section = SectionModel->GetSection())
+			UMovieSceneSection* const Section = SectionModel->GetSection();
+			if (IsValid(Section))
 			{
 				AllSectionObjects.Add(SectionModel->GetSection());
-
-				if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
-				{
-					WeakTrackObjects.Add(Track);
-					if (Track->SupportsMultipleRows())
-					{
-						SelectedTrackRows.Add(TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>(Track, Section->GetRowIndex()));
-					}
-				}
 			}
 		}
 	}
@@ -325,21 +315,6 @@ void FSequencerSelectionDrawer::BuildTrackAreaDetails(const TSharedRef<FSequence
 	if (!AllSectionObjects.IsEmpty())
 	{
 		SequencerHelpers::BuildEditSectionMenu(WeakSequencer, AllSectionObjects, MenuBuilder, false);
-	}
-
-	if (!SelectedTrackRows.IsEmpty() && !Algo::AnyOf(SelectedTrackRows, [](const TPair<TWeakObjectPtr<UMovieSceneTrack>, int32> TrackRow) {
-		return TrackRow.Key.IsValid() && !TrackRow.Key->SupportsMultipleRows();
-		}))
-	{
-		MenuBuilder.BeginSection(TEXT("TrackRowMetadata"));
-		{
-			// Empty here, will be implemented by extension.
-		}
-		MenuBuilder.EndSection();
-	}
-	if (!WeakTrackObjects.IsEmpty())
-	{
-		SequencerHelpers::BuildEditTrackMenu(WeakSequencer, WeakTrackObjects, MenuBuilder, false);
 	}
 }
 
@@ -362,7 +337,6 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
 	TSet<TViewModelPtr<FObjectBindingModel>> ObjectBindings;
 	TSet<TViewModelPtr<FChannelGroupOutlinerModel>> ChannelGroups;
 	TArray<TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>> SelectedTrackRows;
-
 
 	for (const FViewModelPtr OutlinerItem : InSelection->Outliner)
 	{
