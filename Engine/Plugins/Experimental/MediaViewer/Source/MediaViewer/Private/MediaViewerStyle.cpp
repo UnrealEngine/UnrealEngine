@@ -2,10 +2,12 @@
 
 #include "MediaViewerStyle.h"
 
+#include "DetailLayoutBuilder.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 
 namespace UE::MediaViewer::Private
@@ -19,7 +21,11 @@ FMediaViewerStyle::FMediaViewerStyle()
 	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FTextBlockStyle NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+	FTextBlockStyle NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+	NormalText.SetFont(IDetailLayoutBuilder::GetDetailFont());
+	NormalText.SetShadowColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor());
+	NormalText.SetShadowOffset(FVector2D(1.0, 1.0));
+	Set("RichTextBlock.Normal", NormalText);
 	Set("RichTextBlock.Red", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(1.0f, 0.1f, 0.1f)));
 	Set("RichTextBlock.Green", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(0.1f, 1.0f, 0.1f)));
 	Set("RichTextBlock.Blue", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(0.1f, 0.1f, 1.0f)));

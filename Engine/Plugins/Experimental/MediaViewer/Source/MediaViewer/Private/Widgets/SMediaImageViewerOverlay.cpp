@@ -2,6 +2,7 @@
 
 #include "Widgets/SMediaImageViewerOverlay.h"
 
+#include "DetailLayoutBuilder.h"
 #include "EditorViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
@@ -103,7 +104,7 @@ const TSharedRef<FUICommandList>& SMediaImageViewerOverlay::GetCommandList() con
 
 FIntPoint SMediaImageViewerOverlay::GetImageViewerPixelCoordinates() const
 {
-	const FVector2f CursorLocation = GetImageViewerPixelCoordinates_Exact();
+	const FVector2D CursorLocation = GetImageViewerPixelCoordinates_Exact();
 
 	return FIntPoint(
 		FMath::RoundToInt(CursorLocation.X),
@@ -111,28 +112,27 @@ FIntPoint SMediaImageViewerOverlay::GetImageViewerPixelCoordinates() const
 	);
 }
 
-FVector2f SMediaImageViewerOverlay::GetImageViewerPixelCoordinates_Exact() const
+FVector2D SMediaImageViewerOverlay::GetImageViewerPixelCoordinates_Exact() const
 {
 	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
-		return FVector2f(-1, -1);
+		return FVector2D(-1, -1);
 	}
 
-	const FIntPoint ViewerPosition = Delegates->GetViewerPosition.Execute();
-	const FIntPoint ViewerSize = Delegates->GetViewerSize.Execute();
-	const FIntPoint CursorLocation = Delegates->GetCursorLocation.Execute() - ViewerPosition;
+	const FVector2D ViewerPosition = Delegates->GetViewerPosition.Execute();
+	const FVector2D ViewerSize = Delegates->GetViewerSize.Execute();
 	const FVector2D TopLeft = ImageViewer->GetPaintOffset(ViewerSize, Delegates->GetViewerPosition.Execute());
 
-	FVector2f CursorLocationF = FVector2f(CursorLocation.X, CursorLocation.Y);
-	CursorLocationF.X -= TopLeft.X;
-	CursorLocationF.Y -= TopLeft.Y;
-	CursorLocationF.X += ViewerPosition.X;
-	CursorLocationF.Y += ViewerPosition.Y;
-	CursorLocationF /= ImageViewer->GetPaintSettings().Scale;
+	FVector2D CursorLocation = Delegates->GetCursorLocation.Execute() - ViewerPosition;
+	CursorLocation.X -= TopLeft.X;
+	CursorLocation.Y -= TopLeft.Y;
+	CursorLocation.X += ViewerPosition.X;
+	CursorLocation.Y += ViewerPosition.Y;
+	CursorLocation /= ImageViewer->GetPaintSettings().Scale;
 
-	return CursorLocationF;
+	return CursorLocation;
 }
 
 bool SMediaImageViewerOverlay::IsCursorOverImageViewer() const
@@ -190,7 +190,7 @@ FReply SMediaImageViewerOverlay::OnMouseButtonDown(const FGeometry& InMyGeometry
 {
 	if (!bDragging && !bExternalDragging)
 	{
-		const FIntPoint CursorLocation = Delegates->GetCursorLocation.Execute();
+		const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
 
 		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 		{
@@ -205,7 +205,7 @@ FReply SMediaImageViewerOverlay::OnMouseButtonDown(const FGeometry& InMyGeometry
 		{
 			const FInputEventState EventState(nullptr, InMouseEvent.GetEffectingButton(), IE_Pressed);
 
-			if (ImageViewer->OnTrackingStarted(EventState, CursorLocation))
+			if (ImageViewer->OnTrackingStarted(EventState, FIntPoint(FMath::RoundToInt(CursorLocation.X), FMath::RoundToInt(CursorLocation.Y))))
 			{
 				DragButtonName = InMouseEvent.GetEffectingButton().GetFName();
 				bExternalDragging = true;
@@ -278,7 +278,7 @@ bool SMediaImageViewerOverlay::SupportsKeyboardFocus() const
 	return true;
 }
 
-void SMediaImageViewerOverlay::UpdateMouse(const TOptional<FIntPoint>& InMousePosition)
+void SMediaImageViewerOverlay::UpdateMouse(const TOptional<FVector2D>& InMousePosition)
 {
 	if (!DragButtonName.IsNone())
 	{
@@ -319,7 +319,8 @@ void SMediaImageViewerOverlay::OnDragButtonUp(FName InKeyName)
 	{
 		if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 		{
-			ImageViewer->OnTrackingStopped(Delegates->GetCursorLocation.Execute());
+			const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
+			ImageViewer->OnTrackingStopped(FIntPoint(FMath::RoundToInt(CursorLocation.X), FMath::RoundToInt(CursorLocation.Y)));
 		}
 
 		DragButtonName = NAME_None;
@@ -329,11 +330,11 @@ void SMediaImageViewerOverlay::OnDragButtonUp(FName InKeyName)
 
 void SMediaImageViewerOverlay::UpdateDragPosition()
 {
-	const FIntPoint CursorLocation = Delegates->GetCursorLocation.Execute();
+	const FVector2D CursorLocation = Delegates->GetCursorLocation.Execute();
 
 	FVector NewOffset = DragStartOffset;
-	NewOffset.X += (CursorLocation.X - DragStartCursor.X) /*/ ImageViewer->GetPaintSettings().Scale*/;
-	NewOffset.Y += (CursorLocation.Y - DragStartCursor.Y) /*/ ImageViewer->GetPaintSettings().Scale*/;
+	NewOffset.X += CursorLocation.X - DragStartCursor.X;
+	NewOffset.Y += CursorLocation.Y - DragStartCursor.Y;
 
 	Try_AddOffset(NewOffset - GetOffset());
 }
@@ -439,6 +440,7 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInShowPanelNam
 				.Padding(5.f)
 				[
 					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
 					.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
 					.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
 					.ShadowOffset(FVector2D(1.f, 1.f))
@@ -455,6 +457,7 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInShowPanelNam
 			.Padding(5.f)
 			[
 				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
 				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
 				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
 				.ShadowOffset(FVector2D(1.f, 1.f))
@@ -496,11 +499,11 @@ void SMediaImageViewerOverlay::ToggleOverlay()
 
 void SMediaImageViewerOverlay::MultiplyScaleAroundCursor(float InMultipler)
 {
-	const FVector2f CursorLocationBefore = GetImageViewerPixelCoordinates_Exact();
+	const FVector2D CursorLocationBefore = GetImageViewerPixelCoordinates_Exact();
 
 	SetScale(GetScale() * InMultipler);
 
-	const FVector2f CursorLocationAfter = GetImageViewerPixelCoordinates_Exact();
+	const FVector2D CursorLocationAfter = GetImageViewerPixelCoordinates_Exact();
 
 	if (!(CursorLocationBefore - CursorLocationAfter).IsNearlyZero())
 	{

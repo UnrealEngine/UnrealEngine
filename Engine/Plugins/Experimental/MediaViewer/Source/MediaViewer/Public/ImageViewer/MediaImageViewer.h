@@ -243,7 +243,7 @@ public:
 	 * @param   MousePosition - The position of the mouse when tracking stoppped.
 	 * @returns True if custom tracking was stopped.
 	 */
-	virtual void OnMouseMove(const FIntPoint& InMousePosition) {}
+	virtual void OnMouseMove(const FVector2D& InMousePosition) {}
 
 	/**
 	 * Responds to key input in this image's viewport.

@@ -7,7 +7,7 @@
 #include "ImageViewer/MediaImageViewer.h"
 #include "Internationalization/Text.h"
 #include "MediaViewerStyle.h"
-#include "SMediaImageViewerStatusBar.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/MediaImageStatusBarExtender.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -68,13 +68,17 @@ TSharedRef<SWidget> SMediaImageViewerStatusBar::BuildStatusBar()
 	ApplyHook(StatusBarSections::StatusBarLeft, EExtensionHook::Before);
 	{
 		HorizontalBox->AddSlot()
-			.Padding(SlotPadding)
+			.Padding(SlotPadding + FMargin(0.f, 1.f, 0.f, 0.f))
 			.AutoWidth()
 			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
 				.Text(this, &SMediaImageViewerStatusBar::GetResolutionLabel)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor())
+				.ShadowColorAndOpacity(FStyleColors::Panel.GetSpecifiedColor())
+				.ShadowOffset(FVector2D(1.f, 1.f))
 			];
 	}
 	ApplyHook(StatusBarSections::StatusBarLeft, EExtensionHook::After);
@@ -97,6 +101,7 @@ TSharedRef<SWidget> SMediaImageViewerStatusBar::BuildStatusBar()
 			.Padding(SlotPadding)
 			.AutoWidth()
 			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
 			[
 				SNew(SRichTextBlock)
 				.Text(this, &SMediaImageViewerStatusBar::GetColorPickerLabel)
@@ -150,7 +155,7 @@ FText SMediaImageViewerStatusBar::GetColorPickerLabel() const
 	if (!PixelColor.IsSet())
 	{
 		return FText::Format(
-			LOCTEXT("CoordinatesWithoutColor", "[{0}, {1}]"),
+			LOCTEXT("CoordinatesWithoutColor", "<RichTextBlock.Normal>[{0}, {1}]</>"),
 			FText::AsNumber(PixelCoordinates.X + 1),
 			FText::AsNumber(PixelCoordinates.Y + 1)
 		);
@@ -159,7 +164,7 @@ FText SMediaImageViewerStatusBar::GetColorPickerLabel() const
 	auto CoordsAndColorText = [&PixelCoordinates](const auto* Color, const FNumberFormattingOptions& Formatting)
 	{
 		return FText::Format(
-			LOCTEXT("CoordinatesWithColor", "[{0}, {1}] <RichTextBlock.Red>{2}</> <RichTextBlock.Green>{3}</> <RichTextBlock.Blue>{4}</> {5}"),
+			LOCTEXT("CoordinatesWithColor", "<RichTextBlock.Normal>[{0}, {1}]</> <RichTextBlock.Red>{2}</> <RichTextBlock.Green>{3}</> <RichTextBlock.Blue>{4}</> <RichTextBlock.Normal>{5}</>"),
 			FText::AsNumber(PixelCoordinates.X + 1),
 			FText::AsNumber(PixelCoordinates.Y + 1),
 			FText::AsNumber(Color->R, &Formatting),

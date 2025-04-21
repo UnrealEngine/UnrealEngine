@@ -82,7 +82,7 @@ public:
 	EMediaImageViewerPosition GetHoveredImageViewer() const;
 
 	/** Returns the local position of the cursor on the viewer. */
-	FIntPoint GetLocalCursorPosition() const;
+	FVector2D GetLocalCursorPosition() const;
 
 	/** Triggers a recreation of the view on tick. */
 	void InvalidateView();
@@ -130,7 +130,7 @@ protected:
 	/** The requested view configuration. */
 	EMediaImageViewerActivePosition RequestedView;
 
-	FIntPoint CursorLocalPosition;
+	FVector2D CursorLocalPosition;
 
 	mutable FVector2D ViewerSize;
 	mutable FVector2D ViewerPosition;

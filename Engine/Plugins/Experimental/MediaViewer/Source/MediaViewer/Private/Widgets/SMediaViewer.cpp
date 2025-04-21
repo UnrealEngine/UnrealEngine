@@ -267,15 +267,11 @@ void SMediaViewer::Tick(const FGeometry& AllottedGeometry, const double InCurren
 	const FVector2D ScreenSpacePosition = FSlateApplication::Get().GetCursorPos();
 	const FVector2D LocalPosition = AllottedGeometry.AbsoluteToLocal(ScreenSpacePosition);
 
-	FIntPoint CurrentLocation;
-	CurrentLocation.X = FMath::RoundToInt(LocalPosition.X);
-	CurrentLocation.Y = FMath::RoundToInt(LocalPosition.Y);
-
-	bool bNewLocation = CurrentLocation != CursorLocalPosition;
+	bool bNewLocation = (CursorLocalPosition - LocalPosition).IsNearlyZero() == false;
 
 	if (bNewLocation)
 	{
-		CursorLocalPosition = CurrentLocation;
+		CursorLocalPosition = LocalPosition;
 	}
 
 	if (bInvalidated)
@@ -284,9 +280,9 @@ void SMediaViewer::Tick(const FGeometry& AllottedGeometry, const double InCurren
 		return;
 	}
 
-	const TOptional<FIntPoint> UpdatedMousePosition = bNewLocation 
-		? CurrentLocation 
-		: TOptional<FIntPoint>();
+	const TOptional<FVector2D> UpdatedMousePosition = bNewLocation
+		? LocalPosition
+		: TOptional<FVector2D>();
 	
 	if (TSharedPtr<SMediaImageViewerOverlay> FirstOverlay = GetOverlay(EMediaImageViewerPosition::First))
 	{
@@ -673,7 +669,7 @@ EMediaImageViewerPosition SMediaViewer::GetHoveredImageViewer() const
 	}
 }
 
-FIntPoint SMediaViewer::GetLocalCursorPosition() const
+FVector2D SMediaViewer::GetLocalCursorPosition() const
 {
 	return CursorLocalPosition;
 }

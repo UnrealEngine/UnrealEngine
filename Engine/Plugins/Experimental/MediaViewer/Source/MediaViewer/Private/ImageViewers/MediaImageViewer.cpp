@@ -69,9 +69,11 @@ FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FGeometry& I
 		const float Offset = InUVRange.GetLowerBound().GetValue() * InViewerSize.X;
 		const float Width = InUVRange.Size<float>() * InViewerSize.X;
 
+		Zone.TopLeft.X /= InGeometry.Scale;
 		Zone.TopLeft.X += Offset + InViewerPosition.X;
 		Zone.TopRight.X = Zone.TopLeft.X + Width;
 
+		Zone.BottomLeft.X /= InGeometry.Scale;
 		Zone.BottomLeft.X += Offset + InViewerPosition.X;
 		Zone.BottomRight.X = Zone.BottomLeft.X + Width;
 	}
@@ -80,9 +82,11 @@ FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FGeometry& I
 		const float Offset = InUVRange.GetLowerBound().GetValue() * InViewerSize.Y;
 		const float Height = InUVRange.Size<float>() * InViewerSize.Y;
 
+		Zone.TopLeft.Y /= InGeometry.Scale;
 		Zone.TopLeft.Y += Offset + InViewerPosition.Y;
 		Zone.BottomLeft.Y = Zone.TopLeft.Y + Height;
 
+		Zone.TopRight.Y /= InGeometry.Scale;
 		Zone.TopRight.Y += Offset + InViewerPosition.Y;
 		Zone.BottomRight.Y = Zone.TopRight.Y + Height;
 	}

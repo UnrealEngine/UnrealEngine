@@ -26,7 +26,7 @@ enum class EMediaImageViewerActivePosition : uint8;
 
 struct FMediaViewerDelegates
 {
-	DECLARE_DELEGATE_RetVal(FIntPoint, FGetLocation)
+	DECLARE_DELEGATE_RetVal(FVector2D, FGetLocation)
 	DECLARE_DELEGATE_RetVal(EOrientation, FGetOrientation)
 	DECLARE_DELEGATE_OneParam(FSetOrientation, EOrientation)
 	DECLARE_DELEGATE_RetVal(EMediaImageViewerActivePosition, FGetActiveView)

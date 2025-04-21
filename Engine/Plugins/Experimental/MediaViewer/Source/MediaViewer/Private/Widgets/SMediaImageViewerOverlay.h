@@ -48,12 +48,12 @@ public:
 	FIntPoint GetImageViewerPixelCoordinates() const;
 
 	/** Gets the pixel coordinate of mouse on the image. May be outside of the image. Subpixel accuracy */
-	FVector2f GetImageViewerPixelCoordinates_Exact() const;
+	FVector2D GetImageViewerPixelCoordinates_Exact() const;
 
 	bool IsCursorOverImageViewer() const;
 
 	/** Triggers a mouse update. */
-	void UpdateMouse(const TOptional<FIntPoint>& InMousePosition);
+	void UpdateMouse(const TOptional<FVector2D>& InMousePosition);
 
 	bool IsOverlayEnabled() const;
 	void ToggleOverlay();
