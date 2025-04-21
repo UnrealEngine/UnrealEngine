@@ -17,6 +17,8 @@
 FNavigationToolStyle::FNavigationToolStyle()
 	: FSlateStyleSet(TEXT("NavigationToolStyle"))
 {
+	SetParentStyleName(FAppStyle::GetAppStyleSetName());
+
 	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
@@ -49,6 +51,8 @@ FNavigationToolStyle::FNavigationToolStyle()
 		.SetBackgroundImageFocused(BOX_BRUSH("Graph/CommonWidgets/TextBox_Hovered", FMargin(4.0f/16.0f)))
 		.SetBackgroundImageReadOnly(FSlateRoundedBoxBrush(FStyleColors::Background, 4.0f, FStyleColors::InputOutline, 1.0f));
 	Set("NonEditableTextBox", NonEditableTextBoxStyle);
+
+	Set("Item.Marker.Icon", new IMAGE_BRUSH_SVG("Sequencer/SequenceNavigator/Marker_16", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

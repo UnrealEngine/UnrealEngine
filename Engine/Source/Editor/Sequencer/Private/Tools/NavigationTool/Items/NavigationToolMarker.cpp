@@ -9,8 +9,8 @@
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/NavigationToolScopedSelection.h"
+#include "Tools/NavigationTool/NavigationToolStyle.h"
 #include "Tools/NavigationTool/Utils/NavigationToolMiscUtils.h"
-#include "Tools/NavigationTool/Utils/NavigationToolMovieSceneUtils.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolMarker"
 
@@ -58,12 +58,12 @@ FText FNavigationToolMarker::GetClassName() const
 
 FSlateIcon FNavigationToolMarker::GetIcon() const
 {
-	return FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("AnimTimeline.SectionMarker"));
+	return FSlateIcon(FNavigationToolStyle::Get().GetStyleSetName(), TEXT("Item.Marker.Icon"));
 }
 
 const FSlateBrush* FNavigationToolMarker::GetIconBrush() const
 {
-	return FAppStyle::GetBrush(TEXT("AnimTimeline.SectionMarker"));
+	return FNavigationToolStyle::Get().GetBrush(TEXT("Item.Marker.Icon"));
 }
 
 FSlateColor FNavigationToolMarker::GetIconColor() const
