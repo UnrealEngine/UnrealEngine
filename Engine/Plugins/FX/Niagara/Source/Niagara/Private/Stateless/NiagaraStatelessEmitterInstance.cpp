@@ -69,6 +69,13 @@ namespace NiagaraStatelessEmitterInstancePrivate
 		}
 		return (OutMin > 0.0f) || (OutMax > 0.0f);
 	}
+
+	void SetShaderParameterTransforms(const FNiagaraStatelessSpaceTransforms& Transforms, NiagaraStateless::FCommonShaderParameters* ShaderParameters)
+	{
+		ShaderParameters->Common_ToSimulationRotations[int(ENiagaraCoordinateSpace::Simulation)] = Transforms.GetTransform(ENiagaraCoordinateSpace::Simulation, ENiagaraCoordinateSpace::Simulation).GetRotation();
+		ShaderParameters->Common_ToSimulationRotations[int(ENiagaraCoordinateSpace::World)] = Transforms.GetTransform(ENiagaraCoordinateSpace::World, ENiagaraCoordinateSpace::Simulation).GetRotation();
+		ShaderParameters->Common_ToSimulationRotations[int(ENiagaraCoordinateSpace::Local)] = Transforms.GetTransform(ENiagaraCoordinateSpace::Local, ENiagaraCoordinateSpace::Simulation).GetRotation();
+	}
 }
 
 FNiagaraDataBuffer* NiagaraStateless::FEmitterInstance_RT::GetDataToRender(FRHICommandListBase& RHICmdList, bool bIsLowLatencyTranslucent) const
@@ -146,6 +153,7 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 	{
 		ShaderParameters.Reset(WeakStatelessEmitter->AllocateShaderParameters(EmitterTransforms, RendererBindings));
 		ShaderParameters->Common_RandomSeed = RandomSeed;
+		NiagaraStatelessEmitterInstancePrivate::SetShaderParameterTransforms(EmitterTransforms, ShaderParameters.Get());
 	}
 	else
 	{
@@ -157,6 +165,7 @@ void FNiagaraStatelessEmitterInstance::Init(int32 InEmitterIndex)
 		RenderThreadDataPtr->ExecutionState = ENiagaraExecutionState::Active;
 		RenderThreadDataPtr->ShaderParameters.Reset(WeakStatelessEmitter->AllocateShaderParameters(EmitterTransforms, RendererBindings));
 		RenderThreadDataPtr->ShaderParameters->Common_RandomSeed = RandomSeed;
+		NiagaraStatelessEmitterInstancePrivate::SetShaderParameterTransforms(EmitterTransforms, RenderThreadDataPtr->ShaderParameters.Get());
 
 		ENQUEUE_RENDER_COMMAND(FInitStatelessEmitter)(
 			[RenderThreadData=RenderThreadDataPtr.Get(), ComputeInterface = ParentSystemInstance->GetComputeDispatchInterface()](FRHICommandListImmediate& RHICmdList)
@@ -566,6 +575,7 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds)
 		{
 			ShaderParameters.Reset(WeakStatelessEmitter->AllocateShaderParameters(EmitterTransforms, RendererBindings));
 			ShaderParameters->Common_RandomSeed = RandomSeed;
+			NiagaraStatelessEmitterInstancePrivate::SetShaderParameterTransforms(EmitterTransforms, ShaderParameters.Get());
 		}
 
 		FNiagaraDataBuffer& DataBuffer = ParticleDataSet->BeginSimulate();
@@ -607,6 +617,7 @@ void FNiagaraStatelessEmitterInstance::UpdateSimulationData(float DeltaSeconds)
 		{
 			DataForRenderThread.ShaderParameters = WeakStatelessEmitter->AllocateShaderParameters(EmitterTransforms, RendererBindings);
 			DataForRenderThread.ShaderParameters->Common_RandomSeed = RandomSeed;
+			NiagaraStatelessEmitterInstancePrivate::SetShaderParameterTransforms(EmitterTransforms, DataForRenderThread.ShaderParameters);
 		}
 
 		if (bSpawnInfosDirty)

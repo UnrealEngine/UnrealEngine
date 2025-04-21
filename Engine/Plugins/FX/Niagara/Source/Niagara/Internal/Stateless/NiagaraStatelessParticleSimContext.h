@@ -50,6 +50,8 @@ public:
 	float GetDeltaTime() const { return DeltaTime; }
 	float GetInvDeltaTime() const { return InvDeltaTime; }
 
+	const FQuat4f& GetToSimulationRotation(ENiagaraCoordinateSpace SourceSpace) const;
+
 	// Get a pointer to required particle components
 	int32* GetParticleAlive() const { return static_cast<int32*>(RequiredComponents[int32(EParticleComponent::Alive)]); }
 	float* GetParticleLifetime() { return static_cast<float*>(RequiredComponents[int32(EParticleComponent::Lifetime)]); }

@@ -3,6 +3,7 @@
 #include "Stateless/NiagaraStatelessCommon.h"
 
 #include "Stateless/NiagaraStatelessEmitterTemplate.h"
+#include "NiagaraConstants.h"
 #include "NiagaraSystem.h"
 
 #include "UObject/UObjectIterator.h"
@@ -38,6 +39,13 @@ bool FNiagaraStatelessSpaceTransforms::UpdateTransforms(const FTransform3f& Loca
 	Transforms[LocalToWorldIndex] = LocalToWorld;
 	Transforms[WorldToLocalIndex] = LocalToWorld.Inverse();
 	return true;
+}
+
+const FTransform3f& FNiagaraStatelessSpaceTransforms::GetTransform(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace) const
+{
+	check(int(SourceSpace) >= 0 && int(SourceSpace) < TransformRemapSize && int(DestinationSpace) >= 0 && int(DestinationSpace) < TransformRemapSize);
+	const int8 i = TransformRemap[int(SourceSpace)][int(DestinationSpace)];
+	return i == INDEX_NONE ? FTransform3f::Identity : Transforms[i];
 }
 
 FQuat4f FNiagaraStatelessSpaceTransforms::TransformRotation(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FQuat4f Rotation) const

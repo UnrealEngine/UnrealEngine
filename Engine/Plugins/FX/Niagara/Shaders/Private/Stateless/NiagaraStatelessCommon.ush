@@ -25,11 +25,19 @@ bool IsValidComponent(int ComponentOffset)
 	return ComponentOffset != INVALID_COMPONENT;
 }
 
+float4				Common_ToSimulationRotations[3];
 uint				Common_OutputBufferStride;
 RWBuffer<float>		Common_FloatOutputBuffer;
 RWBuffer<int>		Common_IntOutputBuffer;
 Buffer<float>		Common_StaticFloatBuffer;
 Buffer<uint>		Common_ParameterBuffer;
+
+////////////////////////////////////////////////////////////////////////////////////
+
+float4 GetToSimulationRotation(int SourceSpace)
+{
+	return Common_ToSimulationRotations[SourceSpace];
+}
 
 ////////////////////////////////////////////////////////////////////////////////////
 

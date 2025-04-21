@@ -235,6 +235,13 @@ namespace NiagaraStateless
 		}
 	}
 
+	const FQuat4f& FParticleSimulationContext::GetToSimulationRotation(ENiagaraCoordinateSpace SourceSpace) const
+	{
+		using namespace NiagaraStateless;
+		const FCommonShaderParameters* CommonShaderParameters = reinterpret_cast<const FCommonShaderParameters*>(ShaderParametersData);
+		return CommonShaderParameters->Common_ToSimulationRotations[int(SourceSpace)];
+	}
+
 	uint32 FParticleSimulationContext::RandomUInt(uint32 iInstance, uint32 RandomSeedOffset) const
 	{
 		const uint32 UniqueIndex = uint32(GetParticleUniqueIndex()[iInstance]);

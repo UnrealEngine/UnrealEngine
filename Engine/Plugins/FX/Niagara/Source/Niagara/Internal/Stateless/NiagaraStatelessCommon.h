@@ -31,6 +31,7 @@ struct FNiagaraStatelessSpaceTransforms
 	
 	const FTransform3f& GetLocalToWorld() const { return Transforms[LocalToWorldIndex]; }
 	const FTransform3f& GetWorldToLocal() const { return Transforms[WorldToLocalIndex]; }
+	const FTransform3f& GetTransform(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace) const;
 
 	FQuat4f   TransformRotation(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FQuat4f Rotation) const;
 	FVector3f TransformPosition(ENiagaraCoordinateSpace SourceSpace, ENiagaraCoordinateSpace DestinationSpace, FVector3f Position) const;
