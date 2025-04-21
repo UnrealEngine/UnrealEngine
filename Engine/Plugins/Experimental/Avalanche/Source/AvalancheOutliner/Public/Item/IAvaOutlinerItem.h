@@ -90,7 +90,20 @@ public:
 	 * Adds another Child under this Item if such Item is supported.
 	 * Returns true if it did, false if it could not add it (e.g. item not supported).
 	 */
-	virtual bool AddChild(const FAvaOutlinerAddItemParams& InAddItemParams) = 0;
+	UE_DEPRECATED(5.6, "Use AddChildren instead")
+	virtual bool AddChild(const FAvaOutlinerAddItemParams& InAddItemParams) final
+	{
+		return AddChildren(InAddItemParams).Num() > 0;
+	}
+
+	/**
+	 * Adds the items in the add items struct under this item if such items are supported.
+	 * Returns the children that were successfully added
+	 */
+	virtual TArray<FAvaOutlinerItemPtr> AddChildren(const FAvaOutlinerAddItemParams& InAddItemParams) = 0;
+
+	/** Called when children have been added to this item */
+	virtual void OnChildrenAdded(TConstArrayView<FAvaOutlinerItemPtr> InAddedChildren, const FAvaOutlinerAddItemParams& InAddItemParams) {}
 
 	/**
 	 * Removes the given child from this Item if it was ever indeed a child.

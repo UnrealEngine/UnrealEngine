@@ -30,7 +30,7 @@ public:
 	virtual TArray<FAvaOutlinerItemPtr>& GetChildrenMutable() override { return Children; }
 	virtual bool IsSortable() const override { return false; }
 	virtual bool CanAddChild(const FAvaOutlinerItemPtr& InChild) const override;
-	virtual bool AddChild(const FAvaOutlinerAddItemParams& InAddItemParams) override;
+	virtual TArray<FAvaOutlinerItemPtr> AddChildren(const FAvaOutlinerAddItemParams& InAddItemParams) override;
 	virtual bool RemoveChild(const FAvaOutlinerRemoveItemParams& InRemoveItemParams) override;
 	virtual FAvaOutlinerItemPtr GetParent() const override { return ParentWeak.Pin(); }
 	virtual bool CanBeTopLevel() const override { return false; }
@@ -73,7 +73,14 @@ protected:
 	void RecalculateItemId();
 	
 	/** The actual implementation of putting the given Item under the Children array */
-	void AddChildChecked(const FAvaOutlinerAddItemParams& InAddItemParams);
+	UE_DEPRECATED(5.6, "Use AddChildrenInternal instead")
+	void AddChildChecked(const FAvaOutlinerAddItemParams& InAddItemParams)
+	{
+		AddChildrenInternal(InAddItemParams);
+	}
+
+	/** The actual implementation of putting the given Item under the Children array */
+	TArray<FAvaOutlinerItemPtr> AddChildrenInternal(const FAvaOutlinerAddItemParams& InAddItemParams);
 
 	/** The actual implementation of removing the given item from the Children array */
 	bool RemoveChildChecked(const FAvaOutlinerRemoveItemParams& InRemoveItemParams);

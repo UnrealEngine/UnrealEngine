@@ -73,10 +73,6 @@ void FAvaOutlinerActorDropHandler::MoveItems(EItemDropZone InDropZone, FAvaOutli
 		});
 
 	TSharedRef<FAvaOutliner> Outliner = StaticCastSharedRef<FAvaOutliner>(InTargetItem->GetOwnerOutliner());
-
-	for (const FAvaOutlinerItemPtr& Item : Items)
-	{
-		Params.Item = Item;
-		Outliner->EnqueueItemAction<FAvaOutlinerAddItem>(Params);
-	}
+	Params.Items = Items;
+	Outliner->EnqueueItemAction<FAvaOutlinerAddItem>(Params);
 }

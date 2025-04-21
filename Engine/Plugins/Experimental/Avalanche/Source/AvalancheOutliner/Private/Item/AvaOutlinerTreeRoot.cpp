@@ -49,37 +49,57 @@ void FAvaOutlinerTreeRoot::FindChildren(TArray<FAvaOutlinerItemPtr>& OutChildren
 
 bool FAvaOutlinerTreeRoot::CanAddChild(const FAvaOutlinerItemPtr& InChild) const
 {
-	return Super::CanAddChild(InChild)
-		&& InChild->CanBeTopLevel();
+	return Super::CanAddChild(InChild) && InChild->CanBeTopLevel();
 }
 
-bool FAvaOutlinerTreeRoot::AddChild(const FAvaOutlinerAddItemParams& InAddItemParams)
+TArray<FAvaOutlinerItemPtr> FAvaOutlinerTreeRoot::AddChildren(const FAvaOutlinerAddItemParams& InAddItemParams)
 {
-	// if current parent is the root, it means it's just rearranging
-	const bool bRearranging = InAddItemParams.Item.IsValid() && InAddItemParams.Item->GetParent().Get() == this;
+	/** Holds whether an item is spawned (true) or rearranged (false) */
+	TMap<FAvaOutlinerItemPtr, EAvaOutlinerHierarchyChangeType> HierarchyChangeTypeMap;
+	HierarchyChangeTypeMap.Reserve(InAddItemParams.Items.Num());
 
-	// Is it a new actor that we just spawned
-	const bool bSpawning = InAddItemParams.Item.IsValid() && !Children.Contains(InAddItemParams.Item);
-
-	const bool bResult = FAvaOutlinerItem::AddChild(InAddItemParams);
-
-	if ((bSpawning || bRearranging) && InAddItemParams.Item->IsA<FAvaOutlinerActor>())
+	// Store whether the item is being spawned or rearranged
+	for (const FAvaOutlinerItemPtr& Item : InAddItemParams.Items)
 	{
-		FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
-
-		UAvaOutlinerSubsystem* const OutlinerSubsystem = OutlinerPrivate.GetOutlinerSubsystem();
-		
-		AActor* const Actor = StaticCastSharedPtr<FAvaOutlinerActor>(InAddItemParams.Item)->GetActor();
-		
-		if (OutlinerSubsystem && Actor)
+		if (!Item.IsValid())
 		{
-			const EAvaOutlinerHierarchyChangeType Type = bSpawning ? EAvaOutlinerHierarchyChangeType::Attached : EAvaOutlinerHierarchyChangeType::Rearranged;
-			
-			OutlinerSubsystem->BroadcastActorHierarchyChanged(Actor, nullptr, Type);
+			continue;
+		}
+
+		// if current parent is the root, it means it's just rearranging
+		const bool bRearranging = Item->GetParent().Get() == this;
+
+		// Is it a new actor that we just spawned
+		const bool bSpawning = !Children.Contains(Item);
+
+		if (bRearranging || bSpawning)
+		{
+			HierarchyChangeTypeMap.Add(Item, bSpawning ? EAvaOutlinerHierarchyChangeType::Attached : EAvaOutlinerHierarchyChangeType::Rearranged);
 		}
 	}
-	
-	return bResult;
+
+	const TArray<FAvaOutlinerItemPtr> AddedChildren = FAvaOutlinerItem::AddChildren(InAddItemParams);
+
+	FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
+
+	if (UAvaOutlinerSubsystem* const OutlinerSubsystem = OutlinerPrivate.GetOutlinerSubsystem())
+	{
+		for (const FAvaOutlinerItemPtr& AddedChild : AddedChildren)
+		{
+			if (const EAvaOutlinerHierarchyChangeType* HierarchyChangeType = HierarchyChangeTypeMap.Find(AddedChild))
+			{
+				if (const FAvaOutlinerActor* ActorItem = AddedChild->CastTo<FAvaOutlinerActor>())
+				{
+					if (AActor* const Actor = ActorItem->GetActor())
+					{
+						OutlinerSubsystem->BroadcastActorHierarchyChanged(Actor, /*ParentActor*/nullptr, *HierarchyChangeType);
+					}
+				}
+			}
+		}
+	}
+
+	return AddedChildren;
 }
 
 bool FAvaOutlinerTreeRoot::IsAllowedInOutliner() const

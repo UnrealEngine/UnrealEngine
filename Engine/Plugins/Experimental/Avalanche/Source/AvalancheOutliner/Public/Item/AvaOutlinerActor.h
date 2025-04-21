@@ -20,7 +20,8 @@ public:
 	virtual void FindChildren(TArray<FAvaOutlinerItemPtr>& OutChildren, bool bRecursive) override;
 	virtual void GetItemProxies(TArray<TSharedPtr<FAvaOutlinerItemProxy>>& OutItemProxies) override;
 	virtual bool IsSortable() const override { return true; }
-	virtual bool AddChild(const FAvaOutlinerAddItemParams& InAddItemParams) override;
+	virtual bool CanAddChild(const FAvaOutlinerItemPtr& InChild) const override;
+	virtual void OnChildrenAdded(TConstArrayView<FAvaOutlinerItemPtr> InAddedChildren, const FAvaOutlinerAddItemParams& InAddItemParams) override;
 	virtual bool RemoveChild(const FAvaOutlinerRemoveItemParams& InRemoveItemParams) override;
 	virtual bool CanBeTopLevel() const override { return true; }
 	virtual bool IsAllowedInOutliner() const override;

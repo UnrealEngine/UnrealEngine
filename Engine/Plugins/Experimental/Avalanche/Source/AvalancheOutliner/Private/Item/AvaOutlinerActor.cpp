@@ -64,61 +64,67 @@ void FAvaOutlinerActor::GetItemProxies(TArray<TSharedPtr<FAvaOutlinerItemProxy>>
 	}
 }
 
-bool FAvaOutlinerActor::AddChild(const FAvaOutlinerAddItemParams& InAddItemParams)
+bool FAvaOutlinerActor::CanAddChild(const FAvaOutlinerItemPtr& InChild) const
 {
-	if (CanAddChild(InAddItemParams.Item))
-	{
-		// Only accept Items that are Actor Items
-		if (const FAvaOutlinerActor* const ActorItem = InAddItemParams.Item->CastTo<FAvaOutlinerActor>())
-		{
-			AddChildChecked(InAddItemParams);
-			
-			if (AActor* const ChildActor = ActorItem->GetActor())
-			{
-				AActor* const ParentActor = GetActor();
-				
-				USceneComponent* const ChildRoot  = ChildActor->GetRootComponent();
-				USceneComponent* const ParentRoot = ParentActor
-					? ParentActor->GetDefaultAttachComponent()
-					: nullptr;
-				
-				// Set Component Mobility to Moveable if ParentRoot isn't Static
-				if (ChildRoot && ChildRoot->Mobility == EComponentMobility::Static
-					&& ParentRoot && ParentRoot->Mobility != EComponentMobility::Static)
-				{
-					ChildRoot->SetMobility(ParentRoot->Mobility);
-				}
-				
-				EAvaOutlinerHierarchyChangeType ChangeType;
-				
-				if (ParentActor != ChildActor->GetAttachParentActor() && GUnrealEd->CanParentActors(ParentActor, ChildActor))
-				{
-					// Attachment is persisted on the child so modify both actors for Undo/Redo but do not mark the Parent package dirty
-					ChildActor->Modify();
-					ParentActor->Modify(false);
-					
-					// Snap to socket if a valid socket name was provided, otherwise attach without changing the relative transform
-					ChildRoot->AttachToComponent(ParentRoot
-						, InAddItemParams.AttachmentTransformRules.Get(FAttachmentTransformRules::KeepWorldTransform)
-						, NAME_None);
-					
-					ChangeType = EAvaOutlinerHierarchyChangeType::Attached;
-				}
-				else
-				{
-					ChangeType = EAvaOutlinerHierarchyChangeType::Rearranged;
-				}
+	// Super checks InChild.IsValid
+	return Super::CanAddChild(InChild) && InChild->IsA<FAvaOutlinerActor>();
+}
 
-				FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
-				if (UAvaOutlinerSubsystem* const OutlinerSubsystem = OutlinerPrivate.GetOutlinerSubsystem())
-				{
-					OutlinerSubsystem->BroadcastActorHierarchyChanged(ChildActor, ParentActor, ChangeType);
-				}
+void FAvaOutlinerActor::OnChildrenAdded(TConstArrayView<FAvaOutlinerItemPtr> InAddedChildren, const FAvaOutlinerAddItemParams& InAddItemParams)
+{
+	Super::OnChildrenAdded(InAddedChildren, InAddItemParams);
+
+	for (const FAvaOutlinerItemPtr& Item : InAddedChildren)
+	{
+		FAvaOutlinerActor* ActorItem = Item->CastTo<FAvaOutlinerActor>();
+		if (!ActorItem)
+		{
+			continue;
+		}
+
+		if (AActor* const ChildActor = ActorItem->GetActor())
+		{
+			AActor* const ParentActor = GetActor();
+
+			USceneComponent* const ChildRoot  = ChildActor->GetRootComponent();
+			USceneComponent* const ParentRoot = ParentActor
+				? ParentActor->GetDefaultAttachComponent()
+				: nullptr;
+
+			// Set Component Mobility to Moveable if ParentRoot isn't Static
+			if (ChildRoot && ChildRoot->Mobility == EComponentMobility::Static
+				&& ParentRoot && ParentRoot->Mobility != EComponentMobility::Static)
+			{
+				ChildRoot->SetMobility(ParentRoot->Mobility);
 			}
-			return true;
+
+			EAvaOutlinerHierarchyChangeType ChangeType;
+
+			if (ParentActor != ChildActor->GetAttachParentActor() && GUnrealEd->CanParentActors(ParentActor, ChildActor))
+			{
+				// Attachment is persisted on the child so modify both actors for Undo/Redo but do not mark the Parent package dirty
+				ChildActor->Modify();
+				ParentActor->Modify(false);
+
+				// Snap to socket if a valid socket name was provided, otherwise attach without changing the relative transform
+				ChildRoot->AttachToComponent(ParentRoot
+					, InAddItemParams.AttachmentTransformRules.Get(FAttachmentTransformRules::KeepWorldTransform)
+					, NAME_None);
+
+				ChangeType = EAvaOutlinerHierarchyChangeType::Attached;
+			}
+			else
+			{
+				ChangeType = EAvaOutlinerHierarchyChangeType::Rearranged;
+			}
+
+			FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
+			if (UAvaOutlinerSubsystem* const OutlinerSubsystem = OutlinerPrivate.GetOutlinerSubsystem())
+			{
+				OutlinerSubsystem->BroadcastActorHierarchyChanged(ChildActor, ParentActor, ChangeType);
+			}
 		}
 	}
-	return false;
 }
 
 bool FAvaOutlinerActor::RemoveChild(const FAvaOutlinerRemoveItemParams& InRemoveItemParams)

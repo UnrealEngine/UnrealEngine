@@ -57,38 +57,46 @@ void FAvaOutlinerComponent::GetItemProxies(TArray<TSharedPtr<FAvaOutlinerItemPro
 	}
 }
 
-bool FAvaOutlinerComponent::AddChild(const FAvaOutlinerAddItemParams& InAddItemParams)
+bool FAvaOutlinerComponent::CanAddChild(const FAvaOutlinerItemPtr& InChild) const
 {
-	if (CanAddChild(InAddItemParams.Item))
-	{
-		if (const FAvaOutlinerComponent* const ComponentItem = InAddItemParams.Item->CastTo<FAvaOutlinerComponent>())
-		{
-			AddChildChecked(InAddItemParams);
-			if (USceneComponent* const ChildComp = ComponentItem->GetComponent())
-			{
-				USceneComponent* const UnderlyingComponent = GetComponent();
-				USceneComponent* const AttachParent = ChildComp->GetAttachParent();
+	// Super checks InChild.IsValid
+	return Super::CanAddChild(InChild) && InChild->IsA<FAvaOutlinerComponent>();
+}
 
-				//Set Component Mobility to Moveable.
-				if (ChildComp && ChildComp->Mobility == EComponentMobility::Static
-					&& AttachParent && AttachParent->Mobility != EComponentMobility::Static)
-				{
-					ChildComp->SetMobility(AttachParent->Mobility);
-				}
-				
-				if (UnderlyingComponent && AttachParent != UnderlyingComponent)
-				{
-					if (AttachParent)
-					{
-						AttachParent->Modify();
-					}
-					ChildComp->AttachToComponent(UnderlyingComponent, FAttachmentTransformRules::KeepRelativeTransform, NAME_None);
-				}
+void FAvaOutlinerComponent::OnChildrenAdded(TConstArrayView<FAvaOutlinerItemPtr> InAddedChildren, const FAvaOutlinerAddItemParams& InAddItemParams)
+{
+	Super::OnChildrenAdded(InAddedChildren, InAddItemParams);
+
+	for (const FAvaOutlinerItemPtr& Item : InAddedChildren)
+	{
+		FAvaOutlinerComponent* ComponentItem = Item->CastTo<FAvaOutlinerComponent>();
+		if (!ComponentItem)
+		{
+			continue;
+		}
+
+		if (USceneComponent* const ChildComp = ComponentItem->GetComponent())
+		{
+			USceneComponent* const UnderlyingComponent = GetComponent();
+			USceneComponent* const AttachParent = ChildComp->GetAttachParent();
+
+			//Set Component Mobility to Moveable.
+			if (ChildComp && ChildComp->Mobility == EComponentMobility::Static
+				&& AttachParent && AttachParent->Mobility != EComponentMobility::Static)
+			{
+				ChildComp->SetMobility(AttachParent->Mobility);
 			}
-			return true;
+				
+			if (UnderlyingComponent && AttachParent != UnderlyingComponent)
+			{
+				if (AttachParent)
+				{
+					AttachParent->Modify();
+				}
+				ChildComp->AttachToComponent(UnderlyingComponent, FAttachmentTransformRules::KeepRelativeTransform, NAME_None);
+			}
 		}
 	}
-	return false;
 }
 
 bool FAvaOutlinerComponent::RemoveChild(const FAvaOutlinerRemoveItemParams& InRemoveItemParams)

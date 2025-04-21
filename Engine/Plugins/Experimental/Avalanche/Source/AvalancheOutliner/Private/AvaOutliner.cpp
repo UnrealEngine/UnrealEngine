@@ -596,7 +596,7 @@ void FAvaOutliner::OnActorsDuplicated(const TMap<AActor*, AActor*>& InDuplicateA
 		}
 
 		FAvaOutlinerItemPtr Item = FindOrAdd<FAvaOutlinerActor>(DuplicateActor);
-		Params.Item = Item;
+		Params.Items = { Item };
 		
 		if (FAvaOutlinerItemPtr* const FoundTemplateItem = DuplicateItemMap.Find(DuplicateActor))
 		{
@@ -659,7 +659,7 @@ void FAvaOutliner::GroupSelection(AActor* InGroupingActor, const TOptional<FAtta
 	if (bIsGroupingItemNew)
 	{
 		FAvaOutlinerAddItemParams AddGroupingItemParams;
-		AddGroupingItemParams.Item  = GroupingItem;
+		AddGroupingItemParams.Items = { GroupingItem };
 		AddGroupingItemParams.Flags = EAvaOutlinerAddItemFlags::AddChildren;
 
 		AddGroupingItemParams.AttachmentTransformRules = InTransformRules;
@@ -697,15 +697,9 @@ void FAvaOutliner::GroupSelection(AActor* InGroupingActor, const TOptional<FAtta
 	AddChildItemParams.SelectionFlags   = EAvaOutlinerItemSelectionFlags::AppendToCurrentSelection | EAvaOutlinerItemSelectionFlags::ScrollIntoView;
 
 	AddChildItemParams.AttachmentTransformRules = InTransformRules;
+	AddChildItemParams.Items = SelectedItems;
 
-	for (const FAvaOutlinerItemPtr& Item : SelectedItems)
-	{
-		if (Item.IsValid())
-		{
-			AddChildItemParams.Item = Item;
-			EnqueueItemAction<FAvaOutlinerAddItem>(AddChildItemParams);
-		}
-	}
+	EnqueueItemAction<FAvaOutlinerAddItem>(AddChildItemParams);
 }
 
 void FAvaOutliner::PostUndo(bool bSuccess)
@@ -1256,7 +1250,7 @@ void FAvaOutliner::OnActorSpawned(AActor* InActor)
 		if (CanProcessActorSpawn(InActor) && !FindItem(FAvaOutlinerItemId(InActor)))
 		{
 			FAvaOutlinerAddItemParams Params;
-			Params.Item             = FindOrAdd<FAvaOutlinerActor>(InActor);
+			Params.Items            = { FindOrAdd<FAvaOutlinerActor>(InActor) };
 			Params.RelativeItem     = nullptr;
 			Params.RelativeDropZone = TOptional<EItemDropZone>();
 			Params.Flags            = EAvaOutlinerAddItemFlags::AddChildren;

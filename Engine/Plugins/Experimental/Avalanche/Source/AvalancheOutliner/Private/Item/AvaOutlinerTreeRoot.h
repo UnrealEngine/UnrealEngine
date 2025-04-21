@@ -23,7 +23,7 @@ public:
 	//~ Begin IAvaOutlinerItem
 	virtual void FindChildren(TArray<FAvaOutlinerItemPtr>& OutChildren, bool bRecursive) override;
 	virtual bool CanAddChild(const FAvaOutlinerItemPtr& InChild) const override;
-	virtual bool AddChild(const FAvaOutlinerAddItemParams& InAddItemParams) override;
+	virtual TArray<FAvaOutlinerItemPtr> AddChildren(const FAvaOutlinerAddItemParams& InAddItemParams) override;
 	virtual bool IsAllowedInOutliner() const override;
 	virtual FText GetDisplayName() const override;
 	virtual FText GetClassName() const override;

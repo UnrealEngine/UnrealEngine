@@ -46,12 +46,6 @@ void FAvaOutlinerLevel::FindChildren(TArray<FAvaOutlinerItemPtr>& OutChildren, b
 	}
 }
 
-bool FAvaOutlinerLevel::AddChild(const FAvaOutlinerAddItemParams& InAddItemParams)
-{
-	// todo: handle actor being moved to this level item
-	return Super::AddChild(InAddItemParams);
-}
-
 bool FAvaOutlinerLevel::RemoveChild(const FAvaOutlinerRemoveItemParams& InRemoveItemParams)
 {
 	// todo: handle actor being moved from this level item

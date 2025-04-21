@@ -55,9 +55,9 @@ void FAvaOutlinerMaterialDesignerProxy::GetProxiedItems(const TSharedRef<IAvaOut
 					MaterialItem->SetParent(SharedThis(this));
 
 					FAvaOutlinerAddItemParams AddParams;
-					AddParams.Item = MaterialItem;
+					AddParams.Items.Add(MaterialItem);
 					AddParams.Flags = EAvaOutlinerAddItemFlags::None;
-					AddChild(AddParams);
+					AddChildren(AddParams);
 				}
 
 				// Check if it's already in the array

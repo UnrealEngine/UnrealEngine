@@ -18,7 +18,6 @@ public:
 
 	//~ Begin IAvaOutlinerItem
 	AVALANCHEOUTLINER_API virtual void FindChildren(TArray<FAvaOutlinerItemPtr>& OutChildren, bool bRecursive) override;
-	AVALANCHEOUTLINER_API virtual bool AddChild(const FAvaOutlinerAddItemParams& InAddItemParams) override;
 	AVALANCHEOUTLINER_API virtual bool RemoveChild(const FAvaOutlinerRemoveItemParams& InRemoveItemParams) override;
 	AVALANCHEOUTLINER_API virtual EAvaOutlinerItemViewMode GetSupportedViewModes(const FAvaOutlinerView& InOutlinerView) const override;
 	virtual bool CanBeTopLevel() const override { return true; }

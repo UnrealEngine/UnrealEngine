@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ItemActions/AvaOutlinerAddItem.h"
+#include "Algo/AllOf.h"
 #include "AvaOutliner.h"
 #include "Item/AvaOutlinerObject.h"
 #include "Item/AvaOutlinerTreeRoot.h"
@@ -20,76 +21,93 @@ bool FAvaOutlinerAddItem::ShouldTransact() const
 
 void FAvaOutlinerAddItem::Execute(FAvaOutliner& InOutliner)
 {
-	if (AddParams.Item.IsValid())
+	// Pre-pass on all items
+	for (const FAvaOutlinerItemPtr& ItemToAdd : AddParams.Items)
 	{
+		if (!ItemToAdd.IsValid())
+		{
+			continue;
+		}
+
 		//Try to Create Children on Find
 		if (EnumHasAnyFlags(AddParams.Flags, EAvaOutlinerAddItemFlags::AddChildren))
 		{
 			constexpr bool bRecursiveFind = true;
 			TArray<FAvaOutlinerItemPtr> Children;
-			AddParams.Item->FindValidChildren(Children, bRecursiveFind);
+			ItemToAdd->FindValidChildren(Children, bRecursiveFind);
 		}
 
-		const FAvaOutlinerItemPtr ParentItem = AddParams.Item->GetParent();
+		const FAvaOutlinerItemPtr ParentItem = ItemToAdd->GetParent();
 
 		//If this Array has elements in it, then we need to stop a Circular Dependency from forming
+		TArray<FAvaOutlinerItemPtr> PathToRelativeItem = ItemToAdd->FindPath({AddParams.RelativeItem});
+		if (!PathToRelativeItem.IsEmpty() && ParentItem.IsValid())
 		{
-			TArray<FAvaOutlinerItemPtr> PathToRelativeItem = AddParams.Item->FindPath({AddParams.RelativeItem});
-			if (PathToRelativeItem.Num() > 0 && ParentItem.IsValid())
-			{
-				FAvaOutlinerAddItemParams CircularSolverParams;
-				CircularSolverParams.Item                     = PathToRelativeItem[0];
-				CircularSolverParams.RelativeItem             = AddParams.Item;
-				CircularSolverParams.RelativeDropZone         = EItemDropZone::AboveItem;
-				CircularSolverParams.Flags                    = AddParams.Flags;
-				CircularSolverParams.AttachmentTransformRules = AddParams.AttachmentTransformRules;
+			FAvaOutlinerAddItemParams CircularSolverParams;
+			CircularSolverParams.Items                    = { PathToRelativeItem[0] };
+			CircularSolverParams.RelativeItem             = ItemToAdd;
+			CircularSolverParams.RelativeDropZone         = EItemDropZone::AboveItem;
+			CircularSolverParams.Flags                    = AddParams.Flags;
+			CircularSolverParams.AttachmentTransformRules = AddParams.AttachmentTransformRules;
 
-				ParentItem->AddChild(CircularSolverParams);
-			}
+			ParentItem->AddChildren(CircularSolverParams);
 		}
+	}
 
-		if (AddParams.RelativeItem.IsValid())
+	// Item parent where the items will be added to. Defaults to tree root
+	TSharedPtr<IAvaOutlinerItem> ItemParent = InOutliner.GetTreeRoot();
+
+	if (AddParams.RelativeItem.IsValid())
+	{
+		const TSharedPtr<IAvaOutlinerItem> RelativeItemParent = AddParams.RelativeItem->GetParent();
+
+		// If it's onto item, the Relative Item is going to be the Parent
+		if (!AddParams.RelativeDropZone.IsSet() || AddParams.RelativeDropZone == EItemDropZone::OntoItem)
 		{
-			const TSharedPtr<IAvaOutlinerItem> RelativeItemParent = AddParams.RelativeItem->GetParent();
+			auto IsParentRelativeItem =
+				[&RelativeItem = AddParams.RelativeItem](const FAvaOutlinerItemPtr& InItem)
+				{
+					return InItem.IsValid() && InItem->GetParent() == RelativeItem;
+				};
 
-			//If it's onto item, the Relative Item is going to be the Parent
-			if (!AddParams.RelativeDropZone.IsSet() || AddParams.RelativeDropZone == EItemDropZone::OntoItem)
+			// If adding onto the Relative Item is and relative item is the Current Parent of ALL the dragged items,
+			// detach item from item by adding these items below the parent
+			if (RelativeItemParent && Algo::AllOf(AddParams.Items, IsParentRelativeItem))
 			{
-				//If the Relative Item is Onto and it's the same as the Current Parent, shift Item up in the Hierarchy
-				//(as long as the parent is a valid one)
-				if (AddParams.RelativeItem == ParentItem && RelativeItemParent)
-				{
-					AddParams.RelativeDropZone = EItemDropZone::BelowItem;
-					RelativeItemParent->AddChild(AddParams);
-				}
-				else
-				{
-					AddParams.RelativeItem->AddChild(AddParams);
-				}
+				ItemParent = RelativeItemParent;
+				AddParams.RelativeDropZone = EItemDropZone::BelowItem;
 			}
-			//else we place it as a Sibling to the Relative Item
-			else if (RelativeItemParent)
-			{
-				RelativeItemParent->AddChild(AddParams);
-			}
-			//if no parent, then add it to the tree root
 			else
 			{
-				InOutliner.GetTreeRoot()->AddChild(AddParams);
+				ItemParent = AddParams.RelativeItem;
 			}
 		}
-		else
+		//else we place it as a Sibling to the Relative Item
+		else if (RelativeItemParent)
 		{
-			//If no Relative Item, add to tree root
-			InOutliner.GetTreeRoot()->AddChild(AddParams);
+			ItemParent = RelativeItemParent;
 		}
+	}
 
-		if (const FEditorModeTools* const ModeTools = InOutliner.GetModeTools())
+	// Item parent is defaulted to tree root which is guaranteed to be valid.
+	// And item parent can only be set to a valid item thereafter
+	check(ItemParent.IsValid());
+	const TArray<FAvaOutlinerItemPtr> AddedChildren = ItemParent->AddChildren(AddParams);
+
+	if (AddedChildren.IsEmpty())
+	{
+		return;
+	}
+
+	// Sync selection from mode tools and outliner
+	if (const FEditorModeTools* const ModeTools = InOutliner.GetModeTools())
+	{
+		const FAvaOutlinerScopedSelection ScopedSelection(*ModeTools, EAvaOutlinerScopedSelectionPurpose::Read);
+
+		for (const FAvaOutlinerItemPtr& AddedChild : AddedChildren)
 		{
-			const FAvaOutlinerScopedSelection ScopedSelection(*ModeTools, EAvaOutlinerScopedSelectionPurpose::Read);
-
-			const bool bSelectedInModeTools = AddParams.Item->IsSelected(ScopedSelection);
-			const bool bSelectedInOutliner  = InOutliner.GetSelectedItems().Contains(AddParams.Item);
+			const bool bSelectedInModeTools = AddedChild->IsSelected(ScopedSelection);
+			const bool bSelectedInOutliner  = InOutliner.GetSelectedItems().Contains(AddedChild);
 
 			// Update Selection if there's a discrepancy between the Mode Tools Selection & the Outliner View Selected Items
 			if (bSelectedInModeTools != bSelectedInOutliner)
@@ -108,21 +126,24 @@ void FAvaOutlinerAddItem::Execute(FAvaOutliner& InOutliner)
 				}
 			}
 		}
-
-		if (EnumHasAnyFlags(AddParams.Flags, EAvaOutlinerAddItemFlags::Select))
-		{
-			InOutliner.SelectItems({AddParams.Item}, AddParams.SelectionFlags);
-		}
-
-		InOutliner.SetOutlinerModified();
 	}
+
+	if (EnumHasAnyFlags(AddParams.Flags, EAvaOutlinerAddItemFlags::Select))
+	{
+		InOutliner.SelectItems(AddedChildren, AddParams.SelectionFlags);
+	}
+
+	InOutliner.SetOutlinerModified();
 }
 
 void FAvaOutlinerAddItem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bRecursive)
 {
-	if (AddParams.Item.IsValid())
+	for (const FAvaOutlinerItemPtr& Item : AddParams.Items)
 	{
-		AddParams.Item->OnObjectsReplaced(InReplacementMap, bRecursive);
+		if (Item.IsValid())
+		{
+			Item->OnObjectsReplaced(InReplacementMap, bRecursive);
+		}
 	}
 	if (AddParams.RelativeItem.IsValid())
 	{

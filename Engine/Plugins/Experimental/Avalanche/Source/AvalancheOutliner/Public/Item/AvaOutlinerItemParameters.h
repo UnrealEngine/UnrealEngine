@@ -22,20 +22,35 @@ ENUM_CLASS_FLAGS(EAvaOutlinerAddItemFlags);
 
 struct FAvaOutlinerAddItemParams
 {
-	FAvaOutlinerAddItemParams(const FAvaOutlinerItemPtr& InItem = nullptr
+	/** *Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAvaOutlinerAddItemParams() = default;
+	~FAvaOutlinerAddItemParams() = default;
+	FAvaOutlinerAddItemParams(const FAvaOutlinerAddItemParams&) = default;
+	FAvaOutlinerAddItemParams(FAvaOutlinerAddItemParams&&) = default;
+	FAvaOutlinerAddItemParams& operator=(const FAvaOutlinerAddItemParams&) = default;
+	FAvaOutlinerAddItemParams& operator=(FAvaOutlinerAddItemParams&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	explicit FAvaOutlinerAddItemParams(const FAvaOutlinerItemPtr& InItem
 			, EAvaOutlinerAddItemFlags InFlags            = EAvaOutlinerAddItemFlags::None
 			, const FAvaOutlinerItemPtr& InRelativeItem   = nullptr
 			, TOptional<EItemDropZone> InRelativeDropZone = TOptional<EItemDropZone>())
-		: Item(InItem)
-		, RelativeItem(InRelativeItem)
+		: RelativeItem(InRelativeItem)
 		, RelativeDropZone(InRelativeDropZone)
 		, Flags(InFlags)
-		, SelectionFlags(EAvaOutlinerItemSelectionFlags::None)
 	{
+		if (InItem.IsValid())
+		{
+			Items.Add(InItem);
+		}
 	}
 
-	/** The Item to Add */
+	UE_DEPRECATED(5.6, "Use 'Items' instead")
 	FAvaOutlinerItemPtr Item;
+
+	/** The items to add */
+	TArray<FAvaOutlinerItemPtr, TInlineAllocator<1>> Items;
 
 	/** The Item to use as base in where to place the Item */
 	FAvaOutlinerItemPtr RelativeItem;
@@ -44,10 +59,10 @@ struct FAvaOutlinerAddItemParams
 	TOptional<EItemDropZone> RelativeDropZone;
 
 	/** Some Extra Flags for what to do when Adding or After Adding the Items */
-	EAvaOutlinerAddItemFlags Flags;
+	EAvaOutlinerAddItemFlags Flags = EAvaOutlinerAddItemFlags::None;
 
 	/** Flags to Indicate how we should Select the Item. This only applies if bool bSelectItem is true */
-	EAvaOutlinerItemSelectionFlags SelectionFlags;
+	EAvaOutlinerItemSelectionFlags SelectionFlags = EAvaOutlinerItemSelectionFlags::None;
 
 	/** Optional Transform override Rule when Attaching Items */
 	TOptional<FAttachmentTransformRules> AttachmentTransformRules;

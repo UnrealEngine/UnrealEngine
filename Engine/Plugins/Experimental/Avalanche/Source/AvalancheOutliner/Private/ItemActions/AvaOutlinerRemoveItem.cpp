@@ -48,17 +48,17 @@ void FAvaOutlinerRemoveItem::Execute(FAvaOutliner& InOutliner)
 			ItemsToReparent.Append(Children);
 			while (ItemsToReparent.Num() > 0)
 			{
-				ReparentParams.Item = ItemsToReparent.Pop();
+				ReparentParams.Items = { ItemsToReparent.Pop() };
 
 				//Then Parent it to the Item's Parent.
 				//If we couldn't add the Child, then it means either the Child Item itself is invalid
 				//or the underlying info (e.g. object) is invalid (e.g. actor pending kill)
-				if (Parent->AddChild(ReparentParams) == false)
+				if (Parent->AddChildren(ReparentParams).IsEmpty())
 				{
 					//so try reparenting the children of this invalid child (since this invalid child will be removed)
-					if (ReparentParams.Item.IsValid())
+					if (ReparentParams.Items[0].IsValid())
 					{
-						ItemsToReparent.Append(ReparentParams.Item->GetChildren());
+						ItemsToReparent.Append(ReparentParams.Items[0]->GetChildren());
 					}
 				}
 			}

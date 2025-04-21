@@ -205,7 +205,11 @@ void FAvaOutlinerExtension::OnPasteActors(FStringView InPastedData, TConstArrayV
 	TMap<AActor*, AActor*> DuplicatedActors = FAvaEditorPastedActor::BuildDuplicatedActorMap(InPastedActors);
 
 	AvaOutliner->SetIgnoreNotify(FAvaOutlinerExtension::NotifyFlags, /*bIgnore*/false);
+
+	// Process pasted actors that had a source (i.e. deemed a duplicate operation)
 	AvaOutliner->OnActorsDuplicated(DuplicatedActors);
+
+	// Process the rest of the pasted actors that did not have a source
 	AvaOutliner->OnActorsPasted(InPastedData, PastedActors);
 }
 

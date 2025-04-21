@@ -163,14 +163,9 @@ bool FAvaOutlinerItem::CanAddChild(const FAvaOutlinerItemPtr& InChild) const
 	return InChild.IsValid();
 }
 
-bool FAvaOutlinerItem::AddChild(const FAvaOutlinerAddItemParams& InAddItemParams)
+TArray<FAvaOutlinerItemPtr> FAvaOutlinerItem::AddChildren(const FAvaOutlinerAddItemParams& InAddItemParams)
 {
-	if (CanAddChild(InAddItemParams.Item))
-	{
-		AddChildChecked(InAddItemParams);
-		return true;
-	}
-	return false;
+	return AddChildrenInternal(InAddItemParams);
 }
 
 bool FAvaOutlinerItem::RemoveChild(const FAvaOutlinerRemoveItemParams& InRemoveItemParams)
@@ -302,22 +297,32 @@ void FAvaOutlinerItem::RecalculateItemId()
 	OutlinerPrivate.NotifyItemIdChanged(OldItemId, SharedThis(this));
 }
 
-void FAvaOutlinerItem::AddChildChecked(const FAvaOutlinerAddItemParams& InAddItemParams)
+TArray<FAvaOutlinerItemPtr> FAvaOutlinerItem::AddChildrenInternal(const FAvaOutlinerAddItemParams& InAddItemParams)
 {
-	if (const FAvaOutlinerItemPtr OldParent = InAddItemParams.Item->GetParent())
-	{
-		// if we are adding the child and the old parent is this,
-		// then it means we're just rearranging, only remove from array
-		if (OldParent.Get() == this)
+	// Remove all items that can't be added as children
+	TArray<FAvaOutlinerItemPtr> ChildrenToAdd(InAddItemParams.Items);
+	ChildrenToAdd.RemoveAll(
+		[This=this](const FAvaOutlinerItemPtr& Item)
 		{
-			Children.Remove(InAddItemParams.Item);
-		}
-		else
-		{
-			FAvaOutlinerRemoveItemParams RemoveParams(InAddItemParams.Item);
-			RemoveParams.DetachmentTransformRules = UE::AvaOutliner::Private::GetDetachmentRulesFromAttachmentRules(InAddItemParams.AttachmentTransformRules);
+			return !This->CanAddChild(Item);
+		});
 
-			OldParent->RemoveChild(RemoveParams);
+	for (const FAvaOutlinerItemPtr& Item : ChildrenToAdd)
+	{
+		if (const FAvaOutlinerItemPtr OldParent = Item->GetParent())
+		{
+			// if we are adding the child and the old parent is this,
+			// then it means we're just rearranging, only remove from array
+			if (OldParent.Get() == this)
+			{
+				Children.Remove(Item);
+			}
+			else
+			{
+				FAvaOutlinerRemoveItemParams RemoveParams(Item);
+				RemoveParams.DetachmentTransformRules = UE::AvaOutliner::Private::GetDetachmentRulesFromAttachmentRules(InAddItemParams.AttachmentTransformRules);
+				OldParent->RemoveChild(RemoveParams);
+			}
 		}
 	}
 
@@ -330,19 +335,26 @@ void FAvaOutlinerItem::AddChildChecked(const FAvaOutlinerAddItemParams& InAddIte
 				? RelativeItemIndex + 1
 				: RelativeItemIndex;
 
-			Children.EmplaceAt(TargetIndex, InAddItemParams.Item);
+			Children.Insert(ChildrenToAdd, TargetIndex);
 		}
 		else
 		{
-			Children.Emplace(InAddItemParams.Item);
+			Children.Append(ChildrenToAdd);
 		}
 	}
 	else
 	{
-		Children.Emplace(InAddItemParams.Item);
+		Children.Append(ChildrenToAdd);
 	}
 
-	InAddItemParams.Item->SetParent(SharedThis(this));
+	// Update Parents
+	for (const FAvaOutlinerItemPtr& Item : ChildrenToAdd)
+	{
+		Item->SetParent(SharedThis(this));
+	}
+
+	OnChildrenAdded(ChildrenToAdd, InAddItemParams);
+	return ChildrenToAdd;
 }
 
 bool FAvaOutlinerItem::RemoveChildChecked(const FAvaOutlinerRemoveItemParams& InRemoveItemParams)
@@ -368,7 +380,7 @@ void FAvaOutlinerItem::HandleNewSortableChildren(TArray<FAvaOutlinerItemPtr> InS
 	FAvaOutlinerAddItemParams AddItemParams;
 	for (const FAvaOutlinerItemPtr& NewChild : InSortableChildren)
 	{
-		AddItemParams.Item = NewChild;
+		AddItemParams.Items = { NewChild };
 
 		const FAvaSceneTreeNode* const TreeNode = SceneTree
 			? SceneTree->FindTreeNode(FAvaOutliner::MakeSceneItemFromOutlinerItem(NewChild))
@@ -387,7 +399,7 @@ void FAvaOutlinerItem::HandleNewSortableChildren(TArray<FAvaOutlinerItemPtr> InS
 			AddItemParams.RelativeDropZone = EItemDropZone::BelowItem;
 		}
 
-		AddChild(AddItemParams);
+		AddChildren(AddItemParams);
 	}
 }
 
@@ -405,7 +417,6 @@ FReply FAvaOutlinerItem::CreateItemsFromAssetDrop(const TSharedPtr<FAssetDragDro
 
 		bool bTransacting = false;
 		int32 TransactionIndex = INDEX_NONE;
-		int32 ItemsAdded  = 0;
 
 		const TArray<FAssetData>& Assets = AssetDragDropOp->GetAssets();
 
@@ -440,33 +451,34 @@ FReply FAvaOutlinerItem::CreateItemsFromAssetDrop(const TSharedPtr<FAssetDragDro
 					, Outliner.GetProvider().GetOutlinerDefaultActorSpawnTransform()
 					, SpawnParams))
 				{
-					++ItemsAdded;
-
 					SpawnedActor->InvalidateLightingCache();
 					SpawnedActor->PostEditChange();
 					SpawnedActor->MarkPackageDirty();
 
 					ULevel::LevelDirtiedEvent.Broadcast();
 
-					AddChildParams.Item = Outliner.FindOrAdd<FAvaOutlinerActor>(SpawnedActor);
-					if (ItemsAdded > 1)
+					AddChildParams.Items.Add(Outliner.FindOrAdd<FAvaOutlinerActor>(SpawnedActor));
+					if (AddChildParams.Items.Num() > 1)
 					{
 						// When there is more than 1 item being added, start appending to Selection Instead
 						AddChildParams.SelectionFlags |= EAvaOutlinerItemSelectionFlags::AppendToCurrentSelection;
 					}
-
-					FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
-					OutlinerPrivate.EnqueueItemAction<FAvaOutlinerAddItem>(AddChildParams);
 				}
 
 				Outliner.SetIgnoreNotify(EAvaOutlinerIgnoreNotifyFlags::Spawn, false);
 			}
 		}
 
+		if (!AddChildParams.Items.IsEmpty())
+		{
+			FAvaOutliner& OutlinerPrivate = static_cast<FAvaOutliner&>(Outliner);
+			OutlinerPrivate.EnqueueItemAction<FAvaOutlinerAddItem>(AddChildParams);
+		}
+
 		if (bTransacting)
 		{
 			// Likely: Items have been added if Transaction Started is true
-			if (ItemsAdded > 0)
+			if (!AddChildParams.Items.IsEmpty())
 			{
 				// Refresh here so that there's no delay between Spawn and Acknowledgement
 				Outliner.Refresh();
