@@ -67,7 +67,7 @@ float VerseHangThreshold()
 	return GVerseHangDetectionThresholdSeconds;
 }
 
-static bool InternalIsComputationLimitExceeded(const double StartTime)
+bool IsComputationLimitExceeded(const double StartTime)
 {
 	if (StartTime == 0.0f)
 	{
@@ -79,30 +79,6 @@ static bool InternalIsComputationLimitExceeded(const double StartTime)
 	{
 		return false;
 	}
-	return true;
-}
-
-bool IsComputationLimitExceeded(const double StartTime)
-{
-	if (!InternalIsComputationLimitExceeded(StartTime))
-	{
-		return false;
-	}
-
-#if !WITH_VERSE_VM
-	// If we are not allowed to retry without AutoRTFM, then just bail now.
-	if (AutoRTFM::ForTheRuntime::GetInternalAbortAction() != AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Retry)
-	{
-		return true;
-	}
-
-	if (AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
-	{
-		ensureMsgf(false, TEXT("Verse computation limit would have been exceeded with AutoRTFM enabled, so disabling AutoRTFM from now on to see if that helps."));
-		return !AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
-	}
-#endif // !WITH_VERSE_VM
-
 	return true;
 }
 

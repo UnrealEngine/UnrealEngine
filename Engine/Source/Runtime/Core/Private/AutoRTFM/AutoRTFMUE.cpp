@@ -136,7 +136,7 @@ static FAutoConsoleVariable CVarAutoRTFMInternalAbortAction(
 	TEXT("If true when we hit an AutoRTFM issue assert over ensuring"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		FString Value = Variable->GetString();
+		FString Value = Variable->GetString().ToLower();
 		if (Value == "default")
 		{
 			return;
@@ -146,17 +146,12 @@ static FAutoConsoleVariable CVarAutoRTFMInternalAbortAction(
 			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash);
 			return;
 		}
-		if (Value == "retry")
-		{
-			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Retry);
-			return;
-		}
 		if (Value == "abort")
 		{
 			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
 			return;
 		}
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMInternalAbortAction' CVar was set to '%s' which is not one of 'Crash', 'Retry', or 'Abort'!"), *Value);
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMInternalAbortAction' CVar was set to '%s' which is not one of 'Crash' or 'Abort'!"), *Value);
 
 	})
 );

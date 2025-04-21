@@ -1009,21 +1009,3 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 		});
 	}
 }
-
-TEST_CASE("Abort.FallbackToNonAutoRTFM")
-{
-	AutoRTFM::Testing::FEnabledStateResetterScoped Scoped0(AutoRTFM::ForTheRuntime::AutoRTFM_OverriddenEnabled);
-	AutoRTFMTestUtils::FScopedInternalAbortAction Scoped1(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Retry);
-	AutoRTFMTestUtils::FScopedEnsureOnInternalAbort Scoped2(false);
-	AutoRTFMTestUtils::FScopedRetry Scoped3(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry);
-
-	std::atomic_int Wow = 0;
-	AutoRTFM::Testing::Commit([&]
-	{
-		// This will fail in AutoRTFM, but re-run without it!
-		Wow += 42;
-	});
-
-	REQUIRE(!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled());
-	REQUIRE(Wow == 42);
-}

@@ -1243,9 +1243,6 @@ namespace ForTheRuntime
 		// Crash the process if we hit an internal AutoRTFM abort.
 		Crash = 0,
 
-		// Retry without AutoRTFM enabled if we hit an internal AutoRTFM abort.
-		Retry,
-
 		// Just do a normal transaction abort and let the runtime recover (used to test aborting codepaths).
 		Abort,
 	};
