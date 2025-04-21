@@ -357,8 +357,9 @@ public:
 	UE_DEPRECATED(5.5, "This function has been renamed into 'RegenerateLevelSequence', which better describes what it does")
 	USDSTAGE_API void ReloadAnimations();
 
-	// Creates new ULevelSequence assets for the root layer and sublayers
-	USDSTAGE_API void RegenerateLevelSequence();
+	// Creates new ULevelSequence assets for the root layer and sublayers.
+	// If we already had a previous LevelSequence opened, we will close its Sequencer and return true
+	USDSTAGE_API bool RegenerateLevelSequence();
 
 	/**
 	 * Fills in the current LevelSequences with animations for the prims of the opened stage.
@@ -367,6 +368,8 @@ public:
 	 * current LevelSequence, adding/removing tracks and bindings as needed.
 	 */
 	USDSTAGE_API void RepopulateLevelSequence();
+
+	USDSTAGE_API void OpenLevelSequence();
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "The FUsdInfoCache struct is deprecated in favor of the UUsdInfoCache and UUsdPrimLinkCache, referenced via UPROPERTYs")
