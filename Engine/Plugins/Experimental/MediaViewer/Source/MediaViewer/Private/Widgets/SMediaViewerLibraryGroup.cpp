@@ -229,6 +229,11 @@ bool SMediaViewerLibraryGroup::CanAcceptLibraryItem(const IMediaViewerLibrary::F
 		return false;
 	}
 
+	if (GroupId == Library->GetHistoryGroupId())
+	{
+		return false;
+	}
+
 	if (!Library->CanDragDropGroup(GroupId))
 	{
 		return false;
@@ -254,11 +259,23 @@ void SMediaViewerLibraryGroup::OnLibraryItemDropped(const IMediaViewerLibrary::F
 
 	if (GroupId == InDroppedGroupItem.GroupId)
 	{
-		LibraryWeak.Pin()->MoveItemWithinGroup(InDroppedGroupItem, Library->GetGroup(GroupId)->GetItems().Num());
+		Library->MoveItemWithinGroup(InDroppedGroupItem, Library->GetGroup(GroupId)->GetItems().Num());
+	}
+	else if (InDroppedGroupItem.GroupId != Library->GetHistoryGroupId())
+	{
+		Library->MoveItemToGroup(InDroppedGroupItem, GroupId);
 	}
 	else
 	{
-		LibraryWeak.Pin()->MoveItemToGroup(InDroppedGroupItem, GroupId);
+		if (TSharedPtr<FMediaViewerLibraryItem> Item = Library->GetItem(InDroppedGroupItem.ItemId))
+		{
+			if (TSharedPtr<FMediaViewerLibraryGroup> CurrentGroup = Library->GetItemGroup(InDroppedGroupItem.ItemId))
+			{
+				CurrentGroup->RemoveItem(InDroppedGroupItem.ItemId);
+			}
+
+			Library->AddItemToGroup(Item.ToSharedRef(), GroupId);
+		}
 	}
 }
 

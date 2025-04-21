@@ -116,6 +116,13 @@ public:
 	virtual TSharedPtr<FMediaViewerLibraryItem> GetItem(const FGuid& InItemId) const = 0;
 
 	/**
+	 * Finds the first group containing the given Item Id.
+	 * @param InItemId The unique identifier of the item.
+	 * @return The group containing the item or null.
+	 */
+	virtual TSharedPtr<FMediaViewerLibraryGroup> GetItemGroup(const FGuid& InItemId) const = 0;
+
+	/**
 	 * Adds an item to the Library without place it in a group
 	 * @param InNewItem Data for the item that is being added.
 	 */

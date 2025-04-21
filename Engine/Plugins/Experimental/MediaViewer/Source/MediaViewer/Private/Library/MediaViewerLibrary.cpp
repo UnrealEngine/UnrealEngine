@@ -31,11 +31,11 @@ const FGuid& FMediaViewerLibrary::GetHistoryGroupId() const
 FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
 {
 	const FText DefaultTitle = InArgs.DefaultGroupName.IsEmpty()
-		? LOCTEXT("DefaultGroup", "Default")
+		? LOCTEXT("DefaultGroup", "Saved")
 		: InArgs.DefaultGroupName;
 
 	const FText DefaultToolTip = InArgs.DefaultGroupToolTip.IsEmpty()
-		? LOCTEXT("DefaultGroupTooltip", "The default group.")
+		? LOCTEXT("DefaultGroupTooltip", "Saved items.")
 		: InArgs.DefaultGroupToolTip;
 
 	Groups.Add(MakeShared<FMediaViewerLibraryGroup>(
@@ -55,11 +55,6 @@ FMediaViewerLibrary::FMediaViewerLibrary(const FArgs& InArgs)
 
 bool FMediaViewerLibrary::CanDragDropGroup(const FGuid& InGroupId) const
 {
-	if (InGroupId == GetHistoryGroupId())
-	{
-		return false;
-	}
-
 	TSharedPtr<FMediaViewerLibraryGroup> Group = GetGroup(InGroupId);
 
 	return Group.IsValid() && !Group->IsDynamic();
@@ -69,7 +64,7 @@ bool FMediaViewerLibrary::CanDragDropItem(const FGroupItem& InItem) const
 {
 	TSharedPtr<FMediaViewerLibraryGroup> Group = GetGroup(InItem.GroupId);
 
-	return Group.IsValid() && !Group->IsDynamic() && Group->GetId() != GetHistoryGroupId();
+	return Group.IsValid() && !Group->IsDynamic();
 }
 
 const TArray<TSharedRef<const FMediaViewerLibraryGroup>>& FMediaViewerLibrary::GetGroups() const
@@ -174,6 +169,24 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaViewerLibrary::GetItem(const FGuid& In
 	return nullptr;
 }
 
+TSharedPtr<FMediaViewerLibraryGroup> FMediaViewerLibrary::GetItemGroup(const FGuid& InItemId) const
+{
+	for (const TSharedRef<FMediaViewerLibraryGroup>& Group : Groups)
+	{
+		if (Group->GetId() == GetHistoryGroupId())
+		{
+			continue;
+		}
+
+		if (Group->ContainsItem(InItemId))
+		{
+			return Group;
+		}
+	}
+
+	return nullptr;
+}
+
 bool FMediaViewerLibrary::AddItem(const TSharedRef<FMediaViewerLibraryItem>& InNewItem)
 {
 	const FGuid& ItemId = InNewItem->GetId();
@@ -192,7 +205,7 @@ bool FMediaViewerLibrary::AddItemToGroup(const TSharedRef<FMediaViewerLibraryIte
 {
 	const FGuid& ItemId = InNewItem->GetId();
 
-	if (Items.Contains(ItemId))
+	if (GetItemGroup(InNewItem->GetId()).IsValid())
 	{
 		return false;
 	}
@@ -227,7 +240,7 @@ bool FMediaViewerLibrary::AddItemBelowItem(const TSharedRef<FMediaViewerLibraryI
 		return false;
 	}
 
-	if (Items.Contains(ItemId))
+	if (GetItemGroup(InNewItem->GetId()).IsValid())
 	{
 		return false;
 	}

@@ -334,6 +334,11 @@ bool SMediaViewerLibraryItem::CanAcceptLibraryItem(const IMediaViewerLibrary::FG
 		return false;
 	}
 
+	if (GroupItem.GroupId == Library->GetHistoryGroupId())
+	{
+		return false;
+	}
+
 	if (!Library->CanDragDropGroup(GroupItem.GroupId))
 	{
 		return false;
@@ -358,7 +363,7 @@ bool SMediaViewerLibraryItem::CanAcceptLibraryItem(const IMediaViewerLibrary::FG
 		return false;
 	}
 
-	return MyGroup->ContainsItem(GroupItem.ItemId);
+	return MyGroup->GetId() != Library->GetHistoryGroupId();
 }
 
 void SMediaViewerLibraryItem::OnLibraryItemDropped(const IMediaViewerLibrary::FGroupItem& InDroppedGroupItem) const
@@ -373,6 +378,7 @@ void SMediaViewerLibraryItem::OnLibraryItemDropped(const IMediaViewerLibrary::FG
 	TSharedPtr<FMediaViewerLibraryGroup> MyGroup = Library->GetGroup(GroupItem.GroupId);
 	const int32 MyGroupIndex = MyGroup->FindItemIndex(GroupItem.ItemId);
 
+
 	if (InDroppedGroupItem.GroupId == GroupItem.GroupId)
 	{
 		Library->MoveItemWithinGroup(
@@ -382,10 +388,25 @@ void SMediaViewerLibraryItem::OnLibraryItemDropped(const IMediaViewerLibrary::FG
 				: MyGroupIndex + 1
 		);
 	}
-	else
+	else if (InDroppedGroupItem.GroupId != Library->GetHistoryGroupId())
 	{
 		Library->MoveItemToGroup(
 			InDroppedGroupItem,
+			GroupItem.GroupId,
+			ItemDropZone.Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
+				? MyGroupIndex
+				: MyGroupIndex + 1
+		);
+	}
+	else
+	{
+		if (TSharedPtr<FMediaViewerLibraryGroup> CurrentGroup = Library->GetItemGroup(InDroppedGroupItem.ItemId))
+		{
+			CurrentGroup->RemoveItem(InDroppedGroupItem.ItemId);
+		}
+
+		Library->AddItemToGroup(
+			Library->GetItem(InDroppedGroupItem.ItemId).ToSharedRef(),
 			GroupItem.GroupId,
 			ItemDropZone.Get(EItemDropZone::OntoItem) == EItemDropZone::AboveItem
 				? MyGroupIndex
