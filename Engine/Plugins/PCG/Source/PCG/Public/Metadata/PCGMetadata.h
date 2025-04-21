@@ -147,9 +147,12 @@ public:
 	/** Unparents current metadata by flattening the attributes (values, entries, etc.) */
 	void FlattenImpl();
 
-	/** Unparents current metadata, flatten attribute and only keep the entries specified. Return true if something has changed and keys needs be updated. */
+	UE_DEPRECATED(5.6, "Use the version with the mapping")
 	bool FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep);
 
+	/** Unparents current metadata, flatten attribute and only keep the entries specified. Return true if something has changed and keys needs be updated. */
+	bool FlattenAndCompress(const TMap<FPCGMetadataDomainID, TArrayView<const PCGMetadataEntryKey>>& InEntryKeysToKeepMapping);
+	
 	// TODO: Will be moved at the end of the class before commit, as they are functions planned to be deprecated.
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	UPARAM(DisplayName = "Metadata") UPCGMetadata* CreateInteger32Attribute(FName AttributeName, int32 DefaultValue, bool bAllowsInterpolation, bool bOverrideParent = true);

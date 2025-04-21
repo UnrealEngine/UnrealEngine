@@ -99,7 +99,7 @@ public:
 		Parent = nullptr;
 	}
 
-	virtual void FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep) override
+	virtual void FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep) override
 	{
 		// No entries, we can just delete everything in the attribute.
 		if (InEntryKeysToKeep.IsEmpty())

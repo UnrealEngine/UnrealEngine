@@ -726,7 +726,33 @@ bool UPCGMetadata::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntry
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::FlattenAndCompress);
 	
-	ForEachValidUniqueMetadataDomain([&InEntryKeysToKeep](const FPCGMetadataDomainID& DomainID, FPCGMetadataDomain& MetadataDomain) { MetadataDomain.FlattenAndCompress(InEntryKeysToKeep);});
+	ForEachValidUniqueMetadataDomain([&InEntryKeysToKeep](const FPCGMetadataDomainID& DomainID, FPCGMetadataDomain& MetadataDomain){ MetadataDomain.FlattenAndCompress(InEntryKeysToKeep); });
+
+	Parent = nullptr;
+	return true;
+}
+
+bool UPCGMetadata::FlattenAndCompress(const TMap<FPCGMetadataDomainID, TArrayView<const PCGMetadataEntryKey>>& InEntryKeysToKeepMapping)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadata::FlattenAndCompress);
+	
+	ForEachValidUniqueMetadataDomain([this, &InEntryKeysToKeepMapping](const FPCGMetadataDomainID& DomainID, FPCGMetadataDomain& MetadataDomain)
+	{
+		const TArrayView<const PCGMetadataEntryKey>* EntryKeysToKeep = InEntryKeysToKeepMapping.Find(MetadataDomain.GetDomainID());
+		if (!EntryKeysToKeep && MetadataDomain.GetDomainID() == DefaultDomain)
+		{
+			EntryKeysToKeep = InEntryKeysToKeepMapping.Find(PCGMetadataDomainID::Default);
+		}
+		
+		if (EntryKeysToKeep)
+		{
+			MetadataDomain.FlattenAndCompress(*EntryKeysToKeep);
+		}
+		else
+		{
+			MetadataDomain.FlattenImpl();
+		}
+	});
 
 	Parent = nullptr;
 	return true;

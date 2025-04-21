@@ -36,7 +36,7 @@ public:
 	/** Unparents current attribute by flattening the values, entries, etc. */
 	virtual void Flatten() = 0;
 	/** Unparents current attribute by flattening the values, entries, etc while only keeping the entries referenced in InEntryKeysToKeep. There must be NO invalid entry keys. */
-	virtual void FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep) = 0;
+	virtual void FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep) = 0;
 
 	/** Remove all entries, values and parenting. */
 	virtual void Reset() = 0;

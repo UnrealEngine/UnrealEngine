@@ -1332,8 +1332,9 @@ void UPCGBasePointData::Flatten()
 		}
 	}
 
-	// Then flatten and compress the Metadata for all invalid entry keys. Return true if something changed.
-	if (Metadata->FlattenAndCompress(EntryKeys))
+	// Then flatten and compress the Metadata for all valid entry keys. Return true if something changed.
+	// For the data domain, it will do a normal flatten.
+	if (Metadata->FlattenAndCompress({{PCGMetadataDomainID::Elements, EntryKeys}}))
 	{
 		Modify();
 				

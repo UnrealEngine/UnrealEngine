@@ -87,7 +87,7 @@ public:
 	void FlattenImpl();
 
 	/** Unparents current metadata, flatten attribute and only keep the entries specified. Return true if something has changed and keys needs be updated. */
-	bool FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep);
+	bool FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep);
 
 	/** Creates an attribute given a property.
 	* @param AttributeName: Target attribute to create

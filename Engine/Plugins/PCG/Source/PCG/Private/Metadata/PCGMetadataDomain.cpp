@@ -574,7 +574,7 @@ void FPCGMetadataDomain::FlattenImpl()
 	ItemKeyOffset = 0;
 }
 
-bool FPCGMetadataDomain::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& InEntryKeysToKeep)
+bool FPCGMetadataDomain::FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSubMetadata::FlattenAndCompress);
 
@@ -584,19 +584,27 @@ bool FPCGMetadataDomain::FlattenAndCompress(const TArray<PCGMetadataEntryKey>& I
 		return false;
 	}
 
+	TArrayView<const PCGMetadataEntryKey> EntryKeysToKeep = InEntryKeysToKeep;
+		
+	if (InEntryKeysToKeep.Num() > 1 && !SupportsMultiEntries())
+	{
+		EntryKeysToKeep = InEntryKeysToKeep.Left(1);
+		UE_LOG(LogPCG, Warning, TEXT("Tried to flatten and compress a domain '%ls', which doesn't support multiple entries, with %d entries to keep. Will only keep the first one."), *DomainID.DebugName.ToString(), InEntryKeysToKeep.Num());
+	}
+
 	AttributeLock.WriteLock();
 	for (auto& AttributePair : Attributes)
 	{
 		FPCGMetadataAttributeBase* Attribute = AttributePair.Value;
 		check(Attribute);
 
-		Attribute->FlattenAndCompress(InEntryKeysToKeep);
+		Attribute->FlattenAndCompress(EntryKeysToKeep);
 	}
 	AttributeLock.WriteUnlock();
 
 	Parent = nullptr;
 	ParentKeys.Reset();
-	ParentKeys.Init(PCGInvalidEntryKey, InEntryKeysToKeep.Num());
+	ParentKeys.Init(PCGInvalidEntryKey, EntryKeysToKeep.Num());
 	ItemKeyOffset = 0;
 
 	return true;
