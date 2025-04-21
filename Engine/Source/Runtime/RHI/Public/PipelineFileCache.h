@@ -362,7 +362,7 @@ public:
 	/**
 	 * Event signature for being notified that a new PSO has been logged
 	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FPipelineStateLoggedEvent, FPipelineCacheFileFormatPSO&);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPipelineStateLoggedEvent, const FPipelineCacheFileFormatPSO&);
 
 	/**
 	 * Gets the event delegate to register for pipeline state logging events.

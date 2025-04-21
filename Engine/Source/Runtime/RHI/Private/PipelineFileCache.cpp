@@ -3546,11 +3546,11 @@ void FPipelineFileCacheManager::BroadcastNewPSOsDelegate()
 	if (!PSOs.IsEmpty() && ReportNewPSOs())
 	{
 		// It's not safe to touch UObjects-based delegates from the render thread.
-		ExecuteOnGameThread(TEXT("OnPipelineStateLoggedBroadcastGT"), [PSOs = MoveTemp(PSOs)]() mutable
+		ExecuteOnGameThread(TEXT("OnPipelineStateLoggedBroadcastGT"), [InPSOs = MoveTemp(PSOs)]()
 		{
 			if (PSOLoggedEvent.IsBound())
 			{
-				for (FPipelineCacheFileFormatPSO& PSO : PSOs)
+				for (const FPipelineCacheFileFormatPSO& PSO : InPSOs)
 				{
 					PSOLoggedEvent.Broadcast(PSO);
 				}
