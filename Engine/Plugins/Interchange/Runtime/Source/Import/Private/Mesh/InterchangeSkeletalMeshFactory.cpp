@@ -63,6 +63,29 @@
 
 #endif //WITH_EDITORONLY_DATA
 
+FScopedSkeletalMeshReimportUtility::FScopedSkeletalMeshReimportUtility(USkeletalMesh* InSkeletalMesh)
+{
+#if WITH_EDITOR
+	// Scope PostEditChange before locking the skeletal mesh's properties
+	ScopedPostEditChange = MakeUnique<FScopedSkeletalMeshPostEditChange>(InSkeletalMesh);
+	// Lock the skeletal mesh's properties to prevent any async access
+	LockPropertiesEvent = InSkeletalMesh->LockPropertiesUntil();
+#endif
+}
+
+FScopedSkeletalMeshReimportUtility::~FScopedSkeletalMeshReimportUtility()
+{
+#if WITH_EDITOR
+	// Unlock the skeletal mesh's properties first
+	if (ensure(LockPropertiesEvent))
+	{
+		LockPropertiesEvent->Trigger();
+	}
+	// Now apply PostEditChange to update skeletal mesh's resources
+	ScopedPostEditChange.Reset();
+#endif
+}
+
 #if WITH_EDITOR
 namespace UE
 {
@@ -1004,13 +1027,13 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 		}
 		return ImportAssetResult;
 	}
-	
+
 	SkeletalMesh->PreEditChange(nullptr);
 
 	//Lock the skeletalmesh properties if the skeletal mesh already exist (re-import)
 	if (ExistingAsset)
 	{
-		SkeletalMeshLockPropertiesEvent = SkeletalMesh->LockPropertiesUntil();
+		ScopedReimportUtility = MakeUnique<FScopedSkeletalMeshReimportUtility>(SkeletalMesh);
 	}
 
 	ImportAssetResult.ImportedObject = SkeletalMesh;
@@ -1937,11 +1960,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 
 	ImportAssetResult.ImportedObject = SkeletalMesh;
 
-	//Release the promise so we unlock the skeletalmesh properties
-	if (SkeletalMeshLockPropertiesEvent)
+	if (ScopedReimportUtility.IsValid())
 	{
-		SkeletalMeshLockPropertiesEvent->Trigger();
-		SkeletalMeshLockPropertiesEvent = nullptr;
+		ScopedReimportUtility.Reset();
 	}
 #endif
 
@@ -1950,10 +1971,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 
 void UInterchangeSkeletalMeshFactory::Cancel()
 {
-	if (SkeletalMeshLockPropertiesEvent)
+	if (ScopedReimportUtility.IsValid())
 	{
-		SkeletalMeshLockPropertiesEvent->Trigger();
-		SkeletalMeshLockPropertiesEvent = nullptr;
+		ScopedReimportUtility.Reset();
 	}
 }
 
@@ -2404,3 +2424,4 @@ bool UInterchangeSkeletalMeshFactory::FImportAssetObjectData::IsValid() const
 
 	return true;
 }
+
