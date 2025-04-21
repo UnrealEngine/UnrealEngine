@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 					"JsonUtilities",
 					"LevelSequence",
 					"LevelSequenceEditor",
+					"MovieRenderPipelineCore",
 					"MovieScene",
 					"MovieSceneTools",
 					"NamingTokens",

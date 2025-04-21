@@ -11,6 +11,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "MoviePipelineQueue.h"
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
@@ -39,6 +40,12 @@ public:
 private:
 	TSharedRef<SDockTab> SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs);
 	void RegisterMenus();
+
+	/** Called whenever a job has its sequence set. */
+	void OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence);
+
+private:
+	FDelegateHandle OnSequenceSetHandle;
 };
 
 void FShotsEditorModule::StartupModule()
@@ -70,6 +77,8 @@ void FShotsEditorModule::StartupModule()
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon"));
 
 	RegisterMenus();
+
+	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FShotsEditorModule::OnSequenceSet);
 }
 
 void FShotsEditorModule::ShutdownModule()
@@ -78,6 +87,8 @@ void FShotsEditorModule::ShutdownModule()
 	PropertyModule.UnregisterCustomClassLayout(UProductionSettings::StaticClass()->GetFName());
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(ProductionWizardTabName);
+
+	UMoviePipelineExecutorJob::OnSequenceSetEvent().Remove(OnSequenceSetHandle);
 }
 
 TSharedRef<SDockTab> FShotsEditorModule::SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs)
@@ -141,6 +152,21 @@ void FShotsEditorModule::RegisterMenus()
 				}
 			}
 		}));
+	}
+}
+
+void FShotsEditorModule::OnSequenceSet(UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence)
+{
+	if (Job)
+	{
+		if (const UCineAssembly* CineAssembly = Cast<UCineAssembly>(Sequence))
+		{
+			// For our cine assemblies, we want to always use the map associated with the sequence.
+			if (CineAssembly->Level.IsValid())
+			{
+				Job->Map = CineAssembly->Level;
+			}
+		}
 	}
 }
 

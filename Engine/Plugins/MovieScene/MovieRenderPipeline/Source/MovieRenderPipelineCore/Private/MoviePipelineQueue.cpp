@@ -291,6 +291,9 @@ void UMoviePipelineExecutorJob::SetSequence(FSoftObjectPath InSequence)
 		return;
 	}
 
+	// Allow external tools to set job properties based on the current sequence.
+	OnSequenceSetEvent().Broadcast(this, LoadedSequence);
+
 	bool bShotsChanged = false;
 	UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(LoadedSequence, this, bShotsChanged);
 	
@@ -298,6 +301,12 @@ void UMoviePipelineExecutorJob::SetSequence(FSoftObjectPath InSequence)
 	{
 		OwningQueue->InvalidateSerialNumber();
 	}
+}
+
+UMoviePipelineExecutorJob::FOnSequenceSet& UMoviePipelineExecutorJob::OnSequenceSetEvent()
+{
+	static FOnSequenceSet OnSequenceSetEvent;
+	return OnSequenceSetEvent;
 }
 
 UMovieJobVariableAssignmentContainer* UMoviePipelineExecutorJob::GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph)

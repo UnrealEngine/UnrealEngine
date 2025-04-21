@@ -502,6 +502,11 @@ public:
 	UFUNCTION(BlueprintSetter, Category = "Movie Render Pipeline")
 	void SetSequence(FSoftObjectPath InSequence);
 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSequenceSet, UMoviePipelineExecutorJob* Job, ULevelSequence* Sequence);
+
+	/** Retrieve multicast delegate for when a sequence is set. */
+	static FOnSequenceSet& OnSequenceSetEvent();
+	
 	/**
 	* This method will return you the object which contains variable overrides for the Primary Graph assigned to this job. You need to provide
 	* a pointer to the exact graph you want (as the Primary Graph may contain sub-graphs, and those sub-graphs can have their own variables),
