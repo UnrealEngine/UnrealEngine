@@ -148,7 +148,6 @@ void SCurveEditorPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 	GridLineTintAttribute = InArgs._GridLineTint;
 	DisabledTimeSnapTooltipAttribute = InArgs._DisabledTimeSnapTooltip;
 	WeakTabManager = InArgs._TabManager;
-	ShowCurveFlipButtons = InArgs._ShowCurveFlipButtons;
 
 	CachedSelectionSerialNumber = 0;
 
@@ -1537,43 +1536,6 @@ void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedP
 			);
 	}
 	InToolBarBuilder.EndSection();
-
-	if (ShowCurveFlipButtons)
-	{
-		InToolBarBuilder.BeginSection("Flip Curve");
-		{
-			InToolBarBuilder.AddToolBarButton(
-				FCurveEditorCommands::Get().FlipCurveHorizontal,
-				NAME_None,
-				TAttribute<FText>(),
-				TAttribute<FText>(),
-				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveHorizontal"));
-
-			InToolBarBuilder.AddComboButton(
-				FUIAction(),
-				FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeFlipCurveMenu, FCurveEditor::ECurveFlipDirection::Horizontal),
-				LOCTEXT("FlipCurveHorizontalOptions", "Flip Curve Horizontal"),
-				LOCTEXT("FlipCurveHorizontalOptionsToolTip", "Choose the range for horizontal curve flip"),
-				TAttribute<FSlateIcon>(),
-				true);
-
-			InToolBarBuilder.AddToolBarButton(
-				FCurveEditorCommands::Get().FlipCurveVertical,
-				NAME_None,
-				TAttribute<FText>(),
-				TAttribute<FText>(),
-				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveVertical"));
-
-			InToolBarBuilder.AddComboButton(
-				FUIAction(),
-				FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeFlipCurveMenu, FCurveEditor::ECurveFlipDirection::Vertical),
-				LOCTEXT("FlipCurveVerticalOptions", "Flip Curve Vertical"),
-				LOCTEXT("FlipCurveVerticalOptionsToolTip", "Choose the range for vertical curve flip"),
-				TAttribute<FSlateIcon>(), 
-				true);
-		}
-		InToolBarBuilder.EndSection();
-	}
 
 	InToolBarBuilder.BeginSection("Curves");
 	{

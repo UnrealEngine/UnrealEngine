@@ -59,7 +59,6 @@ class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SCurveEditorPanel)
 		: _GridLineTint(FLinearColor(0.1f, 0.1f, 0.1f, 1.f))
-		, _ShowCurveFlipButtons(false)
 		, _MinimumViewPanelHeight(300.0f)
 	{}
 
@@ -71,9 +70,6 @@ class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
 
 		/** Optional Time Slider Controller which allows us to synchronize with an externally controlled Time Slider */
 		SLATE_ARGUMENT(TSharedPtr<ITimeSliderController>, ExternalTimeSliderController)
-
-		/** Optional Curve Flip functionality */
-		SLATE_ARGUMENT(bool, ShowCurveFlipButtons)
 
 		/** If specified, causes the time snap adjustment UI controls to be disabled and specifies the tooltip to be used. Can be used to disable time snap controls when externally controlled. */
 		SLATE_ATTRIBUTE(FText, DisabledTimeSnapTooltip)
@@ -217,8 +213,6 @@ private:
 
 	bool IsInlineEditPanelEditable() const;
 	EVisibility ShouldInstructionOverlayBeVisible() const;
-
-	bool ShowCurveFlipButtons;
 
 private:
 	
