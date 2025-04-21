@@ -78,6 +78,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"ApplicationCore",
+					"SlateCore",
 					"Slate",
 					"Engine",
 					"InputCore",
