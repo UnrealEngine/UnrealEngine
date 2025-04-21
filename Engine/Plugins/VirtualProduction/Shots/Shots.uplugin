@@ -40,6 +40,10 @@
 		{
 			"Name": "NamingTokens",
 			"Enabled": true
+		},
+		{
+			"Name": "Takes",
+			"Enabled": true
 		}
 	]
 }

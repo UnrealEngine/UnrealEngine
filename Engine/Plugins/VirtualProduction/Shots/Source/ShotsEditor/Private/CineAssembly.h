@@ -10,6 +10,8 @@
 
 #include "CineAssembly.generated.h"
 
+class UMovieSceneSubSection;
+
 /** 
  * A cinematic building block that associates a level sequence with a level
  */
@@ -32,6 +34,12 @@ public:
 
 	/** Get the base schema for this assembly */
 	const UCineAssemblySchema* GetSchema() const;
+
+	/** Set the base schema for this assembly, only if one is not already set */
+	void SetSchema(UCineAssemblySchema* InSchema);
+
+	/** Creates one or more subsequence assets, parented to this assembly, based on the schema */
+	void CreateSubAssemblies();
 
 	/** Get all of the metadata for this assembly as a formatted JSON string */
 	UFUNCTION(BlueprintPure, Category = "Shot Management")
@@ -63,7 +71,7 @@ public:
 
 private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
-	void SetSchema(UCineAssemblySchema* InSchema);
+	void ChangeSchema(UCineAssemblySchema* InSchema);
 
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
@@ -87,6 +95,10 @@ public:
 	/** User-facing notes about this assembly asset */
 	UPROPERTY()
 	FString AssemblyNote;
+
+	/** Array of Subsequence Sections created based on the schema */
+	UPROPERTY()
+	TArray<TObjectPtr<UMovieSceneSubSection>> SubAssemblies;
 
 	/** The asset registry tag that contains the assembly type information */
 	static const FName AssetRegistryTag_AssemblyType;

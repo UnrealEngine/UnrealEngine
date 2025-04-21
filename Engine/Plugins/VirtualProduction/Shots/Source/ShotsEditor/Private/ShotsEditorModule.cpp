@@ -23,6 +23,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "TakeRecorder/CineAssemblyTakeRecorderIntegration.h"
 
 #define LOCTEXT_NAMESPACE "ShotsEditorModule"
 
@@ -38,6 +39,9 @@ public:
 	//~ End IModuleInterface interface
 
 private:
+	/** Manages all integration of Cinematic Assembly Tools with Take Recorder. */
+	TUniquePtr<FCineAssemblyTakeRecorderIntegration> TakeRecorderIntegration;
+	
 	TSharedRef<SDockTab> SpawnProductionWizard(const FSpawnTabArgs& SpawnTabArgs);
 	void RegisterMenus();
 
@@ -78,11 +82,19 @@ void FShotsEditorModule::StartupModule()
 
 	RegisterMenus();
 
+	FCoreDelegates::OnPostEngineInit.AddLambda([this]() 
+		{
+			TakeRecorderIntegration = MakeUnique<FCineAssemblyTakeRecorderIntegration>();
+		});
+
 	OnSequenceSetHandle = UMoviePipelineExecutorJob::OnSequenceSetEvent().AddRaw(this, &FShotsEditorModule::OnSequenceSet);
 }
 
 void FShotsEditorModule::ShutdownModule()
 {
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
+	TakeRecorderIntegration.Reset();
+
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.UnregisterCustomClassLayout(UProductionSettings::StaticClass()->GetFName());
 

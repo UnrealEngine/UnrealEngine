@@ -103,6 +103,16 @@ public:
 	/** The Takes Browser Content Browser Instance Name */
 	static FName TakesBrowserInstanceName;
 
+	static inline ITakeRecorderModule& Get() 
+	{ 
+		return FModuleManager::LoadModuleChecked<ITakeRecorderModule>("TakeRecorder"); 
+	}
+	
+	static inline bool IsAvailable() 
+	{ 
+		return FModuleManager::Get().IsModuleLoaded( "TakeRecorder" ); 
+	}
+
 	/** Get the current pending take. */
 	virtual UTakePreset* GetPendingTake() const = 0;
 

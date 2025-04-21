@@ -2,11 +2,18 @@
 
 #include "CineAssembly.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "CineAssemblyFactory.h"
 #include "CineAssemblyNamingTokens.h"
+#include "HAL/FileManager.h"
+#include "MovieScene.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "Sections/MovieSceneSubSection.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Tracks/MovieSceneSubTrack.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #define LOCTEXT_NAMESPACE "CineAssembly"
@@ -24,6 +31,14 @@ const UCineAssemblySchema* UCineAssembly::GetSchema() const
 }
 
 void UCineAssembly::SetSchema(UCineAssemblySchema* InSchema)
+{
+	if (BaseSchema == nullptr)
+	{
+		BaseSchema = InSchema;
+	}
+}
+
+void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 {
 	// Remove all metadata associated with the old schema before changing it
 	if (BaseSchema)
@@ -56,6 +71,67 @@ void UCineAssembly::SetSchema(UCineAssemblySchema* InSchema)
 				const double& DefaultValue = MetadataDesc.DefaultValue.Get<double>();
 				MetadataJsonObject->SetNumberField(MetadataDesc.Key, DefaultValue);
 			}
+		}
+	}
+}
+
+void UCineAssembly::CreateSubAssemblies()
+{
+	if (!BaseSchema || !SubAssemblies.IsEmpty())
+	{
+		return;
+	}
+
+	// Get the path where the top-level assembly will be created so we can create other assets relative to it
+	const FAssetData AssemblyAssetData = FAssetData(this);
+	const FString PackagePath = AssemblyAssetData.PackagePath.ToString();
+
+	// Create the default folders for this assembly, based on the schema
+	for (const FString& FolderPath : BaseSchema->FoldersToCreate)
+	{
+		const FString PathToCreate = PackagePath / FolderPath;
+		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
+		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
+
+		// Create the directory on disk, then add its path to the asset registry so it appears in Content Browser
+		if (!IFileManager::Get().DirectoryExists(*AbsoluteFilePath))
+		{
+			constexpr bool bCreateParentFoldersIfMissing = true;
+			if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
+			{
+				FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+				AssetRegistryModule.Get().AddPath(PathToCreate);
+			}
+		}
+	}
+
+	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	// Create a new CineAssembly for each subsequence, set its playback range to match the parent sequence, and add it to the subsequence track
+	for (const FString& Subsequence : BaseSchema->SubsequencesToCreate)
+	{
+		// Add a subsequence track to the assembly's sequence
+		UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(MovieScene->AddTrack(UMovieSceneSubTrack::StaticClass()));
+		SubTrack->SetDisplayName(FText::FromString(FPaths::GetPathLeaf(Subsequence)));
+
+		// Before creating each subassembly, sanity check that each one will actually have a unique name (in case there are duplicates in the schema description)
+		FString UniquePackageName;
+		FString UniqueAssetName;
+		AssetTools.CreateUniqueAssetName(PackagePath / Subsequence, TEXT(""), UniquePackageName, UniqueAssetName);
+
+		const FString SubAssemblyPath = FPaths::GetPath(UniquePackageName);
+		UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, SubAssemblyPath, UCineAssembly::StaticClass(), NewObject<UCineAssemblyFactory>()));
+		
+		if (SubAssembly)
+		{
+			SubAssembly->Level = Level;
+
+			const TRange<FFrameNumber> PlaybackRange = SubAssembly->GetMovieScene()->GetPlaybackRange();
+			const FFrameNumber StartFrame = PlaybackRange.GetLowerBoundValue();
+			const int32 Duration = PlaybackRange.Size<FFrameNumber>().Value;
+
+			UMovieSceneSubSection* SubSection = SubTrack->AddSequence(SubAssembly, StartFrame, Duration);
+			SubAssemblies.Add(SubSection);
 		}
 	}
 }

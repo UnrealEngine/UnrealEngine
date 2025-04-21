@@ -43,6 +43,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTakeRecordingStopped, UTakeRecorder*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTakeRecordingFinished, UTakeRecorder*);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTakeRecordingCancelled, UTakeRecorder*);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStartPlayFrameModified, UTakeRecorder*, const FFrameNumber& StartFrame);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTickRecording, UTakeRecorder*, const FQualifiedFrameTime&);
 
 DECLARE_DELEGATE_RetVal_OneParam(FTakeRecorderParameters, FTakeRecorderParameterDelegate,const FTakeRecorderParameters&);
 
@@ -177,6 +178,11 @@ public:
 	 */
 	FOnStartPlayFrameModified& OnStartPlayFrameModified();
 
+	/**
+	 * Retrieve a multi-cast delegate that is triggered when this recording ticks
+	 */
+	FOnTickRecording& OnTickRecording();
+
 private:
 
 	/**
@@ -293,6 +299,9 @@ private:
 
 	/** Triggered when the movie scene is adjusted. */
 	FOnStartPlayFrameModified OnFrameModifiedEvent;
+
+	/** Triggered when this recorder ticks */
+	FOnTickRecording OnTickRecordingEvent;
 
 	/** Sequencer ptr that controls playback of the destination asset during the recording */
 	TWeakPtr<ISequencer> WeakSequencer;

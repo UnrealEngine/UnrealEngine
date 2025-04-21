@@ -174,7 +174,7 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 		CineAssemblyToConfigure->AssemblyName.Template = TEXT("");
 	}
 
-	CineAssemblyToConfigure->SetSchema(SelectedSchema);
+	CineAssemblyToConfigure->ChangeSchema(SelectedSchema);
 
 	// The details view needs to be redrawn to show the new metadata fields from the selected schema
 	DetailsView->ForceRefresh();

@@ -43,9 +43,11 @@ namespace UnrealBuildTool.Rules
 					"SlateCore",
 					"SourceControl",
 					"TimeManagement",
+					"TakeRecorder",
+					"TakesCore",
 					"ToolMenus",
 					"UnrealEd",
-					"WorkspaceMenuStructure"
+					"WorkspaceMenuStructure", 
 				}
 			);
 		}

@@ -823,6 +823,8 @@ void UTakeRecorder::InternalTick(float DeltaTime)
 		}
 	}
 
+	OnTickRecordingEvent.Broadcast(this, RecordTime);
+
 	if (StopRecordingFrame.IsSet() && CurrentFrameTime.FrameNumber >= StopRecordingFrame.GetValue())
 	{
 		Stop();
@@ -1311,6 +1313,11 @@ FOnTakeRecordingCancelled& UTakeRecorder::OnRecordingCancelled()
 FOnStartPlayFrameModified& UTakeRecorder::OnStartPlayFrameModified()
 {
 	return OnFrameModifiedEvent;
+}
+
+FOnTickRecording& UTakeRecorder::OnTickRecording()
+{
+	return OnTickRecordingEvent;
 }
 
 void UTakeRecorder::HandlePIE(bool bIsSimulating)
