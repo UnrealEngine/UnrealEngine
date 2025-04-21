@@ -301,11 +301,24 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(
 {
 	const UWorld* World = GetWorld();
 
+	if (TargetActor == nullptr)
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Log, TEXT("%hs failed: invalid target actor"), __FUNCTION__);
+		return {};
+	}
+
 	UMassActorSubsystem* ActorSubsystem = World->GetSubsystem<UMassActorSubsystem>();
 	if (ActorSubsystem == nullptr)
 	{
 		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find MassActorSubsystem"), __FUNCTION__);
 		return {};
+	}
+
+	const FMassEntityHandle TargetEntity = ActorSubsystem->GetEntityHandleFromActor(TargetActor);
+	if (!TargetEntity.IsSet())
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Log, TEXT("%hs: using static target location since no MassEntity is associated to '%s'"), __FUNCTION__, *GetNameSafe(TargetActor));
+		return CreateLookAtPositionRequest(ViewerActor, Priority, TargetActor->GetActorLocation(), InterpolationSpeed, CustomInterpolationSpeed);
 	}
 
 	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
@@ -319,13 +332,6 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(
 	if (!ViewerEntity.IsSet())
 	{
 		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find a MassEntity associated to '%s'"), __FUNCTION__, *GetNameSafe(ViewerActor));
-		return {};
-	}
-
-	const FMassEntityHandle TargetEntity = ActorSubsystem->GetEntityHandleFromActor(TargetActor);
-	if (!TargetEntity.IsSet())
-	{
-		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find a MassEntity associated to '%s'"), __FUNCTION__, *GetNameSafe(TargetActor));
 		return {};
 	}
 
