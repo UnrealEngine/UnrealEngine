@@ -42,6 +42,7 @@ struct FAndroidPlatformProcess : public FGenericPlatformProcess
 	static CORE_API void LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error);
 	static CORE_API FString GetGameBundleId();
 	static CORE_API void SetThreadName(const TCHAR* ThreadName);
+	static CORE_API bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction);
 };
 
 typedef FAndroidPlatformProcess FPlatformProcess;

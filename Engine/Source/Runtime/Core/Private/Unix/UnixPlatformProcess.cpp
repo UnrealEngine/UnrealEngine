@@ -1799,6 +1799,97 @@ FString FUnixPlatformProcess::GetCurrentWorkingDirectory()
 	return UTF8_TO_TCHAR(CurrentDir);
 }
 
+static UE::Profiling::FCPUState CurrentCPUState;
+
+bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction)
+{
+ 	(void)(ProcessId);
+	int64_t UserTime, NiceTime, SystemTime, SoftIRQTime, IRQTime, IdleTime, WallTime, IOWaitTime;
+	int32		Index = 0;
+	ANSICHAR	Buffer[500];
+
+	CurrentCPUState.CoreCount = FMath::Min( 1, UE::Profiling::FCPUState::MaxSupportedCores);
+	FILE* FileHandle = fopen("/proc/stat", "r");
+	if (FileHandle)
+	{
+		CurrentCPUState.ActivatedCoreCount = 0;
+		for (size_t n = 0; n < CurrentCPUState.CoreCount; n++)
+		{
+			CurrentCPUState.Status[n] = 0;
+			CurrentCPUState.PreviousUsage[n] = CurrentCPUState.CurrentUsage[n];
+		}
+
+		while (fgets(Buffer, 100, FileHandle)) {
+#if PLATFORM_64BITS
+			sscanf(Buffer, "%5s %8lu %8lu %8lu %8lu %8lu %8lu %8lu", CurrentCPUState.Name,
+				&UserTime, &NiceTime, &SystemTime, &IdleTime, &IOWaitTime, &IRQTime, &SoftIRQTime);
+#else
+			sscanf(Buffer, "%5s %8llu %8llu %8llu %8llu %8llu %8llu %8llu", CurrentCPUState.Name,
+				&UserTime, &NiceTime, &SystemTime, &IdleTime, &IOWaitTime, &IRQTime, &SoftIRQTime);
+#endif
+
+			if (0 == strncmp(CurrentCPUState.Name, "cpu", 3))
+			{
+				Index = CurrentCPUState.Name[3] - '0';
+				if (Index >= 0 && Index < CurrentCPUState.CoreCount)
+				{
+					if(CurrentCPUState.Name[5] != '\0')
+					{
+						Index = atol(&CurrentCPUState.Name[3]);
+					}
+					CurrentCPUState.CurrentUsage[Index].IdleTime = IdleTime;
+					CurrentCPUState.CurrentUsage[Index].NiceTime = NiceTime;
+					CurrentCPUState.CurrentUsage[Index].SystemTime = SystemTime;
+					CurrentCPUState.CurrentUsage[Index].SoftIRQTime = SoftIRQTime;
+					CurrentCPUState.CurrentUsage[Index].IRQTime = IRQTime;
+					CurrentCPUState.CurrentUsage[Index].IOWaitTime = IOWaitTime;
+					CurrentCPUState.CurrentUsage[Index].UserTime = UserTime;
+					CurrentCPUState.CurrentUsage[Index].TotalTime = UserTime + NiceTime + SystemTime + SoftIRQTime + IRQTime + IdleTime + IOWaitTime;
+					CurrentCPUState.Status[Index] = 1;
+					CurrentCPUState.ActivatedCoreCount++;
+				}
+				if (Index == CurrentCPUState.CoreCount - 1)
+					break;
+			}
+		}
+		fclose(FileHandle);
+
+		CurrentCPUState.AverageUtilization = 0.0;
+		CurrentCPUState.AverageIdleTime = 0.0f;
+		for (size_t n = 0; n < CurrentCPUState.CoreCount; n++)
+		{
+			if (CurrentCPUState.CurrentUsage[n].TotalTime <= CurrentCPUState.PreviousUsage[n].TotalTime)
+			{
+				continue;
+			}
+			
+			WallTime = CurrentCPUState.CurrentUsage[n].TotalTime - CurrentCPUState.PreviousUsage[n].TotalTime;
+			IdleTime = CurrentCPUState.CurrentUsage[n].IdleTime - CurrentCPUState.PreviousUsage[n].IdleTime;
+
+			if (!WallTime || WallTime <= IdleTime)
+			{
+				continue;
+			}
+			CurrentCPUState.Utilization[n] = ((double)WallTime - (double)IdleTime) * 100.0 / (double)WallTime;
+			CurrentCPUState.IdleTime[n] = (double)IdleTime * 100.0 / (double)WallTime;
+			CurrentCPUState.AverageUtilization += CurrentCPUState.Utilization[n];
+			CurrentCPUState.AverageIdleTime += CurrentCPUState.IdleTime[n];
+		}
+		CurrentCPUState.AverageUtilization /= (double)CurrentCPUState.CoreCount;
+		CurrentCPUState.AverageIdleTime /= (double)CurrentCPUState.CoreCount;
+	}
+ 	else
+ 	{
+ 		UE_LOG(LogHAL, Warning, TEXT("Could not open /proc/stat, CPU usage stats will be missing"));
+		FMemory::Memzero(CurrentCPUState);
+		return false;
+	}
+	ProcessUsageFraction = (float)CurrentCPUState.AverageUtilization;
+ 	IdleUsageFraction = (float)CurrentCPUState.AverageIdleTime;
+
+ 	return true;
+}
+
 bool FUnixPlatformProcess::GetProcReturnCode(FProcHandle& ProcHandle, int32* ReturnCode)
 {
 	if (IsProcRunning(ProcHandle))

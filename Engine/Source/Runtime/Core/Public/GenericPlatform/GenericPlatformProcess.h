@@ -33,6 +33,14 @@ class FEvent;
 #	endif
 #endif
 
+// Assume ThreadRipper is the max number of cores we can have
+#if PLATFORM_DESKTOP
+#define MAX_NUM_PROCESSORS 128
+#else
+#define MAX_NUM_PROCESSORS 16
+#endif
+
+
 class Error;
 struct FProcHandle;
 template <typename FuncType> class TFunctionRef;
@@ -130,6 +138,36 @@ struct FPlatformProcessMemoryStats
 	/** The peak amount of virtual memory used by the process, in bytes. */
 	uint64 PeakUsedVirtual;
 };
+
+// Only used on Unix-like (Linux, Unix, Android) platforms because you have to scrape /proc/stat
+namespace UE::Profiling
+{
+	struct FCPUStatTime{
+		uint64_t			TotalTime;
+		uint64_t			UserTime;
+		uint64_t			NiceTime;
+		uint64_t			SystemTime;
+		uint64_t			SoftIRQTime;
+		uint64_t			IRQTime;
+		uint64_t			IdleTime;
+		uint64_t			IOWaitTime;
+	};
+	
+	struct FCPUState
+	{
+		constexpr static int32		MaxSupportedCores = MAX_NUM_PROCESSORS; 
+		int32						CoreCount;
+		int32						ActivatedCoreCount;
+		ANSICHAR					Name[6];
+		FCPUStatTime				CurrentUsage[MaxSupportedCores]; 
+		FCPUStatTime				PreviousUsage[MaxSupportedCores];
+		int32						Status[MaxSupportedCores];
+		double						Utilization[MaxSupportedCores];
+		double						IdleTime[MaxSupportedCores];
+		double						AverageUtilization;
+		double						AverageIdleTime;
+	};
+}
 
 /**
 * Generic implementation for most platforms, these tend to be unused and unimplemented
@@ -235,6 +273,13 @@ struct FGenericPlatformProcess
 	 * @return the current hardware core.
 	 */
 	static CORE_API uint32 GetCurrentCoreNumber();
+	
+	/**
+	 * Retrieves the current CPU Utilization for the current process in terms of percentage of all capacity
+	 *
+	 * @return the current hardware core.
+	 */
+	static CORE_API bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction) {return false;}
 
 	/**	 
 	 * Change the thread processor affinity

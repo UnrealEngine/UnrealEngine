@@ -1339,14 +1339,22 @@ static void UpdateCoreCsvStats_BeginFrame()
 	{
 		if (!IsRunningDedicatedServer())
 		{
-#if PLATFORM_WINDOWS && !UE_BUILD_SHIPPING
-		    const uint32 ProcessId = (uint32)GetCurrentProcessId();
+#if !UE_BUILD_SHIPPING
+			const uint32 ProcessId = (uint32)FPlatformProcess::GetCurrentProcessId();
 		    float ProcessUsageFraction = 0.f, IdleUsageFraction = 0.f;
-		    FWindowsPlatformProcess::GetPerFrameProcessorUsage(ProcessId, ProcessUsageFraction, IdleUsageFraction);
-    
-		    CSV_CUSTOM_STAT_GLOBAL(CPUUsage_Process, ProcessUsageFraction, ECsvCustomStatOp::Set);
-		    CSV_CUSTOM_STAT_GLOBAL(CPUUsage_Idle, IdleUsageFraction, ECsvCustomStatOp::Set);
+			if (FPlatformProcess::GetPerFrameProcessorUsage(ProcessId, ProcessUsageFraction, IdleUsageFraction))
+			{
+				// This occasionally happens on Linux and I am not entirely sure why.
+				// If we have zero idle time and zero utilization assume we have full idle time
+				if (ProcessUsageFraction == 0.0f && IdleUsageFraction == 0.0f)
+				{
+					IdleUsageFraction = 1.0f;
+				}
+				CSV_CUSTOM_STAT_GLOBAL(CPUUsage_Process, ProcessUsageFraction, ECsvCustomStatOp::Set);
+				CSV_CUSTOM_STAT_GLOBAL(CPUUsage_Idle, IdleUsageFraction, ECsvCustomStatOp::Set);
+			}
 #endif
+			
 		}
 #if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 		// Handle CsvExecCmds for this frame
@@ -1421,6 +1429,7 @@ static void UpdateCoreCsvStats_EndFrame()
 	    }
 	    CSV_CUSTOM_STAT_GLOBAL(MaxFrameTime, 1000.0f / TargetFPS, ECsvCustomStatOp::Set);
 
+		// TODO: see what causes this to be true
 		if (GRHISupportsGPUUsage && GNumExplicitGPUsForRendering == 1)
 		{
 			FRHIGPUUsageFractions GPUUsage = RHIGetGPUUsage(/* GPUIndex = */ 0);

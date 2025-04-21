@@ -315,6 +315,7 @@ struct FUnixPlatformProcess : public FGenericPlatformProcess
 	static CORE_API int32 TranslateThreadPriority(EThreadPriority Priority);
 	static CORE_API void SetThreadNiceValue( uint32_t ThreadId, int32 NiceValue );
 	static CORE_API void SetThreadPriority( EThreadPriority NewPriority );
+	static CORE_API bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction);
 
 	/**
 	 * @brief Releases locks that we held for IsFirstInstance check

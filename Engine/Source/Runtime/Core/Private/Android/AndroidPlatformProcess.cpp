@@ -8,6 +8,7 @@
 #include "Android/AndroidPlatform.h"
 #include "Android/AndroidPlatformRunnableThread.h"
 #include "Android/AndroidPlatformAffinity.h"
+#include "Android/AndroidPlatformMisc.h"
 #include "Async/TaskGraphInterfaces.h"
 
 #include <sys/syscall.h>
@@ -173,6 +174,18 @@ FString FAndroidPlatformProcess::GetGameBundleId()
 void FAndroidPlatformProcess::SetThreadName(const TCHAR* ThreadName)
 {
 	pthread_setname_np(pthread_self(), TCHAR_TO_ANSI(ThreadName));
+}
+
+bool FAndroidPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction)
+{
+	(void)(ProcessId);
+	FAndroidMisc::FCPUState& AndroidCPUState = FAndroidMisc::GetCPUState();
+	ProcessUsageFraction = (float)AndroidCPUState.AverageUtilization;
+	// Cheat for now by assuming idle time + utilization always equals 1.0f
+	IdleUsageFraction = 1.0f - (float)AndroidCPUState.AverageUtilization;
+
+	// We memset the structure zero, so if we have failed for whatever reason this is our sentinel value
+	return AndroidCPUState.CoreCount != 0;
 }
 
 // Can be specified per device profile
