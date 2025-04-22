@@ -19,6 +19,14 @@ FAutoConsoleVariableRef CVarEnableDetailedWindowsDeviceLogging(
 	TEXT("0: Not Enabled, 1: Enabled"),
 	ECVF_Default);
 
+static int32 EnableAggregateAudioDevicesCVar = 0;
+FAutoConsoleVariableRef CVarEnableAggregateAudioDevices(
+	TEXT("au.Wasapi.EnableAggregateAudioDevices"),
+	EnableAggregateAudioDevicesCVar,
+	TEXT("Enables WASAPI aggregate audio devices.\n")
+	TEXT("0: Not Enabled, 1: Enabled"),
+	ECVF_Default);
+
 namespace Audio
 {
 	bool WindowsMMCvarUtils::ShouldIgnoreDeviceSwaps()
@@ -31,4 +39,8 @@ namespace Audio
 		return EnableDetailedWindowsDeviceLoggingCVar != 0;
 	}
 
+	bool WindowsMMCvarUtils::IsAggregateDeviceSupportCVarEnabled()
+	{
+		return EnableAggregateAudioDevicesCVar != 0;
+	}
 } // namespace Audio

@@ -15,6 +15,7 @@ void FAudioMixerModuleWasapi::StartupModule()
 
 	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixer"));
 	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixerCore"));
+	FModuleManager::Get().LoadModuleChecked(TEXT("WindowsMMDeviceEnumeration"));
 }
 
 bool FAudioMixerModuleWasapi::IsAudioMixerModule() const
@@ -24,11 +25,7 @@ bool FAudioMixerModuleWasapi::IsAudioMixerModule() const
 
 Audio::IAudioMixerPlatformInterface* FAudioMixerModuleWasapi::CreateAudioMixerPlatformInterface()
 {
-	bool bUseWasapiAggregateDevice = false;
-
-	GConfig->GetBool(TEXT("Audio"), TEXT("UseWasapiAggregateDevice"), bUseWasapiAggregateDevice, GEngineIni);
-
-	return new Audio::FAudioMixerWasapi(bUseWasapiAggregateDevice);
+	return new Audio::FAudioMixerWasapi();
 }
 
 #if PLATFORM_WINDOWS

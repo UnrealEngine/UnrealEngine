@@ -223,6 +223,8 @@ namespace Audio
 		bool bIsMainAudioMixer;
 	};
 
+	enum class EDeviceEndpointType { Unknown, Render, Capture };
+
 	// Interface for Caching Device Info.
 	class IAudioPlatformDeviceInfoCache
 	{
@@ -233,7 +235,12 @@ namespace Audio
 		virtual TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const = 0;
 		virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const = 0;
-		virtual TArray<FAudioPlatformDeviceInfo> GetAggregateDeviceInfo(FName InDeviceID) const = 0;
+
+		/** Determines if the given device Id is that of an aggregate device which uses hardware Ids as device Ids. */
+		virtual bool IsAggregateHardwareDeviceId(const FName InDeviceId) const = 0;
+
+		/** Returns an array of logical audio devices which, when combined, form an aggregate device. */
+		virtual TArray<FAudioPlatformDeviceInfo> GetLogicalAggregateDevices(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const = 0;
 	};
 
 	/** Defines parameters needed for opening a new audio stream to device. */
@@ -245,7 +252,7 @@ namespace Audio
 		/** The number of desired audio frames in audio callback. */
 		uint32 NumFrames;
 		
-		/** The number of queued buffers to use for the strea. */
+		/** The number of queued buffers to use for the stream. */
 		int32 NumBuffers;
 
 		/** Owning platform independent audio mixer ptr.*/
@@ -254,11 +261,17 @@ namespace Audio
 		/** The desired sample rate */
 		uint32 SampleRate;
 
+		/* The maximum number of sources we will try to decode or playback at once. */
+		int32 MaxSources;
+
 		/** Whether or not to try and restore audio to this stream if the audio device is removed (and the device becomes available again). */
 		bool bRestoreIfRemoved;
 
-		/* The maximum number of sources we will try to decode or playback at once. */
-		int32 MaxSources;
+		/** If true, use the system default audio device. If False, AudioDeviceId must contain a valid device Id. */
+		bool bUseSystemAudioDevice;
+
+		/** The device id of an audio output device. May be empty if bUseSystemAudioDevice is true. */
+		FString AudioDeviceId;
 
 		FAudioMixerOpenStreamParams()
 			: OutputDeviceIndex(INDEX_NONE)
@@ -266,8 +279,9 @@ namespace Audio
 			, NumBuffers(1)
 			, AudioMixer(nullptr)
 			, SampleRate(44100)
-			, bRestoreIfRemoved(false)
 			, MaxSources(0)
+			, bRestoreIfRemoved(false)
+			, bUseSystemAudioDevice(true)
 		{}
 	};
 
@@ -607,6 +621,10 @@ namespace Audio
 		/** This is called after InitializeHardware() is called. */
 		AUDIOMIXERCORE_API void PostInitializeHardware();
 
+		/** Used to determine if this object is listening to system device change events. */
+		bool GetIsListeningForDeviceEvents() const { return bIsListeningForDeviceEvents; }
+		void SetIsListeningForDeviceEvents(bool bInListeningForDeviceEvents) { bIsListeningForDeviceEvents = bInListeningForDeviceEvents; }
+
 	protected:
 		
 		// Run the "main" audio device
@@ -770,6 +788,10 @@ namespace Audio
 
 	private:
 		TUniquePtr<FMixerNullCallback> NullDeviceCallback;
+		
+		/** Used to determine if this object is listening to system device change events. */
+		bool bIsListeningForDeviceEvents = true;
+
 	};
 
 	/** Audio mixer platform objects can subclass this in order to add device swap capabilities. */

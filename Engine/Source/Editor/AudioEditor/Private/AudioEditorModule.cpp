@@ -7,6 +7,7 @@
 #include "AssetTypeActions/AssetTypeActions_SoundClass.h"
 #include "AssetTypeActions/AssetTypeActions_SoundEffectPreset.h"
 #include "AssetTypeActions/AssetTypeActions_SoundSubmix.h"
+#include "AudioEditorSettings.h"
 #include "ClassTemplateEditorSubsystem.h"
 #include "ComponentAssetBroker.h"
 #include "Components/SynthComponent.h"
@@ -152,6 +153,8 @@ public:
 		AddCustomClass("EndpointSubmix", FOnGetDetailCustomizationInstance::CreateStatic(&FEndpointSubmixDetailsCustomization::MakeInstance));
 		AddCustomClass("SoundfieldEndpointSubmix", FOnGetDetailCustomizationInstance::CreateStatic(&FSoundfieldEndpointSubmixDetailsCustomization::MakeInstance));
 		AddCustomClass("SoundfieldSubmix", FOnGetDetailCustomizationInstance::CreateStatic(&FSoundfieldSubmixDetailsCustomization::MakeInstance));
+
+		AddCustomClass("AudioEditorSettings", FOnGetDetailCustomizationInstance::CreateStatic(&FAudioOutputDeviceCustomization::MakeInstance));
 
 		SetupIcons();
 
@@ -378,6 +381,18 @@ public:
 	void SetRestrictedMode(bool bInRestricted) override
 	{
 		bIsRestricted = bInRestricted;
+	}
+
+	virtual TOptional<FAudioEditorDeviceSettings> GetAudioEditorDeviceSettings() const override
+	{
+		FAudioEditorDeviceSettings DeviceSettings;
+		if (const UAudioEditorSettings* AudioEditorSettings = GetDefault<UAudioEditorSettings>())
+		{
+			DeviceSettings.bUseSystemDevice = AudioEditorSettings->bUseSystemDevice;
+			DeviceSettings.DeviceId = AudioEditorSettings->AudioOutputDeviceId;
+		}
+		
+		return DeviceSettings;
 	}
 
 private:

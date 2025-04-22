@@ -36,6 +36,7 @@
 
 #if WITH_EDITOR
 #include "AudioEditorModule.h"
+#include "AudioEditorSettings.h"
 #endif // WITH_EDITOR
 
 #ifndef CASE_ENUM_TO_TEXT
@@ -553,6 +554,17 @@ namespace Audio
 			OpenStreamParams.SampleRate = SampleRate;
 			OpenStreamParams.AudioMixer = this;
 			OpenStreamParams.MaxSources = GetMaxSources();
+#if WITH_EDITOR
+			{
+				IAudioEditorModule& AudioEditorModule = FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
+				TOptional<FAudioEditorDeviceSettings> DeviceSettings = AudioEditorModule.GetAudioEditorDeviceSettings();
+				if (DeviceSettings.IsSet())
+				{
+					OpenStreamParams.bUseSystemAudioDevice = DeviceSettings->bUseSystemDevice;
+					OpenStreamParams.AudioDeviceId = DeviceSettings->DeviceId;
+				}
+			}
+#endif //WITH_EDITOR
 
 			FString DefaultDeviceName = AudioMixerPlatform->GetDefaultDeviceName();
 
@@ -562,7 +574,13 @@ namespace Audio
 				DefaultDeviceName = IHeadMountedDisplayModule::Get().GetAudioOutputDevice();
 			}
 
-			if (!DefaultDeviceName.IsEmpty())
+			FString DeviceToOpen = DefaultDeviceName;
+			if (!OpenStreamParams.bUseSystemAudioDevice)
+			{
+				DeviceToOpen = OpenStreamParams.AudioDeviceId;
+			}
+			
+			if (!DeviceToOpen.IsEmpty())
 			{
 				uint32 NumOutputDevices = 0;
 				AudioMixerPlatform->GetNumOutputDevices(NumOutputDevices);
@@ -572,7 +590,7 @@ namespace Audio
 					FAudioPlatformDeviceInfo DeviceInfo;
 					AudioMixerPlatform->GetOutputDeviceInfo(i, DeviceInfo);
 
-					if (DeviceInfo.Name == DefaultDeviceName || DeviceInfo.DeviceId == DefaultDeviceName)
+					if (DeviceInfo.Name == DeviceToOpen || DeviceInfo.DeviceId == DeviceToOpen)
 					{
 						OpenStreamParams.OutputDeviceIndex = i;
 

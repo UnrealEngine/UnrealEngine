@@ -312,6 +312,9 @@ public:
 
 	ENGINE_API Audio::FAudioFormatSettings& GetAudioFormatSettings() const;
 
+	ENGINE_API static void EnableAggregateDeviceSupport(const bool bInEnableAggregateDevice);
+	ENGINE_API static bool IsAggregateDeviceSupportEnabled();
+
 private:
 
 #if ENABLE_AUDIO_DEBUG
@@ -321,6 +324,9 @@ private:
 
 	TPimplPtr<Audio::FAudioFormatSettings> AudioFormatSettings;
 	TArray<TPimplPtr<FSimpleAudioInfoFactory>> EngineFormats;
+
+	/** True if aggregate devices are supported. Static so it can be set prior to initialization of AudioDeviceManager singleton. */
+	static bool bEnableAggregateDeviceSupport;
 
 	/**
 	 * Conditionally Creates the AudioDeviceManager

@@ -9,10 +9,8 @@
 
 namespace Audio
 {
-	FAudioMixerWasapi::FAudioMixerWasapi(const bool bInUseAggregateDevice) :
-		bUseWasapiAggregateDevice(bInUseAggregateDevice)
+	FAudioMixerWasapi::FAudioMixerWasapi()
 	{
-		CreateDeviceManager(bInUseAggregateDevice, DeviceManager);
 	}
 
 	FAudioMixerWasapi::~FAudioMixerWasapi()
@@ -38,25 +36,7 @@ namespace Audio
 		SCOPED_NAMED_EVENT(FAudioMixerWasapi_InitializeHardware, FColor::Blue);
 
 		RegisterDeviceChangedListener();
-
-		FAudioPlatformSettings EngineSettings = GetPlatformSettings();
-
-		TArray<FWasapiRenderStreamParams> StreamParams;
-		if (!InitStreamParams(AUDIO_MIXER_DEFAULT_DEVICE_INDEX, EngineSettings.CallbackBufferFrameSize, EngineSettings.NumBuffers, EngineSettings.SampleRate, StreamParams))
-		{
-			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::InitializeHardware InitStreamParams() failed"), Warning);
-			return false;
-		}
-
-		// The ReadNextBufferCallback life cycle is tied to this object. It is ultimately bound to a delegate
-		// in the render stream object which will be unbound in TeardownHardware, prior to 'this' being deallocated.
-		TFunction<void()> ReadNextBufferCallback = [this](){ ReadNextBuffer(); };
-		if (!ensure(DeviceManager && DeviceManager->InitializeHardware(StreamParams, ReadNextBufferCallback)))
-		{
-			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::InitializeHardware InitializeHardware() failed"), Warning);
-			return false;
-		}
-
+		
 		if (IAudioMixer::ShouldRecycleThreads())
 		{
 			// Pre-create the null render device thread so we can simply wake it up when needed.
@@ -149,11 +129,6 @@ namespace Audio
 		return false;
 	}
 
-	FString FAudioMixerWasapi::GetCurrentDeviceName() const
-	{
-		return AudioStreamInfo.DeviceInfo.Name;
-	}
-
 	bool FAudioMixerWasapi::GetDefaultOutputDeviceIndex(uint32& OutDefaultDeviceIndex) const
 	{
 		OutDefaultDeviceIndex = AUDIO_MIXER_DEFAULT_DEVICE_INDEX;
@@ -177,13 +152,16 @@ namespace Audio
 	bool FAudioMixerWasapi::InitStreamParams(const FAudioPlatformDeviceInfo& InDeviceInfo, const int32 InNumBufferFrames, const int32 InNumBuffers, const int32 InSampleRate, TArray<FWasapiRenderStreamParams>& OutParams) const
 	{
 		SCOPED_NAMED_EVENT(FAudioMixerWasapi_InitStreamParams, FColor::Blue);
+		check(GetDeviceInfoCache());
 
-		if (bUseWasapiAggregateDevice)
+		if (GetDeviceInfoCache()->IsAggregateHardwareDeviceId(*InDeviceInfo.DeviceId))
 		{
 			if (const IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
 			{
 				const FName DeviceId = *InDeviceInfo.DeviceId;
-				TArray<FAudioPlatformDeviceInfo> AggregateDevice = Cache->GetAggregateDeviceInfo(DeviceId);
+				// We use the HardwareId as the DeviceId for aggregate devices which is used by
+				// GetAggregateDeviceInfo to gather all the logical devices belonging to this aggregate.
+				TArray<FAudioPlatformDeviceInfo> AggregateDevice = Cache->GetLogicalAggregateDevices(DeviceId, EDeviceEndpointType::Render);
 
 				for (const FAudioPlatformDeviceInfo& AggregateDeviceInfo : AggregateDevice)
 				{
@@ -216,6 +194,7 @@ namespace Audio
 	bool FAudioMixerWasapi::OpenAudioStream(const FAudioMixerOpenStreamParams& Params)
 	{
 		SCOPED_NAMED_EVENT(FAudioMixerWasapi_OpenAudioStream, FColor::Green);
+		check(GetDeviceInfoCache());
 
 		OpenStreamParams = Params;
 
@@ -226,6 +205,10 @@ namespace Audio
 		AudioStreamInfo.NumBuffers = OpenStreamParams.NumBuffers;
 		AudioStreamInfo.AudioMixer = OpenStreamParams.AudioMixer;
 
+		// If the user has selected a specific audio device (not the system default), then
+		// ignore device change events.
+		SetIsListeningForDeviceEvents(Params.bUseSystemAudioDevice);
+
 		TArray<FWasapiRenderStreamParams> StreamParams;
 		if (!InitStreamParams(OpenStreamParams.OutputDeviceIndex, OpenStreamParams.NumFrames, OpenStreamParams.NumBuffers, OpenStreamParams.SampleRate, StreamParams))
 		{
@@ -235,6 +218,29 @@ namespace Audio
 		// Adopt the first device info. In the case of an aggregate device, all of the sub-devices will
 		// be identical because they belong to the same physical device.
 		AudioStreamInfo.DeviceInfo = StreamParams[0].HardwareDeviceInfo;
+
+		// Set the current device name
+		const bool bIsAggregateDevice = GetDeviceInfoCache()->IsAggregateHardwareDeviceId(*Params.AudioDeviceId);
+		if (bIsAggregateDevice)
+		{
+			CurrentDeviceName = ExtractAggregateDeviceName(AudioStreamInfo.DeviceInfo.Name);
+		}
+		else
+		{
+			CurrentDeviceName = AudioStreamInfo.DeviceInfo.Name;
+		}
+
+		// Create and initialize the device manager
+		CreateDeviceManager(bIsAggregateDevice, DeviceManager);
+		
+		// The ReadNextBufferCallback life cycle is tied to this object. It is ultimately bound to a delegate
+		// in the render stream object which will be unbound in TeardownHardware, prior to 'this' being deallocated.
+		TFunction<void()> ReadNextBufferCallback = [this](){ ReadNextBuffer(); };
+		if (!ensure(DeviceManager && DeviceManager->InitializeHardware(StreamParams, ReadNextBufferCallback)))
+		{
+			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::OpenAudioStream DeviceManager->InitializeHardware() failed"), Warning);
+			return false;
+		}
 
 		// Assign the total number of direct out channels based on the device manager. For WasapiDefaultDeviceMgr this will be 0 
 		// and for WasapiAggregateDeviceMgr this will be the total of all the channels less the main outs (first 8 channels).
@@ -254,8 +260,8 @@ namespace Audio
 
 		bIsInitialized = true;
 
-		UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi initialized: SampleRate=%d NumChannels=%d NumDirectOutChannels=%d AggregateMode=%d"), 
-			OpenStreamParams.SampleRate, AudioStreamInfo.DeviceInfo.NumChannels, AudioStreamInfo.DeviceInfo.NumDirectOutChannels, bUseWasapiAggregateDevice);
+		UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi initialized: SampleRate=%d NumChannels=%d NumDirectOutChannels=%d bIsAggregateDevice=%d"), 
+			OpenStreamParams.SampleRate, AudioStreamInfo.DeviceInfo.NumChannels, AudioStreamInfo.DeviceInfo.NumDirectOutChannels, bIsAggregateDevice);
 
 		return true;
 	}
@@ -449,10 +455,10 @@ namespace Audio
 		check(GetDeviceInfoCache());
 
 		// Look up device. Blank name looks up current default.
-		const FName NewDeviceName = *InRequestedDeviceID;
+		const FName NewDeviceId = *InRequestedDeviceID;
 		TOptional<FAudioPlatformDeviceInfo> DeviceInfo;
 	
-		if (TOptional<FAudioPlatformDeviceInfo> TempDeviceInfo = GetDeviceInfoCache()->FindActiveOutputDevice(NewDeviceName))
+		if (TOptional<FAudioPlatformDeviceInfo> TempDeviceInfo = GetDeviceInfoCache()->FindActiveOutputDevice(NewDeviceId))
 		{
 			if (TempDeviceInfo.IsSet())
 			{
@@ -475,6 +481,8 @@ namespace Audio
 
 	bool FAudioMixerWasapi::InitDeviceSwapContextInternal(const FString& InRequestedDeviceID, const TCHAR* InReason, const TOptional<FAudioPlatformDeviceInfo>& InDeviceInfo)
 	{
+		check(GetDeviceInfoCache());
+		
 		// Access to device swap context must be protected by DeviceSwapCriticalSection
 		FScopeLock Lock(&DeviceSwapCriticalSection);
 		
@@ -484,7 +492,7 @@ namespace Audio
 			return false;
 		}
 
-		// Create the device swap context which will valid over the course of the swap
+		// Create the device swap context which will be valid over the course of the swap
 		DeviceSwapContext = MakeUnique<FWasapiDeviceSwapContext>(InRequestedDeviceID, InReason);
 		if (!DeviceSwapContext.IsValid())
 		{
@@ -499,6 +507,8 @@ namespace Audio
 
 		if (DeviceSwapContext->NewDevice.IsSet())
 		{
+			DeviceSwapContext->bIsAggregateDevice = GetDeviceInfoCache()->IsAggregateHardwareDeviceId(*DeviceSwapContext->NewDevice->DeviceId);
+			
 			if (!InitStreamParams(*DeviceSwapContext->NewDevice, EngineSettings.CallbackBufferFrameSize, EngineSettings.NumBuffers, EngineSettings.SampleRate, StreamParams))
 			{
 				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::InitializeDeviceSwapContext - InitStreamParams() failed"));
@@ -512,7 +522,6 @@ namespace Audio
 		// happen later in CheckThreadedDeviceSwap from the Game thread.
 		DeviceSwapContext->ReadNextBufferCallback = [this](){ ReadNextBuffer(); };
 		DeviceSwapContext->StreamParams = StreamParams;
-		DeviceSwapContext->bUseAggregateDevice = bUseWasapiAggregateDevice;
 		DeviceSwapContext->PlatformSettings = EngineSettings;
 
 		return true;
@@ -586,14 +595,14 @@ namespace Audio
 			}
 
 			// Don't attempt to create a new setup if there's no devices available.
-			if (!InDeviceContext->NewDevice.IsSet())
+			if (!InDeviceContext->NewDevice.IsSet() || InDeviceContext->StreamParams.IsEmpty())
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - InDeviceContext->bSwitchingToValidDevice: false"));
+				UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - no new device to switch to...will run null device"));
 				return {};
 			}
 
 			TUniquePtr<FWasapiDeviceSwapResult> DeviceSwapResult = MakeUnique<FWasapiDeviceSwapResult>();
-			CreateDeviceManager(InDeviceContext->bUseAggregateDevice, DeviceSwapResult->NewDeviceManager);
+			CreateDeviceManager(InDeviceContext->bIsAggregateDevice, DeviceSwapResult->NewDeviceManager);
 			
 			if (!DeviceSwapResult->NewDeviceManager.IsValid())
 			{
@@ -612,9 +621,10 @@ namespace Audio
 				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::PerformDeviceSwap - OpenAudioStream failed while attempting to device swap"));
 				return {};
 			}
-
+			
 			DeviceSwapResult->SuccessfulDurationMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTimeCycles);
-			DeviceSwapResult->DeviceInfo = InDeviceContext->NewDevice.Get(FAudioPlatformDeviceInfo());
+			DeviceSwapResult->DeviceInfo = InDeviceContext->StreamParams[0].HardwareDeviceInfo;
+			DeviceSwapResult->bIsAggregateDevice = InDeviceContext->bIsAggregateDevice;
 			DeviceSwapResult->SwapReason = InDeviceContext->DeviceSwapReason;
 			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - successfully completed device swap"));
 
@@ -674,6 +684,16 @@ namespace Audio
 
 			// Copy our new Device Info into our active one.
 			AudioStreamInfo.DeviceInfo = DeviceSwapResult->DeviceInfo;
+
+			// Set the current device name
+			if (DeviceSwapResult->bIsAggregateDevice)
+			{
+				CurrentDeviceName = ExtractAggregateDeviceName(AudioStreamInfo.DeviceInfo.Name);
+			}
+			else
+			{
+				CurrentDeviceName = AudioStreamInfo.DeviceInfo.Name;
+			}
 
 			// Display our new XAudio2 Mastering voice details.
 			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PostDeviceSwap - successful Swap new Device is (NumChannels=%u, SampleRate=%u, DeviceID=%s, Name=%s), Reason=%s, InstanceID=%d, DurationMS=%.2f"),

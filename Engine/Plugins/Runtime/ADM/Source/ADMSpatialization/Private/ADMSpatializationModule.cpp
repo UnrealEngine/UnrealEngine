@@ -30,6 +30,10 @@ namespace UE::ADM::Spatialization
 		{
 			UE_LOG(LogADMSpatialization, Error, TEXT("Failed to find ADM Spatialization Developer Settings. Default IP not set for ADM Spatialization."));
 		}
+
+		// Enable aggregate devices so we can support large channel counts
+		constexpr bool bEnable = true;
+		FAudioDeviceManager::EnableAggregateDeviceSupport(bEnable);
 	}
 
 	void FModule::ShutdownModule()

@@ -26,17 +26,18 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 {
 	struct FCacheEntry
 	{
+		UE_DEPRECATED(5.6, "EEndpointType is deprecated. Please use EDeviceEndpointType instead.");
 		enum class EEndpointType { Unknown, Render, Capture };
 
 		FName DeviceId;							// Key
 		FString FriendlyName;
 		FString DeviceFriendlyName;
-		EAudioDeviceState State;
+		EAudioDeviceState State = EAudioDeviceState::NotPresent;
 		int32 NumChannels = 0;
 		int32 SampleRate = 0;
-		EEndpointType Type = EEndpointType::Unknown;
+		EDeviceEndpointType Type = EDeviceEndpointType::Unknown;
 		uint32 ChannelBitmask = 0;				// Bitfield used to build output channels, for easy comparison.
-		FString HardwareId;						// Unique string of the physical hardware device this MMDevice belongs to
+		FName HardwareId;						// Unique string of the physical hardware device this MMDevice belongs to
 		FString FilterId;						// Unique identifier for this device containing product id (pid), vendor id (vid), etc.
 
 		TArray<EAudioMixerChannel::Type> OutputChannels;	// TODO. Generate this from the ChannelNum and bitmask when we are asked for it.
@@ -59,16 +60,16 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 	TMap<FName, FCacheEntry> Cache;								// DeviceID GUID -> Info.
 	FName DefaultCaptureId[(int32)EAudioDeviceRole::COUNT];		// Role -> DeviceID GUID
 	FName DefaultRenderId[(int32)EAudioDeviceRole::COUNT];		// Role -> DeviceID GUID
-	bool bEnumerateHardware = false;							// Hardware enumeration can be slow. Enumerate only if requested.
 
-	explicit FWindowsMMDeviceCache(bool bInEnumerateHardware = false);
+	FWindowsMMDeviceCache();
+	explicit FWindowsMMDeviceCache(bool bInEnableAggregateDeviceSupport);
 	virtual ~FWindowsMMDeviceCache() = default;
 
 	bool EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo);
 
 	bool EnumerateChannelFormat(const WAVEFORMATEX* InFormat, FCacheEntry& OutInfo);
 
-	FCacheEntry::EEndpointType QueryDeviceDataFlow(const TComPtr<IMMDevice>& InDevice) const;
+	EDeviceEndpointType QueryDeviceDataFlow(const TComPtr<IMMDevice>& InDevice) const;
 
 	bool EnumerateDeviceProps(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
 
@@ -98,13 +99,56 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 
 	virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const override;
 
-	virtual TArray<FAudioPlatformDeviceInfo> GetAggregateDeviceInfo(FName InDeviceId) const override;
+	virtual bool IsAggregateHardwareDeviceId(const FName InDeviceID) const override;
 
+	virtual TOptional<FAudioPlatformDeviceInfo> GetAggregateHardwareDeviceInfo(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const;
+
+	virtual TArray<FAudioPlatformDeviceInfo> GetLogicalAggregateDevices(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const override;
+
+	virtual TArray<FAudioPlatformDeviceInfo> SynthesizeAggregateDeviceList(const EDeviceEndpointType InType) const;
+	
 	FName GetDefaultOutputDevice_NoLock() const;
 
 	TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const override;
 
 	TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const override;
+
+	bool IsAggregateDeviceSupportEnabled() const;
+
+	static FString ExtractAggregateDeviceName(const FString& InName);
+
+private:
+	struct FCacheKeyFuncs : BaseKeyFuncs<FWindowsMMDeviceCache::FCacheEntry, FName>
+	{
+		static KeyInitType GetSetKey(ElementInitType Element)
+		{
+			return Element.HardwareId;
+		}
+
+		static bool Matches(KeyInitType A, KeyInitType B)
+		{
+			return A.IsEqual(B, ENameCase::CaseSensitive);
+		}
+
+		static uint32 GetKeyHash(KeyInitType Key)
+		{
+			return GetTypeHash(Key);
+		}
+	};
+
+	struct FDeviceChannelInfo
+	{
+		uint32 LogicDeviceChannelCount = 0;
+		uint32 TotalChannelCount = 0;
+	};
+
+	bool bIsAggregateDeviceSupportEnabled = false;
+	
+	void GetHardwareInfo(TSet<FCacheEntry, FCacheKeyFuncs>& OutUniqueHardwareIds, TMap<FName, FDeviceChannelInfo>& OutDeviceChannelInfos, EDeviceEndpointType InType) const;
+
+	static FAudioPlatformDeviceInfo CreateAggregateDeviceInfo(const FCacheEntry& InCacheEntry, const FDeviceChannelInfo& InDeviceChannelInfo);
+	
+	static int32 ExtractAggregateChannelNumber(const FString& InName);
 };
 
 }// namespace Audio

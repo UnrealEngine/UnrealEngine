@@ -14,6 +14,8 @@ namespace Audio
 		/** Called by FWindowsMMNotificationClient to toggle logging for audio device changes: */
 		static bool ShouldLogDeviceSwaps();
 
+		/** Called by FWindowsMMNotificationClient to determine if Wasapi aggregate device support is enabled. */
+		static bool IsAggregateDeviceSupportCVarEnabled();
 	};
 
 } // namespace Audio

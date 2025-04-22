@@ -7,6 +7,7 @@
 
 #include <atomic>
 
+#include "AudioDeviceManager.h"
 #include "Microsoft/COMPointer.h"
 #include "ScopedCom.h"					// FScopedComString
 
@@ -37,8 +38,11 @@ namespace Audio
 		}
 		if (!DeviceInfoCache.IsValid())
 		{
+			// Wasapi backend supports aggregate devices, provided it is enabled in FAudioDeviceManager
+			bool bIsAggregateDeviceSupported = FAudioDeviceManager::IsAggregateDeviceSupportEnabled();
+
 			// Setup device info cache.
-			DeviceInfoCache = MakeUnique<FWindowsMMDeviceCache>(bUseWasapiAggregateDevice);
+			DeviceInfoCache = MakeUnique<FWindowsMMDeviceCache>(bIsAggregateDeviceSupported);
 			WasapiWinNotificationClient->RegisterDeviceChangedListener(static_cast<FWindowsMMDeviceCache*>(DeviceInfoCache.Get()));
 		}
 
@@ -78,10 +82,15 @@ namespace Audio
 		
 		if (InAudioDeviceRole == EAudioDeviceRole::Console)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi: Changing default audio render device to new device: Role=%s, DeviceName=%s, InstanceID=%d"), 
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi: Changing default audio render device to new device: Role=%s, DeviceName=%s, InstanceID=%d"), 
 				Audio::ToString(InAudioDeviceRole), *WasapiWinNotificationClient->GetFriendlyName(DeviceId), InstanceID);
 
-			RequestDeviceSwap(DeviceId, /* force */true, TEXT("FAudioMixerWasapi::OnDefaultRenderDeviceChanged"));
+			// Ignore if not listening for events. This means the user has specified a specific device
+			// to use and is not interested in following the current system default device.
+			if (GetIsListeningForDeviceEvents())
+			{
+				RequestDeviceSwap(DeviceId, /* force */true, TEXT("FAudioMixerWasapi::OnDefaultRenderDeviceChanged"));
+			}
 		}
 
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
@@ -103,10 +112,15 @@ namespace Audio
 		const FString AudioDeviceId = GetOriginalAudioDeviceId();
 		if (AudioStreamInfo.DeviceInfo.DeviceId != AudioDeviceId && DeviceId == AudioDeviceId)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi: Original audio device re-added. Moving audio back to original audio device: DeviceName=%s, bRenderDevice=%d, InstanceID=%d"), 
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi: Original audio device re-added. Moving audio back to original audio device: DeviceName=%s, bRenderDevice=%d, InstanceID=%d"), 
 				*WasapiWinNotificationClient->GetFriendlyName(*AudioDeviceId), (int32)bIsRenderDevice, InstanceID);
 
-			RequestDeviceSwap(AudioDeviceId, /*force */ true, TEXT("FAudioMixerWasapi::OnDeviceAdded"));
+			// Ignore if not listening for events. This means the user has specified a specific device
+			// to use and is not interested in following the current system default device.
+			if (GetIsListeningForDeviceEvents())
+			{
+				RequestDeviceSwap(AudioDeviceId, /*force */ true, TEXT("FAudioMixerWasapi::OnDeviceAdded"));
+			}
 		}
 
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
@@ -129,7 +143,12 @@ namespace Audio
 			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi: Audio device removed [%s], falling back to other windows default device. bIsRenderDevice=%d, InstanceID=%d"), 
 				*WasapiWinNotificationClient->GetFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
 
-			RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceRemoved"));
+			// Ignore if not listening for events. This means the user has specified a specific device
+			// to use and is not interested in following the current system default device.
+			if (GetIsListeningForDeviceEvents())
+			{
+				RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FAudioMixerWasapi::OnDeviceRemoved"));
+			}
 		}
 
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifySubsystem = UAudioDeviceNotificationSubsystem::Get())
@@ -165,6 +184,11 @@ namespace Audio
 		}
 
 		return TComPtr<IMMDevice>();
+	}
+
+	FString FAudioMixerWasapi::ExtractAggregateDeviceName(const FString& InName) const
+	{
+		return FWindowsMMDeviceCache::ExtractAggregateDeviceName(InName);
 	}
 }
 

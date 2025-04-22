@@ -32,11 +32,11 @@ namespace Audio
 			FDeviceSwapContext(InRequestedDeviceID, InReason)
 		{}
 		
-		bool bUseAggregateDevice = false;
 		FAudioPlatformSettings PlatformSettings;
 		TArray<FWasapiRenderStreamParams> StreamParams;
 		TFunction<void()> ReadNextBufferCallback;
 		TUniquePtr<IAudioMixerWasapiDeviceManager> OldDeviceManager;
+		bool bIsAggregateDevice = false;
 	};
 
 	struct FWasapiDeviceSwapResult : public FDeviceSwapResult
@@ -47,6 +47,7 @@ namespace Audio
 		}
 
 		TUniquePtr<IAudioMixerWasapiDeviceManager> NewDeviceManager;
+		bool bIsAggregateDevice = false;
 	};
 
 	/**
@@ -56,8 +57,7 @@ namespace Audio
 	{
 	public:
 
-		FAudioMixerWasapi() = default;
-		explicit FAudioMixerWasapi(const bool bInUseAggregateDevice);
+		FAudioMixerWasapi();
 		virtual ~FAudioMixerWasapi() override;
 
 		//~ Begin IAudioMixerPlatformInterface
@@ -68,7 +68,6 @@ namespace Audio
 		virtual int32 GetNumFrames(const int32 InNumRequestedFrames) override;
 		virtual bool GetNumOutputDevices(uint32& OutNumOutputDevices) override;
 		virtual bool GetOutputDeviceInfo(const uint32 InDeviceIndex, FAudioPlatformDeviceInfo& OutInfo) override;
-		virtual FString GetCurrentDeviceName() const override;
 		virtual bool GetDefaultOutputDeviceIndex(uint32& OutDefaultDeviceIndex) const override;
 		virtual bool OpenAudioStream(const FAudioMixerOpenStreamParams& Params) override;
 		virtual bool CloseAudioStream() override;
@@ -120,9 +119,6 @@ namespace Audio
 		/** Manages either a single, default device or an aggregate of several devices belonging to the same hardware */
 		TUniquePtr<IAudioMixerWasapiDeviceManager> DeviceManager;
 
-		/** Indicates if this object is aggregating devices or not. */
-		bool bUseWasapiAggregateDevice = false;
-
 		/** Indicates if this object has been successfully initialized. */
 		bool bIsInitialized = false;
 
@@ -132,6 +128,11 @@ namespace Audio
 		/** Fetches an IMMDevice with the given ID. */
 		TComPtr<IMMDevice> GetMMDevice(const FString& InDeviceID) const;
 
+		/** Extracts the hardware device name from a logical device name. The OS
+		 *  places the hardware name in parentheses at the end of the string).
+		 */
+		FString ExtractAggregateDeviceName(const FString& InDeviceID) const;
+		
 		/** Device manager factory */
 		static void CreateDeviceManager(const bool bInUseAggregateDevice, TUniquePtr<IAudioMixerWasapiDeviceManager>& InDeviceManager);
 		

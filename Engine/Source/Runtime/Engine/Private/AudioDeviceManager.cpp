@@ -173,6 +173,8 @@ static FAutoConsoleCommand GCleanUpAudioDeviceLeaksCommand(
 FAudioDeviceManager implementation.
 -----------------------------------------------------------------------------*/
 
+bool FAudioDeviceManager::bEnableAggregateDeviceSupport = false;
+
 FAudioDeviceManager::FAudioDeviceManager()
 	: AudioDeviceModule(nullptr)
 	, DeviceIDCounter(0)
@@ -1309,6 +1311,16 @@ void FAudioDeviceManager::SetDynamicSoundVolume(ESoundType SoundType, const FNam
 
 	TTuple<ESoundType, FName> Key(SoundType, SoundName);
 	DynamicSoundVolumes.FindOrAdd(Key) = FMath::Clamp(Volume, 0.0f, MAX_VOLUME);;
+}
+
+void FAudioDeviceManager::EnableAggregateDeviceSupport(bool bInEnableAggregateDevice)
+{
+	bEnableAggregateDeviceSupport = bInEnableAggregateDevice;
+}
+
+bool FAudioDeviceManager::IsAggregateDeviceSupportEnabled()
+{
+	return bEnableAggregateDeviceSupport;
 }
 
 #if ENABLE_AUDIO_DEBUG
