@@ -297,7 +297,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 		float DynamicShadowing = dot(PreviewShadowMapChannelMask, DynamicShadowFactors);
 		float4 LightAttenuation = float4(1, 1, DynamicShadowing.x, DynamicShadowing.x);
 
-		#if VIRTUAL_SHADOW_MAP && SUPPORT_LOCAL_LIGHT_SHADOW_ON_FORWARD_LIT_TRANSLUCENT
+		#if VIRTUAL_SHADOW_MAP && SUPPORT_SHADOWED_LOCAL_LIGHT_ON_FORWARD_LIT_TRANSLUCENT
 		BRANCH
 		if (LocalLight.Internal.VirtualShadowMapId != INDEX_NONE)
 		{
