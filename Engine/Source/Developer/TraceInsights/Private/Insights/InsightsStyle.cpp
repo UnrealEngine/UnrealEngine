@@ -217,10 +217,10 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.ModulesView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
 	Set("Icons.ModulesView.ToolBar", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon20x20));
 
-	Set("Icons.AddAllMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/plus-circle", Icon16x16));
-	Set("Icons.RemoveAllMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Delete", Icon16x16));
+	Set("Icons.AddMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/plus", Icon16x16));
+	Set("Icons.RemoveMemTagGraphs", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Delete", Icon16x16));
 
-	Set("Icons.TagSet.Systems", new CORE_IMAGE_BRUSH_SVG("Starship/Common/File", Icon16x16)); 
+	Set("Icons.TagSet.Systems", new CORE_IMAGE_BRUSH_SVG("Starship/Common/File", Icon16x16));
 	Set("Icons.TagSet.Assets", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/FileLined", Icon16x16));
 	Set("Icons.TagSet.AssetClasses", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon16x16));
 
@@ -277,8 +277,14 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.DataTypeDouble.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
 	Set("Icons.DataTypeInt64.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
 	Set("Icons.NetEvent.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
+
 	Set("Icons.MemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTags", Icon12x12));
-	Set("Icons.MemTagWithGraph.TreeItem", new IMAGE_BRUSH_SVG("MemTags", Icon12x12));
+	Set("Icons.SystemMemTag.TreeItem", new IMAGE_BRUSH_SVG("MemTags", Icon12x12));
+	Set("Icons.AssetMemTag.TreeItem", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/FileLined", Icon12x12));
+	Set("Icons.ClassMemTag.TreeItem", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Class", Icon12x12));
+	Set("Icons.UObject.TreeItem", new CORE_IMAGE_BRUSH_SVG("Starship/Common/File", Icon12x12));
+
+	Set("Icons.HasGraph.TreeItem", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Stop", FVector2D(8.0f, 12.0f)));
 
 	//////////////////////////////////////////////////
 	// Trace Control

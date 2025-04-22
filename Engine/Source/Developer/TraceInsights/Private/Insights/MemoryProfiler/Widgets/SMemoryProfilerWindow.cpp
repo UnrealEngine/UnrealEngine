@@ -426,7 +426,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 	if (Config.ShouldRegisterMinorTab(FMemoryProfilerTabs::MemTagTreeViewID))
 	{
 		TabManagerPtr->RegisterTabSpawner(FMemoryProfilerTabs::MemTagTreeViewID, FOnSpawnTab::CreateRaw(this, &SMemoryProfilerWindow::SpawnTab_MemTagTreeView))
-			.SetDisplayName(LOCTEXT("MemTagTreeViewTabTitle", "LLM Tags"))
+			.SetDisplayName(LOCTEXT("MemTagTreeViewTabTitle", "Memory Tags"))
 			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemTagTreeView"))
 			.SetGroup(Group);
 	}
@@ -445,7 +445,7 @@ void SMemoryProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> SMemoryProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsMemoryProfilerLayout_v1.2")
+	return FTabManager::NewLayout("InsightsMemoryProfilerLayout_v1.3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -453,14 +453,14 @@ TSharedRef<FTabManager::FLayout> SMemoryProfilerWindow::CreateDefaultTabLayout()
 			->Split
 			(
 				FTabManager::NewStack()
-				->SetSizeCoefficient(0.77f)
+				->SetSizeCoefficient(0.65f)
 				->SetHideTabWell(true)
 				->AddTab(FMemoryProfilerTabs::TimingViewID, ETabState::OpenedTab)
 			)
 			->Split
 			(
 				FTabManager::NewStack()
-				->SetSizeCoefficient(0.23f)
+				->SetSizeCoefficient(0.35f)
 				->AddTab(FMemoryProfilerTabs::MemInvestigationViewID, ETabState::OpenedTab)
 				->AddTab(FMemoryProfilerTabs::MemTagTreeViewID, ETabState::OpenedTab)
 				->AddTab(FMemoryProfilerTabs::ModulesViewID, ETabState::OpenedTab)

@@ -64,7 +64,7 @@ void SMemTagTreeView::Construct(const FArguments& InArgs, TSharedPtr<SMemoryProf
 
 	TSharedRef<FMemTagTable> TablePtr = MakeShared<FMemTagTable>();
 	TablePtr->Reset();
-	TablePtr->SetDisplayName(FText::FromString(TEXT("LLM Tags")));
+	TablePtr->SetDisplayName(FText::FromString(TEXT("Memory Tags")));
 
 	ConstructWidget(TablePtr);
 
@@ -79,65 +79,28 @@ void SMemTagTreeView::Construct(const FArguments& InArgs, TSharedPtr<SMemoryProf
 
 void SMemTagTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox)
 {
-	InHostBox->AddSlot()
-		.AutoHeight()
-		.Padding(2.0f, 2.0f, 2.0f, 2.0f)
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("TagSetText", "Tag Set:"))
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-			.VAlign(VAlign_Center)
-			[
-				SAssignNew(TagSetsSegmentedControl, SSegmentedControl<FMemoryTagSetId>)
-				.SupportsMultiSelection(false)
-				.OnValueChanged_Lambda([this](FMemoryTagSetId InValue)
-				{
-					TagSetFilter = InValue;
-					OnNodeFilteringChanged();
-					bShouldUpdateStats = true;
-					bShouldUpdateBudgets = true;
-				})
-				.Value_Lambda([this]
-				{
-					return TagSetFilter;
-				})
-			]
-		];
-	UpdateAvailableTagSets();
-
 	TSharedPtr<SWidget> TopSettingsWidget = ConstructTopSettings();
 	if (TopSettingsWidget.IsValid())
 	{
 		InHostBox->AddSlot()
 			.AutoHeight()
-			.Padding(2.0f, 2.0f, 2.0f, 2.0f)
+			.Padding(4.0f, 4.0f, 4.0f, 2.0f)
 			[
 				TopSettingsWidget.ToSharedRef()
 			];
 	}
 
-	TSharedPtr<SWidget> FilterToolbarWidget = ConstructFilterToolbar();
-	if (FilterToolbarWidget.IsValid())
+	TSharedPtr<SWidget> TagSetAndViewPresetWidget = ConstructTagSetAndViewPreset();
+	if (TagSetAndViewPresetWidget.IsValid())
 	{
 		InHostBox->AddSlot()
 			.AutoHeight()
-			.Padding(2.0f, 2.0f, 2.0f, 2.0f)
+			.Padding(4.0f, 2.0f, 4.0f, 2.0f)
 			[
-				FilterToolbarWidget.ToSharedRef()
+				TagSetAndViewPresetWidget.ToSharedRef()
 			];
 	}
-
+	
 	TSharedPtr<SWidget> TimeMarkersWidget = ConstructTimeMarkers();
 	if (TimeMarkersWidget.IsValid())
 	{
@@ -157,12 +120,23 @@ void SMemTagTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox)
 			];
 	}
 
+	TSharedPtr<SWidget> FilterToolbarWidget = ConstructFilterToolbar();
+	if (FilterToolbarWidget.IsValid())
+	{
+		InHostBox->AddSlot()
+			.AutoHeight()
+			.Padding(4.0f, 2.0f, 4.0f, 2.0f)
+			[
+				FilterToolbarWidget.ToSharedRef()
+			];
+	}
+
 	TSharedPtr<SWidget> HierarchyBreadcrumbTrailWidget = ConstructHierarchyBreadcrumbTrail();
 	if (HierarchyBreadcrumbTrailWidget.IsValid())
 	{
 		InHostBox->AddSlot()
 			.AutoHeight()
-			.Padding(2.0f, 2.0f, 2.0f, -2.0f)
+			.Padding(4.0f, 2.0f, 4.0f, -2.0f)
 			[
 				HierarchyBreadcrumbTrailWidget.ToSharedRef()
 			];
@@ -194,79 +168,76 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructTopSettings()
 
 	+ SHorizontalBox::Slot()
 	.AutoWidth()
-	.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-	.VAlign(VAlign_Center)
-	[
-		ConstructHideAllButton()
-	]
-
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
-	.VAlign(VAlign_Center)
-	[
-		ConstructShowAllButton()
-	]
-
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
-	.VAlign(VAlign_Center)
-	[
-		ConstructTrackHeightControls()
-	]
-
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+	.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 	.VAlign(VAlign_Center)
 	[
 		ConstructBudgetSettings()
 	]
 
-#if 0
-	+ SHorizontalBox::Slot()
-	.FillWidth(1.0f)
-	.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-	.HAlign(HAlign_Right)
-	.VAlign(VAlign_Center)
-	[
-		SNew(STextBlock)
-		.Text(LOCTEXT("TagSetText", "Tag Set:"))
-	]
-
 	+ SHorizontalBox::Slot()
 	.AutoWidth()
-	.Padding(4.0f, 0.0f, 6.0f, 0.0f)
-	.VAlign(VAlign_Center)
-	[
-		SNew(SComboBox<TSharedPtr<FMemoryTagSetId>>)
-		.ToolTipText(LOCTEXT("TagSetToolTip", "Select the LLM tag set."))
-		.OptionsSource(&AvailableTagSets)
-		.OnSelectionChanged(this, &SMemTagTreeView::TagSet_OnSelectionChanged)
-		.OnGenerateWidget(this, &SMemTagTreeView::TagSet_OnGenerateWidget)
-		[
-			SNew(STextBlock)
-			.Text(this, &SMemTagTreeView::TagSet_GetSelectedText)
-		]
-	]
-#else
-	+ SHorizontalBox::Slot()
-	.FillWidth(1.0f)
 	.Padding(4.0f, 0.0f, 0.0f, 0.0f)
-	.HAlign(HAlign_Right)
 	.VAlign(VAlign_Center)
 	[
-		SNew(SBox)
-	]
-#endif
-	;
-
-	ConstructViewPreset(TopLine);
+		SNew(SCheckBox)
+		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+		.Padding(FMargin(4.0f, 3.0f, 4.0f, 3.0f))
+		.IsChecked_Lambda([this]()
+			{
+				return bAreTimeMarkerSettingsVisible ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
+			{
+				bAreTimeMarkerSettingsVisible = (InCheckBoxState == ECheckBoxState::Checked);
+			})
+		.Content()
+		[
+			SNew(SImage)
+			.Image(FInsightsStyle::GetBrush("Icons.TimeMarkerSettings"))
+		]
+		.ToolTipText(LOCTEXT("TimeMarkerSettingsVisibilityToolTip", "Toggle visibility for the advanced Time Marker settings."))
+	];
 
 	return TopLine;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<SWidget> SMemTagTreeView::ConstructTagSetAndViewPreset()
+{
+	TagSetsSegmentedControl = SNew(SSegmentedControl<FMemoryTagSetId>)
+		.SupportsMultiSelection(false)
+		.OnValueChanged_Lambda([this](FMemoryTagSetId InValue)
+			{
+				TagSetFilter = InValue;
+				OnNodeFilteringChanged();
+				bShouldUpdateStats = true;
+				bShouldUpdateBudgets = true;
+			})
+		.Value_Lambda([this]
+			{
+				return TagSetFilter;
+			});
+	UpdateAvailableTagSets();
+
+	TSharedPtr<SHorizontalBox> Widget = SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+		.VAlign(VAlign_Center)
+		[
+			TagSetsSegmentedControl.ToSharedRef()
+		]
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0);
+
+	ConstructViewPreset(Widget);
+
+	return Widget;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -283,27 +254,29 @@ void SMemTagTreeView::UpdateAvailableTagSets()
 
 		const FSlateBrush* TagSetIcon = nullptr;
 		FText TagSetName;
-		switch (TagSet)
+		if (TagSet == SystemsTagSet)
 		{
-		case 0:
 			TagSetIcon = FInsightsStyle::GetBrush("Icons.TagSet.Systems");
 			TagSetName = FText::FromString("Systems");
-			break;
-		case 1:
+		}
+		else if (TagSet == AssetsTagSet)
+		{
 			TagSetIcon = FInsightsStyle::GetBrush("Icons.TagSet.Assets");
 			TagSetName = FText::FromString("Assets");
-			break;
-		case 2:
+		}
+		else if (TagSet == AssetClassesTagSet)
+		{
 			TagSetIcon = FInsightsStyle::GetBrush("Icons.TagSet.AssetClasses");
 			TagSetName = FText::FromString("AssetClasses");
-			break;
-		default:
+		}
+		else
+		{
 			TagSetName = FText::FromString("Unknown");
 			TagSetIcon = FInsightsStyle::GetBrush("Icons.TagSet.Systems");
 		}
 
 		FText TagSetToolTip;
-		const FText TagSetToolTipFmt = LOCTEXT("TagSetToolTipFmt", "'{0}' Tag Set\n\nThe tree view shows the memory tags from the selected tag set.");
+		const FText TagSetToolTipFmt = LOCTEXT("TagSetToolTipFmt", "'{0}' Tag Set\n\nThe tree view shows memory tags from the selected tag set.");
 		TagSetToolTip = FText::Format(TagSetToolTipFmt, TagSetName);
 
 		TSharedRef<SWidget> Widget = SNew(SHorizontalBox)
@@ -329,7 +302,7 @@ void SMemTagTreeView::UpdateAvailableTagSets()
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
-				.Font(FStyleFonts::Get().Small)
+				//.Font(FStyleFonts::Get().Small)
 				.Text(TagSetName)
 			];
 
@@ -360,8 +333,9 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructFilterToolbar()
 	.VAlign(VAlign_Center)
 	[
 		SNew(SComboButton)
+		.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
 		.OnGetMenuContent(this, &SMemTagTreeView::MakeTrackersMenu)
-		.ToolTipText(LOCTEXT("TrackersMenuToolTip", "Filter list of LLM tags by tracker."))
+		.ToolTipText(LOCTEXT("TrackersMenuToolTip", "Filter the list of memory tags by LLM tracker."))
 		.ContentPadding(FMargin(0.0f, 1.0f))
 		.ButtonContent()
 		[
@@ -392,30 +366,6 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructFilterToolbar()
 	.VAlign(VAlign_Center)
 	[
 		ConstructFilterConfiguratorButton()
-	]
-
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.Padding(2.0f, 0.0f, 0.0f, 0.0f)
-	.VAlign(VAlign_Center)
-	[
-		SNew(SCheckBox)
-		.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
-		.Padding(FMargin(4.0f, 3.0f, 4.0f, 3.0f))
-		.IsChecked_Lambda([this]()
-			{
-				return bAreTimeMarkerSettingsVisible ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			})
-		.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-			{
-				bAreTimeMarkerSettingsVisible = (InCheckBoxState == ECheckBoxState::Checked);
-			})
-		.Content()
-		[
-			SNew(SImage)
-			.Image(FInsightsStyle::GetBrush("Icons.TimeMarkerSettings"))
-		]
-		.ToolTipText(LOCTEXT("TimeMarkerSettingsVisibilityToolTip", "Toggle visibility for the advanced Time Marker settings."))
 	];
 
 	return FilterLine;
@@ -666,9 +616,9 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SButton> SMemTagTreeView::ConstructHideAllButton()
 {
 	return SNew(SButton)
-		.ToolTipText(LOCTEXT("HideAll_ToolTip", "Remove memory graph tracks for all LLM tags."))
-		.OnClicked(this, &SMemTagTreeView::HideAllTracks_OnClicked)
 		.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+		.ToolTipText(LOCTEXT("HideAll_ToolTip", "Remove all LLM graph tracks."))
+		.OnClicked(this, &SMemTagTreeView::HideAllTracks_OnClicked)
 		.ContentPadding(FMargin(2.0f, 2.0f, 2.0f, 2.0f))
 		[
 			SNew(SBox)
@@ -676,9 +626,8 @@ TSharedRef<SButton> SMemTagTreeView::ConstructHideAllButton()
 			.VAlign(VAlign_Center)
 			[
 				SNew(SImage)
-				//.ColorAndOpacity(FSlateColor::UseForeground())
-				.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.5f, 0.5f, 1.0f)))
-				.Image(FInsightsStyle::Get().GetBrush("Icons.RemoveAllMemTagGraphs"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(FInsightsStyle::Get().GetBrush("Icons.RemoveMemTagGraphs"))
 			]
 		];
 }
@@ -687,12 +636,13 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedRef<SButton> SMemTagTreeView::ConstructShowAllButton()
+TSharedRef<SButton> SMemTagTreeView::ConstructShowSelectedButton()
 {
 	return SNew(SButton)
-		.ToolTipText(LOCTEXT("ShowAll_ToolTip", "Create memory graph tracks for all visible (filtered) LLM tags."))
-		.OnClicked(this, &SMemTagTreeView::ShowAllTracks_OnClicked)
 		.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+		.ToolTipText(LOCTEXT("ShowSelected_ToolTip", "Create LLM graph tracks for the selected memory tags."))
+		.OnClicked(this, &SMemTagTreeView::ShowSelectedTracks_OnClicked)
+		.IsEnabled(this, &SMemTagTreeView::CanCreateGraphTracksForSelectedMemTags)
 		.ContentPadding(FMargin(2.0f, 2.0f, 2.0f, 2.0f))
 		[
 			SNew(SBox)
@@ -700,9 +650,8 @@ TSharedRef<SButton> SMemTagTreeView::ConstructShowAllButton()
 			.VAlign(VAlign_Center)
 			[
 				SNew(SImage)
-				//.ColorAndOpacity(FSlateColor::UseForeground())
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.5f, 1.0f, 0.5f, 1.0f)))
-				.Image(FInsightsStyle::Get().GetBrush("Icons.AddAllMemTagGraphs"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(FInsightsStyle::Get().GetBrush("Icons.AddMemTagGraphs"))
 			]
 		];
 }
@@ -736,15 +685,15 @@ TSharedRef<SWidget> SMemTagTreeView::ConstructTrackHeightControls()
 
 		+ SSegmentedControl<uint32>::Slot((uint32)EMemoryTrackHeightMode::Small)
 		.Icon(FInsightsStyle::GetBrush("Icons.SizeSmall"))
-		.ToolTip(LOCTEXT("SmallHeight_ToolTip", "Change height of LLM Tag Graph tracks to Small."))
+		.ToolTip(LOCTEXT("SmallHeight_ToolTip", "Change height of all LLM Tag graph tracks to Small."))
 
 		+ SSegmentedControl<uint32>::Slot((uint32)EMemoryTrackHeightMode::Medium)
 		.Icon(FInsightsStyle::GetBrush("Icons.SizeMedium"))
-		.ToolTip(LOCTEXT("MediumHeight_ToolTip", "Change height of LLM Tag Graph tracks to Medium."))
+		.ToolTip(LOCTEXT("MediumHeight_ToolTip", "Change height of all LLM Tag graph tracks to Medium."))
 
 		+ SSegmentedControl<uint32>::Slot((uint32)EMemoryTrackHeightMode::Large)
 		.Icon(FInsightsStyle::GetBrush("Icons.SizeLarge"))
-		.ToolTip(LOCTEXT("LargeHeight_ToolTip", "Change height of LLM Tag Graph tracks to Large."));
+		.ToolTip(LOCTEXT("LargeHeight_ToolTip", "Change height of all LLM Tag graph tracks to Large."));
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -754,14 +703,30 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SMemTagTreeView::ConstructBudgetSettings()
 {
 	return SNew(SComboButton)
+		.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
 		.OnGetMenuContent(this, &SMemTagTreeView::MakeBudgetSettingsMenu)
 		.ToolTipText(LOCTEXT("BudgetSettingsToolTip", "Budget Settings"))
 		.ContentPadding(FMargin(0.0f, 1.0f))
 		.ButtonContent()
 		[
-			SNew(SImage)
-			.Image(FInsightsStyle::GetBrush("Icons.BudgetSettings"))
-			.ColorAndOpacity(FSlateColor(EStyleColor::Foreground))
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SImage)
+				.Image(FInsightsStyle::GetBrush("Icons.BudgetSettings"))
+				.ColorAndOpacity(FSlateColor(EStyleColor::Foreground))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("BudgetSettingsText", "Budget"))
+			]
 		];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -773,6 +738,30 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructFooter()
 {
 	return
 		SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(4.0f, -2.0f, 0.0f, 2.0f)
+		.VAlign(VAlign_Top)
+		[
+			ConstructShowSelectedButton()
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2.0f, -2.0f, 0.0f, 2.0f)
+		.VAlign(VAlign_Top)
+		[
+			ConstructHideAllButton()
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(4.0f, -3.0f, 0.0f, 3.0f)
+		.VAlign(VAlign_Top)
+		[
+			ConstructTrackHeightControls()
+		]
 
 		+ SHorizontalBox::Slot()
 		.FillWidth(1.0f)
@@ -963,80 +952,6 @@ void SMemTagTreeView::InternalCreateGroupings()
 	AvailableGroupings.Insert(MakeShared<FMemTagBudgetNodeGrouping>(SharedThis(this)), Index++);
 
 #if 0
-	// Creates one group for each tag type.
-	class FMemTagGroupingByTagType : public
-	{
-		{
-			TMap<EMemTagNodeType, FMemTagNodePtr> GroupNodeSet;
-			for (const FMemTagNodePtr& NodePtr : MemTagNodes)
-			{
-				const EMemTagNodeType NodeType = NodePtr->GetType();
-				FMemTagNodePtr GroupPtr = GroupNodeSet.FindRef(NodeType);
-				if (!GroupPtr)
-				{
-					const FName GroupName = *MemTagNodeTypeHelper::ToText(NodeType).ToString();
-					GroupPtr = GroupNodeSet.Add(NodeType, MakeShared<FMemTagNode>(GroupName));
-				}
-				GroupPtr->AddChildAndSetParent(NodePtr);
-				TreeView->SetItemExpansion(GroupPtr, true);
-			}
-			GroupNodeSet.KeySort([](const EMemTagNodeType& A, const EMemTagNodeType& B) { return A < B; }); // sort groups by type
-			GroupNodeSet.GenerateValueArray(GroupNodes);
-		}
-	};
-	AvailableGroupings.Insert(MakeShared<FMemTagGroupingByTagType>(), Index++);
-#endif
-
-#if 0
-	// Creates one group for one letter.
-	class FMemTagGroupingByName : public
-	{
-		{
-			TMap<TCHAR, FMemTagNodePtr> GroupNodeSet;
-			for (const FMemTagNodePtr& NodePtr : MemTagNodes)
-			{
-				FString FirstLetterStr(NodePtr->GetName().GetPlainNameString().Left(1).ToUpper());
-				const TCHAR FirstLetter = FirstLetterStr[0];
-				FMemTagNodePtr GroupPtr = GroupNodeSet.FindRef(FirstLetter);
-				if (!GroupPtr)
-				{
-					const FName GroupName(FirstLetterStr);
-					GroupPtr = GroupNodeSet.Add(FirstLetter, MakeShared<FMemTagNode>(GroupName));
-				}
-				GroupPtr->AddChildAndSetParent(NodePtr);
-			}
-			GroupNodeSet.KeySort([](const TCHAR& A, const TCHAR& B) { return A < B; }); // sort groups alphabetically
-			GroupNodeSet.GenerateValueArray(GroupNodes);
-		}
-	};
-	AvailableGroupings.Insert(MakeShared<FMemTagGroupingByName>(), Index++);
-#endif
-
-#if 0
-	// Groups LLM tags by tracker.
-	class FMemTagGroupingByTracker : public
-	{
-		{
-			TMap<FMemoryTrackerId, FMemTagNodePtr> GroupNodeSet;
-			for (const FMemTagNodePtr& NodePtr : MemTagNodes)
-			{
-				FMemoryTrackerId TrackerId = NodePtr->GetMemTrackerId();
-				FMemTagNodePtr GroupPtr = GroupNodeSet.FindRef(TrackerId);
-				if (!GroupPtr)
-				{
-					const FName GroupName = *NodePtr->GetTrackerText().ToString();
-					GroupPtr = GroupNodeSet.Add(TrackerId, MakeShared<FMemTagNode>(GroupName));
-				}
-				GroupPtr->AddChildAndSetParent(NodePtr);
-				TreeView->SetItemExpansion(GroupPtr, true);
-			}
-			GroupNodeSet.GenerateValueArray(GroupNodes);
-		}
-	};
-	AvailableGroupings.Insert(MakeShared<FMemTagGroupingByTracker>(), Index++);
-#endif
-
-#if 0
 	// Groups LLM tags by their hierarchy.
 	class FMemTagGroupingByHierarchy : public
 	{
@@ -1162,7 +1077,23 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 			for (FMemoryTag* MemTagPtr : MemTags)
 			{
 				check(MemTagPtr);
-				FMemTagNodePtr MemTagNodePtr = MakeShared<FMemTagNode>(ParentMemTagTable, *MemTagPtr);
+				TSharedPtr<FMemTagNode> MemTagNodePtr;
+				if (MemTagPtr->GetTagSetId() == SystemsTagSet)
+				{
+					MemTagNodePtr = MakeShared<FSystemMemTagNode>(ParentMemTagTable, *MemTagPtr);
+				}
+				else if (MemTagPtr->GetTagSetId() == AssetsTagSet)
+				{
+					MemTagNodePtr = MakeShared<FAssetMemTagNode>(ParentMemTagTable, *MemTagPtr);
+				}
+				else if (MemTagPtr->GetTagSetId() == AssetClassesTagSet)
+				{
+					MemTagNodePtr = MakeShared<FClassMemTagNode>(ParentMemTagTable, *MemTagPtr);
+				}
+				else
+				{
+					MemTagNodePtr = MakeShared<FMemTagNode>(ParentMemTagTable, *MemTagPtr);
+				}
 				TableRowNodes.Add(MemTagNodePtr);
 				MemTagNodesIdMap.Add(MemTagPtr->GetId(), MemTagNodePtr);
 			}
@@ -1170,15 +1101,17 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 			// Resolve pointers to parent tags.
 			for (FTableTreeNodePtr& NodePtr : TableRowNodes)
 			{
-				check(NodePtr->Is<FMemTagNode>());
-				FMemTagNode& MemTagNode = NodePtr->As<FMemTagNode>();
-				check(MemTagNode.GetMemTag() != nullptr);
-				FMemoryTag& MemTag = *MemTagNode.GetMemTag();
-				FMemTagNodePtr ParentNodePtr = MemTagNodesIdMap.FindRef(MemTag.GetParentId());
-				if (ParentNodePtr)
+				if (NodePtr->Is<FSystemMemTagNode>())
 				{
-					check(ParentNodePtr != NodePtr);
-					MemTagNode.SetParentTagNode(ParentNodePtr);
+					FSystemMemTagNode& MemTagNode = NodePtr->As<FSystemMemTagNode>();
+					check(MemTagNode.GetMemTag() != nullptr);
+					FMemoryTag& MemTag = *MemTagNode.GetMemTag();
+					TSharedPtr<FMemTagNode> ParentNodePtr = MemTagNodesIdMap.FindRef(MemTag.GetParentId());
+					if (ParentNodePtr)
+					{
+						check(ParentNodePtr != NodePtr);
+						MemTagNode.SetParentTagNode(ParentNodePtr);
+					}
 				}
 			}
 
@@ -1236,7 +1169,7 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[LLM Tags] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d tags (%d added)"),
+		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d tags (%d added)"),
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num(), TableRowNodes.Num() - PreviousNodeCount);
 	}
 }
@@ -1348,7 +1281,7 @@ void SMemTagTreeView::UpdateStats()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.01)
 	{
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[LLM Tags] Aggregated stats updated in %.4fs"), TotalTime);
+		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Aggregated stats updated in %.4fs"), TotalTime);
 	}
 }
 
@@ -1479,19 +1412,19 @@ void SMemTagTreeView::ExtendMenuBeforeMisc(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddSubMenu
 		(
 			LOCTEXT("ContextMenu_CreateGraphTracks_SubMenu", "Create Graph Tracks"),
-			LOCTEXT("ContextMenu_CreateGraphTracks_SubMenu_Desc", "Create memory graph tracks."),
+			LOCTEXT("ContextMenu_CreateGraphTracks_SubMenu_Desc", "Create memory graph tracks (LLM graph series)."),
 			FNewMenuDelegate::CreateSP(this, &SMemTagTreeView::ExtendMenuCreateGraphTracks),
 			false,
-			FSlateIcon()
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.AddMemTagGraphs")
 		);
 
 		MenuBuilder.AddSubMenu
 		(
 			LOCTEXT("ContextMenu_RemoveGraphTracks_SubMenu", "Remove Graph Tracks"),
-			LOCTEXT("ContextMenu_RemoveGraphTracks_SubMenu_Desc", "Remove memory graph tracks."),
+			LOCTEXT("ContextMenu_RemoveGraphTracks_SubMenu_Desc", "Remove memory graph tracks (LLM graph series)."),
 			FNewMenuDelegate::CreateSP(this, &SMemTagTreeView::ExtendMenuRemoveGraphTracks),
 			false,
-			FSlateIcon()
+			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.RemoveMemTagGraphs")
 		);
 
 		FUIAction Action_GenerateColorForSelectedMemTags
@@ -1502,7 +1435,7 @@ void SMemTagTreeView::ExtendMenuBeforeMisc(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_GenerateColorForSelectedMemTags", "Generate New Color"),
-			LOCTEXT("ContextMenu_GenerateColorForSelectedMemTags_Desc", "Generate new color for selected LLM tag(s)."),
+			LOCTEXT("ContextMenu_GenerateColorForSelectedMemTags_Desc", "Generate new color for selected memory tag(s)."),
 			FSlateIcon(),
 			Action_GenerateColorForSelectedMemTags,
 			NAME_None,
@@ -1517,7 +1450,7 @@ void SMemTagTreeView::ExtendMenuBeforeMisc(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_EditColorForSelectedMemTags", "Edit Color..."),
-			LOCTEXT("ContextMenu_EditColorForSelectedMemTags_Desc", "Edit color for selected LLM tag(s)."),
+			LOCTEXT("ContextMenu_EditColorForSelectedMemTags_Desc", "Edit color for selected memory tag(s)."),
 			FSlateIcon(),
 			Action_EditColorForSelectedMemTags,
 			NAME_None,
@@ -1544,7 +1477,7 @@ void SMemTagTreeView::ExtendMenuCreateGraphTracks(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_CreateGraphTracksForSelectedMemTags", "Selected"),
-			LOCTEXT("ContextMenu_CreateGraphTracksForSelectedMemTags_Desc", "Create memory graph tracks for selected LLM tag(s)."),
+			LOCTEXT("ContextMenu_CreateGraphTracksForSelectedMemTags_Desc", "Create memory graph tracks (LLM graph series) for the selected memory tag(s)."),
 			FSlateIcon(),
 			Action_CreateGraphTracksForSelectedMemTags,
 			NAME_None,
@@ -1560,7 +1493,7 @@ void SMemTagTreeView::ExtendMenuCreateGraphTracks(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_CreateGraphTracksForFilteredMemTags", "Filtered"),
-			LOCTEXT("ContextMenu_CreateGraphTracksForFilteredMemTags_Desc", "Create memory graph tracks for all visible (filtered) LLM tags."),
+			LOCTEXT("ContextMenu_CreateGraphTracksForFilteredMemTags_Desc", "Create memory graph tracks (LLM graph series) for the visible (filtered) memory tags."),
 			FSlateIcon(),
 			Action_CreateGraphTracksForFilteredMemTags,
 			NAME_None,
@@ -1576,7 +1509,7 @@ void SMemTagTreeView::ExtendMenuCreateGraphTracks(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_CreateAllGraphTracks", "All"),
-			LOCTEXT("ContextMenu_CreateAllGraphTracks_Desc", "Create memory graph tracks for all LLM tags."),
+			LOCTEXT("ContextMenu_CreateAllGraphTracks_Desc", "Create memory graph tracks (LLM graph series) for all memory tags."),
 			FSlateIcon(),
 			Action_CreateAllGraphTracks,
 			NAME_None,
@@ -1603,7 +1536,7 @@ void SMemTagTreeView::ExtendMenuRemoveGraphTracks(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_RemoveGraphTracksForSelectedMemTags", "Selected"),
-			LOCTEXT("ContextMenu_RemoveGraphTracksForSelectedMemTags_Desc", "Remove memory graph tracks for selected LLM tag(s)."),
+			LOCTEXT("ContextMenu_RemoveGraphTracksForSelectedMemTags_Desc", "Remove memory graph tracks (LLM graph series) for the selected memory tag(s)."),
 			FSlateIcon(),
 			Action_RemoveGraphTracksForSelectedMemTags,
 			NAME_None,
@@ -1619,7 +1552,7 @@ void SMemTagTreeView::ExtendMenuRemoveGraphTracks(FMenuBuilder& MenuBuilder)
 		MenuBuilder.AddMenuEntry
 		(
 			LOCTEXT("ContextMenu_RemoveAllGraphTracks", "All"),
-			LOCTEXT("ContextMenu_RemoveAllGraphTracks_Desc", "Remove memory graph tracks for all LLM tags."),
+			LOCTEXT("ContextMenu_RemoveAllGraphTracks_Desc", "Remove memory graph tracks (LLM graph series) for all memory tags."),
 			FSlateIcon(),
 			Action_RemoveAllGraphTracks,
 			NAME_None,
@@ -1681,7 +1614,7 @@ bool SMemTagTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 
 void SMemTagTreeView::SelectMemTagNode(FMemoryTagId MemTagId)
 {
-	FMemTagNodePtr NodePtr = GetMemTagNode(MemTagId);
+	TSharedPtr<FMemTagNode> NodePtr = GetMemTagNode(MemTagId);
 	if (NodePtr)
 	{
 		TreeView->SetSelection(NodePtr);
@@ -1746,9 +1679,9 @@ void SMemTagTreeView::LoadReportXML()
 // Button actions re graph tracks
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FReply SMemTagTreeView::ShowAllTracks_OnClicked()
+FReply SMemTagTreeView::ShowSelectedTracks_OnClicked()
 {
-	CreateGraphTracksForFilteredMemTags();
+	CreateGraphTracksForSelectedMemTags();
 	return FReply::Handled();
 }
 
@@ -1793,7 +1726,7 @@ void SMemTagTreeView::TryRemoveGraphTrackForNode(FMemorySharedState& SharedState
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Create memory graph tracks for selected LLM tag(s)
+// Create memory graph tracks (LLM graph series) for the selected memory tags
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SMemTagTreeView::CanCreateGraphTracksForSelectedMemTags() const
@@ -1829,7 +1762,7 @@ void SMemTagTreeView::CreateGraphTracksForSelectedMemTags()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Create memory graph tracks for filtered LLM tags
+// Create memory graph tracks (LLM graph series) for the visible (filtered) memory tags
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SMemTagTreeView::CanCreateGraphTracksForFilteredMemTags() const
@@ -1854,13 +1787,13 @@ void SMemTagTreeView::CreateGraphTracksForFilteredMemTags()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Create all memory graph tracks for selected LLM tag(s)
+// Create memory graph tracks (LLM graph series) for all memory tags
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SMemTagTreeView::CanCreateAllGraphTracks() const
 {
 	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
-	return ProfilerWindow.IsValid();
+	return ProfilerWindow.IsValid() && TagSetFilter == SystemsTagSet;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1890,7 +1823,7 @@ void SMemTagTreeView::CreateAllGraphTracks()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Remove memory graph tracks for selected LLM tag(s)
+// Remove memory graph tracks (LLM graph series) for the selected memory tags
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SMemTagTreeView::CanRemoveGraphTracksForSelectedMemTags() const
@@ -1926,7 +1859,7 @@ void SMemTagTreeView::RemoveGraphTracksForSelectedMemTags()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Remove all graph series
+// Remove all memory graph tracks (LLM graph series)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool SMemTagTreeView::CanRemoveAllGraphTracks() const
@@ -2195,34 +2128,6 @@ TSharedRef<SWidget> SMemTagTreeView::MakeBudgetSettingsMenu()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<SWidget> MakeBudgetModeSubMenu()
-{
-	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
-	MenuBuilder.SetSearchable(false);
-
-	MenuBuilder.BeginSection("BudgetMode");
-	//
-	MenuBuilder.EndSection();
-
-	return MenuBuilder.MakeWidget();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-TSharedRef<SWidget> MakeBudgetPlatformSubMenu()
-{
-	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
-	MenuBuilder.SetSearchable(false);
-
-	MenuBuilder.BeginSection("BudgetPlatform");
-	//
-	MenuBuilder.EndSection();
-
-	return MenuBuilder.MakeWidget();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 void SMemTagTreeView::OpenAndSelectBudgetFile()
 {
 	TSharedPtr<FMemTagBudgetFileDesc> BudgetFile = OpenBudgetFile();
@@ -2387,13 +2292,20 @@ const TCHAR* SMemTagTreeView::GetTagSetFilterBudgetCachedName() const
 		return nullptr;
 	}
 
-	switch (TagSetFilter)
+	if (TagSetFilter == SystemsTagSet)
 	{
-		case 0:  return CurrentBudget->FindString(TEXTVIEW("Systems"));
-		case 1:  return CurrentBudget->FindString(TEXTVIEW("Assets"));
-		case 2:  return CurrentBudget->FindString(TEXTVIEW("AssetClasses"));
-		default: return nullptr;
+		return CurrentBudget->FindString(TEXTVIEW("Systems"));
 	}
+	if (TagSetFilter == AssetsTagSet)
+	{
+		return CurrentBudget->FindString(TEXTVIEW("Assets"));
+	}
+	if (TagSetFilter == AssetClassesTagSet)
+	{
+		return CurrentBudget->FindString(TEXTVIEW("AssetClasses"));
+	}
+
+	return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2484,22 +2396,22 @@ void SMemTagTreeView::InitBudgetOptions()
 				if (FPaths::FileExists(FullPath))
 				{
 					AvailableBudgetFiles.Insert(MakeShared<FMemTagBudgetFileDesc>(Label, FullPath), 0);
-					UE_LOG(LogMemoryProfiler, Log, TEXT("Budget file found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
+					UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Budget file found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
 				}
 				else
 				{
-					UE_LOG(LogMemoryProfiler, Warning, TEXT("Budget file not found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
+					UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemTags] Budget file not found (Label=\"%s\", Path=\"%s\")"), *Label, *FullPath);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("Couldn't find Insights.MemoryProfiler config section"));
+			UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Couldn't find Insights.MemoryProfiler config section"));
 		}
 	}
 	else
 	{
-		UE_LOG(LogMemoryProfiler, Log, TEXT("Couldn't find UnrealInsightsSettings config"));
+		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Couldn't find UnrealInsightsSettings config"));
 	}
 
 	AvailableBudgetModes.Reset();
@@ -2752,7 +2664,7 @@ void SMemTagTreeView::ApplyBudgetToNodes()
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.01)
 	{
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[LLM Tags] Budgets updated in %.4fs"), TotalTime);
+		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemTags] Budgets updated in %.4fs"), TotalTime);
 	}
 }
 

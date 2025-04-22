@@ -176,6 +176,11 @@ public:
 	TSharedPtr<FMemTagBudget> GetBudget() const { return CurrentBudget; }
 	void GetBudgetGrouping(const FMemTagBudgetGrouping*& OutGrouping, const FMemTagBudgetGrouping*& OutGroupingOverride) const;
 
+	FMemoryTagSetId GetTagSet() const { return TagSetFilter; }
+	bool IsSystemsTagSet() const { return TagSetFilter == SystemsTagSet; }
+	bool IsAssetsTagSet() const { return TagSetFilter == AssetsTagSet; }
+	bool IsAssetClassesTagSet() const { return TagSetFilter == AssetClassesTagSet; }
+
 protected:
 	const TCHAR* GetTagSetFilterBudgetCachedName() const;
 	const TCHAR* GetSelectedBudgetPlatformCachedName() const;
@@ -193,8 +198,9 @@ protected:
 
 private:
 	TSharedPtr<SWidget> ConstructTopSettings();
+	TSharedPtr<SWidget> ConstructTagSetAndViewPreset();
 	TSharedRef<SButton> ConstructHideAllButton();
-	TSharedRef<SButton> ConstructShowAllButton();
+	TSharedRef<SButton> ConstructShowSelectedButton();
 	TSharedRef<SWidget> ConstructTrackHeightControls();
 	TSharedRef<SWidget> ConstructBudgetSettings();
 	TSharedPtr<SWidget> ConstructTimeMarkers();
@@ -243,7 +249,7 @@ private:
 	bool CanLoadReportXML() const;
 	void LoadReportXML();
 
-	FReply ShowAllTracks_OnClicked();
+	FReply ShowSelectedTracks_OnClicked();
 	FReply HideAllTracks_OnClicked();
 
 	void TryCreateGraphTrackForNode(FMemorySharedState& SharedState, const FBaseTreeNode& Node) const;
@@ -286,8 +292,6 @@ private:
 	// Budgets
 
 	TSharedRef<SWidget> MakeBudgetSettingsMenu();
-	TSharedRef<SWidget> MakeBudgetModeSubMenu();
-	TSharedRef<SWidget> MakeBudgetPlatformSubMenu();
 
 	TSharedPtr<FMemTagBudgetFileDesc> OpenBudgetFile();
 
@@ -329,6 +333,9 @@ private:
 
 	/** Filter the LLM tags by tag set. */
 	FMemoryTagSetId TagSetFilter = FMemoryTagSet::DefaultTagSetId;
+	FMemoryTagSetId SystemsTagSet = 0;
+	FMemoryTagSetId AssetsTagSet = 1;
+	FMemoryTagSetId AssetClassesTagSet = 2;
 	TArray<TSharedPtr<FMemoryTagSetId>> AvailableTagSets;
 	TSharedPtr<SSegmentedControl<FMemoryTagSetId>> TagSetsSegmentedControl;
 

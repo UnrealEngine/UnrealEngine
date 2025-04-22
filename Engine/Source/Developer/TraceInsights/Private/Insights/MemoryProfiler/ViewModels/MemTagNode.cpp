@@ -14,6 +14,9 @@ namespace UE::Insights::MemoryProfiler
 {
 
 INSIGHTS_IMPLEMENT_RTTI(FMemTagNode)
+INSIGHTS_IMPLEMENT_RTTI(FSystemMemTagNode)
+INSIGHTS_IMPLEMENT_RTTI(FAssetMemTagNode)
+INSIGHTS_IMPLEMENT_RTTI(FClassMemTagNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -161,7 +164,7 @@ const FSlateBrush* FMemTagNode::GetIcon() const
 {
 	if (MemTag && MemTag->IsAddedToGraph())
 	{
-		return FInsightsStyle::GetBrush("Icons.MemTagWithGraph.TreeItem");
+		return FInsightsStyle::GetBrush("Icons.HasGraph.TreeItem");
 	}
 	else
 	{
@@ -179,7 +182,7 @@ FLinearColor FMemTagNode::GetIconColor() const
 	}
 	else
 	{
-		return FLinearColor(0.1f, 0.1f, 0.1f, 1.0f);
+		return GetDefaultColor(IsGroup());
 	}
 }
 
@@ -187,14 +190,7 @@ FLinearColor FMemTagNode::GetIconColor() const
 
 FLinearColor FMemTagNode::GetColor() const
 {
-	if (MemTag && MemTag->IsAddedToGraph())
-	{
-		return MemTag->GetColor();
-	}
-	else
-	{
-		return GetDefaultColor(IsGroup());
-	}
+	return GetDefaultColor(IsGroup());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -202,6 +198,48 @@ FLinearColor FMemTagNode::GetColor() const
 void FMemTagNode::ResetAggregatedStats()
 {
 	FMemory::Memzero<FMemTagStats>(Stats);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* FSystemMemTagNode::GetIcon() const
+{
+	if (GetMemTag() && GetMemTag()->IsAddedToGraph())
+	{
+		return FInsightsStyle::GetBrush("Icons.HasGraph.TreeItem");
+	}
+	else
+	{
+		return FInsightsStyle::GetBrush("Icons.SystemMemTag.TreeItem");
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* FAssetMemTagNode::GetIcon() const
+{
+	if (GetMemTag() && GetMemTag()->IsAddedToGraph())
+	{
+		return FInsightsStyle::GetBrush("Icons.HasGraph.TreeItem");
+	}
+	else
+	{
+		return FInsightsStyle::GetBrush("Icons.AssetMemTag.TreeItem");
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* FClassMemTagNode::GetIcon() const
+{
+	if (GetMemTag() && GetMemTag()->IsAddedToGraph())
+	{
+		return FInsightsStyle::GetBrush("Icons.HasGraph.TreeItem");
+	}
+	else
+	{
+		return FInsightsStyle::GetBrush("Icons.ClassMemTag.TreeItem");
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

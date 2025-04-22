@@ -135,6 +135,8 @@ void FMemorySharedState::OnEndSession(Timing::ITimingViewSession& InSession)
 		return;
 	}
 
+	//TODO: move TagList, Trackers and TagSets to MemoryManager.
+
 	TagList.Reset();
 
 	Trackers.Reset();
@@ -186,7 +188,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		check(MainGraphTrack);
 
 		MainGraphTrack->SetOrder(GraphTrackOrder);
-		MainGraphTrack->SetName(TEXT("Main Memory Graph"));
+		MainGraphTrack->SetName(TEXT("MAIN MEMORY GRAPH"));
 
 		MainGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MaxTotalMem);
 		MainGraphTrack->AddTimelineSeries(FAllocationsGraphSeries::ETimeline::MinTotalMem);
@@ -354,8 +356,8 @@ void FMemorySharedState::CreateDefaultTracks()
 			for (const FMemoryTag* Tag : Tags)
 			{
 				if (Tag->GetTrackerId() == DefaultTrackerId && // is it used by the default tracker?
-					Tag->GetGraphTracks().Num() == 0 && // a graph isn't already added for this llm tag?
-					FCString::Stricmp(*Tag->GetStatName(), DefaultTags[DefaultTagIndex]) == 0) // is it one of the llm tags to show as default?
+					Tag->GetGraphTracks().Num() == 0 && // a graph isn't already added for this LLM tag?
+					FCString::Stricmp(*Tag->GetStatName(), DefaultTags[DefaultTagIndex]) == 0) // is it one of the LLM tags to show as default?
 				{
 					CreateMemTagGraphTrack(DefaultTrackerId, Tag->GetId());
 					CreatedDefaultTracks[DefaultTagIndex] = true;
@@ -1052,7 +1054,7 @@ TSharedPtr<FMemoryGraphTrack> FMemorySharedState::CreateGraphTrack(const FReport
 		const double MaxValue = GraphConfig.MaxY * 1024.0 * 1024.0;
 		GraphTrack->SetDefaultValueRange(MinValue, MaxValue);
 
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[LLM Tags] Created graph \"%s\" (H=%.1f%s, MainStat=%s, Stats=%s)"),
+		UE_LOG(LogMemoryProfiler, Log, TEXT("[Memory] Created graph \"%s\" (H=%.1f%s, MainStat=%s, Stats=%s)"),
 			*ReportTypeGraphConfig.Title,
 			GraphTrack->GetHeight(),
 			GraphConfig.bStacked ? TEXT(", stacked") : TEXT(""),

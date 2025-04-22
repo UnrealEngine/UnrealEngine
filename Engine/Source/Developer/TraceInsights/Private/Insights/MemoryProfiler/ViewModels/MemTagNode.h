@@ -47,22 +47,6 @@ struct FMemTagStats
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FMemTagNode;
-
-/** Type definition for shared pointers to instances of FMemTagNode. */
-typedef TSharedPtr<class FMemTagNode> FMemTagNodePtr;
-
-/** Type definition for shared references to instances of FMemTagNode. */
-typedef TSharedRef<class FMemTagNode> FMemTagNodeRef;
-
-/** Type definition for shared references to const instances of FMemTagNode. */
-typedef TSharedRef<const class FMemTagNode> FMemTagNodeRefConst;
-
-/** Type definition for weak references to instances of FMemTagNode. */
-typedef TWeakPtr<class FMemTagNode> FMemTagNodeWeak;
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
  * Class used to store information about an LLM tag node (used in the SMemTagTreeView).
  */
@@ -111,10 +95,6 @@ public:
 	virtual FLinearColor GetIconColor() const override;
 	virtual FLinearColor GetColor() const override;
 
-	FMemTagNodePtr GetParentTagNode() const { return ParentTagNode; }
-	FMemoryTag* GetParentMemTag() const { return ParentTagNode.IsValid() ? ParentTagNode->GetMemTag() : nullptr; }
-	void SetParentTagNode(FMemTagNodePtr NodePtr) { ParentTagNode = NodePtr; }
-
 	const FMemTagStats& GetStats() const { return Stats; }
 	FMemTagStats& GetStats() { return Stats; }
 
@@ -133,9 +113,83 @@ public:
 	void ResetAggregatedStats();
 
 private:
-	FMemoryTag* MemTag;
-	FMemTagNodePtr ParentTagNode = nullptr;
+	FMemoryTag* MemTag = nullptr;
 	FMemTagStats Stats;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FSystemMemTagNode : public FMemTagNode
+{
+	INSIGHTS_DECLARE_RTTI(FSystemMemTagNode, FMemTagNode)
+
+public:
+	/** Initialization constructor for the Asset MemTag node. */
+	explicit FSystemMemTagNode(TWeakPtr<FMemTagTable> InParentTable, FMemoryTag& InMemTag)
+		: FMemTagNode(InParentTable, InMemTag)
+	{
+	}
+
+	virtual const FSlateBrush* GetIcon() const override;
+
+	TSharedPtr<FMemTagNode> GetParentTagNode() const { return ParentTagNode; }
+	FMemoryTag* GetParentMemTag() const { return ParentTagNode.IsValid() ? ParentTagNode->GetMemTag() : nullptr; }
+	void SetParentTagNode(TSharedPtr<FMemTagNode> NodePtr) { ParentTagNode = NodePtr; }
+
+private:
+	TSharedPtr<FMemTagNode> ParentTagNode = nullptr;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FAssetMemTagNode : public FMemTagNode
+{
+	INSIGHTS_DECLARE_RTTI(FAssetMemTagNode, FMemTagNode)
+
+public:
+	/** Initialization constructor for the Asset MemTag node. */
+	explicit FAssetMemTagNode(TWeakPtr<FMemTagTable> InParentTable, FMemoryTag& InMemTag)
+		: FMemTagNode(InParentTable, InMemTag)
+	{
+	}
+
+	virtual const FSlateBrush* GetIcon() const override;
+
+	int32 GetObjectSerial() const { return ObjectSerial; }
+	void SetObjectSerial(int32 InObjectSerial) { ObjectSerial = InObjectSerial; }
+
+	int64 GetInclusiveSizeA() const { return InclusiveSizeA; }
+	void SetInclusiveSizeA(int64 Size) { InclusiveSizeA = Size; }
+
+	int64 GetInclusiveSizeB() const { return InclusiveSizeB; }
+	void SetInclusiveSizeB(int64 Size) { InclusiveSizeB = Size; }
+
+private:
+	int32 ObjectSerial = 0;
+	int64 InclusiveSizeA = 0;
+	int64 InclusiveSizeB = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FClassMemTagNode : public FMemTagNode
+{
+	INSIGHTS_DECLARE_RTTI(FClassMemTagNode, FMemTagNode)
+
+public:
+	/** Initialization constructor for the Asset MemTag node. */
+	explicit FClassMemTagNode(TWeakPtr<FMemTagTable> InParentTable, FMemoryTag& InMemTag)
+		: FMemTagNode(InParentTable, InMemTag)
+	{
+	}
+
+	virtual const FSlateBrush* GetIcon() const override;
+
+	void SetClassSerial(int32 InClassSerial) { ClassSerial = InClassSerial; }
+	int32 GetClassSerial() const { return ClassSerial; }
+
+private:
+	int32 ClassSerial = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

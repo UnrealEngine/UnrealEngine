@@ -155,7 +155,7 @@ private:
 	/** If the Memory Investigation (Alloc Queries) view is visible or hidden. */
 	bool bIsMemInvestigationViewVisible;
 
-	/** If the LLM Tags tree view is visible or hidden. */
+	/** If the Memory Tags tree view is visible or hidden. */
 	bool bIsMemTagTreeViewVisible;
 
 	/** If the Modules view is visible or hidden. */

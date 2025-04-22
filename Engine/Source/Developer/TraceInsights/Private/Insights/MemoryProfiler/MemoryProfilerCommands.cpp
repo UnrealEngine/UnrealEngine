@@ -73,8 +73,8 @@ void FMemoryProfilerCommands::RegisterCommands()
 		FInputChord());
 
 	UI_COMMAND(ToggleMemTagTreeViewVisibility,
-		"LLM Tags",
-		"Toggles the visibility of the LLM Tags tree view.",
+		"Memory Tags",
+		"Toggles the visibility of the Memory Tags (LLM) tree view.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
 

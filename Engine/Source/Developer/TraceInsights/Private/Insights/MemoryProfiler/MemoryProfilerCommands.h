@@ -37,7 +37,7 @@ public:
 	/** Toggles visibility for the Memory Investigation view. Global and custom command. */
 	TSharedPtr<FUICommandInfo> ToggleMemInvestigationViewVisibility;
 
-	/** Toggles visibility for the LLM Tags tree view. Global and custom command. */
+	/** Toggles visibility for the Memory Tags tree view. Global and custom command. */
 	TSharedPtr<FUICommandInfo> ToggleMemTagTreeViewVisibility;
 
 	/** Toggles visibility for the Modules view. Global and custom command. */

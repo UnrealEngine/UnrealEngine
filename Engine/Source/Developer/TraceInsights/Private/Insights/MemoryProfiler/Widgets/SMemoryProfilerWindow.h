@@ -107,7 +107,7 @@ private:
 	/** The Memory Investigation (Allocation Queries) view widget */
 	TSharedPtr<SMemInvestigationView> MemInvestigationView;
 
-	/** The "LLM Tags" tree view widget */
+	/** The Memory Tags tree view widget */
 	TSharedPtr<SMemTagTreeView> MemTagTreeView;
 
 	/** The list of Allocations table tree view widgets */
