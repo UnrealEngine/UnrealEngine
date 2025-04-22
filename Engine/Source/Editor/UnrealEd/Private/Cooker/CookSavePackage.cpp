@@ -739,7 +739,7 @@ void FSaveCookedPackageContext::CalculatePlatformRuntimeDependencies()
 
 	// Add imports and softobjectpaths from the save to the SaveDependencies for the current Platform and for all Platforms
 	FName PackageFName = Package->GetFName();
-	if (COTFS.bSkipOnlyEditorOnly && HasSavePackageResult())
+	if (HasSavePackageResult())
 	{
 		TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
 		for (const TArray<FName>* DependencyNames : { &SavePackageResult.ImportPackages, &SavePackageResult.SoftPackageReferences })
