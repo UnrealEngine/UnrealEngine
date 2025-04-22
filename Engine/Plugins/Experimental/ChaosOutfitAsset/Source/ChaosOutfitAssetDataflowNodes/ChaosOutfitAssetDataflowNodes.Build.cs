@@ -14,12 +14,18 @@ public class ChaosOutfitAssetDataflowNodes : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Chaos",
+				"ChaosClothAsset",
 				"ChaosClothAssetEngine",
 				"ChaosOutfitAssetEngine",
 				"DataflowCore",
 				"DataflowNodes",
 				"Engine",
+				"GeometryCore",
+				"MeshConversion",
+				"MeshDescription",
 				"MeshResizingCore",
+				"SkeletalMeshDescription",
+				"SkeletalMeshUtilitiesCommon",
 			}
 		);
 	}
