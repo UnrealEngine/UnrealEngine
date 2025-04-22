@@ -119,7 +119,7 @@ void FInstancedStruct::Reset()
 	ResetStructData();
 }
 
-bool FInstancedStruct::Serialize(FArchive& Ar)
+bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const void* Defaults)
 {
 	Ar.UsingCustomVersion(GInstancedStructCustomVersion.GUID);
 

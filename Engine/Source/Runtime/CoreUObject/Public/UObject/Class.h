@@ -9,6 +9,7 @@
 #include "Concepts/GetTypeHashable.h"
 #include "Concepts/StaticClassProvider.h"
 #include "Concepts/StaticStructProvider.h"
+#include "Concepts/StructSerializableWithDefaults.h"
 #include "Containers/Array.h"
 #include "Containers/EnumAsByte.h"
 #include "Containers/Map.h"
@@ -1099,12 +1100,25 @@ public:
 		{
 			return GetCapabilities().HasStructuredSerializer;
 		}
-		/** 
-		 * Serialize this structure 
-		 * @return true if the package is new enough to support this, if false, it will fall back to ordinary script struct serialization
+
+		UE_DEPRECATED(5.6, "Use the overload of Serialize with defaults.")
+		virtual bool Serialize(FArchive& Ar, void* Data)
+		{
+			return Serialize(Ar, Data, nullptr, nullptr);
+		}
+
+		UE_DEPRECATED(5.6, "Use the overload of Serialize with defaults.")
+		virtual bool Serialize(FStructuredArchive::FSlot Slot, void* Data)
+		{
+			return Serialize(Slot, Data, nullptr, nullptr);
+		}
+
+		/**
+		 * Serialize this structure.
+		 * @return true if serialization was handled, false to fall back to standard script struct serialization.
 		 */
-		virtual bool Serialize(FArchive& Ar, void *Data) = 0;
-		virtual bool Serialize(FStructuredArchive::FSlot Slot, void *Data) = 0;
+		virtual bool Serialize(FArchive& Ar, void* Data, UStruct* DefaultsStruct, const void* Defaults) = 0;
+		virtual bool Serialize(FStructuredArchive::FSlot Slot, void* Data, UStruct* DefaultsStruct, const void* Defaults) = 0;
 
 		/** return true if this class implements a post serialize call **/
 		bool HasPostSerialize() const
@@ -1422,24 +1436,38 @@ public:
 			// could also not attempt to call the destructor for types where this is not possible, but I didn't do that here
 			DestructItem((CPPSTRUCT*)Dest);
 		}
-		virtual bool Serialize(FArchive& Ar, void *Data) override
+		virtual bool Serialize(FArchive& Ar, void* Data, UStruct* DefaultsStruct, const void* Defaults) override
 		{
 			check(TTraits::WithSerializer); // don't call this if we have indicated it is not necessary
 			if constexpr (TStructOpsTypeTraits<CPPSTRUCT>::WithSerializer)
 			{
-				return ((CPPSTRUCT*)Data)->Serialize(Ar);
+				if constexpr (TModels_V<CStructSerializableWithDefaults, CPPSTRUCT>)
+				{
+					return ((CPPSTRUCT*)Data)->Serialize(Ar, DefaultsStruct, Defaults);
+				}
+				else
+				{
+					return ((CPPSTRUCT*)Data)->Serialize(Ar);
+				}
 			}
 			else
 			{
 				return false;
 			}
 		}
-		virtual bool Serialize(FStructuredArchive::FSlot Slot, void *Data) override
+		virtual bool Serialize(FStructuredArchive::FSlot Slot, void* Data, UStruct* DefaultsStruct, const void* Defaults) override
 		{
 			check(TTraits::WithStructuredSerializer); // don't call this if we have indicated it is not necessary
 			if constexpr (TStructOpsTypeTraits<CPPSTRUCT>::WithStructuredSerializer)
 			{
-				return ((CPPSTRUCT*)Data)->Serialize(Slot);
+				if constexpr (TModels_V<CStructStructuredSerializableWithDefaults, CPPSTRUCT>)
+				{
+					return ((CPPSTRUCT*)Data)->Serialize(Slot, DefaultsStruct, Defaults);
+				}
+				else
+				{
+					return ((CPPSTRUCT*)Data)->Serialize(Slot);
+				}
 			}
 			else
 			{

@@ -3311,7 +3311,7 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 
 		if (TheCppStructOps->HasStructuredSerializer())
 		{
-			bItemSerialized = TheCppStructOps->Serialize(Slot, Value);
+			bItemSerialized = TheCppStructOps->Serialize(Slot, Value, this, Defaults);
 		}
 		else
 		{
@@ -3320,7 +3320,7 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 			{
 				FArchiveUObjectFromStructuredArchive Adapter(Slot);
 				FArchive& Ar = Adapter.GetArchive();
-				bItemSerialized = TheCppStructOps->Serialize(Ar, Value);
+				bItemSerialized = TheCppStructOps->Serialize(Ar, Value, this, Defaults);
 				if (bItemSerialized && !Slot.IsFilled())
 				{
 					// The struct said that serialization succeeded but it didn't actually write anything.
@@ -3331,7 +3331,7 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, v
 			else
 #endif
 			{
-				bItemSerialized = TheCppStructOps->Serialize(Slot.GetUnderlyingArchive(), Value);
+				bItemSerialized = TheCppStructOps->Serialize(Slot.GetUnderlyingArchive(), Value, this, Defaults);
 				if (bItemSerialized && !Slot.IsFilled())
 				{
 					// The struct said that serialization succeeded but it didn't actually write anything.

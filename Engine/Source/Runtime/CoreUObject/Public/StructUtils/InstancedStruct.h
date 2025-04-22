@@ -151,7 +151,7 @@ public:
 	}
 
 	/** For StructOpsTypeTraits */
-	UE_API bool Serialize(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar, UStruct* DefaultsStruct = nullptr, const void* Defaults = nullptr);
 	UE_API bool Identical(const FInstancedStruct* Other, uint32 PortFlags) const;
 	UE_API void AddStructReferencedObjects(class FReferenceCollector& Collector);
 	UE_API bool ExportTextItem(FString& ValueStr, FInstancedStruct const& DefaultValue, class UObject* Parent, int32 PortFlags, class UObject* ExportRootScope) const;
