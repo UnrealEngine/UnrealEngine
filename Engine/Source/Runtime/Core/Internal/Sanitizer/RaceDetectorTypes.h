@@ -228,7 +228,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation GetLocation(FContextId ContextId)
 		{
-			return FCallstackLocation::FromCallstackFrames(&Locations[ContextId], 1, 2);
+			return FCallstackLocation(&Locations[ContextId], 1);
 		}
 
 	private:
@@ -339,7 +339,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 	enum class EHistoryEntryType : uint8
 	{
-                Invalid       = 0,     // Just make sure we do not mistake 0 memory for something valid
+		Invalid       = 0,     // Just make sure we do not mistake 0 memory for something valid
 		FunctionEntry = 0xAA,  // Any number will do but make them stand out in the trace
 		MemoryAccess  = 0xBB,
 		FunctionExit  = 0xCC
@@ -582,9 +582,7 @@ namespace UE::Sanitizer::RaceDetector {
 				// Do not bother searching a chunk that is outside the range we're looking for.
 				if (InAccess.Clock >= Chunk->StartClock && InAccess.Clock <= Chunk->EndClock)
 				{
-					int32 StackDepth = 0;
-					void* Stack[1024];
-					Stack[StackDepth] = 0;
+					TArray<void*, TInlineAllocator<1024>> Stack;
 
 					int32 Offset = 0;
 					while (Offset < Chunk->Offset)
@@ -593,8 +591,7 @@ namespace UE::Sanitizer::RaceDetector {
 						switch (Entry->Type)
 						{
 							case EHistoryEntryType::FunctionEntry:
-								check(StackDepth < UE_ARRAY_COUNT(Stack));
-								Stack[StackDepth++] = ((FHistoryEntryFunctionEntry*)Entry)->ReturnAddress;
+								Stack.Add(((FHistoryEntryFunctionEntry*)Entry)->ReturnAddress);
 								Offset += sizeof(FHistoryEntryFunctionEntry);
 							break;
 							case EHistoryEntryType::MemoryAccess:
@@ -603,23 +600,21 @@ namespace UE::Sanitizer::RaceDetector {
 								if (MemoryAccessEntry->Pointer == InAlignedPointer &&
 									MemoryAccessEntry->Access.RawValue == InAccess.RawValue)
 								{
-									OutLocation = FCallstackLocation::FromCallstackFrames(Stack, StackDepth, StackDepth + 1);
+									OutLocation = FCallstackLocation(Stack.GetData(), Stack.Num());
 									return true;
 								}
 								Offset += sizeof(FHistoryEntryAccess);
 							}
 							break;
 							case EHistoryEntryType::FunctionExit:
-								Stack[StackDepth--] = 0;
-								check(StackDepth >= 0);
+								Stack.Pop();
 								Offset += sizeof(FHistoryEntryBase);
 							break;
 							default:
 								check(false);
 								// This should never happen, but if it does it is most likely a race condition
 								// so just restart the tracing from the beginning as a last resort.
-								StackDepth = 0;
-								Stack[StackDepth] = 0;
+								Stack.Reset();
 								Offset = 0;
 							break;
 						}
@@ -655,7 +650,7 @@ namespace UE::Sanitizer::RaceDetector {
 	// by other threads and we'd need to hold a lock while scanning
 	// the history for race report, which would be unnaceptable.
 	struct FContext : public TRefCountingMixin<FContext> {
-		SAFE_OPERATOR_NEW_DELETE()
+		SAFE_OPERATOR_NEW_DELETE_WITH_GUARDS()
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FContext(uint32 InThreadId)
 			: ThreadId(InThreadId)
@@ -693,11 +688,27 @@ namespace UE::Sanitizer::RaceDetector {
 		// Hazard pointer used between GetSyncObject and ResetShadow
 		FSyncObjectBank* BankHazard = nullptr;
 		// We need to keep the callstack for each thread 
-		static constexpr SIZE_T MaxCallstackSize = 1024; // Yes, callstacks can get huge in UE!
-		void* CurrentCallstack[MaxCallstackSize];
 		uint16 CurrentCallstackSize = 0;
 		// We use this to pass thread arguments to functions that dont have parameters (i.e. ExitThread).
 		void* ThreadArgs = nullptr;
+		// Avoid using UniquePtr because it's instrumented and each access has a cost.
+		FAccessHistory* AccessHistory = nullptr;
+
+		// This can be bumped again if we ever face a need for deeper callstacks since
+		// this is a virtual allocation anyway so it's not going to take physical memory
+		// until it is used. 
+		// This needs to be at the end of the allocated block as we rely on page fault
+		// to abort the program if the stack ever goes beyond this limit.
+		static constexpr SIZE_T MaxCallstackSize = 4096;
+		void* CurrentCallstack[MaxCallstackSize];
+			
+		static_assert(
+			sizeof(FHistoryChunk::Buffer) > 10 * MaxCallstackSize * sizeof(FHistoryEntryFunctionEntry), 
+			"FHistoryChunk::Buffer should be big enough to accomodate initial callstack with plenty of space left"
+		);
+
+		// [NO ACCESS GUARD PAGE]
+
 		// The clock for this context Id
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FClock& CurrentClock()
 		{ 
@@ -706,6 +717,7 @@ namespace UE::Sanitizer::RaceDetector {
 			const FContextId LocalContextId = ContextId;
 			return LocalContextId == 0 ? StandbyClock : ClockBank.Get(LocalContextId);
 		}
+		
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void IncrementClock()
 		{
 			CurrentClock()++; 
@@ -715,9 +727,6 @@ namespace UE::Sanitizer::RaceDetector {
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Thread is now at clock %d\n"), ThreadId, CurrentClock());
 			}
 		}
-
-		// Avoid using UniquePtr because it's instrumented and each access has a cost.
-		FAccessHistory* AccessHistory = nullptr;
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool IsValid(FContext* Context)
 		{

@@ -19,6 +19,8 @@ class FInstrumentationSafeWinAllocator {
 public:
 	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void* Alloc(SIZE_T Size);
 	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void Free(void* Data);
+	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void* AllocWithGuards(SIZE_T Size);
+	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void FreeWithGuards(void* Data);
 	static INSTRUMENTATION_FUNCTION_ATTRIBUTES void* Realloc(void* Data, SIZE_T Size, SIZE_T PreviousSize);
 };
 
@@ -32,6 +34,16 @@ using TInstrumentationSafeBaseAllocator = FInstrumentationSafeWinAllocator;
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void   operator delete(void* Ptr) \
 	{ \
 		FInstrumentationSafeWinAllocator::Free(Ptr);  \
+	} 
+
+#define SAFE_OPERATOR_NEW_DELETE_WITH_GUARDS() \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void * operator new(SIZE_T Size)  \
+	{ \
+		return FInstrumentationSafeWinAllocator::AllocWithGuards(Size); \
+	} \
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void   operator delete(void* Ptr) \
+	{ \
+		FInstrumentationSafeWinAllocator::FreeWithGuards(Ptr);  \
 	} 
 
 #else

@@ -38,7 +38,7 @@ UE_TRACE_CHANNEL_DEFINE(RaceDetectorChannel);
 #define WITH_RACEDETECTOR_DEBUG 0
 
 #if WITH_RACEDETECTOR_CHECK
-#define RACEDETECTOR_CHECK(cond) check(cond)
+#define RACEDETECTOR_CHECK(cond) if (!(cond)) { PLATFORM_BREAK(); }
 #else
 #define RACEDETECTOR_CHECK(cond)
 #endif
@@ -190,11 +190,9 @@ namespace UE::Sanitizer::RaceDetector {
 	// ------------------------------------------------------------------------------
 	// Callstack management.
 	// ------------------------------------------------------------------------------
-	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation GetCurrentCallstackLocation()
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation GetCurrentCallstackLocation(FContext& Context)
 	{
-		FContext& Context = *GetThreadContext();
-
-		return FCallstackLocation::FromCallstackFrames(Context.CurrentCallstack, Context.CurrentCallstackSize, FContext::MaxCallstackSize);
+		return FCallstackLocation(Context.CurrentCallstack, Context.CurrentCallstackSize);
 	}
 
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void AddCallstackFrame(FContext& Context, void* ReturnAddress)
@@ -207,13 +205,9 @@ namespace UE::Sanitizer::RaceDetector {
 			Context.AccessHistory->AddFunctionEntry(ReturnAddress);
 		}
 
-		// Don't capture extremely deep callstacks.
-		if (Context.CurrentCallstackSize < FContext::MaxCallstackSize)
-		{
-			Context.CurrentCallstack[Context.CurrentCallstackSize] = ReturnAddress;
-		}
-
-		Context.CurrentCallstackSize++;
+		// No need for conditionals here since we're going to generate a page fault if we 
+		// go outside the context allocated memory as we are using guard pages.
+		Context.CurrentCallstack[Context.CurrentCallstackSize++] = ReturnAddress;
 	}
 
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES void RemoveCallstackFrame(FContext& Context)
@@ -359,7 +353,7 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 
 		UPTRINT Result = ShadowClockBase + (Ptr >> 3) * sizeof(FShadowClockBankSlot);
-		RACEDETECTOR_CHECK(Result >= ShadowMemoryBase && Result < ShadowMemoryEnd);
+		RACEDETECTOR_CHECK(Result >= ShadowClockBase && Result < ShadowMemoryEnd);
 		return Result;
 	}
 
@@ -521,7 +515,7 @@ namespace UE::Sanitizer::RaceDetector {
 			return;
 		}
 
-		FCallstackLocation FirstLocation = GetCurrentCallstackLocation();
+		FCallstackLocation FirstLocation = GetCurrentCallstackLocation(Context);
 
 		const uint32 FirstThreadId = Context.ThreadId;
 		const uint32 SecondThreadId = RacingContext->ThreadId;
@@ -698,10 +692,9 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void InstrumentAccess(FContext& Context, void* Ptr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedStack)
 	{
-#if WITH_RACEDETECTOR_CHECK
 		// Validate size and alignment since it should have been done before entering this function.
-		check(Size <= 8 && GetShadowMemoryAddress((UPTRINT)Ptr) == GetShadowMemoryAddress((UPTRINT)Ptr + Size - 1));
-#endif
+		RACEDETECTOR_CHECK(Size <= 8 && GetShadowMemoryAddress((UPTRINT)Ptr) == GetShadowMemoryAddress((UPTRINT)Ptr + Size - 1));
+
 		// GetShadowMemory will contain the cost of committing pages to shadow memory
 		// The cost of this is higher when run under the debugger because we're not
 		// using vectored exception handler in this case due to abysmal perf caused
@@ -799,10 +792,8 @@ namespace UE::Sanitizer::RaceDetector {
 				return;
 			}
 
-#if WITH_RACEDETECTOR_CHECK
 			// Should never happen to have identical values since we verified at entry.
-			check(PreviousAccess.RawValue != CurrentAccess.RawValue);
-#endif
+			RACEDETECTOR_CHECK(PreviousAccess.RawValue != CurrentAccess.RawValue);
 
 			// Check if there is any overlap with the previous access
 			// Each bit in Access represets 1-byte in memory so we can just
@@ -898,9 +889,8 @@ namespace UE::Sanitizer::RaceDetector {
 	template <typename AtomicOpType>
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicAccess(FContext& Context, void* AtomicAddr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, AtomicOpType&& AtomicOp, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
 	{
-#if WITH_RACEDETECTOR_CHECK
-		check(FMath::Min((UPTRINT)Size, GetAlignedAddress((UPTRINT)AtomicAddr) + 8 - (UPTRINT)AtomicAddr) == (UPTRINT)Size);
-#endif
+		RACEDETECTOR_CHECK(FMath::Min((UPTRINT)Size, GetAlignedAddress((UPTRINT)AtomicAddr) + 8 - (UPTRINT)AtomicAddr) == (UPTRINT)Size);
+
 		InstrumentAccess(Context, AtomicAddr, Size, AccessType, Order, ReturnAddress, OpName, bHasAddedCallstackFrame);
 		if (IsAtomicOrderRelaxed(Order))
 		{
@@ -933,9 +923,8 @@ namespace UE::Sanitizer::RaceDetector {
 	template <typename AtomicOpType>
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicAccess(FContext& Context, void* AtomicAddr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder SuccessOrder, FAtomicMemoryOrder FailureOrder, AtomicOpType&& AtomicOp, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
 	{
-#if WITH_RACEDETECTOR_CHECK
-		check(FMath::Min((UPTRINT)Size, GetAlignedAddress((UPTRINT)AtomicAddr) + 8 - (UPTRINT)AtomicAddr) == (UPTRINT)Size);
-#endif
+		RACEDETECTOR_CHECK(FMath::Min((UPTRINT)Size, GetAlignedAddress((UPTRINT)AtomicAddr) + 8 - (UPTRINT)AtomicAddr) == (UPTRINT)Size);
+
 		if (IsAtomicOrderRelaxed(SuccessOrder) && IsAtomicOrderRelaxed(FailureOrder))
 		{
 			// Both orders are relaxed, forward either one of them.
@@ -1134,6 +1123,8 @@ namespace UE::Sanitizer::RaceDetector {
 			}
 			bWasDebuggerPresent = bIsDebuggerPresent;
 
+			HandleReports();
+
 			if (bRaceDetectorActive)
 			{
 				if (RaceDetectorTimeout.IsExpired())
@@ -1162,9 +1153,9 @@ namespace UE::Sanitizer::RaceDetector {
 					ResetShadow();
 				}
 			}
-
-			HandleReports();
 		}
+
+		HandleReports();
 	}
 
 	/**

@@ -75,10 +75,19 @@ namespace UE::Sanitizer {
 		};
 	};
 
-	struct FFullLocation {
+	struct FFullLocation
+	{
 		TArray<FLocation> Locations;
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 Num() const { return Locations.Num(); }
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 Num() const
+		{ 
+			return Locations.Num(); 
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void Reserve(int32 Size) 
+		{ 
+			Locations.Reserve(Size);
+		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetAlignment() const
 		{
@@ -116,51 +125,22 @@ namespace UE::Sanitizer {
 	// ------------------------------------------------------------------------------
 	// Callstack.
 	// ------------------------------------------------------------------------------
-	class FCallstackLocation {
-	private:
-		static constexpr uint32 NumCallstackFrames = 1024;
-
-		static constexpr UPTRINT NoCallstackMarker = 0;
-		static constexpr UPTRINT OverflowCallstackMarker = 0x1;
-
-		static constexpr const TCHAR* OverflowString = TEXT("[Uncaptured frames, callstack too deep]");
-
+	class FCallstackLocation 
+	{
 	public:
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation()
 		{
-			Callstack[0] = NoCallstackMarker;
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES static FCallstackLocation FromCallstackFrames(const void* InCallstack, uint32 NumFrames, uint32 MaxNumFrames)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation(void* const* InCallstack, uint32 NumFrames)
 		{
-			FCallstackLocation Location;
-
-			// Set overflow marker if needed.
-			uint32 NumMaxFrames = NumCallstackFrames;
-			if (NumFrames >= MaxNumFrames)
-			{
-				Location.Callstack[NumCallstackFrames - 1] = OverflowCallstackMarker;
-				NumMaxFrames--;
-			}
-
-			NumFrames = FMath::Min(NumFrames, MaxNumFrames);
-
-			uint32 NumPopulated = FMath::Min(NumFrames, NumMaxFrames);
-			const UPTRINT* InCallstackPtrs = (const UPTRINT*)InCallstack;
-			InCallstackPtrs += NumFrames - NumPopulated;
-
-			memcpy(Location.Callstack, InCallstackPtrs, sizeof(UPTRINT) * NumPopulated);
-			if (NumPopulated < NumMaxFrames)
-			{
-				memset(Location.Callstack + NumPopulated, 0, sizeof(UPTRINT) * (NumMaxFrames - NumPopulated));
-			}
-			return Location;
+			Callstack.Append(InCallstack, NumFrames);
 		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FFullLocation GetFullLocation() const
 		{
 			FFullLocation Loc;
-			if (Callstack[0] == NoCallstackMarker)
+			if (Callstack.IsEmpty())
 			{
 				return Loc;
 			}
@@ -171,32 +151,22 @@ namespace UE::Sanitizer {
 			// during its initialization. (i.e. Registering new FNames)
 			LowLevelTasks::Private::FOversubscriptionAllowedScope AllowOversubscription(false);
 
-			for (int32 Idx = NumCallstackFrames - 1; Idx >= 0; --Idx)
+			for (int32 Idx = Callstack.Num() - 1; Idx >= 0; --Idx)
 			{
-				UPTRINT Frame = Callstack[Idx];
-				if (Frame == NoCallstackMarker)
-				{
-					continue;
-				}
-				else if (Frame == OverflowCallstackMarker)
-				{
-					Loc.Locations.Emplace(OverflowString, OverflowString, OverflowString, 0, 0);
-				}
-				else
-				{
-					const bool bIncludeInlineFrames = true;
-					// We always record the return address of our functions using FuncEntry. What we need to properly decode
-					// inline frames is something that points on the address of the actual call, not the return address, otherwise
-					// we end up decoding inline frames for what comes after we return from the function, which doesn't make sense.
-					// By using Frame - 1, we make sure that we actually point inside the chunk of assembly that represents the function call and it is enough
-					// to make symbol decode correct since we only need to point inside a valid range of a symbol entry, not directly at the start of it.
-					FPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(Frame - 1, bIncludeInlineFrames, 
-						[&Loc, Frame](FProgramCounterSymbolInfo& SymbolInfo) INSTRUMENTATION_FUNCTION_ATTRIBUTES
-						{
-							Loc.Locations.Emplace(FString(SymbolInfo.ModuleName), FString(SymbolInfo.FunctionName), FString(SymbolInfo.Filename), SymbolInfo.LineNumber, Frame);
-						}
-					);
-				}
+				UPTRINT Frame = (UPTRINT)Callstack[Idx];
+
+				const bool bIncludeInlineFrames = true;
+				// We always record the return address of our functions using FuncEntry. What we need to properly decode
+				// inline frames is something that points on the address of the actual call, not the return address, otherwise
+				// we end up decoding inline frames for what comes after we return from the function, which doesn't make sense.
+				// By using Frame - 1, we make sure that we actually point inside the chunk of assembly that represents the function call and it is enough
+				// to make symbol decode correct since we only need to point inside a valid range of a symbol entry, not directly at the start of it.
+				FPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(Frame - 1, bIncludeInlineFrames, 
+					[&Loc, Frame](FProgramCounterSymbolInfo& SymbolInfo) INSTRUMENTATION_FUNCTION_ATTRIBUTES
+					{
+						Loc.Locations.Emplace(FString(SymbolInfo.ModuleName), FString(SymbolInfo.FunctionName), FString(SymbolInfo.Filename), SymbolInfo.LineNumber, Frame);
+					}
+				);
 			}
 
 			return Loc;
@@ -204,33 +174,23 @@ namespace UE::Sanitizer {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES uint32 GetHash() const
 		{
-			if (Callstack[0] == NoCallstackMarker)
+			if (Callstack.IsEmpty())
 			{
 				return 0;
 			}
 
-			return CityHash32((const char*)Callstack, sizeof(UPTRINT) * NumCallstackFrames);
+			return CityHash32((const char*)Callstack.GetData(), sizeof(void*) * Callstack.Num());
 		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetLastFrame() const
 		{
-			for (int32 Idx = NumCallstackFrames - 1; Idx >= 0; --Idx)
-			{
-				UPTRINT Frame = Callstack[Idx];
-				if (Frame != NoCallstackMarker &&
-					Frame != OverflowCallstackMarker)
-				{
-					return Frame;
-				}
-			}
-
-			return 0;
+			return Callstack.IsEmpty() ? 0 : (UPTRINT)Callstack.Last();
 		}
 
 	private:
 		// Order is outer frames to inner frames.
 		// For example, Main -> Fn1 -> Fn2 -> FnLeaf.
-		UPTRINT Callstack[NumCallstackFrames];
+		TArray<void*, TInlineAllocator<1024>> Callstack;
 	};
 
 } // namespace UE::Sanitizer

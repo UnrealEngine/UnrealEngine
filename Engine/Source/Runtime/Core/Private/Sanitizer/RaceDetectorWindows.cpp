@@ -599,14 +599,16 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES PVOID NTAPI DetouredRtlReallocateHeap(PVOID 
 
 	if (lpMem)
 	{
-		ULONG OldSize = HeapSize(hHeap, 0, lpMem);
-
-		if (NewPtr)
+		const SIZE_T OldSize = HeapSize(hHeap, 0, lpMem);
+		if (OldSize > 0)
 		{
-			FMemory::Memcpy(NewPtr, lpMem, FMath::Min(OldSize, dwBytes));
-		}
+			if (NewPtr)
+			{
+				FMemory::Memcpy(NewPtr, lpMem, FMath::Min((ULONG)OldSize, dwBytes));
+			}
 
-		FreeMemoryRange(lpMem, OldSize);
+			FreeMemoryRange(lpMem, OldSize);
+		}
 		TrueRtlFreeHeap(hHeap, dwFlags, lpMem);
 	}
 	
@@ -1032,6 +1034,16 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		return ::RtlCaptureStackBackTrace(FrameToSkip, FrameToCapture, Backtrace, 0);
 	}
 
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void ThrottleMemoryAccessesDuringShadowReset()
+	{
+		// If we're resetting the shadow memory, we delay resuming threads until the reset is done.
+		// because we don't want to mess with the bitmap while it's being cleaned up.
+		while (bIsResettingShadow)
+		{
+			Sleep(0);
+		}
+	}
+
 	// This is how shadow memory typically works, you just commit the page when there's a page fault.
 	// But under the debugger, the kernel will send events to the debugger first and all these
 	// events are taking a lot of time to process...Waaaayyy too much time. 
@@ -1046,12 +1058,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 			// Only handle exception inside the shadow memory address space.
 			if (Address >= ShadowBase && Address < ShadowBase + ShadowSize)
 			{
-				// If we're resetting the shadow memory, we delay resuming threads until the reset is done.
-				// because we don't want to mess with the bitmap while it's being cleaned up.
-				while (bIsResettingShadow)
-				{
-					Sleep(0);
-				}
+				ThrottleMemoryAccessesDuringShadowReset();
 
 				uintptr_t BaseAddress = AlignDown(Address, PageSize);
 				uintptr_t Result = (uintptr_t)::VirtualAlloc((LPVOID)BaseAddress, PageSize, MEM_COMMIT, PAGE_READWRITE);
@@ -1104,6 +1111,8 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 
 		if (bNeedMapping)
 		{
+			ThrottleMemoryAccessesDuringShadowReset();
+
 			VirtualAlloc((void*)AlignedStart, AlignedEnd - AlignedStart, MEM_COMMIT, PAGE_READWRITE);
 
 			bHasShadowMemoryMapped = true;
