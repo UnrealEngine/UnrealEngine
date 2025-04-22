@@ -72,6 +72,21 @@ struct FMusicalTime
 		return FractionalBar() - Other.FractionalBar();
 	}
 
+	static FMusicalTime FloorBar(const FMusicalTime& InMusicalTime)
+	{
+		FMusicalTime OutMusicalTime = InMusicalTime;
+		OutMusicalTime.TickInBar = 0;
+		return OutMusicalTime;
+	}
+
+	static FMusicalTime FloorBeat(const FMusicalTime& InMusicalTime)
+	{
+		FMusicalTime OutMusicalTime = InMusicalTime;
+		int32 WholeBeatInBar = OutMusicalTime.TickInBar / OutMusicalTime.TicksPerBeat;
+		OutMusicalTime.TickInBar = WholeBeatInBar * OutMusicalTime.TicksPerBeat;
+		return OutMusicalTime;
+	}
+	
 public:
 
 	friend FArchive& operator<<(FArchive& Ar, FMusicalTime& MusicalTime)
