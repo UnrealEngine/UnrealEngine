@@ -543,15 +543,6 @@ enum class EMaterialInstanceClearParameterFlag
 };
 ENUM_CLASS_FLAGS(EMaterialInstanceClearParameterFlag);
 
-enum class EMaterialInstanceUsedByRTFlag : uint32
-{
-	None = 0u,
-	ResourceCreate = (1u << 0),
-	CacheUniformExpressions = (1u << 1),
-
-	All = ResourceCreate | CacheUniformExpressions,
-};
-
 #if WITH_EDITORONLY_DATA
 class FMaterialInstanceParameterUpdateContext
 {
@@ -813,8 +804,12 @@ private:
 	/** Material resources being cached for cooking. */
 	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
 #endif
-	/** Thread-safe flags used to track whether this instance is still in use by the render thread (EMaterialInstanceUsedByRTFlag) */
-	mutable std::atomic<uint32> UsedByRT;
+
+	/** This instance resource has been created and is still alive (the render thread hasn't destroyed it yet). */
+	mutable bool bResourceCreated = false;
+
+	/** This instance is caching uniform expressions (the render thread hasn't canceled its creation). */
+	mutable bool bCachingUniformExpressions = false;
 	
 #if WITH_EDITOR
 	struct FTextureParameterOverride
