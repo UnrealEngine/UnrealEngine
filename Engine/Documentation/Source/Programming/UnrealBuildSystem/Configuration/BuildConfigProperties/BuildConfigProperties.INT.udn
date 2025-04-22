@@ -431,6 +431,10 @@ $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugg
 
 $ bStoreObjFilesCompressed : Store object (.obj) compressed on disk. Requires uba to do link step where it will decompress obj files again
 
+$ Providers : List of provider names for remote connections.
+
+$ BuildMachineProviders : List of provider names for remote connections
+
 $ bDisableRemote : When set to true, UBA will not use any remote help
 
 $ bForceBuildAllRemote : When set to true, UBA will force all actions that can be built remotely to be built remotely. This will hang if there are no remote agents available
@@ -596,10 +600,6 @@ $ ConnectionMode : Connection mode for agent/compute communication for valid mod
 $ Encryption : Encryption to use for agent/compute communication. Note that UBA agent uses its own encryption. for valid modes.
 
 $ UBASentryUrl : Sentry URL to send box data to. Optional.
-
-### Horde2
-
-$ Server : Uri of the Horde server
 
 ### XGE
 
