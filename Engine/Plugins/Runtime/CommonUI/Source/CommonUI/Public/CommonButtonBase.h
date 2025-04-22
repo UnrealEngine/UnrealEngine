@@ -157,13 +157,25 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (DisplayName = "Pressed Sound"))
 	FSlateSound PressedSlateSound;
 
+	/** The sound to play when the button is clicked */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (DisplayName = "Clicked Sound"))
+	FSlateSound ClickedSlateSound;
+
 	/** The sound to play when the button is pressed while selected */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (DisplayName = "Selected Pressed Sound"))
 	FCommonButtonStyleOptionalSlateSound SelectedPressedSlateSound;
 
+	/** The sound to play when the button is clicked while selected */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (DisplayName = "Selected Clicked Sound"))
+	FCommonButtonStyleOptionalSlateSound SelectedClickedSlateSound;
+
 	/** The sound to play when the button is pressed while locked */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (DisplayName = "Locked Pressed Sound"))
 	FCommonButtonStyleOptionalSlateSound LockedPressedSlateSound;
+
+	/** The sound to play when the button is clicked while locked */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (DisplayName = "Locked Clicked Sound"))
+	FCommonButtonStyleOptionalSlateSound LockedClickedSlateSound;
 	
 	/** The sound to play when the button is hovered */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Properties", meta = (DisplayName = "Hovered Sound"))
@@ -496,16 +508,25 @@ public:
 	COMMONUI_API void SetPressedSoundOverride(USoundBase* Sound);
 
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
+	COMMONUI_API void SetClickedSoundOverride(USoundBase* Sound);
+
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
 	COMMONUI_API void SetHoveredSoundOverride(USoundBase* Sound);
 
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
 	COMMONUI_API void SetSelectedPressedSoundOverride(USoundBase* Sound);
 
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
+	COMMONUI_API void SetSelectedClickedSoundOverride(USoundBase* Sound);
+
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
 	COMMONUI_API void SetSelectedHoveredSoundOverride(USoundBase* Sound);
 	
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
 	COMMONUI_API void SetLockedPressedSoundOverride(USoundBase* Sound);
+	
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
+	COMMONUI_API void SetLockedClickedSoundOverride(USoundBase* Sound);
 
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Sound")
 	COMMONUI_API void SetLockedHoveredSoundOverride(USoundBase* Sound);
@@ -546,10 +567,13 @@ protected:
 
 	// In some scenarios, USoundBase* setters are bypassed, so standard setters must also be provided for sound override properties
 	COMMONUI_API void SetPressedSlateSoundOverride(const FSlateSound& InPressedSlateSoundOverride);
+	COMMONUI_API void SetClickedSlateSoundOverride(const FSlateSound& InClickedSlateSoundOverride);
 	COMMONUI_API void SetHoveredSlateSoundOverride(const FSlateSound& InHoveredSlateSoundOverride);
 	COMMONUI_API void SetSelectedPressedSlateSoundOverride(const FSlateSound& InSelectedPressedSlateSoundOverride);
+	COMMONUI_API void SetSelectedClickedSlateSoundOverride(const FSlateSound& InSelectedClickedSlateSoundOverride);
 	COMMONUI_API void SetSelectedHoveredSlateSoundOverride(const FSlateSound& InSelectedHoveredSlateSoundOverride);
 	COMMONUI_API void SetLockedPressedSlateSoundOverride(const FSlateSound& InLockedPressedSlateSoundOverride);
+	COMMONUI_API void SetLockedClickedSlateSoundOverride(const FSlateSound& InLockedClickedSlateSoundOverride);
 	COMMONUI_API void SetLockedHoveredSlateSoundOverride(const FSlateSound& InLockedHoveredSlateSoundOverride);
 
 	/** Helper function to bind to input method change events */
@@ -768,6 +792,12 @@ protected:
 	FSlateSound PressedSlateSoundOverride;
 
 	/**
+	 * Optional override for the sound to play when this button is clicked (based on Click/Touch/Press methods).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Clicked Sound Override"))
+	FSlateSound ClickedSlateSoundOverride;
+
+	/**
 	 * Optional override for the sound to play when this button is hovered.
 	 * Also used for the Selected and Locked Hovered state if their respective overrides are empty.
 	 */
@@ -778,6 +808,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Selected Pressed Sound Override"))
 	FSlateSound SelectedPressedSlateSoundOverride;
 
+	/** Optional override for the sound to play when this button is clicked while Selected */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Selected Clicked Sound Override"))
+	FSlateSound SelectedClickedSlateSoundOverride;
+
 	/** Optional override for the sound to play when this button is hovered while Selected */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Selected Hovered Sound Override"))
 	FSlateSound SelectedHoveredSlateSoundOverride;
@@ -785,6 +819,10 @@ protected:
 	/** Optional override for the sound to play when this button is pressed while Locked */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Locked Pressed Sound Override"))
 	FSlateSound LockedPressedSlateSoundOverride;
+
+	/** Optional override for the sound to play when this button is clicked while Locked */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Locked Clicked Sound Override"))
+	FSlateSound LockedClickedSlateSoundOverride;
 
 	/** Optional override for the sound to play when this button is hovered while Locked */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Setter, Category = Sound, meta = (DisplayName = "Locked Hovered Sound Override"))

@@ -114,6 +114,7 @@ void SButton::Construct( const FArguments& InArgs )
 
 	HoveredSound = InArgs._HoveredSoundOverride.Get(InArgs._ButtonStyle->HoveredSlateSound);
 	PressedSound = InArgs._PressedSoundOverride.Get(InArgs._ButtonStyle->PressedSlateSound);
+	ClickedSound = InArgs._ClickedSoundOverride.Get(InArgs._ButtonStyle->ClickedSlateSound);
 
 	// Text overrides button content. If nothing is specified, put an null widget in the button.
 	// Null content makes the button enter a special mode where it will ask to be as big as the image used for its border.
@@ -488,6 +489,7 @@ void SButton::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 
 FReply SButton::ExecuteOnClick()
 {
+	PlayClickedSound();
 	if (OnClicked.IsBound())
 	{
 		FReply Reply = OnClicked.Execute();
@@ -564,6 +566,11 @@ void SButton::PlayPressedSound() const
 	FSlateApplication::Get().PlaySound( PressedSound );
 }
 
+void SButton::PlayClickedSound() const
+{
+	FSlateApplication::Get().PlaySound( ClickedSound );
+}
+
 void SButton::PlayHoverSound() const
 {
 	FSlateApplication::Get().PlaySound( HoveredSound );
@@ -596,6 +603,11 @@ void SButton::SetHoveredSound(TOptional<FSlateSound> InHoveredSound)
 void SButton::SetPressedSound(TOptional<FSlateSound> InPressedSound)
 {
 	PressedSound = InPressedSound.Get(Style->PressedSlateSound);
+}
+
+void SButton::SetClickedSound(TOptional<FSlateSound> InClickedSound)
+{
+	ClickedSound = InClickedSound.Get(Style->ClickedSlateSound);
 }
 
 void SButton::SetOnClicked(FOnClicked InOnClicked)
@@ -652,6 +664,7 @@ void SButton::SetButtonStyle(const FButtonStyle* InButtonStyle)
 
 	HoveredSound = Style->HoveredSlateSound;
 	PressedSound = Style->PressedSlateSound;
+	ClickedSound = Style->ClickedSlateSound;
 
 	UpdatePadding();
 	UpdateShowDisabledEffect();

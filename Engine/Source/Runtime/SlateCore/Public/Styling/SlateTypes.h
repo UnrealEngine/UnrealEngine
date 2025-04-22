@@ -587,6 +587,13 @@ struct FButtonStyle : public FSlateWidgetStyle
 	FButtonStyle& SetPressedSound( const FSlateSound& InPressedSound ){ PressedSlateSound = InPressedSound; return *this; }
 
 	/**
+	 * The sound the button should play when clicked
+	 */	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Sound, meta=( DisplayName="Clicked Sound" ))
+	FSlateSound ClickedSlateSound;
+	FButtonStyle& SetClickedSound( const FSlateSound& InClickedSound ){ ClickedSlateSound = InClickedSound; return *this; }
+
+	/**
 	 * The sound the button should play when initially hovered over
 	 */	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Sound, meta=( DisplayName="Hovered Sound" ))

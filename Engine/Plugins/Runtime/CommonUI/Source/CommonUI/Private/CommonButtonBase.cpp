@@ -1751,6 +1751,7 @@ void UCommonButtonBase::BuildStyles()
 			SingleMaterialStyleMID = nullptr;
 		}
 		bool bHasPressedSlateSoundOverride = PressedSlateSoundOverride.GetResourceObject() != nullptr;
+		bool bHasClickedSlateSoundOverride = ClickedSlateSoundOverride.GetResourceObject() != nullptr;
 		bool bHasHoveredSlateSoundOverride = HoveredSlateSoundOverride.GetResourceObject() != nullptr;
 
 		NormalStyle.Normal = CommonButtonStyle->bSingleMaterial ? DynamicSingleMaterialBrush : CommonButtonStyle->NormalBase;
@@ -1762,6 +1763,7 @@ void UCommonButtonBase::BuildStyles()
 
 		// Sets the sound overrides for the Normal state
 		NormalStyle.PressedSlateSound = bHasPressedSlateSoundOverride ? PressedSlateSoundOverride : CommonButtonStyle->PressedSlateSound;
+		NormalStyle.ClickedSlateSound = bHasClickedSlateSoundOverride ? ClickedSlateSoundOverride : CommonButtonStyle->ClickedSlateSound;
 		NormalStyle.HoveredSlateSound = bHasHoveredSlateSoundOverride ? HoveredSlateSoundOverride : CommonButtonStyle->HoveredSlateSound;
 
 		SelectedStyle.Normal = CommonButtonStyle->bSingleMaterial ? DynamicSingleMaterialBrush : CommonButtonStyle->SelectedBase;
@@ -1789,6 +1791,18 @@ void UCommonButtonBase::BuildStyles()
 				? NormalStyle.PressedSlateSound
 				: CommonButtonStyle->SelectedPressedSlateSound.Sound;
 		}
+		
+		if (SelectedClickedSlateSoundOverride.GetResourceObject())
+		{
+			SelectedStyle.ClickedSlateSound = SelectedClickedSlateSoundOverride;
+		}
+		else
+		{
+			SelectedStyle.ClickedSlateSound =
+				bHasClickedSlateSoundOverride || !CommonButtonStyle->SelectedClickedSlateSound
+				? NormalStyle.ClickedSlateSound
+				: CommonButtonStyle->SelectedClickedSlateSound.Sound;
+		}
 
 		if (SelectedHoveredSlateSoundOverride.GetResourceObject())
 		{
@@ -1811,6 +1825,15 @@ void UCommonButtonBase::BuildStyles()
 				? LockedPressedSlateSoundOverride
 				: CommonButtonStyle->LockedPressedSlateSound.Sound;
 		}
+		
+		if (CommonButtonStyle->LockedClickedSlateSound || LockedClickedSlateSoundOverride.GetResourceObject())
+		{
+			LockedStyle.ClickedSlateSound =
+				LockedClickedSlateSoundOverride.GetResourceObject()
+				? LockedClickedSlateSoundOverride
+				: CommonButtonStyle->LockedClickedSlateSound.Sound;
+		}
+		
 		if (CommonButtonStyle->LockedHoveredSlateSound || LockedHoveredSlateSoundOverride.GetResourceObject())
 		{
 			LockedStyle.HoveredSlateSound =
@@ -1868,6 +1891,15 @@ void UCommonButtonBase::SetPressedSoundOverride(USoundBase* Sound)
 	}
 }
 
+void UCommonButtonBase::SetClickedSoundOverride(USoundBase* Sound)
+{
+	if (ClickedSlateSoundOverride.GetResourceObject() != Sound)
+	{
+		ClickedSlateSoundOverride.SetResourceObject(Sound);
+		BuildStyles();
+	}
+}
+
 void UCommonButtonBase::SetHoveredSoundOverride(USoundBase* Sound)
 {
 	if (HoveredSlateSoundOverride.GetResourceObject() != Sound)
@@ -1882,6 +1914,15 @@ void UCommonButtonBase::SetSelectedPressedSoundOverride(USoundBase* Sound)
 	if (SelectedPressedSlateSoundOverride.GetResourceObject() != Sound)
 	{
 		SelectedPressedSlateSoundOverride.SetResourceObject(Sound);
+		BuildStyles();
+	}
+}
+
+void UCommonButtonBase::SetSelectedClickedSoundOverride(USoundBase* Sound)
+{
+	if (SelectedClickedSlateSoundOverride.GetResourceObject() != Sound)
+	{
+		SelectedClickedSlateSoundOverride.SetResourceObject(Sound);
 		BuildStyles();
 	}
 }
@@ -1904,6 +1945,15 @@ void UCommonButtonBase::SetLockedPressedSoundOverride(USoundBase* Sound)
 	}
 }
 
+void UCommonButtonBase::SetLockedClickedSoundOverride(USoundBase* Sound)
+{
+	if (LockedClickedSlateSoundOverride.GetResourceObject() != Sound)
+	{
+		LockedClickedSlateSoundOverride.SetResourceObject(Sound);
+		BuildStyles();
+	}
+}
+
 void UCommonButtonBase::SetLockedHoveredSoundOverride(USoundBase* Sound)
 {
 	if (LockedHoveredSlateSoundOverride.GetResourceObject() != Sound)
@@ -1917,6 +1967,16 @@ void UCommonButtonBase::SetPressedSlateSoundOverride(const FSlateSound& InPresse
 {
 	const bool bBuildStyles = InPressedSlateSoundOverride.GetResourceObject() != PressedSlateSoundOverride.GetResourceObject();
 	PressedSlateSoundOverride = InPressedSlateSoundOverride;
+	if (bBuildStyles)
+	{
+		BuildStyles();
+	}
+}
+
+void UCommonButtonBase::SetClickedSlateSoundOverride(const FSlateSound& InClickedSlateSoundOverride)
+{
+	const bool bBuildStyles = InClickedSlateSoundOverride.GetResourceObject() != ClickedSlateSoundOverride.GetResourceObject();
+	ClickedSlateSoundOverride = InClickedSlateSoundOverride;
 	if (bBuildStyles)
 	{
 		BuildStyles();
@@ -1943,6 +2003,16 @@ void UCommonButtonBase::SetSelectedPressedSlateSoundOverride(const FSlateSound& 
 	}
 }
 
+void UCommonButtonBase::SetSelectedClickedSlateSoundOverride(const FSlateSound& InSelectedClickedSlateSoundOverride)
+{
+	const bool bBuildStyles = InSelectedClickedSlateSoundOverride.GetResourceObject() != SelectedClickedSlateSoundOverride.GetResourceObject();
+	SelectedClickedSlateSoundOverride = InSelectedClickedSlateSoundOverride;
+	if (bBuildStyles)
+	{
+		BuildStyles();
+	}
+}
+
 void UCommonButtonBase::SetSelectedHoveredSlateSoundOverride(const FSlateSound& InSelectedHoveredSlateSoundOverride)
 {
 	const bool bBuildStyles = InSelectedHoveredSlateSoundOverride.GetResourceObject() != SelectedHoveredSlateSoundOverride.GetResourceObject();
@@ -1957,6 +2027,16 @@ void UCommonButtonBase::SetLockedPressedSlateSoundOverride(const FSlateSound& In
 {
 	const bool bBuildStyles = InLockedPressedSlateSoundOverride.GetResourceObject() != LockedPressedSlateSoundOverride.GetResourceObject();
 	LockedPressedSlateSoundOverride = InLockedPressedSlateSoundOverride;
+	if (bBuildStyles)
+	{
+		BuildStyles();
+	}
+}
+
+void UCommonButtonBase::SetLockedClickedSlateSoundOverride(const FSlateSound& InLockedClickedSlateSoundOverride)
+{
+	const bool bBuildStyles = InLockedClickedSlateSoundOverride.GetResourceObject() != LockedClickedSlateSoundOverride.GetResourceObject();
+	LockedClickedSlateSoundOverride = InLockedClickedSlateSoundOverride;
 	if (bBuildStyles)
 	{
 		BuildStyles();

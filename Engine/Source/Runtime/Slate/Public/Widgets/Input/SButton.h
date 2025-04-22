@@ -115,6 +115,9 @@ public:
 		/** The sound to play when the button is pressed */
 		SLATE_ARGUMENT( TOptional<FSlateSound>, PressedSoundOverride )
 
+		/** The sound to play when the button is clicked */
+		SLATE_ARGUMENT( TOptional<FSlateSound>, ClickedSoundOverride )
+
 		/** The sound to play when the button is hovered */
 		SLATE_ARGUMENT( TOptional<FSlateSound>, HoveredSoundOverride )
 
@@ -167,6 +170,9 @@ public:
 
 	/** See PressedSound attribute */
 	SLATE_API void SetPressedSound(TOptional<FSlateSound> InPressedSound);
+
+	/** See ClickedSound attribute */
+	SLATE_API void SetClickedSound(TOptional<FSlateSound> InClickedSound);
 
 	/** See OnClicked event */
 	SLATE_API void SetOnClicked(FOnClicked InOnClicked);
@@ -236,6 +242,9 @@ protected:
 	/** Play the pressed sound */
 	SLATE_API void PlayPressedSound() const;
 
+	/** Play the clicked sound */
+	SLATE_API void PlayClickedSound() const;
+
 	/** Play the hovered sound */
 	SLATE_API void PlayHoverSound() const;
 
@@ -298,6 +307,9 @@ private:
 
 	/** The Sound to play when the button is pressed */
 	FSlateSound PressedSound;
+
+	/** The Sound to play when the button is clicked */
+	FSlateSound ClickedSound;
 
 	/** Sets whether a click should be triggered on mouse down, mouse up, or that both a mouse down and up are required. */
 	TEnumAsByte<EButtonClickMethod::Type> ClickMethod;
