@@ -26,7 +26,7 @@ class FCompositeCoreDisplayTransformShader : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositeCoreDisplayTransformShader, "/Plugin/CompositeCore/Private/CompositeDisplayTransform.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositeCoreDisplayTransformShader, "/Plugin/CompositeCore/Private/CompositeCoreDisplayTransform.usf", "MainPS", SF_Pixel);
 
 namespace UE
 {
