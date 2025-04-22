@@ -25,6 +25,9 @@ public:
 	/** Update the stored port value **/
 	void SetPort(const uint16 InPort);
 
+	/** Update the stored subject name value **/
+	void SetSubjectName(const FString& InSubjectName);
+
 	/** Request the owning live link source to connect to the server **/
 	bool RequestConnect();
 
@@ -37,6 +40,9 @@ public:
 	/** Get the stored port value **/
 	const uint16 GetPort() const;
 
+	/** Get the store subject name value **/
+	const FString& GetSubjectName() const;
+
 private:
 
 	static const FRegexPattern IPAddressRegexPattern;
@@ -44,6 +50,7 @@ private:
 	FMetaHumanNetworkLiveLinkSource* Source = nullptr;
 	FString Address;
 	uint16 Port = 14785;
+	FString SubjectName;
 
 	void UpdateConnectionString();
 	

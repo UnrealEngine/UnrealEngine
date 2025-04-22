@@ -102,27 +102,30 @@ void FMetaHumanNetworkLiveLinkSource::InitializeSettings(ULiveLinkSourceSettings
 void FMetaHumanNetworkLiveLinkSource::Connect(const UMetaHumanNetworkLiveLinkSourceSettings* InSettings)
 {
 	// Remove all subjects in case we are switching to a different server.
-	for (const TPair<FString, FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>& SubjectPair : RemoteSubjects)
+	for (FLiveLinkSubjectKey LiveLinkSubjectKey : GetSubjects())
 	{
-		const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& RemoteSubject = SubjectPair.Value;
-		const FLiveLinkSubjectKey& LiveLinkSubjectKey = RemoteSubject.LiveLinkSubjectKey;
 		LiveLinkClient->RemoveSubject_AnyThread(LiveLinkSubjectKey);
 	}
-	RemoteSubjects.Reset();
+
+	RemoteSubject.Reset();
 	
 	const FString& Host = InSettings->GetAddress();
 	const uint16 Port = InSettings->GetPort();
 	
+	CustomSubjectName = InSettings->GetSubjectName();
+	
 	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Display, TEXT("Connecting to Host %s Port: %d"), *Host, Port)
 
-	FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived OnRemoteSubjectsReceivedDelegate = FMetaHumanNetworkLiveLinkSourceControl::FOnRemoteSubjectsReceived::CreateSP(this, &FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived);
+	FMetaHumanNetworkLiveLinkSourceControl::FOnSelectRemoteSubject OnSelectRemoteSubjectDelegate = FMetaHumanNetworkLiveLinkSourceControl::FOnSelectRemoteSubject::CreateSP(this, &FMetaHumanNetworkLiveLinkSource::OnSelectRemoteSubject);
+	FMetaHumanNetworkLiveLinkSourceControl::FOnStreamingStarted OnStreamingStartedDelegate = FMetaHumanNetworkLiveLinkSourceControl::FOnStreamingStarted::CreateSP(this, &FMetaHumanNetworkLiveLinkSource::OnStreamingStarted);
 	
 	Control = MakeUnique<FMetaHumanNetworkLiveLinkSourceControl>(
 		SourceGuid,
 		Host,
 		Port,
 		UdpSocket->GetPortNo(),
-		MoveTemp(OnRemoteSubjectsReceivedDelegate));
+		MoveTemp(OnSelectRemoteSubjectDelegate),
+		MoveTemp(OnStreamingStartedDelegate));
 
 	Control->Start();
 
@@ -205,33 +208,54 @@ void FMetaHumanNetworkLiveLinkSource::OnDataReceived(const FArrayReaderPtr& InPa
 	ProcessPacket(Packet);
 }
 
-void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects)
+const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject FMetaHumanNetworkLiveLinkSource::OnSelectRemoteSubject(
+	const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects)
 {
-	RemoteSubjects = InRemoteSubjects;
-	Status = Connected;
-	AsyncTask(ENamedThreads::GameThread, [this]() {
-		for (const TPair<FString, FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>& SubjectPair : RemoteSubjects)
+	check(!InRemoteSubjects.IsEmpty())
+	
+	// Right now we only support a single subject, so we will select the first result
+	FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject SelectedSubject = InRemoteSubjects[0];
+
+	// If we have specified a subject name in the source UI then override the subject name in the remote subject.
+	// This will cause the remote subject name to be updated when streaming is started.
+	if (!CustomSubjectName.IsEmpty())
+	{
+		SelectedSubject.Name = CustomSubjectName;
+	}
+	else
+	{
+		// If we're loading from a preset we should already have at least one subject, if so we will use that as the remote subject name.
+		TArray<FLiveLinkSubjectKey> ExistingSubjects = GetSubjects();
+		if (!ExistingSubjects.IsEmpty())
 		{
-			const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& RemoteSubject = SubjectPair.Value;
-			const FLiveLinkSubjectKey& LiveLinkSubjectKey = RemoteSubject.LiveLinkSubjectKey;
-			
-			UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Received metadata for subject '%s' with %d control values."), *LiveLinkSubjectKey.SubjectName.ToString(), RemoteSubject.PropertyNames.Num())
+			SelectedSubject.Name = ExistingSubjects[0].SubjectName.ToString();
+		}
+	}
+	
+	return SelectedSubject;
+}
 
-			// Check if this live link subject already exists which is the case when loading a pre-set
-			bool bLiveLinkSubjectExists = false;
-			for (const FLiveLinkSubjectKey& ExistingLiveLinkSubjectKey : LiveLinkClient->GetSubjects(true, true))
-			{
-				if (ExistingLiveLinkSubjectKey == LiveLinkSubjectKey)
-				{
-					bLiveLinkSubjectExists = true;
-					break;
-				}
-			}
+void FMetaHumanNetworkLiveLinkSource::OnStreamingStarted(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& InRemoteSubject)
+{
+	Status = Connected;
+	RemoteSubject = MakeShared<FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>(InRemoteSubject);
+	AsyncTask(ENamedThreads::GameThread, [this, InRemoteSubject]()
+	{
+		const FLiveLinkSubjectKey& LiveLinkSubjectKey = FLiveLinkSubjectKey(SourceGuid, *InRemoteSubject.Name);
+	
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Streaming started for subject '%s' with %d control values."), *LiveLinkSubjectKey.SubjectName.ToString(), InRemoteSubject.PropertyNames.Num())
 
-			if (!bLiveLinkSubjectExists)
-			{
-				// Create Live Link Subject
-				const TSubclassOf<ULiveLinkRole> Role = UMetaHumanLiveLinkSourceRole::StaticClass();
+		// Check if this live link subject already exists with this key which may be the case when loading a pre-set
+		const bool bLiveLinkSubjectExists = GetSubjects().ContainsByPredicate([LiveLinkSubjectKey](const FLiveLinkSubjectKey& ExistingKey)
+		{
+			return ExistingKey == LiveLinkSubjectKey;
+		});
+
+		if (!bLiveLinkSubjectExists)
+		{
+			// Create Live Link Subject
+			const TSubclassOf<ULiveLinkRole> Role = UMetaHumanLiveLinkSourceRole::StaticClass();
+
 
 				UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = NewObject<UMetaHumanNetworkLiveLinkSubjectSettings>(GetTransientPackage(), UMetaHumanNetworkLiveLinkSubjectSettings::StaticClass());
 				SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(SubjectSettings);
@@ -248,16 +272,15 @@ void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanN
 				Preset.Settings = SubjectSettings;
 				Preset.bEnabled = true;
 
-				if (!LiveLinkClient->CreateSubject(Preset))
-				{
-					UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Failed to create subject"))
-				}
-			}
-			else
+			if (!LiveLinkClient->CreateSubject(Preset))
 			{
-				// Push static data to existing subject
-				PushStaticData(LiveLinkSubjectKey, RemoteSubject.PropertyNames);
+				UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Failed to create subject"))
 			}
+		}
+		else
+		{
+			// Push static data to existing subject
+			PushStaticData(LiveLinkSubjectKey, InRemoteSubject.PropertyNames);
 		}
 	});
 }
@@ -265,16 +288,21 @@ void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanN
 void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveLinkSourcePacket& InPacket)
 {
 	const FString SubjectId = InPacket.GetSubjectId();
-	const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject* RemoteSubject = RemoteSubjects.Find(SubjectId);
 
-	if (RemoteSubject == nullptr)
+	if (!RemoteSubject.IsValid())
+	{
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Received packet but no remote subject is set"));
+		return;
+	}
+
+	if (RemoteSubject->Id != InPacket.GetSubjectId())
 	{
 		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Received packet for unknown subject id: %s"), *SubjectId);
 		return;
 	}
 
-	const FLiveLinkSubjectKey SubjectKey = RemoteSubject->LiveLinkSubjectKey;
-	const FString SubjectName = SubjectKey.SubjectName.ToString();
+	const FLiveLinkSubjectKey LiveLinkSubjectKey = FLiveLinkSubjectKey(SourceGuid, *RemoteSubject->Name);
+	const FString SubjectName = LiveLinkSubjectKey.SubjectName.ToString();
 	
 	// Check incoming control values count matches our static data
 	const TArray<uint16> ControlValues = InPacket.GetControlValues();
@@ -290,7 +318,7 @@ void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveL
 
 	// Does static data exist for this subject key?
 	// If not or if the static data is invalid, we are unable to process this packet.
-	const FLiveLinkStaticDataStruct* SubjectStaticData = LiveLinkClient->GetSubjectStaticData_AnyThread(SubjectKey);
+	const FLiveLinkStaticDataStruct* SubjectStaticData = LiveLinkClient->GetSubjectStaticData_AnyThread(LiveLinkSubjectKey);
 	if (SubjectStaticData == nullptr || !SubjectStaticData->IsValid())
 	{
 		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Verbose, TEXT("Packet received for subject '%s' but static data has not yet been set."), *SubjectName);
@@ -304,7 +332,7 @@ void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveL
 	PopulatePropertyValues(InPacket.GetControlValues(), FrameData.PropertyValues);
 
 	// Pass on the provided head pose property values if enabled
-	UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = Cast<UMetaHumanNetworkLiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(SubjectKey));
+	UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = Cast<UMetaHumanNetworkLiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(LiveLinkSubjectKey));
 	TArray<float> HeadPose = InPacket.GetHeadPose();
 	constexpr int32 HeadPoseValueCount = FMetaHumanNetworkLiveLinkSourcePacket::HeadPoseValueCount;
 	if (HeadPose.Num() != HeadPoseValueCount)
@@ -355,7 +383,7 @@ void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveL
 		FrameData.PropertyValues.Add(0); // Z
 	}
 	
-	FrameData.PropertyValues.Add(1); // MHFDSVersion
+	FrameData.PropertyValues.Add(RemoteSubject->AnimationVersion); // MHFDSVersion
 	FrameData.PropertyValues.Add(1); // DisableFaceOverride
 
 	// Provide the head pose mode value as expected by the head translation preprocessor.
@@ -363,7 +391,7 @@ void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveL
 
 	SubjectSettings->PreProcess(*(*SubjectStaticData).Cast<FMetaHumanLiveLinkSourceStaticData>(), FrameData);
 
-	LiveLinkClient->PushSubjectFrameData_AnyThread(SubjectKey, MoveTemp(FrameDataStruct));
+	LiveLinkClient->PushSubjectFrameData_AnyThread(LiveLinkSubjectKey, MoveTemp(FrameDataStruct));
 }
 
 void FMetaHumanNetworkLiveLinkSource::PopulatePropertyValues(const TArray<uint16>& InControlValues, TArray<float>& OutPropertyValues)
@@ -375,30 +403,27 @@ void FMetaHumanNetworkLiveLinkSource::PopulatePropertyValues(const TArray<uint16
 	}
 }
 
+TArray<FLiveLinkSubjectKey> FMetaHumanNetworkLiveLinkSource::GetSubjects() const
+{
+	return LiveLinkClient->GetSubjects(true, true).FilterByPredicate([this](const FLiveLinkSubjectKey& Key)
+	{
+		return Key.Source == SourceGuid;
+	});
+}
+
 void FMetaHumanNetworkLiveLinkSource::SubjectAdded(FLiveLinkSubjectKey InSubjectKey)
 {
 	if (InSubjectKey.Source != SourceGuid)
 	{
+		// This could be called for subjects created by other sources so we really don't want to do anything with those or react at all.
 		return;
 	}
-	
+
 	const FString& SubjectName = InSubjectKey.SubjectName.ToString();
-	
-	const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject* RemoteSubject = nullptr;
-	
-	for (const TPair<FString, FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject>& SubjectPair : RemoteSubjects)
+
+	if (!RemoteSubject.IsValid())
 	{
-		const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& Subject = SubjectPair.Value;
-		if (Subject.LiveLinkSubjectKey == InSubjectKey)
-		{
-			RemoteSubject = &Subject;
-			break;
-		}
-	}
-	
-	if (RemoteSubject == nullptr)
-	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Couldn't find remote subject for added live link subject '%s'"), *SubjectName)
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Warning, TEXT("Remote subject was invalid when handling subject added callback for subject %s"), *SubjectName)
 		return;
 	}
 
@@ -411,6 +436,7 @@ void FMetaHumanNetworkLiveLinkSource::PushStaticData(const FLiveLinkSubjectKey& 
 	FMetaHumanLiveLinkSourceStaticData& StaticData = *StaticDataStruct.Cast<FMetaHumanLiveLinkSourceStaticData>();
 	StaticData.PropertyNames = InPropertyNames;
 
+	// TODO: Only add these property names for 'MHA' format data.
 	// Add Head Pose Property Names
 	StaticData.PropertyNames.Add("HeadControlSwitch");
 	StaticData.PropertyNames.Add("HeadRoll");

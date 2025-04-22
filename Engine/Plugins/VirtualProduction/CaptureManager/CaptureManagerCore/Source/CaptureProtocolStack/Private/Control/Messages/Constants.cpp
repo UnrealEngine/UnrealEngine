@@ -22,6 +22,7 @@ const TCHAR* GExportTakeVideoFrame = TEXT("/export/start/take/frame");
 const TCHAR* GExportCameraFeedFrame = TEXT("/export/start/camera/frame");
 const TCHAR* GPauseExport = TEXT("/export/pause");
 const TCHAR* GCancelExport = TEXT("/export/cancel");
+const TCHAR* GGetStreamingSubjects = TEXT("/stream/subjects");
 const TCHAR* GStartStreaming = TEXT("/stream/start");
 const TCHAR* GStopStreaming = TEXT("/stream/stop");
 
@@ -63,6 +64,7 @@ const TCHAR* GFiles = TEXT("files");
 const TCHAR* GName = TEXT("name");
 const TCHAR* GOffset = TEXT("offset");
 const TCHAR* GStreamPort = TEXT("streamPort");
+const TCHAR* GSubjectIds = TEXT("subjectIds");
 
 // Responses
 const TCHAR* GId = TEXT("id");
@@ -88,7 +90,9 @@ const TCHAR* GChannels = TEXT("channels");
 const TCHAR* GSampleRate = TEXT("sampleRate");
 const TCHAR* GBitsPerChannel = TEXT("bitsPerChannel");
 const TCHAR* GSubjects = TEXT("subjects");
+const TCHAR* GVersion = TEXT("version");
 const TCHAR* GControls = TEXT("controls");
+const TCHAR* GAnimationMetadata = TEXT("animationMetadata");
 	
 // Platform Specific: IOS
 const TCHAR* GTotalCapacity = TEXT("totalCapacity");
