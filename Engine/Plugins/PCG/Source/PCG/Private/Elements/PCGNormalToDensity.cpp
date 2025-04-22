@@ -13,8 +13,12 @@
 #if WITH_EDITOR
 void UPCGNormalToDensitySettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
+	FPCGComputeKernelParams KernelParams;
+	KernelParams.Settings = this;
+	KernelParams.bLogDescriptions = bDumpDataDescriptions;
+
 	UPCGNormalToDensityKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGNormalToDensityKernel>(InObjectOuter);
-	Kernel->Initialize(this, bDumpDataDescriptions);
+	Kernel->Initialize(KernelParams);
 	OutKernels.Add(Kernel);
 
 	// Connect node pins to kernel pins

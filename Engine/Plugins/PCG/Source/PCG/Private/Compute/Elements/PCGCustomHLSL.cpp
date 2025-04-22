@@ -328,8 +328,12 @@ bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
 
 void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
+	FPCGComputeKernelParams KernelParams;
+	KernelParams.Settings = this;
+	KernelParams.bLogDescriptions = bDumpDataDescriptions;
+
 	UPCGCustomHLSLKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGCustomHLSLKernel>(InObjectOuter);
-	Kernel->Initialize(this, bDumpDataDescriptions);
+	Kernel->Initialize(KernelParams);
 	OutKernels.Add(Kernel);
 
 	// Connect node pins to kernel pins

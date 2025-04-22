@@ -25,8 +25,12 @@ FText UPCGCopyPointsSettings::GetNodeTooltipText() const
 
 void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
+	FPCGComputeKernelParams KernelParams;
+	KernelParams.Settings = this;
+	KernelParams.bLogDescriptions = bDumpDataDescriptions;
+
 	UPCGCopyPointsKernel* CopyKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsKernel>(InObjectOuter);
-	CopyKernel->Initialize(this, bDumpDataDescriptions);
+	CopyKernel->Initialize(KernelParams);
 	OutKernels.Add(CopyKernel);
 
 	OutEdges.Emplace(FPCGPinReference(PCGCopyPointsConstants::SourcePointsLabel), FPCGPinReference(CopyKernel, PCGCopyPointsConstants::SourcePointsLabel));
@@ -36,7 +40,7 @@ void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 	if (bMatchBasedOnAttribute)
 	{
 		UPCGCopyPointsAnalysisKernel* AnalysisKernel = InOutContext.NewObject_AnyThread<UPCGCopyPointsAnalysisKernel>(InObjectOuter);
-		AnalysisKernel->Initialize(this, bDumpDataDescriptions);
+		AnalysisKernel->Initialize(KernelParams);
 		OutKernels.Add(AnalysisKernel);
 
 		// Connect to node pins and the copy kernel.

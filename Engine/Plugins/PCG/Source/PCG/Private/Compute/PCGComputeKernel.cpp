@@ -28,10 +28,10 @@ namespace PCGComputeKernel
 }
 
 #if WITH_EDITOR
-void UPCGComputeKernel::Initialize(const UPCGSettings* InSettings, bool bLogDescriptions)
+void UPCGComputeKernel::Initialize(const FPCGComputeKernelParams& InParams)
 {
-	Settings = InSettings;
-	bLogDataDescriptions = bLogDescriptions;
+	Settings = InParams.Settings;
+	bLogDataDescriptions = InParams.bLogDescriptions;
 	bInitialized = true;
 
 	InitializeInternal();

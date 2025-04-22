@@ -47,6 +47,14 @@ struct FPCGKernelLogEntry
 	EPCGKernelLogVerbosity Verbosity = EPCGKernelLogVerbosity::Verbose;
 };
 
+#if WITH_EDITOR
+struct FPCGComputeKernelParams
+{
+	const UPCGSettings* Settings = nullptr;
+	bool bLogDescriptions = false;
+};
+#endif
+
 UCLASS(Abstract)
 class UPCGComputeKernel : public UComputeKernel
 {
@@ -55,7 +63,7 @@ class UPCGComputeKernel : public UComputeKernel
 public:
 #if WITH_EDITOR
 	/** Initialize kernel. Editor only as shader compilation only available in editor. */
-	void Initialize(const UPCGSettings* InSettings, bool bLogDescriptions);
+	void Initialize(const FPCGComputeKernelParams& InParams);
 #endif
 
 	/** Get/set index of kernel in kernels array on owning compute graph. */
