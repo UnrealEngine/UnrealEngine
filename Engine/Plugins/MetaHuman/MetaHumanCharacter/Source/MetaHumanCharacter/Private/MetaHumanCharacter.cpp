@@ -2,6 +2,7 @@
 
 #include "MetaHumanCharacter.h"
 
+#include "MetaHumanCharacterCustomVersion.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterLog.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
@@ -178,6 +179,8 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 {
 	Super::Serialize(InAr);
 
+	InAr.UsingCustomVersion(FMetaHumanCharacterCustomVersion::GUID);
+
 	FaceStateBulkData.Serialize(InAr, this);
 	FaceDNABulkData.Serialize(InAr, this);
 	BodyStateBulkData.Serialize(InAr, this);
@@ -188,9 +191,18 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 		TextureBulkDataPair.Value.Serialize(InAr, this);
 	}
 
-	for (TPair<EBodyTextureType, UE::Serialization::FEditorBulkData>& TextureBulkDataPair : HighResBodyTexturesData)
+	bool bSerializeHighResBodyTextures = true;
+	if (InAr.IsLoading() && InAr.CustomVer(FMetaHumanCharacterCustomVersion::GUID) < FMetaHumanCharacterCustomVersion::BodyTexturesSerialized)
 	{
-		TextureBulkDataPair.Value.Serialize(InAr, this);
+		bSerializeHighResBodyTextures = false;
+	}
+
+	if (bSerializeHighResBodyTextures)
+	{
+		for (TPair<EBodyTextureType, UE::Serialization::FEditorBulkData>& TextureBulkDataPair : HighResBodyTexturesData)
+		{
+			TextureBulkDataPair.Value.Serialize(InAr, this);
+		}
 	}
 
 #if WITH_EDITOR
