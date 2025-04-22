@@ -26,7 +26,6 @@ FIOSTargetPlatformSettings::FIOSTargetPlatformSettings(bool bInIsTVOS, bool bInI
 	, MobileShadingPath(0)
 	, bDistanceField(false)
 	, bMobileForwardEnableClusteredReflections(false)
-	, bMobileVirtualTextures(false)
 {
 #if WITH_ENGINE
 	TextureLODSettings = nullptr; // TextureLODSettings are registered by the device profile.
@@ -34,7 +33,6 @@ FIOSTargetPlatformSettings::FIOSTargetPlatformSettings(bool bInIsTVOS, bool bInI
 	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.DistanceFields"), bDistanceField, GEngineIni);
 	GetConfigSystem()->GetInt(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.ShadingPath"), MobileShadingPath, GEngineIni);
 	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.Forward.EnableClusteredReflections"), bMobileForwardEnableClusteredReflections, GEngineIni);
-	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.VirtualTextures"), bMobileVirtualTextures, GEngineIni);
 #endif // #if WITH_ENGINE
 }
 
@@ -85,10 +83,6 @@ bool FIOSTargetPlatformSettings::SupportsFeature( ETargetPlatformFeatures Featur
 		case ETargetPlatformFeatures::DeferredRendering:
 		case ETargetPlatformFeatures::HighQualityLightmaps:
 			return SupportsMetalMRT();
-
-		case ETargetPlatformFeatures::VirtualTextureStreaming:
-			// TODO: should it check r.VirtualTextures for SM5 renderer?
-			return bMobileVirtualTextures;
 
 		case ETargetPlatformFeatures::DistanceFieldAO:
 			return UsesDistanceFields();

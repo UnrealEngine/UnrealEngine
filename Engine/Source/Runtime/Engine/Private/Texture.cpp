@@ -482,23 +482,17 @@ bool UTexture::IsPostLoadThreadSafe() const
 
 /*static*/ bool UTexture::IsVirtualTexturingEnabled( const ITargetPlatformSettings * TargetPlatform /*= nullptr*/ )
 {
-	// check the project setting cvar for overall VT being on/off :
-	//	(this is in the host platform config)
-	if ( ! CVarVirtualTextures.GetValueOnAnyThread() )
+	// Check the host platform config.
+	if (!UseVirtualTexturing(GMaxRHIShaderPlatform))
 	{
 		return false;
 	}
-	
-	// note: rendering code (UseVirtualTexturing) also checks FPlatformProperties::SupportsVirtualTextureStreaming()
-	//	that has historically not been checked in the texture code, so we continue to not check it here
 
-	// optionally could do: if ! TargetPlatform , TargetPlatform = CurrentRunning ?
-
-	if ( TargetPlatform )
+	// Check the target platform config.	
+	// Optionally could do: if ! TargetPlatform , TargetPlatform = CurrentRunning ?
+	if (TargetPlatform != nullptr)
 	{
-		// this will wind up checking "r.Mobile.VirtualTextures" if TargetPlatform is a mobile platform
-		const bool bPlatformSupportsVirtualTextureStreaming = TargetPlatform->SupportsFeature(ETargetPlatformFeatures::VirtualTextureStreaming);
-		if ( ! bPlatformSupportsVirtualTextureStreaming )
+		if (!UseVirtualTexturing(TargetPlatform))
 		{
 			return false;
 		}
@@ -1135,7 +1129,7 @@ void UTexture::Serialize(FArchive& Ar)
 
 	if (Ar.IsCooking() && VirtualTextureStreaming)
 	{
-		if (UseVirtualTexturing(GMaxRHIShaderPlatform, Ar.CookingTarget()) == false)
+		if (IsVirtualTexturingEnabled(Ar.CookingTarget()) == false)
 		{
 			UE_LOG(LogTexture, Display, TEXT("%s is marked for virtual streaming but virtual texture streaming is not available."), *GetPathName());
 		}
@@ -1850,7 +1844,7 @@ bool UTexture::IsPossibleToStream() const
 // Based on target platform, returns whether texture is candidate to be streamed.
 bool UTexture::IsCandidateForTextureStreamingOnPlatformDuringCook(const ITargetPlatform* InTargetPlatform) const
 {
-	const bool bIsVirtualTextureStreaming = InTargetPlatform->SupportsFeature(ETargetPlatformFeatures::VirtualTextureStreaming) ? VirtualTextureStreaming : false;
+	const bool bIsVirtualTextureStreaming = IsVirtualTexturingEnabled(InTargetPlatform) ? VirtualTextureStreaming : false;
 	const bool bIsCandidateForTextureStreaming = InTargetPlatform->SupportsFeature(ETargetPlatformFeatures::TextureStreaming) && !bIsVirtualTextureStreaming;
 
 	if (bIsCandidateForTextureStreaming &&

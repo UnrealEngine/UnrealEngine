@@ -132,11 +132,6 @@ struct FMacPlatformProperties
 	{
 		return !IsServerOnly() && !HasEditorOnlyData();
 	}
-
-	static FORCEINLINE bool SupportsVirtualTextureStreaming()
-	{
-		return true;
-	}
 };
 
 #ifdef PROPERTY_HEADER_SHOULD_DEFINE_TYPE

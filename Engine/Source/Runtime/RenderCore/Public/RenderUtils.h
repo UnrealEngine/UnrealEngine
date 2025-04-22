@@ -9,6 +9,7 @@
 #include "ReadOnlyCVARCache.h"
 
 class ITargetPlatform;
+class ITargetPlatformSettings;
 struct IPooledRenderTarget;
 enum class ERayTracingMode : uint8;
 
@@ -389,10 +390,9 @@ RENDERCORE_API void QuantizeSceneBufferSize(const FIntPoint& InBufferSize, FIntP
 /**
 * Checks if virtual texturing enabled and supported
 */
-RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatform* TargetPlatform = nullptr);
-
-UE_DEPRECATED(5.4, "Use version that takes FStaticShaderPlatform instead")
-RENDERCORE_API bool UseVirtualTexturing(const FStaticFeatureLevel InFeatureLevel, const ITargetPlatform* TargetPlatform = nullptr);
+RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlatform);
+RENDERCORE_API bool UseVirtualTexturing(const ITargetPlatformSettings* InTargetPlatform);
+RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatformSettings* InTargetPlatform);
 
 RENDERCORE_API bool NaniteAtomicsSupported();
 RENDERCORE_API bool NaniteWorkGraphMaterialsSupported();
@@ -476,10 +476,7 @@ RENDERCORE_API bool IsSingleLayerWaterDepthPrepassEnabled(const FStaticShaderPla
 /**
 *	Checks if virtual texturing lightmap enabled and supported
 */
-RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform Platform, const ITargetPlatform* TargetPlatform = nullptr);
-
-UE_DEPRECATED(5.4, "Use version that takes FStaticShaderPlatform instead")
-RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticFeatureLevel InFeatureLevel, const ITargetPlatform* TargetPlatform = nullptr);
+RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform Platform, const ITargetPlatformSettings* TargetPlatform = nullptr);
 
 /**
 *	Checks if platform uses a Nanite landscape mesh

@@ -1147,64 +1147,61 @@ RENDERCORE_API void QuantizeSceneBufferSize(const FIntPoint& InBufferSize, FIntP
 	OutBufferSize.Y = (InBufferSize.Y + DividableBy - 1) & Mask;
 }
 
-RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform ShaderPlatform, const ITargetPlatform* TargetPlatform)
+RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlatform)
 {
-#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURE_STREAMING
-	if (!FPlatformProperties::SupportsVirtualTextureStreaming())
+	static FShaderPlatformCachedIniValue<bool> VirtualTexturesIniValue(TEXT("r.VirtualTextures"));
+	if (!VirtualTexturesIniValue.Get(InShaderPlatform))
 	{
 		return false;
 	}
 
-	// does the project has it enabled ?
-	static const auto CVarVirtualTexture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTextures"));
-	check(CVarVirtualTexture);
-	if (CVarVirtualTexture->GetValueOnAnyThread() == 0)
+	if (IsMobilePlatform(InShaderPlatform))
 	{
-		return false;
-	}
-
-	bool bIsMobilePlatform = IsMobilePlatform(ShaderPlatform);
-#if WITH_EDITOR
-	// in case we are cooking for a platform that supports only mobile rendering
-	bIsMobilePlatform |= (TargetPlatform && !TargetPlatform->SupportsFeature(ETargetPlatformFeatures::DeferredRendering));
-#endif
-	// mobile needs an additional switch to enable VT		
-	if (bIsMobilePlatform)
-	{
-	#if WITH_EDITOR		
-		if (TargetPlatform)
+		// We treat r.Mobile.VirtualTextures as per project, and _not_ per platform.
+		// To change virtual texture support per platform use r.VirtualTextures.
+		// This makes management simpler and avoids a case where virtual texture support for platforms that support both desktop and mobile renderers could diverge.
+		// The values can't diverge per platform because we only cook one version of the texture resources.
+		static const auto CVarMobileVirtualTextures = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.VirtualTextures"));
+		static  bool bMobileVirtualTextures = CVarMobileVirtualTextures->GetValueOnAnyThread() != 0;
+		if (!bMobileVirtualTextures)
 		{
-			// VT can be toggled on and off for specific platform
-			return TargetPlatform->SupportsFeature(ETargetPlatformFeatures::VirtualTextureStreaming);
-		}
-		else
-	#endif
-		{ 
-			static FShaderPlatformCachedIniValue<bool> MobileVirtualTexturesIniValue(TEXT("r.Mobile.VirtualTextures"));
-			return (MobileVirtualTexturesIniValue.Get(ShaderPlatform) != false);
+			return false;
 		}
 	}
+
 	return true;
-#else
-	return false;
-#endif
 }
 
-RENDERCORE_API bool UseVirtualTexturing(const FStaticFeatureLevel InFeatureLevel, const ITargetPlatform* TargetPlatform)
+RENDERCORE_API bool UseVirtualTexturing(const ITargetPlatformSettings* InTargetPlatform)
 {
-	return UseVirtualTexturing(GetFeatureLevelShaderPlatform(InFeatureLevel), TargetPlatform);
+	if (InTargetPlatform != nullptr)
+	{	
+		TArray<FName> ShaderFormats;
+		InTargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+		
+		for (FName ShaderFormat : ShaderFormats)
+		{
+			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
+			if (!UseVirtualTexturing(ShaderPlatform))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
 }
 
-RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatform* TargetPlatform)
+RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatformSettings* InTargetPlatform)
 {
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTexturedLightmaps"));
-	const bool bUseVirtualTextureLightmap = (CVar->GetValueOnAnyThread() != 0) && UseVirtualTexturing(InShaderPlatform, TargetPlatform);
-	return bUseVirtualTextureLightmap;
+	return UseVirtualTexturing(InShaderPlatform) && UseVirtualTexturing(InTargetPlatform);
 }
 
-RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticFeatureLevel InFeatureLevel, const ITargetPlatform* TargetPlatform)
+
+RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatformSettings* TargetPlatform)
 {
-	return UseVirtualTextureLightmap(GetFeatureLevelShaderPlatform(InFeatureLevel), TargetPlatform);
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.VirtualTexturedLightmaps"));
+	return (PerPlatformCVar.Get(InShaderPlatform) != 0) && UseVirtualTexturing(InShaderPlatform, TargetPlatform);
 }
 
 RENDERCORE_API bool UseNaniteLandscapeMesh(EShaderPlatform ShaderPlatform)

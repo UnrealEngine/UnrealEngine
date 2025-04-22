@@ -12,7 +12,6 @@ FAndroidTargetPlatformSettings::FAndroidTargetPlatformSettings(const TCHAR* Cook
 	, MobileShadingPath(0)
 	, bDistanceField(false)
 	, bMobileForwardEnableClusteredReflections(false)
-	, bMobileVirtualTextures(false)
 {
 #if WITH_ENGINE
 	TextureLODSettings = nullptr; // These are registered by the device profile system.
@@ -20,7 +19,6 @@ FAndroidTargetPlatformSettings::FAndroidTargetPlatformSettings(const TCHAR* Cook
 	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.DistanceFields"), bDistanceField, GEngineIni);
 	GetConfigSystem()->GetInt(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.ShadingPath"), MobileShadingPath, GEngineIni);
 	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.Forward.EnableClusteredReflections"), bMobileForwardEnableClusteredReflections, GEngineIni);
-	GetConfigSystem()->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.Mobile.VirtualTextures"), bMobileVirtualTextures, GEngineIni);
 #endif
 }
 
@@ -72,10 +70,6 @@ bool FAndroidTargetPlatformSettings::SupportsFeature(ETargetPlatformFeatures Fea
 	case ETargetPlatformFeatures::HighQualityLightmaps:
 	case ETargetPlatformFeatures::DeferredRendering:
 		return SupportsVulkanSM5();
-
-	case ETargetPlatformFeatures::VirtualTextureStreaming:
-		// TODO: should it check r.VirtualTextures for SM5 renderer ?
-		return bMobileVirtualTextures;
 
 	case ETargetPlatformFeatures::DistanceFieldAO:
 		return UsesDistanceFields();

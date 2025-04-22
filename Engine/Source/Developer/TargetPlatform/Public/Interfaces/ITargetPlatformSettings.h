@@ -89,7 +89,7 @@ enum class ETargetPlatformFeatures
 	SparseTextures,
 
 	/* Can we use the virtual texture streaming system on this platform. */
-	VirtualTextureStreaming,
+	VirtualTextureStreaming UE_DEPRECATED(5.6, "VirtualTextureStreaming is now deprecated and will be removed."),
 
 	/** Lumen Global Illumination. */
 	LumenGI,

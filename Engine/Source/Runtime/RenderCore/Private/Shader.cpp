@@ -2624,7 +2624,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			}
 		}
 
-		const bool VTSupported = TargetPlatform != nullptr && TargetPlatform->SupportsFeature(ETargetPlatformFeatures::VirtualTextureStreaming);
+		const bool VTSupported = UseVirtualTexturing(Platform, TargetPlatform);
 
 		KeyGen.AppendSeparator();
 		KeyGen.Append(TEXT("VT"));

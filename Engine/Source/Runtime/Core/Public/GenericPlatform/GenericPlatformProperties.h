@@ -264,11 +264,6 @@ struct FGenericPlatformProperties
 		return 0;
 	}
 	
-	static FORCEINLINE bool SupportsVirtualTextureStreaming()
-	{
-		return false; // Currently VT is opt-in
-	}
-
 	static FORCEINLINE bool SupportsRayTracing()
 	{
 		return false;

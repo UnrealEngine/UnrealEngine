@@ -135,11 +135,6 @@ struct FAndroidPlatformProperties
 		// Data cooked for 16kb page size will work for 4kb page size firmware.
 		return 16384;
 	}
-
-	static FORCEINLINE bool SupportsVirtualTextureStreaming()
-	{
-		return true;
-	}
 };
 
 #ifdef PROPERTY_HEADER_SHOULD_DEFINE_TYPE
