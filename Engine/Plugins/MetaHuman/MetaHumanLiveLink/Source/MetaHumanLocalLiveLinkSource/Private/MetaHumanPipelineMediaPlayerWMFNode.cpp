@@ -25,6 +25,17 @@ THIRD_PARTY_INCLUDES_END
 namespace UE::MetaHuman::Pipeline
 {
 
+class FMediaPlayerWMFNodeImpl
+{
+public:
+
+	// Keep IMFMediaSession out of public header. Cant even use something like:
+	// class IMFMediaSession *Session = nullptr;
+	// in public header as there seems to be ambiguity over whether its 
+	// a class or struct.
+	IMFMediaSession* Session = nullptr;
+};
+
 TAutoConsoleVariable<float> CVarFixedWebcamRate
 {
 	TEXT("mh.LiveLink.FixedWebcamRate"),
@@ -124,11 +135,12 @@ HRESULT SampleGrabberCallback::OnProcessSample(REFGUID, DWORD, LONGLONG InSample
 
 FMediaPlayerWMFNode::FMediaPlayerWMFNode(const FString& InName) : FMediaPlayerNode("MediaPlayerWMF", InName)
 {
+	Impl = MakeShared<FMediaPlayerWMFNodeImpl>();
 }
 
 bool FMediaPlayerWMFNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 {
-	if (!Session)
+	if (!Impl->Session)
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::NoVideoPlayer);
 		InPipelineData->SetErrorNodeMessage(TEXT("Failed to setup video player"));
@@ -241,7 +253,7 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 	IMFTopologyNode* SinkNode = nullptr;
 	HRESULT Result;
 	
-	Session = nullptr;
+	Impl->Session = nullptr;
 	SampleGrabber = nullptr;
 	Width = 0;
 	Height = 0;
@@ -457,25 +469,25 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 				goto done;
 			}
 
-			Result = MFCreateMediaSession(NULL, &Session);
+			Result = MFCreateMediaSession(NULL, &Impl->Session);
 			if (FAILED(Result))
 			{
 				goto done;
 			}
 
-			Result = Session->SetTopology(0, Topology);
+			Result = Impl->Session->SetTopology(0, Topology);
 			if (FAILED(Result))
 			{
-				SafeRelease(&Session);
+				SafeRelease(&Impl->Session);
 				goto done;
 			}
 
 			PROPVARIANT var;
 			PropVariantInit(&var);
-			Result = Session->Start(&GUID_NULL, &var);
+			Result = Impl->Session->Start(&GUID_NULL, &var);
 			if (FAILED(Result))
 			{
-				SafeRelease(&Session);
+				SafeRelease(&Impl->Session);
 				goto done;
 			}
 
@@ -503,22 +515,22 @@ done:
 	SafeRelease(&SourceNode);
 	SafeRelease(&SinkActivate);
 	SafeRelease(&SinkNode);
-	if (!Session)
+	if (!Impl->Session)
 	{
 		SafeRelease(&SampleGrabber);
 	}
 
-	return Session != nullptr;
+	return Impl->Session != nullptr;
 }
 
 bool FMediaPlayerWMFNode::Close()
 {
-	if (Session)
+	if (Impl->Session)
 	{
 		double Start = FPlatformTime::Seconds();
 		HRESULT Result;
 		
-		Result = Session->Close();
+		Result = Impl->Session->Close();
 		if (FAILED(Result))
 		{
 			return false;
@@ -533,7 +545,7 @@ bool FMediaPlayerWMFNode::Close()
 			}
 
 			IMFMediaEvent* Event = nullptr;
-			Result = Session->GetEvent(0, &Event);
+			Result = Impl->Session->GetEvent(0, &Event);
 			if (FAILED(Result))
 			{
 				return false;
@@ -554,7 +566,7 @@ bool FMediaPlayerWMFNode::Close()
 			SafeRelease(&Event);
 		}
 
-		Result = Session->Shutdown();
+		Result = Impl->Session->Shutdown();
 		if (FAILED(Result))
 		{
 			return false;
@@ -562,7 +574,7 @@ bool FMediaPlayerWMFNode::Close()
 	}
 
 	SafeRelease(&SampleGrabber);
-	SafeRelease(&Session);
+	SafeRelease(&Impl->Session);
 
 	return true;
 }

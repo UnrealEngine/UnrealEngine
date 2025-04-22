@@ -4,9 +4,6 @@
 
 #include "MetaHumanPipelineMediaPlayerNode.h"
 
-class IMFSourceReader;
-class IMFMediaSession;
-
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -35,7 +32,7 @@ public:
 
 private:
 
-	IMFMediaSession* Session = nullptr;
+	TSharedPtr<class FMediaPlayerWMFNodeImpl> Impl;
 	class SampleGrabberCallback *SampleGrabber = nullptr;
 	FVideoSample VideoSample;
 
