@@ -273,13 +273,12 @@ TObjectPtr<UIngestCapability_ProcessResult> ULiveLinkHubCaptureDevice::FImpl::Fe
 		EDelegateExecutionThread::InternalThread
 	);
 
-	UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback =
-		ILiveLinkDeviceCapability_Ingest::Execute_CreateUpdateTakeListCallback(BackgroundDevice);
+	UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
 	check(UpdateTakeListCallback);
 
 	UpdateTakeListCallback->Callback = MoveTemp(OnTakesListUpdated);
 
-	ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(BackgroundDevice);
+	ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(BackgroundDevice, UpdateTakeListCallback);
 	TakeListUpdatedEvent->Wait();
 
 	OutTakes = MoveTemp(Takes);

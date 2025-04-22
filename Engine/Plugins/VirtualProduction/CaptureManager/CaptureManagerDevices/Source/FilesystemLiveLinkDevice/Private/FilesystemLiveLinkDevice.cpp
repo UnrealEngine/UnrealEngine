@@ -88,9 +88,9 @@ void UFilesystemLiveLinkDevice::RunIngestTake(int32 InTakeId, const UIngestCapab
 	});
 }
 
-void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation()
+void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
-	AsyncTask(ENamedThreads::AnyThread, [this]()
+	AsyncTask(ENamedThreads::AnyThread, [this, Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]()
 	{
 		RemoveAllTakes();
 
@@ -130,7 +130,7 @@ void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation()
 			}
 		}
 
-		ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
+		ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(this));
 	});
 }
 

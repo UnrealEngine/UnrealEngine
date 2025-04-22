@@ -65,7 +65,7 @@ private:
 	virtual FString GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const override;
 
 	//~ Begin ULiveLinkDeviceCapability_Ingest interface
-	virtual void UpdateTakeList_Implementation() override;
+	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) override;
 	virtual void RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions) override;
 	virtual void CancelIngest(int32 InTakeId) override;
 	//~ End ULiveLinkDeviceCapability_Ingest interface

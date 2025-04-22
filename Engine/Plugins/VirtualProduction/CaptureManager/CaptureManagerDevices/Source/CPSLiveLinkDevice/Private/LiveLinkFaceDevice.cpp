@@ -67,7 +67,7 @@ FString ULiveLinkFaceDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeI
 	return FString();
 }
 
-void ULiveLinkFaceDevice::UpdateTakeList_Implementation()
+void ULiveLinkFaceDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	using namespace UE::CaptureManager;
 
@@ -91,7 +91,7 @@ void ULiveLinkFaceDevice::UpdateTakeList_Implementation()
 
 	FetchPreIngestFiles(MoveTemp(NameToIdMap));
 
-	ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
+	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 void ULiveLinkFaceDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)

@@ -116,7 +116,7 @@ void UMonoVideoLiveLinkDevice::RunIngestTake(int32 InTakeId, const UIngestCapabi
 	});
 }
 
-void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation()
+void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	RemoveAllTakes();
 
@@ -159,7 +159,7 @@ void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation()
 		}
 	}
 
-	ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
+	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 ELiveLinkDeviceConnectionStatus UMonoVideoLiveLinkDevice::GetConnectionStatus_Implementation() const

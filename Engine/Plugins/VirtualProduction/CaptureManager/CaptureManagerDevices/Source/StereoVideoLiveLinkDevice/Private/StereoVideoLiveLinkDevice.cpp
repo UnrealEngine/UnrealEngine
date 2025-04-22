@@ -142,7 +142,7 @@ int32 UStereoVideoLiveLinkDevice::FTakeWithComponents::CountComponents(UStereoVi
 	return Count;
 }
 
-void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation()
+void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	RemoveAllTakes();
 
@@ -178,7 +178,7 @@ void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation()
 		}
 	}
 
-	ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
+	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::DiscoverTakes(FString StoragePath)

@@ -62,7 +62,7 @@ FString UExampleNetworkIngestDevice::GetFullTakePath(UE::CaptureManager::FTakeId
 	return FString();
 }
 
-void UExampleNetworkIngestDevice::UpdateTakeList_Implementation()
+void UExampleNetworkIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	// Query your device for a list of takes
 	// Populate an FTakeMetadata object per take

@@ -92,13 +92,6 @@ TArray<int32> ILiveLinkDeviceCapability_Ingest::GetTakeIdentifiers_Implementatio
 	return TakeIdentifiers;
 }
 
-UIngestCapability_UpdateTakeListCallback* ILiveLinkDeviceCapability_Ingest::CreateUpdateTakeListCallback_Implementation()
-{
-	UpdateTakeListCallback = TStrongObjectPtr(NewObject<UIngestCapability_UpdateTakeListCallback>());
-
-	return UpdateTakeListCallback.Get();
-}
-
 void ILiveLinkDeviceCapability_Ingest::ExecuteProcessFinishedReporter(int32 InTakeIdentifier,
 																	  TValueOrError<void, FIngestCapability_Error> InMaybeError)
 {
@@ -145,15 +138,13 @@ void ILiveLinkDeviceCapability_Ingest::ExecuteProcessProgressReporter(int32 InTa
 	IngestProcessHandle->ProcessProgressReporter(InTakeIdentifier, InProgress);
 }
 
-void ILiveLinkDeviceCapability_Ingest::ExecuteUpdateTakeListCallback(const TArray<int32>& InTakeIdentifiers)
+void ILiveLinkDeviceCapability_Ingest::ExecuteUpdateTakeListCallback(UIngestCapability_UpdateTakeListCallback* InCallback, const TArray<int32>& InTakeIdentifiers)
 {
-	if (ensure(UpdateTakeListCallback))
+	if (ensure(InCallback))
 	{
-		UpdateTakeListCallback->DynamicCallback.ExecuteIfBound(InTakeIdentifiers);
-		UpdateTakeListCallback->Callback(InTakeIdentifiers);
+		InCallback->DynamicCallback.ExecuteIfBound(InTakeIdentifiers);
+		InCallback->Callback(InTakeIdentifiers);
 	}
-
-	UpdateTakeListCallback = nullptr;
 }
 
 int32 ILiveLinkDeviceCapability_Ingest::AddTake(FTakeMetadata InTakeMetadata)

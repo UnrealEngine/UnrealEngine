@@ -49,7 +49,7 @@ public:
 	UIngestCapability_ProcessHandle* PrepareIngestProcess(int32 InTakeId);
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
-	void UpdateTakeList();
+	void UpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback);
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
 	UIngestCapability_TakeInformation* GetTakeInformation(int32 InTakeId) const;
@@ -57,14 +57,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
 	TArray<int32> GetTakeIdentifiers() const;
 
-	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Ingest")
-	UIngestCapability_UpdateTakeListCallback* CreateUpdateTakeListCallback();
-
 	UIngestCapability_ProcessHandle* PrepareIngestProcess_Implementation(int32 InTakeId);
-	virtual void UpdateTakeList_Implementation() PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::UpdateTakeList_Implementation);
+	virtual void UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback) PURE_VIRTUAL(ILiveLinkDeviceCapability_Ingest::UpdateTakeList_Implementation);
 	UIngestCapability_TakeInformation* GetTakeInformation_Implementation(int32 InTakeId) const;
 	TArray<int32> GetTakeIdentifiers_Implementation() const;
-	UIngestCapability_UpdateTakeListCallback* CreateUpdateTakeListCallback_Implementation();
 
 	TOptional<FTakeMetadata> GetTakeMetadata(int32 InTakeId) const;
 
@@ -72,7 +68,7 @@ protected:
 
 	void ExecuteProcessFinishedReporter(int32 InTakeIdentifier, TValueOrError<void, FIngestCapability_Error> InMaybeError);
 	void ExecuteProcessProgressReporter(int32 InTakeIdentifier, double InProgress);
-	void ExecuteUpdateTakeListCallback(const TArray<int32>& InTakeIdentifiers);
+	void ExecuteUpdateTakeListCallback(UIngestCapability_UpdateTakeListCallback* InCallback, const TArray<int32>& InTakeIdentifiers);
 	
 	int32 AddTake(FTakeMetadata InTakeMetadata);
 	void RemoveTake(int32 InTakeId);
@@ -92,8 +88,6 @@ private:
 
 	mutable FCriticalSection IngestProcessMutex;
 	TMap<int32, TStrongObjectPtr<UIngestCapability_ProcessHandle>> IngestProcessHandles;
-
-	TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback> UpdateTakeListCallback;
 
 	std::atomic_int32_t CurrentTakeId = 0;
 

@@ -502,8 +502,9 @@ void FTakesView::CaptureDeviceStarted(FGuid InCaptureDeviceId)
 						}
 					}));
 
-			ILiveLinkDeviceCapability_Ingest::Execute_CreateUpdateTakeListCallback(Device)->Callback = MoveTemp(Callback);
-			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(Device);
+			UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
+			UpdateTakeListCallback->Callback = MoveTemp(Callback);
+			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(Device, UpdateTakeListCallback);
 		});
 }
 
