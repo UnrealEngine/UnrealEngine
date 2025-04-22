@@ -3842,13 +3842,14 @@ void UNavigationSystemV1::UpdateActorAndComponentsInNavOctree(AActor& Actor, con
 			{
 				if (Component != nullptr
 					&& Component->CanEverAffectNavigation()
+					&& Component->IsRegistered()
 					&& ActorToUpdate.IsComponentRelevantForNavigation(Component))
 				{
 					const INavRelevantInterface* ComponentNavRelevantInterface = Cast<INavRelevantInterface>(Component);
 					if (ComponentNavRelevantInterface && ComponentNavRelevantInterface->IsNavigationRelevant())
 					{
 						UpdateNavRelevantObjectInNavOctreeStatic(*ComponentNavRelevantInterface, *Component, NavSys,
-							[&ActorToUpdate, Component](UNavigationSystemV1& InNavSys, const TSharedRef<const FNavigationElement>& InElement)
+							[](UNavigationSystemV1& InNavSys, const TSharedRef<const FNavigationElement>& InElement)
 							{
 								InNavSys.UpdateNavOctreeElement(InElement->GetHandle(), InElement, FNavigationOctreeController::OctreeUpdate_Default);
 							});
