@@ -43,6 +43,7 @@ void STakesView::Construct(
 	IngestPipelineManager = InIngestPipelineManager.ToSharedPtr();
 	IngestJobSettingsManager = InIngestJobsSettingsManager.ToSharedPtr();
 	OnAddTakesToIngestQueue = InArgs._OnAddTakesToIngestQueue;
+	OnRefreshTakes = InArgs._OnRefreshTakes;
 	CurrentPipeline = IngestPipelineManager->GetSelectedPipeline();
 
 	const TStrongObjectPtr<const UIngestJobSettingsBase> SelectedPreset(IngestJobSettingsManager->GetSelectedPreset());
@@ -57,6 +58,11 @@ void STakesView::Construct(
 	{
 		PipelineNames.Emplace(MakeShared<FText>(Pipeline.DisplayName));
 	}
+
+	RefreshButton = SNew(SPositiveActionButton)
+		.Icon(FAppStyle::Get().GetBrush("Icons.Refresh"))
+		.ToolTipText(LOCTEXT("RefreshTakes_Tooltip", "Refresh takes for the selected device"))
+		.OnClicked_Raw(this, &STakesView::OnRefreshButtonClicked);
 
 	AddToQueueButton = SNew(SPositiveActionButton)
 		.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
@@ -77,6 +83,13 @@ void STakesView::Construct(
 				.Padding(2.0f)
 				[
 					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.Padding(2.0f)
+						.AutoWidth()
+						.VAlign(EVerticalAlignment::VAlign_Center)
+						[
+							RefreshButton.ToSharedRef()
+						]
 						+ SHorizontalBox::Slot()
 						.Padding(2.0f)
 						.AutoWidth()
@@ -162,6 +175,13 @@ TArray<TStrongObjectPtr<UTakeVirtualAsset>> STakesView::GetSelectedTakeAssets() 
 	}
 
 	return TakeAssets;
+}
+
+FReply STakesView::OnRefreshButtonClicked()
+{
+	OnRefreshTakes.ExecuteIfBound();
+
+	return FReply::Handled();
 }
 
 FReply STakesView::OnAddToQueueButtonClicked()
@@ -330,6 +350,34 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 	}
 }
 
+void FTakesView::RefreshTakes()
+{
+	using namespace UE::CaptureManager;
+
+	if (SelectedItem.IsValid())
+	{
+		if (SelectedItem->Implements<ULiveLinkDeviceCapability_Ingest>())
+		{
+			FIngestUpdateTakeListCallback Callback = FIngestUpdateTakeListCallback::Type::CreateLambda(
+				[this, InCaptureDeviceId = SelectedItem->GetDeviceId()](const TArray<FTakeId>& InTakeIds)
+				{
+					CaptureDeviceTakesMap.Remove(InCaptureDeviceId);
+
+					TArray<TStrongObjectPtr<UTakeVirtualAsset>> TakeObjects = MakeTakeObjects(InCaptureDeviceId, InTakeIds);
+
+					CaptureDeviceTakesMap.Add(InCaptureDeviceId, MoveTemp(TakeObjects));
+
+					RefreshTakesViewDelegate.ExecuteIfBound(true);
+				}
+			);
+
+			UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
+			UpdateTakeListCallback->Callback = MoveTemp(Callback);
+			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(SelectedItem.Get(), UpdateTakeListCallback);
+		}
+	}
+}
+
 void FTakesView::CreateTakesView()
 {
 	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
@@ -387,6 +435,7 @@ void FTakesView::CreateTakesView()
 
 	SAssignNew(TakesTileView, STakesView, MoveTemp(IngestPipelineManager), MoveTemp(IngestJobSettingsManager), MoveTemp(GetCurrentSelectionDelegate))
 		.OnAddTakesToIngestQueue_Raw(this, &FTakesView::AddTakesToIngestQueue)
+		.OnRefreshTakes_Raw(this, &FTakesView::RefreshTakes)
 		.TakesPickerConfig(TakesPickerConfig);
 }
 

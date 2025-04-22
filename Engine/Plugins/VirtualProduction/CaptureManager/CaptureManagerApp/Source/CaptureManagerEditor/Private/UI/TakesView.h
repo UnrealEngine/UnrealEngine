@@ -34,10 +34,12 @@ class STakesView : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_TwoParams(FOnAddTakesToIngestQueue, const TArray<TStrongObjectPtr<UTakeVirtualAsset>>&, const UIngestJobSettingsBase&);
+	DECLARE_DELEGATE(FOnRefreshTakes);
 
 	SLATE_BEGIN_ARGS(STakesView) {}
 		SLATE_ARGUMENT(FAssetPickerConfig, TakesPickerConfig)
 		SLATE_EVENT(FOnAddTakesToIngestQueue, OnAddTakesToIngestQueue)
+		SLATE_EVENT(FOnRefreshTakes, OnRefreshTakes)
 	SLATE_END_ARGS()
 
 	STakesView();
@@ -52,12 +54,15 @@ public:
 	void SetAddToQueueButtonEnabled(bool bIsEnabled);
 
 private:
+	FReply OnRefreshButtonClicked();
 	FReply OnAddToQueueButtonClicked();
 	TSharedRef<SWidget> OnGeneratePipelineNameWidget(TSharedRef<FText> InText);
 	void OnPipelineSelectionChanged(TSharedPtr<FText> InText, ESelectInfo::Type InSelectType);
 	TArray<TStrongObjectPtr<UTakeVirtualAsset>> GetSelectedTakeAssets() const;
 
 	TUniquePtr<FGetCurrentSelectionDelegate> GetCurrentSelectionDelegate;
+	TSharedPtr<SPositiveActionButton> RefreshButton;
+	FOnRefreshTakes OnRefreshTakes;
 	TSharedPtr<SPositiveActionButton> AddToQueueButton;
 	FOnAddTakesToIngestQueue OnAddTakesToIngestQueue;
 
@@ -93,6 +98,7 @@ private:
 
 	EImageRotation ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const;
 	void AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettingsBase& InJobPreset);
+	void RefreshTakes();
 
 	TArray<TStrongObjectPtr<UTakeVirtualAsset>> MakeTakeObjects(FGuid InCaptureDeviceId,
 																TOptional<TArray<UE::CaptureManager::FTakeId>> InTakeIds = TOptional<TArray<UE::CaptureManager::FTakeId>>());
