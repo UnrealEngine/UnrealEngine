@@ -121,6 +121,7 @@ public:
     {
         TSRef<ISourceSnippet> _Snippet;
         uint32_t _EffectiveVerseVersion;
+        TArray<CUTF8String> _DependencyPackages;
     };
 
     /// Where the source code of this package originates

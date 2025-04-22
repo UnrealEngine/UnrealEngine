@@ -31,6 +31,7 @@ struct FVersionedDigest
 {
 	TWriteBarrier<VArray> Code;
 	uint32 EffectiveVerseVersion;
+	TArray<FName> DependencyPackageNames;
 };
 
 struct VPackage : VCell

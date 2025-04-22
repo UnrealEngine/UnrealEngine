@@ -50,7 +50,7 @@ public:
         BuildSymbolMap();
     }
 
-    bool Generate(CUTF8String& OutDigestCode) const
+    bool Generate(CUTF8String& OutDigestCode, TArray<const CAstPackage*>& OutDigestPackageDependencies) const
     {
         using namespace Verse::Vst;
         TSRef<Snippet> DigestSnippet = TSRef<Snippet>::New(_Package._Name);
@@ -84,6 +84,11 @@ public:
         if (_Notes && !_Notes->IsEmpty())
         {
             OutDigestCode = *_Notes + "\n" + OutDigestCode;
+        }
+
+        for (const CAstPackage* DependencyPackage : _DependencyPackages)
+        {
+            OutDigestPackageDependencies.Add(DependencyPackage);
         }
 
         return !_Diagnostics->HasErrors();
@@ -2102,6 +2107,12 @@ private:
                 }
             }
         }
+
+        const CAstPackage* ScopePackage = Scope.GetPackage();
+        if (ScopePackage && ScopePackage != &_Package && ScopePackage != _Program._BuiltInPackage)
+        {
+            _DependencyPackages.Insert(ScopePackage);
+        }
     }
 
     TSRef<Verse::Vst::Node> GenerateForQualifier(const SQualifier& Qualifier) const
@@ -2255,6 +2266,7 @@ private:
     bool _bIncludeInternalDefinitions;
     bool _bIncludeEpicInternalDefinitions;
     mutable TArray<CUTF8String> _Usings;
+    mutable TSet<const CAstPackage*> _DependencyPackages;
     mutable const CModule* _CurrentModule;
     mutable const CScope* _CurrentScope;
     mutable const CAstNode* _CurrentGlitchAst;
@@ -2279,10 +2291,11 @@ bool Generate(
     bool bIncludeEpicInternalDefinitions,
     const TSRef<CDiagnostics>& Diagnostics,
     const CUTF8String* Notes,
-    CUTF8String& OutDigestCode)
+    CUTF8String& OutDigestCode,
+    TArray<const CAstPackage*>& OutDigestPackageDependencies)
 {
     CDigestGeneratorImpl Generator(Program, Package, Diagnostics, Notes, bIncludeInternalDefinitions, bIncludeEpicInternalDefinitions);
-    return Generator.Generate(OutDigestCode);
+    return Generator.Generate(OutDigestCode, OutDigestPackageDependencies);
 }
 
 } // namespace DigestGenerator

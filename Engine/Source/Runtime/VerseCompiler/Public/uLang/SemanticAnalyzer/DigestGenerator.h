@@ -25,7 +25,8 @@ VERSECOMPILER_API bool Generate(
     bool bIncludeEpicInternalDefinitions,
     const TSRef<CDiagnostics>& Diagnostics,
     const CUTF8String* Notes,
-    CUTF8String& OutDigestCode);
+    CUTF8String& OutDigestCode,
+    TArray<const CAstPackage*>& OutDigestPackageDependencies);
 
 } // namespace DigestGenerator
 } // namespace uLang
