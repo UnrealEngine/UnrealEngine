@@ -9,6 +9,7 @@
 #include "CoreTypes.h"
 
 #include "Sanitizer/Types.h"
+#include "Sanitizer/RaceDetectorPlatform.h"
 #include "Instrumentation/Types.h"
 #include "Instrumentation/Containers.h"
 
@@ -537,7 +538,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 			new (Tail->Buffer + Tail->Offset) EntryType(Forward<ArgsType>(Args)...);
 
-			FPlatformMisc::AsymmetricThreadFenceLight();
+			Platform::AsymmetricThreadFenceLight();
 			Tail->Offset += sizeof(EntryType);
 		}
 
@@ -562,7 +563,7 @@ namespace UE::Sanitizer::RaceDetector {
 			TReadScopeLock Scope(Lock);
 
 			// Make sure we sync with the light fence.
-			FPlatformMisc::AsymmetricThreadFenceHeavy();
+			Platform::AsymmetricThreadFenceHeavy();
 
 			OutClockRange.First = MAX_uint32;
 			OutClockRange.Last  = 0;

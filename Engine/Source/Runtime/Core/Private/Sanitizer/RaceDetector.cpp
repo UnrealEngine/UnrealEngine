@@ -426,7 +426,7 @@ namespace UE::Sanitizer::RaceDetector {
 			}
 
 			Context.BankHazard = LocalBank;
-			FPlatformMisc::AsymmetricThreadFenceLight();
+			Platform::AsymmetricThreadFenceLight();
 
 			// Confirm that the entry is still in the shadow slot, otherwise we iterate again as our
 			// hazard pointer protection wouldn't be guaranteed.
@@ -999,7 +999,7 @@ namespace UE::Sanitizer::RaceDetector {
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES TSet<FSyncObjectBank*> GatherBankHazards()
 	{
 		// Make sure all threads have published their BankHazard
-		FPlatformMisc::AsymmetricThreadFenceHeavy();
+		Platform::AsymmetricThreadFenceHeavy();
 
 		TSet<FSyncObjectBank*> Hazards;
 		TReadScopeLock Scope(ContextMappingLock);
@@ -1501,6 +1501,11 @@ namespace UE::Sanitizer::RaceDetector {
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ToggleFilterOtherThreads(bool bEnable)
 	{
 		GRaceDetectorThreadFilter = Platform::GetCurrentThreadId();
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool IsActive()
+	{
+		return bRaceDetectorActive;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ToggleRaceDetection(bool bEnable)
@@ -2180,6 +2185,9 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void InitializeBoot()
 {
 	ContextTLSIndex = Platform::AllocTlsSlot();
 	EnsureCurrentContext();
+
+	// Avoid doing that while reporting a race as it may cause reentrancy issues because of tracing.
+	FPlatformStackWalk::InitStackWalking();
 }
 
 } // UE::Sanitizer::RaceDetector

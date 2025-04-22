@@ -870,6 +870,13 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		::TlsFree(Index);
 	}
 
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void AsymmetricThreadFenceHeavy()
+	{
+		// The function generates an interprocessor interrupt (IPI) to all processors that are part of the current process affinity.
+		// It guarantees the visibility of write operations performed on one processor to the other processors.
+		FlushProcessWriteBuffers();
+	}
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool IsDebuggerPresent()
 	{
 		return ::IsDebuggerPresent();

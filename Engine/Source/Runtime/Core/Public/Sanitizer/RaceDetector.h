@@ -46,6 +46,8 @@ namespace UE::Sanitizer::RaceDetector
 	// Toggle detailed logging filter to only log activity for a specific address.
 	// NOTE: Set to nullptr to remove filtering.
 	CORE_API void ToggleFilterDetailedLogOnAddress(void* Ptr);
+	// Returns whether the race detector is currently active or not.
+	CORE_API bool IsActive();
 	
 } // UE::Sanitizer::RaceDetector
 
