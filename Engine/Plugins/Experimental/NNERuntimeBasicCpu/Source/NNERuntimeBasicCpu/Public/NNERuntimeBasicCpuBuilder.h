@@ -4,6 +4,8 @@
 
 #include <Math/RandomStream.h>
 
+#define UE_API NNERUNTIMEBASICCPU_API
+
 namespace UE::NNE::RuntimeBasic
 {
 	namespace Private
@@ -16,18 +18,18 @@ namespace UE::NNE::RuntimeBasic
 	/**
 	 * Represents an element of a model (such as a layer) created by the Model Builder.
 	 */
-	class NNERUNTIMEBASICCPU_API FModelBuilderElement
+	class FModelBuilderElement
 	{
 		friend class FModelBuilder;
 
 	public:
 
-		FModelBuilderElement();
-		FModelBuilderElement(const TSharedPtr<Private::ILayer>& Ptr);
-		~FModelBuilderElement();
+		UE_API FModelBuilderElement();
+		UE_API FModelBuilderElement(const TSharedPtr<Private::ILayer>& Ptr);
+		UE_API ~FModelBuilderElement();
 
-		int32 GetInputSize() const;
-		int32 GetOutputSize() const;
+		UE_API int32 GetInputSize() const;
+		UE_API int32 GetOutputSize() const;
 
 	private:
 		TSharedPtr<Private::ILayer> Layer;
@@ -42,7 +44,7 @@ namespace UE::NNE::RuntimeBasic
 	 * builder itself as it will not create internal copies. If you want to create an
 	 * internal copy use the `MakeValuesCopy` function.
 	 */
-	class NNERUNTIMEBASICCPU_API FModelBuilder
+	class FModelBuilder
 	{
 
 	public:
@@ -82,7 +84,7 @@ namespace UE::NNE::RuntimeBasic
 		 */
 
 		/** Weight initialization settings. */
-		struct NNERUNTIMEBASICCPU_API FWeightInitializationSettings
+		struct FWeightInitializationSettings
 		{
 			// Workaround for clang compiler bug...
 			FWeightInitializationSettings();
@@ -98,10 +100,10 @@ namespace UE::NNE::RuntimeBasic
 		};
 
 		/** Linear Layer settings including the type of layer and the way the weights are initialized */
-		struct NNERUNTIMEBASICCPU_API FLinearLayerSettings
+		struct FLinearLayerSettings
 		{
 			// Workaround for clang compiler bug...
-			FLinearLayerSettings();
+			UE_API FLinearLayerSettings();
 
 			// Type of the Linear Layer to construct
 			ELinearLayerType Type = ELinearLayerType::Normal;
@@ -111,7 +113,7 @@ namespace UE::NNE::RuntimeBasic
 		};
 
 		/** Construct a new Model Builder with the given random seed. */
-		FModelBuilder(int32 Seed = 0x0a974e75);
+		UE_API FModelBuilder(int32 Seed = 0x0a974e75);
 
 		/**
 		 * Makes a new linear layer.
@@ -121,7 +123,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Weights		Linear layer weights.
 		 * @param Biases		Linear layer biases.
 		 */
-		FModelBuilderElement MakeLinear(
+		UE_API FModelBuilderElement MakeLinear(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const TConstArrayView<float> Weights,
@@ -137,7 +139,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param WeightScales	Compressed Linear layer weight biases.
 		 * @param Biases		Compressed Linear layer biases.
 		 */
-		FModelBuilderElement MakeCompressedLinear(
+		UE_API FModelBuilderElement MakeCompressedLinear(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const TConstArrayView<uint16> Weights,
@@ -153,7 +155,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Weights		Linear layer weights.
 		 * @param Biases		Linear layer biases.
 		 */
-		FModelBuilderElement MakeLipschiztLinear(
+		UE_API FModelBuilderElement MakeLipschiztLinear(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const TConstArrayView<float> Weights,
@@ -166,7 +168,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param OutputSize	Output Vector Size (Number of Columns)
 		 * @param Settings		Layer Settings.
 		 */
-		FModelBuilderElement MakeLinearLayer(
+		UE_API FModelBuilderElement MakeLinearLayer(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const FLinearLayerSettings& Settings = FLinearLayerSettings());
@@ -180,7 +182,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Weights		Multi-Linear layer weights.
 		 * @param Biases		Multi-Linear layer biases.
 		 */
-		FModelBuilderElement MakeMultiLinear(
+		UE_API FModelBuilderElement MakeMultiLinear(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 BlockNum,
@@ -193,7 +195,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Mean		Normalization Mean.
 		 * @param Std		Normalization Std.
 		 */
-		FModelBuilderElement MakeNormalize(
+		UE_API FModelBuilderElement MakeNormalize(
 			const uint32 InputOutputSize,
 			const TConstArrayView<float> Mean,
 			const TConstArrayView<float> Std);
@@ -204,34 +206,34 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Mean		Denormalization Mean.
 		 * @param Std		Denormalization Std.
 		 */
-		FModelBuilderElement MakeDenormalize(
+		UE_API FModelBuilderElement MakeDenormalize(
 			const uint32 InputOutputSize,
 			const TConstArrayView<float> Mean,
 			const TConstArrayView<float> Std);
 
 		/** Makes a ReLU Activation Layer */
-		FModelBuilderElement MakeReLU(const uint32 InputOutputSize);
+		UE_API FModelBuilderElement MakeReLU(const uint32 InputOutputSize);
 
 		/** Makes a ELU Activation Layer */
-		FModelBuilderElement MakeELU(const uint32 InputOutputSize);
+		UE_API FModelBuilderElement MakeELU(const uint32 InputOutputSize);
 
 		/** Makes a GELU Activation Layer */
-		FModelBuilderElement MakeGELU(const uint32 InputOutputSize);
+		UE_API FModelBuilderElement MakeGELU(const uint32 InputOutputSize);
 
 		/** Makes a TanH Activation Layer */
-		FModelBuilderElement MakeTanH(const uint32 InputOutputSize);
+		UE_API FModelBuilderElement MakeTanH(const uint32 InputOutputSize);
 
 		/** Makes a Copy Layer */
-		FModelBuilderElement MakeCopy(const uint32 InputOutputSize);
+		UE_API FModelBuilderElement MakeCopy(const uint32 InputOutputSize);
 
 		/** Makes a Slice Layer */
-		FModelBuilderElement MakeSlice(const uint32 InputSize, const uint32 SliceOffset, const uint32 SliceSize);
+		UE_API FModelBuilderElement MakeSlice(const uint32 InputSize, const uint32 SliceOffset, const uint32 SliceSize);
 
 		/** Makes a Clamp Layer */
-		FModelBuilderElement MakeClamp(const uint32 InputOutputSize, const TConstArrayView<float> MinValues, const TConstArrayView<float> MaxValues);
+		UE_API FModelBuilderElement MakeClamp(const uint32 InputOutputSize, const TConstArrayView<float> MinValues, const TConstArrayView<float> MaxValues);
 
 		/** Makes a new activation layer with the given activation function */
-		FModelBuilderElement MakeActivation(const uint32 InputOutputSize, const EActivationFunction ActivationFunction);
+		UE_API FModelBuilderElement MakeActivation(const uint32 InputOutputSize, const EActivationFunction ActivationFunction);
 
 		/**
 		 * Makes a PReLU Activation Layer
@@ -239,12 +241,12 @@ namespace UE::NNE::RuntimeBasic
 		 * @param LayerSize			Number of neurons in layer.
 		 * @param Alpha				PReLU alpha parameter for each neuron.
 		 */
-		FModelBuilderElement MakePReLU(const uint32 InputOutputSize, const TConstArrayView<float> Alpha);
+		UE_API FModelBuilderElement MakePReLU(const uint32 InputOutputSize, const TConstArrayView<float> Alpha);
 
 		/**
 		 * Makes a Sequence layer, which will evaluate the given list of layers in order.
 		 */
-		FModelBuilderElement MakeSequence(const TConstArrayView<FModelBuilderElement> Elements);
+		UE_API FModelBuilderElement MakeSequence(const TConstArrayView<FModelBuilderElement> Elements);
 
 		/**
 		 * Makes a Multi-Layer Perceptron network.
@@ -257,7 +259,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
 		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeMLP(
+		UE_API FModelBuilderElement MakeMLP(
 			const uint32 InputSize,
 			const uint32 OutputSize, 
 			const uint32 HiddenSize,
@@ -277,7 +279,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
 		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeMLPWithLayerNorm(
+		UE_API FModelBuilderElement MakeMLPWithLayerNorm(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 HiddenSize,
@@ -297,7 +299,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
 		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeSkipMLP(
+		UE_API FModelBuilderElement MakeSkipMLP(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 HiddenSize,
@@ -317,7 +319,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
 		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeSkipMLPWithLayerNorm(
+		UE_API FModelBuilderElement MakeSkipMLPWithLayerNorm(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 HiddenSize,
@@ -337,7 +339,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
 		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeResidualMLP(
+		UE_API FModelBuilderElement MakeResidualMLP(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 HiddenSize,
@@ -357,7 +359,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
 		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeResidualMLPWithLayerNorm(
+		UE_API FModelBuilderElement MakeResidualMLPWithLayerNorm(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 HiddenSize,
@@ -378,7 +380,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param OutputInputUpdateLayer	Layer used for updating the output from the input.
 		 * @param OutputMemoryUpdateLayer	Layer used for updating the output from the memory.
 		 */
-		FModelBuilderElement MakeMemoryCell(
+		UE_API FModelBuilderElement MakeMemoryCell(
 			const uint32 InputNum,
 			const uint32 OutputNum,
 			const uint32 MemoryNum,
@@ -396,7 +398,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param MemoryNum				The size of the memory vector used by the model
 		 * @param LinearLayerSettings	Settings for the linear layers in the Memory Cell.
 		 */
-		FModelBuilderElement MakeMemoryCellLayer(
+		UE_API FModelBuilderElement MakeMemoryCellLayer(
 			const uint32 InputNum,
 			const uint32 OutputNum,
 			const uint32 MemoryNum,
@@ -410,7 +412,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Cell					Memory Cell Element
 		 * @param Postfix				Postfix Element
 		 */
-		FModelBuilderElement MakeMemoryBackbone(
+		UE_API FModelBuilderElement MakeMemoryBackbone(
 			const uint32 MemoryNum,
 			const FModelBuilderElement& Prefix,
 			const FModelBuilderElement& Cell,
@@ -420,13 +422,13 @@ namespace UE::NNE::RuntimeBasic
 		 * Makes a Concat layer, which will evaluate each of the given elements on different slices of 
 		 * the input vector, concatenating the result into the output vector.
 		 */
-		FModelBuilderElement MakeConcat(const TConstArrayView<FModelBuilderElement> Elements);
+		UE_API FModelBuilderElement MakeConcat(const TConstArrayView<FModelBuilderElement> Elements);
 		
 		/**
 		 * Makes a Spread layer, which will evaluate each of the given elements on the input vector, 
 		 * concatenating the result into the output vector.
 		 */
-		FModelBuilderElement MakeSpread(const TConstArrayView<FModelBuilderElement> Elements);
+		UE_API FModelBuilderElement MakeSpread(const TConstArrayView<FModelBuilderElement> Elements);
 
 		/**
 		 * Make a layer which runs the given sublayer on an array of elements.
@@ -434,19 +436,19 @@ namespace UE::NNE::RuntimeBasic
 		 * @param ElementNum	Number of elements in the array.
 		 * @param SubLayer		Sublayer to evaluate on each item in the array.
 		 */
-		FModelBuilderElement MakeArray(const uint32 ElementNum, const FModelBuilderElement& SubLayer);
+		UE_API FModelBuilderElement MakeArray(const uint32 ElementNum, const FModelBuilderElement& SubLayer);
 
 		/**
 		 * Make a residual layer which adds the result of evaluating the given sublayer on the input, to the input.
 		 *
 		 * @param SubLayer		Sublayer to evaluate on the input.
 		 */
-		FModelBuilderElement MakeResidual(const FModelBuilderElement& SubLayer);
+		UE_API FModelBuilderElement MakeResidual(const FModelBuilderElement& SubLayer);
 
 		/**
 		 * Make a layer which aggregates a set of other observations using attention. This is used by LearningAgents.
 		 */
-		FModelBuilderElement MakeAggregateSet(
+		UE_API FModelBuilderElement MakeAggregateSet(
 			const uint32 MaxElementNum, 
 			const uint32 OutputEncodingSize,
 			const uint32 AttentionEncodingSize,
@@ -459,7 +461,7 @@ namespace UE::NNE::RuntimeBasic
 		/**
 		 * Make a layer which aggregates an Exclusive Or of other observations. This is used by LearningAgents.
 		 */
-		FModelBuilderElement MakeAggregateOrExclusive(
+		UE_API FModelBuilderElement MakeAggregateOrExclusive(
 			const uint32 OutputEncodingSize,
 			const TConstArrayView<FModelBuilderElement> SubLayers,
 			const TConstArrayView<FModelBuilderElement> Encoders);
@@ -467,7 +469,7 @@ namespace UE::NNE::RuntimeBasic
 		/**
 		 * Make a layer which aggregates an Inclusive Or of other observations using attention. This is used by LearningAgents.
 		 */
-		FModelBuilderElement MakeAggregateOrInclusive(
+		UE_API FModelBuilderElement MakeAggregateOrInclusive(
 			const uint32 OutputEncodingSize,
 			const uint32 AttentionEncodingSize,
 			const uint32 AttentionHeadNum,
@@ -484,7 +486,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param GatingLayer				Layer used to choose the experts. Input should be of size InputNum, output should be of size SubLayerNum.
 		 * @param SubLayers					Expert layers. All Layers here should have input of size InputNum, output of size OutputNum.
 		 */
-		FModelBuilderElement MakeSparseMixtureOfExperts(
+		UE_API FModelBuilderElement MakeSparseMixtureOfExperts(
 			const uint32 InputNum,
 			const uint32 OutputNum,
 			const FModelBuilderElement& GatingLayer,
@@ -498,14 +500,14 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Scales			Initial Scales
 		 * @param Epsilon			Standard Deviation Epsilon
 		 */
-		FModelBuilderElement MakeLayerNorm(
+		UE_API FModelBuilderElement MakeLayerNorm(
 			const uint32 InputOutputSize,
 			const TConstArrayView<float> Offsets,
 			const TConstArrayView<float> Scales,
 			const float Epsilon = 1e-5f);
 
 		/** Makes a Tile Layer */
-		FModelBuilderElement MakeTile(const uint32 InputSize, const uint32 Repeats);
+		UE_API FModelBuilderElement MakeTile(const uint32 InputSize, const uint32 Repeats);
 
 		/**
 		 * Make a new FiLM conditioned Network.
@@ -514,7 +516,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param Condition				Condition Element
 		 * @param Postfix				Postfix Element
 		 */
-		FModelBuilderElement MakeFiLMNetwork(
+		UE_API FModelBuilderElement MakeFiLMNetwork(
 			const FModelBuilderElement& Prefix,
 			const FModelBuilderElement& Condition,
 			const FModelBuilderElement& Postfix);
@@ -522,31 +524,31 @@ namespace UE::NNE::RuntimeBasic
 	public:
 
 		/** Creates a array of values from a copy of the given array view */
-		TArrayView<float> MakeValuesCopy(const TConstArrayView<float> Values);
+		UE_API TArrayView<float> MakeValuesCopy(const TConstArrayView<float> Values);
 
 		/** Creates a array of values set to zero of the given size */
-		TArrayView<float> MakeValuesZero(const uint32 Size);
+		UE_API TArrayView<float> MakeValuesZero(const uint32 Size);
 
 		/** Creates a array of values set to one of the given size */
-		TArrayView<float> MakeValuesOne(const uint32 Size);
+		UE_API TArrayView<float> MakeValuesOne(const uint32 Size);
 
 		/** Creates a array of values set to the provided constant value of the given size */
-		TArrayView<float> MakeValuesConstant(const uint32 Size, const float Value);
+		UE_API TArrayView<float> MakeValuesConstant(const uint32 Size, const float Value);
 
 		/** Creates a array of weights randomly initialized using the Gaussian Kaiming method */
-		TArrayView<float> MakeWeightsRandomKaimingGaussian(const uint32 InputSize, const uint32 OutputSize, const float Scale = 1.0f);
+		UE_API TArrayView<float> MakeWeightsRandomKaimingGaussian(const uint32 InputSize, const uint32 OutputSize, const float Scale = 1.0f);
 
 		/** Creates a array of weights randomly initialized using the Uniform Kaiming method */
-		TArrayView<float> MakeWeightsRandomKaimingUniform(const uint32 InputSize, const uint32 OutputSize, const float Scale = 1.0f);
+		UE_API TArrayView<float> MakeWeightsRandomKaimingUniform(const uint32 InputSize, const uint32 OutputSize, const float Scale = 1.0f);
 
 		/** Creates a array of biases randomly initialized using the Gaussian Kaiming method */
-		TArrayView<float> MakeBiasesRandomKaimingGaussian(const uint32 Size, const float Scale = 1.0f);
+		UE_API TArrayView<float> MakeBiasesRandomKaimingGaussian(const uint32 Size, const float Scale = 1.0f);
 
 		/** Creates a array of biases randomly initialized using the Uniform Kaiming method# */
-		TArrayView<float> MakeBiasesRandomKaimingUniform(const uint32 Size, const float Scale = 1.0f);
+		UE_API TArrayView<float> MakeBiasesRandomKaimingUniform(const uint32 Size, const float Scale = 1.0f);
 
 		/** Creates a array of weights randomly initialized using the Gaussian Kaiming method and compresses them */
-		void MakeCompressedWeightsRandomKaimingGaussian(
+		UE_API void MakeCompressedWeightsRandomKaimingGaussian(
 			TArrayView<uint16>& OutWeightsView,
 			TArrayView<float>& OutWeightOffsetsView,
 			TArrayView<float>& OutWeightScalesView,
@@ -555,7 +557,7 @@ namespace UE::NNE::RuntimeBasic
 			const float Scale = 1.0f);
 
 		/** Creates a array of weights randomly initialized using the Uniform Kaiming method and compresses them */
-		void MakeCompressedWeightsRandomKaimingUniform(
+		UE_API void MakeCompressedWeightsRandomKaimingUniform(
 			TArrayView<uint16>& OutWeightsView,
 			TArrayView<float>& OutWeightOffsetsView,
 			TArrayView<float>& OutWeightScalesView,
@@ -564,18 +566,18 @@ namespace UE::NNE::RuntimeBasic
 			const float Scale = 1.0f);
 
 		/** Creates a array of weights initialized using the given settings */
-		TArrayView<float> MakeInitialWeights(
+		UE_API TArrayView<float> MakeInitialWeights(
 			const uint32 InputSize, 
 			const uint32 OutputSize,
 			const FWeightInitializationSettings& WeightInitializationSettings = FWeightInitializationSettings());
 
 		/** Creates a array of biases initialized using the given settings */
-		TArrayView<float> MakeInitialBiases(
+		UE_API TArrayView<float> MakeInitialBiases(
 			const uint32 OutputSize,
 			const FWeightInitializationSettings& WeightInitializationSettings = FWeightInitializationSettings());
 
 		/** Creates a array of weights randomly initialized using the given settings and compresses them */
-		void MakeInitialCompressedWeights(
+		UE_API void MakeInitialCompressedWeights(
 			TArrayView<uint16>& OutWeightsView,
 			TArrayView<float>& OutWeightOffsetsView,
 			TArrayView<float>& OutWeightScalesView,
@@ -584,23 +586,23 @@ namespace UE::NNE::RuntimeBasic
 			const FWeightInitializationSettings& WeightInitializationSettings = FWeightInitializationSettings());
 
 		/** Creates an array of sizes, initialized to zero. */
-		TArrayView<uint32> MakeSizesZero(const uint32 Size);
+		UE_API TArrayView<uint32> MakeSizesZero(const uint32 Size);
 
 		/** Creates an array of sizes from an array of builder elements' input sizes. */
-		TArrayView<uint32> MakeSizesLayerInputs(const TConstArrayView<FModelBuilderElement> Elements);
+		UE_API TArrayView<uint32> MakeSizesLayerInputs(const TConstArrayView<FModelBuilderElement> Elements);
 
 		/** Creates an array of sizes from an array of builder elements' output sizes. */
-		TArrayView<uint32> MakeSizesLayerOutputs(const TConstArrayView<FModelBuilderElement> Elements);
+		UE_API TArrayView<uint32> MakeSizesLayerOutputs(const TConstArrayView<FModelBuilderElement> Elements);
 
 	public:
 
 		/** Reset the builder clearing all memory. */
-		void Reset();
+		UE_API void Reset();
 
 		/**
 		 * Get the number of bytes this builder currently wants to write for the given element.
 		 */
-		uint64 GetWriteByteNum(const FModelBuilderElement& Element) const;
+		UE_API uint64 GetWriteByteNum(const FModelBuilderElement& Element) const;
 
 		/**
 		 * Write the Model to FileData. Use `GetWriteByteNum` to get the number of bytes this will write so that 
@@ -611,7 +613,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param OutOutputSize			Output for the number of float outputs from the model
 		 * @param Element				Builder element to write the model FileData for.
 		 */
-		void WriteFileData(TArrayView<uint8> OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element) const;
+		UE_API void WriteFileData(TArrayView<uint8> OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element) const;
 
 		/**
 		 * Write the model to the FileData. Use `GetWriteByteNum` to get the number of bytes this will write so that 
@@ -622,7 +624,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param OutOutputSize			Output for the number of float outputs from the model
 		 * @param Element				Builder element to write the model FileData for.
 		 */
-		void WriteFileData(TArray<uint8>& OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element) const;
+		UE_API void WriteFileData(TArray<uint8>& OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element) const;
 
 		/**
 		 * Write the model to the FileData and Reset the builder clearing all memory used.
@@ -632,7 +634,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param OutOutputSize			Output for the number of float outputs from the model
 		 * @param Element				Builder element to write the model FileData for.
 		 */
-		void WriteFileDataAndReset(TArrayView<uint8> OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element);
+		UE_API void WriteFileDataAndReset(TArrayView<uint8> OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element);
 
 		/**
 		 * Write the model to the FileData and Reset the builder clearing all memory used.
@@ -642,7 +644,7 @@ namespace UE::NNE::RuntimeBasic
 		 * @param OutOutputSize			Output for the number of float outputs from the model
 		 * @param Element				Builder element to write the model FileData for.
 		 */
-		void WriteFileDataAndReset(TArray<uint8>& OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element);
+		UE_API void WriteFileDataAndReset(TArray<uint8>& OutFileData, uint32& OutInputSize, uint32& OutOutputSize, const FModelBuilderElement& Element);
 
 	private:
 
@@ -663,3 +665,5 @@ namespace UE::NNE::RuntimeBasic
 	};
 
 }
+
+#undef UE_API 

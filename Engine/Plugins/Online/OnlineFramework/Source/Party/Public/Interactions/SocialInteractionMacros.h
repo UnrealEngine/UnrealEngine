@@ -48,7 +48,7 @@ private:
 // Establishes boilerplate behavior and declares all functions the user is required to provide
 
 #define DECLARE_SOCIAL_INTERACTION_EXPORT(APIMacro, InteractionName)	\
-class APIMacro FSocialInteraction_##InteractionName	\
+class FSocialInteraction_##InteractionName	\
 {	\
 public:	\
 	static FSocialInteractionHandle GetHandle()	\
@@ -61,8 +61,8 @@ public:	\
 		return #InteractionName; \
 	} \
 	\
-	static FText GetDisplayName(const USocialUser& User);	\
-	static FString GetSlashCommandToken();	\
+	static APIMacro FText GetDisplayName(const USocialUser& User);	\
+	static APIMacro FString GetSlashCommandToken();	\
 	\
 	static bool IsAvailable(const USocialUser& User)	\
 	{	\
@@ -80,7 +80,7 @@ public:	\
 		});	\
 	}	\
 	\
-	static void ExecuteInteraction(USocialUser& User);	\
+	static APIMacro void ExecuteInteraction(USocialUser& User);	\
 	\
 	static FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable()	\
 	{	\
@@ -88,7 +88,7 @@ public:	\
 		return CustomAvailabilityCheckDelegate;	\
 	}	\
 private: \
-	static bool CanExecute(const USocialUser& User); \
+	static APIMacro bool CanExecute(const USocialUser& User); \
 }
 
 #define DECLARE_SOCIAL_INTERACTION(InteractionName) DECLARE_SOCIAL_INTERACTION_EXPORT(, InteractionName)

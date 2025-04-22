@@ -14,8 +14,8 @@
  * Macro to declare the required RTTI data for types representing element data.
  * @note Place this in the public section of your type declaration.
  */
-#define UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(ELEMENT_DATA_TYPE)						\
-	static FTypedHandleTypeId Private_RegisteredTypeId;								\
+#define UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(ELEMENT_DATA_TYPE, ...)					\
+	static __VA_ARGS__ FTypedHandleTypeId Private_RegisteredTypeId;				\
 	static FTypedHandleTypeId StaticTypeId() { return Private_RegisteredTypeId; }	\
 	static FName StaticTypeName() { static const FName TypeName = #ELEMENT_DATA_TYPE; return TypeName; }
 

@@ -93,23 +93,23 @@ namespace Harmonix::Midi::Constants
 	inline constexpr uint8 GPitch    = 0xe0; // Pitch Wheel Change
 	inline constexpr uint8 GSystem   = 0xf0; // System
 
-	HARMONIXMIDI_API inline bool  IsStatus(uint8 Byte)     { return (Byte & GStatusBitMask) > 0;  }
-	HARMONIXMIDI_API inline uint8 GetType(uint8 Status)    { check(IsStatus(Status)); return Status & GMessageTypeMask; }
+	inline bool  IsStatus(uint8 Byte)     { return (Byte & GStatusBitMask) > 0;  }
+	inline uint8 GetType(uint8 Status)    { check(IsStatus(Status)); return Status & GMessageTypeMask; }
 
-	HARMONIXMIDI_API inline bool  IsNoteOff(uint8 Status)  { return GetType(Status) == GNoteOff;  }
-	HARMONIXMIDI_API inline bool  IsNoteOn(uint8 Status)   { return GetType(Status) == GNoteOn;   }
-	HARMONIXMIDI_API inline bool  IsPolyPres(uint8 Status) { return GetType(Status) == GPolyPres; }
-	HARMONIXMIDI_API inline bool  IsControl(uint8 Status)  { return GetType(Status) == GControl;  }
-	HARMONIXMIDI_API inline bool  IsProgram(uint8 Status)  { return GetType(Status) == GProgram;  }
-	HARMONIXMIDI_API inline bool  IsChanPres(uint8 Status) { return GetType(Status) == GChanPres; }
-	HARMONIXMIDI_API inline bool  IsPitch(uint8 Status)    { return GetType(Status) == GPitch;    }
-	HARMONIXMIDI_API inline bool  IsSystem(uint8 Status)   { return GetType(Status) == GSystem;   }
+	inline bool  IsNoteOff(uint8 Status)  { return GetType(Status) == GNoteOff;  }
+	inline bool  IsNoteOn(uint8 Status)   { return GetType(Status) == GNoteOn;   }
+	inline bool  IsPolyPres(uint8 Status) { return GetType(Status) == GPolyPres; }
+	inline bool  IsControl(uint8 Status)  { return GetType(Status) == GControl;  }
+	inline bool  IsProgram(uint8 Status)  { return GetType(Status) == GProgram;  }
+	inline bool  IsChanPres(uint8 Status) { return GetType(Status) == GChanPres; }
+	inline bool  IsPitch(uint8 Status)    { return GetType(Status) == GPitch;    }
+	inline bool  IsSystem(uint8 Status)   { return GetType(Status) == GSystem;   }
 
-	HARMONIXMIDI_API inline uint8 GetChannel(uint8 Status) { check(IsStatus(Status));	check(!IsSystem(Status)); return Status & GChannelMask; }
+	inline uint8 GetChannel(uint8 Status) { check(IsStatus(Status));	check(!IsSystem(Status)); return Status & GChannelMask; }
 
 	// turns MIDI style tempo (microseconds per quarter note) into BPM...
-	HARMONIXMIDI_API inline float MidiTempoToBPM(int32 UsPerQuarterNote) { return UsPerQuarterNote== 0 ? 0 : 60000000.0f/(float)UsPerQuarterNote; }
-	HARMONIXMIDI_API inline int32 BPMToMidiTempo(float Bpm)       { return Bpm == 0.0 ? 0 : (int32)(60000000.0f / (float)Bpm); }
+	inline float MidiTempoToBPM(int32 UsPerQuarterNote) { return UsPerQuarterNote== 0 ? 0 : 60000000.0f/(float)UsPerQuarterNote; }
+	inline int32 BPMToMidiTempo(float Bpm)       { return Bpm == 0.0 ? 0 : (int32)(60000000.0f / (float)Bpm); }
 	HARMONIXMIDI_API int32 SubdivisionToMidiTicks(const EMidiClockSubdivisionQuantization Division, const FTimeSignature& TimeSignature, const int32 TicksPerQuarterNote);
 	HARMONIXMIDI_API float SubdivisionToBeats(EMidiClockSubdivisionQuantization Subdivision, const FTimeSignature& TimeSignature);
 
