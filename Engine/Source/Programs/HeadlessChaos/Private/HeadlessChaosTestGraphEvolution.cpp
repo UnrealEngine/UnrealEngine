@@ -2034,7 +2034,7 @@ namespace ChaosTest
 	}
 
 	// Test validating the wake-up propagation for a rectangular block wall without lateral spacing.
-	// We add another constraint to connect two particles diagonally and wake one of the particles.
+	// We add another constraint to connect two particles diagonally, wake particle H and add an impulse to it.
 	//			  Hs - Ks - Ls
 	//			  |    |    |
 	//		      Es - Fs - Gs
@@ -2042,7 +2042,8 @@ namespace ChaosTest
 	//            Bs - Cs - Ds
 	//             \   |    /
 	//                 Ak
-	//  =>
+	//  1) For full island sleeping, the entire island will wake up.
+	// (d=dynamic, s=sleeping, k=kinematic)
 	//			  Hd - Kd - Ld
 	//			  |  \ |    |
 	//		      Ed - Fd - Gd
@@ -2050,6 +2051,15 @@ namespace ChaosTest
 	//            Bd - Cd - Dd
 	//             \   |    /
 	//                 Ak
+	//  2) For partial island sleeping, the state change in particle H will wake up its immediate neighbors and all particles at a higher level.
+	// (d=dynamic, s=sleeping, k=kinematic)
+	//			  Hd - Kd - Ls
+	//			  |  \ |    |
+	//		      Ed - Fd - Gs
+	//            |    |    |
+	//            Bs - Cs - Ds
+	//             \   |    /
+	//                 As
 	TEST_P(GraphEvolutionTests, TestConstraintGraph_WakeUpPropagation_AddToBlockWithoutSpacingAwake)
 	{
 		FGraphEvolutionTest Test(10, GetParam());
@@ -2126,34 +2136,68 @@ namespace ChaosTest
 		EXPECT_EQ(Test.IslandManager->GetNumParticles(), 10);
 		EXPECT_EQ(Test.IslandManager->GetNumConstraints(), 16);
 
-		EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
-		EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
-		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[8])->Sleeping());
-		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[9])->Sleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[4]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[5]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[6]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[7]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[8]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[9]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[10]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[11]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[12]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[13]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[14]->IsSleeping());
-		EXPECT_FALSE(Test.ConstraintHandles[15]->IsSleeping());
+		if (!Test.CVarPartialSleeping->GetBool()) // island sleeping
+		{
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[8])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[9])->Sleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[4]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[5]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[6]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[7]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[8]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[9]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[10]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[11]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[12]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[13]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[14]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[15]->IsSleeping());
+		}
+		else // partial island sleeping
+		{
+			EXPECT_EQ(Test.IslandManager->GetNumIslands(), 1);
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsSleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[6])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[7])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[8])->Sleeping());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[9])->Sleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[0]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[1]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[2]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[3]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[4]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[5]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[6]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[7]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[8]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[9]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[10]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[11]->IsSleeping());
+			EXPECT_TRUE(Test.ConstraintHandles[12]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[13]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[14]->IsSleeping());
+			EXPECT_FALSE(Test.ConstraintHandles[15]->IsSleeping());
+		}
 	}
 
 	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());

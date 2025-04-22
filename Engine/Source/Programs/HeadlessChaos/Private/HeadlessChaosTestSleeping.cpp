@@ -467,12 +467,12 @@ namespace ChaosTest
 		}
 		else
 		{			
-			// The entire stack will wake up
-			// @todo (Chaos): Not great, this should trigger a partial wake-up in the future.
-			for (FRigidBodyHandle_External* ParticleHandle : Test.ParticleHandles)
-			{
-				EXPECT_TRUE(ParticleHandle->ObjectState() == EObjectStateType::Dynamic);
-			}
+			// The stack wakes up only above the level of where the impulse is applied.
+			EXPECT_TRUE(Test.ParticleHandles[0]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[1]->ObjectState() == EObjectStateType::Sleeping);
+			EXPECT_TRUE(Test.ParticleHandles[2]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[3]->ObjectState() == EObjectStateType::Dynamic);
+			EXPECT_TRUE(Test.ParticleHandles[4]->ObjectState() == EObjectStateType::Dynamic);
 		}
 
 	}

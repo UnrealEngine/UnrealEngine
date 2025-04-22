@@ -85,6 +85,8 @@ namespace Chaos::Private
 				uint32 bIsSleeping : 1;
 				uint32 bIsMoving : 1;
 				uint32 bNeedsResim : 1;
+				uint32 bWasUpdated : 1;
+				uint32 bWasProcessed : 1;
 			};
 
 		private:
@@ -119,6 +121,10 @@ namespace Chaos::Private
 		FRealSingle SleepLinearThresholdSq = 0;
 		FRealSingle SleepAngularThresholdSq = 0;
 		int32 SleepCounterThreshold = 0;
+
+		// Partial wake thresholds
+		FRealSingle WakeLinearThresholdSq = 0;
+		FRealSingle WakeAngularThresholdSq = 0;
 
 		// Disable thresholds
 		FRealSingle DisableLinearThresholdSq = 0;
@@ -420,7 +426,7 @@ namespace Chaos::Private
 	* @todo(chaos): the sleep and disable logic feel like they don't belong in here. It requires
 	* that we know about materials, and the Disabled Particle concept sits at a higher level
 	* (in the Evolution, and in principle sleep does too since other system might need to know).
-	* The main reason it is here is so that we can cache the thresholds and don't have to check 
+	* The main reason it is here is so that we can cache the thresholds and don't have to check
 	* the materials for every particle every tick.
 	*/
 	class FPBDIslandManager
@@ -598,11 +604,14 @@ namespace Chaos::Private
 		CHAOS_API void PropagateParticleSleepToConstraints(FPBDIsland* Island);
 
 		// Partial Island Waking
-		CHAOS_API void ProcessParticleWakes(FPBDIsland* Island);
-		CHAOS_API bool ProcessConnectedParticles(const FPBDIslandConstraint* Edge, TArray<FGeometryParticleHandle*>& ParticlesToWake, const bool bAlwaysWakeUp);
+		CHAOS_API void ProcessPartialIslandWake(FPBDIsland* Island);
+		CHAOS_API bool PropagatePartialIslandWake(TArray<FPBDIslandParticle*>& NodeQueue, TArray<FGeometryParticleHandle*>& ParticlesToWakeUp, const int32 NumNodesConstraintWake, const bool bTriggerNodesAlwaysPropagate);
+		CHAOS_API bool ProcessTriggerParticle(FPBDIslandParticle* Node, TArray<FPBDIslandParticle*>& NodeQueue, const bool bAlwaysTrigger);
+		CHAOS_API bool ProcessParticleWake(FPBDIslandParticle* Node, const FPBDIslandParticle* OtherNode, TArray<FPBDIslandParticle*>& NodeQueue, TArray<FGeometryParticleHandle*>& WakeUpQueue, const bool bAlwaysPropagate);
 		CHAOS_API void SyncConstraintSleepStateToParticles(FPBDIsland* Island);
-		CHAOS_API void WakeUpParticles(TArray<FGeometryParticleHandle*>& ParticlesToWake);
+		CHAOS_API void WakeUpParticles(TArray<FGeometryParticleHandle*>& ParticlesToWake, const bool bResetSleepCounter = true);
 		CHAOS_API void ResetEdgeFlags(FPBDIsland* Island);
+		CHAOS_API void ResetNodeFlags(FPBDIsland* Island);
 
 		// Disabling
 		CHAOS_API void ProcessDisable(TFunctionRef<void(FPBDRigidParticleHandle*)> ParticleDisableFunctor);
@@ -694,7 +703,7 @@ namespace Chaos::Private
 	template<typename VisitorType>
 	void FPBDIslandManager::VisitAwakeConstraints(const int32 ContainerId, const VisitorType& Visitor)
 	{
-		const_cast<FPBDIslandManager*>(this)->VisitAwakeConstConstraints(ContainerId, 
+		const_cast<FPBDIslandManager*>(this)->VisitAwakeConstConstraints(ContainerId,
 			[&Visitor](const FPBDIslandConstraint* Edge)
 			{
 				Visitor(const_cast<FPBDIslandConstraint*>(Edge));
