@@ -296,10 +296,9 @@ FAnalyticsProviderET::FAnalyticsProviderET(const FAnalyticsET::Config& ConfigVal
 		? FString(FApp::GetBuildVersion())
 		: ConfigAppVersion.Replace(TEXT("%VERSION%"), FApp::GetBuildVersion(), ESearchCase::CaseSensitive);
 
-	if ( Config.APIEndpointET.IsEmpty() )
+	if (Config.APIEndpointET.IsEmpty())
 	{
-		// Set a default API Endpoint
-		Config.APIEndpointET = TEXT("datarouter/api/v1/public/data");
+		Config.APIEndpointET = FAnalyticsET::Config::GetDefaultAPIEndpoint();
 	}
 
 	if (Config.APIServerET.IsEmpty())

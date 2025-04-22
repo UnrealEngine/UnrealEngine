@@ -116,6 +116,8 @@ public:
 		static FString GetDefaultAppEnvironment() { return TEXT("datacollector-binary"); }
 		/** Default value if no UploadType is given, and UseDataRouter protocol is specified. */
 		static FString GetDefaultUploadType() { return TEXT("eteventstream"); }
+		/** Default value if no APIEndpoint is given. */
+		static FString GetDefaultAPIEndpoint() { return TEXT("datarouter/api/v1/public/data"); }
 	};
 
 	//--------------------------------------------------------------------------
