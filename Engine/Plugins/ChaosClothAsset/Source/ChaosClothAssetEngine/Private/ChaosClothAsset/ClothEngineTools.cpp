@@ -1,149 +1,125 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothEngineTools.h"
-#if WITH_EDITOR
-#include "ChaosClothAsset/ClothCollectionToDynamicMesh.h"
-#endif
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothGeometryTools.h"
 #include "ClothTetherData.h"
-#if WITH_EDITOR
-#include "DynamicMesh/DynamicMesh3.h"
-#include "DynamicMesh/DynamicMeshAttributeSet.h"
-#endif
 
 namespace UE::Chaos::ClothAsset
 {
-	namespace Private
+
+namespace Private
+{
+static void AppendTetherData(FCollectionClothFacade& ClothFacade, const FClothTetherData& TetherData)
+{
+	// Append new tethers
+	TArrayView<TArray<int32>> TetherKinematicIndex = ClothFacade.GetTetherKinematicIndex();
+	TArrayView<TArray<float>> TetherReferenceLength = ClothFacade.GetTetherReferenceLength();
+	for (const TArray<TTuple<int32, int32, float>>& TetherBatch : TetherData.Tethers)
 	{
-		static void AppendTetherData(FCollectionClothFacade& ClothFacade, const FClothTetherData& TetherData)
+		for (const TTuple<int32, int32, float>& Tether : TetherBatch)
 		{
-			// Append new tethers
-			TArrayView<TArray<int32>> TetherKinematicIndex = ClothFacade.GetTetherKinematicIndex();
-			TArrayView<TArray<float>> TetherReferenceLength = ClothFacade.GetTetherReferenceLength();
-			for (const TArray<TTuple<int32, int32, float>>& TetherBatch : TetherData.Tethers)
-			{
-				for (const TTuple<int32, int32, float>& Tether : TetherBatch)
-				{
-					// Tuple is Kinematic, Dynamic, RefLength
-					const int32 DynamicIndex = Tether.Get<1>();
-					TArray<int32>& KinematicIndex = TetherKinematicIndex[DynamicIndex];
-					TArray<float>& ReferenceLength = TetherReferenceLength[DynamicIndex];
-					check(KinematicIndex.Num() == ReferenceLength.Num());
-					checkSlow(KinematicIndex.Find(Tether.Get<0>()) == INDEX_NONE);
-					KinematicIndex.Add(Tether.Get<0>());
-					ReferenceLength.Add(Tether.Get<2>());
-				}
-			}
+			// Tuple is Kinematic, Dynamic, RefLength
+			const int32 DynamicIndex = Tether.Get<1>();
+			TArray<int32>& KinematicIndex = TetherKinematicIndex[DynamicIndex];
+			TArray<float>& ReferenceLength = TetherReferenceLength[DynamicIndex];
+			check(KinematicIndex.Num() == ReferenceLength.Num());
+			checkSlow(KinematicIndex.Find(Tether.Get<0>()) == INDEX_NONE);
+			KinematicIndex.Add(Tether.Get<0>());
+			ReferenceLength.Add(Tether.Get<2>());
 		}
 	}
+}
+}
 
-	void FClothEngineTools::GenerateTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& WeightMapName, const bool bGenerateGeodesicTethers, const FVector2f& MaxDistanceValue)
+void FClothEngineTools::GenerateTethers(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& WeightMapName, const bool bGenerateGeodesicTethers, const FVector2f& MaxDistanceValue)
+{
+	FCollectionClothFacade ClothFacade(ClothCollection);
+	FClothGeometryTools::DeleteTethers(ClothCollection);
+	if (ClothFacade.HasWeightMap(WeightMapName))
+	{
+		FClothTetherData TetherData;
+		TArray<uint32> SimIndices;
+		SimIndices.Reserve(ClothFacade.GetNumSimFaces() * 3);
+		for (const FIntVector3& Face : ClothFacade.GetSimIndices3D())
+		{
+			SimIndices.Add(Face[0]);
+			SimIndices.Add(Face[1]);
+			SimIndices.Add(Face[2]);
+		}
+
+		if (MaxDistanceValue.Equals(FVector2f(0.f, 1.f)))
+		{
+			TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), ClothFacade.GetWeightMap(WeightMapName), bGenerateGeodesicTethers);
+		}
+		else
+		{
+
+			const TSet<int32> KinematicVertices = FClothGeometryTools::GenerateKinematicVertices3D(ClothCollection, WeightMapName, MaxDistanceValue, NAME_None);
+			TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), KinematicVertices, bGenerateGeodesicTethers);
+		}
+
+		Private::AppendTetherData(ClothFacade, TetherData);
+	}
+}
+
+void FClothEngineTools::GenerateTethersFromSelectionSet(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& FixedEndSet, const bool bGeodesicTethers)
+{
+	FClothGeometryTools::DeleteTethers(ClothCollection);
+	FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
+
+	if (SelectionFacade.HasSelection(FixedEndSet) && SelectionFacade.GetSelectionGroup(FixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
 	{
 		FCollectionClothFacade ClothFacade(ClothCollection);
-		FClothGeometryTools::DeleteTethers(ClothCollection);
-		if (ClothFacade.HasWeightMap(WeightMapName))
+		FClothTetherData TetherData;
+		TArray<uint32> SimIndices;
+		SimIndices.Reserve(ClothFacade.GetNumSimFaces() * 3);
+		for (const FIntVector3& Face : ClothFacade.GetSimIndices3D())
 		{
-			FClothTetherData TetherData;
-			TArray<uint32> SimIndices;
-			SimIndices.Reserve(ClothFacade.GetNumSimFaces() * 3);
-			for (const FIntVector3& Face : ClothFacade.GetSimIndices3D())
-			{
-				SimIndices.Add(Face[0]);
-				SimIndices.Add(Face[1]);
-				SimIndices.Add(Face[2]);
-			}
-
-			if (MaxDistanceValue.Equals(FVector2f(0.f, 1.f)))
-			{
-				TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), ClothFacade.GetWeightMap(WeightMapName), bGenerateGeodesicTethers);
-			}
-			else
-			{
-
-				const TSet<int32> KinematicVertices = FClothGeometryTools::GenerateKinematicVertices3D(ClothCollection, WeightMapName, MaxDistanceValue, NAME_None);
-				TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), KinematicVertices, bGenerateGeodesicTethers);
-			}
-
-			Private::AppendTetherData(ClothFacade, TetherData);
+			SimIndices.Add(Face[0]);
+			SimIndices.Add(Face[1]);
+			SimIndices.Add(Face[2]);
 		}
+
+		TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), SelectionFacade.GetSelectionSet(FixedEndSet), bGeodesicTethers);
+		Private::AppendTetherData(ClothFacade, TetherData);
 	}
+}
 
-	void FClothEngineTools::GenerateTethersFromSelectionSet(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& FixedEndSet, const bool bGeodesicTethers)
+void FClothEngineTools::GenerateTethersFromCustomSelectionSets(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& InFixedEndSet, const TArray<TPair<FName, FName>>& CustomTetherEndSets, const bool bGeodesicTethers)
+{
+	FClothGeometryTools::DeleteTethers(ClothCollection);
+	FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
+	if (SelectionFacade.HasSelection(InFixedEndSet) && SelectionFacade.GetSelectionGroup(InFixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
 	{
-		FClothGeometryTools::DeleteTethers(ClothCollection);
-		FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
 
-		if (SelectionFacade.HasSelection(FixedEndSet) && SelectionFacade.GetSelectionGroup(FixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
+		FCollectionClothFacade ClothFacade(ClothCollection);
+		TArray<uint32> SimIndices;
+		SimIndices.Reserve(ClothFacade.GetNumSimFaces() * 3);
+		for (const FIntVector3& Face : ClothFacade.GetSimIndices3D())
 		{
-			FCollectionClothFacade ClothFacade(ClothCollection);
-			FClothTetherData TetherData;
-			TArray<uint32> SimIndices;
-			SimIndices.Reserve(ClothFacade.GetNumSimFaces() * 3);
-			for (const FIntVector3& Face : ClothFacade.GetSimIndices3D())
-			{
-				SimIndices.Add(Face[0]);
-				SimIndices.Add(Face[1]);
-				SimIndices.Add(Face[2]);
-			}
-
-			TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), SelectionFacade.GetSelectionSet(FixedEndSet), bGeodesicTethers);
-			Private::AppendTetherData(ClothFacade, TetherData);
+			SimIndices.Add(Face[0]);
+			SimIndices.Add(Face[1]);
+			SimIndices.Add(Face[2]);
 		}
-	}
 
-	void FClothEngineTools::GenerateTethersFromCustomSelectionSets(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FName& InFixedEndSet, const TArray<TPair<FName, FName>>& CustomTetherEndSets, const bool bGeodesicTethers)
-	{
-		FClothGeometryTools::DeleteTethers(ClothCollection);
-		FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
-		if (SelectionFacade.HasSelection(InFixedEndSet) && SelectionFacade.GetSelectionGroup(InFixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
+		const TSet<int32>& FixedEndSet = SelectionFacade.GetSelectionSet(InFixedEndSet);
+
+		for (const TPair<FName, FName>& TetherEnds : CustomTetherEndSets)
 		{
-
-			FCollectionClothFacade ClothFacade(ClothCollection);
-			TArray<uint32> SimIndices;
-			SimIndices.Reserve(ClothFacade.GetNumSimFaces() * 3);
-			for (const FIntVector3& Face : ClothFacade.GetSimIndices3D())
+			const FName& CustomDynamicEndSet = TetherEnds.Get<0>();
+			const FName& CustomFixedEndSet = TetherEnds.Get<1>();
+			if (SelectionFacade.HasSelection(CustomFixedEndSet) && SelectionFacade.GetSelectionGroup(CustomFixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D &&
+				SelectionFacade.HasSelection(CustomDynamicEndSet) && SelectionFacade.GetSelectionGroup(CustomDynamicEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
 			{
-				SimIndices.Add(Face[0]);
-				SimIndices.Add(Face[1]);
-				SimIndices.Add(Face[2]);
-			}
-
-			const TSet<int32>& FixedEndSet = SelectionFacade.GetSelectionSet(InFixedEndSet);
-
-			for (const TPair<FName, FName>& TetherEnds : CustomTetherEndSets)
-			{
-				const FName& CustomDynamicEndSet = TetherEnds.Get<0>();
-				const FName& CustomFixedEndSet = TetherEnds.Get<1>();
-				if (SelectionFacade.HasSelection(CustomFixedEndSet) && SelectionFacade.GetSelectionGroup(CustomFixedEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D &&
-					SelectionFacade.HasSelection(CustomDynamicEndSet) && SelectionFacade.GetSelectionGroup(CustomDynamicEndSet) == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D)
-				{
-					FClothTetherData TetherData;
-					TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), FixedEndSet, SelectionFacade.GetSelectionSet(CustomDynamicEndSet), SelectionFacade.GetSelectionSet(CustomFixedEndSet), bGeodesicTethers);
-					Private::AppendTetherData(ClothFacade, TetherData);
-				}
+				FClothTetherData TetherData;
+				TetherData.GenerateTethers(ClothFacade.GetSimPosition3D(), TConstArrayView<uint32>(SimIndices), FixedEndSet, SelectionFacade.GetSelectionSet(CustomDynamicEndSet), SelectionFacade.GetSelectionSet(CustomFixedEndSet), bGeodesicTethers);
+				Private::AppendTetherData(ClothFacade, TetherData);
 			}
 		}
 	}
+}
 
-#if WITH_EDITOR
-	void FClothEngineTools::BuildDynamicMeshFromSimMesh(UE::Geometry::FDynamicMesh3& DynamicMesh, const TSharedRef<const FManagedArrayCollection>& ClothCollection)
-	{
-		constexpr bool bDisableAttributes = false;
-		const int32 PatternIndex = INDEX_NONE;
-		DynamicMesh.EnableAttributes();
-		FClothCollectionToDynamicMesh::Convert(ClothCollection, PatternIndex, FClothCollectionToDynamicMesh::ESourceMeshType::Sim3D, DynamicMesh, bDisableAttributes);
-	}
-
-	void FClothEngineTools::BuildDynamicMeshFromRenderMesh(UE::Geometry::FDynamicMesh3& DynamicMesh, const TSharedRef<const FManagedArrayCollection>& ClothCollection, int32 MaterialOffset)
-	{
-		constexpr bool bDisableAttributes = false;
-		const int32 PatternIndex = INDEX_NONE;
-		DynamicMesh.EnableAttributes();
-		DynamicMesh.Attributes()->EnableMaterialID();
-		FClothCollectionToDynamicMesh::Convert(ClothCollection, PatternIndex, FClothCollectionToDynamicMesh::ESourceMeshType::Render, DynamicMesh, bDisableAttributes, MaterialOffset);
-	}
-#endif  // #if WITH_EDITOR
 }  // End namespace UE::Chaos::ClothAsset

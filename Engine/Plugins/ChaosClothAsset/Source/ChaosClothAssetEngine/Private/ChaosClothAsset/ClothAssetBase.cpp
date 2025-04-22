@@ -6,27 +6,15 @@
 #endif
 #include "ChaosClothAsset/ClothAssetPrivate.h"
 #include "ChaosClothAsset/ClothComponent.h"
-#if WITH_EDITOR
-#include "ChaosClothAsset/ClothEngineTools.h"
-#include "ChaosClothAsset/CollectionClothFacade.h"
-#include "DynamicMesh/DynamicMesh3.h"
-#endif
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
-#include "Materials/Material.h"
-#include "Rendering/SkeletalMeshModel.h"
 #endif
-#include "Rendering/SkeletalMeshRenderData.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
-#if WITH_EDITOR
-#include "DynamicMeshToMeshDescription.h"
-#include "MaterialDomain.h"
-#include "SkeletalMeshAttributes.h"
-#include "StaticToSkeletalMeshConverter.h"
-#endif
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetBase)
 namespace UE::Chaos::ClothAsset::Private
@@ -495,106 +483,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bHasVertexColors = InbHasVertexColors;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
-
-#if WITH_EDITOR
-bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) const
-{
-	using namespace UE::Chaos::ClothAsset;
-	using namespace UE::Geometry;
-
-	// Create one dynamic mesh from the multiple collections
-	TArray<UMaterialInterface*> RenderMaterials;
-	TArray<FDynamicMesh3> DynamicMeshes;
-	DynamicMeshes.AddDefaulted();  // TODO: Do the other LODs, one per Dynamic mesh
-
-	int32 MaterialOffset = 0;
-
-	const int32 NumModels = GetNumClothSimulationModels();
-
-	for (int32 ModelIndex = 0; ModelIndex < NumModels; ++ModelIndex)
-	{
-		const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = GetCollections(ModelIndex);
-
-		//for (const TSharedRef<const FManagedArrayCollection>& ClothCollection : ClothCollections)
-		if (ClothCollections.Num())
-		{
-			const TSharedRef<const FManagedArrayCollection>& ClothCollection = ClothCollections[0];  // TODO: Do other LODs
-			FCollectionClothConstFacade ClothFacade(ClothCollection);
-
-			if (ClothFacade.IsValid())
-			{
-				FDynamicMesh3 DynamicMeshPiece;
-				FClothEngineTools::BuildDynamicMeshFromRenderMesh(DynamicMeshPiece, ClothCollection, MaterialOffset);
-
-				if (ModelIndex == 0)
-				{
-					DynamicMeshes[0] = MoveTemp(DynamicMeshPiece);
-				}
-				else
-				{
-					DynamicMeshes[0].AppendWithOffsets(DynamicMeshPiece);
-				}
-
-				const TArrayView<const FString> MaterialPaths = ClothFacade.GetRenderMaterialPathName();
-				RenderMaterials.Reserve(RenderMaterials.Num() + MaterialPaths.Num());
-				for (int32 MaterialIndex = 0; MaterialIndex < MaterialPaths.Num(); ++MaterialIndex)
-				{
-					RenderMaterials.Emplace(LoadObject<UMaterialInterface>(nullptr, *MaterialPaths[MaterialIndex]));
-				}
-				MaterialOffset += MaterialPaths.Num();
-			}
-		}
-	}
-
-	// Create the skeletal mesh from the dynamic mesh
-	TArray<const FMeshDescription*> MeshDescriptions;
-
-	SkeletalMesh.PreEditChange(nullptr);
-	SkeletalMesh.GetImportedModel()->LODModels.Empty();
-	SkeletalMesh.ResetLODInfo();
-
-	TArray<FMeshDescription> LocalDescriptions;
-	for (const FDynamicMesh3& DynamicMesh : DynamicMeshes)
-	{
-		// Create a mesh description
-		FMeshDescription& MeshDescription = LocalDescriptions.AddDefaulted_GetRef();
-
-		// Add skeletal mesh attributes to the mesh description
-		FSkeletalMeshAttributes Attributes(MeshDescription);
-		Attributes.Register();
-
-		// Convert dynamic mesh to the mesh description
-		FConversionToMeshDescriptionOptions ConverterOptions;
-		FDynamicMeshToMeshDescription Converter(ConverterOptions);
-		constexpr bool bCopyTangents = true;
-		Converter.Convert(&DynamicMesh, MeshDescription, bCopyTangents);
-
-		// Add the created description to the list
-		MeshDescriptions.Add(&MeshDescription);
-	}
-
-	TArray<FSkeletalMaterial> SkeletalMaterials;
-	SkeletalMaterials.Reserve(Materials.Num());
-	for (UMaterialInterface* RenderMaterial : RenderMaterials)
-	{
-		SkeletalMaterials.Emplace(RenderMaterial, RenderMaterial->GetFName());
-	}
-	if (!SkeletalMaterials.Num())
-	{
-		SkeletalMaterials.Emplace(UMaterial::GetDefaultMaterial(MD_Surface));
-	}
-
-	constexpr bool bRecomputeNormals = false;
-	constexpr bool bRecomputeTangents = false;
-	return FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-		&SkeletalMesh,
-		MeshDescriptions,
-		SkeletalMaterials,
-		GetRefSkeleton(),
-		bRecomputeNormals,
-		bRecomputeTangents);
-}
-#endif  // #if WITH_EDITOR
 
 void UChaosClothAssetBase::ReregisterComponents()
 {

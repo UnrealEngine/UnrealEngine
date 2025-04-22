@@ -21,21 +21,16 @@ public class ChaosClothAssetEngine : ModuleRules
 			new string[]
 			{
 				"Core",
-				"CoreUObject",
-				"Chaos",
-				"ChaosCaching",
-				"ChaosCloth",
-				"ChaosClothAsset",
-				"ClothingSystemRuntimeCommon",
-				"ClothingSystemRuntimeInterface",
 				"Engine",
-				"GeometryCore",
-				"MeshConversion",
-				"MeshDescription",
+				"CoreUObject",
 				"RenderCore",
 				"RHI",
-				"SkeletalMeshDescription",
-				"SkeletalMeshUtilitiesCommon",
+				"Chaos",
+				"ChaosClothAsset",
+				"ChaosCloth",
+				"ChaosCaching",
+				"ClothingSystemRuntimeCommon",
+				"ClothingSystemRuntimeInterface"
 			}
 		);
 
