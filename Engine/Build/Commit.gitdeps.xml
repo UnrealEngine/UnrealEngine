@@ -74769,6 +74769,8 @@
     <File Name="Engine/Plugins/Experimental/SVGImporter/Content/Materials/SVGTextureMaterial_Unlit.uasset" Hash="68a71381e232c4393b0b96af4650a41dd54a224c" />
     <File Name="Engine/Plugins/Experimental/SVGImporter/Resources/Icons/DefaultSVG.svg" Hash="c68829871b0a1407d667d29f2ff4eb49410ae558" />
     <File Name="Engine/Plugins/Experimental/SVGImporter/Resources/Icons/irregularpolygon.png" Hash="530966644fc6359f047b881d00dfd3a9cae914f0" />
+    <File Name="Engine/Plugins/Experimental/SceneState/Content/Graph/EntryNodeShadow.png" Hash="58b107ebb8d6f61d45665603c78aa944185c6733" />
+    <File Name="Engine/Plugins/Experimental/SceneState/Content/Graph/EntryNodeShadowSelected.png" Hash="9b72373035c561ed85d4b73ee6304ef549db8b56" />
     <File Name="Engine/Plugins/Experimental/Shotgrid/Content/Python/init_unreal.py" Hash="8d198fc34b58aad6794c2ad0cd2de6d56a065b20" />
     <File Name="Engine/Plugins/Experimental/Shotgrid/Resources/Icon128.png" Hash="93659f3b84e91172d45a8eef089ec7eb426e5d7c" />
     <File Name="Engine/Plugins/Experimental/Shotgrid/Resources/W18_SG_QAT_40x40.png" Hash="c0cd7ee9a8acfbfde8c4215cc9d3dbdc2f5281ce" />
