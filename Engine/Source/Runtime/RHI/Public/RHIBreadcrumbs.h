@@ -21,7 +21,7 @@
 // (RHI breadcrumb allocators, platform RHI implemntation etc).
 //
 #ifndef WITH_RHI_BREADCRUMBS
-#define WITH_RHI_BREADCRUMBS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || WITH_PROFILEGPU || HAS_GPU_STATS)
+#define WITH_RHI_BREADCRUMBS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || WITH_PROFILEGPU || (HAS_GPU_STATS && RHI_NEW_GPU_PROFILER))
 #endif
 
 // Enables all RDG/RHI breadcrumb scopes, and features such as Insights markers.
