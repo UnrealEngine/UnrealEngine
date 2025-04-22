@@ -3150,7 +3150,8 @@ public:
 		: FAutomationTestBase(InName, bInComplexTask)
 		, DefaultTimeout(FTimespan::FromSeconds(30))
 		, bEnableSkipIfError(true)
-		, RootDefinitionScope(MakeShareable(new FSpecDefinitionScope()))		
+		, RootDefinitionScope(MakeShareable(new FSpecDefinitionScope()))
+		, bHasBeenDefined(false)
 	{
 		DefinitionScopeStack.Push(RootDefinitionScope.ToSharedRef());
 	}
