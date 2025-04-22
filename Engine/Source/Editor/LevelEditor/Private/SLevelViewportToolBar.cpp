@@ -93,9 +93,13 @@ public:
 			Menu->AddDynamicSection("LevelSection", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu) {
 				if (UEditorViewportViewMenuContext* Context = InMenu->FindContext<UEditorViewportViewMenuContext>())
 				{
-					TSharedPtr<SLevelViewportToolBar> LevelViewportToolBar = StaticCastSharedPtr<SLevelViewportToolBar>(
-						Context->EditorViewportViewMenu.Pin()->GetParentToolBar().Pin());
-					LevelViewportToolBar->FillViewMenu(InMenu);
+					if (TSharedPtr<const SEditorViewportToolbarMenu> Menu = Context->EditorViewportViewMenu.Pin())
+					{
+						if (TSharedPtr<SLevelViewportToolBar> LevelViewportToolBar = StaticCastSharedPtr<SLevelViewportToolBar>(Menu->GetParentToolBar().Pin()))
+						{
+							LevelViewportToolBar->FillViewMenu(InMenu);
+						}
+					}
 				}
 			}));
 		}
