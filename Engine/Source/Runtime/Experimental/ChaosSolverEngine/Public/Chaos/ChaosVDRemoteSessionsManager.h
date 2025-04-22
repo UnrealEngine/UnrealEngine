@@ -38,6 +38,9 @@ struct FChaosVDSessionPong
 
 	UPROPERTY()
 	FString SessionName;
+
+	UPROPERTY()
+	uint8 BuildTargetType = static_cast<uint8>(EBuildTargetType::Unknown);
 };
 
 USTRUCT()
@@ -146,8 +149,16 @@ enum class EChaosVDRemoteSessionAttributes
 	CanExpire = 1 << 1,
 	IsMultiSessionWrapper = 1 << 2,
 };
-
 ENUM_CLASS_FLAGS(EChaosVDRemoteSessionAttributes)
+
+UENUM()
+enum class EChaosVDRemoteSessionReadyState : uint8
+{
+	/** The session is ready to execute commands */
+	Ready,
+	/** We are executing a command in the session we expect to take a while without hearing anything from the target. */
+	Busy
+};
 
 /**
  * Session object that contains all the information needed to communicate with a remote instance, and the state of that instance
@@ -173,6 +184,8 @@ public:
 	FString SessionName;
 	FMessageAddress Address;
 	FDateTime LastPingTime;
+	EBuildTargetType BuildTargetType = EBuildTargetType::Unknown;
+	EChaosVDRemoteSessionReadyState ReadyState = EChaosVDRemoteSessionReadyState::Ready;
 
 	FChaosVDRecordingStatusMessage LastKnownRecordingState;
 	TMap<FString, FChaosVDDataChannelState> DataChannelsStatesByName;
@@ -323,11 +336,17 @@ public:
 	}
 	
 	CHAOSSOLVERENGINE_API static const FString AllRemoteSessionsTargetName;
+	CHAOSSOLVERENGINE_API static const FString AllRemoteServersTargetName;
+	CHAOSSOLVERENGINE_API static const FString AllRemoteClientsTargetName;
 	CHAOSSOLVERENGINE_API static const FString AllSessionsTargetName;
+	CHAOSSOLVERENGINE_API static const FString CustomSessionsTargetName;
 	CHAOSSOLVERENGINE_API static const FString LocalEditorSessionName;
 	CHAOSSOLVERENGINE_API static const FName MessageBusEndPointName;
 	CHAOSSOLVERENGINE_API static const FGuid AllRemoteSessionsWrapperGUID;
+	CHAOSSOLVERENGINE_API static const FGuid AllRemoteServersWrapperGUID;
+	CHAOSSOLVERENGINE_API static const FGuid AllRemoteClientsWrapperGUID;
 	CHAOSSOLVERENGINE_API static const FGuid AllSessionsWrapperGUID;
+	CHAOSSOLVERENGINE_API static const FGuid CustomSessionsWrapperGUID;
 	CHAOSSOLVERENGINE_API static const FGuid InvalidSessionGUID;
 	CHAOSSOLVERENGINE_API static const FGuid LocalEditorSessionID;
 

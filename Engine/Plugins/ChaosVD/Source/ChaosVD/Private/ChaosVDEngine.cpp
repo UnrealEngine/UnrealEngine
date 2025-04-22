@@ -63,6 +63,11 @@ void FChaosVDEngine::CloseActiveTraceSessions()
 	}
 
 	CurrentSessionDescriptors.Reset();
+
+	if (PlaybackController)
+	{
+		PlaybackController->UnloadCurrentRecording(EChaosVDUnloadRecordingFlags::BroadcastChanges);
+	}
 }
 
 void FChaosVDEngine::StopActiveTraceSessions()

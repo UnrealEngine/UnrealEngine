@@ -706,7 +706,7 @@ void SChaosVDMainTab::BrowseChaosVDRecordingFromFolder(FStringView FolderPath, E
 	}
 
 	// Ideally, we should not need to do this, but the UI to support multi source is not robust yet, The UI improvement task to avoid this scenario is planned as UE-197418
-	if (const bool bShouldOverrideMode = OutOpenFilenames.Num() > 0 && LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
+	if (const bool bShouldOverrideMode = OutOpenFilenames.Num() > 1 && LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
 	{
 		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
 		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;

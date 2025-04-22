@@ -10,6 +10,8 @@
 
 #include "SChaosVDRecordingControls.generated.h"
 
+class FMenuBuilder;
+
 namespace Chaos::VisualDebugger
 {
 	struct FChaosVDOptionalDataChannel;
@@ -70,6 +72,15 @@ protected:
 
 	void SelectTargetSession(FGuid SessionId);
 
+	void GenerateCustomTargetsMenu(FMenuBuilder& MenuBuilder);
+
+	bool IsSessionPartOfCustomTargetSelection(FGuid SessionGuid);
+	void ToggleSessionSelectionInCustomTarget(FGuid SessionGuid);
+	bool CanSelectInCustomTarget(FGuid SessionGuid) const;
+
+	bool CanSelectMultiSessionTarget(FGuid SessionGuid) const;
+	bool CanSelectMultiSessionTarget(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef) const;
+
 	FSlateIcon GetIconForSession(FGuid SessionId);
 
 	TSharedPtr<FChaosVDSessionInfo> GetCurrentSessionInfo() const;
@@ -84,10 +95,10 @@ protected:
 	void HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo> SessionInfo);
 	void HandleRecordingStart(TWeakPtr<FChaosVDSessionInfo> SessionInfo);
 
-	void ExecuteAsyncConnectionAttemptTaskWithRetry(int32 RemainingRetries, TFunction<bool()> RecordingStartAttemptCallback);
+	void ExecuteAsyncConnectionAttemptTaskWithRetry(int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback);
 
 private:
-	void ExecutePostRecordingAsyncTaskWithRetry_Internal(int32 RemainingRetries, TFunction<bool()> RecordingStartAttemptCallback, const TSharedPtr<SNotificationItem>& InProgressNotification);
+	void ExecutePostRecordingAsyncTaskWithRetry_Internal(int32 RemainingRetries, TFunction<bool()> RecordingStartAttemptCallback, const TSharedPtr<SNotificationItem>& InProgressNotification, const TFunction<void()> InRecordingFailedCallback);
 protected:
 
 	FReply ToggleRecordingState(EChaosVDRecordingMode RecordingMode);

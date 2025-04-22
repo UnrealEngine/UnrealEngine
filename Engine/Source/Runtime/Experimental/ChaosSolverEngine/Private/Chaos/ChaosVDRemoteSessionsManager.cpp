@@ -11,14 +11,20 @@
 #include "Misc/App.h"
 
 const FGuid FChaosVDRemoteSessionsManager::AllRemoteSessionsWrapperGUID = FGuid::NewGuid();
+const FGuid FChaosVDRemoteSessionsManager::AllRemoteServersWrapperGUID = FGuid::NewGuid();
+const FGuid FChaosVDRemoteSessionsManager::AllRemoteClientsWrapperGUID = FGuid::NewGuid();
 const FGuid FChaosVDRemoteSessionsManager::AllSessionsWrapperGUID = FGuid::NewGuid();
+const FGuid FChaosVDRemoteSessionsManager::CustomSessionsWrapperGUID = FGuid::NewGuid();
 const FGuid FChaosVDRemoteSessionsManager::InvalidSessionGUID = FGuid();
 
 const FString FChaosVDRemoteSessionsManager::LocalEditorSessionName = TEXT("Local Editor");
 const FGuid FChaosVDRemoteSessionsManager::LocalEditorSessionID = IsController() ? FApp::GetInstanceId() : InvalidSessionGUID;
 const FName FChaosVDRemoteSessionsManager::MessageBusEndPointName = FName("CVDSessionManagerEndPoint");
-const FString FChaosVDRemoteSessionsManager::AllRemoteSessionsTargetName = TEXT("AllRemote");
-const FString FChaosVDRemoteSessionsManager::AllSessionsTargetName = TEXT("AllSessions");
+const FString FChaosVDRemoteSessionsManager::AllRemoteSessionsTargetName = TEXT("All Remote");
+const FString FChaosVDRemoteSessionsManager::AllRemoteServersTargetName = TEXT("All Remote Servers");
+const FString FChaosVDRemoteSessionsManager::AllRemoteClientsTargetName = TEXT("All Remote Clients");
+const FString FChaosVDRemoteSessionsManager::AllSessionsTargetName = TEXT("All Sessions");
+const FString FChaosVDRemoteSessionsManager::CustomSessionsTargetName = TEXT("Custom Selection");
 
 DEFINE_LOG_CATEGORY(LogChaosVDRemoteSession)
 
@@ -167,7 +173,10 @@ void FChaosVDRemoteSessionsManager::Initialize()
 	MessageEndpoint->Subscribe<FChaosVDFullSessionInfoRequestMessage>();
 
 	ActiveSessionsByInstanceId.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
+	ActiveSessionsByInstanceId.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
+	ActiveSessionsByInstanceId.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
 	ActiveSessionsByInstanceId.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
+	ActiveSessionsByInstanceId.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
 
 	constexpr float TickInterval = 1.0f;
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDRemoteSessionsManager::Tick), TickInterval);
@@ -313,6 +322,7 @@ void FChaosVDRemoteSessionsManager::SendPong(const FChaosVDSessionPing& InMessag
 	{
 		PongMessage->InstanceId = FApp::GetInstanceId();
 		PongMessage->SessionId = FApp::GetSessionId();
+		PongMessage->BuildTargetType = static_cast<uint8>(FApp::GetBuildTargetType());
 
 		if (InMessage.ControllerInstanceId == PongMessage->InstanceId)
 		{
@@ -333,6 +343,15 @@ void FChaosVDRemoteSessionsManager::RegisterSessionInMultiSessionWrapper(const T
 	if (InSessionInfoRef->SessionName != LocalEditorSessionName )
 	{
 		StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllRemoteSessionsWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
+
+		if (InSessionInfoRef->BuildTargetType == EBuildTargetType::Server)
+		{
+			StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllRemoteServersWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
+		}
+		else
+		{
+			StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllRemoteClientsWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
+		}
 	}
 
 	StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllSessionsWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
@@ -342,6 +361,8 @@ void FChaosVDRemoteSessionsManager::DeRegisterSessionInMultiSessionWrapper(const
 {
 	StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllRemoteSessionsWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
 	StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllSessionsWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
+	StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllRemoteServersWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
+	StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllRemoteClientsWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
 }
 
 void FChaosVDRemoteSessionsManager::HandleSessionPongMessage(const FChaosVDSessionPong& InMessage, const TSharedRef<IMessageContext>& InContext)
@@ -354,6 +375,7 @@ void FChaosVDRemoteSessionsManager::HandleSessionPongMessage(const FChaosVDSessi
 		SessionInfoPtr->Address = InContext->GetSender();
 		SessionInfoPtr->InstanceId = InMessage.InstanceId;
 		SessionInfoPtr->SessionName = InMessage.SessionName;
+		SessionInfoPtr->BuildTargetType = static_cast<EBuildTargetType>(InMessage.BuildTargetType);
 
 		RegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());
 
@@ -536,7 +558,9 @@ void FChaosVDRemoteSessionsManager::RemoveExpiredSessions()
 
 		FTimespan ElapsedTime = CurrentTime - SessionInfoPtr->LastPingTime;
 
-		constexpr float MaxAllowedTimeBetweenPings = 3.0f;
+		// A session goes into busy state if we are attempting to issue a command that might stall the target, currently that only happens on recording start commands of complex maps
+		// In these cases, we need to allow more time between pings. If a recording command failed, it is expected the state to be changed to Ready again
+		const float MaxAllowedTimeBetweenPings = SessionInfoPtr->ReadyState == EChaosVDRemoteSessionReadyState::Busy ? 3.0f : 60.0f;
 		if (ElapsedTime > FTimespan::FromSeconds(MaxAllowedTimeBetweenPings))
 		{
 			DeRegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());

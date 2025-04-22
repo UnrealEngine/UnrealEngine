@@ -323,7 +323,7 @@ void FChaosVDPlaybackController::GoToRecordedGameFrame_AssumesLocked(const int32
 
 void FChaosVDPlaybackController::GoToTrackFrame(FGuid InstigatorID, EChaosVDTrackType TrackType, int32 InTrackID, int32 FrameNumber, int32 StageNumber)
 {
-	if (!ensure(LoadedRecording.IsValid()))
+	if (!LoadedRecording.IsValid())
 	{
 		return;
 	}
@@ -569,7 +569,7 @@ int32 FChaosVDPlaybackController::GetTrackCurrentStage(EChaosVDTrackType TrackTy
 
 int32 FChaosVDPlaybackController::GetTrackLastStageAtFrame(EChaosVDTrackType TrackType, int32 InTrackID, int32 InFrameNumber) const
 {
-	if (!ensure(LoadedRecording.IsValid()))
+	if (!LoadedRecording.IsValid())
 	{
 		return INDEX_NONE;
 	}
@@ -648,7 +648,7 @@ void FChaosVDPlaybackController::GetMutableAvailableTracks(EChaosVDTrackType Tra
 
 void FChaosVDPlaybackController::GetAvailableTrackInfosAtTrackFrame(EChaosVDTrackType TrackTypeToFind, const TSharedRef<const FChaosVDTrackInfo>& InFromTrack, TArray<TSharedPtr<const FChaosVDTrackInfo>>& OutTrackInfo)
 {
-	if (!ensure(LoadedRecording.IsValid()))
+	if (!LoadedRecording.IsValid())
 	{
 		return;
 	}
@@ -1071,7 +1071,7 @@ void FChaosVDPlaybackController::GetTracksByType(EChaosVDTrackType Type, TArray<
 
 void FChaosVDPlaybackController::SyncTracks(const TSharedRef<const FChaosVDTrackInfo>& FromTrack, EChaosVDSyncTimelinesMode TrackSyncMode)
 {
-	if (!ensure(LoadedRecording.IsValid()))
+	if (!LoadedRecording.IsValid())
 	{
 		return;
 	}
