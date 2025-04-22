@@ -393,16 +393,9 @@ class URendererSettings : public UDeveloperSettings
 	 */
 	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
 		ConsoleVariable = "r.VirtualTextures", DisplayName = "Enable virtual texture support",
-		ToolTip = "When enabled, Textures can be streamed using the virtual texture system. Changing this setting requires restarting the editor.",
+		ToolTip = "When enabled, textures can be streamed using the virtual texture system. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 bVirtualTextures : 1;
-
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
-		ConsoleVariable = "r.VT.EnableAutoImport", DisplayName = "Enable virtual texture on texture import",
-		ToolTip = "Set the 'Virtual Texture Streaming' setting for imported textures based on 'Auto Virtual Texturing Size' in the texture import settings.",
-		ConfigRestartRequired = false))
-	uint32 bVirtualTextureEnableAutoImport : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
 		EditCondition = "bVirtualTextures",
@@ -410,19 +403,6 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "When enabled, lightmaps will be streamed using the virtual texture system. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 bVirtualTexturedLightmaps : 1;
-
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
-		ConsoleVariable = "r.VT.AnisotropicFiltering", DisplayName = "Enable virtual texture anisotropic filtering",
-		ToolTip = "When enabled, virtual textures will use anisotropic filtering. This adds a cost to all shaders using virtual textures. Changing this setting requires restarting the editor.",
-		ConfigRestartRequired = true))
-	uint32 bVirtualTextureAnisotropicFiltering : 1;
-
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
-		DisplayName = "Enable virtual textures for Opacity Mask",
-		ToolTip = "Relax restriction on virtual textures contributing to Opacity Mask. In some edge cases this can lead to low resolution shadow edges."))
-		uint32 bEnableVirtualTextureOpacityMask : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
 		EditCondition = "bVirtualTextures",
@@ -440,45 +420,66 @@ class URendererSettings : public UDeveloperSettings
 
 	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
 		EditCondition = "bVirtualTextures",
-		ConsoleVariable = "r.vt.FeedbackFactor", DisplayName = "Feedback resolution factor",
-		ToolTip = "Lower factor will increase virtual texture feedback resolution which increases CPU/GPU overhead, but may decrease streaming latency, especially if materials use many virtual textures."))
-	uint32 VirtualTextureFeedbackFactor;
+		ConsoleVariable = "r.VT.AnisotropicFiltering", DisplayName = "Enable virtual texture anisotropic filtering",
+		ToolTip = "When enabled, virtual textures will use anisotropic filtering. This adds a cost to all shaders using virtual textures. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+	uint32 bVirtualTextureAnisotropicFiltering : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
 		EditCondition = "bVirtualTextures",
+		ConsoleVariable = "r.VT.EnableAutoImport", DisplayName = "Enable virtual texture on texture import",
+		ToolTip = "Enable virtual texture streaming for imported textures based on the 'Auto Virtual Texturing Size' in the texture import settings.",
+		ConfigRestartRequired = false))
+	uint32 bVirtualTextureEnableAutoImport : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
+		EditCondition = "bVirtualTextures",
+		DisplayName = "Enable virtual texture for opacity mask on material import.",
+		ToolTip = "When virtual textures contribute to opacity mask it can sometimes lead to low resolution shadow edges."))
+	uint32 bEnableVirtualTextureOpacityMask : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = MeshPaintVirtualTextures, meta = (
+		EditCondition = "bVirtualTextures",
+		ConsoleVariable = "r.MeshPaintVirtualTexture.Support", DisplayName = "Enable virtual texture mesh painting",
+		ToolTip = "When enabled, mesh paint virtual textures are supported. Changing this setting requires restarting the editor.",
+		ConfigRestartRequired = true))
+	uint32 bMeshPaintVirtualTextureSupport : 1;
+		
+	UPROPERTY(config, EditAnywhere, Category = MeshPaintVirtualTextures, meta = (
+		EditCondition = "bVirtualTextures && bMeshPaintVirtualTextureSupport",
 		ConsoleVariable = "r.MeshPaintVirtualTexture.TileSize", DisplayName = "Mesh paint tile size",
 		ToolTip = "Size in pixels for mesh paint virtual texture tiles. Will be rounded to next power-of-2. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 MeshPaintVirtualTextureTileSize;
 
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
+	UPROPERTY(config, EditAnywhere, Category = MeshPaintVirtualTextures, meta = (
+		EditCondition = "bVirtualTextures && bMeshPaintVirtualTextureSupport",
 		ConsoleVariable = "r.MeshPaintVirtualTexture.TileBorderSize", DisplayName = "Mesh paint tile border size",
 		ToolTip = "Size in pixels for virtual texture tile borders. Will be rounded next to multiple-of-2. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 MeshPaintVirtualTextureTileBorderSize;
 
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
+	UPROPERTY(config, EditAnywhere, Category = MeshPaintVirtualTextures, meta = (
+		EditCondition = "bVirtualTextures && bMeshPaintVirtualTextureSupport",
 		ConsoleVariable = "r.MeshPaintVirtualTexture.UseCompression", DisplayName = "Mesh paint use compressed textures",
 		ToolTip = "Whether to use a compressed texture format for storing mesh paint textures.",
 		ConfigRestartRequired = true))
 	bool MeshPaintVirtualTextureUseCompression;
 
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
+	UPROPERTY(config, EditAnywhere, Category = MeshPaintVirtualTextures, meta = (
+		EditCondition = "bVirtualTextures && bMeshPaintVirtualTextureSupport",
 		ConsoleVariable = "r.StaticMesh.DefaultMeshPaintTextureSupport", DisplayName = "Mesh paint default static mesh support",
 		ToolTip = "Default setting for whether static mesh assets support mesh paint textures."))
 	bool MeshPaintDefaultOnStaticMesh;
 
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
+	UPROPERTY(config, EditAnywhere, Category = MeshPaintVirtualTextures, meta = (
+		EditCondition = "bVirtualTextures && bMeshPaintVirtualTextureSupport",
 		ConsoleVariable = "r.MeshPaintVirtualTexture.DefaultTexelsPerVertex", DisplayName = "Mesh paint texels per vertex",
 		ToolTip = "Default ratio of texels to vertices when creating a mesh paint texture for a mesh."))
 	int32 MeshPaintDefaultTexelsPerVertex;
 
-	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
-		EditCondition = "bVirtualTextures",
+	UPROPERTY(config, EditAnywhere, Category = MeshPaintVirtualTextures, meta = (
+		EditCondition = "bVirtualTextures && bMeshPaintVirtualTextureSupport",
 		ConsoleVariable = "r.MeshPaintVirtualTexture.MaxTextureSize", DisplayName = "Mesh paint maximum texture size",
 		ToolTip = "Maximum size in pixels for mesh paint virtual textures. Will be rounded to next power-of-2."))
 	int32 MeshPaintVirtualTextureMaxTextureSize;

@@ -1222,60 +1222,6 @@ EMaterialExpressionVisitResult FHLSLMaterialTranslator::VisitExpressionsForPrope
 	return MVR_STOP;
 }
 
-void FHLSLMaterialTranslator::ValidateVtPropertyLimits()
-{
-	class FFindVirtualTextureVisitor : public IMaterialExpressionVisitor
-	{
-	public:
-		virtual EMaterialExpressionVisitResult Visit(UMaterialExpression* InExpression) override
-		{
-			if (UMaterialExpressionTextureBase *TextureExpr = Cast<UMaterialExpressionTextureBase>(InExpression))
-			{
-				if (IsVirtualSamplerType(TextureExpr->SamplerType))
-				{
-					FoundVirtualTexture = true;
-					return MVR_STOP;
-				}
-			}
-			return MVR_CONTINUE;
-		}
-
-		bool FoundVirtualTexture = false;
-	};
-	
-	for (uint32 PropertyIndex = 0u; PropertyIndex < MP_MAX; ++PropertyIndex)
-	{
-		const EMaterialProperty PropertyToValidate = (EMaterialProperty)PropertyIndex;
-		if (PropertyToValidate == MP_MaterialAttributes || PropertyToValidate == MP_CustomOutput)
-		{
-			// These properties are "special", attempting to pass them to FMaterialAttributeDefinitionMap::GetShaderFrequency() will generate log spam
-			continue;
-		}
-
-		const EShaderFrequency ShaderFrequencyToValidate = FMaterialAttributeDefinitionMap::GetShaderFrequency(PropertyToValidate);
-
-		// When converting legacy material the opacty mask is automatically connected when the material uses MaterialAttributes. 
-		// To avoid false positive, we bypass VT validation for OpactyMask input
-		if (Substrate::IsSubstrateEnabled() && PropertyToValidate == MP_OpacityMask && bSubstrateUsesConversionFromLegacy)
-		{
-			continue;
-		}
-
-		// check to see if this is a property that doesn't support virtual texture connections
-		if (PropertyToValidate == MP_OpacityMask || ShaderFrequencyToValidate != SF_Pixel)
-		{
-			FFindVirtualTextureVisitor Visitor;
-			VisitExpressionsForProperty(PropertyToValidate, Visitor);
-			if (Visitor.FoundVirtualTexture)
-			{
-				if (PropertyToValidate == MP_OpacityMask && GetDefault<URendererSettings>()->bEnableVirtualTextureOpacityMask == false)
-				{
-					Errorf(TEXT("Sampling a virtual texture for the Opacity Mask material attribute is disabled in the Renderer Settings."));
-				}
-			}
-		}
-	}
-}
 
 UE_TRACE_EVENT_BEGIN(Cpu, FHLSLMaterialTranslatorTranslate, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, MaterialName)
@@ -1794,15 +1740,6 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	// Some custom outputs must be pre-compiled so they can be re-used as shared inputs
 	CompileCustomOutputs(CustomOutputExpressions, SeenCustomOutputExpressionsClasses, true);
-
-	// Validate some things on the VT system. Since generated code for expressions shared between multiple properties
-	// (e.g. a texture sample connected to both diffuse and opacity mask) is reused we can't check based on the MaterialProperty
-	// variable inside the actual code generation pass. So we do a pre-pass over it here.
-	if (UseVirtualTexturing(Platform))
-	{
-		ValidateVtPropertyLimits();
-	}
-
 
 	// Normal must always be compiled first; this will ensure its chunk calculations are the first to be added
 	{
