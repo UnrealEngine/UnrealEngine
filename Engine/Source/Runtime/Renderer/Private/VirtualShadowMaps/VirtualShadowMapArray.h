@@ -58,6 +58,8 @@ inline bool IsSinglePageVirtualShadowMap(int32 VirtualShadowMapId)
 
 bool DoesVSMWantFroxels(EShaderPlatform ShaderPlatform);
 
+bool IsVirtualShadowMapLocalReceiverMaskEnabled();
+
 class FVirtualShadowMap
 {
 public:
@@ -172,9 +174,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 	// For shadow page age calculations
 	SHADER_PARAMETER(uint32, SceneFrameNumber)
 
-	SHADER_PARAMETER(uint32, bClipmapGreedyLevelSelection)
 	SHADER_PARAMETER(float, GlobalResolutionLodBias)
 	SHADER_PARAMETER(int32, bEnableReceiverMasks)
+	SHADER_PARAMETER(int32, MipModeLocal)
 
 	// SMRT parameters that are sometimes used globally
 	SHADER_PARAMETER(float, ScreenRayLength)

@@ -19,7 +19,7 @@ class FVirtualShadowMapArray;
 class FVirtualShadowMapArrayCacheManager;
 class FVirtualShadowMapPerLightCacheEntry;
 
-bool IsDirectionalReceiverMaskEnabled();
+bool IsVirtualShadowMapDirectionalReceiverMaskEnabled();
 
 class FVirtualShadowMapClipmapConfig
 {

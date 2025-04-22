@@ -285,14 +285,6 @@ static TAutoConsoleVariable<int32> CVarCacheAllocateViaLRU(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarClipmapGreedyLevelSelection(
-	TEXT("r.Shadow.Virtual.Clipmap.GreedyLevelSelection"),
-	0,
-	TEXT("When enabled, allows greedily sampling more detailed clipmap levels if they happen to be mapped.\n")
-	TEXT("This can increase shadow quality from certain viewing angles, but makes the clipmap boundry less stable which can exacerbate visual artifacts at low shadow resolutions."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 #if !UE_BUILD_SHIPPING
 bool GDumpVSMLightNames = false;
 void DumpVSMLightNames()
@@ -518,6 +510,18 @@ static TAutoConsoleVariable<int32> CVarSMRTRayCountHair(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarVSMUseReceiverMaskLocal(
+	TEXT("r.Shadow.Virtual.UseReceiverMaskLocal"),
+	false,
+	TEXT("Use receiver page masks with local lights. This enables much more effective culling especially at lower resolutions."),	
+	ECVF_RenderThreadSafe
+);
+
+bool IsVirtualShadowMapLocalReceiverMaskEnabled()
+{
+	return CVarVSMUseReceiverMaskLocal.GetValueOnRenderThread() != 0;
+}
+
 namespace Nanite
 {
 	extern bool IsStatFilterActive(const FString& FilterName);
@@ -624,8 +628,8 @@ void FVirtualShadowMapArray::Initialize(
 	UniformParameters.CoarsePagePixelThresholdDynamic = CVarCoarsePagePixelThresholdDynamic.GetValueOnRenderThread();
 	UniformParameters.CoarsePagePixelThresholdStatic = CVarCoarsePagePixelThresholdStatic.GetValueOnRenderThread();
 	UniformParameters.CoarsePagePixelThresholdDynamicNanite = CVarCoarsePagePixelThresholdDynamicNanite.GetValueOnRenderThread();
-	UniformParameters.bClipmapGreedyLevelSelection = CVarClipmapGreedyLevelSelection.GetValueOnRenderThread();
-	UniformParameters.bEnableReceiverMasks = IsDirectionalReceiverMaskEnabled();
+	UniformParameters.bEnableReceiverMasks = IsVirtualShadowMapDirectionalReceiverMaskEnabled() || IsVirtualShadowMapLocalReceiverMaskEnabled();
+	UniformParameters.MipModeLocal = CVarMarkPixelPagesMipModeLocal.GetValueOnRenderThread();
 
 	UniformParameters.SceneFrameNumber = Scene.GetFrameNumberRenderThread();
 	
@@ -4034,6 +4038,7 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 		BaseParams.MinBoundsRadius = GMinScreenRadiusForShadowCaster;
 	}
 	BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0U;
+	BaseParams.Flags |= CacheEntry->ShouldUseReceiverMask() ? NANITE_VIEW_FLAG_USE_RECEIVER_MASK : 0U;
 
 	Nanite::SetCullingViewOverrides(&Views[ClosestCullingViewIndex], BaseParams);
 	int32 NumMaps = ProjectedShadowInfo->bOnePassPointLightShadow ? 6 : 1;

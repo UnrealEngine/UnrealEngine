@@ -136,6 +136,14 @@ FAutoConsoleVariableRef CVarVSMLightRadiusCulling(
 	ECVF_RenderThreadSafe
 );
 
+int32 GVSMAllowScreenOverflowMessages = 1;
+FAutoConsoleVariableRef CVarVSMAllowScreenOverflowMessages(
+	TEXT("r.Shadow.Virtual.AllowScreenOverflowMessages"),
+	GVSMAllowScreenOverflowMessages,
+	TEXT("Can be used to disable on-screen VSM-related overflow messages. Even with the messages disabled, overflows will still be logged and can result in visual corruption."),
+	ECVF_RenderThreadSafe
+);
+
 static const char *VirtualShadowMap_StatNames[] = 
 {
 	"REQUESTED_THIS_FRAME_PAGES",
@@ -352,8 +360,9 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 	const FVector& NewLightOrigin,
 	const float NewLightRadius,
 	bool bNewIsDistantLight,
-	bool bCacheEnabled,
-	bool bAllowInvalidation)
+	bool bForceInvalidate,
+	bool bAllowInvalidation,
+	bool bInUseReceiverMask)
 {
 	// TODO: The logic in this function is needlessly convoluted... clean up
 
@@ -369,10 +378,17 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateLocal(
 
 	// Check cache validity based of shadow setup
 	// If it is a distant light, we want to let the time-share perform the invalidation.
-	if (!bCacheEnabled || (bAllowInvalidation && bLightMoved))
+	if (bForceInvalidate || (bAllowInvalidation && bLightMoved))
 	{
 		Prev.RenderedFrameNumber = -1;
 		//UE_LOG(LogRenderer, Display, TEXT("Invalidated!"));
+	}
+
+	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
+	if (bInUseReceiverMask != bUseReceiverMask)
+	{
+		Prev.RenderedFrameNumber = -1;
+		bUseReceiverMask = bInUseReceiverMask;
 	}
 
 	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
@@ -866,14 +882,17 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 	{
 		float RealTimeSeconds = float(FGameTime::GetTimeSinceAppStart().GetRealTimeSeconds());
 
-		for (uint32 OverflowTypeIndex = 0; OverflowTypeIndex < VSM_STAT_OVERFLOW_FLAG_NUM; OverflowTypeIndex++)
+		if (GVSMAllowScreenOverflowMessages != 0)
 		{
-			// Show for ~10s after last overflow
-			float LastOverflowTime = LastOverflowTimes[OverflowTypeIndex];
-			if (LastOverflowTime >= 0.0f && RealTimeSeconds - LastOverflowTime < 10.0f)
+			for (uint32 OverflowTypeIndex = 0; OverflowTypeIndex < VSM_STAT_OVERFLOW_FLAG_NUM; OverflowTypeIndex++)
 			{
-				FText OverflowMessage = GetOverflowMessage(OverflowTypeIndex);
-				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("%s (%0.0f seconds ago)"), *(OverflowMessage.ToString()), RealTimeSeconds - LastOverflowTime)));
+				// Show for ~10s after last overflow
+				float LastOverflowTime = LastOverflowTimes[OverflowTypeIndex];
+				if (LastOverflowTime >= 0.0f && RealTimeSeconds - LastOverflowTime < 10.0f)
+				{
+					FText OverflowMessage = GetOverflowMessage(OverflowTypeIndex);
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("%s (%0.0f seconds ago). See r.Shadow.Virtual.AllowScreenOverflowMessages."), *(OverflowMessage.ToString()), RealTimeSeconds - LastOverflowTime)));
+				}
 			}
 		}
 

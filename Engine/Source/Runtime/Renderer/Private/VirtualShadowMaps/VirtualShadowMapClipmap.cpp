@@ -149,7 +149,7 @@ static TAutoConsoleVariable<bool> CVarVSMUseReceiverMaskDirectional(
 	ECVF_RenderThreadSafe
 );
 
-bool IsDirectionalReceiverMaskEnabled()
+bool IsVirtualShadowMapDirectionalReceiverMaskEnabled()
 {
 	return CVarVSMUseReceiverMaskDirectional.GetValueOnRenderThread() != 0;
 }
@@ -177,7 +177,7 @@ FVirtualShadowMapClipmapConfig FVirtualShadowMapClipmapConfig::GetGlobal()
 		.ResolutionLodBiasMoving = CVarVirtualShadowMapResolutionLodBiasDirectionalMoving.GetValueOnRenderThread(),
 		.bForceInvalidate = CVarForceInvalidateDirectionalVSM.GetValueOnRenderThread() != 0,
 		.bCullDynamicTightly = CVarVSMClipmapCullDynamicTightly.GetValueOnRenderThread(),
-		.bUseReceiverMask = IsDirectionalReceiverMaskEnabled()
+		.bUseReceiverMask = IsVirtualShadowMapDirectionalReceiverMaskEnabled()
 	};
 }
 

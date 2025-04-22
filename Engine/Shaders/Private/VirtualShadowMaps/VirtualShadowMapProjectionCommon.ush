@@ -24,7 +24,7 @@ float CalcAbsoluteClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProject
 float CalcBiasedAbsoluteClipmapLevelForSampling(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition)
 {
 	float AbsoluteLevel = CalcAbsoluteClipmapLevel(BaseProjectionData, TranslatedWorldPosition);
-	AbsoluteLevel += VirtualShadowMap.bClipmapGreedyLevelSelection ? 0.0f : BaseProjectionData.ResolutionLodBias;
+	AbsoluteLevel += BaseProjectionData.ResolutionLodBias;
 	return AbsoluteLevel;
 }
 
@@ -52,6 +52,23 @@ float VirtualShadowMapCalcPixelFootprintLocal(
 	float Footprint = RadiusClip * float(2 * VSM_VIRTUAL_MAX_RESOLUTION_XY);
 
 	return Footprint;
+}
+
+uint VirtualShadowMapGetMipLevelLocalFromReceiver(
+	FVirtualShadowMapProjectionShaderData ProjectionData,
+	float3 ReceiverShadowTranslatedWorld,
+	float ReceiverSceneDepth)
+{
+	uint MipLevel = 0;
+	if (ProjectionData.bUseReceiverMask)
+	{
+		float Footprint = VirtualShadowMapCalcPixelFootprintLocal(ProjectionData, ReceiverShadowTranslatedWorld, ReceiverSceneDepth);
+		return GetMipLevelLocal(Footprint, VirtualShadowMap.MipModeLocal, ProjectionData.ResolutionLodBias, VirtualShadowMap.GlobalResolutionLodBias);
+	}
+	else
+	{
+		return 0;
+	}
 }
 
 struct FVirtualShadowMapSample
@@ -428,14 +445,17 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectional(
 /**
 * Sample virtual shadow map for a local light
 * 
-* Parameter descriptions are as above
+* Parameter descriptions are as above, except:
+* - SceneDepth can be optionally provided to allow computing the appropriate mip level for sampling when
+*	using receiver mask to avoid sampling incomplete data from more detailed mip levels.
 */
 FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
 	int VirtualShadowMapId,
 	float3 TranslatedWorldPosition,
 	float RayStartDistance,
 	float3 EstimatedGeoWorldNormal,
-	bool bUseOptimalBias = true)
+	bool bUseOptimalBias = true,
+	float SceneDepth = -1.0f)
 {
 	RayStartDistance = max(RayStartDistance, 0.0f);
 
@@ -453,7 +473,17 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapLocal(
 	float4 ShadowUVz = mul(float4(ShadowTranslatedWorldPosition, 1.0f), ProjectionData.TranslatedWorldToShadowUVMatrix);
 	ShadowUVz.xyz /= ShadowUVz.w;
 
-	FVirtualShadowMapSample SmSample = SampleVirtualShadowMap(VirtualShadowMapId, ShadowUVz.xy, ProjectionData.MinMipLevel);
+	// When using receiver mask, we also must compute the base mip level to use
+	// We cannot use greedy mip selection in this case since the higher res mips may not have the rendered
+	// geometry that covers the requested mask at this receiver. We must use a similar-or-lower mip than
+	// the one that we marked.
+	uint MipLevel = 0;
+	if (SceneDepth >= 0.0f)
+	{
+		MipLevel = VirtualShadowMapGetMipLevelLocalFromReceiver(ProjectionData, ShadowTranslatedWorldPosition, SceneDepth);
+	}
+
+	FVirtualShadowMapSample SmSample = SampleVirtualShadowMap(VirtualShadowMapId, ShadowUVz.xy, max(MipLevel, ProjectionData.MinMipLevel));
 	if (SmSample.bValid)
 	{
 		FVirtualShadowMapSampleResult Result = InitVirtualShadowMapSampleResult();

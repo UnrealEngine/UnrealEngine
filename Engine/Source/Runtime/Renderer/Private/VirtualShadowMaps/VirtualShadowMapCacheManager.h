@@ -134,8 +134,9 @@ public:
 		const FVector& NewLightOrigin,
 		const float NewLightRadius,
 		bool bNewIsDistantLight,
-		bool bCacheEnabled,
-		bool bAllowInvalidation);
+		bool bForceInvalidate,
+		bool bAllowInvalidation,
+		bool bInUseReceiverMask);
 
 	void Invalidate() { Prev.RenderedFrameNumber = -1; }
 

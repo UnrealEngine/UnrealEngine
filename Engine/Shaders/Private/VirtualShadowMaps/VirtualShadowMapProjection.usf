@@ -353,7 +353,10 @@ FVirtualShadowMapSampleResult ProjectLight(
 				VirtualShadowMapId,
 				TranslatedWorldPosition,
 				SMRTRayOffset,
-				WorldNormal);
+				WorldNormal,
+				true, // OptimalBias
+				SceneDepth
+			);
 		}
 		#endif // DIRECTIONAL_LIGHT
 		

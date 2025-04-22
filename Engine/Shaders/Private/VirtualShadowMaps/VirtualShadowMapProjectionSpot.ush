@@ -69,6 +69,7 @@ FSMRTSingleRayState SMRTSingleRayInitialize(
 	float3 RayEndShadowTranslatedWorld,
 	float ExtrapolateSlope,
 	float DepthBias,
+	uint MipLevel,
 	bool bClampUVs = true)
 {
 	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
@@ -98,7 +99,7 @@ FSMRTSingleRayState SMRTSingleRayInitialize(
 	Result.RayStartUVz = RayStartUVz.xyz;
 	Result.RayStepUVz = RayStepUVz.xyz;
 	Result.ExtrapolateSlope = ExtrapolateSlope * RayStepUVz.z;
-	Result.MinMipLevel = ProjectionData.MinMipLevel;
+	Result.MinMipLevel = max(MipLevel, ProjectionData.MinMipLevel);
 	Result.MipLevel = 0;
 	Result.VirtualTexelAddress = uint2(0xFFFFFFFF, 0xFFFFFFFF);
 	Result.PhysicalTexelAddress = uint2(0xFFFFFFFF, 0xFFFFFFFF);
@@ -151,11 +152,12 @@ FSMRTTwoCubeFaceRayState SMRTTwoCubeFaceRayInitialize(
 	float3 RayStartShadowTranslatedWorld,
 	float3 RayEndShadowTranslatedWorld,
 	float ExtrapolateSlope,
-	float DepthBias)
+	float DepthBias,
+	uint MipLevel)
 {
 	FSMRTTwoCubeFaceRayState Result;
-	Result.Face0 = SMRTSingleRayInitialize(VirtualShadowMapId0, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, false);
-	Result.Face1 = SMRTSingleRayInitialize(VirtualShadowMapId1, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, false);
+	Result.Face0 = SMRTSingleRayInitialize(VirtualShadowMapId0, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel, false);
+	Result.Face1 = SMRTSingleRayInitialize(VirtualShadowMapId1, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel, false);
 	Result.bSampleInFace1 = true;
 	return Result;
 }
@@ -192,13 +194,14 @@ FSMRTResult ShadowRayCastSpotLight(
 	float3 RayStartShadowTranslatedWorld,
 	float3 RayEndShadowTranslatedWorld,
 	float DepthBias,
+	uint MipLevel,
 	int NumSteps,
 	float StepOffset,
 	float ExtrapolateSlope,
 	// To get debug data out
 	inout FSMRTSingleRayState OutRayState)
 {
-	OutRayState = SMRTSingleRayInitialize(VirtualShadowMapId, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias);
+	OutRayState = SMRTSingleRayInitialize(VirtualShadowMapId, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
 	return SMRTRayCast(OutRayState, NumSteps, StepOffset);
 }
 
@@ -207,6 +210,7 @@ FSMRTResult ShadowRayCastPointLight(
 	float3 RayStartShadowTranslatedWorld,
 	float3 RayEndShadowTranslatedWorld,
 	float DepthBias,
+	uint MipLevel,
 	int NumSteps,
 	float StepOffset,
 	float ExtrapolateSlope,
@@ -220,7 +224,7 @@ FSMRTResult ShadowRayCastPointLight(
 	if (WaveActiveAnyTrue(RayStartFaceId != RayEndFaceId))
 	{
 		FSMRTTwoCubeFaceRayState RayState = SMRTTwoCubeFaceRayInitialize(RayStartFaceId, RayEndFaceId,
-			RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias);
+			RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
 		Result = SMRTRayCast(RayState, NumSteps, StepOffset);
 
 		if (RayState.bSampleInFace1)
@@ -235,7 +239,7 @@ FSMRTResult ShadowRayCastPointLight(
 	else
 	{
 		// Fast path: ray stays on a single cube map face (effectively a spot light)
-		OutRayState = SMRTSingleRayInitialize(RayEndFaceId, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias);
+		OutRayState = SMRTSingleRayInitialize(RayEndFaceId, RayStartShadowTranslatedWorld, RayEndShadowTranslatedWorld, ExtrapolateSlope, DepthBias, MipLevel);
 		Result = SMRTRayCast(OutRayState, NumSteps, StepOffset);
 	}
 
@@ -342,6 +346,14 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 		SamplesPerRay = 0;
 	}
 
+	// When using receiver mask, we also must compute the base mip level to use
+	// We cannot use greedy mip selection in this case since the higher res mips may not have the rendered
+	// geometry that covers the requested mask at this receiver. We must use a similar-or-lower mip than
+	// the one that we marked.
+	// TODO: Any significant mip changes in GetMipLevelLocal should probably affect the above
+	// bias/texel dither math as well, which currently assumes a roughly proportional pixel:texel mapping
+	uint MipLevel = VirtualShadowMapGetMipLevelLocalFromReceiver(ProjectionData, ShadowTranslatedWorld, SceneDepth);
+
 	uint i = 0;
 	uint RayMissCount = 0;
 	float StepOffset = Noise;
@@ -391,6 +403,7 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 				RayStart,
 				RayEnd,
 				DepthBias,
+				MipLevel,
 				SamplesPerRay,
 				StepOffset,
 				Settings.ExtrapolateMaxSlope,
@@ -403,6 +416,7 @@ FVirtualShadowMapSampleResult TraceLocalLight(
 				RayStart,
 				RayEnd,
 				DepthBias,
+				MipLevel,
 				SamplesPerRay,
 				StepOffset,
 				Settings.ExtrapolateMaxSlope,

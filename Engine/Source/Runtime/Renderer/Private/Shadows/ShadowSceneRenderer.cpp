@@ -111,6 +111,12 @@ static TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowMultipassViews
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32>  CVarForceInvalidateLocalVSM(
+	TEXT("r.Shadow.Virtual.Cache.ForceInvalidateLocal"),
+	0,
+	TEXT("Forces local light VSMs (including distant lights) to always invalidate every frame. Generally only used for debugging."),
+	ECVF_RenderThreadSafe);
+
 extern TAutoConsoleVariable<int32> CVarMarkPixelPagesMipModeLocal;
 extern float GMinScreenRadiusForShadowCaster;
 
@@ -431,8 +437,9 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 		LightSceneProxy->GetOrigin(),
 		LightSceneProxy->GetRadius(),
 		bIsDistantLight,
-		CacheManager->IsCacheEnabled(),
-		!bShouldForceTimeSliceDistantUpdate);
+		!CacheManager->IsCacheEnabled() || (CVarForceInvalidateLocalVSM.GetValueOnRenderThread() != 0),
+		!bShouldForceTimeSliceDistantUpdate,
+		IsVirtualShadowMapLocalReceiverMaskEnabled());
 
 	if (bIsDistantLight && PerLightCacheEntry->Prev.ScheduledFrameNumber == Scene.GetFrameNumber())
 	{
@@ -449,6 +456,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	{
 		uint32 PackedCullingViewId = FVirtualShadowMapProjectionShaderData::PackCullingViewId(SceneRenderer.Views[ClosestCullingViewIndex].SceneRendererPrimaryViewId, SceneRenderer.Views[ClosestCullingViewIndex].PersistentViewId);
 		uint32 Flags = PerLightCacheEntry->IsUncached() ? VSM_PROJ_FLAG_UNCACHED : 0U;
+		Flags |= PerLightCacheEntry->ShouldUseReceiverMask() ? VSM_PROJ_FLAG_USE_RECEIVER_MASK : 0U;
 		const FLightSceneProxy* Proxy = ProjectedShadowInfo->GetLightSceneInfo().Proxy;
 
 		// For now just tie this to whether anything has invalidated the light (including movement)
