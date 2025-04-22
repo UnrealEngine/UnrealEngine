@@ -441,11 +441,7 @@ void FMetaHumanIdentityAssetEditorToolkit::BindCommands()
 							   FCanExecuteAction::CreateSP(this, &FMetaHumanIdentityAssetEditorToolkit::CanConform));
 
 	ToolkitCommands->MapAction(Commands.MeshToMetaHumanDNAOnly,
-								FExecuteAction::CreateSP(this, &FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging, false),
-								FCanExecuteAction::CreateSP(this, &FMetaHumanIdentityAssetEditorToolkit::CanSubmitToAutoRigging));
-
-	ToolkitCommands->MapAction(Commands.MeshToMetaHumanFull,
-								FExecuteAction::CreateSP(this, &FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging, true),
+								FExecuteAction::CreateSP(this, &FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging),
 								FCanExecuteAction::CreateSP(this, &FMetaHumanIdentityAssetEditorToolkit::CanSubmitToAutoRigging));
 
 	ToolkitCommands->MapAction(Commands.ImportDNA,
@@ -623,13 +619,6 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendMenu()
 							TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanDNAOnlyButtonTooltip),
 							Commands.MeshToMetaHumanDNAOnly->GetIcon()
 						);
-						MetaHumanServiceSection.AddMenuEntry
-						(
-							Commands.MeshToMetaHumanFull,
-							Commands.MeshToMetaHumanFull->GetLabel(),
-							TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanFullMetaHumanButtonTooltip),
-							Commands.MeshToMetaHumanFull->GetIcon()
-						);
 					}
 					FToolMenuSection& AdjustmentsSection = InMenu->AddSection(TEXT("IdentityMenuAdjustments"), LOCTEXT("IdentityMenuAdjustmentsSection", "Adjustments"));
 					{
@@ -764,40 +753,12 @@ void FMetaHumanIdentityAssetEditorToolkit::ExtendToolBar()
 
 						FToolMenuSection& AutoRiggingSection = InMenu->AddSection(TEXT("AutoRigging"));
 						{
-							const FUIAction AutoRiggingSectionAction(
-								FExecuteAction{},
-								FCanExecuteAction::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::CanSubmitToAutoRigging)
-							);
-							const bool bSimpleComboBox = false;
-
-							AutoRiggingSection.AddEntry(
-								FToolMenuEntry::InitComboButton(
-									TEXT("SubmitToAutoRigButton"),
-									FToolUIActionChoice{ AutoRiggingSectionAction },
-									FNewToolMenuDelegate::CreateLambda([MetaHumanIdentityAssetEditor](UToolMenu* InToolMenu)
-									{
-										const FMetaHumanIdentityEditorCommands& Commands = FMetaHumanIdentityEditorCommands::Get();
-
-										FToolMenuSection& SubmitToAutoRigSection = InToolMenu->AddSection(TEXT("SubmitToAutoRigSubmenu"));
-										{
-											SubmitToAutoRigSection.AddMenuEntry("SubmitToAutoRig.DNAOnly",
-												Commands.MeshToMetaHumanDNAOnly,
-												Commands.MeshToMetaHumanDNAOnly->GetLabel(),
-												TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanDNAOnlyButtonTooltip),
-												Commands.MeshToMetaHumanDNAOnly->GetIcon()
-											);
-											SubmitToAutoRigSection.AddMenuEntry("SubmitToAutoRig.Full",
-												Commands.MeshToMetaHumanFull,
-												Commands.MeshToMetaHumanFull->GetLabel(),
-												TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanFullMetaHumanButtonTooltip),
-												Commands.MeshToMetaHumanFull->GetIcon()
-											);
-										}
-									}),
-									LOCTEXT("SubmitToAutoRigButtonButtonLabel", "Mesh to MetaHuman"),
-									TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanButtonTooltip),
-									FSlateIcon{ FMetaHumanIdentityStyle::Get().GetStyleSetName(), TEXT("MetaHuman Identity.Toolbar.MeshToMetaHuman") },
-									bSimpleComboBox));
+							AutoRiggingSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+								Commands.MeshToMetaHumanDNAOnly,
+								Commands.MeshToMetaHumanDNAOnly->GetLabel(),
+								TAttribute<FText>::CreateSP(MetaHumanIdentityAssetEditor, &FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanButtonTooltip),
+								FSlateIcon{ FMetaHumanIdentityStyle::Get().GetStyleSetName(), TEXT("MetaHuman Identity.Toolbar.MeshToMetaHuman") }
+							));
 						}
 						FToolMenuSection& FitTeethSection = InMenu->AddSection(TEXT("FitTeeth"));
 						{
@@ -1460,7 +1421,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CanTogglePlayback(EABImageViewMode) c
 	return true;
 }
 
-void FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging(bool bUploadMetaHuman)
+void FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging()
 {
 	if (Identity->IsAutoRiggingInProgress())
 	{
@@ -1469,7 +1430,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging(bool bUploa
 	}
 
 	bool bLogOnly = false;
-	Identity->CreateDNAForIdentity(bUploadMetaHuman, bLogOnly);
+	Identity->CreateDNAForIdentity(bLogOnly);
 }
 
 void FMetaHumanIdentityAssetEditorToolkit::HandlePredictiveSolverTraining()
@@ -2958,16 +2919,6 @@ FText FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanDNAOnlyButtonToolt
 
 	bool bFullMetaHuman = false;
 	FText TooltipTextWithAfterProcessingInfo = GetMeshToMetaHumanButtonTooltipWithAfterProcessingInfo(MeshToMetaHumanDNAOnlyButtonTooltipText, bFullMetaHuman);
-
-	return GetMeshToMetaHumanButtonTooltipWithEnableInstructionsAdded(TooltipTextWithAfterProcessingInfo);
-}
-
-FText FMetaHumanIdentityAssetEditorToolkit::GetMeshToMetaHumanFullMetaHumanButtonTooltip() const
-{
-	FText MeshToMetaHumanFullMetaHumanButtonTooltipText = LOCTEXT("MeshToMetaHumanFullMetaHumanButtonTooltip", "Submit the Template to the Mesh to MetaHuman Service to create a full\nMetaHuman.");
-
-	bool bFullMetaHuman = true;
-	FText TooltipTextWithAfterProcessingInfo = GetMeshToMetaHumanButtonTooltipWithAfterProcessingInfo(MeshToMetaHumanFullMetaHumanButtonTooltipText, bFullMetaHuman);
 
 	return GetMeshToMetaHumanButtonTooltipWithEnableInstructionsAdded(TooltipTextWithAfterProcessingInfo);
 }

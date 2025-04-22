@@ -58,6 +58,7 @@
 #include "ImageSequenceUtils.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Features/IModularFeatures.h"
+#include "AnimationRuntime.h"
 
 #if WITH_EDITOR
 #include "ControlRigBlueprint.h"
@@ -95,6 +96,81 @@ namespace
 	};
 
 	static constexpr TCHAR DepthSuffix[] = TEXT("Depth");
+
+	// Code copied from the Engine\Plugins\MetaHuman\MetaHumanCharacter\Source\MetaHumanCharacterEditor\Private\MetaHumanCharacterSkelMeshUtils.cpp
+	// FSkelMeshDNAUtils::UpdateJoints gives slightly wrong result
+	static void UpdateJoints(USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader, FDNAToSkelMeshMap* InDNAToSkelMeshMap)
+	{
+		{	// Scoping of RefSkelModifier
+			FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetSkeleton());
+
+			// copy here
+			TArray<FTransform> RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
+
+			// calculate component space ahead of current transform
+			TArray<FTransform> ComponentTransforms;
+			FAnimationRuntime::FillUpComponentSpaceTransforms(InSkelMesh->GetRefSkeleton(), RawBonePose, ComponentTransforms);
+
+			const TArray<FMeshBoneInfo>& RawBoneInfo = InSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
+
+			// Skipping root joint (index 0) to avoid blinking of the mesh due to bounding box issue
+			for (uint16 JointIndex = 0; JointIndex < InDNAReader->GetJointCount(); JointIndex++)
+			{
+				int32 BoneIndex = InDNAToSkelMeshMap->GetUEBoneIndex(JointIndex);
+
+				FTransform DNATransform = FTransform::Identity;
+
+				// Updating bind pose affects just translations.
+				FVector Translate = InDNAReader->GetNeutralJointTranslation(JointIndex);
+				FVector RotationVector = InDNAReader->GetNeutralJointRotation(JointIndex);
+				FRotator Rotation(RotationVector.X, RotationVector.Y, RotationVector.Z);
+
+				if (InDNAReader->GetJointParentIndex(JointIndex) == JointIndex) // This is the highest joint of the dna - not necessarily the UE root bone  
+				{
+					FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
+					FQuat ComponentRotation = YUpToZUpRotation * FQuat(Rotation);
+
+					DNATransform.SetTranslation(FVector(Translate.X, Translate.Z, -Translate.Y));
+					DNATransform.SetRotation(ComponentRotation);
+
+					ComponentTransforms[BoneIndex] = DNATransform;
+				}
+				else
+				{
+					DNATransform.SetTranslation(Translate);
+					DNATransform.SetRotation(Rotation.Quaternion());
+
+					if (ensure(RawBoneInfo[BoneIndex].ParentIndex != INDEX_NONE))
+					{
+						ComponentTransforms[BoneIndex] = DNATransform * ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex];
+					}
+				}
+
+				ComponentTransforms[BoneIndex].NormalizeRotation();
+			}
+
+			for (uint16 BoneIndex = 0; BoneIndex < RawBoneInfo.Num(); BoneIndex++)
+			{
+				FTransform LocalTransform;
+
+				if (BoneIndex == 0)
+				{
+					LocalTransform = ComponentTransforms[BoneIndex];
+				}
+				else
+				{
+					LocalTransform = ComponentTransforms[BoneIndex].GetRelativeTransform(ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex]);
+				}
+
+				LocalTransform.NormalizeRotation();
+
+				RefSkelModifier.UpdateRefPoseTransform(BoneIndex, LocalTransform);
+			}
+		}
+
+		InSkelMesh->GetRefBasesInvMatrix().Reset();
+		InSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
+	}
 }
 
 
@@ -183,9 +259,9 @@ bool UMetaHumanIdentityFace::DiagnosticsIndicatesProcessingIssue(FText& OutDiagn
 	bool bDiagnosticsIndicatesProcessingIssue = false;
 	if (!bSkipDiagnostics)
 	{
-		if (DNAScale > (1.0f + MaximumScaleDifferenceFromAverage / 100.0f) || DNAScale < (1.0f - MaximumScaleDifferenceFromAverage / 100.0f))
+		if (DNAScale_DEPRECATED > (1.0f + MaximumScaleDifferenceFromAverage / 100.0f) || DNAScale_DEPRECATED < (1.0f - MaximumScaleDifferenceFromAverage / 100.0f))
 		{
-			OutDiagnosticsWarningMessage = FText::Format(LOCTEXT("IdentityFaceProcessingDiagnosticsWarning1", "Identity face scale is {0}x that of an average MetaHuman, which may indicate an issue with the input data."), DNAScale);
+			OutDiagnosticsWarningMessage = FText::Format(LOCTEXT("IdentityFaceProcessingDiagnosticsWarning1", "Identity face scale is {0}x that of an average MetaHuman, which may indicate an issue with the input data."), DNAScale_DEPRECATED);
 
 			if (IPluginManager::Get().FindEnabledPlugin("MetaHumanDepthProcessing").IsValid())
 			{
@@ -683,67 +759,20 @@ void UMetaHumanIdentityFace::ResetTemplateMesh()
 	ResetTemplateMeshTransform();
 }
 
-EIdentityErrorCode UMetaHumanIdentityFace::ApplyDNAAndDeltaDNAToRig(TSharedPtr<class IDNAReader> InDNAReader, TSharedPtr<class IDNAReader> InDeltaDNAReader, const FMatrix44f& InTransform,
-	const FVector& InPivot, float InScale, bool bInUpdateBlendShapes, bool bInUpdateSkinWeights)
+EIdentityErrorCode UMetaHumanIdentityFace::ApplyCombinedDNAToRig(TSharedPtr<class IDNAReader> InDNAReader)
 {
-	if (InDNAReader == nullptr || InDeltaDNAReader == nullptr)
+	if (InDNAReader == nullptr)
 	{
 		return EIdentityErrorCode::InvalidDNA;
 	}
 
 	const TArray<uint8> RawDNABuffer = ReadStreamFromDNA(InDNAReader.Get(), EDNADataLayer::All);
-	const TArray<uint8> RawDeltaDNABuffer = ReadStreamFromDNA(InDeltaDNAReader.Get(), EDNADataLayer::All);
 
 	SetRawDNABuffer(RawDNABuffer);
-	SetRawDeltaDNABuffer(RawDeltaDNABuffer);
+	// RawDNABuffer from the new AR Service is already DNA and Delta DNA combined
+	SetCombinedDNABuffer(RawDNABuffer);
 
-	// Save the transform, pivot and scale
-	// The transform will be saved in UE coordinate system
-	// TODO: Unify this with the one in MetaHumanFaceTracker.cpp
-	// Turn this into a utility function that can be used anywhere in the plugin
-	DNAToScanTransform = FTransform{ FMatrix{ InTransform} };
-	FOpenCVHelperLocal::ConvertOpenCVToUnreal(DNAToScanTransform);
-	DNAToScanTransform = FTransform{ FRotator{ 0.0, 90.0, 180.0 } } * DNAToScanTransform;
-
-	DNAPivot = InPivot;
-	DNAScale = InScale;
-
-	UE::Wrappers::FMetaHumanConformer Conformer;
-
-	// first apply the delta DNA to the DNA
-	TArray<uint8> RawDNAPlusDeltaDNABuffer, RawRefinedDNAPlusDeltaDNABuffer;
-
-	FString ControlsConfigJson;
-	if (UMetaHumanIdentityPose* NeutralPose = FindPoseByType(EIdentityPoseType::Neutral))
-	{
-		FString TemplateDescriptionJson = DefaultSolver->GetFittingTemplateData(NeutralPose->GetCaptureData());
-		FString FittingConfigurationJson = DefaultSolver->GetFittingConfigData(NeutralPose->GetCaptureData());
-		FString IdentityModelJson = DefaultSolver->GetFittingIdentityModelData(NeutralPose->GetCaptureData());
-		ControlsConfigJson = DefaultSolver->GetFittingControlsData(NeutralPose->GetCaptureData());
-
-		if (!Conformer.Init(TemplateDescriptionJson, IdentityModelJson, FittingConfigurationJson))
-		{
-			return EIdentityErrorCode::Initialization;
-		}
-	}
-
-	if (!Conformer.ApplyDeltaDNA(RawDNABuffer, RawDeltaDNABuffer, RawDNAPlusDeltaDNABuffer))
-	{
-		return EIdentityErrorCode::ApplyDeltaDNA;
-	}
-
-	if (!Conformer.RefineTeethPlacement(ControlsConfigJson, RawDNAPlusDeltaDNABuffer, RawDNABuffer, RawRefinedDNAPlusDeltaDNABuffer))
-	{
-		return EIdentityErrorCode::RefineTeeth;
-	}
-
-	TArray<uint8> RawCombinedDNABuffer;
-	if (!Conformer.ApplyScaleToDNA(RawRefinedDNAPlusDeltaDNABuffer, DNAScale, DNAPivot, RawCombinedDNABuffer))
-	{
-		return EIdentityErrorCode::ApplyScaleToDNA;
-	}
-
-	SetCombinedDNABuffer(RawCombinedDNABuffer);
+	bShouldUpdateRigComponent = true;
 
 	const EIdentityErrorCode FittedTeeth = FitTeeth();
 
@@ -1442,7 +1471,7 @@ void UMetaHumanIdentityFace::ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>
 		DNAAsset->SetGeometryReader(InDNAReader);
 		RigComponent->GetSkeletalMeshAsset()->AddAssetUserData(DNAAsset);
 
-		USkelMeshDNAUtils::UpdateJoints(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap);
+		UpdateJoints(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap);
 		USkelMeshDNAUtils::UpdateBaseMesh(RigComponent->GetSkeletalMeshAsset(), InDNAReader.Get(), DNAToSkelMeshMap, ELodUpdateOption::All);
 
 		if (!bInUpdateBlendShapes)
@@ -1926,12 +1955,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 		RigComponent->UpdateBounds();
 
 		// Place skeletal mesh so it's visible well enough in the viewport
-		const FBox BoundingBox = RigComponent->Bounds.GetBox();
-		FVector NewLocation = RigComponent->GetRelativeLocation();
-		NewLocation.X = 85.0f;
-		NewLocation.Z -= BoundingBox.GetCenter().Z;
-		RigComponent->SetRelativeLocation(NewLocation);
-		RigComponent->SetRelativeRotation(FRotator(0.0, 90.0, 0.0));
+		RigComponent->SetWorldTransform(GetTemplateMeshInitialTransform());
 
 		const FString TemplateBrowsPath = GetPluginContentDir() / TEXT("/IdentityTemplate/Face_Archetype_Brows.json");
 		TArray<uint8> BrowsBuffer;
@@ -1965,11 +1989,14 @@ EIdentityErrorCode UMetaHumanIdentityFace::InitializeRig()
 
 void UMetaHumanIdentityFace::UpdateRigTransform()
 {
-	if (RigComponent != nullptr && TemplateMeshComponent != nullptr && !DNAToScanTransform.Equals(FTransform::Identity))
+	if (RigComponent != nullptr && TemplateMeshComponent != nullptr && bShouldUpdateRigComponent)
 	{
 		const FTransform TemplateMeshTransform = TemplateMeshComponent->GetComponentTransform();
-		const FTransform FrontalViewTransform = GetFrontalViewFrameTransform();
-		const FTransform RigTransform = DNAToScanTransform * FrontalViewTransform.Inverse() * TemplateMeshTransform;
+		FTransform Transform = FTransform::Identity;
+		FOpenCVHelperLocal::ConvertOpenCVToUnreal(Transform);
+		Transform = FTransform(FRotator(0.0, 90.0, 180.0)) * Transform;
+
+		const FTransform RigTransform = Transform * TemplateMeshTransform;
 
 		RigComponent->SetWorldTransform(RigTransform);
 		RigComponent->UpdateComponentToWorld();
@@ -2067,13 +2094,17 @@ void UMetaHumanIdentityFace::ResetTemplateMeshTransform()
 	SetTemplateMeshTransform(NewTransform, bUpdateRigTransform);
 }
 
-void UMetaHumanIdentityFace::GetConformalVerticesForAutoRigging(TArray<FVector>& OutConformedFaceVertices, TArray<FVector>& OutConformedLeftEyeVertices, TArray<FVector>& OutConformedRightEyeVertices) const
+void UMetaHumanIdentityFace::GetConformalVerticesForAutoRigging(TArray<FVector>& OutConformedFaceVertices, 
+																TArray<FVector>& OutConformedLeftEyeVertices, 
+																TArray<FVector>& OutConformedRightEyeVertices, 
+																TArray<FVector>& OutConformedTeethVertices) const
 {
 	if (TemplateMeshComponent != nullptr)
 	{
 		// Transform applied to vertices before submitting to autorigging
-		const FTransform Transform = GetFrontalViewFrameTransform();
+		const FTransform Transform = FTransform::Identity;
 		TemplateMeshComponent->GetPoseHeadMeshVertices(EIdentityPoseType::Neutral, Transform, ETemplateVertexConversion::UEToConformer, OutConformedFaceVertices);
+		TemplateMeshComponent->GetTeethMeshVertices(Transform, ETemplateVertexConversion::UEToConformer, OutConformedTeethVertices);
 
 		if (bHasFittedEyes)
 		{
@@ -2567,8 +2598,8 @@ void UMetaHumanIdentityFace::WriteConformalVerticesToFile(const FString& InNameS
 	Data.Add("mtllib mean.mtl");
 	Data.Add("g default");
 
-	TArray<FVector> ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices;
-	GetConformalVerticesForAutoRigging(ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices);
+	TArray<FVector> ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices, ConformedTeethVertices;
+	GetConformalVerticesForAutoRigging(ConformedFaceVertices, ConformedLeftEyeVertices, ConformedRightEyeVertices, ConformedTeethVertices);
 
 	for (FVector Vertex : ConformedFaceVertices)
 	{

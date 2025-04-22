@@ -20,14 +20,6 @@
 	],
 	"Modules": [
 		{
-			"Name": "AutoRigService",
-			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": [
-				"Win64"
-			]
-		},
-		{
 			"Name": "MetaHumanCore",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
@@ -323,6 +315,10 @@
 		},
 		{
 			"Name": "MetaHumanCoreTech",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanSDK",
 			"Enabled": true
 		}
 	],

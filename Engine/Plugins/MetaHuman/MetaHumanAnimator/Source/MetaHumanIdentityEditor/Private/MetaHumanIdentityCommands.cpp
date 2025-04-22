@@ -25,7 +25,6 @@ void FMetaHumanIdentityEditorCommands::RegisterCommands()
 	UI_COMMAND(ResetTemplateMesh, "Reset Template Mesh", "Resets the Template Mesh", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(IdentitySolve, "MetaHuman Identity Solve", "MetaHuman Identity Solve", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(MeshToMetaHumanDNAOnly, "Auto-Rig MetaHuman Identity (Skeletal Mesh Only)", "", EUserInterfaceActionType::Button, FInputChord{}); //note: the tooltip is dynamic, so its string is empty here to avoid confusion
-	UI_COMMAND(MeshToMetaHumanFull, "Auto-Rig MetaHuman Identity (Skeletal Mesh + Full MetaHuman)", "", EUserInterfaceActionType::Button, FInputChord{}); //note: the tooltip is dynamic, so its string is empty here to avoid confusion
 	UI_COMMAND(ImportDNA, "Import DNA", "Load DNA from disk to create the MetaHuman Identity", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(ExportDNA, "Export DNA", "Save DNA and brows data for current MetaHuman Identity", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(FitTeeth, "Fit Teeth", "Apply teeth fitting to the MetaHuman Identity", EUserInterfaceActionType::Button, FInputChord{});

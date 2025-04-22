@@ -2136,8 +2136,8 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("NLS.Animation Out"));
 						bIsOK &= (bIsOK && TestTrue(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").Pose.IsValid()));
 						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").RawPoseData.Num(), 16));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").AnimationData.Num(), 269));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").RawAnimationData.Num(), 269));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").AnimationData.Num(), 263));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").RawAnimationData.Num(), 263));
 						bIsOK &= (bIsOK && TestFalse(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").MeshData.FaceMeshVertData.IsEmpty()));
 						bIsOK &= (bIsOK && TestFalse(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").MeshData.TeethMeshVertData.IsEmpty()));
 						bIsOK &= (bIsOK && TestFalse(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("NLS.Animation Out").MeshData.LeftEyeMeshVertData.IsEmpty()));
@@ -2161,8 +2161,8 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("PostProcessing.Animation Out"));
 						bIsOK &= (bIsOK && TestTrue(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").Pose.IsValid()));
 						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").RawPoseData.Num(), 16));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").AnimationData.Num(), 269));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").RawAnimationData.Num(), 269));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").AnimationData.Num(), 263));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").RawAnimationData.Num(), 263));
 						bIsOK &= (bIsOK && TestTrue(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").MeshData.FaceMeshVertData.IsEmpty()));
 						bIsOK &= (bIsOK && TestTrue(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").MeshData.TeethMeshVertData.IsEmpty()));
 						bIsOK &= (bIsOK && TestTrue(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessing.Animation Out").MeshData.LeftEyeMeshVertData.IsEmpty()));
@@ -2178,8 +2178,8 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					{
 						bIsOK &= TestTrue(TEXT("Data present"), TestHelper->PipelineData[Frame]->HasData<FFrameAnimationData>("PostProcessingFilter.Animation Out"));
 						// no checks on pose and mesh data as the content of this is not touched by the filtering
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessingFilter.Animation Out").AnimationData.Num(), 269));
-						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessingFilter.Animation Out").RawAnimationData.Num(), 269));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessingFilter.Animation Out").AnimationData.Num(), 263));
+						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessingFilter.Animation Out").RawAnimationData.Num(), 263));
 						bIsOK &= (bIsOK && TestEqual(TEXT("Expected value"), TestHelper->PipelineData[Frame]->GetData<FFrameAnimationData>("PostProcessingFilter.Animation Out").AnimationQuality, EFrameAnimationQuality::PostFiltered));
 					}
 				}

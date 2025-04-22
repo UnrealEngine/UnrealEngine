@@ -63,7 +63,7 @@ void SMetaHumanIdentityPartsClassCombo::MakeAddPartSubMenu(FMenuBuilder& InMenuB
 		GetDerivedClasses(UMetaHumanIdentityPart::StaticClass(), IdentityPartClasses);
 
 		// TODO: Remove this when more classes are allowed to be created by the editor
-		static const TArray<UClass*> AllowedPartClasses = { UMetaHumanIdentityFace::StaticClass(), UMetaHumanIdentityBody::StaticClass() };
+		static const TArray<UClass*> AllowedPartClasses = { UMetaHumanIdentityFace::StaticClass() };
 
 		for (UClass* IdentityPartClass : IdentityPartClasses)
 		{

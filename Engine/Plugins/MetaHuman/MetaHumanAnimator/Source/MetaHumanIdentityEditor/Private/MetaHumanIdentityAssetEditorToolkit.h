@@ -109,7 +109,7 @@ private:
 	void HandleConform();
 	void HandleResetTemplateMesh();
 
-	void HandleSubmitToAutoRigging(bool bUploadMetaHuman);
+	void HandleSubmitToAutoRigging();
 
 	void HandlePredictiveSolverTraining();
 
@@ -287,9 +287,6 @@ private:
 
 	/** A delegate returning MeshToMetaHuman (DNA Only) button tooltip */
 	FText GetMeshToMetaHumanDNAOnlyButtonTooltip() const;
-
-	/** A delegate returning MeshToMetaHuman (Full MetaHuman) button tooltip */
-	FText GetMeshToMetaHumanFullMetaHumanButtonTooltip() const;
 
 	/** A method to get dynamic tooltip text for MeshToMetaHuman command, with additional info how to enable the button added */
 	FText GetMeshToMetaHumanButtonTooltipWithEnableInstructionsAdded(FText MainTooltipText) const;

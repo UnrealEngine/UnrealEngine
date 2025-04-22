@@ -133,7 +133,6 @@ FMetaHumanIdentityStyle::FMetaHumanIdentityStyle()
 	Set("MetaHuman Identity.ExportDNA", new IMAGE_BRUSH_SVG("Icons/IdentityExportDNA_16", Icon16x16));
 	Set("MetaHuman Identity.FitTeeth", new IMAGE_BRUSH_SVG("Icons/IdentityFitTeeth_16", Icon16x16));
 	Set("MetaHuman Identity.IdentitySolve", new IMAGE_BRUSH_SVG("Icons/IdentitySolve_16", Icon16x16));
-	Set("MetaHuman Identity.MeshToMetaHumanFull", new IMAGE_BRUSH_SVG("Icons/IdentityMeshToMetaHumanFull_16", Icon16x16));
 	Set("MetaHuman Identity.MeshToMetaHumanDNAOnly", new IMAGE_BRUSH_SVG("Icons/IdentityMeshToMetaHumanDNAOnly_16", Icon16x16));
 	Set("MetaHuman Identity.PromoteFrame", new IMAGE_BRUSH_SVG("Icons/IdentityAddPromotedFrame_16", Icon16x16));
 	Set("MetaHuman Identity.DemoteFrame", new IMAGE_BRUSH_SVG("Icons/IdentityRemovePromotedFrame_16", Icon16x16));

@@ -51,7 +51,6 @@ public class MetaHumanIdentity : ModuleRules
 			"MetaHumanFaceAnimationSolver",
 			"MetaHumanConfig",
 			"MetaHumanPipeline",
-			"AutoRigService",
 			"CameraCalibrationCore",
 			"DNAInterchange",
 			"CaptureDataCore",
@@ -65,6 +64,7 @@ public class MetaHumanIdentity : ModuleRules
 			PrivateDependencyModuleNames.Add("Slate");
 			PrivateDependencyModuleNames.Add("ControlRigDeveloper");
 			PrivateDependencyModuleNames.Add("MetaHumanCaptureDataEditor");
+			PublicDependencyModuleNames.Add("MetaHumanSDKEditor");
 		}
 	}
 }

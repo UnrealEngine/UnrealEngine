@@ -27,7 +27,6 @@ public:
 
 	TSharedPtr<FUICommandInfo> ResetTemplateMesh;
 	TSharedPtr<FUICommandInfo> IdentitySolve;
-	TSharedPtr<FUICommandInfo> MeshToMetaHumanFull;
 	TSharedPtr<FUICommandInfo> MeshToMetaHumanDNAOnly;
 	TSharedPtr<FUICommandInfo> ImportDNA;
 	TSharedPtr<FUICommandInfo> ExportDNA;

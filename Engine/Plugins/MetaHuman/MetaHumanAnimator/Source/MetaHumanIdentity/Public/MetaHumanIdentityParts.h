@@ -208,12 +208,9 @@ public:
 	bool PollAsyncPredictiveSolverTrainingProgress(float& OutProgress);
 
 	/**
-	 * Apply a DNA, delta DNA and scaling to the Rig. If debugging is turned on, the DNA is saved; the saved DNA is also transformed into
-	 * the frame of reference supplied by the transform.
-	 * Depending on the level of detail and usage (e.g.only LOD0 has blend shapes), these options can be turned off to save time/memory
+	 * Apply a combined DNA. If debugging is turned on, the DNA is saved;
 	 */
-	EIdentityErrorCode ApplyDNAAndDeltaDNAToRig(TSharedPtr<class IDNAReader> InDNAReader, TSharedPtr<class IDNAReader> InDeltaDNAReader, const FMatrix44f& InTransform,
-		const FVector& InPivot, float InScale, bool bInUpdateBlendShapes = true, bool bInUpdateSkinWeights = true);
+	EIdentityErrorCode ApplyCombinedDNAToRig(TSharedPtr<class IDNAReader> InDNAReader);
 
 	/** Returns true if provided DNA is compatible with the Face archetype, false otherwise */
 	bool CheckDNACompatible(class IDNAReader* InDNAReader) const;
@@ -262,7 +259,10 @@ public:
 	void ResetTemplateMeshTransform();
 
 	/** Return the vertices of the conformed mesh transformed to the space required by the autorigging backend, for face mesh, left eye mesh and right eye mesh if eyes have been fitted */
-	void GetConformalVerticesForAutoRigging(TArray<FVector> & OutConformedFaceVertices, TArray<FVector>& OutConformedLeftEyeVertices, TArray<FVector>& OutConformedRightEyeVertices) const;
+	void GetConformalVerticesForAutoRigging(TArray<FVector>& OutConformedFaceVertices, 
+											TArray<FVector>& OutConformedLeftEyeVertices, 
+											TArray<FVector>& OutConformedRightEyeVertices,
+											TArray<FVector>& OutConformedTeethVertices) const;
 
 	/** Return world position of conformal face mesh vertices */
 	TMap<EIdentityPartMeshes, TArray<FVector>> GetConformalVerticesWorldPos(EIdentityPoseType InPoseType) const;
@@ -360,16 +360,19 @@ public:
 	// TODO: Make them into a separate object and use lazy loading to improve the loading times of the Identity
 
 	/** Holds the DNAToScan transform as returned from the autorigging service */
-	UPROPERTY(VisibleAnywhere, Category = "DNA", AdvancedDisplay, NonTransactional)
-	FTransform DNAToScanTransform;
+	UPROPERTY(NonTransactional, meta = (DeprecatedProperty, DeprecationMessage = "The new autorigging service doesn't provide DNAToScan transform matrix"))
+	FTransform DNAToScanTransform_DEPRECATED;
+
+	UPROPERTY(VisibleAnywhere, Category = "DNA", AdvancedDisplay, NonTransactional);
+	bool bShouldUpdateRigComponent = false;
 
 	/** Holds the DNA Pivot as returned from the autorigging service */
-	UPROPERTY(VisibleAnywhere, Category = "DNA", AdvancedDisplay, NonTransactional)
-	FVector DNAPivot;
+	UPROPERTY(NonTransactional, meta = (DeprecatedProperty, DeprecationMessage = "The new autorigging service doesn't provide DNA Pivot"))
+	FVector DNAPivot_DEPRECATED;
 
 	/** Holds the DNA Scale as returned from the autorigging service */
-	UPROPERTY(VisibleAnywhere, Category = "DNA", AdvancedDisplay, NonTransactional)
-	float DNAScale;
+	UPROPERTY(NonTransactional, meta = (DeprecatedProperty, DeprecationMessage = "The new autorigging service doesn't provide DNATo Scale"))
+	float DNAScale_DEPRECATED = 1.0f;
 
 	/* Flag indicating whether processing diagnostics should be calculated during identity creation */
 	UPROPERTY(EditAnywhere, Category = "Processing Diagnostics")

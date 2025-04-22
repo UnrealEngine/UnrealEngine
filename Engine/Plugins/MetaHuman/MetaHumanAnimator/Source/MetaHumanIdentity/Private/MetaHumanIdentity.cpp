@@ -18,9 +18,6 @@
 #include "MetaHumanAuthoringObjects.h"
 #include "MetaHumanFaceTrackerInterface.h"
 
-#include "AutoRigService.h"
-#include "AutoRigServiceResponse.h"
-
 #include "Misc/FileHelper.h"
 #include "Templates/SubclassOf.h"
 #include "Misc/MessageDialog.h"
@@ -38,6 +35,10 @@
 #endif //WITH_EDITOR
 
 #include "Modules/ModuleManager.h"
+
+#if WITH_EDITOR
+#include "Cloud/MetaHumanARServiceRequest.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanIdentity)
 
@@ -65,21 +66,6 @@ UMetaHumanIdentity::UMetaHumanIdentity()
 	ViewportSettings = CreateDefaultSubobject<UMetaHumanIdentityViewportSettings>(TEXT("MetaHuman Identity Viewport Settings"));
 
 	bMetaHumanAuthoringObjectsPresent = FMetaHumanAuthoringObjects::ArePresent();
-	AutoRigService = MakeUnique<FAutoRigService>();
-
-#if WITH_EDITOR
-	AutoRigService->OnSolveBeginDelegate = AutoRigService->OnSolveBeginDelegate.CreateLambda([this]() {
-		// Notify the user the Mesh To MetaHuman task has started
-		FNotificationInfo Info(LOCTEXT("AutoRigProgressText", "Waiting for MetaHuman backend..."));
-		Info.bFireAndForget = false;
-
-		AutoRigProgressNotification = FSlateNotificationManager::Get().AddNotification(Info);
-		if (AutoRigProgressNotification.IsValid())
-		{
-			AutoRigProgressNotification.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
-		}
-	});
-#endif
 }
 
 void UMetaHumanIdentity::PostLoad()
@@ -92,6 +78,11 @@ void UMetaHumanIdentity::PostLoad()
 		{
 			Parts.Remove(Face);
 		}
+	}
+
+	if (UMetaHumanIdentityBody* Body = FindPartOfClass<UMetaHumanIdentityBody>())
+	{
+		Parts.Remove(Body);
 	}
 }
 
@@ -227,14 +218,13 @@ bool UMetaHumanIdentity::ExportDNADataToFiles(const FString& InDnaPathWithName, 
 	return false;
 }
 
-void UMetaHumanIdentity::SendTelemetryForIdentityAutorigRequest(bool bFullMetaHuman, bool bIsFootageData)
+void UMetaHumanIdentity::SendTelemetryForIdentityAutorigRequest(bool bIsFootageData)
 {
 	/**
 	  * @EventName <Editor.MetaHumanPlugin.AutoRig>
 	  * @Trigger <the user has requested auto-rigging from MetaHuman service>
 	  * @Type <Client>
 	  * @EventParam <CaptureDataType> <"footage", "mesh">
-	  * @EventParam <CreateFullMetaHuman> <bool>
 	  * @EventParam <IdentityID> <SHA1 hashed GUID of Identity asset, formed as PrimaryAssetType/PrimaryAssetName>
 	  * @Comments <->
 	  * @Owner <first.last>
@@ -245,9 +235,6 @@ void UMetaHumanIdentity::SendTelemetryForIdentityAutorigRequest(bool bFullMetaHu
 	//Footage or mesh?
 	FString FootageOrMesh = bIsFootageData ? "footage" : "mesh";
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CaptureDataType"), FootageOrMesh));
-
-	//Full MetaHuman?
-	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("CreateFullMetaHuman"), bFullMetaHuman));
 
 	//IdentityID
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("IdentityID"), GetHashedIdentityAssetID()));
@@ -450,12 +437,11 @@ bool UMetaHumanIdentity::IsFrameTrackingPipelineProcessing() const
 
 void UMetaHumanIdentity::LogInToAutoRigService()
 {
-	AutoRigService->LogInToService();
 }
 
 bool UMetaHumanIdentity::IsLoggedInToService()
 {
-	return AutoRigService->IsLoggedIn();
+	return true;
 }
 
 bool UMetaHumanIdentity::IsAutoRiggingInProgress()
@@ -463,51 +449,79 @@ bool UMetaHumanIdentity::IsAutoRiggingInProgress()
 	return bIsAutorigging;
 }
 
-void UMetaHumanIdentity::CreateDNAForIdentity(bool bInAddMetaHumanToCreator, bool bInLogOnly)
+void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 {
-	FTargetSolveParameters Params;
-	if (IdentityIsReadyForAutoRig(Params.ConformedFaceVertices, Params.ConformedLeftEyeVertices, Params.ConformedRightEyeVertices, bInLogOnly))
+#if WITH_EDITOR
+	UE::MetaHuman::FTargetSolveParameters Params;
+	if (IdentityIsReadyForAutoRig(Params.ConformedFaceVertices, 
+		Params.ConformedLeftEyeVertices, 
+		Params.ConformedRightEyeVertices, 
+		Params.ConformedTeethVertices,
+		bInLogOnly))
 	{
-		const UMetaHumanIdentityBody* Body = FindPartOfClass<UMetaHumanIdentityBody>();
-		Params.IdentityName = GetName();
-		Params.bUpload = bInAddMetaHumanToCreator;
-		Params.Height = Body->Height;
-		Params.BodyTypeIndex = Body->BodyTypeIndex;
-
 		bIsAutorigging = true;
 
 		// Analytics are only available in the editor at the moment
-#if WITH_EDITOR
+
 		if (GEngine->AreEditorAnalyticsEnabled() && FEngineAnalytics::IsAvailable())
 		{
 			UMetaHumanIdentityFace* Face = FindPartOfClass<UMetaHumanIdentityFace>();
 			UCaptureData* CaptureData = Face->FindPoseByType(EIdentityPoseType::Neutral)->GetCaptureData();
 			bool bIsFootageData = CaptureData->IsA<UFootageCaptureData>();
-			SendTelemetryForIdentityAutorigRequest(bInAddMetaHumanToCreator, bIsFootageData);
+			SendTelemetryForIdentityAutorigRequest(bIsFootageData);
 		}
 
-#endif // WITH_EDITOR
+		Params.ModelIdentifier = GetName();
+		Params.ExportLayers = UE::MetaHuman::EExportLayers::Rbf;
+		Params.HighFrequency = -1;
 
-		AutoRigService->OnSolveRequestFinishedDelegate = AutoRigService->OnSolveRequestFinishedDelegate.CreateLambda(
-			[this, bInAddMetaHumanToCreator, bInLogOnly](const TArray<uint8>& InData) 
+		TSharedRef<UE::MetaHuman::FAutoRigServiceRequest> Request = 
+			UE::MetaHuman::FAutoRigServiceRequest::CreateRequest(Params);
+
+		Request->OnMetaHumanServiceRequestBeginDelegate.BindLambda([this]()
 		{
-			UE_LOG(LogMetaHumanIdentity, Display, TEXT("Autorigging service executed, we got %d bytes of data back"), InData.Num());
-			FAutoRigServiceResponse Response(InData);
-			bool bServiceSuccess = false;
+			// Notify the user the Mesh To MetaHuman task has started
+			FNotificationInfo Info(LOCTEXT("AutoRigProgressText", "Waiting for MetaHuman backend..."));
+			Info.bFireAndForget = false;
+
+			AutoRigProgressNotification = FSlateNotificationManager::Get().AddNotification(Info);
+			if (AutoRigProgressNotification.IsValid())
+			{
+				AutoRigProgressNotification.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
+			}
+		});
+
+		Request->OnMetaHumanServiceRequestFailedDelegate.BindLambda([this, bInLogOnly](EMetaHumanServiceRequestResult InRequestResult)
+		{
+			HandleAutoRigServiceError(InRequestResult, bInLogOnly);
+
+			bIsAutorigging = false;
+			AutoRigProgressEnd(false);
+			OnAutoRigServiceFinishedDynamicDelegate.Broadcast(false);
+			OnAutoRigServiceFinishedDelegate.Broadcast(false);
+		});
+
+		Request->AutorigRequestCompleteDelegate.BindLambda([this, bInLogOnly](const UE::MetaHuman::FAutorigResponse& InResponse)
+		{
+			if (!InResponse.IsValid())
+			{
+				return;
+			}
+
+			UE_LOG(LogMetaHumanIdentity, Display, TEXT("Autorigging service executed"));
 
 			// The DNA cannot be applied after we get the result from the AR service on non-editor builds because 
 			// it depends on USkelMeshDNAUtils which are only available in the editor
-#if WITH_EDITOR
-			if (Response.IsValid() && Response.Dna != nullptr)
+			bool bServiceSuccess = false;
+			if (InResponse.Dna != nullptr)
 			{
 				UMetaHumanIdentityFace* Face = FindPartOfClass<UMetaHumanIdentityFace>();
-				const EIdentityErrorCode AppliedDNA = Face->ApplyDNAAndDeltaDNAToRig(Response.Dna, Response.DeltaDna, Response.TransformationMatrix, Response.Pivot, Response.Scale);
+				const EIdentityErrorCode AppliedDNA = Face->ApplyCombinedDNAToRig(InResponse.Dna);
 				UMetaHumanIdentity::HandleError(AppliedDNA);
 				bServiceSuccess = AppliedDNA == EIdentityErrorCode::None;
 			}
-#endif // WITH_EDITOR
 
-			AutoRigSolveFinished(bServiceSuccess, bInAddMetaHumanToCreator, bInLogOnly);
+			AutoRigSolveFinished(bServiceSuccess, bInLogOnly);
 
 			bIsAutorigging = false;
 			AutoRigProgressEnd(true);
@@ -516,17 +530,9 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInAddMetaHumanToCreator, boo
 			OnAutoRigServiceFinishedDelegate.Broadcast(bServiceSuccess);
 		});
 
-		AutoRigService->OnSolveFailedDelegate = AutoRigService->OnSolveFailedDelegate.CreateLambda([this, bInLogOnly](ESolveRequestResult ResultCode) {
-			HandleAutoRigServiceError(ResultCode, bInLogOnly);
-
-			bIsAutorigging = false;
-			AutoRigProgressEnd(false);
-			OnAutoRigServiceFinishedDynamicDelegate.Broadcast(false);
-			OnAutoRigServiceFinishedDelegate.Broadcast(false);
-		});
-
-		AutoRigService->SolveForTarget(Params);
+		Request->RequestSolveAsync();
 	}
+#endif // WITH_EDITOR
 }
 
 void UMetaHumanIdentity::AutoRigProgressEnd(bool bSuccess) const
@@ -564,7 +570,7 @@ bool UMetaHumanIdentity::DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosti
 	return bDiagnosticsIndicatesProcessingIssue;
 }
 
-void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInAddMetaHumanToCreator, bool bInLogOnly)
+void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInLogOnly)
 {
 	FText DiagnosticsWarningMessage;
 	bool bDiagnosticsWarning = false;
@@ -580,10 +586,6 @@ void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInAddMetaHuma
 	if (bSuccess && !bInLogOnly)
 	{
 		FText AutoRigResponse = LOCTEXT("SkeletalMeshAvailableNotification", "Skeletal Mesh with an embedded MetaHuman DNA is now available in your Content Browser.");
-		if (bInAddMetaHumanToCreator)
-		{
-			AutoRigResponse = FText::Format(LOCTEXT("ARSSuccessWithUpload", "{0}\nA MetaHuman is also available in Creator and Bridge, in the My MetaHumans section"), AutoRigResponse);
-		}
 
 		if (bDiagnosticsWarning)
 		{
@@ -604,8 +606,11 @@ void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInAddMetaHuma
 	}
 }
 
-bool UMetaHumanIdentity::IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, TArray<FVector>& OutConformedLeftEyeVertices, 
-	TArray<FVector>& OutConformedRightEyeVertices, bool bInLogOnly)
+bool UMetaHumanIdentity::IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, 
+												   TArray<FVector>& OutConformedLeftEyeVertices, 
+												   TArray<FVector>& OutConformedRightEyeVertices, 
+												   TArray<FVector>& OutConformedTeethVertices, 
+												   bool bInLogOnly)
 {
 	EAutoRigIdentityValidationError ErrorCode = EAutoRigIdentityValidationError::None;
 
@@ -613,23 +618,9 @@ bool UMetaHumanIdentity::IdentityIsReadyForAutoRig(TArray<FVector>& OutConformed
 	{
 		if (Face->bIsConformed)
 		{
-			Face->GetConformalVerticesForAutoRigging(OutConformedFaceVertices, OutConformedLeftEyeVertices, OutConformedRightEyeVertices);
+			Face->GetConformalVerticesForAutoRigging(OutConformedFaceVertices, OutConformedLeftEyeVertices, OutConformedRightEyeVertices, OutConformedTeethVertices);
 
-			if (!OutConformedFaceVertices.IsEmpty())
-			{
-				if (const UMetaHumanIdentityBody* Body = FindPartOfClass<UMetaHumanIdentityBody>())
-				{
-					if (Body->BodyTypeIndex == -1)
-					{
-						ErrorCode = EAutoRigIdentityValidationError::BodyIndexInvalid;
-					}
-				}
-				else
-				{
-					ErrorCode = EAutoRigIdentityValidationError::BodyNotSelected;
-				}
-			}
-			else
+			if (OutConformedFaceVertices.IsEmpty())
 			{
 				ErrorCode = EAutoRigIdentityValidationError::EmptyConformalMesh;
 			}
@@ -836,41 +827,47 @@ void UMetaHumanIdentity::HandleIdentityForAutoRigValidation(EAutoRigIdentityVali
 	}
 }
 
-void UMetaHumanIdentity::HandleAutoRigServiceError(ESolveRequestResult InServiceError, bool bInLogOnly)
+#if WITH_EDITOR
+void UMetaHumanIdentity::HandleAutoRigServiceError(EMetaHumanServiceRequestResult InServiceError, bool bInLogOnly)
 {
 	FText ErrorText;
 	switch (InServiceError)
 	{
-	case ESolveRequestResult::Busy:
-		ErrorText = LOCTEXT("ARSBusy", "The MetaHuman Service is busy, try again later");
-		break;
-	case ESolveRequestResult::Unauthorized:
-		ErrorText = LOCTEXT("ARSUnauthorized", "You are not authorized to use the Mesh to MetaHuman Service");
-		break;
-	case ESolveRequestResult::EulaNotAccepted:
-		ErrorText = LOCTEXT("ARSEulaNotAccepted", "MetaHuman EULA was not accepted");
-		break;
-	case ESolveRequestResult::InvalidArguments:
-		ErrorText = LOCTEXT("ARSInvalidArguments", "MetaHuman Service invoked with invalid arguments");
-		break;
-	case ESolveRequestResult::ServerError:
-		ErrorText = LOCTEXT("ARSServerError", "Error while interacting with the MetaHuman Service");
-		break;
-	case ESolveRequestResult::LoginFailed:
-		ErrorText = LOCTEXT("ARSServerLoginError", "Unable to log in successfully");
-		break;
-	default:
-		ErrorText = LOCTEXT("ARSUnknownError", "Unknown error while interacting with the MetaHuman Service");
-		break;
+		case EMetaHumanServiceRequestResult::Busy:
+			ErrorText = LOCTEXT("ARSBusy", "The MetaHuman Service is busy, try again later");
+			break;
+		case EMetaHumanServiceRequestResult::Unauthorized:
+			ErrorText = LOCTEXT("ARSUnauthorized", "You are not authorized to use the Mesh to MetaHuman Service");
+			break;
+		case EMetaHumanServiceRequestResult::EulaNotAccepted:
+			ErrorText = LOCTEXT("ARSEulaNotAccepted", "MetaHuman EULA was not accepted");
+			break;
+		case EMetaHumanServiceRequestResult::InvalidArguments:
+			ErrorText = LOCTEXT("ARSInvalidArguments", "MetaHuman Service invoked with invalid arguments");
+			break;
+		case EMetaHumanServiceRequestResult::ServerError:
+			ErrorText = LOCTEXT("ARSServerError", "Error while interacting with the MetaHuman Service");
+			break;
+		case EMetaHumanServiceRequestResult::LoginFailed:
+			ErrorText = LOCTEXT("ARSServerLoginError", "Unable to log in successfully");
+			break;
+		case EMetaHumanServiceRequestResult::Timeout:
+			ErrorText = LOCTEXT("ARSServerLoginError", "Timeout on the Request to the MetaHuman Service");
+			break;
+		case EMetaHumanServiceRequestResult::GatewayError:
+			ErrorText = LOCTEXT("ARSServerLoginError", "Gateway error when interacting with MetaHuman service");
+			break;
+		default:
+			ErrorText = LOCTEXT("ARSUnknownError", "Unknown error while interacting with the MetaHuman Service");
+			break;
 	}
-
 	UE_LOG(LogMetaHumanIdentity, Error, TEXT("Autorigging service returned an error: '%s'"), *ErrorText.ToString());
-
 	if (!bInLogOnly)
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, ErrorText, UMetaHumanIdentity::AutoRigServiceTitleError);
 	}
 }
+#endif
 
 bool UMetaHumanIdentity::GetMetaHumanAuthoringObjectsPresent() const
 {

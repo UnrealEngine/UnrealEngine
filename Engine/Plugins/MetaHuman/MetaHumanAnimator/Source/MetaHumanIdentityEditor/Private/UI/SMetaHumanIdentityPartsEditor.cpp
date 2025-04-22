@@ -542,11 +542,6 @@ void SMetaHumanIdentityPartsEditor::AddPartsFromAsset(UObject* InAsset, bool bIn
 			// Enable eye fitting if the input is a footage capture data
 			NeutralPose->bFitEyes = CaptureData->IsA<UFootageCaptureData>();
 
-			if (GetIdentity()->CanAddPartOfClass(UMetaHumanIdentityBody::StaticClass()))
-			{
-				HandleAddIdentityPartOfClass(UMetaHumanIdentityBody::StaticClass());
-			}
-
 			if (bInIsInputConformed)
 			{
 				UMetaHumanIdentity* Identity = GetIdentity();

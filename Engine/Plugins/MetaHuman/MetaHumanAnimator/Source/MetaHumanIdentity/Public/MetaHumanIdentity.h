@@ -12,6 +12,10 @@
 #include "Pipeline/Pipeline.h"
 #include "DNACommon.h"
 
+#if WITH_EDITOR
+#include "Cloud/MetaHumanServiceRequest.h"
+#endif // WITH_EDITOR
+
 #include "MetaHumanIdentity.generated.h"
 
 
@@ -147,7 +151,7 @@ public:
 	bool IsAutoRiggingInProgress();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AutoRigging")
-	void CreateDNAForIdentity(bool bInAddMetaHumanToCreator, bool bInLogOnly);
+	void CreateDNAForIdentity(bool bInLogOnly);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Diagnostics")
 	bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const;
@@ -196,14 +200,19 @@ private:
 
 	void AutoRigProgressEnd(bool bSuccess) const;
 
-	void AutoRigSolveFinished(bool bSuccess, bool bInAddMetaHumanToCreator, bool bInLogOnly);
+	void AutoRigSolveFinished(bool bSuccess, bool bInLogOnly);
 
 	void HandleIdentityForAutoRigValidation(EAutoRigIdentityValidationError InErrorCode, bool bInLogOnly = false);
 
-	void HandleAutoRigServiceError(ESolveRequestResult InServiceError, bool bInLogOnly);
+#if WITH_EDITOR
+	void HandleAutoRigServiceError(EMetaHumanServiceRequestResult InServiceError, bool bInLogOnly);
+#endif // WITH_EDITOR
 
-	bool IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, TArray<FVector>& OutConformedLeftEyeVertices, 
-		TArray<FVector>& OutConformedRightEyeVertices, bool bInLogOnly);
+	bool IdentityIsReadyForAutoRig(TArray<FVector>& OutConformedFaceVertices, 
+								   TArray<FVector>& OutConformedLeftEyeVertices,
+								   TArray<FVector>& OutConformedRightEyeVertices, 
+								   TArray<FVector>& OutConformedTeethVertices, 
+								   bool bInLogOnly);
 	
 	/** Pipeline for tracking Promoted Frames */
 	UE::MetaHuman::Pipeline::FPipeline TrackPipeline;
@@ -215,13 +224,11 @@ private:
 
 #if WITH_EDITOR
 	/** Sends a telemetry event when the user invokes MeshToMetaHuman command */
-	void SendTelemetryForIdentityAutorigRequest(bool bFullMetaHuman, bool bIsFootageData);
+	void SendTelemetryForIdentityAutorigRequest(bool bIsFootageData);
 	
 	/** A reference to the notification dialog that shows the autorigging progress */
 	TWeakPtr<class SNotificationItem> AutoRigProgressNotification;
 #endif // WITH_EDITOR
 
 	bool bMetaHumanAuthoringObjectsPresent = false;
-
-	TUniquePtr<class FAutoRigService> AutoRigService;
 };
