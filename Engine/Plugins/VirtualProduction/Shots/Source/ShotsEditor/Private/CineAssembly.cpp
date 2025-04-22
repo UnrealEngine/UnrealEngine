@@ -85,6 +85,18 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 			SubAssemblyNames.Add(NewTemplateName);
 		}
 	}
+
+	// Reset the list of folders names to create from the Schema
+	DefaultFolderNames.Reset();
+	if (BaseSchema)
+	{
+		for (const FString& FolderName : BaseSchema->FoldersToCreate)
+		{
+			FTemplateString NewTemplateName;
+			NewTemplateName.Template = FolderName;
+			DefaultFolderNames.Add(NewTemplateName);
+		}
+	}
 }
 
 void UCineAssembly::CreateSubAssemblies()
@@ -94,14 +106,31 @@ void UCineAssembly::CreateSubAssemblies()
 		return;
 	}
 
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+
+	UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
+	NamingTokenContext->Assembly = this;
+
+	FNamingTokenFilterArgs FilterArgs;
+	FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
+
 	// Get the path where the top-level assembly will be created so we can create other assets relative to it
 	const FAssetData AssemblyAssetData = FAssetData(this);
 	const FString PackagePath = AssemblyAssetData.PackagePath.ToString();
 
 	// Create the default folders for this assembly, based on the schema
-	for (const FString& FolderPath : BaseSchema->FoldersToCreate)
+	for (FTemplateString& FolderPath : DefaultFolderNames)
 	{
-		const FString PathToCreate = PackagePath / FolderPath;
+		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
+		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(FolderPath.Template, FilterArgs, { NamingTokenContext });
+		FolderPath.Resolved = Result.EvaluatedText;
+
+		if (FolderPath.Resolved.IsEmpty())
+		{
+			continue;
+		}
+
+		const FString PathToCreate = PackagePath / FolderPath.Resolved.ToString();
 		const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
 		const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
 
@@ -123,13 +152,6 @@ void UCineAssembly::CreateSubAssemblies()
 	for (FTemplateString& SubAssemblyName : SubAssemblyNames)
 	{
 		// Resolve any tokens found in the name of the SubAssembly before attempting to create it 
-		UCineAssemblyNamingTokensContext* NamingTokenContext = NewObject<UCineAssemblyNamingTokensContext>();
-		NamingTokenContext->Assembly = this;
-
-		FNamingTokenFilterArgs FilterArgs;
-		FilterArgs.AdditionalNamespacesToInclude.Add(UCineAssemblyNamingTokens::TokenNamespace);
-
-		UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 		FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(SubAssemblyName.Template, FilterArgs, { NamingTokenContext });
 		SubAssemblyName.Resolved = Result.EvaluatedText;
 

@@ -9,12 +9,36 @@
 #include "IDetailsView.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Views/STreeView.h"
 
 /** Mode that configures the UI based on the intended user interactions with the Cine Assembly asset */
 enum class ECineAssemblyConfigMode : uint8
 {
 	CreateNew,
 	Edit
+};
+
+/** An entry in the hierarchy tree view */
+struct FHierarchyTreeItem
+{
+	/** The types of items that can be represented in this tree view */
+	enum class EItemType : uint8
+	{
+		Asset,
+		Folder
+	};
+
+	/** The type of this tree item */
+	EItemType Type;
+
+	/** The relative path of this tree item (possibly containing tokens) */
+	FTemplateString Path;
+
+	/** The children of this item in the tree that are Asset types */
+	TArray<TSharedPtr<FHierarchyTreeItem>> ChildAssets;
+
+	/** The children of this item in the tree that are Folder types */
+	TArray<TSharedPtr<FHierarchyTreeItem>> ChildFolders;
 };
 
 /**
@@ -49,6 +73,9 @@ private:
 	/** Creates the widget to display for the Details tab */
 	TSharedRef<SWidget> MakeDetailsWidget();
 
+	/** Creates the widget to display for the Hierarchy tab */
+	TSharedRef<SWidget> MakeHierarchyWidget();
+
 	/** Creates the widget to display for the Notes tab */
 	TSharedRef<SWidget> MakeNotesWidget();
 
@@ -66,6 +93,24 @@ private:
 	 * This function is throttled to only run at a set frequency, to avoid the potential to constantly query the naming tokens subsystem.
 	 */
 	void EvaluateTokenString(FTemplateString& StringToEvaluate);
+
+	/** Populate the tree view items from the list of folders and assets specified by the selected schema */
+	void PopulateHierarchyTree();
+
+	/** Generates the row widget for an entry in the tree view */
+	TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<FHierarchyTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable);
+
+	/** Gets the children of the input tree view item to build additional tree rows */
+	void OnGetChildren(TSharedPtr<FHierarchyTreeItem> TreeItem, TArray<TSharedPtr<FHierarchyTreeItem>>& OutNodes);
+
+	/** Returns the tree item whose path matches the input path */
+	TSharedPtr<FHierarchyTreeItem> FindItemAtPathRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem, const FString& Path) const;
+
+	/** Recursively expands every item in the tree view */
+	void ExpandTreeRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem) const;
+
+	/** Recursively evaluates the tokens in the path of each item in the tree view */
+	void EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem);
 
 	/** Callback when this window is about to be closed */
 	void OnWindowClosed(const TSharedRef<SWindow>& InWindow);
@@ -91,4 +136,13 @@ private:
 
 	/** The last time the naming tokens were updated */
 	FDateTime LastTokenUpdateTime;
+
+	/** Items source for the tree view */
+	TArray<TSharedPtr<FHierarchyTreeItem>> HierarchyTreeItems;
+
+	/** The root item in the tree view */
+	TSharedPtr<FHierarchyTreeItem> RootItem;
+
+	/** A read-only tree view of folders and assets that will be created based on the selected schema */
+	TSharedPtr<STreeView<TSharedPtr<FHierarchyTreeItem>>> HierarchyTreeView;
 };

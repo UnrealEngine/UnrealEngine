@@ -178,23 +178,13 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 
 	// The details view needs to be redrawn to show the new metadata fields from the selected schema
 	DetailsView->ForceRefresh();
+
+	// Recreate the hierarchy tree items based on the selected schema
+	PopulateHierarchyTree();
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 {
-	// TODO: Remove this when all of the tab content has been implemented
-	auto BuildStubWidget = [](const FString& StubText) -> TSharedRef<SWidget>
-		{
-			return SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock).Text(FText::FromString(StubText))
-				];
-		};
-
 	TabSwitcher = SNew(SWidgetSwitcher)
 		+ SWidgetSwitcher::Slot()
 			[ MakeOverviewWidget() ]
@@ -203,7 +193,7 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
 			[ MakeDetailsWidget() ]
 
 		+ SWidgetSwitcher::Slot()
-			[ BuildStubWidget("HIERARCHY TAB CONTENT") ]
+			[ MakeHierarchyWidget() ]
 
 		+ SWidgetSwitcher::Slot()
 			[ MakeNotesWidget() ];
@@ -380,6 +370,216 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeDetailsWidget()
 	DetailsView->SetObject(CineAssemblyToConfigure, true);
 
 	return DetailsView.ToSharedRef();
+}
+
+TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeHierarchyWidget()
+{
+	HierarchyTreeView = SNew(STreeView<TSharedPtr<FHierarchyTreeItem>>)
+		.TreeItemsSource(&HierarchyTreeItems)
+		.SelectionMode(ESelectionMode::None)
+		.OnGenerateRow(this, &SCineAssemblyConfigWindow::OnGenerateTreeRow)
+		.OnGetChildren(this, &SCineAssemblyConfigWindow::OnGetChildren);
+
+	// Create the hierarchy tree root
+	RootItem = MakeShared<FHierarchyTreeItem>();
+	RootItem->Type = FHierarchyTreeItem::EItemType::Folder;
+
+	FTemplateString RootTemplate;
+	RootTemplate.Template = TEXT("");
+	RootItem->Path = RootTemplate;
+
+	PopulateHierarchyTree();
+
+	// Register a Slate timer that runs at a set frequency to evaluate all of the tokens in the tree view.
+	// This will automatically be unregistered when this window is destroyed.
+	constexpr float TimerFrequency = 1.0f;
+	RegisterActiveTimer(TimerFrequency, FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime) -> EActiveTimerReturnType
+		{
+			EvaluateHierarchyTokensRecursive(RootItem);
+			HierarchyTreeView->RequestTreeRefresh();
+
+			return EActiveTimerReturnType::Continue;
+		}));
+
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.Padding(16.0f)
+		.AutoHeight()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("HierarchyInstructions", "The following hierarchy will be created as defined by the shot type."))
+				.AutoWrapText(true)
+		]
+
+		+ SVerticalBox::Slot()
+		[
+			SNew(SBorder)
+				.BorderImage(FShotsEditorStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
+				.Padding(8.0f)
+				[
+					HierarchyTreeView.ToSharedRef()
+				]
+		];
+}
+
+void SCineAssemblyConfigWindow::PopulateHierarchyTree()
+{
+	HierarchyTreeItems.Empty();
+	HierarchyTreeItems.Add(RootItem);
+
+	auto AddItemsToTree = [this](TArray<FTemplateString>& ItemList, FHierarchyTreeItem::EItemType ItemType)
+		{
+			// Sort the list so that paths are added to the tree in the proper order
+			ItemList.Sort([](const FTemplateString& A, const FTemplateString& B) { return A.Template < B.Template; });
+
+			for (const FTemplateString& ItemName : ItemList)
+			{
+				const FString ParentPath = FPaths::GetPath(ItemName.Template);
+
+				// Walk the tree until we find an item whose path matches the parent path. The new tree item will be created as one of its children
+				TSharedPtr<FHierarchyTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, ParentPath);
+				if (ParentItem)
+				{
+					TSharedPtr<FHierarchyTreeItem> NewItem = MakeShared<FHierarchyTreeItem>();
+					NewItem->Type = ItemType;
+					NewItem->Path = ItemName;
+
+					if (ItemType == FHierarchyTreeItem::EItemType::Folder)
+					{
+						ParentItem->ChildFolders.Add(NewItem);
+					}
+					else
+					{
+						ParentItem->ChildAssets.Add(NewItem);
+					}
+				}
+			}
+		};
+
+	if (CineAssemblyToConfigure->BaseSchema)
+	{
+		TArray<FTemplateString> FolderTemplates;
+		FolderTemplates.Reserve(CineAssemblyToConfigure->BaseSchema->FoldersToCreate.Num());
+		Algo::Transform(CineAssemblyToConfigure->BaseSchema->FoldersToCreate, FolderTemplates, [](const FString& TemplateString)
+			{ 
+				FTemplateString FolderTemplate;
+				FolderTemplate.Template = TemplateString;
+				return FolderTemplate;
+			});
+
+		AddItemsToTree(FolderTemplates, FHierarchyTreeItem::EItemType::Folder);
+		AddItemsToTree(CineAssemblyToConfigure->SubAssemblyNames, FHierarchyTreeItem::EItemType::Asset);
+
+		EvaluateHierarchyTokensRecursive(RootItem);
+	}
+
+	HierarchyTreeView->RequestTreeRefresh();
+	ExpandTreeRecursive(RootItem);
+}
+
+void SCineAssemblyConfigWindow::EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem)
+{
+	UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+
+	// Evalaute the token template string for this tree item
+	FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(TreeItem->Path.Template, FNamingTokenFilterArgs({ UCineAssemblyNamingTokens::TokenNamespace }));
+	TreeItem->Path.Resolved = Result.EvaluatedText;
+
+	// Evaluate the tokens for all of the child assets, then resort them alphabetically based on the resolved paths
+	for (const TSharedPtr<FHierarchyTreeItem>& Asset : TreeItem->ChildAssets)
+	{
+		EvaluateHierarchyTokensRecursive(Asset);
+	}
+
+	TreeItem->ChildAssets.Sort([](const TSharedPtr<FHierarchyTreeItem>& A, const TSharedPtr<FHierarchyTreeItem>& B) { return A->Path.Resolved.ToString() < B->Path.Resolved.ToString(); });
+
+	// Evaluate the tokens for all of the child folders, then resort them alphabetically based on the resolved paths
+	for (const TSharedPtr<FHierarchyTreeItem>& Child : TreeItem->ChildFolders)
+	{
+		EvaluateHierarchyTokensRecursive(Child);
+	}
+
+	TreeItem->ChildFolders.Sort([](const TSharedPtr<FHierarchyTreeItem>& A, const TSharedPtr<FHierarchyTreeItem>& B) { return A->Path.Resolved.ToString() < B->Path.Resolved.ToString(); });
+}
+
+void SCineAssemblyConfigWindow::ExpandTreeRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem) const
+{
+	if (HierarchyTreeView)
+	{
+		HierarchyTreeView->SetItemExpansion(TreeItem, true);
+	}
+
+	for (const TSharedPtr<FHierarchyTreeItem>& ChildItem : TreeItem->ChildFolders)
+	{
+		ExpandTreeRecursive(ChildItem);
+	}
+}
+
+TSharedPtr<FHierarchyTreeItem> SCineAssemblyConfigWindow::FindItemAtPathRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem, const FString& Path) const
+{
+	if (TreeItem->Path.Template.Equals(Path))
+	{
+		return TreeItem;
+	}
+
+	for (const TSharedPtr<FHierarchyTreeItem>& Child : TreeItem->ChildFolders)
+	{
+		if (const TSharedPtr<FHierarchyTreeItem>& ItemAtPath = FindItemAtPathRecursive(Child, Path))
+		{
+			return ItemAtPath;
+		}
+	}
+
+	return nullptr;
+}
+
+TSharedRef<ITableRow> SCineAssemblyConfigWindow::OnGenerateTreeRow(TSharedPtr<FHierarchyTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable)
+{
+	TSharedPtr<SImage> Icon = SNew(SImage);
+
+	if (TreeItem->Type == FHierarchyTreeItem::EItemType::Folder)
+	{
+		Icon->SetImage(FShotsEditorStyle::Get().GetBrush("Icons.Folder"));
+		Icon->SetColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"));
+	}
+	else
+	{
+		Icon->SetImage(FShotsEditorStyle::Get().GetBrush("Icons.Sequencer"));
+		Icon->SetColorAndOpacity(FLinearColor::White);
+	}
+
+	return SNew(STableRow<TSharedPtr<FHierarchyTreeItem>>, OwnerTable)
+		.Padding(FMargin(8.0f, 2.0f, 8.0f, 0.0f))
+		.Content()
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+				[
+					Icon.ToSharedRef()
+				]
+
+			+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+						.Text_Lambda([this, TreeItem]() -> FText
+							{
+								return (TreeItem == RootItem) ? LOCTEXT("RootPathName", "Root Folder") : FText::FromString(FPaths::GetPathLeaf(TreeItem->Path.Resolved.ToString()));
+							})
+				]
+		];
+}
+
+void SCineAssemblyConfigWindow::OnGetChildren(TSharedPtr<FHierarchyTreeItem> TreeItem, TArray<TSharedPtr<FHierarchyTreeItem>>& OutNodes)
+{
+	// Display all of the child assets first, followed by all of the child folders
+	OutNodes.Append(TreeItem->ChildAssets);
+	OutNodes.Append(TreeItem->ChildFolders);
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeNotesWidget()

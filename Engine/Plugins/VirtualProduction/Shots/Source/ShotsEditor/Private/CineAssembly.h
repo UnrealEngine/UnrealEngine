@@ -100,6 +100,10 @@ public:
 	UPROPERTY()
 	TArray<FTemplateString> SubAssemblyNames;
 
+	/** Array of template names (possibly containing tokens), based on the schema, used to create folders for this assembly */
+	UPROPERTY()
+	TArray<FTemplateString> DefaultFolderNames;
+
 	/** Array of Subsequence Sections created based on the schema */
 	UPROPERTY()
 	TArray<TObjectPtr<UMovieSceneSubSection>> SubAssemblies;
