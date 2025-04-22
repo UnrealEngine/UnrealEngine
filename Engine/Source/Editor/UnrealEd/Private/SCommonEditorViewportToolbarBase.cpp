@@ -383,8 +383,6 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 			FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 			{
-				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
-				
 				// Camera Menu
 				RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
 				
@@ -456,6 +454,8 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 				}
 				
 				RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
+				
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 					
 				RightSection.AddDynamicEntry("LegacyOptionsMenu", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
 				{
