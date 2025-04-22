@@ -100,13 +100,33 @@ void JoinedToGroup(const FIPv4Endpoint& UnicastEndpoint, const FIPv4Endpoint& Mu
 #endif
 }
 
+/**
+ * Makes the Multicast Endpoint to use per the opentrackio spec.
+ * Source Number will be clamped to 1..200 per opentrackio.org.
+ * 
+ * @param InSourceNumber  OpenTrackIO Source Number to encode into the fourth octet.
+ * @param InPortNumber    UDP multicast port number.
+ *
+ * @return FIPv4Endpoint  The multicast address (235.135.1.<SourceNumber>:<PortNumber>).
+ */
+FIPv4Endpoint MakeMulticastAddressFromSourceNumber(uint8 InSourceNumber, uint16 InPortNumber = 55555)
+{
+	const uint8 SourceNumber = FMath::Clamp(InSourceNumber, 1, 200);
+	return FIPv4Endpoint(FIPv4Address(235, 135, 1, SourceNumber), InPortNumber);
+}
+
 }
 
 FLiveLinkOpenTrackIOSource::FLiveLinkOpenTrackIOSource(FLiveLinkOpenTrackIOConnectionSettings InConnectionSettings)
 	: ConnectionSettings(MoveTemp(InConnectionSettings))
 {
 	SourceType = LOCTEXT("SourceType_OpenTrackIO", "OpenTrack I/O");
-	SourceMachineName = LOCTEXT("LocalMachine", "Local");
+
+	SourceMachineName = FText::Format(
+		LOCTEXT("SourceNumber", "Source # {0}"),
+		ConnectionSettings.SourceNumber
+	);
+
 	SourceStatus = LOCTEXT("Startup", "Waiting for startup...");
 	DeferredStartDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveLinkOpenTrackIOSource::Start);
 }
@@ -200,12 +220,9 @@ void FLiveLinkOpenTrackIOSource::ParseEndpointFromSourceSettings()
 	using namespace UE::LiveLinkOpenTrackIO::Private; 
 	if (TOptional<FIPv4Endpoint> InUniEndpoint = ParseEndpoint(SavedSourceSettings->UnicastEndpoint))
 	{
-		if (TOptional<FIPv4Endpoint> InMultiEndpoint = ParseEndpoint(SavedSourceSettings->MulticastEndpoint))
-		{
-			UnicastEndpoint = *InUniEndpoint;
-			MulticastEndpoint = *InMultiEndpoint;
-			ConnectionState = ELiveLinkOpenTrackIOState::EndpointsReady;
-		}
+		UnicastEndpoint = *InUniEndpoint;
+		MulticastEndpoint = MakeMulticastAddressFromSourceNumber(ConnectionSettings.SourceNumber, SavedSourceSettings->MulticastPort);
+		ConnectionState = ELiveLinkOpenTrackIOState::EndpointsReady;
 	}
 }
 
@@ -251,7 +268,7 @@ void FLiveLinkOpenTrackIOSource::OnSettingsChanged(ULiveLinkSourceSettings* Sett
 			const FName PropertyName = Property->GetFName();
 			const FName MemberPropertyName = MemberProperty->GetFName();
 			if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, UnicastEndpoint)
-				|| PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, MulticastEndpoint))
+				|| PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkOpenTrackIOSourceSettings, MulticastPort))
 			{
 				/** Start the reset process. */
 				ResetSockets();
@@ -397,7 +414,7 @@ bool FLiveLinkOpenTrackIOSource::OpenSockets()
 		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("OpenTrackIO unicast socket socket bound to '%s'."), *IpPortStr);
 
 		AsyncTask(ENamedThreads::GameThread, [IpPortStr, this]() {
-			SourceMachineName = FText::Format(FTextFormat(LOCTEXT("LocalMachineWithIP", "Local ({0})")), {FText::FromString(IpPortStr)});
+
 			if (IsValid(SavedSourceSettings))
 			{
 				SavedSourceSettings->AssignedUnicastEndpoint = IpPortStr;

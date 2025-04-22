@@ -12,15 +12,12 @@ class LIVELINKOPENTRACKIO_API ULiveLinkOpenTrackIOSourceSettings : public ULiveL
 
 public:
 	/**
-	 * The IP endpoint to send multicast packets to.
+	 * The Multicast port to receive packets on.
 	 *
-	 * The format is IP_ADDRESS:PORT_NUMBER.
-	 * The multicast IP address must be in the range 224.0.0.0 to 239.255.255.255.
-	 *
-	 * The default value is 235.135.1.14:55555 per OpenTrackIO specifications.
+	 * The default value 55555 per OpenTrackIO specifications.
 	 */
 	UPROPERTY(EditAnywhere, Category=Transport)
-	FString MulticastEndpoint = TEXT("235.135.1.14:55555");
+	uint16 MulticastPort = 55555;
 
 	/**
 	 * The IP endpoint to listen to and send packets from.  
