@@ -1024,7 +1024,7 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
          currentLine = handler.currentLine
       }
 
-      if (!newValue) {
+      if (!newValue.trim()) {
 
          logListKey++;
 
