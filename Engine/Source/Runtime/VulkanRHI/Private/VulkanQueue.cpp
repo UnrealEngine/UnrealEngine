@@ -197,6 +197,8 @@ void FVulkanQueue::SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkS
 
 	for (FVulkanPayload* Payload : Payloads)
 	{
+		Payload->PreExecute();
+
 #if RHI_NEW_GPU_PROFILER
 		if (Payload->EndFrameEvent.IsSet())
 		{

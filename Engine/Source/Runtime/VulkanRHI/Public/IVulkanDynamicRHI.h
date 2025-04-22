@@ -30,6 +30,12 @@ struct FVulkanRHIExternalImageDeleteCallbackInfo
 	void (*Function)(void* UserData) = nullptr;
 };
 
+enum class EVulkanRHIRunOnQueueType
+{
+	Graphics = 0,
+	Transfer,
+};
+
 struct IVulkanDynamicRHI : public FDynamicRHI
 {
 	virtual ERHIInterfaceType GetInterfaceType() const override { return ERHIInterfaceType::Vulkan; }
@@ -91,6 +97,9 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 
 	static VULKANRHI_API void AddEnabledInstanceExtensionsAndLayers(TArrayView<const ANSICHAR* const> InInstanceExtensions, TArrayView<const ANSICHAR* const> InInstanceLayers);
 	static VULKANRHI_API void AddEnabledDeviceExtensionsAndLayers(TArrayView<const ANSICHAR* const> InDeviceExtensions, TArrayView<const ANSICHAR* const> InDeviceLayers);
+
+	// Runs code on SubmissionThread with access to VkQueue.  Useful for plugins. 
+	virtual void RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunction<void(VkQueue)>&& CodeToRun, bool bWaitForSubmission) = 0;
 };
 
 inline IVulkanDynamicRHI* GetIVulkanDynamicRHI()

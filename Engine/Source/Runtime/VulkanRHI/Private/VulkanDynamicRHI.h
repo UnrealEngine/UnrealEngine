@@ -324,6 +324,9 @@ public:
 		return ApiVersion;
 	}
 
+	// Runs code on SubmissionThread with access to VkQueue.  Useful for plugins. 
+	virtual void RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunction<void(VkQueue)>&& CodeToRun, bool bWaitForSubmission) final override;
+
 public:
 	static void SavePipelineCache();
 

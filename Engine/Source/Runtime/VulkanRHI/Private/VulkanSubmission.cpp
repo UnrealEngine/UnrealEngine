@@ -559,6 +559,7 @@ void FVulkanDynamicRHI::RHIBlockUntilGPUIdle()
 	}
 }
 
+
 // Resolve any pending actions and delete the payload
 void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 {
@@ -676,4 +677,54 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	Payload->SyncPoints.Empty();
 
 	delete Payload;
+}
+
+void FVulkanPayload::PreExecute()
+{
+	if (PreExecuteCallback)
+	{
+		PreExecuteCallback(Queue.GetHandle());
+	}
+}
+
+void FVulkanDynamicRHI::RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunction<void(VkQueue)>&& CodeToRun, bool bWaitForSubmission)
+{
+	FGraphEventRef SubmissionEvent;
+
+	FVulkanQueue* Queue = nullptr;
+	switch (QueueType)
+	{
+	case EVulkanRHIRunOnQueueType::Graphics:
+		Queue = Device->GetQueue(EVulkanQueueType::Graphics);
+		break;
+	case EVulkanRHIRunOnQueueType::Transfer:
+		Queue = Device->GetQueue(EVulkanQueueType::Transfer);
+		break;
+	default:
+		checkf(false, TEXT("Unknown EVulkanRHIRunOnQueueType, skipping call."));
+		return;
+	}
+
+	FVulkanPlatformCommandList* Payloads = new FVulkanPlatformCommandList;
+	FVulkanPayload* Payload = new FVulkanPayload(*Queue);
+	Payloads->Add(Payload);
+
+	Payload->PreExecuteCallback = MoveTemp(CodeToRun);
+
+	if (bWaitForSubmission)
+	{
+		SubmissionEvent = FGraphEvent::CreateGraphEvent();
+		Payload->SubmissionEvents.Add(SubmissionEvent);
+	}
+
+	PendingPayloadsForSubmission.Enqueue(Payloads);
+	KickSubmissionThread();
+
+	// Use this opportunity to pump the interrupt queue
+	ProcessInterruptQueueUntil(nullptr);
+
+	if (SubmissionEvent && !SubmissionEvent->IsComplete())
+	{
+		SubmissionEvent->Wait();
+	}
 }

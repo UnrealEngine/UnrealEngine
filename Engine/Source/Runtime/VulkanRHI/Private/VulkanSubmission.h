@@ -45,6 +45,8 @@ public:
 
 protected:
 
+	void PreExecute();
+
 	FVulkanQueue& Queue;
 	TArray<VkPipelineStageFlags> WaitFlags;  // flags that match 1:1 with WaitSemaphores
 	TArray<VulkanRHI::FSemaphore*> WaitSemaphores; // wait before command buffers
@@ -63,6 +65,9 @@ protected:
 
 	// Queries used in the command lists of this payload
 	TStaticArray<TArray<FVulkanQueryPool*>, (int32)EVulkanQueryPoolType::Count> QueryPools;
+
+	// Used by RHIRunOnQueue
+	TFunction<void(VkQueue)> PreExecuteCallback;
 
 #if WITH_RHI_BREADCRUMBS
 	FRHIBreadcrumbRange BreadcrumbRange{};
