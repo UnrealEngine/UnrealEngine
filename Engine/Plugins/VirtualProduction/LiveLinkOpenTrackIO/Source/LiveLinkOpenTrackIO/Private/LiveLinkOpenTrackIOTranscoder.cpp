@@ -70,7 +70,20 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 	FTransform FinalTransform; 
 	for (const FLiveLinkOpenTrackIOTransform& Transform : Data.Transforms)
 	{
-		FinalTransform *= Transform.GetTransform();
+		FinalTransform *= Transform.ToUnrealTransform();
+	}
+
+	// Apply entrance pupil offset as a final transform in the forward direction.
+	{
+		const FLiveLinkOpenTrackIO_XYZ EntrancePupilAsXYZ(0, Data.Lens.EntrancePupilOffset, 0);
+
+		const FTransform PupilOffset(
+			FQuat::Identity,
+			EntrancePupilAsXYZ.ToUnrealTranslation(),
+			FVector(1, 1, 1)
+		);
+
+		FinalTransform *= PupilOffset;
 	}
 
 	FQualifiedFrameTime SampleTC;
