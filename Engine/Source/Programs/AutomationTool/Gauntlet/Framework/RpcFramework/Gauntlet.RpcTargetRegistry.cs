@@ -579,7 +579,13 @@ namespace Gauntlet
 
 		private void ReleaseUnmanagedResources()
 		{
-			RpcExecutor.Instance?.ShutdownListenThread();
+			if (RpcExecutor.Instance != null)
+			{
+				Log.Verbose("Cleaning RPC executor instance");
+				RpcExecutor.Instance.ShutdownListenThread();
+				RpcExecutor.Instance.ClearIncomingMessageQueue();
+				RpcExecutor.Instance.ClearMessageDelegates();
+			}
 			RpcTargets.Clear();
 			
 			EditorTarget = null;

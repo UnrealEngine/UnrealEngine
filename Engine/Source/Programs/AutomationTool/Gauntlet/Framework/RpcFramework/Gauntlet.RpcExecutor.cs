@@ -365,6 +365,11 @@ namespace Gauntlet
 			}
 		}
 
+		public void ClearMessageDelegates()
+		{
+			MessageDelegates.Clear();
+		}
+
 		/// <summary>
 		/// Checks a single message for matches against a list of message filters to see if it matches any of them.
 		/// </summary>
