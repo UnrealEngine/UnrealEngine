@@ -546,6 +546,8 @@ FDelayedAutoRegisterHelper SAssetView::ToolBarMenuExtensionRegistration(
 		{
 			FToolMenuSection& SortSection = ToolBarMenu->FindOrAddSection("Sort");
 			SortSection.InsertPosition = FToolMenuInsert("Search", EToolMenuInsertType::After);
+			SortSection.ResizeParams.Wrapping.Allow = true;
+			SortSection.ResizeParams.Wrapping.Priority = 10;
 
 			SortSection.AddDynamicEntry(
 				"Sort",

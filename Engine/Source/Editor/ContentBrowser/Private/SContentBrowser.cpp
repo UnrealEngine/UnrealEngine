@@ -172,6 +172,24 @@ struct FSlateBrush;
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
+namespace UE::Editor::ContentBrowser::Private
+{
+	// Find and return the slot index containing a widget with the given tag. Will return INDEX_NONE if not found.
+	static int32 FindSlotByWidgetTag(const TSharedRef<SSplitter>& InSplitter, const FName InTag)
+	{
+		for (int32 SlotIndex = 0; SlotIndex < InSplitter->GetChildren()->Num(); ++SlotIndex)
+		{
+			TSharedRef<SWidget> WidgetInSlot = InSplitter->SlotAt(SlotIndex).GetWidget();
+			if (WidgetInSlot->GetTag() == InTag)
+			{
+				return SlotIndex;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+}
+
 const FString SContentBrowser::SettingsIniSection = TEXT("ContentBrowser");
 
 class SContentBrowser::FCollectionSource
@@ -673,92 +691,105 @@ void SContentBrowser::OnFilterBarLayoutChanging(EFilterBarLayout NewLayout)
 {
 	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
 	{
+		using namespace UE::ContentBrowser::Private;
+		
+		// Identify filter view locations by widget tag, so we don't assume slot index
+		static FName HorizontalFilterViewTagName = "HorizontalFilterView";
+		static FName VerticalFilterViewTagName = "VerticalFilterView";
+	
 		if (NewLayout == EFilterBarLayout::Horizontal)
 		{
-			LegacyContentSourceWidgets->AssetViewBorder->SetContent(
-
-				SNew(SVerticalBox)
-
-				+ SVerticalBox::Slot()
-				.Padding(0.0f)
-				.AutoHeight()
-				[
-					LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()
-				]
-
-				+ SVerticalBox::Slot()
-				.FillHeight(1.0f)
-				.Padding(0, 0)
-				[
-					LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef()
-				]
-			);
+			const int32 FoundVerticalFilterViewSlotIndex = UE::Editor::ContentBrowser::Private::FindSlotByWidgetTag(
+				LegacyContentSourceWidgets->PathAssetSplitterPtr.ToSharedRef(),
+				VerticalFilterViewTagName);
+			
+			// Remove from Vertical layout (if needed)
+			if (FoundVerticalFilterViewSlotIndex != INDEX_NONE)
+			{
+				LegacyContentSourceWidgets->PathAssetSplitterPtr->RemoveAt(FoundVerticalFilterViewSlotIndex);
+			}
 		}
 		else
 		{
-			LegacyContentSourceWidgets->AssetViewBorder->SetContent(
+			const int32 HorizontalFilterViewSlotIndex = UE::Editor::ContentBrowser::Private::FindSlotByWidgetTag(
+				LegacyContentSourceWidgets->PathAssetSplitterPtr.ToSharedRef(),
+				HorizontalFilterViewTagName);
 
-				SNew(SSplitter)
-				.PhysicalSplitterHandleSize(2.0f)
+			// Remove from Horizontal layout (if needed)
+			if (HorizontalFilterViewSlotIndex != INDEX_NONE)
+			{
+				LegacyContentSourceWidgets->PathAssetSplitterPtr->RemoveAt(HorizontalFilterViewSlotIndex);
+			}
 
-				/* Filters in an SScrollBox */
-				+ SSplitter::Slot()
-				.MinSize(95.f)
-				.Resizable(true)
-				.SizeRule(SSplitter::SizeToContent)
-				.OnSlotResized(this, &SContentBrowser::OnFilterBoxColumnResized)
+			// This can differ to the desired index, depending on widget state
+			const int32 FoundVerticalFilterViewSlotIndex = UE::Editor::ContentBrowser::Private::FindSlotByWidgetTag(
+				LegacyContentSourceWidgets->PathAssetSplitterPtr.ToSharedRef(),
+				VerticalFilterViewTagName);
+
+			// Check for Existing
+			if (FoundVerticalFilterViewSlotIndex != INDEX_NONE)
+			{
+				LegacyContentSourceWidgets->PathAssetSplitterPtr->RemoveAt(FoundVerticalFilterViewSlotIndex);
+			}
+
+			constexpr int32 DesiredVerticalFilterViewSlotIndex = 1;
+
+			LegacyContentSourceWidgets->PathAssetSplitterPtr->AddSlot(DesiredVerticalFilterViewSlotIndex)
+			.MinSize(95.0f)
+			.Resizable(true)
+			.SizeRule(SSplitter::SizeToContent)
+			.OnSlotResized(this, &SContentBrowser::OnFilterBoxColumnResized)
+			[
+				// Vertical Filter View
+				SNew(SBox)
+				.Tag(VerticalFilterViewTagName)
+				.WidthOverride(this, &SContentBrowser::GetFilterViewBoxWidthOverride)
+				// Don't take up space when there are no filters
+				.Visibility_Lambda([this]
+				{
+					return LegacyContentSourceWidgets->FilterListPtr->HasAnyFilters() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
 				[
-					SNew(SBox)
-					.WidthOverride(this, &SContentBrowser::GetFilterViewBoxWidthOverride)
-					// Don't take up space when there are no filters
-					.Visibility_Lambda([this]
-					{
-						return LegacyContentSourceWidgets->FilterListPtr->HasAnyFilters() ? EVisibility::Visible : EVisibility::Collapsed;
-					})
+					SNew(SVerticalBox)
+
+					// Header
+					+ SVerticalBox::Slot()
+					.Padding(0.0f, 2.0f)
+					.AutoHeight()
 					[
-						SNew(SVerticalBox)
-
-						// Header
-						+ SVerticalBox::Slot()
-						.Padding(0.0f, 2.0f)
-						.AutoHeight()
+						SNew(SBorder)
+						.BorderImage(FContentBrowserStyle::Get().GetBrush("ContentBrowser.VerticalFilterViewHeaderBrush"))
+						.Padding(FContentBrowserStyle::Get().GetMargin("ContentBrowser.VerticalFilterViewHeaderPadding"))
+						.Content()
 						[
-
-							SNew(SBorder)
-							.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-							.Padding(FMargin(8.0f, 6.0f))
-							.Content()
+							// Enforce widget height
+							SNew(SBox)
+							.HeightOverride(FContentBrowserStyle::Get().GetFloat("ContentBrowser.VerticalFilterViewHeaderTextHeight"))
+							.Padding(0)
+							.VAlign(VAlign_Center)
 							[
 								SNew(STextBlock)
 								.Text(LOCTEXT("FilterListVerticalHeader", "Filters"))
 								.TextStyle(FAppStyle::Get(), "ButtonText")
-								.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+								.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))	
 							]
 						]
+					]
 
-						// Filter List
-						+ SVerticalBox::Slot()
+					// Filter List
+					+ SVerticalBox::Slot()
+					.Padding(0.0f)
+					.FillHeight(1.0f)
+					[
+						SNew(SBorder)
+						.BorderImage(FContentBrowserStyle::Get().GetBrush("ContentBrowser.VerticalFilterViewBodyBrush"))
 						.Padding(0.0f)
-						.FillHeight(1.0f)
 						[
-							LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()
+							LegacyContentSourceWidgets->FilterListPtr.ToSharedRef()	
 						]
 					]
 				]
-
-				+ SSplitter::Slot()
-				.Value(0.88f)
-				[
-					SNew(SVerticalBox)
-
-					+ SVerticalBox::Slot()
-					.FillHeight(1.0f)
-					.Padding(0, 0)
-					[
-						LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef()
-					]
-				]
-			);
+			];
 		}
 	}
 	else
@@ -980,7 +1011,17 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 
 	LegacyContentSourceWidgets->AssetViewBorder = SNew(SBorder)
 			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-			.Padding(AssetViewPadding);
+			.Padding(AssetViewPadding)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				.Padding(0, 0)
+				[
+					LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef()
+				]
+			];
 
 	return LegacyContentSourceWidgets->AssetViewBorder.ToSharedRef();
 }
@@ -3544,8 +3585,8 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 									+ SHorizontalBox::Slot()
 									.AutoWidth()
 									.HAlign(HAlign_Right)
-									.VAlign(VAlign_Center)
-									.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+									.VAlign(VAlign_Top)
+									.Padding(5.0f, 4.0f, 0.0f, 0.0f)
 									[
 										ViewOptions
 									]
