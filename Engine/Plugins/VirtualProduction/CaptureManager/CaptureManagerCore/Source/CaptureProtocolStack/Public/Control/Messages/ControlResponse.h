@@ -213,44 +213,28 @@ private:
 	TArray<FTakeObject> Takes;
 };
 
-class CAPTUREPROTOCOLSTACK_API FGetStreamingSubjectsResponse final : public FControlResponse
-{
-public:
-	
-	struct FAnimationMetadata
-	{
-		FString Type;
-		uint16 Version;
-		TArray<FString> Controls;
-	};
-	
-	struct FSubject
-	{
-		FString Id;
-		FString Name;
-		FAnimationMetadata AnimationMetadata;
-	};
-	
-	FGetStreamingSubjectsResponse();
-
-	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
-
-	const TArray<FSubject>& GetSubjects() const;
-
-private:
-	
-	TArray<FSubject> Subjects;
-	
-	TProtocolResult<void> CreateSubject(const TSharedPtr<FJsonObject>& InSubjectObject, FSubject& OutSubject) const;
-	TProtocolResult<void> CreateAnimationMetadata(const TSharedPtr<FJsonObject>& InAnimationObject, FAnimationMetadata& OutAnimationMetadata) const;
-};
-
 class CAPTUREPROTOCOLSTACK_API FStartStreamingResponse final : public FControlResponse
 {
 public:
 
+	struct FSubjectObject
+	{
+		FString Id;
+		FString Name;
+		TArray<FString> Controls;
+	};
+
 	FStartStreamingResponse();
-	
+
+	virtual TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+
+	const TArray<FSubjectObject>& GetSubjects() const;
+
+private:
+
+	TArray<FSubjectObject> Subjects;
+
+	TProtocolResult<void> CreateSubjectObject(const TSharedPtr<FJsonObject>& InSubjectObject, FSubjectObject& OutSubject) const;
 };
 
 class CAPTUREPROTOCOLSTACK_API FStopStreamingResponse final : public FControlResponse

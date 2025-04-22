@@ -47,11 +47,6 @@ void UMetaHumanNetworkLiveLinkSourceSettings::SetPort(const uint16 InPort)
 	Port = InPort;
 }
 
-void UMetaHumanNetworkLiveLinkSourceSettings::SetSubjectName(const FString& InSubjectName)
-{
-	SubjectName = InSubjectName;
-}
-
 bool UMetaHumanNetworkLiveLinkSourceSettings::RequestConnect()
 {
 	check(Source);
@@ -82,11 +77,6 @@ const FString& UMetaHumanNetworkLiveLinkSourceSettings::GetAddress() const
 const uint16 UMetaHumanNetworkLiveLinkSourceSettings::GetPort() const
 {
 	return Port;
-}
-
-const FString& UMetaHumanNetworkLiveLinkSourceSettings::GetSubjectName() const
-{
-	return SubjectName;
 }
 
 void UMetaHumanNetworkLiveLinkSourceSettings::UpdateConnectionString()

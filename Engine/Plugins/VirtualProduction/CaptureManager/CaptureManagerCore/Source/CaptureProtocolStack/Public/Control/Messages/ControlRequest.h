@@ -152,34 +152,19 @@ private:
 	TArray<FString> Names;
 };
 
-class CAPTUREPROTOCOLSTACK_API FGetStreamingSubjectsRequest final : public FControlRequest
-{
-public:
-	using ResponseType = FGetStreamingSubjectsResponse;
-
-	FGetStreamingSubjectsRequest();
-};
-
 class CAPTUREPROTOCOLSTACK_API FStartStreamingRequest final : public FControlRequest
 {
 public:
-
-	struct FSubject
-	{
-		FString Id;
-		TOptional<FString> Name;
-	};
 	
 	using ResponseType = FStartStreamingResponse;
 
-	FStartStreamingRequest(uint16 InStreamPort, TArray<FSubject> InSubjects);
+	FStartStreamingRequest(uint16 InStreamPort);
 
 	virtual TSharedPtr<FJsonObject> GetBody() const override;
 	
 private:
 	
 	uint16 StreamPort;
-	TArray<FSubject> Subjects;
 };
 
 class CAPTUREPROTOCOLSTACK_API FStopStreamingRequest final : public FControlRequest
@@ -188,12 +173,7 @@ public:
 
 	using ResponseType = FStopStreamingResponse;
 
-	FStopStreamingRequest(TOptional<TArray<FString>> InSubjectIds = TOptional<TArray<FString>>());
-	
-	virtual TSharedPtr<FJsonObject> GetBody() const override;
-	
-private:
-	TOptional<TArray<FString>> SubjectIds;
+	FStopStreamingRequest();
 };
 
 }

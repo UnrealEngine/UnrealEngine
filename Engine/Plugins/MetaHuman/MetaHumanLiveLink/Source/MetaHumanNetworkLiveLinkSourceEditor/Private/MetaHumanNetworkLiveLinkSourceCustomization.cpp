@@ -96,32 +96,6 @@ void FMetaHumanNetworkLiveLinkSourceCustomization::CustomizeDetails(IDetailLayou
 	[
 		PortEntryBox.ToSharedRef()
 	];
-
-	SubjectNameTextBox = SNew(SEditableTextBox)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.Text_Lambda([Settings]
-		{
-			return FText::FromString(Settings->GetSubjectName());
-		})
-		.OnTextChanged_Lambda([this, Settings](const FText& InSubjectName)
-		{
-			Settings->SetSubjectName(InSubjectName.ToString());
-			Validate(Settings);
-		});
-
-	const FText SubjectNameLabel = LOCTEXT("SubjectName", "Subject Name");
-	CategoryBuilder.AddCustomRow(SubjectNameLabel)
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Font(IDetailLayoutBuilder::GetDetailFont())
-		.ToolTipText(LOCTEXT("SubjectNameTooltip", "The subject name to assign to this animation stream."))
-		.Text(SubjectNameLabel)
-	]
-	.ValueContent()
-	[
-		SubjectNameTextBox.ToSharedRef()
-	];
 	
 	ButtonTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("ButtonText");
 	ButtonTextStyle.SetFont(IDetailLayoutBuilder::GetDetailFont());

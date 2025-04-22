@@ -295,14 +295,13 @@ TProtocolResult<void> FGetTakeMetadataResponse::CreateFileObject(const TSharedPt
 
 	return ResultOk;
 }
-
-FGetStreamingSubjectsResponse::FGetStreamingSubjectsResponse()
-	: FControlResponse(CPS::AddressPaths::GGetStreamingSubjects)
-{
 	
+FStartStreamingResponse::FStartStreamingResponse()
+	: FControlResponse(CPS::AddressPaths::GStartStreaming)
+{
 }
 
-TProtocolResult<void> FGetStreamingSubjectsResponse::Parse(TSharedPtr<FJsonObject> InBody)
+TProtocolResult<void> FStartStreamingResponse::Parse(TSharedPtr<FJsonObject> InBody)
 {
 	const TArray<TSharedPtr<FJsonValue>>* SubjectsJson;
 	CHECK_PARSE(FJsonUtility::ParseArray(InBody, CPS::Properties::GSubjects, SubjectsJson));
@@ -311,52 +310,32 @@ TProtocolResult<void> FGetStreamingSubjectsResponse::Parse(TSharedPtr<FJsonObjec
 	{
 		const TSharedPtr<FJsonObject>& SubjectJsonObject = SubjectJson->AsObject();
 
-		FSubject Subject;
-		CHECK_PARSE(CreateSubject(SubjectJsonObject, Subject));
+		FSubjectObject Subject;
+		CHECK_PARSE(CreateSubjectObject(SubjectJsonObject, Subject));
 		Subjects.Add(MoveTemp(Subject));
 	}
 
 	return ResultOk;
 }
 
-const TArray<FGetStreamingSubjectsResponse::FSubject>& FGetStreamingSubjectsResponse::GetSubjects() const
+const TArray<FStartStreamingResponse::FSubjectObject>& FStartStreamingResponse::GetSubjects() const
 {
 	return Subjects;
 }
 
-TProtocolResult<void> FGetStreamingSubjectsResponse::CreateSubject(const TSharedPtr<FJsonObject>& InSubjectObject, FSubject& OutSubject) const
+TProtocolResult<void> FStartStreamingResponse::CreateSubjectObject(const TSharedPtr<FJsonObject>& InSubjectObject, FSubjectObject& OutSubject) const
 {
 	CHECK_PARSE(FJsonUtility::ParseString(InSubjectObject, CPS::Properties::GId, OutSubject.Id))
 	CHECK_PARSE(FJsonUtility::ParseString(InSubjectObject, CPS::Properties::GName, OutSubject.Name))
 
-	const TSharedPtr<FJsonObject>* AnimationMetadataObject;
-	CHECK_PARSE(FJsonUtility::ParseObject(InSubjectObject, CPS::Properties::GAnimationMetadata, AnimationMetadataObject));
-	
-	FAnimationMetadata AnimationMetadata;
-	CHECK_PARSE(CreateAnimationMetadata(*AnimationMetadataObject, AnimationMetadata))
-	OutSubject.AnimationMetadata = MoveTemp(AnimationMetadata);
-
-	return ResultOk;
-}
-
-TProtocolResult<void> FGetStreamingSubjectsResponse::CreateAnimationMetadata(const TSharedPtr<FJsonObject>& InAnimationObject, FAnimationMetadata& OutAnimation) const
-{
-	CHECK_PARSE(FJsonUtility::ParseString(InAnimationObject, CPS::Properties::GType, OutAnimation.Type))
-	CHECK_PARSE(FJsonUtility::ParseNumber(InAnimationObject, CPS::Properties::GVersion, OutAnimation.Version))
-	
 	const TArray<TSharedPtr<FJsonValue>>* ControlsJson;
-	CHECK_PARSE(FJsonUtility::ParseArray(InAnimationObject, CPS::Properties::GControls, ControlsJson))
+	CHECK_PARSE(FJsonUtility::ParseArray(InSubjectObject, CPS::Properties::GControls, ControlsJson))
 	for (const TSharedPtr<FJsonValue>& ControlJson : *ControlsJson)
 	{
-		OutAnimation.Controls.Add(ControlJson->AsString());
+		OutSubject.Controls.Add(ControlJson->AsString());
 	}
 
 	return ResultOk;
-}
-
-FStartStreamingResponse::FStartStreamingResponse()
-	: FControlResponse(CPS::AddressPaths::GStartStreaming)
-{
 }
 
 FStopStreamingResponse::FStopStreamingResponse()

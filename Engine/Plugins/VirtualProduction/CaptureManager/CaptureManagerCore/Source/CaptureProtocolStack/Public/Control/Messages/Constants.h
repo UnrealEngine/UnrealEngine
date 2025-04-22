@@ -24,7 +24,6 @@ extern CAPTUREPROTOCOLSTACK_API const TCHAR* GExportTakeVideoFrame;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GExportCameraFeedFrame;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GPauseExport;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GCancelExport;
-extern CAPTUREPROTOCOLSTACK_API const TCHAR* GGetStreamingSubjects;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GStartStreaming;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GStopStreaming;
 
@@ -66,7 +65,6 @@ extern CAPTUREPROTOCOLSTACK_API const TCHAR* GFiles;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GName;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GOffset;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GStreamPort;
-extern CAPTUREPROTOCOLSTACK_API const TCHAR* GSubjectIds;
 
 
 // Responses
@@ -94,8 +92,6 @@ extern CAPTUREPROTOCOLSTACK_API const TCHAR* GSampleRate;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GBitsPerChannel;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GSubjects;
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GControls;
-extern CAPTUREPROTOCOLSTACK_API const TCHAR* GVersion;
-extern CAPTUREPROTOCOLSTACK_API const TCHAR* GAnimationMetadata;
 
 // Platform Specific: iOS
 extern CAPTUREPROTOCOLSTACK_API const TCHAR* GTotalCapacity;

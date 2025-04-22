@@ -50,8 +50,6 @@ private:
 		Connected = 2
 	};
 
-	FString CustomSubjectName;
-
 	/** The current status of the network live link source **/
 	EStatus Status;
 
@@ -70,8 +68,9 @@ private:
 	/** The GUID of the Live Link Source */
 	FGuid SourceGuid;
 
-	TSharedPtr<FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject> RemoteSubject;
-	
+	/** The remote subjects provided by the control server **/
+	FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects RemoteSubjects;
+
 	/** The socket used for receiving multicast UDP packets **/
 	TUniquePtr<FSocket, FSocketDeleter> UdpSocket;
 
@@ -81,13 +80,11 @@ private:
 	bool InitUdpReceiver();
 	
 	void OnDataReceived(const FArrayReaderPtr& InPayload, const FIPv4Endpoint& InEndpoint);
-	const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject OnSelectRemoteSubject(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects);
-	void OnStreamingStarted(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubject& InRemoteSubject);
+	void OnRemoteSubjectsReceived(const FMetaHumanNetworkLiveLinkSourceControl::FRemoteSubjects& InRemoteSubjects);
 	
 	void ProcessPacket(const FMetaHumanNetworkLiveLinkSourcePacket &InPacket);
 	void PopulatePropertyValues(const TArray<uint16>& InControlValues, TArray<float>& OutPropertyValues);
 
-	TArray<FLiveLinkSubjectKey> GetSubjects() const;
 	void SubjectAdded(FLiveLinkSubjectKey InSubjectKey);
 
 	void PushStaticData(const FLiveLinkSubjectKey &InSubjectKey, const TArray<FName> InPropertyNames);
