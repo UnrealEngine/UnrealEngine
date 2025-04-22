@@ -37,12 +37,19 @@ public:
 	 */
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnGetItemContextMenu, const TArray<FMediaViewerLibraryItem>&)
 
+	/**
+	 * Returns true to display the group. Return false to hide the group.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FGroupFilter, const TSharedRef<const IMediaViewerLibrary>& InLibrary,
+		const TSharedRef<const FMediaViewerLibraryGroup>& InGroup)
+
 	struct FArgs
 	{
 		IMediaViewerLibrary::FArgs LibraryArgs;
 		FOnImageViewerOpened OnImageViewerOpened;
 		FOnGetGroupContextMenu OnGetGroupContextMenu;
 		FOnGetItemContextMenu OnGetItemContextMenu;
+		FGroupFilter GroupFilter;
 	};
 
 	/**

@@ -28,6 +28,7 @@ void SMediaViewerLibrary::PrivateRegisterAttributes(FSlateAttributeDescriptor::F
 void SMediaViewerLibrary::Construct(const FArguments& InArgs, const IMediaViewerLibraryWidget::FArgs& InMediaViewerLibraryArgs,
 	const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
+	GroupFilter = InMediaViewerLibraryArgs.GroupFilter;
 	Delegates = InDelegates;
 	Library = MakeShared<FMediaViewerLibrary>(InMediaViewerLibraryArgs.LibraryArgs);
 	Library->GetOnChanged().BindSP(this, &SMediaViewerLibrary::OnLibraryChanged);
@@ -93,9 +94,14 @@ void SMediaViewerLibrary::UpdateGroups()
 
 	Groups.Empty(LibraryImpl->GetGroups().Num());
 
+	TSharedRef<const IMediaViewerLibrary> ConstLibrary = Library.ToSharedRef();
+
 	for (const TSharedRef<const FMediaViewerLibraryGroup>& Group : LibraryImpl->GetGroups())
 	{
-		Groups.Add({Group->GetId(), FGuid()});
+		if (!GroupFilter.IsBound() || GroupFilter.Execute(ConstLibrary, Group))
+		{
+			Groups.Add({Group->GetId(), FGuid()});
+		}
 	}
 }
 

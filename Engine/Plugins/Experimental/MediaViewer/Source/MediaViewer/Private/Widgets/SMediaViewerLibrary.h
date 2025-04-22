@@ -57,6 +57,7 @@ public:
 protected:
 	TSharedPtr<FMediaViewerDelegates> Delegates;
 	TSharedPtr<FMediaViewerLibrary> Library;
+	FGroupFilter GroupFilter;
 	TArray<IMediaViewerLibrary::FGroupItem> Groups;
 	TSharedPtr<STreeView<IMediaViewerLibrary::FGroupItem>> TreeView;
 

@@ -4,6 +4,8 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+#include "Widgets/IMediaViewerLibraryWidget.h"
+
 struct FMediaViewerLibraryGroup;
 
 namespace UE::MediaViewer
@@ -25,6 +27,7 @@ class SMediaViewerLibraryPrivate : public SCompoundWidget
 
 	SLATE_BEGIN_ARGS(SMediaViewerLibraryPrivate)
 		{}
+		SLATE_EVENT(IMediaViewerLibraryWidget::FGroupFilter, GroupFilter)
 	SLATE_END_ARGS()
 
 public:
@@ -39,8 +42,6 @@ public:
 
 protected:
 	TSharedPtr<SMediaViewerLibrary> Library;
-
-	void AddColors();
 };
 
 } // UE::MediaViewer::Private

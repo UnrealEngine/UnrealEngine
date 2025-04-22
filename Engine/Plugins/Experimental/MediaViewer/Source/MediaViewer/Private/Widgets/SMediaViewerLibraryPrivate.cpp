@@ -21,7 +21,6 @@
 namespace UE::MediaViewer::Private
 {
 	constexpr int32 MaxHistoryEntries = 25;
-	static const FGuid ColorGroupId = FGuid(0x27FDA3CE, 0x575E24CB, 0xE3717531, 0xCA9D2169);
 }
 
 namespace UE::MediaViewer::Private
@@ -38,16 +37,12 @@ void SMediaViewerLibraryPrivate::PrivateRegisterAttributes(FSlateAttributeDescri
 void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	IMediaViewerLibraryWidget::FArgs Args;
+	Args.GroupFilter = InArgs._GroupFilter;
 
 	ChildSlot
 	[
 		SAssignNew(Library, SMediaViewerLibrary, Args, InDelegates)
 	];
-
-	if (!::UMediaViewerLibraryIni::Get().HasGroup(UE::MediaViewer::Private::ColorGroupId))
-	{
-		AddColors();
-	}
 
 	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibrary();
 
@@ -105,60 +100,6 @@ void SMediaViewerLibraryPrivate::OnImageViewerOpened(const TSharedRef<FMediaImag
 	}
 
 	Library->OnLibraryChanged(Library->GetLibrary(), IMediaViewerLibrary::EChangeType::ItemGroupChanged);
-}
-
-void SMediaViewerLibraryPrivate::AddColors()
-{
-	TSharedRef<IMediaViewerLibrary> LibraryImpl = Library->GetLibrary();
-	TSharedPtr<FMediaViewerLibraryGroup> ColorGroup = LibraryImpl->GetGroup(UE::MediaViewer::Private::ColorGroupId);
-
-	if (!ColorGroup.IsValid())
-	{
-		ColorGroup = MakeShared<FMediaViewerLibraryGroup>(
-			UE::MediaViewer::Private::ColorGroupId,
-			LOCTEXT("Colors", "Colors"),
-			LOCTEXT("ColorsToolTip", "A set of colors"),
-			/* Dynamic */ false
-		);
-
-		LibraryImpl->AddGroup(ColorGroup.ToSharedRef());
-	}
-	
-	static TSharedRef<FColorImageViewer::FItem> ColorItems[5] = {
-		MakeShared<FColorImageViewer::FItem>(FGuid::Combine(UE::MediaViewer::Private::ColorGroupId, FGuid(0, 0, 0, 1)),
-			INVTEXT("Red"), INVTEXT("It's Red!"), FLinearColor::Red),
-
-		MakeShared<FColorImageViewer::FItem>(FGuid::Combine(UE::MediaViewer::Private::ColorGroupId, FGuid(0, 0, 0, 2)),
-			INVTEXT("Green"), INVTEXT("It's Green!"), FLinearColor::Green),
-
-		MakeShared<FColorImageViewer::FItem>(FGuid::Combine(UE::MediaViewer::Private::ColorGroupId, FGuid(0, 0, 0, 3)),
-			INVTEXT("Blue"), INVTEXT("It's Blue!"), FLinearColor::Blue),
-
-		MakeShared<FColorImageViewer::FItem>(FGuid::Combine(UE::MediaViewer::Private::ColorGroupId, FGuid(0, 0, 0, 4)),
-			INVTEXT("White"), INVTEXT("It's White!"), FLinearColor::White),
-
-		MakeShared<FColorImageViewer::FItem>(FGuid::Combine(UE::MediaViewer::Private::ColorGroupId, FGuid(0, 0, 0, 5)),
-			INVTEXT("Black"), INVTEXT("It's Black!"), FLinearColor::Black)
-	};
-
-	while (!ColorGroup->GetItems().IsEmpty())
-	{
-		ColorGroup->RemoveItem(ColorGroup->GetItems()[0]);
-	}
-
-	ColorGroup->AddItem(ColorItems[0]->GetId());
-	ColorGroup->AddItem(ColorItems[1]->GetId());
-	ColorGroup->AddItem(ColorItems[2]->GetId());
-	ColorGroup->AddItem(ColorItems[3]->GetId());
-	ColorGroup->AddItem(ColorItems[4]->GetId());
-
-	for (const TSharedRef<FColorImageViewer::FItem>& ColorItem : ColorItems)
-	{
-		if (!LibraryImpl->GetItem(ColorItem->GetId()))
-		{
-			LibraryImpl->AddItem(ColorItem);
-		}
-	}
 }
 
 } // UE::MediaViewer::Private
