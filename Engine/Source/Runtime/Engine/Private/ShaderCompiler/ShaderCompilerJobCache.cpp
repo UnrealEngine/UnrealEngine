@@ -1538,7 +1538,7 @@ void FShaderJobCache::SubmitJobs(const TArray<FShaderCommonCompileJobPtr>& InJob
 					}
 
 					const bool bSubmitJob = PreprocessShader(Job);
-					Job->GetInputHash();
+					Job->UpdateInputHash();
 					Job->UpdateStatus(EShaderCompileJobStatus::Ready);
 
 					if (bSubmitJob)

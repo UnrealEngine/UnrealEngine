@@ -103,7 +103,6 @@ public:
 
 	void SetStatus(EShaderCompileJobStatus NewStatus)
 	{
-		checkf(NewStatus == EShaderCompileJobStatus::Unset || InputHash != nullptr, TEXT("Unless the job status is reset back to 'Unset', the input hash must be provided"));
 		Status.store(NewStatus);
 	}
 
@@ -129,16 +128,7 @@ public:
 
 	const FShaderCompilerInputHash& GetInputHash()
 	{
-		// input hash is guaranteed to be set once status is set to Submitted (which is the first status that is always set by the system)
-		// if we somehow query the hash prior to this occurring, just return zero (as it's possible the hash could be in an invalid state
-		// if the submit job is in the process of setting it). This prevents the need for any other thread safety since the status is set
-		// atomically.
-		if (GetStatus() == EShaderCompileJobStatus::Unset)
-		{
-			return FShaderCompilerInputHash::Zero;
-		}
-		check(InputHash);
-		return *InputHash;
+		return InputHash ? *InputHash : FShaderCompilerInputHash::Zero;
 	}
 
 private:
@@ -207,14 +197,15 @@ public:
 
 	TSharedPtr<FShaderCompileJobStatus> JobStatusPtr;
 
+	void UpdateInputHash()
+	{
+		(void)GetInputHash();
+		check(bInputHashSet);
+		JobStatusPtr->SetInputHash(&InputHash);
+	}
+
 	void UpdateStatus(EShaderCompileJobStatus NewStatus)
 	{
-		if (NewStatus == EShaderCompileJobStatus::Ready)
-		{
-			check(bInputHashSet);
-			JobStatusPtr->SetInputHash(&InputHash);
-		}
-
 		JobStatusPtr->SetStatus(NewStatus);
 	}
 	
