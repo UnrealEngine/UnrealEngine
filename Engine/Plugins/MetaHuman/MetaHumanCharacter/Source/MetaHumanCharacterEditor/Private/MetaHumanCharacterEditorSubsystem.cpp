@@ -258,7 +258,7 @@ bool UMetaHumanCharacterEditorSubsystem::IsTickable() const
 	{
 		TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataPair.Value;
 
-		if (!CharacterData->SynthesizedFaceTexturesFutures.IsEmpty())
+		if (!CharacterData->SynthesizedFaceTexturesFutures.IsEmpty() || !CharacterData->HighResBodyTexturesFutures.IsEmpty())
 		{
 			return true;
 		}
@@ -273,16 +273,21 @@ void UMetaHumanCharacterEditorSubsystem::Tick(float InDeltaTime)
 	{
 		TObjectKey<UMetaHumanCharacter> CharacterKey = CharacterDataPair.Key;
 		TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataPair.Value;
+		
+		UMetaHumanCharacter* Character = CharacterKey.ResolveObjectPtr();
+		if (!Character)
+		{
+			continue;
+		}
 
 		if (!CharacterData->SynthesizedFaceTexturesFutures.IsEmpty())
 		{
-			UMetaHumanCharacter* Character = CharacterKey.ResolveObjectPtr();
-			if (!Character)
-			{
-				continue;
-			}
-
 			UpdatePendingSynthesizedTextures(Character, CharacterData, Character->SynthesizedFaceTextures);
+		}
+
+		if (!CharacterData->HighResBodyTexturesFutures.IsEmpty())
+		{
+			UpdatePendingHighResBodyTextures(Character, CharacterData, Character->BodyTextures);
 		}
 	}
 }
@@ -316,7 +321,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 			}
 
 			check(OutSynthesizedFaceTextures.Contains(TextureType));
-			FMetaHumanCharacterTextureSynthesis::UpdateFaceTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
+			FMetaHumanCharacterTextureSynthesis::UpdateTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
 																   OutSynthesizedFaceTextures[TextureType]);
 		}
 	}
@@ -327,10 +332,43 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingSynthesizedTextures(
 	}
 }
 
+void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures)
+{
+	TArray<EBodyTextureType> ReadyTextures;
+
+	for (TPair<EBodyTextureType, TSharedFuture<FSharedBuffer>>& BodyTextureFuturePair : InCharacterData->HighResBodyTexturesFutures)
+	{
+		EBodyTextureType TextureType = BodyTextureFuturePair.Key;
+		TSharedFuture<FSharedBuffer> PayloadFuture = BodyTextureFuturePair.Value;
+
+		if (PayloadFuture.IsReady())
+		{
+			ReadyTextures.Add(TextureType);
+
+			const FSharedBuffer& PayloadData = PayloadFuture.Get();
+			if (!PayloadData.IsNull())
+			{
+				check(OutBodyTextures.Contains(TextureType));
+				FMetaHumanCharacterTextureSynthesis::UpdateTexture(MakeConstArrayView((const uint8*) PayloadData.GetData(), PayloadData.GetSize() / sizeof(uint8)),
+																	   OutBodyTextures[TextureType]);
+			}
+		}
+	}
+
+	for (EBodyTextureType ReadyTexture : ReadyTextures)
+	{
+		InCharacterData->HighResBodyTexturesFutures.Remove(ReadyTexture);
+	}
+}
+
 void UMetaHumanCharacterEditorSubsystem::WaitForSynthesizedTextures(
 	TNotNull<const UMetaHumanCharacter*> InCharacter,
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
-	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures)
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures)
 {
 	for (TPair<EFaceTextureType, TSharedFuture<FSharedBuffer>>& FaceTextureFuturePair : InCharacterData->SynthesizedFaceTexturesFutures)
 	{
@@ -342,6 +380,17 @@ void UMetaHumanCharacterEditorSubsystem::WaitForSynthesizedTextures(
 	}
 
 	UpdatePendingSynthesizedTextures(InCharacter, InCharacterData, OutSynthesizedFaceTextures);
+
+	for (TPair<EBodyTextureType, TSharedFuture<FSharedBuffer>>& BodyTextureFuturePair : InCharacterData->HighResBodyTexturesFutures)
+	{
+		TSharedFuture<FSharedBuffer> PayloadFuture = BodyTextureFuturePair.Value;
+
+		// No timeout needed here, as the information is coming from disk and should
+		// complete within a reasonable amount of time.
+		PayloadFuture.Wait();
+	}
+
+	UpdatePendingHighResBodyTextures(InCharacter, InCharacterData, OutBodyTextures);
 }
 
 TStatId UMetaHumanCharacterEditorSubsystem::GetStatId() const
@@ -372,7 +421,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 
 	FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams = { .bBlockUntilComplete = false, .bCreateMeshFromDNA = false, .OuterForGeneratedAssets = this };
 	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(
-		InCharacter, EditorDataForCharacterCreationParams, InCharacter->SynthesizedFaceTextures, FaceTextureSynthesizerLoadTask);
+		InCharacter, EditorDataForCharacterCreationParams, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures, FaceTextureSynthesizerLoadTask);
 
 	if (CharacterData.IsValid())
 	{
@@ -491,13 +540,14 @@ bool UMetaHumanCharacterEditorSubsystem::InitializeIdentityStateForFaceAndBody(T
 		return false;
 	}
 	
-	return true;	
+	return true;
 }
 
 TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::CreateEditorDataForCharacter(
-TNotNull<const UMetaHumanCharacter*> InCharacter,
+	TNotNull<const UMetaHumanCharacter*> InCharacter,
 	const FEditorDataForCharacterCreationParams& InParams,
 	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& OutBodyTextures,
 	UE::Tasks::FTask InFaceTextureSynthesizerLoadTask)
 {
 	USkeletalMesh* FaceMesh = nullptr;
@@ -558,6 +608,8 @@ TNotNull<const UMetaHumanCharacter*> InCharacter,
 																 OutSynthesizedFaceTextures,
 																 CharacterData->CachedSynthesizedImages);
 
+	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InCharacter->SkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, OutBodyTextures);
+
 	if (InCharacter->HasSynthesizedTextures())
 	{
 		// If we have synthesized textures, make an async request to load the data.
@@ -573,6 +625,13 @@ TNotNull<const UMetaHumanCharacter*> InCharacter,
 		}
 	}
 
+	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->HighResBodyTexturesInfo)
+	{
+		const EBodyTextureType TextureType = TextureInfoPair.Key;
+
+		CharacterData->HighResBodyTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetHighResBodyTextureDataAsync(TextureType);
+	}
+
 	// Apply the head model data to the character
 	ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
 		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true);
@@ -584,7 +643,8 @@ TNotNull<const UMetaHumanCharacter*> InCharacter,
 
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
 	bool bTexturesHaveBeenRegenerated = false;
-	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, OutSynthesizedFaceTextures, bTexturesHaveBeenRegenerated);
+
+	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
@@ -595,7 +655,7 @@ TNotNull<const UMetaHumanCharacter*> InCharacter,
 	// Wait for any async tasks to complete, if requested by the caller
 	if (InParams.bBlockUntilComplete)
 	{
-		WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures);
+		WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
 	}
 
 	return CharacterData;
@@ -816,8 +876,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 	FEditorDataForCharacterCreationParams EditorDataForCharacterCreationParams = { .bBlockUntilComplete = true, .bCreateMeshFromDNA = true, .OuterForGeneratedAssets = InOuterForGeneratedAssets };
 	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(
-		InCharacter, EditorDataForCharacterCreationParams, OutGeneratedAssets.SynthesizedFaceTextures);
-	
+		InCharacter, EditorDataForCharacterCreationParams, OutGeneratedAssets.SynthesizedFaceTextures, OutGeneratedAssets.BodyTextures);
+
 	if (!CharacterData.IsValid())
 	{
 		return false;
@@ -924,6 +984,34 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 					FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
 
 				OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Face/Textures"), TextureName);
+			}
+		}
+
+		for (TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& Pair : OutGeneratedAssets.BodyTextures)
+		{
+			if (Pair.Value && InCharacter->HighResBodyTexturesInfo.Contains(Pair.Key))
+			{
+				FString TextureName(TEXT("T_"));
+				TextureName += StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key));
+
+				// TODO: If user doesn't set the preview material type to be Editable (aka still uses gray textures) then "editable"
+				// materials and textures will still get exported, but the texture data buffer will be null causing the texture
+				// source to be empty, effectively making textures black on reload.
+
+				const TFuture<FSharedBuffer>& PayloadData = InCharacter->GetHighResBodyTextureDataAsync(Pair.Key);
+				PayloadData.Wait();
+				const FSharedBuffer& Payload = PayloadData.Get();
+				if (!Payload.IsNull())
+				{
+					// Textures generated for TextureSynthesis does not have the source data, so we need to initialize it from the original data source.
+					Pair.Value->Source.Init(FImageView(
+						const_cast<void*>(Payload.GetData()), // ImageView expects non-const, but Source.Init uses const void*
+						Pair.Value->GetSizeX(),
+						Pair.Value->GetSizeY(),
+						FImageCoreUtils::GetRawImageFormatForPixelFormat(Pair.Value->GetPixelFormat())));
+
+					OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Body/Textures"), TextureName);
+				}
 			}
 		}
 	}
@@ -1046,16 +1134,10 @@ UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMateria
 	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);
 
 	// Update the Body Material Parameters to match the current skin settings
-	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
-		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
-			{
-				.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InCharacter->SkinSettings.Skin)
-			});
-
 	FMetaHumanCharacterFaceMaterialSet FaceMaterialSet;
 	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InCharacter->SkinSettings.Skin,
 		FaceTextureSynthesizer,
-		FinalSkinTextureSet,
+		InCharacter->BodyTextures,
 		FaceMaterialSet,
 		BodyPreviewMaterialInstance);
 
@@ -1869,7 +1951,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 			InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 				{
 					.Face = InCharacter->SynthesizedFaceTextures,
-					.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InCharacter->SkinSettings.Skin)
+					.Body = InCharacter->BodyTextures
 				});
 
 		UpdateSkinTextures(CharacterData, InCharacter->SkinSettings.Skin, FinalSkinTextureSet);
@@ -1944,7 +2026,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(TNotNull<UMetaHumanC
 
 void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution)
 {
-	check(IsInGameThread());
+		check(IsInGameThread());
 
 	if (IsRequestingHighResolutionTextures(InCharacter))
 	{
@@ -1955,24 +2037,42 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 
 	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests.FindOrAdd(InCharacter);
 
-	const FMetaHumanFaceTextureSynthesizer::FTextureSynthesisParams TextureSynthesisParams = FMetaHumanCharacterTextureSynthesis::SkinPropertiesToSynthesizerParams(SkinProperties, FaceTextureSynthesizer);
-	UE::MetaHuman::FFaceTextureRequestCreateParams FaceTextureRequestCreateParams;
-	FaceTextureRequestCreateParams.HighFrequency = TextureSynthesisParams.HighFrequencyIndex;
-	
+	 const FMetaHumanFaceTextureSynthesizer::FTextureSynthesisParams TextureSynthesisParams = FMetaHumanCharacterTextureSynthesis::SkinPropertiesToSynthesizerParams(SkinProperties, FaceTextureSynthesizer);
+	 UE::MetaHuman::FFaceTextureRequestCreateParams FaceTextureRequestCreateParams;
+	 FaceTextureRequestCreateParams.HighFrequency = TextureSynthesisParams.HighFrequencyIndex;
+	 CloudRequests.TextureSynthesis = UE::MetaHuman::FFaceTextureSynthesisServiceRequest::CreateRequest(FaceTextureRequestCreateParams);
 
-	CloudRequests.TextureSynthesis = UE::MetaHuman::FFaceTextureSynthesisServiceRequest::CreateRequest(FaceTextureRequestCreateParams);
-	CloudRequests.TextureSynthesis->FaceTextureSynthesisRequestCompleteDelegate.BindUObject(
-		this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
-	CloudRequests.TextureSynthesis->OnMetaHumanServiceRequestFailedDelegate.BindUObject(
-		this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
-	CloudRequests.TextureSynthesis->MetaHumanServiceRequestProgressDelegate.BindUObject(
-		this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
+	 CloudRequests.TextureSynthesis->FaceTextureSynthesisRequestCompleteDelegate.BindUObject(
+	 	this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
+	 CloudRequests.TextureSynthesis->OnMetaHumanServiceRequestFailedDelegate.BindUObject(
+	 	this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
+	 CloudRequests.TextureSynthesis->MetaHumanServiceRequestProgressDelegate.BindUObject(
+	 	this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
 
 	const int32 NumSteps = InCharacter->SynthesizedFaceTexturesInfo.Num();
-	CloudRequests.TextureSynthesisProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadHighResTexturesMessage", "Downloading high resolution textures"), NumSteps);
+	CloudRequests.TextureSynthesisProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadHighResTexturesMessage", "Downloading high resolution face textures"), NumSteps);
+	CloudRequests.TextureSynthesisNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartHighResTexturesDownload", "Downloading high resolution face textures"), SNotificationItem::ECompletionState::CS_Pending);
 
-	CloudRequests.TextureSynthesisNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartHighResTexturesDownload", "Downloading high resolution textures"), SNotificationItem::ECompletionState::CS_Pending);
-	CloudRequests.TextureSynthesisStartTime = FPlatformTime::Seconds();
+	if (InResolution == ERequestTextureResolution::Res4k || InResolution == ERequestTextureResolution::Res8k)
+	{
+		UE::MetaHuman::FBodyTextureRequestCreateParams BodyTextureRequestCreateParams;
+		BodyTextureRequestCreateParams.Tone = FMetaHumanCharacterBodyTextureUtils::GetSkinToneIndex(SkinProperties);
+		BodyTextureRequestCreateParams.SurfaceMap = FMetaHumanCharacterBodyTextureUtils::GetBodySurfaceMapId(SkinProperties);
+		CloudRequests.BodyTextures = UE::MetaHuman::FBodyTextureSynthesisServiceRequest::CreateRequest(BodyTextureRequestCreateParams);
+
+		CloudRequests.BodyTextures->BodyTextureSynthesisRequestCompleteDelegate.BindUObject(
+			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
+		CloudRequests.BodyTextures->OnMetaHumanServiceRequestFailedDelegate.BindUObject(
+			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
+		CloudRequests.BodyTextures->MetaHumanServiceRequestProgressDelegate.BindUObject(
+			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
+
+		const int32 NumBodySteps = InCharacter->HighResBodyTexturesInfo.Num();
+		CloudRequests.BodyTextureProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadHighResBodyTexturesMessage", "Downloading high resolution body textures"), NumBodySteps);
+		CloudRequests.BodyTextureNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartHighResBodyTexturesDownload", "Downloading high resolution body textures"), SNotificationItem::ECompletionState::CS_Pending);
+		
+	}
+
 	// The request completion delegates will be called when *all* textures are downloaded
 	const TArray<UE::MetaHuman::FFaceTextureRequestParams, TInlineAllocator<static_cast<int32>(EFaceTextureType::Count)>> TextureTypesToRequest =
 	{
@@ -1986,44 +2086,33 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 		{ EFaceTextureType::Normal_Animated_WM3, static_cast<int32>(InResolution) },
 		{ EFaceTextureType::Cavity, static_cast<int32>(InResolution) },
 	};
+	CloudRequests.TextureSynthesisStartTime = FPlatformTime::Seconds();
 	// check if the cache contains some or all of the textures we will need and fetch the ones that are missing	
 	CloudRequests.TextureSynthesis->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FFaceTextureRequestParams>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
 
-	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InResolution);
-
-	const bool bDownloadBodyTextures = false; // Todo - enable download of body textures once texture generation and material update has been implemented
-	if (bDownloadBodyTextures && (InResolution == ERequestTextureResolution::Res4k || InResolution == ERequestTextureResolution::Res8k))
+	if (InResolution == ERequestTextureResolution::Res4k || InResolution == ERequestTextureResolution::Res8k)
 	{
-		UE::MetaHuman::FBodyTextureRequestCreateParams BodyTextureRequestCreateParams;	
-		CloudRequests.BodyTextures = UE::MetaHuman::FBodyTextureSynthesisServiceRequest::CreateRequest(BodyTextureRequestCreateParams);
-
-		CloudRequests.BodyTextures->BodyTextureSynthesisRequestCompleteDelegate.BindUObject(
-			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
-		CloudRequests.BodyTextures->OnMetaHumanServiceRequestFailedDelegate.BindUObject(
-			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
-		CloudRequests.BodyTextures->MetaHumanServiceRequestProgressDelegate.BindUObject(
-			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
-
 		// The request completion delegates will be called when *all* textures are downloaded
 		const TArray<UE::MetaHuman::FBodyTextureRequestParams, TInlineAllocator<static_cast<int32>(EBodyTextureType::Count)>> BodyTextureTypesToRequest =
 		{
 			{ EBodyTextureType::Body_Basecolor, static_cast<int32>(InResolution) },
-			{ EBodyTextureType::Body_Cavity, static_cast<int32>(InResolution) },
 			{ EBodyTextureType::Body_Normal, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Body_Cavity, static_cast<int32>(InResolution) },
 			{ EBodyTextureType::Body_Underwear_Basecolor, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Body_Underwear_Normal, static_cast<int32>(InResolution) },
 			{ EBodyTextureType::Body_Underwear_Mask, static_cast<int32>(InResolution) },
 			{ EBodyTextureType::Chest_Basecolor, static_cast<int32>(InResolution) },
-			{ EBodyTextureType::Chest_Cavity, static_cast<int32>(InResolution) },
 			{ EBodyTextureType::Chest_Normal, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Chest_Cavity, static_cast<int32>(InResolution) },
 			{ EBodyTextureType::Chest_Underwear_Basecolor, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Chest_Underwear_Normal, static_cast<int32>(InResolution) },
 		};
 
-		CloudRequests.BodyTextureProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadHighResBodyTexturesMessage", "Downloading high resolution body textures"), BodyTextureTypesToRequest.Num());
-		CloudRequests.BodyTextureNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartHighResBodyTexturesDownload", "Downloading high resolution body textures"), SNotificationItem::ECompletionState::CS_Pending);
 		CloudRequests.BodyTextureStartTime = FPlatformTime::Seconds();
-
 		CloudRequests.BodyTextures->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FBodyTextureRequestParams>(BodyTextureTypesToRequest.GetData(), BodyTextureTypesToRequest.Num()));
 	}
+
+	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InResolution);
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsRequestingHighResolutionTextures(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -2032,7 +2121,7 @@ bool UMetaHumanCharacterEditorSubsystem::IsRequestingHighResolutionTextures(TNot
 
 	if (const FMetaHumanCharacterEditorCloudRequests* Requests = CharacterCloudRequests.Find(InCharacter))
 	{
-		return Requests->TextureSynthesis.IsValid();
+		return Requests->TextureSynthesis.IsValid() || Requests->BodyTextures.IsValid();
 	}
 
 	return false;
@@ -2083,7 +2172,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 		UpdateSkinTextures(CharacterData, InMetaHumanCharacter->SkinSettings.Skin, FinalFaceTextureSet);
 	}
 
-	const FText Message = FText::Format(LOCTEXT("DownloadHighResTexturesCompleted", "Download of high resolution textures finished in {0} seconds"), ElapsedTime);
+	const FText Message = FText::Format(LOCTEXT("DownloadHighResTexturesCompleted", "Download of high resolution face textures finished in {0} seconds"), ElapsedTime);
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Success);
 
 	if (TSharedPtr<SNotificationItem> TextureSynthesisNotificationItem = CloudRequests.TextureSynthesisNotificationItem.Pin())
@@ -2102,7 +2191,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(E
 
 	FSlateNotificationManager::Get().CancelProgressNotification(CloudRequests.TextureSynthesisProgressHandle);
 
-	const FText Message = FText::Format(LOCTEXT("DownloadFailedMessage", "Download of high resolution textures failed with code '{0}'"), UEnum::GetDisplayValueAsText(InResult));
+	const FText Message = FText::Format(LOCTEXT("DownloadFailedMessage", "Download of high resolution face textures failed with code '{0}'"), UEnum::GetDisplayValueAsText(InResult));
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail);
 
 	// always try to stop the "spinner"
@@ -2170,11 +2259,22 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestComp
 	// Calculate how much time it took to get the textures
 	const double ElapsedTime = FPlatformTime::Seconds() - CloudRequests.BodyTextureStartTime;
 
-	// Todo - generate textures from response and update character and material
-	//
-	//
-	//
-	//
+	if (FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(InResponse, InMetaHumanCharacter))
+	{
+		// Build a texture set with only the body textures considering their overrides
+		const FMetaHumanCharacterSkinTextureSet FinalFaceTextureSet =
+			InMetaHumanCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
+				{
+					.Body = InMetaHumanCharacter->BodyTextures
+				});
+
+		// Update the Body Material Parameters
+		FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials( InMetaHumanCharacter->SkinSettings.Skin,
+																		   FaceTextureSynthesizer,
+																		   FinalFaceTextureSet.Body,
+																		   CharacterData->HeadMaterials,
+																		   CharacterData->BodyMaterial);
+	}
 
 	const FText Message = FText::Format(LOCTEXT("DownloadHighResBodyTexturesCompleted", "Download of high resolution body textures finished in {0} seconds"), ElapsedTime);
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Success);
@@ -2226,8 +2326,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpd
 		return;
 	}
 
-	FSlateNotificationManager::Get().UpdateProgressNotification(CloudRequests.BodyTextureProgressHandle,
-																InPercentage); // todo get work
+	FSlateNotificationManager::Get().UpdateProgressNotification(CloudRequests.BodyTextureProgressHandle,Character->HighResBodyTexturesInfo.Num() * InPercentage);
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings) const
@@ -2394,14 +2493,18 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
+	// Update texture set in character if changed
+	FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(CharacterData->SkinSettings, InSkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, InCharacter->BodyTextures);
+
 	const bool bForceUseExistingTextures = false;
 	bool bTexturesHaveBeenRegenerated = false;
-	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, InCharacter->SynthesizedFaceTextures, bTexturesHaveBeenRegenerated);
+	ApplySkinSettings(CharacterData, InSkinSettings, bForceUseExistingTextures, InCharacter->SynthesizedFaceTextures, InCharacter->BodyTextures,bTexturesHaveBeenRegenerated);
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 
 	if (bTexturesHaveBeenRegenerated)
 	{
 		InCharacter->SetHasHighResolutionTextures(false);
+		InCharacter->ResetUnreferencedHighResBodyTextureData();
 	}
 }
 
@@ -2410,6 +2513,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	const FMetaHumanCharacterSkinSettings& InSkinSettings,
 	bool bInForceUseExistingTextures,
 	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
+	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures,
 	bool& bOutTexturesHaveBeenRegenerated) const
 {
 	bOutTexturesHaveBeenRegenerated = false;
@@ -2419,7 +2523,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		InSkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 											  {
 												  .Face = InOutSynthesizedFaceTextures,
-												  .Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InSkinSettings.Skin)
+												  .Body = InOutBodyTextures
 											  });
 
 	// If the properties that affect texture synthesis have changed, re-run TS now. Any high
@@ -2435,7 +2539,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	}
 	else if (FaceTextureSynthesizer.IsValid())
 	{
-		ApplySkinProperties(InCharacterData, InSkinSettings.Skin, FinalSkinTextureSet, InOutSynthesizedFaceTextures);
+		ApplySkinProperties(InCharacterData, InSkinSettings.Skin, InOutSynthesizedFaceTextures, InOutBodyTextures);
 		bOutTexturesHaveBeenRegenerated = true;
 	}
 
@@ -2464,7 +2568,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateSkinTextures(TSharedRef<FMetaHuma
 	// Update the Body Material Parameters to match
 	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
 																	   FaceTextureSynthesizer,
-																	   InSkinTextureSet,
+																	   InSkinTextureSet.Body,
 																	   InCharacterData->HeadMaterials,
 																	   InCharacterData->BodyMaterial);
 }
@@ -2513,8 +2617,8 @@ void UMetaHumanCharacterEditorSubsystem::CommitMakeupSettings(TNotNull<UMetaHuma
 void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 	const FMetaHumanCharacterSkinProperties& InSkinProperties,
-	const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet,
-	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures) const
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
+	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplySkinSynthesizeProperties");
 
@@ -2570,7 +2674,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 	// Update the Body Material Parameters to match
 	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
 																	   FaceTextureSynthesizer,
-																	   InSkinTextureSet,
+																	   InOutBodyTextures,
 																	   InCharacterData->HeadMaterials,
 																	   InCharacterData->BodyMaterial);
 }
@@ -3679,6 +3783,13 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InPresetCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
 		}
 	}
+	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InPresetCharacter->HighResBodyTexturesInfo)
+	{
+		const EBodyTextureType TextureType = TextureInfoPair.Key;
+
+		CharacterData->HighResBodyTexturesFutures.FindOrAdd(TextureType) = InPresetCharacter->GetHighResBodyTextureDataAsync(TextureType);
+	}
+	
 	UpdateCharacterPreviewMaterial(InMetaHumanCharacter, InPresetCharacter->PreviewMaterialType);
 	CommitSkinSettings(InMetaHumanCharacter, InPresetCharacter->SkinSettings);
 	CommitMakeupSettings(InMetaHumanCharacter, InPresetCharacter->MakeupSettings);
@@ -3759,7 +3870,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 	OutCollection->GetMutableDefaultInstance()->Assemble();
 
-	WaitForSynthesizedTextures(InMetaHumanCharacter, CharacterData, InMetaHumanCharacter->SynthesizedFaceTextures);
+	WaitForSynthesizedTextures(InMetaHumanCharacter, CharacterData, InMetaHumanCharacter->SynthesizedFaceTextures, InMetaHumanCharacter->BodyTextures);
 }
 
 static TArray<FVector3f> GetVertices(const UStaticMesh* InTemplateStaticMesh)

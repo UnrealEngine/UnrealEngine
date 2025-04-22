@@ -6,6 +6,7 @@
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
+#include "MetaHumanCharacterBodyTextureUtils.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "Misc/ScopedSlowTask.h"
@@ -183,7 +184,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 {
 	check(Data.IsValid());
 
-	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EFaceTextureType::Count), LOCTEXT("ApplyingTexturesMessage", "Applying high resolution textures"));
+	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EFaceTextureType::Count), LOCTEXT("ApplyingTexturesMessage", "Applying high resolution face textures"));
 	UpdateTexturesTask.MakeDialog();
 
 	bool bNeedToUpdateFaceMaterial = false;
@@ -232,7 +233,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 						{
 							InMetaHumanCharacter->SynthesizedFaceTextures[TextureType] = Texture;
 
-							FMetaHumanCharacterTextureSynthesis::UpdateFaceTexture(TextureImage.RawData, Texture);
+							FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
 							bNeedToUpdateFaceMaterial = true;
 						}
 						else
@@ -243,7 +244,7 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 					}
 					else
 					{
-						FMetaHumanCharacterTextureSynthesis::UpdateFaceTexture(TextureImage.RawData, Texture);
+						FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
 
 						// Texture was replaced so we need to update the face material with the new ones
 						bNeedToUpdateFaceMaterial = true;
@@ -259,6 +260,73 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 	}
 
 	return bNeedToUpdateFaceMaterial;
+}
+
+bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TSharedPtr<UE::MetaHuman::FBodyHighFrequencyData> Data,
+																				TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter)
+{
+	check(Data.IsValid());
+
+	FScopedSlowTask UpdateTexturesTask(static_cast<int32>(EBodyTextureType::Count), LOCTEXT("ApplyingBodyTexturesMessage", "Applying high resolution body textures"));
+	UpdateTexturesTask.MakeDialog();
+
+	bool bNeedToUpdateBodyMaterial = false;
+
+	for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
+	{
+		UpdateTexturesTask.EnterProgressFrame();
+
+		TConstArrayView<uint8> PngData = (*Data)[TextureType];
+		
+		// We might have unused slots in the image array so we can skip them here
+		if (!PngData.IsEmpty())
+		{
+			// Returned image is expected to be a compressed png
+			FImage TextureImage;
+			if (FImageUtils::DecompressImage(PngData.GetData(), PngData.Num(), TextureImage))
+			{
+				// Store the new map in the MetaHuman asset
+				InMetaHumanCharacter->StoreHighResBodyTexture(TextureType, TextureImage);
+				InMetaHumanCharacter->SetHasHighResolutionTextures(true);
+
+				// Update the respective Texture Object if necessary
+				if (TObjectPtr<UTexture2D>* FoundTexture = InMetaHumanCharacter->BodyTextures.Find(TextureType))
+				{
+					UTexture2D* Texture = *FoundTexture;
+
+					// If the new texture is not the same size of the stored one, create a new one and replace it in the character
+					if (Texture->GetSizeX() != TextureImage.SizeX || Texture->GetSizeY() != TextureImage.SizeY)
+					{
+						Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(TextureType, TextureImage.SizeX, TextureImage.SizeY);
+						if (Texture)
+						{
+							InMetaHumanCharacter->BodyTextures[TextureType] = Texture;
+							FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
+						 	bNeedToUpdateBodyMaterial = true;
+						}
+						else
+						{
+						 	const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
+						 	UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to create new Texture object for {TextureTypeName}", *TextureTypeName);
+						}
+					}
+					else
+					{
+						FMetaHumanCharacterTextureSynthesis::UpdateTexture(TextureImage.RawData, Texture);
+
+						// Texture was replaced so we need to update the body material with the new ones
+						bNeedToUpdateBodyMaterial = true;
+					}
+				}	
+			}
+		}
+		else
+		{
+			const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress body textures {TextureTypeName} from service", *TextureTypeName);
+		}
+	}
+	return bNeedToUpdateBodyMaterial;
 }
 
 #undef LOCTEXT_NAMESPACE

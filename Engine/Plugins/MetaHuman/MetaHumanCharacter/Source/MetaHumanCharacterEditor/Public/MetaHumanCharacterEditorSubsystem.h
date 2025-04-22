@@ -107,8 +107,9 @@ struct FMetaHumanCharacterEditorData
 	// Temporary storage for HF albedo maps returned by the service, used for local texture synthesis
 	TStaticArray<TArray<uint8>, 4> CachedHFAlbedoMaps;
 
-	// Map of futures used to do async loading of texture data
+	// Maps of futures used to do async loading of texture data
 	TSortedMap<EFaceTextureType, TSharedFuture<FSharedBuffer>> SynthesizedFaceTexturesFutures;
+	TSortedMap<EBodyTextureType, TSharedFuture<FSharedBuffer>> HighResBodyTexturesFutures;
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> FaceMesh;
@@ -340,12 +341,14 @@ private:
 	 * @param InCharacter The character to create the editor data for
 	 * @param InParams The collection of input parameters that affect editor data creation
 	 * @param OutSynthesizedFaceTextures will receive the set of textures for the Character.
+	 * @param OutBodyTextures will receive the set of bodytextures for the Character.
 	 * @param InFaceTextureSynthesizerLoadTask optional, task to track whether the FaceTextureSynthesizer has finished initialization
 	 */
 	TSharedPtr<FMetaHumanCharacterEditorData> CreateEditorDataForCharacter(
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
 		const FEditorDataForCharacterCreationParams& InParams,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+		TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& OutBodyTextures,
 		UE::Tasks::FTask InFaceTextureSynthesizerLoadTask = {});
 
 	/**
@@ -370,11 +373,17 @@ private:
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
 
+	static void UpdatePendingHighResBodyTextures(
+		TNotNull<const UMetaHumanCharacter*> InCharacter,
+		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures);
+
 	/** Block until all textures are filled with image data */
 	static void WaitForSynthesizedTextures(
 		TNotNull<const UMetaHumanCharacter*> InCharacter, 
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
-		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures);
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
+		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures);
 
 	/** Updates thumbnail assets for the given character. */
 	void SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter);
@@ -598,6 +607,7 @@ private:
 		const FMetaHumanCharacterSkinSettings& InSkinSettings,
 		bool bInForceUseExistingTextures,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
+		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures,
 		bool& bOutTexturesHaveBeenRegenerated) const;
 
 	/**
@@ -608,14 +618,14 @@ private:
 	 *
 	 * @param InCharacterData the character data struct to apply the settings to
 	 * @param InSkinProperties parameters for the texture synthesis model
-	 * @param InSkinTextureSet the texture set to updates the materials. This considers any texture overrides applied to the character
-	 * @param InOutSynthesizedFaceTextures synthesized textures to be updated, these may be present InSkinTextureSet but are treated separately
+	 * @param InOutSynthesizedFaceTextures synthesized textures to be updated
+	 * @param InOutBodyTextures the set of body textures to be updated and update the materials with
 	 */
 	void ApplySkinProperties(
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		const FMetaHumanCharacterSkinProperties& InSkinProperties,
-		const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet,
-		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures) const;
+		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
+		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures) const;
 
 	/** Updates material parameters according to skin settings */
 	static void ApplySkinSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterSkinSettings& InSkinParameters);

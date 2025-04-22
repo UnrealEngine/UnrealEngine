@@ -2,10 +2,12 @@
 
 #include "MetaHumanCharacterBodyTextureUtils.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
+#include "MetaHumanCharacterTextureSynthesis.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "GenericPlatform/GenericPlatformMath.h"
+#include "UObject/Package.h"
 
 namespace UE::MetaHuman
 {
@@ -20,51 +22,136 @@ namespace UE::MetaHuman
 		return MappedBodyTextureId;	
 	}
 
-	static TMap<EBodyTextureType, TObjectPtr<UTexture2D>> GetBodyTextures(FVector2f InSkinUVFromUI, int32 InBodyTextureParam)
+	static TObjectPtr<UTexture2D> GetBodyTexture(EBodyTextureType InTextureType, int32 InSkinToneIndex, int32 InSurfaceMapId)
 	{
-		TMap<EBodyTextureType, TObjectPtr<UTexture2D>> BodyTextures;
+		FString TexturePath;
+		switch (InTextureType)
+		{
+		case EBodyTextureType::Body_Basecolor:
+			TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Skin_V%d_Body_BC.T_Skin_V%d_Body_BC'"), InSkinToneIndex, InSkinToneIndex);
+			break;
+		case EBodyTextureType::Body_Normal:
+			TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Body_N.T_Chr%04d_Body_N'"), InSurfaceMapId, InSurfaceMapId);
+			break;
+		case EBodyTextureType::Body_Cavity:
+			TexturePath =FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Body_Ca.T_Chr%04d_Body_Ca'"), InSurfaceMapId, InSurfaceMapId);
+			break;
+		case EBodyTextureType::Body_Underwear_Basecolor:
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Body_Underwear_BC.T_Chr0000_Body_Underwear_BC'"));
+			break;
+		case EBodyTextureType::Body_Underwear_Normal:
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Body_Underwear_N.T_Chr0000_Body_Underwear_N'"));
+			break;
+		case EBodyTextureType::Body_Underwear_Mask:
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Underwear_M.T_Chr0000_Underwear_M'"));
+			break;
+		case EBodyTextureType::Chest_Basecolor:
+			TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Skin_V%d_Chest_BC.T_Skin_V%d_Chest_BC'"), InSkinToneIndex, InSkinToneIndex);
+			break;
+		case EBodyTextureType::Chest_Normal:
+			TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Chest_N.T_Chr%04d_Chest_N'"), InSurfaceMapId, InSurfaceMapId);
+			break;
+		case EBodyTextureType::Chest_Cavity:
+			TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Chest_Ca.T_Chr%04d_Chest_Ca'"), InSurfaceMapId, InSurfaceMapId);
+			break;
+		case EBodyTextureType::Chest_Underwear_Basecolor:
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Chest_Underwear_BC.T_Chr0000_Chest_Underwear_BC'"));
+			break;
+		case EBodyTextureType::Chest_Underwear_Normal:
+			TexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Chest_Underwear_N.T_Chr0000_Chest_Underwear_N'"));
+			break;
+		default:
+			check(false)
+		}
 
-		int32 SkinToneIndex  = (InSkinUVFromUI[0] < 0.5) ? 1 : 2;
-		int32 BodyTextureID = GetMappedBodyTextureId(InBodyTextureParam);
-
-		FString BodyBaseColorTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Skin_V%d_Body_BC.T_Skin_V%d_Body_BC'"), SkinToneIndex, SkinToneIndex);
-		FString BodyNormalTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Body_N.T_Chr%04d_Body_N'"), BodyTextureID, BodyTextureID);
-		FString BodyCavityTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Body_Ca.T_Chr%04d_Body_Ca'"), BodyTextureID, BodyTextureID);
-		FString BodyUnderwearBaseColorTexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Body_Underwear_BC.T_Chr0000_Body_Underwear_BC'"));
-		FString BodyUnderwearNormalTexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Body_Underwear_N.T_Chr0000_Body_Underwear_N'"));
-		FString BodyUnderwearMaskTexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Underwear_M.T_Chr0000_Underwear_M'"));
-		FString ChestBaseColorTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Skin_V%d_Chest_BC.T_Skin_V%d_Chest_BC'"), SkinToneIndex, SkinToneIndex);
-		FString ChestNormalTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Chest_N.T_Chr%04d_Chest_N'"), BodyTextureID, BodyTextureID);
-		FString ChestCavityTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Chest_Ca.T_Chr%04d_Chest_Ca'"), BodyTextureID, BodyTextureID);
-		FString ChestUnderwearBaseColorTexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Chest_Underwear_BC.T_Chr0000_Chest_Underwear_BC'"));
-		FString ChestUnderwearNormalTexturePath = FString(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Chr0000_Chest_Underwear_N.T_Chr0000_Chest_Underwear_N'"));
-
-		BodyTextures.Add(EBodyTextureType::Body_Basecolor, LoadObject<UTexture2D>(nullptr, *BodyBaseColorTexturePath));
-		BodyTextures.Add(EBodyTextureType::Body_Normal, LoadObject<UTexture2D>(nullptr, *BodyNormalTexturePath));
-		BodyTextures.Add(EBodyTextureType::Body_Cavity, LoadObject<UTexture2D>(nullptr, *BodyCavityTexturePath));
-		BodyTextures.Add(EBodyTextureType::Body_Underwear_Basecolor, LoadObject<UTexture2D>(nullptr, *BodyUnderwearBaseColorTexturePath));
-		BodyTextures.Add(EBodyTextureType::Body_Underwear_Normal, LoadObject<UTexture2D>(nullptr, *BodyUnderwearNormalTexturePath));
-		BodyTextures.Add(EBodyTextureType::Body_Underwear_Mask, LoadObject<UTexture2D>(nullptr, *BodyUnderwearMaskTexturePath));
-		BodyTextures.Add(EBodyTextureType::Chest_Basecolor, LoadObject<UTexture2D>(nullptr, *ChestBaseColorTexturePath));
-		BodyTextures.Add(EBodyTextureType::Chest_Normal, LoadObject<UTexture2D>(nullptr, *ChestNormalTexturePath));
-		BodyTextures.Add(EBodyTextureType::Chest_Cavity, LoadObject<UTexture2D>(nullptr, *ChestCavityTexturePath));
-		BodyTextures.Add(EBodyTextureType::Chest_Underwear_Basecolor, LoadObject<UTexture2D>(nullptr, *ChestUnderwearBaseColorTexturePath));
-		BodyTextures.Add(EBodyTextureType::Chest_Underwear_Normal, LoadObject<UTexture2D>(nullptr, *ChestUnderwearNormalTexturePath));
-
-		return BodyTextures;
+		TObjectPtr<UTexture2D> BodyTexture = LoadObject<UTexture2D>(nullptr, *TexturePath);
+		check(BodyTexture);
+		return BodyTexture;
 	}
 } // namespace UE::MetaHuman
 
-TMap<EBodyTextureType, TObjectPtr<UTexture2D>> FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties)
+int32 FMetaHumanCharacterBodyTextureUtils::GetSkinToneIndex(const FMetaHumanCharacterSkinProperties& InSkinProperties)
 {
-	const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
+	return (InSkinProperties.U < 0.5) ? 1 : 2;
+}
 
-	return UE::MetaHuman::GetBodyTextures(SkinUVFromUI, InSkinProperties.BodyTextureIndex);
+int32 FMetaHumanCharacterBodyTextureUtils::GetBodySurfaceMapId(const FMetaHumanCharacterSkinProperties& InSkinProperties)
+{
+	return UE::MetaHuman::GetMappedBodyTextureId(InSkinProperties.BodyTextureIndex);
+}
+
+void FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(const FMetaHumanCharacterSkinProperties& InSkinProperties, const TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo, TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures)
+{
+	if (OutBodyTextures.IsEmpty())
+	{
+		for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
+		{
+			if (const FMetaHumanCharacterTextureInfo* TextureInfo = InTextureInfo.Find(TextureType))
+			{
+				// Has high res texture - just create texture
+				int32 TextureSizeX = TextureInfo->SizeX;
+				int32 TextureSizeY = TextureInfo->SizeY;
+		
+				OutBodyTextures.FindOrAdd(TextureType) = CreateBodyTexture(TextureType, TextureSizeX, TextureSizeY);
+			}
+			else
+			{
+				OutBodyTextures.FindOrAdd(TextureType) = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties));
+			}
+		}
+	}
+}
+
+void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<FMetaHumanCharacterSkinSettings>& InCharacterSkinSettings, const FMetaHumanCharacterSkinProperties& InSkinProperties, TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InOutTextureInfo, TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& InOutBodyTextures)
+{
+	if (InCharacterSkinSettings.IsSet()) 
+	{
+		const FMetaHumanCharacterSkinProperties& OldSkinProperties = InCharacterSkinSettings.GetValue().Skin;
+		if (OldSkinProperties.BodyTextureIndex != InSkinProperties.BodyTextureIndex)
+		{
+			static constexpr TStaticArray<EBodyTextureType, 4> TextureIndexDependentBodyTextures = {
+				EBodyTextureType::Body_Normal,
+				EBodyTextureType::Body_Cavity,
+				EBodyTextureType::Chest_Normal,
+				EBodyTextureType::Chest_Cavity
+			};
+
+			for (EBodyTextureType TextureType : TextureIndexDependentBodyTextures)
+			{
+				if (InOutTextureInfo.Contains(TextureType))
+				{
+					InOutTextureInfo.Remove(TextureType);
+				}
+
+				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties));
+			}
+		}
+
+		int32 OldSkinToneIndex  = (OldSkinProperties.U < 0.5) ? 1 : 2;
+		int32 NewSkinToneIndex  = (InSkinProperties.U < 0.5) ? 1 : 2;
+		if (OldSkinToneIndex != NewSkinToneIndex)
+		{
+			static constexpr TStaticArray<EBodyTextureType, 2>  SkinToneDependentBodyTextures = {
+				EBodyTextureType::Body_Basecolor,
+				EBodyTextureType::Chest_Basecolor
+			};
+
+			for (EBodyTextureType TextureType : SkinToneDependentBodyTextures)
+			{
+				if (InOutTextureInfo.Contains(TextureType))
+				{
+					InOutTextureInfo.Remove(TextureType);
+				}
+
+				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties));
+			}
+		}
+	}
 }
 
 void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FMetaHumanCharacterSkinProperties& InSkinProperties,
 																		const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
-																		const FMetaHumanCharacterSkinTextureSet& InFinalSkinTextureSet,
+																		const TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InBodyTextures,
 																		const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 																		TNotNull<UMaterialInstanceDynamic*> InBodyMID)
 {
@@ -106,7 +193,7 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 		InBodyMID->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
 	}
 
-	for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : InFinalSkinTextureSet.Body)
+	for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : InBodyTextures)
 	{
 		const EBodyTextureType TextureType = BodyTexturePair.Key;
 		const TObjectPtr<UTexture2D> Texture = BodyTexturePair.Value;
@@ -125,4 +212,90 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 			});
 		}
 	}
+}
+
+UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTexture(EBodyTextureType InTextureType, int32 InSizeX, int32 InSizeY)
+{
+	// Sanity check
+	check(InSizeX >= 0 && (InSizeX == InSizeY));
+
+	// Order should match the one in EBodyTextureType
+	// static constexpr EPixelFormat TextureTypeToPixelFormat[] =
+	// {
+	// 	PF_DXT1,	// Body_Basecolor
+	// 	PF_BC5,		// Body_Normal
+	// 	PF_DXT1,	// Body_Cavity
+	// 	PF_DXT1,	// Body_Underwear_Basecolor
+	// 	PF_BC5,		// Body_Underwear_Normal
+	// 	PF_DXT1,	// Body_Underwear_Mask
+	// 	PF_DXT1,	// Chest_Basecolor
+	// 	PF_BC5,		// Chest_Normal
+	// 	PF_DXT1,	// Chest_Cavity
+	// 	PF_DXT1,	// Chest_Underwear_Basecolor
+	// 	PF_BC5		// Chest_Underwear_Normal
+	// };
+
+	static constexpr TextureCompressionSettings TextureTypeToCompressionSettings[] =
+	{
+		TC_Default,			// Body_Basecolor
+		TC_Normalmap,		// Body_Normal
+		TC_Masks,			// Body_Cavity
+		TC_Default,			// Body_Underwear_Basecolor
+		TC_Normalmap,		// Body_Underwear_Normal
+		TC_Masks,			// Body_Underwear_Mask
+		TC_Default,			// Chest_Basecolor
+		TC_Normalmap,		// Chest_Normal
+		TC_Masks,			// Chest_Cavity
+		TC_Default,			// Chest_Underwear_Basecolor
+		TC_Normalmap		// Chest_Underwear_Normal
+	};
+
+	static constexpr TextureGroup TextureTypeToTextureGroup[] =
+	{
+		TEXTUREGROUP_Character,				// Body_Basecolor
+		TEXTUREGROUP_CharacterNormalMap,	// Body_Normal
+		TEXTUREGROUP_CharacterSpecular,		// Body_Cavity
+		TEXTUREGROUP_Character,				// Body_Underwear_Basecolor
+		TEXTUREGROUP_CharacterNormalMap,	// Body_Underwear_Normal
+		TEXTUREGROUP_Character,				// Body_Underwear_Mask
+		TEXTUREGROUP_Character,				// Chest_Basecolor
+		TEXTUREGROUP_CharacterNormalMap,	// Chest_Normal
+		TEXTUREGROUP_CharacterSpecular,		// Chest_Cavity
+		TEXTUREGROUP_Character,				// Chest_Underwear_Basecolor
+		TEXTUREGROUP_CharacterNormalMap		// Chest_Underwear_Normal
+	};
+
+	//static_assert(UE_ARRAY_COUNT(TextureTypeToPixelFormat) == static_cast<int32>(EBodyTextureType::Count));
+	static_assert(UE_ARRAY_COUNT(TextureTypeToCompressionSettings) == static_cast<int32>(EBodyTextureType::Count));
+	static_assert(UE_ARRAY_COUNT(TextureTypeToTextureGroup) == static_cast<int32>(EBodyTextureType::Count));
+
+	// Create a sensible unique name for the texture to allow easy identification when debugging
+	const FString TextureName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue((int64) InTextureType);
+	const FString CandidateName = FString::Format(TEXT("T_Body_{0}"), { TextureName });
+	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
+
+	// Create texture
+	//EPixelFormat PixelFormat = TextureTypeToPixelFormat[static_cast<int32>(InTextureType)];
+	EPixelFormat PixelFormat = PF_B8G8R8A8;
+	UTexture2D* Texture = UTexture2D::CreateTransient(InSizeX, InSizeY, PixelFormat, AssetName);
+	if (Texture)
+	{
+		// Set its properties
+		Texture->CompressionSettings = TextureTypeToCompressionSettings[static_cast<int32>(InTextureType)];
+		Texture->AlphaCoverageThresholds.W = 1.0f;
+
+		// Set texture to the "Character" texture group (rather than the default "World")
+		Texture->LODGroup = TextureTypeToTextureGroup[static_cast<int32>(InTextureType)];
+
+		if (InTextureType == EBodyTextureType::Body_Underwear_Basecolor || InTextureType == EBodyTextureType::Chest_Underwear_Basecolor)
+		{
+			Texture->SRGB = true;
+		}
+		else
+		{
+			Texture->SRGB = false;
+		}
+	}
+
+	return Texture;
 }

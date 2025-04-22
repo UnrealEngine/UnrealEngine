@@ -95,9 +95,7 @@ struct FMetaHumanCharacterEditorCloudRequests
 		TSharedRef<struct FMetaHumanCharacterEditorData> InCharacterData,
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter);
 
-	// template<class HighFrequenceData>
-	// static bool GenerateBodyOrChestTexturesFromResponse(
-	// 	TSharedPtr<UE::MetaHuman::FHighFrequenceData> InResponse,
-	// 	TSharedRef<struct FMetaHumanCharacterEditorData> InCharacterData,
-	// 	TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter);
+	static bool GenerateBodyTexturesFromResponse(
+		TSharedPtr<UE::MetaHuman::FBodyHighFrequencyData> InResponse,
+		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter);
 };

@@ -1088,6 +1088,9 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterGeneratedAssets
 	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
 
 	UPROPERTY()
+	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> BodyTextures;
+
+	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> BodyMesh;
 
 	UPROPERTY()
@@ -1220,9 +1223,29 @@ public:
 	void StoreSynthesizedFaceTexture(EFaceTextureType InTextureType, const FImage& InTextureData);
 
 	/**
+	 * Stores high res body texture data to be serialized
+	 */
+	void StoreHighResBodyTexture(EBodyTextureType InTextureType, const FImage& InTextureData);
+
+	/**
+	 * Resets any high res body texture data for any body texture types not referenced in HighResBodyTexturesInfo
+	 */
+	void ResetUnreferencedHighResBodyTextureData();
+
+	/**
 	 * Gets a future that can be used to obtain the actual face texture data
 	 */
 	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const;
+
+	/**
+	 * Does character have high res texture data for body texture type
+	 */
+	bool HasHighResBodyTextureData(EBodyTextureType InTextureType) const;
+
+	/**
+	 * Gets a future that can be used to obtain the actual body texture data
+	 */
+	[[nodiscard]] TFuture<FSharedBuffer> GetHighResBodyTextureDataAsync(EBodyTextureType InTextureType) const;
 
 	/** Gets the Character's internal Collection */
 	[[nodiscard]] TObjectPtr<UMetaHumanCollection> GetMutableInternalCollection();
@@ -1262,6 +1285,14 @@ public:
 	// Transient face textures created from the data stored in SynthesizedFaceTexturesData
 	UPROPERTY(VisibleAnywhere, Category = "Textures|Face", Transient)
 	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
+
+	// Information about each of the high res body textures used to build the UTexture assets when the character is loaded
+	UPROPERTY(VisibleAnywhere, Category = "Textures|Body")
+	TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo> HighResBodyTexturesInfo;
+
+	// Transient body textures, can be created from the data stored in HighResBodyTexturesData
+	UPROPERTY(VisibleAnywhere, Category = "Textures|Body", Transient)
+	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> BodyTextures;
 
 	UPROPERTY(VisibleAnywhere, Category = "Lighting")
 	FMetaHumanCharacterViewportSettings ViewportSettings;
@@ -1352,4 +1383,6 @@ private:
 
 	// Stores the Synthesized Face Textures data
 	TSortedMap<EFaceTextureType, UE::Serialization::FEditorBulkData> SynthesizedFaceTexturesData;
+	// Stores the high res body Textures data
+	TSortedMap<EBodyTextureType, UE::Serialization::FEditorBulkData> HighResBodyTexturesData;
 };

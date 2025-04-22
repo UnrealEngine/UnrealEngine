@@ -402,7 +402,7 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.BodyTextureIndex,
 		[this](int32)
 		{
-			UpdateSkinState();
+			UpdateSkinSynthesizedTexture();
 		});
 
 	// Update the max values of the face texture slider based on the texture model

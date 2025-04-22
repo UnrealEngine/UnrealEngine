@@ -197,7 +197,7 @@ namespace UE::MetaHuman
 			const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 				InMetaHumanCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 					{
-						.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InMetaHumanCharacter->SkinSettings.Skin),
+						.Body = InMetaHumanCharacter->BodyTextures
 					});
 
 			for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : FinalSkinTextureSet.Body)

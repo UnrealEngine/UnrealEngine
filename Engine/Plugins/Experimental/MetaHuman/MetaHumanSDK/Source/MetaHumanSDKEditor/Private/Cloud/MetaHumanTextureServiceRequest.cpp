@@ -20,7 +20,7 @@
 #include "DerivedDataValueId.h"
 #include "Settings/EditorProjectSettings.h"
 
-#define CLOUD_USE_VERSIONED 0
+#define CLOUD_USE_VERSIONED 1
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanTextureSynthesisRequest, Log, All)
 
@@ -72,7 +72,7 @@ namespace UE::MetaHuman
 		};
 		
 		// If any of the texture syntheis data we cache (DDC) changes in such a way as to invalidate old cache data this needs to be updated
-#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("F2FA308DFFB342EEA53DD59848FB07E7")
+#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("6C476A65622645929E38E76EE34553AF")
 		FString GetCacheKey(ERequestCategory RequestCategory, int32 HighFrequency, int32 TypeIndex, int32 Resolution)
 		{
 			// if the data format provided by the TS service changes this version 
@@ -110,16 +110,19 @@ namespace UE::MetaHuman
 			{
 				check(TextureTypesToRequest.Num());
 				check(TextureTypesToRequest.Num() == TextureRequestIndices.Num())
-				TArray<TRequestParams> UncachedTexturesToRequest;
+				TArray<int32> UncachedTexturesToRequest;
+				UncachedTexturesToRequest.Reserve(TextureTypesToRequest.Num());
 				TSharedPtr<THighFrequencyData> HighFrequencyData = MakeShared<THighFrequencyData>();
 				// check if the cache contains some or all of the textures we will need and fetch the ones that are missing			
 				if (!CacheAvailable())
 				{
-					UncachedTexturesToRequest = TextureTypesToRequest;
+					for (int32 i = 0; i < TextureTypesToRequest.Num(); ++i)
+					{
+						UncachedTexturesToRequest.Add(i);
+					}
 				}
 				else
 				{
-					UncachedTexturesToRequest.Reserve(TextureTypesToRequest.Num());
 					int32 TextureIndex = 0;
 					float Counter = 1.0f;
 					for (const TRequestParams& RequestParams : TextureTypesToRequest)
@@ -132,7 +135,7 @@ namespace UE::MetaHuman
 						}
 						else
 						{
-							UncachedTexturesToRequest.Add(RequestParams);
+							UncachedTexturesToRequest.Add(TextureIndex);
 						}
 					}
 				}
@@ -143,14 +146,14 @@ namespace UE::MetaHuman
 				}
 				else
 				{
-					int32 TextureIndex = 0;
 					using TRequestContext = TRequestContext<TTextureType>;
-					for (const TRequestParams& RequestParams : UncachedTexturesToRequest)
+					for (const int UncachedTextureIndex : UncachedTexturesToRequest)
 					{
+						const TRequestParams& RequestParams = TextureTypesToRequest[UncachedTextureIndex];
 						TSharedPtr<TRequestContext> Request = MakeShared<TRequestContext>();
 						Request->HighFrequencyData = HighFrequencyData;
 						Request->Type = RequestParams.Type;
-						Request->Index = TextureRequestIndices[TextureIndex++];
+						Request->Index = TextureRequestIndices[UncachedTextureIndex];
 						Request->RequestedResolution = RequestParams.Resolution;
 						Request->TotalTextureCount = UncachedTexturesToRequest.Num();
 						ExecuteRequestAsyncFunc.Execute(Request);
@@ -198,7 +201,7 @@ namespace UE::MetaHuman
 		check(Context.IsValid());
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();		
 #if CLOUD_USE_VERSIONED
-		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/versions/" + MH_CLOUD_TEXTURE_SERVICE_API_VERSION + "/" + FString::FromInt(FEngineVersion::Current().GetMajor()) + "." + FString::FromInt(FEngineVersion::Current().GetMinor()) + "/areas";		
+		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/" + MH_CLOUD_TEXTURE_SERVICE_API_VERSION + "/versions/" + FString::FromInt(FEngineVersion::Current().GetMajor()) + "." + FString::FromInt(FEngineVersion::Current().GetMinor()) + "/areas";
 #else
 		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/v1";
 #endif
@@ -277,20 +280,20 @@ namespace UE::MetaHuman
 		switch (RequestDetails->Type)
 		{
 		case EFaceTextureType::Cavity:
-			InOutRequestUrl += "/cavity/surfaceMaps";
+			InOutRequestUrl += "/cavity";
 			break;
 		case EFaceTextureType::Normal:
 		case EFaceTextureType::Normal_Animated_WM1:
 		case EFaceTextureType::Normal_Animated_WM2:
 		case EFaceTextureType::Normal_Animated_WM3:
-			InOutRequestUrl += "/normal/surfaceMaps";
+			InOutRequestUrl += "/normal";
 			AnimatedMapIndex = static_cast<int32>(RequestDetails->Type) - static_cast<int32>(EFaceTextureType::Normal);
 			break;
 		case EFaceTextureType::Basecolor:
 		case EFaceTextureType::Basecolor_Animated_CM1:
 		case EFaceTextureType::Basecolor_Animated_CM2:
 		case EFaceTextureType::Basecolor_Animated_CM3:
-			InOutRequestUrl += "/albedo/tones";
+			InOutRequestUrl += "/albedo";
 			AnimatedMapIndex = static_cast<int32>(RequestDetails->Type) - static_cast<int32>(EFaceTextureType::Basecolor);
 			break;
 		default:
@@ -298,7 +301,10 @@ namespace UE::MetaHuman
 			break;
 		}
 		check(bSupportedTextureType);
-		
+
+		int32 HighFrequencyIndex = RequestDetails->Index;
+		InOutRequestUrl += "/highFrequencyIds/" + FString::FromInt(HighFrequencyIndex);
+		InOutRequestUrl += "/animatedMaps/" + FString::FromInt(AnimatedMapIndex);
 		InOutRequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
 #else
 		InOutRequestUrl += "/highFrequencyIds/" + FString::FromInt(RequestDetails->Index) + "/maps/";
@@ -377,8 +383,10 @@ namespace UE::MetaHuman
 			case EBodyTextureType::Chest_Normal:
 			case EBodyTextureType::Chest_Cavity:
 				TextureRequestIndices.Add(Impl->CreateParams.Body.SurfaceMap);
+				break;
 			default:
 				TextureRequestIndices.Add(0);
+				break;
 			}
 		}
 

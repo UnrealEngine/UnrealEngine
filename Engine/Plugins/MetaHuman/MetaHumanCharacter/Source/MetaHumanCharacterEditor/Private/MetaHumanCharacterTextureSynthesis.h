@@ -96,7 +96,7 @@ public:
 	/**
 	 * Updates a single texture using data from the InRawData. It assumes the texture has enough space to allocated for the data
 	 */
-	static void UpdateFaceTexture(TConstArrayView<uint8> InRawData, TNotNull<UTexture2D*> InOutTexture);
+	static void UpdateTexture(TConstArrayView<uint8> InRawData, TNotNull<UTexture2D*> InOutTexture);
 
 	/**
 	 * Copies the synthesized cached image data to the output Texture Objects

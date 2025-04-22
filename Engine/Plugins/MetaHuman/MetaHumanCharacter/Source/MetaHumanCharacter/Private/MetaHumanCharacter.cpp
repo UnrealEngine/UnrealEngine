@@ -104,11 +104,16 @@ FMetaHumanCharacterSkinTextureSet FMetaHumanCharacterSkinSettings::GetFinalSkinT
 
 UMetaHumanCharacter::UMetaHumanCharacter()
 {
+	//Need to make sure the map with bulk data doesn't change in order to avoid data from being moved
+	// when adding new entries to it, so allocate all entries here
 	for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
 	{
-		// Need to make sure the map with bulk data doesn't change in order to avoid data from being moved
-		// when adding new entries to it, so allocate all entries here
 		SynthesizedFaceTexturesData.Add(TextureType);
+	}
+
+	for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
+	{
+		HighResBodyTexturesData.Add(TextureType);
 	}
 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
@@ -179,6 +184,11 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 	BodyDNABulkData.Serialize(InAr, this);
 
 	for (TPair<EFaceTextureType, UE::Serialization::FEditorBulkData>& TextureBulkDataPair : SynthesizedFaceTexturesData)
+	{
+		TextureBulkDataPair.Value.Serialize(InAr, this);
+	}
+
+	for (TPair<EBodyTextureType, UE::Serialization::FEditorBulkData>& TextureBulkDataPair : HighResBodyTexturesData)
 	{
 		TextureBulkDataPair.Value.Serialize(InAr, this);
 	}
@@ -295,12 +305,43 @@ void UMetaHumanCharacter::StoreSynthesizedFaceTexture(EFaceTextureType InTexture
 
 	FMemoryView Data(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
 	UE::MetaHuman::CompressAndUpdateBulkData(BulkData, Data, this);
+	MarkPackageDirty();
 }
+
+void UMetaHumanCharacter::StoreHighResBodyTexture(EBodyTextureType InTextureType, const FImage& InTextureData)
+{
+	FMetaHumanCharacterTextureInfo& TextureInfo = HighResBodyTexturesInfo.FindOrAdd(InTextureType);
+	TextureInfo.Init(InTextureData);
+
+	UE::Serialization::FEditorBulkData& BulkData = HighResBodyTexturesData[InTextureType];
+
+	FMemoryView Data(InTextureData.RawData.GetData(), InTextureData.GetImageSizeBytes());
+	UE::MetaHuman::CompressAndUpdateBulkData(BulkData, Data, this);
+	MarkPackageDirty();
+}
+
+void UMetaHumanCharacter::ResetUnreferencedHighResBodyTextureData()
+{
+	for (TPair<EBodyTextureType, UE::Serialization::FEditorBulkData>& Data : HighResBodyTexturesData)
+	{
+		if (!HighResBodyTexturesInfo.Contains(Data.Key))
+		{
+			Data.Value.Reset();
+		}
+	}
+}
+
 
 TFuture<FSharedBuffer> UMetaHumanCharacter::GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const
 {
 	check(SynthesizedFaceTexturesData.Contains(InTextureType));
 	return SynthesizedFaceTexturesData[InTextureType].GetPayload();
+}
+
+TFuture<FSharedBuffer> UMetaHumanCharacter::GetHighResBodyTextureDataAsync(EBodyTextureType InTextureType) const
+{
+	check(HighResBodyTexturesData.Contains(InTextureType));
+	return HighResBodyTexturesData[InTextureType].GetPayload();
 }
 
 TObjectPtr<UMetaHumanCollection> UMetaHumanCharacter::GetMutableInternalCollection()

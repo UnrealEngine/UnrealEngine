@@ -508,7 +508,7 @@ bool FMetaHumanCharacterTextureSynthesis::SelectFaceTextures(const FMetaHumanCha
 	return true;
 }
 
-void FMetaHumanCharacterTextureSynthesis::UpdateFaceTexture(TConstArrayView<uint8> InRawData, TNotNull<UTexture2D*> InOutTexture)
+void FMetaHumanCharacterTextureSynthesis::UpdateTexture(TConstArrayView<uint8> InRawData, TNotNull<UTexture2D*> InOutTexture)
 {
 	UE::MetaHuman::CopySynthesizedDataToTexture2D(InRawData, InOutTexture);
 }
@@ -542,7 +542,7 @@ bool FMetaHumanCharacterTextureSynthesis::UpdateFaceTextures(const TMap<EFaceTex
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Mismatch between synthesized albedo texture and generated image for {TextureTypeName}", *TextureTypeName);
 			return false;
 		}
-		UpdateFaceTexture(InCachedImages[CachedImageTextureType].RawData, OutSynthesizedFaceTextures[TextureType]);
+		UpdateTexture(InCachedImages[CachedImageTextureType].RawData, OutSynthesizedFaceTextures[TextureType]);
 	}
 
 	return true;

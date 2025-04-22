@@ -11,17 +11,22 @@ class UMaterialInstanceDynamic;
 class FMetaHumanCharacterBodyTextureUtils
 {
 public:
-	/**
-	 * Utilities to get the default chest and body textures
-	 */
-	METAHUMANCHARACTEREDITOR_API static TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> GetBodyTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties);
+	static int32 GetSkinToneIndex(const FMetaHumanCharacterSkinProperties& InSkinProperties);
+
+	static int32 GetBodySurfaceMapId(const FMetaHumanCharacterSkinProperties& InSkinProperties);
+
+	static void InitBodyTextureData(const FMetaHumanCharacterSkinProperties& InSkinProperties, const TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo, TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures);
+
+	static void UpdateBodyTextureSet(const TOptional<FMetaHumanCharacterSkinSettings>& InCharacterSkinSettings, const FMetaHumanCharacterSkinProperties& InSkinProperties, TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InOutTextureInfo, TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& InOutBodyTextures);
 
 	/**
 	 * Get the skin tone and update the body material with rgb bias parameters and textures. Updates the rgb bias and textures for the chest in the face material to match
 	 */
 	static void GetSkinToneAndUpdateMaterials(const FMetaHumanCharacterSkinProperties& InSkinProperties,
 											  const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
-											  const FMetaHumanCharacterSkinTextureSet& InFinalSkinTextureSet,
+											  const TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& InBodyTextures,
 											  const struct FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 											  TNotNull<UMaterialInstanceDynamic*> InBodyMID);
+
+	static UTexture2D* CreateBodyTexture(EBodyTextureType InTextureType, int32 InSizeX, int32 InSizeY);
 };
