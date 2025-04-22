@@ -157,6 +157,9 @@ namespace EpicGames.Horde.Storage.Backends
 				if (redirectResponse.UploadUrl != null)
 				{
 					using HttpClient uploadRedirectClient = _createUploadRedirectClient();
+					// The http client timeout default of 100 seconds acts as a global timeout across all retry and wait periods
+					// We're creating a client per upload, so bump the global client timeout to account for retries specified on the on policy
+					uploadRedirectClient.Timeout = TimeSpan.FromSeconds(240);
 					IAsyncPolicy<HttpResponseMessage> retryPolicy = HordeHttpMessageHandler.CreateDefaultTransientErrorPolicy();
 					
 					using HttpResponseMessage uploadResponse = await retryPolicy.ExecuteAsync(() => uploadRedirectClient.PutAsync(redirectResponse.UploadUrl, streamContent, cancellationToken));
