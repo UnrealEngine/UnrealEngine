@@ -1443,11 +1443,6 @@ void UPrimitiveComponent::PostMigrate(const struct FUObjectMigrationContext& Mig
 				{
 					UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Received a loaned object that destroyed our physics state, but we still have pending data to process. This should not happen..."), __func__);
 				}
-
-				// If the borrowing server destroyed the object, we will not receive a physics state to apply, but the component flag bPhysicsStateCreated will be migrated as false
-				// If so, we need to destroy our local physics state.
-				bPhysicsStateCreated = true;
-				DestroyPhysicsState();
 			}
 		}
 
@@ -1455,7 +1450,7 @@ void UPrimitiveComponent::PostMigrate(const struct FUObjectMigrationContext& Mig
 		{
 			ApplyMigratedPhysicsState();
 		}
-		else
+		else if (IsValid(this))
 		{
 			OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UPrimitiveComponent::HandlePostMigrationPhysicsStateChanged);
 		}
