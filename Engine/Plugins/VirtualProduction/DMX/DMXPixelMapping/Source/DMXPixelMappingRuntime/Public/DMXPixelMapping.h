@@ -44,7 +44,7 @@ public:
 	void PauseSendingDMX();
 
 	/** Returns true if the pixel mapping is playing DMX. Note this returns false while it's paused */
-	bool IsPlayingDMX() const { return bIsPlayingDMX; }
+	bool IsSendingDMX() const { return bIsSendingDMX; }
 
 	/** Returns true if the pixel mapping is paused from playing DMX */
 	bool IsPaused() const { return bIsPaused; }
@@ -224,7 +224,7 @@ public:
 
 private:
 	/** True while the pixel mapping is sending DMX on tick */
-	bool bIsPlayingDMX = false;
+	bool bIsSendingDMX = false;
 
 	/** True while the pixel mapping is paused */
 	bool bIsPaused = false;

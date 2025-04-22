@@ -186,7 +186,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DMX|PixelMapping")
 	virtual void SendDMX() {};
 
-	/** Render downsample texture for this component and all children */
+	/** Renders this component and all children */
 	UFUNCTION(BlueprintCallable, Category = "DMX|PixelMapping")
 	virtual void Render() {};
 

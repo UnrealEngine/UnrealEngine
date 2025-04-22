@@ -46,6 +46,11 @@ void ADMXPixelMappingActor::PauseSendingDMX()
 	}
 }
 
+bool ADMXPixelMappingActor::IsSendingDMX() const
+{
+	return PixelMapping ? PixelMapping->IsSendingDMX() : false;
+}
+
 void ADMXPixelMappingActor::SetStopMode(EDMXPixelMappingResetDMXMode ResetMode)
 {
 	if (PixelMapping)

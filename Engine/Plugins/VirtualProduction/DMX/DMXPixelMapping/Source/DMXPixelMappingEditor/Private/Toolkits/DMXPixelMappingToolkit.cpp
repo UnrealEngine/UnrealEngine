@@ -458,7 +458,7 @@ void FDMXPixelMappingToolkit::StopPlayingDMX()
 void FDMXPixelMappingToolkit::TogglePlayPauseDMX()
 {
 	UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-	if (PixelMapping && PixelMapping->IsPlayingDMX())
+	if (PixelMapping && PixelMapping->IsSendingDMX())
 	{
 		PixelMapping->PauseSendingDMX();
 	}
@@ -471,7 +471,7 @@ void FDMXPixelMappingToolkit::TogglePlayPauseDMX()
 void FDMXPixelMappingToolkit::TogglePlayStopDMX()
 {
 	UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-	if (PixelMapping && PixelMapping->IsPlayingDMX())
+	if (PixelMapping && PixelMapping->IsSendingDMX())
 	{
 		PixelMapping->StopSendingDMX();
 	}
@@ -1024,7 +1024,7 @@ bool FDMXPixelMappingToolkit::IsPlayingDMX() const
 {
 	const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
 
-	return PixelMapping && PixelMapping->IsPlayingDMX();
+	return PixelMapping && PixelMapping->IsSendingDMX();
 }
 
 #define UE_DMX_MAP_EDITOR_SETTING_TO_TOGGLE_COMMAND(EditorSettings, StructName, MemberName, Action) \
@@ -1064,19 +1064,19 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FCanExecuteAction::CreateLambda([this]
 			{
 				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsSendingDMX = PixelMapping && PixelMapping->IsSendingDMX();
 				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
 
-				return !bIsPlayingDMX && !bIsPaused;
+				return !bIsSendingDMX && !bIsPaused;
 			}),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateLambda([this]
 			{				
 				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsSendingDMX = PixelMapping && PixelMapping->IsSendingDMX();
 				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
 
-				return !bIsPlayingDMX && !bIsPaused;
+				return !bIsSendingDMX && !bIsPaused;
 			})
 	);
 
@@ -1086,17 +1086,17 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FCanExecuteAction::CreateLambda([this] 
 			{ 
 				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsSendingDMX = PixelMapping && PixelMapping->IsSendingDMX();
 
-				return bIsPlayingDMX; 
+				return bIsSendingDMX; 
 			}),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateLambda([this]
 			{
 				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsSendingDMX = PixelMapping && PixelMapping->IsSendingDMX();
 
-				return bIsPlayingDMX;
+				return bIsSendingDMX;
 			})
 	);
 
@@ -1106,19 +1106,19 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FCanExecuteAction::CreateLambda([this]
 			{
 				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsSendingDMX = PixelMapping && PixelMapping->IsSendingDMX();
 				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
 
-				return !bIsPlayingDMX && bIsPaused;
+				return !bIsSendingDMX && bIsPaused;
 			}),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateLambda([this]
 			{
 				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsSendingDMX = PixelMapping && PixelMapping->IsSendingDMX();
 				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
 
-				return !bIsPlayingDMX && bIsPaused;
+				return !bIsSendingDMX && bIsPaused;
 			})
 	);
 
@@ -1128,10 +1128,10 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FCanExecuteAction::CreateLambda([this]
 			{
 				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsSendingDMX = PixelMapping && PixelMapping->IsSendingDMX();
 				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
 
-				return bIsPlayingDMX || bIsPaused;
+				return bIsSendingDMX || bIsPaused;
 			})
 	);
 

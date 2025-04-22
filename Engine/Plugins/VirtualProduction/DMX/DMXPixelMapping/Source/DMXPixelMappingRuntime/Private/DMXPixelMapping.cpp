@@ -28,7 +28,7 @@ UDMXPixelMapping::UDMXPixelMapping()
 void UDMXPixelMapping::StartSendingDMX()
 {
 	bIsPaused = false;
-	bIsPlayingDMX = true;
+	bIsSendingDMX = true;
 }
 
 void UDMXPixelMapping::StopSendingDMX()
@@ -39,13 +39,13 @@ void UDMXPixelMapping::StopSendingDMX()
 	}
 
 	bIsPaused = false;
-	bIsPlayingDMX = false;
+	bIsSendingDMX = false;
 }
 
 void UDMXPixelMapping::PauseSendingDMX()
 {
 	bIsPaused = true;
-	bIsPlayingDMX = false;
+	bIsSendingDMX = false;
 }
 
 void UDMXPixelMapping::Serialize(FArchive& Ar)
@@ -191,7 +191,7 @@ ETickableTickType UDMXPixelMapping::GetTickableTickType() const
 
 bool UDMXPixelMapping::IsTickable() const
 {
-	return bIsPlayingDMX && !bIsPaused;
+	return bIsSendingDMX && !bIsPaused;
 }
 
 void UDMXPixelMapping::Tick(float DeltaTime)

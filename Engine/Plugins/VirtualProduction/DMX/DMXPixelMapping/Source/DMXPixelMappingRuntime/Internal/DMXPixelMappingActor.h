@@ -36,6 +36,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DMX Pixel Mapping")
 	void PauseSendingDMX();
 
+	/** Returns true if the asset is playing DMX */
+	UFUNCTION(BlueprintPure, Category = "DMX Pixel Mapping")
+	bool IsSendingDMX() const;
+
 	/** Sets how the pixel mapping asset resets the channels it sends to when Stop Sending DMX is called */
 	UFUNCTION(BlueprintCallable, Category = "DMX Pixel Mapping")
 	void SetStopMode(EDMXPixelMappingResetDMXMode ResetMode);
