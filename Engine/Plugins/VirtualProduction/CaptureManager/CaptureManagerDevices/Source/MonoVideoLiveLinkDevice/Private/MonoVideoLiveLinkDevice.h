@@ -28,11 +28,11 @@ public:
 		VideoDiscoveryExpression = TEXT("<Auto>");
 	}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
-	FString DisplayName = TEXT("Mono Video Device");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Ingest")
+	FString DisplayName = TEXT("Mono Video Ingest");
 
 	/* Path to a directory containing the take(s) data */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Ingest")
 	FDirectoryPath TakeDirectory;
 
 	/**
@@ -56,12 +56,12 @@ public:
 	 *
 	 * Note: when not using <Auto> expression, then both <Slate> and <Name> must be present in the pattern.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Ingest")
 	FTakeDiscoveryExpression VideoDiscoveryExpression;
 };
 
 
-UCLASS(BlueprintType, meta = (DisplayName = "Mono Video Device"))
+UCLASS(BlueprintType, meta = (DisplayName = "Mono Video Ingest", ToolTip = "Ingest video files as mono takes"))
 class UMonoVideoLiveLinkDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {

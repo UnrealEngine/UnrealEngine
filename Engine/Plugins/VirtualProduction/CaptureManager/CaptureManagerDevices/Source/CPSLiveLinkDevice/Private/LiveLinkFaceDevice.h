@@ -26,21 +26,21 @@ class ULiveLinkFaceDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face Device")
-	FString DisplayName = TEXT("Live Link Face Device");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")
+	FString DisplayName = TEXT("Live Link Face");
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")
 	FDeviceIpAddress IpAddress;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")
 	int32 Port = 14785;
 
-	UPROPERTY(VisibleAnywhere, Category = "Live Link Face Device")
+	UPROPERTY(VisibleAnywhere, Category = "Live Link Face")
 	FToggleConnectAction ConnectAction;
 };
 
 
-UCLASS(BlueprintType, meta = (DisplayName = "Live Link Face"))
+UCLASS(BlueprintType, meta = (DisplayName = "Live Link Face", ToolTip = "Use for ingest from the Live Link Face app and control recording"))
 class ULiveLinkFaceDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 	, public ILiveLinkDeviceCapability_Recording

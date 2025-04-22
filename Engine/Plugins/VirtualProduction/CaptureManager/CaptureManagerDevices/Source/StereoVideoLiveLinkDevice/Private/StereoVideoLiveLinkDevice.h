@@ -29,11 +29,11 @@ public:
 		AudioDiscoveryExpression = TEXT("<Auto>");
 	}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
-	FString DisplayName = TEXT("Stereo Video Device");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Ingest")
+	FString DisplayName = TEXT("Stereo Video Ingest");
 
 	/* Path to a directory containing the take(s) data */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Ingest")
 	FDirectoryPath TakeDirectory;
 
 	/**
@@ -57,7 +57,7 @@ public:
 	 * 
 	 * Note: when not using <Auto> expression, then both <Slate> and <Name> must be present in the pattern
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Ingest")
 	FTakeDiscoveryExpression VideoDiscoveryExpression;
 
 	/**
@@ -81,12 +81,12 @@ public:
 	 * 
 	 * Note: when not using <Auto> expression, then both <Slate> and <Name> must be present in the pattern
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stereo Video Ingest")
 	FTakeDiscoveryExpression AudioDiscoveryExpression;
 };
 
 
-UCLASS(BlueprintType, DisplayName = "Stereo Video Device")
+UCLASS(BlueprintType, meta = (DisplayName = "Stereo Video Ingest", ToolTip = "Ingest subfolders containing pairs of video files as stereo takes"))
 class STEREOVIDEOLIVELINKDEVICE_API UStereoVideoLiveLinkDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {

@@ -22,16 +22,16 @@ class UFilesystemLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Filesystem Device")
-	FString DisplayName = TEXT("Filesystem Device");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Take Archive Ingest")
+	FString DisplayName = TEXT("Take Archive Ingest");
 
 	/* Path to a directory containing the take(s) data */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Filesystem Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Take Archive Ingest")
 	FDirectoryPath TakeDirectory;
 };
 
 
-UCLASS(BlueprintType, meta=(DisplayName="Filesystem"))
+UCLASS(BlueprintType, meta = (DisplayName = "Take Archive Ingest", ToolTip = "Ingest take archives (described by .cptake files) and legacy Capture Manager takes"))
 class UFilesystemLiveLinkDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {

@@ -86,9 +86,15 @@ TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
 			continue;
 		}
 
+		FText ToolTip = DeviceClass->GetToolTipText();
+		if (ToolTip.IsEmpty())
+		{
+			ToolTip = FText::FromString(DeviceClass->GetPathName());
+		}
+
 		MenuBuilder.AddMenuEntry(
 			DeviceClass->GetDisplayNameText(),
-			FText::FromString(DeviceClass->GetPathName()),
+			ToolTip,
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda(
 				[DeviceSubsystem, DeviceClass]
