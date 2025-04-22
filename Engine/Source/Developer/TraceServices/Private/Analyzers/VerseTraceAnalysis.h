@@ -43,11 +43,14 @@ private:
 	TArray<uint32> LastSampleStack;
 	double LastSampleTime = 0.0;
 	uint32 NumSamples = 0;
+	int32 MaxStackSize = 0;
 
 	TMap<uint32, uint32> Timers; // string id -> timer id
 	uint32 UnknownTimerId = 0;
 	uint32 BytecodeTimerId = 0;
 	uint32 NativeTimerId = 0;
+	uint32 NumVerseTimers = 0;
+
 	static constexpr double MaxSampleDuration = 0.004;
 };
 

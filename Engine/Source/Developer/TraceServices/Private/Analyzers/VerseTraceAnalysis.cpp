@@ -51,6 +51,8 @@ void FVerseAnalyzer::OnAnalysisEnd()
 		LastSampleStack.Reset();
 	}
 	Timers.Reset();
+
+	UE_LOG(LogTraceServices, Log, TEXT("[Verse] Analysis completed (%u timers, %u samples; max stack size = %d)."), NumVerseTimers, NumSamples, MaxStackSize);
 }
 
 bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -80,6 +82,7 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			{
 				FAnalysisSessionEditScope _(Session);
 				TimerId = TimingProfilerProvider.AddVerseTimer(Name);
+				++NumVerseTimers;
 			}
 			Timers.Add(Id, TimerId);
 		}
@@ -104,17 +107,37 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		const int32 Offset = EventData.GetValue<int32>("BytecodeOffset", 0);
 		const int32 Line = EventData.GetValue<int32>("Line", 0);
 
+		const int32 LastSampleStackSize = LastSampleStack.Num();
+		const int32 NewSampleStackSize = Callstack.Num();
+
+		if (NewSampleStackSize > MaxStackSize)
+		{
+			MaxStackSize = NewSampleStackSize;
+		}
+		const bool bStackSizeWarning = (NewSampleStackSize >= 256);
+
 		if (RouteId == RouteId_SampleEvent)
 		{
-			UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] SampleEvent Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, Callstack.Num(), Offset, Line);
+			if (bStackSizeWarning)
+			{
+				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] SampleEvent Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
+			}
+			else
+			{
+				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] SampleEvent Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
+			}
 		}
 		else
 		{
-			UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] NativeSampleEvent Time=%f [%d callstack frames]"), Time, Callstack.Num());
+			if (bStackSizeWarning)
+			{
+				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] NativeSampleEvent Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
+			}
+			else
+			{
+				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] NativeSampleEvent Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
+			}
 		}
-
-		const int32 LastSampleStackSize = LastSampleStack.Num();
-		const int32 NewSampleStackSize = Callstack.Num();
 
 		int32 StartNewStackIndex = 0;
 		if (Time - LastSampleTime < MaxSampleDuration)
@@ -205,6 +228,7 @@ uint32 FVerseAnalyzer::GetUnknownVerseTimerId()
 	{
 		FAnalysisSessionEditScope _(Session);
 		UnknownTimerId = TimingProfilerProvider.AddVerseTimer(TEXTVIEW("<unknown>"));
+		++NumVerseTimers;
 	}
 	return UnknownTimerId;
 }
@@ -215,6 +239,7 @@ uint32 FVerseAnalyzer::GetVerseBytecodeTimerId()
 	{
 		FAnalysisSessionEditScope _(Session);
 		BytecodeTimerId = TimingProfilerProvider.AddVerseTimer(TEXTVIEW(">bytecode"));
+		++NumVerseTimers;
 	}
 	return BytecodeTimerId;
 }
@@ -225,6 +250,7 @@ uint32 FVerseAnalyzer::GetVerseNativeTimerId()
 	{
 		FAnalysisSessionEditScope _(Session);
 		NativeTimerId = TimingProfilerProvider.AddVerseTimer(TEXTVIEW(">native"));
+		++NumVerseTimers;
 	}
 	return NativeTimerId;
 }
