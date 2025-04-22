@@ -12,7 +12,6 @@
 #include "EngineUtils.h"
 #include "Engine/Texture.h"
 #include "HDRHelper.h"
-#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessAA.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Rendering/CustomRenderPass.h"
@@ -511,8 +510,6 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 		{
 			// Invert alpha when writing back to scene color
 			PassContext.bOutputSceneColor = true;
-			// Optionally apply distortion
-			PassContext.bOutputDistortionEnabled = PassContext.Location > ISceneViewExtension::EPostProcessingPass::SSRInput;
 		}
 		else
 		{
@@ -541,12 +538,8 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 	PassContext.OutputViewRect = Inputs.GetInput(EPostProcessMaterialInput::SceneColor).ViewRect;
 	PassContext.Location = InLocation;
 	PassContext.bOutputSceneColor = false;
-	PassContext.bOutputDistortionEnabled = false;
 
-	const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
-	const bool bLensDistortionEnabled = LensDistortionLUT.IsEnabled() && (LensDistortion::GetPassLocationUnsafe(InView) == LensDistortion::EPassLocation::TSR);
-
-	FPassInputArray ResolvedInputs(GraphBuilder, InView, Inputs, InLocation, bLensDistortionEnabled);
+	FPassInputArray ResolvedInputs(GraphBuilder, InView, Inputs, InLocation);
 	FPassOutput Output;
 	
 	constexpr int32 RecursionLevel = 0;

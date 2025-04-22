@@ -125,8 +125,7 @@ namespace UE
 				FRDGBuilder& GraphBuilder,
 				const FSceneView& InView,
 				const FPostProcessMaterialInputs& InPostInputs,
-				const ISceneViewExtension::EPostProcessingPass& InLocation,
-				const bool bInIsDistorted
+				const ISceneViewExtension::EPostProcessingPass& InLocation
 			);
 
 			/** Array access operator overload */
@@ -200,9 +199,6 @@ namespace UE
 			
 			/** Is the current pass expected to output scene color? */
 			bool bOutputSceneColor = false;
-			
-			/** Is the current pass expected to output (lens) distorted data? */
-			bool bOutputDistortionEnabled = false;
 		};
 
 		/** Options to control the built-in custom render pass. */

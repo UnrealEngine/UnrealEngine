@@ -7,6 +7,7 @@
 #include "FXRenderingUtils.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 
 namespace UE
@@ -98,8 +99,7 @@ UE::CompositeCore::FPassInputArray::FPassInputArray(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& InView,
 	const FPostProcessMaterialInputs& InPostInputs,
-	const ISceneViewExtension::EPostProcessingPass& InLocation,
-	const bool bLensDistortionEnabled)
+	const ISceneViewExtension::EPostProcessingPass& InLocation)
 {
 	using namespace UE::CompositeCore;
 
@@ -110,7 +110,12 @@ UE::CompositeCore::FPassInputArray::FPassInputArray(
 		Input.Texture = FScreenPassTexture::CopyFromSlice(GraphBuilder, InPostInputs.GetInput(EPostProcessMaterialInput::SceneColor));
 		Input.Metadata.bInvertedAlpha = true;
 		Input.Metadata.bPreExposed = true;
-		Input.Metadata.bDistorted = bLensDistortionEnabled && InLocation >= ISceneViewExtension::EPostProcessingPass::SSRInput;
+		
+		// Note: This assumes the lens file is using the "SVE" method, the PPM one isn't engine-registered.
+		const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
+		Input.Metadata.bDistorted = LensDistortionLUT.IsEnabled()
+			&& (LensDistortion::GetPassLocationUnsafe(InView) == LensDistortion::EPassLocation::TSR)
+			&& InLocation >= ISceneViewExtension::EPostProcessingPass::SSRInput;
 
 		// After-tonemap scene color may have encoding manually applied, as opposed to _SRGB textures
 		if (InLocation >= ISceneViewExtension::EPostProcessingPass::Tonemap)

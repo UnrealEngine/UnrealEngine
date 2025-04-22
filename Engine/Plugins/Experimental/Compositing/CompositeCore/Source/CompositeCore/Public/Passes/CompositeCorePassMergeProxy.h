@@ -30,6 +30,9 @@ namespace UE
 
 			/** Merge operation. */
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
+
+			/** Flag to enable or disable application of engine-provided lens distortion LUTs, true by default. */
+			bool bUseLensDistortion = true;
 		};
 	}
 }

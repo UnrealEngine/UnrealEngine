@@ -71,9 +71,10 @@ namespace UE
 
 		FCompositeCoreMergeShader::FInputPassTextureParameters GetPassTextureParameters(
 			const UE::CompositeCore::FPassInput& Input,
+			const FResourceMetadata& OutputMetadata,
 			const FPassContext& PassContext,
 			const FSceneViewFamily* Family,
-			const bool bUseLensDistortion,
+			const bool bIsLensDistortionActive,
 			const float InPreExposure)
 		{
 			FCompositeCoreMergeShader::FInputPassTextureParameters Parameters;
@@ -93,22 +94,20 @@ namespace UE
 				}
 			}
 
-			EDistortionUV DistortionUV = EDistortionUV::None;
+			Parameters.DistortionUV = static_cast<uint32>(EDistortionUV::None);
 
-			if (bUseLensDistortion)
+			if (bIsLensDistortionActive)
 			{
-				const bool bInputIsDistorted = Input.Metadata.bDistorted;
-				const bool bOutputIsDistorted = PassContext.bOutputDistortionEnabled;
+				const bool bDistortedInput = Input.Metadata.bDistorted;
+				const bool bDistortedOutput = OutputMetadata.bDistorted;
 
 				// Distortion mismatch?
-				if (bInputIsDistorted != bOutputIsDistorted)
+				if (bDistortedInput != bDistortedOutput)
 				{
-					// Sample according to input distortion
-					DistortionUV = bInputIsDistorted ? EDistortionUV::Distorted : EDistortionUV::Undistorted;
+					// Sample texture according to its input distortion
+					Parameters.DistortionUV = static_cast<uint32>(bDistortedInput ? EDistortionUV::Distorted : EDistortionUV::Undistorted);
 				}
 			}
-
-			Parameters.DistortionUV = static_cast<uint32>(DistortionUV);
 
 			return Parameters;
 		}
@@ -120,16 +119,31 @@ namespace UE
 
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 			const FSceneViewFamily* Family = InView.Family;
+			FResourceMetadata OutMetadata = {};
 
 			const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
-			const bool bUseLensDistortion = LensDistortionLUT.IsEnabled() && (LensDistortion::GetPassLocationUnsafe(InView) == LensDistortion::EPassLocation::TSR);
+			const bool bIsLensDistortionActive = bUseLensDistortion && LensDistortionLUT.IsEnabled()
+				&& PassContext.Location >= ISceneViewExtension::EPostProcessingPass::SSRInput;
 
-			FResourceMetadata OutMetadata = {};
+			if (bIsLensDistortionActive && PassContext.bOutputSceneColor)
+			{
+				const LensDistortion::EPassLocation EngineLocation = LensDistortion::GetPassLocationUnsafe(InView);
+
+				// Optionally set the output as distorted on passes after SSR input when TSR distorts.
+				OutMetadata.bDistorted = (PassContext.Location > ISceneViewExtension::EPostProcessingPass::SSRInput) &&
+					(EngineLocation == LensDistortion::EPassLocation::TSR);
+			}
+			else
+			{
+				// Distortion passthrough
+				OutMetadata.bDistorted = Inputs[0].Metadata.bDistorted;
+			}
+
 
 			if (PassContext.bOutputSceneColor)
 			{
 				OutMetadata.bInvertedAlpha = true;
-				OutMetadata.bDistorted = PassContext.bOutputDistortionEnabled && bUseLensDistortion;
+
 				if (PassContext.Location >= ISceneViewExtension::EPostProcessingPass::Tonemap)
 				{
 					if ((Family->EngineShowFlags.Tonemapper == 0) || (Family->EngineShowFlags.PostProcessing == 0))
@@ -157,9 +171,9 @@ namespace UE
 			PassParameters->Input0 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[0].Texture));
 			PassParameters->Input1 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[1].Texture));
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-			PassParameters->Tex0 = GetPassTextureParameters(Inputs[0], PassContext, Family, bUseLensDistortion, PreExposure);
-			PassParameters->Tex1 = GetPassTextureParameters(Inputs[1], PassContext, Family, bUseLensDistortion, PreExposure);
-			if (bUseLensDistortion)
+			PassParameters->Tex0 = GetPassTextureParameters(Inputs[0], OutMetadata, PassContext, Family, bIsLensDistortionActive, PreExposure);
+			PassParameters->Tex1 = GetPassTextureParameters(Inputs[1], OutMetadata, PassContext, Family, bIsLensDistortionActive, PreExposure);
+			if (bIsLensDistortionActive)
 			{
 				PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;
 				PassParameters->UndistortingDisplacementTexture = LensDistortionLUT.UndistortingDisplacementTexture;
@@ -178,7 +192,7 @@ namespace UE
 			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 			FCompositeCoreMergeShader::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FCompositeCoreMergeShader::FUseDistortion>(bUseLensDistortion);
+			PermutationVector.Set<FCompositeCoreMergeShader::FUseDistortion>(bIsLensDistortionActive);
 			TShaderMapRef<FCompositeCoreMergeShader> PixelShader(GlobalShaderMap, PermutationVector);
 
 			FPixelShaderUtils::AddFullscreenPass(
