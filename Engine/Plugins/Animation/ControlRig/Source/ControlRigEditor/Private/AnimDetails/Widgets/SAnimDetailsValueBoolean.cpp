@@ -27,6 +27,7 @@ namespace UE::ControlRigEditor
 			return;
 		}
 
+		WeakProxyManager = ProxyManager;
 		WeakPropertyHandle = InPropertyHandle;
 
 		ChildSlot
