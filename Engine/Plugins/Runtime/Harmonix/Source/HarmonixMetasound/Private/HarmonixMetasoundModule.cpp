@@ -14,6 +14,7 @@
 #include "HarmonixMetasound/Analysis/FFTAnalyzerResultVertexAnalyzer.h"
 #include "HarmonixMetasound/DataTypes/FFTAnalyzerResult.h"
 #include "HarmonixMetasound/DataTypes/MidiStream.h"
+#include "HarmonixMetasound/Interfaces/HarmonixMusicInterfaces.h"
 #include "HarmonixMetasound/MusicEnvironmentSupport/HarmonixMusicEnvironmentMetronome.h"
 
 #include "Engine/Engine.h"
@@ -69,6 +70,8 @@ void FHarmonixMetasoundModule::StartupModule()
 				MusicEnvironment->SetMetronomeClass(UHarmonixMusicEnvironmentMetronome::StaticClass());
 			}
 		});
+
+	HarmonixMetasound::RegisterHarmonixMetasoundMusicInterfaces();
 }
 
 void FHarmonixMetasoundModule::ShutdownModule()
