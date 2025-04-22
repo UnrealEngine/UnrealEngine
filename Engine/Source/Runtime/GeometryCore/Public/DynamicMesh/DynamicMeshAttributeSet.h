@@ -152,6 +152,9 @@ public:
 	/** @return true if the given vertex is a seam vertex in any overlay */
 	GEOMETRYCORE_API virtual bool IsSeamVertex(int VertexID, bool bBoundaryIsSeam = true) const;
 
+	/** @return true if the given vertex is a seam intersection vertex in any overlay */
+	GEOMETRYCORE_API virtual bool IsSeamIntersectionVertex(int32 VertexID) const;
+
 	/** @return true if the given edge is a material ID boundary */
 	GEOMETRYCORE_API virtual bool IsMaterialBoundaryEdge(int EdgeID) const;
 

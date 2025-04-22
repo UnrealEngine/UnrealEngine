@@ -918,6 +918,29 @@ bool FDynamicMeshAttributeSet::IsSeamVertex(int VID, bool bBoundaryIsSeam) const
 	return false;
 }
 
+bool FDynamicMeshAttributeSet::IsSeamIntersectionVertex(int32 VertexID) const
+{
+	for (const FDynamicMeshUVOverlay& UVLayer : UVLayers)
+	{
+		if (UVLayer.IsSeamIntersectionVertex(VertexID))
+		{
+			return true;
+		}
+	}
+	for (const FDynamicMeshNormalOverlay& NormalLayer : NormalLayers)
+	{
+		if (NormalLayer.IsSeamIntersectionVertex(VertexID))
+		{
+			return true;
+		}
+	}
+	if (ColorLayer && ColorLayer->IsSeamIntersectionVertex(VertexID))
+	{
+		return true;
+	}
+	return false;
+}
+
 bool FDynamicMeshAttributeSet::IsMaterialBoundaryEdge(int EdgeID) const
 {
 	if ( MaterialIDAttrib == nullptr )

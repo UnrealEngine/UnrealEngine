@@ -786,6 +786,17 @@ bool TDynamicMeshOverlay<RealType, ElementSize>::IsSeamVertex(int vid, bool bBou
 }
 
 template<typename RealType, int ElementSize>
+bool TDynamicMeshOverlay<RealType, ElementSize>::IsSeamIntersectionVertex(int32 VertexID) const
+{
+	int32 SeamCount = 0;
+	for (int32 EdgeID : ParentMesh->VtxEdgesItr(VertexID))
+	{
+		SeamCount += int32(IsSeamEdge(EdgeID));
+	}
+	return SeamCount == 1 || SeamCount > 2;
+}
+
+template<typename RealType, int ElementSize>
 bool TDynamicMeshOverlay<RealType, ElementSize>::IsBowtieInOverlay(int32 VertexID) const
 {
 	// This is a bit tricky but seems to be correct. If we think of a mesh boundary edge as "one" border edge,

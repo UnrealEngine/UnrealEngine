@@ -571,6 +571,8 @@ public:
 	bool IsSeamEndEdge(int EdgeID) const;
 	/** Returns true if the parent-mesh vertex is connected to any seam edges */
 	bool IsSeamVertex(int VertexID, bool bBoundaryIsSeam = true) const;
+	/** Returns true if the parent-mesh vertex is at a seam 'intersection' -- i.e., the end of a seam, or the intersection w/ another seam. */
+	bool IsSeamIntersectionVertex(int32 VertexID) const;
 
 	/**
 	 * Determines whether the base-mesh vertex has "bowtie" topology in the Overlay.
