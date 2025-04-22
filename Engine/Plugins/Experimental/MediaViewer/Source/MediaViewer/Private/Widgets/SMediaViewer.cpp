@@ -55,6 +55,8 @@ void SMediaViewer::Construct(const FArguments& InArgs, const FMediaViewerArgs& I
 	ImageViewers[static_cast<int32>(EMediaImageViewerPosition::Second)] = InImageViewerSecond;
 	ActiveView = EMediaImageViewerActivePosition::Single;
 	RequestedView = EMediaImageViewerActivePosition::Single;
+	ScaleToFit[static_cast<int32>(EMediaImageViewerPosition::First)] = false;
+	ScaleToFit[static_cast<int32>(EMediaImageViewerPosition::Second)] = false;
 	ContentSlot = nullptr;
 	CursorLocalPosition = {0, 0};
 
@@ -155,6 +157,7 @@ void SMediaViewer::SetImageViewer(EMediaImageViewerPosition InPosition, const TS
 	}
 
 	ImageViewers[Index] = InImageViewer;
+	ScaleToFit[Index] = true;
 
 	if (InImageViewer != FNullImageViewer::GetNullImageViewer())
 	{
@@ -520,8 +523,18 @@ void SMediaViewer::CreateDelegates()
 
 TSharedRef<SMediaImageViewerOverlay> SMediaViewer::CreateOverlay(EMediaImageViewerPosition InPosition, bool bInShowPanelName)
 {
-	return  SNew(SMediaImageViewerOverlay, InPosition, Delegates.ToSharedRef())
-		.bShowPanelName(bInShowPanelName);
+	bool bScaleToFitImage = false;
+	const int32 Index = static_cast<int32>(InPosition);
+
+	if (ScaleToFit[Index])
+	{
+		bScaleToFitImage = true;
+		ScaleToFit[Index] = false;
+	}
+
+	return SNew(SMediaImageViewerOverlay, InPosition, Delegates.ToSharedRef())
+		.bShowPanelName(bInShowPanelName)
+		.bScaleToFit(bScaleToFitImage);
 }
 
 TSharedRef<SWidget> SMediaViewer::CreateToolbar()

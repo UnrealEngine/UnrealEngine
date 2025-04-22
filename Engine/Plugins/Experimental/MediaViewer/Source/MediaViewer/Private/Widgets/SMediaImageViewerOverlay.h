@@ -29,8 +29,10 @@ class SMediaImageViewerOverlay : public SCompoundWidget
 
 	SLATE_BEGIN_ARGS(SMediaImageViewerOverlay)
 		: _bShowPanelName(true)
+		, _bScaleToFit(false)
 		{}
 		SLATE_ARGUMENT(bool, bShowPanelName)
+		SLATE_ARGUMENT(bool, bScaleToFit)
 	SLATE_END_ARGS()
 
 public:
@@ -60,6 +62,9 @@ public:
 
 	/** Zooms the view in or out and maintains the cursor in the same relative position. */
 	void MultiplyScaleAroundCursor(float InMultipler);
+	
+	/** Scales the image to fit the viewer. */
+	void ScaleToFit(bool bInUseTransformLock);
 
 	//~ Begin SWidget
 	virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;
@@ -68,6 +73,7 @@ public:
 	virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply OnMouseWheel(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual bool SupportsKeyboardFocus() const override;
+	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	//~ End SWidget
 
 protected:
@@ -88,6 +94,8 @@ protected:
 	TSharedPtr<SVerticalBox> Container;
 	/** Toggles the visibility of the overlay. */
 	bool bOverlayEnabled;
+	/** Whether, on first valid paint, it should scale to fit. */
+	bool bScaleToFit;
 
 	void BindCommands();
 
@@ -117,7 +125,6 @@ protected:
 	void Try_SetScale(float InScale); // Either local or 'send to all' if transform is locked
 	void SetScale(float InScale);
 	void MultiplyScale(float InMultiple);
-	void ScaleToFit();
 
 	/** Interact with the image viewer's entire transform. */
 	bool CanResetTransform();

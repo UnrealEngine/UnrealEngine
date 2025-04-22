@@ -45,6 +45,7 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 {
 	Position = InPosition;
 	Delegates = InDelegates;
+	bScaleToFit = InArgs._bScaleToFit;
 
 	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
@@ -278,6 +279,29 @@ bool SMediaImageViewerOverlay::SupportsKeyboardFocus() const
 	return true;
 }
 
+void SMediaImageViewerOverlay::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bScaleToFit)
+	{
+		const FVector2D LocalSize = Delegates->GetViewerSize.Execute();
+
+		if (FMath::IsNearlyZero(LocalSize.X) || FMath::IsNearlyZero(LocalSize.Y))
+		{
+			return;
+		}
+
+		TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
+
+		if (ImageViewer.IsValid() && ImageViewer->GetInfo().Size.X > 2)
+		{
+			ScaleToFit(/* Use transform lock */ false);
+			bScaleToFit = false;
+		}
+	}
+}
+
 void SMediaImageViewerOverlay::UpdateMouse(const TOptional<FVector2D>& InMousePosition)
 {
 	if (!DragButtonName.IsNone())
@@ -372,7 +396,10 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.Scale400, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 4.0f));
 	CommandList->MapAction(Commands.Scale800, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_SetScale, 8.0f));
 
-	CommandList->MapAction(Commands.ScaleToFit, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleToFit));
+	CommandList->MapAction(
+		Commands.ScaleToFit, 
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleToFit, /* Use transform lock */ true)
+	);
 
 	CommandList->MapAction(
 		Commands.ResetTransform, 
@@ -522,7 +549,7 @@ void SMediaImageViewerOverlay::ResetTransform()
 {
 	SetOffset(FVector::ZeroVector);
 	SetRotation(FRotator::ZeroRotator);
-	SetScale(1.f);
+	ScaleToFit(/* Use transform lock */ false);
 }
 
 FVector SMediaImageViewerOverlay::GetOffset() const
@@ -630,7 +657,7 @@ void SMediaImageViewerOverlay::MultiplyScale(float InMultiple)
 	SetScale(GetScale() * InMultiple);
 }
 
-void SMediaImageViewerOverlay::ScaleToFit()
+void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 {
 	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
@@ -640,6 +667,12 @@ void SMediaImageViewerOverlay::ScaleToFit()
 	}
 
 	const FVector2D LocalSize = Delegates->GetViewerSize.Execute();
+
+	if (FMath::IsNearlyZero(LocalSize.X) || FMath::IsNearlyZero(LocalSize.Y))
+	{
+		return;
+	}
+
 	const FIntPoint& ImageSize = ImageViewer->GetInfo().Size;
 
 	const float ScaleX = LocalSize.X / static_cast<float>(ImageSize.X);
@@ -647,11 +680,25 @@ void SMediaImageViewerOverlay::ScaleToFit()
 
 	if (ScaleX < ScaleY)
 	{
-		Try_SetScale(ScaleX);
+		if (bInUseTransformLock)
+		{
+			Try_SetScale(ScaleX);
+		}
+		else
+		{
+			SetScale(ScaleX);
+		}
 	}
 	else
 	{
-		Try_SetScale(ScaleY);
+		if (bInUseTransformLock)
+		{
+			Try_SetScale(ScaleY);
+		}
+		else
+		{
+			SetScale(ScaleY);
+		}
 	}
 }
 

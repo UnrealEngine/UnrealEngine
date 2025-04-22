@@ -227,9 +227,9 @@ void UMediaStreamLocalPlayer::ApplyPlayerConfig()
 
 	// Stop media playing on open in the editor (only in PIE)
 #if WITH_EDITOR
-	const bool bOverridePlayOnOpen = !bIsPIE && !FMediaStreamModule::Get().CanAutoplay();
+	const bool bOverridePlayOnOpen = HasAnyFlags(RF_WasLoaded) && !bIsPIE && !FMediaStreamModule::Get().CanAutoplay();
 #else
-	const bool bOverridePlayOnOpen = !FMediaStreamModule::Get().CanAutoplay();
+	const bool bOverridePlayOnOpen = HasAnyFlags(RF_WasLoaded) && !FMediaStreamModule::Get().CanAutoplay();
 #endif
 
 	if (!bOverridePlayOnOpen)

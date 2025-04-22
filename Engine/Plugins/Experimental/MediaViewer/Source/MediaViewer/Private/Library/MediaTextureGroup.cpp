@@ -5,6 +5,7 @@
 #include "ImageViewers/MediaTextureImageViewer.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "MediaTexture.h"
+#include "MediaViewerUtils.h"
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "MediaTextureGroup"
@@ -38,6 +39,11 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FMediaTextureGroup::GetMediaTextureI
 	for (UMediaTexture* MediaTexture : TObjectRange<UMediaTexture>())
 	{
 		if (MediaTexture->IsTemplate())
+		{
+			continue;
+		}
+
+		if (MediaTexture->HasAssetUserDataOfClass(UMediaViewerUserData::StaticClass()))
 		{
 			continue;
 		}

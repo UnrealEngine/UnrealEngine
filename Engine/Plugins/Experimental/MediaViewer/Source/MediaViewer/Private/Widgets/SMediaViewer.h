@@ -129,6 +129,8 @@ protected:
 	EMediaImageViewerActivePosition ActiveView;
 	/** The requested view configuration. */
 	EMediaImageViewerActivePosition RequestedView;
+	/** Whether to scale to fit on rebuild view. */
+	bool ScaleToFit[static_cast<int32>(EMediaImageViewerPosition::COUNT)];
 
 	FVector2D CursorLocalPosition;
 

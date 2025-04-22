@@ -218,8 +218,10 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 				Config.bLooping = true;
 				Player->SetPlayerConfig(Config);
 
-				Player->Play();
 				Brush = MakeShared<FSlateImageBrush>(MediaTexture, FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y));
+
+				// Make sure it doesn't display in the media texture list
+				MediaTexture->AddAssetUserData(NewObject<UMediaViewerUserData>(MediaTexture));
 
 				// We can't know the pixel format of the media texture at this point.
 				SampleCache = FTextureSampleCache(MediaTexture, PF_Unknown);
