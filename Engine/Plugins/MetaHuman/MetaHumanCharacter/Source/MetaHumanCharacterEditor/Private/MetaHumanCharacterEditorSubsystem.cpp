@@ -1677,6 +1677,14 @@ void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacte
 	const FMetaHumanCharacterIdentity::FState& FaceState = *CharacterData->FaceState;
 	FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(FaceState, FaceDNAReader.ToSharedRef(), AutoRigParameters);
 	AutoRigParameters.RigType = InRigType;
+	if (InRigType == UE::MetaHuman::ERigType::JointsAndBlendshapes)
+	{
+		AutoRigParameters.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::Medium;
+	}
+	else
+	{
+		AutoRigParameters.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::None;
+	}
 
 	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests.FindOrAdd(InCharacter);
 
