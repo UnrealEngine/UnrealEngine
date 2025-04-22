@@ -34,10 +34,15 @@ int32 UPythonOnlineDocsCommandlet::Main(const FString& Params)
 		DocGenFlags |= EPyOnlineDocsFilterFlags::NAME;	\
 	}
 	APPLY_FILTER_FLAG(IncludeEngine)
-	APPLY_FILTER_FLAG(IncludeEnterprise)
 	APPLY_FILTER_FLAG(IncludeInternal)
 	APPLY_FILTER_FLAG(IncludeProject)
 #undef APPLY_FILTER_FLAG
+
+	if (Switches.Contains(TEXT("IncludeEnterprise")))
+	{
+		UE_LOG(LogPythonOnlineDocsCommandlet, Warning, TEXT("\n\nIncludeEnterprise is deprecated, as Enterprise is now considered part of Engine. Please update callsites to use IncludeEngine."));
+		DocGenFlags |= EPyOnlineDocsFilterFlags::IncludeEngine;
+	}
 
 	// If we weren't given any filter flags, include everything
 	if (DocGenFlags == EPyOnlineDocsFilterFlags::IncludeNone)

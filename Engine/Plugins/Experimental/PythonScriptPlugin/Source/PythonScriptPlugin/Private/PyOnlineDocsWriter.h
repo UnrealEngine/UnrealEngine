@@ -14,10 +14,10 @@ enum class EPyOnlineDocsFilterFlags : uint8
 {
 	IncludeNone = 0,
 	IncludeEngine = 1<<0,
-	IncludeEnterprise = 1<<1,
+	IncludeEnterprise UE_DEPRECATED(5.6, "Enterprise is now considered a part of engine, please update usage to the engine enum flag.") = IncludeEngine,
 	IncludeInternal = 1<<2,
 	IncludeProject = 1<<3,
-	IncludeAll = IncludeEngine | IncludeEnterprise | IncludeInternal | IncludeProject,
+	IncludeAll = IncludeEngine | IncludeInternal | IncludeProject,
 };
 ENUM_CLASS_FLAGS(EPyOnlineDocsFilterFlags);
 

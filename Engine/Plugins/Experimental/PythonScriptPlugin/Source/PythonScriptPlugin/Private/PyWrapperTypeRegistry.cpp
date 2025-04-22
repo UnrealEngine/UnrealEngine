@@ -3172,7 +3172,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 					else if (ModulePath.Contains(TEXT("/Enterprise/")))
 					{
 						// Optionally exclude Enterprise classes
-						if (!EnumHasAnyFlags(InDocGenFlags, EPyOnlineDocsFilterFlags::IncludeEnterprise))
+						if (!EnumHasAnyFlags(InDocGenFlags, EPyOnlineDocsFilterFlags::IncludeEngine))
 						{
 							return;
 						}
