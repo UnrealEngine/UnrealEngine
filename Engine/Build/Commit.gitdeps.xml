@@ -73869,6 +73869,7 @@
     <File Name="Engine/Plugins/Experimental/MetaHuman/MetaHumanSDK/Content/ThumbnailMinimize.svg" Hash="d59c9fb819e516f455347f708522aae6fcbb7e1a" />
     <File Name="Engine/Plugins/Experimental/MetaHuman/MetaHumanSDK/Resources/Icon128.png" Hash="fca2ff58d0413b7f902c044f91a842396be51dc5" />
     <File Name="Engine/Plugins/Experimental/MetaHuman/MetaHumanSDK/Source/MetaHumanSDKEditor/Private/Cloud/Proto/metahuman_service_api.proto" Hash="58ff7dad3c6b244a16e274dbb5e5ef87230ded74" />
+    <File Name="Engine/Plugins/Experimental/MetasoundExperimental/Resources/Icon128.png" Hash="3499a4ad214906a682723c2ee3ee344c97d7b62a" />
     <File Name="Engine/Plugins/Experimental/MotoSynth/Resources/Icon128.png" Hash="5b819ef687acf0afe7a80ba4e8f8420e45cedcfa" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/MoverInfo.svg" Hash="6d83cc4590dbff307bba4d65fbc558ccddb24dad" />
