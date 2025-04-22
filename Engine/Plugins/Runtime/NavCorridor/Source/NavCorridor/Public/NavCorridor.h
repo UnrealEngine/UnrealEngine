@@ -61,6 +61,9 @@ struct NAVCORRIDOR_API FNavCorridorParams
 	/** If true do concave portals simplification. */
 	UPROPERTY(EditAnywhere, Category = "Pathfinding")
 	bool bSimplifyConcavePortals = true;
+
+	/** Returns a string of the corridor parameters. */
+	FString ToString() const;
 };
 
 /**
