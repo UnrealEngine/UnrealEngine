@@ -280,9 +280,9 @@ void FMultiBlock::SetVisibilityOverride(TAttribute<EVisibility> InVisibilityOver
 	VisibilityOverride = InVisibilityOverride;
 }
 
-FMenuEntryResizeParams FMultiBlock::GetResizeParams() const
+const TAttribute<FMenuEntryResizeParams>& FMultiBlock::GetResizeParams() const
 {
-	return ResizeParams.Get();
+	return ResizeParams;
 }
 
 void FMultiBlock::SetResizeParams(const TAttribute<FMenuEntryResizeParams>& InResizeParams)
@@ -902,7 +902,7 @@ void SMultiBoxWidget::AddBlockWidget(const FMultiBlock& Block, TSharedPtr<SHoriz
 					break;
 				}
 
-				const FMenuEntryResizeParams ResizeParams = Block.GetResizeParams();
+				const FMenuEntryResizeParams ResizeParams = Block.GetResizeParams().Get();
 
 				TAttribute<bool> AllowWrapping = ResizeParams.Wrapping.Allow;
 				if (!AllowWrapping.IsSet()
@@ -1185,7 +1185,7 @@ void SMultiBoxWidget::BuildMultiBoxWidget()
 							{
 								if (InWidget == Pair.Key)
 								{
-									return Pair.Value->GetResizeParams();
+									return Pair.Value->GetResizeParams().Get();
 								}
 							}
 

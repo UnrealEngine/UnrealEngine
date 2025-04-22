@@ -51,7 +51,7 @@ namespace UE::Slate::Private
 			{
 				BlockResizeParamsAttribute = InSectionResizeParams;
 			}
-			else if (BlockResizeParamsAttribute.IsSet() && !BlockResizeParamsAttribute.IsBound())
+			else if (!BlockResizeParamsAttribute.IsBound())
 			{
 				const FMenuEntryResizeParams& SectionResizeParams = InSectionResizeParams.Get();
 
@@ -61,7 +61,7 @@ namespace UE::Slate::Private
 
 				BlockResizeParamsAttribute = BlockResizeParams;
 			}
-			else if (BlockResizeParamsAttribute.IsBound())
+			else
 			{
 				// Intercept and inject wrapping properties
 				TAttribute<FMenuEntryResizeParams> NewResizeParams(

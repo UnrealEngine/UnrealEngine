@@ -252,7 +252,7 @@ public:
 	void SetVisibilityOverride(TAttribute<EVisibility> InVisibilityOverride);
 
 	/** Get the resize parameters which determine how this block behaves during toolbar resizing.*/
-	FMenuEntryResizeParams GetResizeParams() const;
+	const TAttribute<FMenuEntryResizeParams>& GetResizeParams() const;
 
 	/** Set the resize parameters which determine how this block behaves during toolbar resizing.*/
 	void SetResizeParams(const TAttribute<FMenuEntryResizeParams>& InResizeParams);
