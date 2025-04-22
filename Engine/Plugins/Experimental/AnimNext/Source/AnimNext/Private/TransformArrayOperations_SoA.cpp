@@ -86,11 +86,14 @@ namespace UE::AnimNext
 
 		// Our SoA buffer is contiguous
 		// Because the translations/scales have the same size (FVector), each entry is a fixed offset apart and we can use a single ptr/offset pair
-		const double* RESTRICT SrcTranslationPtr = reinterpret_cast<const double*>(Source.Translations.GetData()) + (StartIndex * 3);
-		double* RESTRICT DstTranslationPtr = reinterpret_cast<double*>(Dest.Translations.GetData()) + (StartIndex * 3);
+		const double* RESTRICT SrcTranslationPtr = reinterpret_cast<const double*>(Source.Translations.GetData());
+		double* RESTRICT DstTranslationPtr = reinterpret_cast<double*>(Dest.Translations.GetData());
 
 		const int64 SrcScaleOffset = reinterpret_cast<const double*>(Source.Scales3D.GetData()) - SrcTranslationPtr;
 		const int64 DstScaleOffset = reinterpret_cast<double*>(Dest.Scales3D.GetData()) - DstTranslationPtr;
+
+		SrcTranslationPtr += StartIndex * 3;
+		DstTranslationPtr += StartIndex * 3;
 
 		// Iterate until the last element
 		// Each translation/scale is 24 bytes (FVector) and everything is contiguous

@@ -9,6 +9,9 @@
 #include "TransformArrayOperations.h"
 #include "LODPose.generated.h"
 
+// Handy define to set uninitialized pose buffers to 0xCDCDCDCD to help find issues
+#define UE_ENABLE_POSE_DEBUG_FILL 0
+
 namespace UE::AnimNext
 {
 
@@ -59,7 +62,7 @@ struct FLODPose
 			// The source pose is missing transforms as it is set to a lower-quality LOD level, initialize the missing bone transforms with the reference pose transforms.
 			const int32 NumSourceBones = SourcePose.LocalTransformsView.Num();
 			const int32 NumTargetBones = LocalTransformsView.Num();
-			const int32 NumAdditionalBones = NumSourceBones - NumTargetBones;
+			const int32 NumAdditionalBones = NumTargetBones - NumSourceBones;
 			SetRefPose(SourcePose.IsAdditive(), NumSourceBones, NumAdditionalBones);
 			CopyTransforms(LocalTransformsView, SourcePose.LocalTransformsView, /*StartIndex=*/0, NumSourceBones);
 		}
@@ -352,9 +355,18 @@ struct TLODPose : public FLODPose
 
 		Flags = (ELODPoseFlags)(bAdditive ? (Flags | ELODPoseFlags::Additive) : Flags & ELODPoseFlags::Additive);
 
-		if (bSetRefPose && NumTransforms > 0)
+		if (NumTransforms > 0)
 		{
-			SetRefPose(bAdditive);
+			if (bSetRefPose)
+			{
+				SetRefPose(bAdditive);
+			}
+#if UE_ENABLE_POSE_DEBUG_FILL
+			else
+			{
+				LocalTransforms.DebugFill();
+			}
+#endif
 		}
 	}
 };

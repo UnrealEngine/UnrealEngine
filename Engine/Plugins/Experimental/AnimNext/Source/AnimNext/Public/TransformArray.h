@@ -204,6 +204,12 @@ struct TTransformArrayAoS
 		return true;
 	}
 
+	// Sets the whole array to 0xCDCDCDCD to aid debugging
+	void DebugFill()
+	{
+		FMemory::Memset(Transforms.GetData(), 0xCD, sizeof(FTransform) * Transforms.Num());
+	}
+
 private:
 #if ENABLE_NAN_DIAGNOSTIC
 	FORCEINLINE static void DiagnosticCheckNaN_Rotate(const FQuat& Rotation)
@@ -560,6 +566,12 @@ struct TTransformArraySoA
 		}
 
 		return true;
+	}
+
+	// Sets the whole array to 0xCDCDCDCD to aid debugging
+	void DebugFill()
+	{
+		FMemory::Memset(AllocatedMemory.GetData(), 0xCD, AllocatedMemory.Num());
 	}
 
 private:

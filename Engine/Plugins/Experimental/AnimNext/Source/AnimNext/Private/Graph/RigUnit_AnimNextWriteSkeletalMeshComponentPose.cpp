@@ -81,6 +81,10 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
 	LocalSpaceTransforms.SetNumUninitialized(RefSkeleton.GetNum());
 
+#if UE_ENABLE_POSE_DEBUG_FILL
+	FMemory::Memset(LocalSpaceTransforms.GetData(), 0xCD, sizeof(FTransform) * LocalSpaceTransforms.Num());
+#endif
+
 	// Did we evaluate animation with lower quality than the visual mesh?
 	if (SkeletalMeshComponentLODLevel < PoseLODLevel)
 	{

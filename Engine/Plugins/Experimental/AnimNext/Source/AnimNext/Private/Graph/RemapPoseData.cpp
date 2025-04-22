@@ -130,20 +130,17 @@ void FRemapPoseData::RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose_Mesh2Mesh);
 
 	const int32 SourceLODLevel = SourcePose.LODLevel;
+	const int32 TargetLODLevel = TargetRefPose->GetSourceLODLevel();
 
-	const bool IsAdditive = false;
-	if (OutTargetPose.ShouldPrepareForLOD(*TargetRefPose, SourceLODLevel, SourcePose.IsAdditive()))
+	const bool bIsAdditive = SourcePose.IsAdditive();
+	if (OutTargetPose.ShouldPrepareForLOD(*TargetRefPose, TargetLODLevel, bIsAdditive))
 	{
-		OutTargetPose.PrepareForLOD(*TargetRefPose, SourceLODLevel, /*bSetRefPose=*/true, IsAdditive);
+		OutTargetPose.PrepareForLOD(*TargetRefPose, TargetLODLevel, /*bSetRefPose=*/true, bIsAdditive);
 	}
 
 	OutTargetPose.Flags = SourcePose.Flags;
 
-	// In case the source ref pose has fewer LOD levels available than the input/source pose, use the highest quality mapping available.
-	// This happens in case the source skeletal mesh does e.g. have 4 LODs while the target skeletal mesh only has 1. In this case we just create a single mapping
-	// for memory reasons as we'd store duplicated data otherwise and bones are guaranteed to be sorted.
-	const int32 TargetLODIndex = FMath::Clamp(SourceLODLevel, 0, SourceToTargetBoneIndexMapPerLOD[SourceLODLevel].Num() - 1);
-	const TArray<FRemappedBone>& SourceToTargetBoneIndexMap = SourceToTargetBoneIndexMapPerLOD[SourceLODLevel][TargetLODIndex].BoneIndexMap;
+	const TArray<FRemappedBone>& SourceToTargetBoneIndexMap = SourceToTargetBoneIndexMapPerLOD[SourceLODLevel][TargetLODLevel].BoneIndexMap;
 	const int32 NumToRemap = SourceToTargetBoneIndexMap.Num();
 
 #if DEFAULT_SOA && DEFAULT_SOA_VIEW
@@ -194,7 +191,7 @@ void FRemapPoseData::RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
 	// bone on the source skeleton for the target's root bone and sync the skeletons up from there by calculating the delta transform
 	// between the two and move it along with the source. This allows us to remap and attach skeletal meshes that only contain the
 	// bones it needs, like e.g. only skinned bones.
-	const int32 RootBoneOnSourceMapped = SourceToTargetBoneIndexMapPerLOD[SourceLODLevel][TargetLODIndex].TargetRootToSourceBoneIndex;
+	const int32 RootBoneOnSourceMapped = SourceToTargetBoneIndexMapPerLOD[SourceLODLevel][TargetLODLevel].TargetRootToSourceBoneIndex;
 	if (RootBoneOnSourceMapped != INDEX_NONE)
 	{
 		// TODO: Replace with the generic method once we have access to the modelspace transform via the LOD pose.
