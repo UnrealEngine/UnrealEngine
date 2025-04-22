@@ -168,6 +168,9 @@ public:
 	UMovieSceneControlRigParameterSection::FSpaceChannelAddedEvent& SpaceChannelAdded() { return OnSpaceChannelAdded; }
 	IMovieSceneConstrainedSection::FConstraintChannelAddedEvent& ConstraintChannelAdded() { return OnConstraintChannelAdded; }
 
+	CONTROLRIG_API void UpdateAndApplyControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides);
+	CONTROLRIG_API void ApplyControlRigSettingsOverrides();
+	
 public:
 	CONTROLRIG_API TArray<FName> GetControlsWithDifferentRotationOrders() const;
 	CONTROLRIG_API void ResetControlsToSettingsRotationOrder(const TArray<FName>& Names,
@@ -226,6 +229,11 @@ private:
 
 	UPROPERTY()
 	int32 PriorityOrder;
+
+	// Stores control rig public variable overrides, will switch to the same override system that rig module
+	// uses in the future
+	UPROPERTY()
+	FInstancedPropertyBag ControlRigSettingsOverrides;
 
 public:
 	static CONTROLRIG_API FColor AbsoluteRigTrackColor;

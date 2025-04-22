@@ -260,6 +260,47 @@ private:
 	/** Convert an absolute control rit to a layered control rig */
 	void ConvertIsLayered(UMovieSceneControlRigParameterTrack* Track);
 
+	
+	/** Change rig settings and recreates the rig using the new settings */
+	void RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* Track);
+	
+	bool CanRecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* Track);
+
+	void CreateAndShowRigSettingsWindow(UMovieSceneControlRigParameterTrack* Track);
+	
+private:
+
+	struct FRecreateRigOperator : TSharedFromThis<FRecreateRigOperator>
+	{
+		FInstancedPropertyBag SettingsForNewControlRig;
+		
+		TWeakPtr<FControlRigParameterTrackEditor> WeakTrackEditor;
+		TWeakObjectPtr<UMovieSceneControlRigParameterTrack> WeakTrack;
+		TWeakObjectPtr<UControlRig> WeakControlRig;
+		
+		TWeakPtr<SWindow> WeakWindow;
+		TWeakPtr<IStructureDetailsView> WeakDetailsView;
+
+		void Start(
+			const TSharedRef<FControlRigParameterTrackEditor>& InTrackEditor,
+			UMovieSceneControlRigParameterTrack* InTrack
+			);
+		
+		~FRecreateRigOperator();
+		
+		bool IsValid();
+		void Abort();
+		void OnRigSettingsWindowClosed(const TSharedRef<SWindow>& Window);
+		void RefreshSettingsFromControlRig();
+		void OnPostControlRigForwardSolve_AnyThread(UControlRig*, const FName&);
+		void OnRigSettingsChanged( const FPropertyChangedEvent& InEvent);
+		bool IsEditingObject(UObject* InRigToCheck);
+	};
+
+	TSharedPtr<FRecreateRigOperator> RecreateRigOperator;
+	
+	void ResetRecreateRigOperatorIfNeeded(TSharedRef<FControlRigParameterTrackEditor::FRecreateRigOperator> InRequestingOperator);
+public:
 	/** Set Up EditMode for Specified Control Rig*/
 	void SetUpEditModeIfNeeded(UControlRig* ControlRig);
 

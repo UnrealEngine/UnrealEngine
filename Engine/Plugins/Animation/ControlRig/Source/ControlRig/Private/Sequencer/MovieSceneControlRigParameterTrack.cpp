@@ -530,6 +530,7 @@ void UMovieSceneControlRigParameterTrack::ReconstructControlRig()
 	if (ControlRig && !ControlRig->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedInitialization))
 	{
 		ControlRig->ConditionalPostLoad();
+		ApplyControlRigSettingsOverrides();
 		ControlRig->Initialize();
 		for (UMovieSceneSection* Section : Sections)
 		{
@@ -844,6 +845,43 @@ TOptional<EEulerRotationOrder> UMovieSceneControlRigParameterTrack::GetControlRo
 	}
 	return Order;
 }
+
+void UMovieSceneControlRigParameterTrack::UpdateAndApplyControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides)
+{
+	Modify();
+	ControlRigSettingsOverrides = InNewOverrides;
+	ApplyControlRigSettingsOverrides();
+}
+
+void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides()
+{
+	if (!ControlRig)
+	{
+		return;
+	}
+
+	if (!ControlRigSettingsOverrides.IsValid())
+	{
+		return;
+	}
+	
+	for (const FPropertyBagPropertyDesc& PropertyDesc : ControlRigSettingsOverrides.GetPropertyBagStruct()->GetPropertyDescs())
+	{
+		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
+		if (Variable.IsValid())
+		{
+			if (Variable.Property->GetClass() == PropertyDesc.CachedProperty->GetClass())
+			{
+				// copy from property bag to control rig
+				void * TargetAddress = Variable.Property->ContainerPtrToValuePtr<void>(ControlRig);
+				void const* SourceAddress = ControlRigSettingsOverrides.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
+				Variable.Property->CopyCompleteValue(TargetAddress, SourceAddress);
+			}
+		}
+	}
+	
+}
+
 
 TArray<FName> UMovieSceneControlRigParameterTrack::GetControlsWithDifferentRotationOrders() const
 {
