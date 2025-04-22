@@ -19,8 +19,6 @@
 #include "Misc/PackageName.h"
 #endif
 
-#if WITH_EDITOR
-
 bool FMetaHumanPaletteBuiltData::IsValidCollectionOutput() const
 {
 	// Collections are not obliged to produce their own build output
@@ -57,6 +55,8 @@ void FMetaHumanPaletteBuiltData::IntegrateItemBuiltData(const FMetaHumanPaletteI
 		ItemBuiltData.Add(NewPath, MoveTemp(Pair.Value));
 	}
 }
+
+#if WITH_EDITOR
 
 bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem& NewItem)
 {
