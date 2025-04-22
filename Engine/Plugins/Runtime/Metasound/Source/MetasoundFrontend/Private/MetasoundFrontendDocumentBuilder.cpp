@@ -4964,6 +4964,38 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputName(FName InputName, FName
 }
 
 #if WITH_EDITORONLY_DATA
+bool FMetaSoundFrontendDocumentBuilder::SetGraphInputSortOrderIndex(const FName InputName, const int32 InSortOrderIndex)
+{
+	using namespace Metasound;
+
+	if (const int32* Index = DocumentCache->GetInterfaceCache().FindInputIndex(InputName))
+	{
+		FMetasoundFrontendDocument& Document = GetDocumentChecked();
+		FMetasoundFrontendClassInput& GraphInput = Document.RootGraph.GetDefaultInterface().Inputs[*Index];
+		GraphInput.Metadata.SortOrderIndex = InSortOrderIndex;
+		Document.Metadata.ModifyContext.AddMemberIDModified(GraphInput.NodeID);
+		return true;
+	}
+
+	return false;
+}
+
+bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputSortOrderIndex(const FName OutputName, const int32 InSortOrderIndex)
+{
+	using namespace Metasound;
+
+	if (const int32* Index = DocumentCache->GetInterfaceCache().FindOutputIndex(OutputName))
+	{
+		FMetasoundFrontendDocument& Document = GetDocumentChecked();
+		FMetasoundFrontendClassOutput& GraphOutput = Document.RootGraph.GetDefaultInterface().Outputs[*Index];
+		GraphOutput.Metadata.SortOrderIndex = InSortOrderIndex;
+		Document.Metadata.ModifyContext.AddMemberIDModified(GraphOutput.NodeID);
+		return true;
+	}
+
+	return false;
+}
+
 bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputAdvancedDisplay(const FName OutputName, const bool InAdvancedDisplay)
 {
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
@@ -5256,6 +5288,26 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphVariableName(FName VariableName,
 void FMetaSoundFrontendDocumentBuilder::SetDisplayName(const FText& InDisplayName)
 {
 	DocumentInterface->GetDocument().RootGraph.Metadata.SetDisplayName(InDisplayName);
+}
+
+void FMetaSoundFrontendDocumentBuilder::SetDescription(const FText& InDescription)
+{
+	DocumentInterface->GetDocument().RootGraph.Metadata.SetDescription(InDescription);
+}
+
+void FMetaSoundFrontendDocumentBuilder::SetKeywords(const TArray<FText>& InKeywords)
+{
+	DocumentInterface->GetDocument().RootGraph.Metadata.SetKeywords(InKeywords);
+}
+
+void FMetaSoundFrontendDocumentBuilder::SetCategoryHierarchy(const TArray<FText>& InCategoryHierarchy)
+{
+	DocumentInterface->GetDocument().RootGraph.Metadata.SetCategoryHierarchy(InCategoryHierarchy);
+}
+
+void FMetaSoundFrontendDocumentBuilder::SetIsDeprecated(const bool bInIsDeprecated)
+{
+	DocumentInterface->GetDocument().RootGraph.Metadata.SetIsDeprecated(bInIsDeprecated);
 }
 
 void FMetaSoundFrontendDocumentBuilder::SetMemberMetadata(UMetaSoundFrontendMemberMetadata& NewMetadata)

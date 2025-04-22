@@ -496,6 +496,12 @@ public:
 	bool SetGraphInputName(FName InputName, FName InName);
 
 #if WITH_EDITORONLY_DATA
+	// Sets the graph input's sort order index. Returns true if found and set, false if not.
+	bool SetGraphInputSortOrderIndex(const FName InputName, const int32 InSortOrderIndex);
+
+	// Sets the graph output's sort order index. Returns true if found and set, false if not.
+	bool SetGraphOutputSortOrderIndex(const FName OutputName, const int32 InSortOrderIndex);
+
 	// Sets the given output`s IsAdvancedDisplay state. AdvancedDisplay pins are hidden in the node by default.
 	// returns true if state was changed.
 	bool SetGraphOutputAdvancedDisplay(const FName OutputName, const bool InAdvancedDisplay);
@@ -538,6 +544,10 @@ public:
 
 #if WITH_EDITOR
 	void SetDisplayName(const FText& InDisplayName);
+	void SetDescription(const FText& InDescription);
+	void SetKeywords(const TArray<FText>& InKeywords);
+	void SetCategoryHierarchy(const TArray<FText>& InCategoryHierarchy);
+	void SetIsDeprecated(const bool bInIsDeprecated);
 
 	void SetMemberMetadata(UMetaSoundFrontendMemberMetadata& NewMetadata);
 

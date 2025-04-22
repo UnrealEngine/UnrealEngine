@@ -40,7 +40,7 @@ public:
 
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor|Delegates")
-	void RemoveAllDelegates();
+	METASOUNDEDITOR_API void RemoveAllDelegates();
 
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor|Delegates")
 	FOnMetaSoundBuilderGraphInterfaceMutate OnGraphInputAddedDelegate;
