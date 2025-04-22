@@ -291,7 +291,7 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		if(const FProperty* LeafProperty = GetLeafProperty())
 		{
 			void *DataPtr = AllocateDataIfRequired();
-			LeafProperty->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), DataPtr, DataPtr);
+			LeafProperty->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), DataPtr, nullptr);
 
 			const int64 ArchivePositionAfterData = Ar.GetArchiveState().Tell();
 			int32 DataToSkip = ArchivePositionAfterData - ArchivePositionBeforeData;
