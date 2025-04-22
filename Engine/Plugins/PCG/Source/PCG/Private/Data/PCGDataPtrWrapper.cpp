@@ -3,6 +3,8 @@
 #include "Data/PCGDataPtrWrapper.h"
 #include "PCGData.h"
 
+#include "Containers/Ticker.h"
+
 FPCGDataPtrWrapper::~FPCGDataPtrWrapper()
 {
 	DecRefCount();
@@ -84,9 +86,20 @@ void FPCGDataPtrWrapper::IncRefCount()
 
 void FPCGDataPtrWrapper::DecRefCount(const TWeakObjectPtr<const UPCGData>& InWeakData)
 {
-	if (TStrongObjectPtr<const UPCGData> InData = InWeakData.Pin())
+	bool bOutPinValid;
+	if (TStrongObjectPtr<const UPCGData> InData = InWeakData.TryPin(bOutPinValid))
 	{
 		InData->DecCollectionRefCount();
+	}
+	else if(!bOutPinValid)
+	{
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [InWeakData]()
+		{
+			if (const UPCGData* InData = InWeakData.Get())
+			{
+				InData->DecCollectionRefCount();
+			}
+		});
 	}
 }
 
