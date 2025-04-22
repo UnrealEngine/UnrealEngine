@@ -1045,6 +1045,8 @@ private:
 		if (TreeItemPtr->FileListItem.IsValid())
 		{
 			TSharedPtr<FHistoryFileListViewItem> FileListItem = TreeItemPtr->FileListItem;
+			FString FileName = FileListItem->FileName;
+			FPaths::MakePlatformFilename(FileName);
 
 			return
 				SNew(STableRow< TSharedPtr<FName> >, OwnerTable)
@@ -1056,7 +1058,7 @@ private:
 					[
 						SNew( STextBlock )
 						.Font( FAppStyle::GetFontStyle( TEXT("BoldFont") ))
-						.Text( FText::FromString(FileListItem->FileName) )
+						.Text( FText::FromString(MoveTemp(FileName)) )
 					]
 				]
 				.OnDragDetected(this, &SSourceControlHistoryWidget::OnRowDragDetected)

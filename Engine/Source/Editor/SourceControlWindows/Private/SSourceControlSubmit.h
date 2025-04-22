@@ -93,9 +93,6 @@ public:
 	/** Get dialog result */
 	ESubmitResults::Type GetResult() { return DialogResult; }
 
-	/** Returns a widget representing the item and column supplied */
-	TSharedRef<SWidget> GenerateWidgetForItemAndColumn(TSharedPtr<FFileTreeItem> Item, const FName ColumnID) const;
-
 	/** Gets the requested files and the change list description*/
 	void FillChangeListDescription(FChangeListDescription& OutDesc);
 
@@ -143,7 +140,7 @@ private:
 	bool CanCheckOut() const;
 
 	/** Called by SListView to get a widget corresponding to the supplied item */
-	TSharedRef<ITableRow> OnGenerateRowForList(TSharedPtr<FFileTreeItem> SubmitItemData, const TSharedRef<STableViewBase>& OwnerTable);
+	TSharedRef<ITableRow> OnGenerateRowForList(FChangelistTreeItemPtr SubmitItemData, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/**
 	 * Returns the current column sort mode (ascending or descending) if the ColumnId parameter matches the current
@@ -163,6 +160,8 @@ private:
 	 */
 	void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
 
+	EVisibility GetIconColumnContentVisibility() const;
+
 	/**
 	 * Requests that the source list data be sorted according to the current sort column and mode,
 	 * and refreshes the list view.
@@ -178,7 +177,7 @@ private:
 
 	bool CanDiffAgainstDepot() const;
 	void OnDiffAgainstDepot();
-	void OnDiffAgainstDepotSelected(TSharedPtr<FFileTreeItem> InSelectedItem);
+	void OnDiffAgainstDepotSelected(FChangelistTreeItemPtr InSelectedItem);
 
 	/** Called to check whether the selected files in the ListView can be reverted */
 	bool AllowRevert() const;
@@ -187,14 +186,16 @@ private:
 	/** Reverts the files selected in the ListView */
 	void OnRevert();
 
+	static FFileTreeItem* GetFileItem(const FChangelistTreeItemPtr& ChangelistItem);
+
 private:
 	ESubmitResults::Type DialogResult;
 
 	/** ListBox for selecting which object to consolidate */
-	TSharedPtr<SListView<TSharedPtr<FFileTreeItem>>> ListView;
+	TSharedPtr<SListView<FChangelistTreeItemPtr>> ListView;
 
 	/** Collection of objects (Widgets) to display in the List View. */
-	TArray<TSharedPtr<FFileTreeItem>> ListViewItems;
+	TArray<FChangelistTreeItemPtr> ListViewItems;
 
 	/** Pointer to the parent modal window */
 	TWeakPtr<SWindow> ParentFrame;
@@ -211,38 +212,11 @@ private:
 	/** Whether a diff against the depot may be performed from within the submit dialog */
 	bool bAllowDiffAgainstDepot;
 
+	bool bShowingContentVersePath;
+
 	/** Specify which column to sort with */
 	FName SortByColumn;
 
 	/** Currently selected sorting mode */
 	EColumnSortMode::Type SortMode;
-};
-
-class SSourceControlSubmitListRow : public SMultiColumnTableRow<TSharedPtr<FFileTreeItem>>
-{
-public:
-
-	SLATE_BEGIN_ARGS(SSourceControlSubmitListRow) {}
-
-	/** The SSourceControlSubmitWidget that owns the tree.  We'll only keep a weak reference to it. */
-	SLATE_ARGUMENT(TSharedPtr<SSourceControlSubmitWidget>, SourceControlSubmitWidget)
-
-		/** The list item for this row */
-		SLATE_ARGUMENT(TSharedPtr<FFileTreeItem>, Item)
-
-	SLATE_END_ARGS()
-
-	/** Construct function for this widget */
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
-
-	/** Overridden from SMultiColumnTableRow.  Generates a widget for this column of the list row. */
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
-
-private:
-
-	/** Weak reference to the SSourceControlSubmitWidget that owns our list */
-	TWeakPtr<SSourceControlSubmitWidget> SourceControlSubmitWidgetPtr;
-
-	/** The item associated with this row of data */
-	TSharedPtr<FFileTreeItem> Item;
 };

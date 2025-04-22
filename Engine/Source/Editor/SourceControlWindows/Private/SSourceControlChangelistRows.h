@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 
+#include "Misc/EnumClassFlags.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
@@ -13,13 +14,19 @@
 /** Lists the unique columns used in the list view displaying controlled/uncontrolled changelist files. */
 namespace SourceControlFileViewColumn
 {
+	/** The checkbox column. */
+	namespace CheckBox
+	{
+		FName Id();
+	}
+
 	/** The icon column. */
 	namespace Icon
 	{
 		FName Id();
 		FText GetDisplayText();
 		FText GetToolTipText();
-	};
+	}
 
 	/** The shelve column. */
 	namespace Shelve
@@ -27,7 +34,7 @@ namespace SourceControlFileViewColumn
 		FName Id();
 		FText GetDisplayText();
 		FText GetToolTipText();
-	};
+	}
 
 	/** The file/asset name column. */
 	namespace Name
@@ -35,7 +42,7 @@ namespace SourceControlFileViewColumn
 		FName Id();
 		FText GetDisplayText();
 		FText GetToolTipText();
-	};
+	}
 	
 	/** The file/asset path column. */
 	namespace Path
@@ -43,7 +50,7 @@ namespace SourceControlFileViewColumn
 		FName Id();
 		FText GetDisplayText();
 		FText GetToolTipText();
-	};
+	}
 
 	/** The file/asset type column. */
 	namespace Type
@@ -51,7 +58,7 @@ namespace SourceControlFileViewColumn
 		FName Id();
 		FText GetDisplayText();
 		FText GetToolTipText();
-	};
+	}
 
 	/** The last time the file/asset was modified column. */
 	namespace LastModifiedTimestamp
@@ -92,6 +99,19 @@ namespace SourceControlFileViewColumn
 		FText GetDisplayText();
 		FText GetToolTipText();
 	}
+
+	enum class EPathFlags
+	{
+		Default = 0,
+
+		ShowingPackageName = 1 << 0,
+		ShowingVersePath = 1 << 1,
+	};
+	ENUM_CLASS_FLAGS(EPathFlags)
+
+	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetColumnComparer(FName ColumnId, EPathFlags PathFlags);
+
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetSortPredicate(EColumnSortMode::Type, FName ColumnId, EPathFlags PathFlags);
 }
 
 
@@ -195,10 +215,12 @@ public:
 	SLATE_BEGIN_ARGS(SFileTableRow)
 		: _TreeItemToVisualize(nullptr)
 		, _HighlightText()
+		, _PathFlags(SourceControlFileViewColumn::EPathFlags::Default)
 	{
 	}
 		SLATE_ARGUMENT(FChangelistTreeItemPtr, TreeItemToVisualize)
 		SLATE_ATTRIBUTE(FText, HighlightText)
+		SLATE_ATTRIBUTE(SourceControlFileViewColumn::EPathFlags, PathFlags)
 		SLATE_EVENT(FOnDragDetected, OnDragDetected)
 	SLATE_END_ARGS()
 
@@ -213,6 +235,8 @@ public:
 	// SMultiColumnTableRow overrides
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
+	ECheckBoxState GetCheckBoxState() const;
+	void SetCheckBoxState(ECheckBoxState NewState);
 	FText GetDisplayName() const;
 	FText GetFilename() const;
 	FText GetDisplayPath() const;
@@ -221,7 +245,7 @@ public:
 	FText GetLastModifiedTimestamp() const;
 	FText GetCheckedOutByUser() const;
 
-	static void PopulateSearchString(const FFileTreeItem& Item, TArray<FString>& OutStrings);
+	static void PopulateSearchString(const FFileTreeItem& Item, SourceControlFileViewColumn::EPathFlags PathFlags, TArray<FString>& OutStrings);
 
 protected:
 	//~ Begin STableRow Interface.
@@ -235,6 +259,8 @@ private:
 
 	/** The text to highlight*/
 	TAttribute<FText> HighlightText;
+
+	TAttribute<SourceControlFileViewColumn::EPathFlags> PathFlags;
 };
 
 
@@ -274,6 +300,7 @@ public:
 	}
 		SLATE_ARGUMENT(FChangelistTreeItemPtr, TreeItemToVisualize)
 		SLATE_ATTRIBUTE(FText, HighlightText)
+		SLATE_ATTRIBUTE(SourceControlFileViewColumn::EPathFlags, PathFlags)
 		SLATE_EVENT(FOnDragDetected, OnDragDetected)
 	SLATE_END_ARGS()
 
@@ -288,15 +315,16 @@ public:
 	// SMultiColumnTableRow overrides
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
+	ECheckBoxState GetCheckBoxState() const;
+	void SetCheckBoxState(ECheckBoxState NewState);
 	FText GetDisplayName() const;
 	FText GetFilename() const;
 	FText GetDisplayPath() const;
 	FText GetDisplayType() const;
 	FSlateColor GetDisplayColor() const;
 	FText GetLastModifiedTimestamp() const;
-	FText GetCheckedOutByUser() const;
 
-	static void PopulateSearchString(const FOfflineFileTreeItem& Item, TArray<FString>& OutStrings);
+	static void PopulateSearchString(const FOfflineFileTreeItem& Item, SourceControlFileViewColumn::EPathFlags PathFlags, TArray<FString>& OutStrings);
 
 protected:
 	//~ Begin STableRow Interface.
@@ -310,4 +338,6 @@ private:
 
 	/** The text to highlight*/
 	TAttribute<FText> HighlightText;
+
+	TAttribute<SourceControlFileViewColumn::EPathFlags> PathFlags;
 };

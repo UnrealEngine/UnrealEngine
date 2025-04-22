@@ -1785,6 +1785,8 @@ FString USourceControlHelpers::PackageFilename( const UPackage* InPackage )
 TArray<FString> USourceControlHelpers::PackageFilenames( const TArray<UPackage*>& InPackages )
 {
 	TArray<FString> OutNames;
+	OutNames.Reserve(InPackages.Num());
+
 	for (int32 PackageIndex = 0; PackageIndex < InPackages.Num(); PackageIndex++)
 	{
 		OutNames.Add(FPaths::ConvertRelativePathToFull(PackageFilename(InPackages[PackageIndex])));
@@ -1797,6 +1799,8 @@ TArray<FString> USourceControlHelpers::PackageFilenames( const TArray<UPackage*>
 TArray<FString> USourceControlHelpers::PackageFilenames( const TArray<FString>& InPackageNames )
 {
 	TArray<FString> OutNames;
+	OutNames.Reserve(InPackageNames.Num());
+
 	for (int32 PackageIndex = 0; PackageIndex < InPackageNames.Num(); PackageIndex++)
 	{
 		OutNames.Add(FPaths::ConvertRelativePathToFull(PackageFilename_Internal(InPackageNames[PackageIndex])));
@@ -1809,6 +1813,7 @@ TArray<FString> USourceControlHelpers::PackageFilenames( const TArray<FString>& 
 TArray<FString> USourceControlHelpers::AbsoluteFilenames( const TArray<FString>& InFileNames )
 {
 	TArray<FString> AbsoluteFiles;
+	AbsoluteFiles.Reserve(InFileNames.Num());
 
 	for (const FString& FileName : InFileNames)
 	{

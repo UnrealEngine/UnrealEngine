@@ -76,6 +76,14 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget Interface
 
+	EColumnSortMode::Type GetColumnSortMode(FName ColumnId) const;
+
+	void OnColumnSortModeChanged(EColumnSortPriority::Type SortPriority, const FName& ColumnId, EColumnSortMode::Type InSortMode);
+
+	EVisibility GetIconColumnContentVisibility() const;
+
+	void SortFiles();
+
 	/** Treeview callback */
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<IChangelistTreeItem> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -104,6 +112,9 @@ private:
 	/** The Window owning the dialog */
 	TSharedPtr<SWindow> Window;
 
+	FName SortByColumn;
+	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
+
 	/** Hold the nodes displayed by the file tree. */
 	TArray<TSharedPtr<IChangelistTreeItem>> FileTreeNodes;
 
@@ -122,6 +133,8 @@ private:
 	/** The warning to display */
 	FText Warning;
 
+	bool bShowingContentVersePath = false;
+
 	/** Set to true if the user clicked on the primary button */
-	bool bIsProceedButtonPressed;
+	bool bIsProceedButtonPressed = false;
 };

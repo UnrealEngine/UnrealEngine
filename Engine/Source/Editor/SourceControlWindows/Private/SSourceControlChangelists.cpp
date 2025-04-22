@@ -18,9 +18,11 @@
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
+#include "IAssetTools.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlWindowsModule.h"
+#include "Interfaces/IPluginManager.h"
 #include "UncontrolledChangelistsModule.h"
 #include "SourceControlOperations.h"
 #include "SSourceControlChangelistRows.h"
@@ -51,7 +53,6 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Misc/ComparisonUtility.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
@@ -351,6 +352,8 @@ void SSourceControlChangelistsWidget::FAsyncTimestampUpdater::DoWork()
 
 void SSourceControlChangelistsWidget::Construct(const FArguments& InArgs)
 {
+	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
+
 	// Register delegates
 	ISourceControlModule& SCCModule = ISourceControlModule::Get();
 	FUncontrolledChangelistsModule& UncontrolledChangelistModule = FUncontrolledChangelistsModule::Get();
@@ -361,6 +364,8 @@ void SSourceControlChangelistsWidget::Construct(const FArguments& InArgs)
 
 	// Monitor when packages are saved to update the timestamps.
 	UPackage::PackageSavedWithContextEvent.AddSP(this, &SSourceControlChangelistsWidget::OnPackageSaved);
+
+	IPluginManager::Get().OnPluginEdited().AddSP(this, &SSourceControlChangelistsWidget::OnPluginEdited);
 
 	// No default sorting, sorting make the view slower, just pay the cost if user wants it.
 	PrimarySortedColumn = FName();
@@ -661,6 +666,8 @@ void SSourceControlChangelistsWidget::Tick(const FGeometry& AllottedGeometry, co
 		bShouldRefresh = true;
 	}
 
+	bool bSortFileView = false;
+
 	if (bShouldRefresh)
 	{
 		if (!bInitialRefreshDone)
@@ -726,6 +733,26 @@ void SSourceControlChangelistsWidget::Tick(const FGeometry& AllottedGeometry, co
 		}
 	}
 
+	{
+		const bool bNewShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
+		if (bShowingContentVersePath != bNewShowingContentVersePath)
+		{
+			bShowingContentVersePath = bNewShowingContentVersePath;
+			bSortFileView = true;
+		}
+	}
+
+	if (bShouldRefreshVersePaths && bShowingContentVersePath)
+	{
+		bShouldRefreshVersePaths = false;
+
+		for (const TSharedPtr<IChangelistTreeItem>& Item : FileListNodes)
+		{
+			// Resort of any of the Verse paths change.
+			bSortFileView |= static_cast<IFileViewTreeItem*>(Item.Get())->RefreshVersePath();
+		}
+	}
+
 	// If requested timestamps were gathered in background.
 	if (TimestampUpdateTask && TimestampUpdateTask->IsDone())
 	{
@@ -769,10 +796,16 @@ void SSourceControlChangelistsWidget::Tick(const FGeometry& AllottedGeometry, co
 
 		if (bUpdatedItemInView && IsFileViewSortedByLastModifiedTimestamp())
 		{
-			SortFileView();
-			GetActiveFileListView().RequestListRefresh();
+			bSortFileView = true;
 		}
 	}
+
+	if (bSortFileView)
+	{
+		SortFileView();
+		GetActiveFileListView().RequestListRefresh();
+	}
+
 	if (!TimestampUpdateTask && OutdatedTimestampFiles.Num()) // Should be sufficient to run only one async task at the time.
 	{
 		// Query the timestamps asynchronously.
@@ -3486,6 +3519,7 @@ TSharedRef<ITableRow> SSourceControlChangelistsWidget::OnGenerateRow(TSharedPtr<
 		return SNew(SFileTableRow, OwnerTable)
 			.TreeItemToVisualize(InTreeItem)
 			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); })
+			.PathFlags_Lambda([this]() { return bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default; })
 			.OnDragDetected(this, &SSourceControlChangelistsWidget::OnFilesDragged);
 
 	case IChangelistTreeItem::OfflineFile:
@@ -3493,6 +3527,7 @@ TSharedRef<ITableRow> SSourceControlChangelistsWidget::OnGenerateRow(TSharedPtr<
 		return SNew(SOfflineFileTableRow, OwnerTable)
 			.TreeItemToVisualize(InTreeItem)
 			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); })
+			.PathFlags_Lambda([this]() { return bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default; })
 			.OnDragDetected(this, &SSourceControlChangelistsWidget::OnUnsavedAssetsDragged);
 
 	case IChangelistTreeItem::ShelvedChangelist:
@@ -3504,7 +3539,8 @@ TSharedRef<ITableRow> SSourceControlChangelistsWidget::OnGenerateRow(TSharedPtr<
 		bUpdateMonitoredFileStatusList = true;
 		return SNew(SFileTableRow, OwnerTable)
 			.TreeItemToVisualize(InTreeItem)
-			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); });
+			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); })
+			.PathFlags_Lambda([this]() { return bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default; });
 
 	case IChangelistTreeItem::UnsavedAssets:
 		return SNew(SUnsavedAssetsTableRow, OwnerTable);
@@ -3741,90 +3777,14 @@ void SSourceControlChangelistsWidget::SortFileView()
 		return; // No column selected for sorting or nothing to sort.
 	}
 
-	auto CompareIcons = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
-	{
-		int32 LhsVal = Lhs->GetIconSortingPriority();
-		int32 RhsVal = Rhs->GetIconSortingPriority();
-		return LhsVal < RhsVal ? -1 : ( LhsVal == RhsVal ? 0 : 1);
-	};
+	const SourceControlFileViewColumn::EPathFlags PathFlags =
+		bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default;
 
-	auto CompareShelves = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
-	{
-		const IChangelistTreeItem::TreeItemType LhsTreeItemType = Lhs->GetTreeItemType();
-		const IChangelistTreeItem::TreeItemType RhsTreeItemType = Rhs->GetTreeItemType();
-
-		return LhsTreeItemType < RhsTreeItemType ? -1 : (LhsTreeItemType == RhsTreeItemType ? 0 : 1);
-	};
-
-	auto CompareNames = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
-	{
-		return UE::ComparisonUtility::CompareNaturalOrder(*Lhs->GetName(), *Rhs->GetName());
-	};
-
-	auto ComparePaths = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
-	{
-		return FCString::Stricmp(*Lhs->GetPath(), *Rhs->GetPath());
-	};
-
-	auto CompareTypes = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
-	{
-		return FCString::Stricmp(*Lhs->GetType(), *Rhs->GetType());
-	};
-
-	auto CompareLastModified = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
-	{
-		const FDateTime& LhsVal = Lhs->GetLastModifiedDateTime();
-		const FDateTime& RhsVal = Rhs->GetLastModifiedDateTime();
-		return LhsVal < RhsVal ? -1 : ( LhsVal == RhsVal ? 0 : 1);
-	};
-
-	auto CompareCheckedOutBy = [](const IFileViewTreeItem* Lhs, const IFileViewTreeItem* Rhs)
-	{
-		return FCString::Stricmp(*Lhs->GetCheckedOutBy(), *Rhs->GetCheckedOutBy());
-	};
-
-	auto GetCompareFunc = [&](const FName& ColumnId)
-	{
-		if (ColumnId == SourceControlFileViewColumn::Icon::Id())
-		{
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareIcons);
-		}
-		if (ColumnId == SourceControlFileViewColumn::Shelve::Id())
-		{
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareShelves);
-		}
-		else if (ColumnId == SourceControlFileViewColumn::Name::Id())
-		{
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareNames);
-		}
-		else if (ColumnId == SourceControlFileViewColumn::Path::Id())
-		{
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(ComparePaths);
-		}
-		else if (ColumnId == SourceControlFileViewColumn::Type::Id())
-		{
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareTypes);
-		}
-		else if (ColumnId == SourceControlFileViewColumn::LastModifiedTimestamp::Id())
-		{
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareLastModified);
-		}
-		else if (ColumnId == SourceControlFileViewColumn::CheckedOutByUser::Id())
-		{
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>(CompareCheckedOutBy);
-		}
-		else
-		{
-			checkNoEntry();
-			return TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)>();
-		};
-	};
-
-	TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)> PrimaryCompare = GetCompareFunc(PrimarySortedColumn);
-	TFunction<int32(const IFileViewTreeItem*, const IFileViewTreeItem*)> SecondaryCompare;
+	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> PrimaryCompare = SourceControlFileViewColumn::GetColumnComparer(PrimarySortedColumn, PathFlags);
+	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> SecondaryCompare;
 	if (!SecondarySortedColumn.IsNone())
 	{
-		SecondaryCompare = GetCompareFunc(SecondarySortedColumn);
+		SecondaryCompare = SourceControlFileViewColumn::GetColumnComparer(SecondarySortedColumn, PathFlags);
 	}
 
 	if (PrimarySortMode == EColumnSortMode::Ascending)
@@ -3834,7 +3794,7 @@ void SSourceControlChangelistsWidget::SortFileView()
 		//       thread and can be invoked a lot, the trade off went if favor of speed.
 		FileListNodes.Sort([this, &PrimaryCompare, &SecondaryCompare](const TSharedPtr<IChangelistTreeItem>& Lhs, const TSharedPtr<IChangelistTreeItem>& Rhs)
 		{
-			int32 Result = PrimaryCompare(static_cast<IFileViewTreeItem*>(Lhs.Get()), static_cast<IFileViewTreeItem*>(Rhs.Get()));
+			int32 Result = PrimaryCompare(static_cast<IFileViewTreeItem&>(*Lhs), static_cast<IFileViewTreeItem&>(*Rhs));
 			if (Result < 0)
 			{
 				return true;
@@ -3845,11 +3805,11 @@ void SSourceControlChangelistsWidget::SortFileView()
 			}
 			else if (SecondarySortMode == EColumnSortMode::Ascending)
 			{
-				return SecondaryCompare(static_cast<IFileViewTreeItem*>(Lhs.Get()), static_cast<IFileViewTreeItem*>(Rhs.Get())) < 0;
+				return SecondaryCompare(static_cast<IFileViewTreeItem&>(*Lhs), static_cast<IFileViewTreeItem&>(*Rhs)) < 0;
 			}
 			else
 			{
-				return SecondaryCompare(static_cast<IFileViewTreeItem*>(Lhs.Get()), static_cast<IFileViewTreeItem*>(Rhs.Get())) > 0;
+				return SecondaryCompare(static_cast<IFileViewTreeItem&>(*Lhs), static_cast<IFileViewTreeItem&>(*Rhs)) > 0;
 			}
 		});
 	}
@@ -3857,7 +3817,7 @@ void SSourceControlChangelistsWidget::SortFileView()
 	{
 		FileListNodes.Sort([this, &PrimaryCompare, &SecondaryCompare](const TSharedPtr<IChangelistTreeItem>& Lhs, const TSharedPtr<IChangelistTreeItem>& Rhs)
 		{
-			int32 Result = PrimaryCompare(static_cast<IFileViewTreeItem*>(Lhs.Get()), static_cast<IFileViewTreeItem*>(Rhs.Get()));
+			int32 Result = PrimaryCompare(static_cast<IFileViewTreeItem&>(*Lhs), static_cast<IFileViewTreeItem&>(*Rhs));
 			if (Result > 0)
 			{
 				return true;
@@ -3868,11 +3828,11 @@ void SSourceControlChangelistsWidget::SortFileView()
 			}
 			else if (SecondarySortMode == EColumnSortMode::Ascending)
 			{
-				return SecondaryCompare(static_cast<IFileViewTreeItem*>(Lhs.Get()), static_cast<IFileViewTreeItem*>(Rhs.Get())) < 0;
+				return SecondaryCompare(static_cast<IFileViewTreeItem&>(*Lhs), static_cast<IFileViewTreeItem&>(*Rhs)) < 0;
 			}
 			else
 			{
-				return SecondaryCompare(static_cast<IFileViewTreeItem*>(Lhs.Get()), static_cast<IFileViewTreeItem*>(Rhs.Get())) > 0;
+				return SecondaryCompare(static_cast<IFileViewTreeItem&>(*Lhs), static_cast<IFileViewTreeItem&>(*Rhs)) > 0;
 			}
 		});
 	}
@@ -3914,11 +3874,17 @@ void SSourceControlChangelistsWidget::PopulateItemSearchStrings(const IChangelis
 
 	case IChangelistTreeItem::File:
 	case IChangelistTreeItem::ShelvedFile:
-		SFileTableRow::PopulateSearchString(static_cast<const FFileTreeItem&>(Item), OutStrings);
+		SFileTableRow::PopulateSearchString(
+			static_cast<const FFileTreeItem&>(Item),
+			bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default,
+			OutStrings);
 		break;
 
 	case IChangelistTreeItem::OfflineFile:
-		SOfflineFileTableRow::PopulateSearchString(static_cast<const FOfflineFileTreeItem&>(Item), OutStrings);
+		SOfflineFileTableRow::PopulateSearchString(
+			static_cast<const FOfflineFileTreeItem&>(Item),
+			bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default,
+			OutStrings);
 		break;
 
 	default:
@@ -3934,6 +3900,12 @@ void SSourceControlChangelistsWidget::OnUnsavedAssetChanged(const FString& /*Fil
 void SSourceControlChangelistsWidget::OnPackageSaved(const FString& PackageFilename, UPackage* Package, FObjectPostSaveContext ObjectSaveContext)
 {
 	OutdatedTimestampFiles.Emplace(PackageFilename); // The background task will convert relative to absolute path.
+}
+
+void SSourceControlChangelistsWidget::OnPluginEdited(IPlugin& InPlugin)
+{
+	// The plugin's Verse path may have changed.  Recompute all Verse paths.
+	bShouldRefreshVersePaths = true;
 }
 
 SListView<FChangelistTreeItemPtr>& SSourceControlChangelistsWidget::GetActiveFileListView() const

@@ -78,11 +78,6 @@ private:
 	 */
 	void SortTree();
 
-	/**
-	 * Refreshes the assetdata for the items from the AssetDataCache
-	 */
-	void RefreshItemAssetData();
-
 	/** Called when the cancel button is clicked */
 	FReply CloseClicked();
 
@@ -104,7 +99,9 @@ private:
 	FName SortByColumn;
 
 	/** Currently selected sorting mode */
-	EColumnSortMode::Type SortMode;
+	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
+
+	bool bShowingContentVersePath = false;
 
 	/** The close button widget. */
 	TSharedPtr<SButton> CloseButton;
@@ -116,9 +113,13 @@ private:
 class SSourceControlCheckedOutDialogListRow : public SMultiColumnTableRow<FFileTreeItemRef>
 {
 public:
-	SLATE_BEGIN_ARGS(SSourceControlCheckedOutDialogListRow) {}
+	SLATE_BEGIN_ARGS(SSourceControlCheckedOutDialogListRow)
+		: _ShowingContentVersePath(false)
+		{
+		}
 
 		SLATE_ARGUMENT(FFileTreeItemPtr, Item)
+		SLATE_ARGUMENT(bool, ShowingContentVersePath)
 
 	SLATE_END_ARGS()
 
@@ -132,4 +133,5 @@ private:
 
 	/** The item associated with this row */
 	FFileTreeItemPtr Item;
+	bool bShowingContentVersePath = false;
 };

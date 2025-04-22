@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSourceControlCheckedOutDialog.h"
+#include "AssetToolsModule.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/SWindow.h"
@@ -13,6 +14,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SPrimaryButton.h"
+#include "IAssetTools.h"
 #include "ISourceControlModule.h"
 #include "SourceControlAssetDataCache.h"
 #include "Algo/Find.h"
@@ -35,6 +37,7 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 	ParentFrame = InArgs._ParentWindow;
 	SortByColumn = SSourceControlConflictWarningWidgetDefs::ColumnID_AssetLabel;
 	SortMode = EColumnSortMode::Ascending;
+	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
 	ListViewItems.Reserve(InArgs._Items.Num());
 	for (const auto & Item : InArgs._Items)
@@ -216,7 +219,8 @@ TSharedRef<ITableRow> SSourceControlCheckedOutDialog::OnGenerateRowForList(FFile
 {
 	TSharedRef<ITableRow> Row =
 		SNew(SSourceControlCheckedOutDialogListRow, OwnerTable)
-		.Item(InItem);
+		.Item(InItem)
+		.ShowingContentVersePath(bShowingContentVersePath);
 
 	return Row;
 }
@@ -283,6 +287,7 @@ FReply SSourceControlCheckedOutDialog::OnKeyDown(const FGeometry& MyGeometry, co
 void SSourceControlCheckedOutDialogListRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 {
 	Item = InArgs._Item;
+	bShowingContentVersePath = InArgs._ShowingContentVersePath;
 
 	SMultiColumnTableRow<FFileTreeItemRef>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 }
@@ -301,7 +306,7 @@ TSharedRef<SWidget> SSourceControlCheckedOutDialogListRow::GenerateWidgetForColu
 			[
 				SNew(STextBlock)
 				.Text(Item->GetAssetName())
-				.ToolTipText(Item->GetPackageName())
+				.ToolTipText(bShowingContentVersePath && Item->GetVersePath().IsValid() ? Item->GetAssetVersePath() : Item->GetAssetPackageName())
 			];
 	}
 	else if (ColumnName == SSourceControlConflictWarningWidgetDefs::ColumnID_AssetClassLabel)

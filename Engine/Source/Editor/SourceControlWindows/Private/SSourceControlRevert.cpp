@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "AssetToolsModule.h"
 #include "Misc/MessageDialog.h"
+#include "IAssetTools.h"
 #include "ISourceControlOperation.h"
+#include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SourceControlOperations.h"
 #include "SourceControlWindows.h"
 #include "SourceControlHelpers.h"
+#include "SSourceControlChangelistRows.h"
 #include "ISourceControlModule.h"
 #include "UObject/Package.h"
 #include "Misc/PackageName.h"
@@ -21,7 +25,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
-#include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
@@ -40,48 +43,79 @@
 //-------------------------------------
 //Source Control Window Constants
 //-------------------------------------
-namespace ERevertResults
+enum class ERevertResults
 {
-	enum Type
-	{
-		REVERT_ACCEPTED,
-		REVERT_CANCELED
-	};
-}
+	Accepted,
+	Canceled
+};
 
-
-struct FRevertCheckBoxListViewItem
+/** Additional state for each IFileViewTreeItem row. */
+struct FRevertTableRowState
 {
-	/**
-	 * Constructor
-	 *
-	 * @param	InText	String that should appear for the item in the list view
-	 */
-	FRevertCheckBoxListViewItem( FString InText )
+	FRevertTableRowState(const FString& InPackageName, bool bInIsModified)
+		: bIsModified(bInIsModified)
+		, PackageName(InPackageName)
 	{
-		Text = InText;
-		IsSelected = true;
-		IsModified = false;
 	}
 
-	void OnCheckStateChanged( const ECheckBoxState NewCheckedState )
+	const bool bIsModified;
+	const FString PackageName;
+};
+
+/** Row widget - derives from either SFileTableRow or SOfflineFileTableRow depending on whether we are performing a unsaved revert or not. */
+template<typename CommonTableRowType>
+class SSourceControlRevertRow : public CommonTableRowType
+{
+public:
+	SLATE_BEGIN_ARGS(SSourceControlRevertRow)
+		: _ShowingContentVersePath(false)
+		{
+		}
+
+		SLATE_ARGUMENT(FChangelistTreeItemPtr, TreeItemToVisualize)
+		SLATE_ARGUMENT(bool, IsModified)
+		SLATE_ARGUMENT(bool, ShowingContentVersePath)
+	SLATE_END_ARGS()
+
+public:
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwner)
 	{
-		IsSelected = (NewCheckedState == ECheckBoxState::Checked);
+		bIsModified = InArgs._IsModified;
+
+		CommonTableRowType::Construct(
+			typename CommonTableRowType::FArguments()
+			.TreeItemToVisualize(InArgs._TreeItemToVisualize)
+			.PathFlags(InArgs._ShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default),
+			InOwner);
 	}
 
-	ECheckBoxState OnIsChecked() const
+	TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
-		return ( IsSelected ) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		if (ColumnName == SourceControlFileViewColumn::Name::Id() && bIsModified)
+		{
+			// If the item is modified, wrap the name widget with the modified icon.
+			return SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				[
+					CommonTableRowType::GenerateWidgetForColumn(ColumnName)
+				]
+				+SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush(TEXT("ContentBrowser.ContentDirty")))
+					.ToolTipText(LOCTEXT("ModifiedFileToolTip", "This file has been modified from the source version"))
+				];
+		}
+
+		return CommonTableRowType::GenerateWidgetForColumn(ColumnName);
 	}
 
-	EVisibility OnGetModifiedStateVisibility() const
-	{
-		return (IsModified) ? EVisibility::Visible : EVisibility::Hidden;
-	}
-
-	bool IsSelected;
-	bool IsModified;
-	FString Text;
+private:
+	bool bIsModified = false;
 };
 
 /** Returns whether revert unsaved is enabled */
@@ -129,66 +163,112 @@ public:
 	{
 		ParentFrame = InArgs._ParentWindow.Get();
 
-		for ( TArray<FString>::TConstIterator PackageIter( InArgs._PackagesToRevert.Get() ); PackageIter; ++PackageIter )
-		{
-			ListViewItemSource.Add( MakeShareable(new FRevertCheckBoxListViewItem(*PackageIter) ));
-		}
+		bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
+		InitializeListViewItemSource(InArgs._PackagesToRevert.Get());
+		SortListViewItemSource();
+
+		TSharedRef<SHeaderRow> HeaderRowWidget = SNew(SHeaderRow);
 
 		ChildSlot
 		[
 			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
+			.Padding(FMargin(16))
 			[
-
 				SNew(SVerticalBox)
+
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(10)
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
 				[
 					SNew(STextBlock)
 					.Text(NSLOCTEXT("SourceControl.Revert", "SelectFiles", "Select the files that should be reverted below"))
 				]
+
 				+SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(10,0)
+				.FillHeight(1.0f)
 				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-					.Padding(5)
-					[
-						SNew(SCheckBox)
-						.OnCheckStateChanged(this, &SSourceControlRevertWidget::ColumnHeaderClicked)
-						.IsEnabled(this, &SSourceControlRevertWidget::OnGetItemsEnabled)
+					SAssignNew(RevertListView, SListViewType)
+					.HeaderRow
+					(
+						SNew(SHeaderRow)
+						+SHeaderRow::Column(SourceControlFileViewColumn::CheckBox::Id())
+						.FixedWidth(38.0f)
 						[
-							SNew(STextBlock)
-							.Text(NSLOCTEXT("SourceControl.Revert", "ListHeader", "File Name"))
+							SNew(SBox)
+							.Padding(FMargin(6.0f, 3.0f, 6.0f, 3.0f))
+							.HAlign(HAlign_Center)
+							[
+								SNew(SCheckBox)
+								.IsChecked(this, &SSourceControlRevertWidget::OnGetColumnHeaderState)
+								.IsEnabled(this, &SSourceControlRevertWidget::OnGetItemsEnabled)
+								.OnCheckStateChanged(this, &SSourceControlRevertWidget::ColumnHeaderClicked)
+							]
 						]
-					]
+
+						+ SHeaderRow::Column(SourceControlFileViewColumn::Icon::Id())
+						.DefaultTooltip(SourceControlFileViewColumn::Icon::GetToolTipText())
+						.FillSized(18.0f)
+						.HeaderContentPadding(FMargin(0.0f))
+						.SortMode(this, &SSourceControlRevertWidget::GetColumnSortMode, SourceControlFileViewColumn::Icon::Id())
+						.OnSort(this, &SSourceControlRevertWidget::OnColumnSortModeChanged)
+						[
+							SNew(SHorizontalBox)
+							+SHorizontalBox::Slot()
+							.Padding(1.0f, 0.0f)
+							[
+								SNew(SBox)
+								.WidthOverride(16.0f)
+								.HeightOverride(16.0f)
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Center)
+								.Visibility(this, &SSourceControlRevertWidget::GetIconColumnContentVisibility)
+								[
+									SNew(SImage)
+									.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+									.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.Icon"))
+								]
+							]
+						]
+
+						+SHeaderRow::Column(SourceControlFileViewColumn::Name::Id())
+						.DefaultLabel(LOCTEXT("Asset", "Asset"))
+						.DefaultTooltip(SourceControlFileViewColumn::Name::GetToolTipText())
+						.FillWidth(5.0f)
+						.SortMode(this, &SSourceControlRevertWidget::GetColumnSortMode, SourceControlFileViewColumn::Name::Id())
+						.OnSort(this, &SSourceControlRevertWidget::OnColumnSortModeChanged)
+
+						+SHeaderRow::Column(SourceControlFileViewColumn::Path::Id())
+						.DefaultLabel(LOCTEXT("File", "File"))
+						.DefaultTooltip(SourceControlFileViewColumn::Path::GetToolTipText())
+						.FillWidth(7.0f)
+						.SortMode(this, &SSourceControlRevertWidget::GetColumnSortMode, SourceControlFileViewColumn::Path::Id())
+						.OnSort(this, &SSourceControlRevertWidget::OnColumnSortModeChanged)
+
+						+SHeaderRow::Column(SourceControlFileViewColumn::Type::Id())
+						.DefaultLabel(SourceControlFileViewColumn::Type::GetDisplayText())
+						.DefaultTooltip(SourceControlFileViewColumn::Type::GetToolTipText())
+						.FillWidth(2.0f)
+						.SortMode(this, &SSourceControlRevertWidget::GetColumnSortMode, SourceControlFileViewColumn::Type::Id())
+						.OnSort(this, &SSourceControlRevertWidget::OnColumnSortModeChanged)
+					)
+					.ListItemsSource(&ListViewItemSource)
+					.SelectionMode(ESelectionMode::None)
+					.OnGenerateRow(this, &SSourceControlRevertWidget::OnGenerateRowForList)
 				]
+
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.Padding(10,0)
-				.MaxHeight(300)
-				[
-					SNew(SBorder)
-					.Padding(5)
-					[
-						SAssignNew(RevertListView, SListViewType)
-						.ListItemsSource(&ListViewItemSource)
-						.OnGenerateRow(this, &SSourceControlRevertWidget::OnGenerateRowForList)
-					]
-				]
-				+SVerticalBox::Slot()
-				.Padding(0, 10, 0, 0)
-				.FillHeight(1)
+				.Padding(0.0f, 16.0f, 0.0f, 0.0f)
 				.VAlign(VAlign_Bottom)
 				.HAlign(HAlign_Fill)
 				[
 					SNew(SHorizontalBox)
+
 					+SHorizontalBox::Slot()
 					.AutoWidth()
-					.Padding(15,5)
+					.Padding(5.0f, 0.0f)
 					.HAlign(HAlign_Left)
 					[
 						SNew(SCheckBox)
@@ -198,29 +278,32 @@ public:
 							.Text(NSLOCTEXT("SourceControl.Revert", "RevertUnchanged", "Revert Unchanged Only"))
 						]
 					]
+
 					+SHorizontalBox::Slot()
 					.HAlign(HAlign_Right)
 					.FillWidth(1)
-					.Padding(5)
 					[
-						SNew(SUniformGridPanel)
-						.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
-						.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
-						.MinDesiredSlotHeight(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotHeight"))
-						+SUniformGridPanel::Slot(0,0)
+						SNew(SHorizontalBox)
+
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(5.0f, 0.0f)
 						[
 							SNew(SButton) 
+							.ButtonStyle(&FAppStyle::Get(), "PrimaryButton")
+							.TextStyle(&FAppStyle::Get(), "PrimaryButtonText")
 							.HAlign(HAlign_Center)
-							.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
 							.OnClicked(this, &SSourceControlRevertWidget::OKClicked)
 							.IsEnabled(this, &SSourceControlRevertWidget::IsOKEnabled)
-							.Text(LOCTEXT("RevertButton", "Revert"))
+							.Text(this, &SSourceControlRevertWidget::GetOkText)
 						]
-						+SUniformGridPanel::Slot(1,0)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(5.0f, 0.0f)
 						[
 							SNew(SButton) 
 							.HAlign(HAlign_Center)
-							.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
 							.OnClicked(this, &SSourceControlRevertWidget::CancelClicked)
 							.Text(LOCTEXT("CancelButton", "Cancel"))
 						]
@@ -228,12 +311,6 @@ public:
 				]
 			]
 		];
-
-		// update the modified state of all the files. 
-		UpdateSCCStatus();
-
-		DialogResult = ERevertResults::REVERT_CANCELED;
-		bRevertUnchangedFilesOnly = false;
 	}
 	END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -244,61 +321,92 @@ public:
 	 */
 	void GetPackagesToRevert( TArray<FString>& OutPackagesToRevert )
 	{
-		for ( const auto& ListViewItem : ListViewItemSource )
+		if (bRevertUnchangedFilesOnly)
 		{
-			if ((bRevertUnchangedFilesOnly && !ListViewItem->IsModified) || 
-				(!bRevertUnchangedFilesOnly && ListViewItem->IsSelected))
+			for (const TPair<FChangelistTreeItemPtr, TSharedRef<FRevertTableRowState>>& Pair : ListViewItemState)
 			{
-				OutPackagesToRevert.Add(ListViewItem->Text);
+				if (!Pair.Value->bIsModified)
+				{
+					OutPackagesToRevert.Add(Pair.Value->PackageName);
+				}
+			}
+		}
+		else
+		{
+			for (const FChangelistTreeItemPtr& Item : ListViewItemSource)
+			{
+				if (static_cast<IFileViewTreeItem*>(Item.Get())->GetCheckBoxState() == ECheckBoxState::Checked)
+				{
+					const TSharedRef<FRevertTableRowState>* State = ListViewItemState.Find(Item);
+					if (ensure(State))
+					{
+						OutPackagesToRevert.Add((*State)->PackageName);
+					}
+				}
 			}
 		}
 	}
 
 
-	ERevertResults::Type GetResult()
+	ERevertResults GetResult()
 	{
 		return DialogResult;
 	}
 
 private:
-
-	TSharedRef<ITableRow> OnGenerateRowForList( TSharedPtr<FRevertCheckBoxListViewItem> ListItemPtr, const TSharedRef<STableViewBase>& OwnerTable )
+	EColumnSortMode::Type GetColumnSortMode(FName ColumnId) const
 	{
-		TSharedPtr<SCheckBox> CheckBox;
-		TSharedRef<ITableRow> Row =
-			SNew(STableRow< TSharedPtr<FString> >, OwnerTable)
-			.IsEnabled(this, &SSourceControlRevertWidget::OnGetItemsEnabled)
-			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.AutoWidth()
-				[
-					SAssignNew(CheckBox, SCheckBox)
-					.OnCheckStateChanged(ListItemPtr.ToSharedRef(), &FRevertCheckBoxListViewItem::OnCheckStateChanged)
-					.IsChecked(ListItemPtr.ToSharedRef(), &FRevertCheckBoxListViewItem::OnIsChecked)
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(ListItemPtr->Text))
-					]
-				]
-				+SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::GetBrush(TEXT("ContentBrowser.ContentDirty")))
-					.Visibility(ListItemPtr.ToSharedRef(), &FRevertCheckBoxListViewItem::OnGetModifiedStateVisibility)
-					.ToolTipText(LOCTEXT("ModifiedFileToolTip","This file has been modified from the source version"))
-				]
-			];
+		if (SortByColumn != ColumnId)
+		{
+			return EColumnSortMode::None;
+		}
 
-		return Row;
+		return SortMode;
+	}
+
+	void OnColumnSortModeChanged(EColumnSortPriority::Type SortPriority, const FName& ColumnId, EColumnSortMode::Type InSortMode)
+	{
+		SortByColumn = ColumnId;
+		SortMode = InSortMode;
+
+		SortListViewItemSource();
+		RevertListView->RequestListRefresh();
+	}
+
+	EVisibility GetIconColumnContentVisibility() const
+	{
+		// Hide the icon when sorting the icon column (it clashes with the sort mode icon).
+		return GetColumnSortMode(SourceControlFileViewColumn::Icon::Id()) == EColumnSortMode::None ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	TSharedRef<ITableRow> OnGenerateRowForList(FChangelistTreeItemPtr ListItemPtr, const TSharedRef<STableViewBase>& OwnerTable)
+	{
+		TSharedRef<FRevertTableRowState> State = ListViewItemState.FindChecked(ListItemPtr);
+
+		switch (ListItemPtr->GetTreeItemType())
+		{
+		case IChangelistTreeItem::File:
+			return SNew(SSourceControlRevertRow<SFileTableRow>, OwnerTable)
+				.IsEnabled(this, &SSourceControlRevertWidget::OnGetItemsEnabled)
+				.TreeItemToVisualize(ListItemPtr)
+				.IsModified(State->bIsModified)
+				.ShowingContentVersePath(bShowingContentVersePath);
+		case IChangelistTreeItem::OfflineFile:
+			return SNew(SSourceControlRevertRow<SOfflineFileTableRow>, OwnerTable)
+				.IsEnabled(this, &SSourceControlRevertWidget::OnGetItemsEnabled)
+				.TreeItemToVisualize(ListItemPtr)
+				.IsModified(State->bIsModified)
+				.ShowingContentVersePath(bShowingContentVersePath);
+		default:
+			checkNoEntry();
+			return SNew(STableRow<TSharedPtr<FChangelistTreeItemPtr>>, OwnerTable);
+		}
 	}
 
 	/** Called when the settings of the dialog are to be accepted*/
 	FReply OKClicked()
 	{
-		DialogResult = ERevertResults::REVERT_ACCEPTED;
+		DialogResult = ERevertResults::Accepted;
 		ParentFrame.Pin()->RequestDestroyWindow();
 
 		return FReply::Handled();
@@ -308,23 +416,42 @@ private:
 	{
 		if (bRevertUnchangedFilesOnly)
 		{
-			return true;
-		}
-
-		for (int32 i=0; i<ListViewItemSource.Num(); i++)
-		{
-			if (ListViewItemSource[i]->IsSelected)
+			for (const TPair<FChangelistTreeItemPtr, TSharedRef<FRevertTableRowState>>& Pair : ListViewItemState)
 			{
-				return true;
+				if (!Pair.Value->bIsModified)
+				{
+					return true;
+				}
 			}
 		}
+		else
+		{
+			for (const FChangelistTreeItemPtr& Item : ListViewItemSource)
+			{
+				if (static_cast<IFileViewTreeItem*>(Item.Get())->GetCheckBoxState() == ECheckBoxState::Checked)
+				{
+					return true;
+				}
+			}
+		}
+
 		return false;
+	}
+
+	FText GetOkText() const
+	{
+		if (bRevertUnchangedFilesOnly)
+		{
+			return LOCTEXT("RevertUnchangedButton", "Revert Unchanged");
+		}
+
+		return LOCTEXT("RevertButton", "Revert Selected");
 	}
 
 	/** Called when the settings of the dialog are to be ignored*/
 	FReply CancelClicked()
 	{
-		DialogResult = ERevertResults::REVERT_CANCELED;
+		DialogResult = ERevertResults::Canceled;
 		ParentFrame.Pin()->RequestDestroyWindow();
 
 		return FReply::Handled();
@@ -336,64 +463,116 @@ private:
 		bRevertUnchangedFilesOnly = (NewCheckedState == ECheckBoxState::Checked);
 	}
 
+	ECheckBoxState OnGetColumnHeaderState() const
+	{
+		int32 NumChecked = 0;
+		for (const FChangelistTreeItemPtr& Item : ListViewItemSource)
+		{
+			switch (static_cast<IFileViewTreeItem*>(Item.Get())->GetCheckBoxState())
+			{
+			case ECheckBoxState::Checked:
+				++NumChecked;
+				break;
+			case ECheckBoxState::Undetermined:
+				return ECheckBoxState::Undetermined;
+			}
+		}
+
+		if (NumChecked == 0)
+		{
+			return ECheckBoxState::Unchecked;
+		}
+
+		if (NumChecked == ListViewItemSource.Num())
+		{
+			return ECheckBoxState::Checked;
+		}
+
+		return ECheckBoxState::Undetermined;
+	}
+
 	/**
 	 * Called whenever a column header is clicked, or in the case of the dialog, also when the "Check/Uncheck All" column header
 	 * checkbox is called, because its event bubbles to the column header. 
 	 */
 	void ColumnHeaderClicked( const ECheckBoxState NewCheckedState )
 	{
-		for (int32 i=0; i<ListViewItemSource.Num(); i++)
+		for (const FChangelistTreeItemPtr& Item : ListViewItemSource)
 		{
-			TSharedPtr<FRevertCheckBoxListViewItem> CurListViewItem = ListViewItemSource[i];
-
-			if (OnGetItemsEnabled())
-			{
-				CurListViewItem->IsSelected = (NewCheckedState == ECheckBoxState::Checked);
-			}
+			static_cast<IFileViewTreeItem*>(Item.Get())->SetCheckBoxState(NewCheckedState);
 		}
 	}
 
-	/** Caches the current state of the files, */
-	void UpdateSCCStatus()
+	/** Initializes the current state of the files, */
+	void InitializeListViewItemSource(const TArray<FString>& PackagesToRevert)
 	{
-		TArray<FString> PackagesToCheck;
-		for ( const auto& CurItem : ListViewItemSource )
-		{
-			PackagesToCheck.Add(SourceControlHelpers::PackageFilename(CurItem->Text));
-		}
+		const bool bRevertUnsaved = IsRevertUnsavedEnabled();
+
+		TArray<FString> PackageFilenames = SourceControlHelpers::PackageFilenames(PackagesToRevert);
 
 		// Make sure we update the modified state of the files
 		TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> UpdateStatusOperation = ISourceControlOperation::Create<FUpdateStatus>();
 		UpdateStatusOperation->SetUpdateModifiedState(true);
-		ISourceControlModule::Get().GetProvider().Execute(UpdateStatusOperation, PackagesToCheck);
+		ISourceControlModule::Get().GetProvider().Execute(UpdateStatusOperation, PackageFilenames);
 
 		// Find the files modified from the server version
-		TArray< FSourceControlStateRef > SourceControlStates;
-		ISourceControlModule::Get().GetProvider().GetState( PackagesToCheck, SourceControlStates, EStateCacheUsage::Use );
-
-		ModifiedPackages.Empty();
-
-		const bool bRevertUnsaved = IsRevertUnsavedEnabled();
-		for( const auto& ControlState : SourceControlStates )
+		TArray<FSourceControlStateRef> SourceControlStates;
+		if (ISourceControlModule::Get().GetProvider().GetState(PackageFilenames, SourceControlStates, EStateCacheUsage::Use))
 		{
-			FString PackageName;
-			FPackageName::TryConvertFilenameToLongPackageName(ControlState->GetFilename(), PackageName);
-			for ( const auto& CurItem : ListViewItemSource )
+			ListViewItemSource.Reserve(SourceControlStates.Num());
+			for (const FSourceControlStateRef& SourceControlState : SourceControlStates)
 			{
-				if (CurItem->Text == PackageName)
+				FString PackageName;
+				if (ensure(FPackageName::TryConvertFilenameToLongPackageName(SourceControlState->GetFilename(), PackageName)))
 				{
-					CurItem->IsModified = ControlState->IsModified();
+					const FChangelistTreeItemPtr& ListViewItem = ListViewItemSource.Add_GetRef(MakeShared<FFileTreeItem>(SourceControlState));
 
-					if (bRevertUnsaved)
+					bool bIsModified = SourceControlState->IsModified();
+					if (bRevertUnsaved && !bIsModified)
 					{
-						if (UPackage* Package = FindPackage(NULL, *PackageName))
+						if (UPackage* Package = FindPackage(nullptr, *PackageName))
 						{
 							// If the package contains unsaved changes, it's considered modified as well.
-							CurItem->IsModified |= Package->IsDirty();
+							bIsModified = Package->IsDirty();
 						}
 					}
+
+					ListViewItemState.Emplace(ListViewItem, MakeShared<FRevertTableRowState>(PackageName, bIsModified));
 				}
 			}
+		}
+		else if (bRevertUnsaved)
+		{
+			ListViewItemSource.Reserve(PackagesToRevert.Num());
+			for (int32 Index = 0; Index < PackagesToRevert.Num(); ++Index)
+			{
+				const FChangelistTreeItemPtr& ListViewItem = ListViewItemSource.Add_GetRef(MakeShared<FOfflineFileTreeItem>(PackageFilenames[Index]));
+
+				bool bIsModified = false;
+				if (UPackage* Package = FindPackage(nullptr, *PackagesToRevert[Index]))
+				{
+					// If the package contains unsaved changes, it's considered modified.
+					bIsModified = Package->IsDirty();
+				}
+
+				ListViewItemState.Emplace(ListViewItem, MakeShared<FRevertTableRowState>(PackagesToRevert[Index], bIsModified));
+			}
+		}
+	}
+
+	void SortListViewItemSource()
+	{
+		TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
+			SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+		if (SortPredicate)
+		{
+			Algo::SortBy(
+				ListViewItemSource,
+				[](const FChangelistTreeItemPtr& ListViewItem) -> const IFileViewTreeItem&
+				{
+					return static_cast<IFileViewTreeItem&>(*ListViewItem);
+				},
+				SortPredicate);
 		}
 	}
 
@@ -404,20 +583,24 @@ private:
 	}
 
 	TWeakPtr<SWindow> ParentFrame;
-	ERevertResults::Type DialogResult;
+	ERevertResults DialogResult = ERevertResults::Canceled;
 
 	/** ListView for the packages the user can revert */
-	typedef SListView<TSharedPtr<FRevertCheckBoxListViewItem>> SListViewType;
+	typedef SListView<FChangelistTreeItemPtr> SListViewType;
 	TSharedPtr<SListViewType> RevertListView;
 
-	/** Collection of items serving as the data source for the list view */
-	TArray<TSharedPtr<FRevertCheckBoxListViewItem>> ListViewItemSource;
+	FName SortByColumn = SourceControlFileViewColumn::Name::Id();
+	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
 
-	/** List of package names that are modified from the versions stored in source control; Used as an optimization */
-	TArray<FString> ModifiedPackages;
+	/** Collection of items serving as the data source for the list view */
+	TArray<FChangelistTreeItemPtr> ListViewItemSource;
+
+	TMap<FChangelistTreeItemPtr, TSharedRef<FRevertTableRowState>> ListViewItemState;
+
+	bool bShowingContentVersePath = false;
 
 	/** Flag set by the user to only revert non modified files */
-	bool bRevertUnchangedFilesOnly;
+	bool bRevertUnchangedFilesOnly = false;
 };
 
 bool FSourceControlWindows::PromptForRevert( const TArray<FString>& InPackageNames, bool bInReloadWorld)
@@ -452,7 +635,7 @@ bool FSourceControlWindows::PromptForRevert( const TArray<FString>& InPackageNam
 	{
 		TSharedRef<SWindow> NewWindow = SNew(SWindow)
 			.Title( NSLOCTEXT("SourceControl.RevertWindow", "Title", "Revert Files") )
-			.SizingRule( ESizingRule::Autosized )
+			.ClientSize(FVector2D(640.0f, 492.0f))
 			.SupportsMinimize(false) 
 			.SupportsMaximize(false);
 
@@ -466,7 +649,7 @@ bool FSourceControlWindows::PromptForRevert( const TArray<FString>& InPackageNam
 		FSlateApplication::Get().AddModalWindow(NewWindow, NULL);
 
 		// If the user decided to revert some packages, go ahead and do revert the ones they selected
-		if ( SourceControlWidget->GetResult() == ERevertResults::REVERT_ACCEPTED )
+		if ( SourceControlWidget->GetResult() == ERevertResults::Accepted)
 		{
 			TArray<FString> FinalPackagesToRevert;
 			SourceControlWidget->GetPackagesToRevert(FinalPackagesToRevert);

@@ -2,12 +2,14 @@
 
 #include "SSourceControlSubmit.h"
 
+#include "IAssetTools.h"
 #include "ISourceControlOperation.h"
 #include "SourceControlOperations.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "SourceControlHelpers.h"
 #include "SSourceControlCommon.h"
+#include "SSourceControlChangelistRows.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/SWindow.h"
@@ -142,40 +144,6 @@ bool TryToVirtualizeFilesToSubmit(const TArray<FSourceControlStateRef>& FileStat
 	}
 }
 
-namespace SSourceControlSubmitWidgetDefs
-{
-	const FName ColumnID_CheckBoxLabel("CheckBox");
-	const FName ColumnID_IconLabel("Icon");
-	const FName ColumnID_AssetLabel("Asset");
-	const FName ColumnID_FileLabel("File");
-
-	const float CheckBoxColumnWidth = 23.0f;
-	const float IconColumnWidth = 21.0f;
-}
-
-
-void SSourceControlSubmitListRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
-{
-	SourceControlSubmitWidgetPtr = InArgs._SourceControlSubmitWidget;
-	Item = InArgs._Item;
-
-	SMultiColumnTableRow<TSharedPtr<FFileTreeItem>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
-}
-
-
-TSharedRef<SWidget> SSourceControlSubmitListRow::GenerateWidgetForColumn(const FName& ColumnName)
-{
-	// Create the widget for this item
-	TSharedPtr<SSourceControlSubmitWidget> SourceControlSubmitWidget = SourceControlSubmitWidgetPtr.Pin();
-	if (SourceControlSubmitWidget.IsValid())
-	{
-		return SourceControlSubmitWidget->GenerateWidgetForItemAndColumn(Item, ColumnName);
-	}
-
-	// Packages dialog no longer valid; return a valid, null widget.
-	return SNullWidget::NullWidget;
-}
-
 
 SSourceControlSubmitWidget::~SSourceControlSubmitWidget()
 {
@@ -186,7 +154,7 @@ SSourceControlSubmitWidget::~SSourceControlSubmitWidget()
 void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 {
 	ParentFrame = InArgs._ParentWindow.Get();
-	SortByColumn = SSourceControlSubmitWidgetDefs::ColumnID_AssetLabel;
+	SortByColumn = SourceControlFileViewColumn::Name::Id();
 	SortMode = EColumnSortMode::Ascending;
 	if (!InArgs._Description.Get().IsEmpty())
 	{
@@ -195,6 +163,8 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	}
 	bAllowSubmit = InArgs._AllowSubmit.Get();
 	bAllowDiffAgainstDepot = InArgs._AllowDiffAgainstDepot.Get();
+	// This widget is only used in a modal window, so bShowingContentVersePath shouldn't change.
+	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
 	const bool bDescriptionIsReadOnly = !InArgs._AllowDescriptionChange.Get();
 	const bool bAllowUncheckFiles = InArgs._AllowUncheckFiles.Get();
@@ -204,7 +174,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 
 	for (const auto& Item : InArgs._Items.Get())
 	{
-		ListViewItems.Add(MakeShareable(new FFileTreeItem(Item)));
+		ListViewItems.Add(MakeShared<FFileTreeItem>(Item));
 	}
 
 	TSharedRef<SHeaderRow> HeaderRowWidget = SNew(SHeaderRow);
@@ -212,38 +182,62 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	if (bAllowUncheckFiles)
 	{
 		HeaderRowWidget->AddColumn(
-			SHeaderRow::Column(SSourceControlSubmitWidgetDefs::ColumnID_CheckBoxLabel)
+			SHeaderRow::Column(SourceControlFileViewColumn::CheckBox::Id())
 			[
-				SNew(SCheckBox)
-				.IsChecked(this, &SSourceControlSubmitWidget::GetToggleSelectedState)
-				.OnCheckStateChanged(this, &SSourceControlSubmitWidget::OnToggleSelectedCheckBox)
+				SNew(SBox)
+				.Padding(FMargin(6.0f, 3.0f, 6.0f, 3.0f))
+				.HAlign(HAlign_Center)
+				[
+					SNew(SCheckBox)
+					.IsChecked(this, &SSourceControlSubmitWidget::GetToggleSelectedState)
+					.OnCheckStateChanged(this, &SSourceControlSubmitWidget::OnToggleSelectedCheckBox)
+				]
 			]
-			.FixedWidth(SSourceControlSubmitWidgetDefs::CheckBoxColumnWidth)
+			.FixedWidth(38.0f)
 		);
 	}
 
 	HeaderRowWidget->AddColumn(
-		SHeaderRow::Column(SSourceControlSubmitWidgetDefs::ColumnID_IconLabel)
+		SHeaderRow::Column(SourceControlFileViewColumn::Icon::Id())
 		[
-			SNew(SSpacer)
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.Padding(1.0f, 0.0f)
+			[
+				SNew(SBox)
+				.WidthOverride(16.0f)
+				.HeightOverride(16.0f)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.Visibility(this, &SSourceControlSubmitWidget::GetIconColumnContentVisibility)
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.Icon"))
+				]
+			]
 		]
-		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SSourceControlSubmitWidgetDefs::ColumnID_IconLabel)
+		.DefaultTooltip(SourceControlFileViewColumn::Icon::GetToolTipText())
+		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SourceControlFileViewColumn::Icon::Id())
 		.OnSort(this, &SSourceControlSubmitWidget::OnColumnSortModeChanged)
-		.FixedWidth(SSourceControlSubmitWidgetDefs::IconColumnWidth)
+		.FillSized(18.0f)
+		.HeaderContentPadding(FMargin(0.0f))
 	);
 
 	HeaderRowWidget->AddColumn(
-		SHeaderRow::Column(SSourceControlSubmitWidgetDefs::ColumnID_AssetLabel)
+		SHeaderRow::Column(SourceControlFileViewColumn::Name::Id())
 		.DefaultLabel(LOCTEXT("AssetColumnLabel", "Asset"))
-		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SSourceControlSubmitWidgetDefs::ColumnID_AssetLabel)
+		.DefaultTooltip(SourceControlFileViewColumn::Name::GetToolTipText())
+		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SourceControlFileViewColumn::Name::Id())
 		.OnSort(this, &SSourceControlSubmitWidget::OnColumnSortModeChanged)
 		.FillWidth(5.0f)
 	);
 
 	HeaderRowWidget->AddColumn(
-		SHeaderRow::Column(SSourceControlSubmitWidgetDefs::ColumnID_FileLabel)
+		SHeaderRow::Column(SourceControlFileViewColumn::Path::Id())
 		.DefaultLabel(LOCTEXT("FileColumnLabel", "File"))
-		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SSourceControlSubmitWidgetDefs::ColumnID_FileLabel)
+		.DefaultTooltip(SourceControlFileViewColumn::Path::GetToolTipText())
+		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SourceControlFileViewColumn::Path::Id())
 		.OnSort(this, &SSourceControlSubmitWidget::OnColumnSortModeChanged)
 		.FillWidth(7.0f)
 	);
@@ -288,7 +282,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	[
 		SNew(SBorder)
 		[
-			SAssignNew(ListView, SListView<TSharedPtr<FFileTreeItem>>)
+			SAssignNew(ListView, SListView<FChangelistTreeItemPtr>)
 			.ListItemsSource(&ListViewItems)
 			.OnGenerateRow(this, &SSourceControlSubmitWidget::OnGenerateRowForList)
 			.OnContextMenuOpening(this, &SSourceControlSubmitWidget::OnCreateContextMenu)
@@ -538,7 +532,7 @@ bool SSourceControlSubmitWidget::CanDiffAgainstDepot() const
 		const auto& SelectedItems = ListView->GetSelectedItems();
 		if (SelectedItems.Num() == 1)
 		{
-			bCanDiff = SelectedItems[0]->CanDiff();
+			bCanDiff = GetFileItem(SelectedItems[0])->CanDiff();
 		}
 	}
 	return bCanDiff;
@@ -553,12 +547,12 @@ void SSourceControlSubmitWidget::OnDiffAgainstDepot()
 	}
 }
 
-void SSourceControlSubmitWidget::OnDiffAgainstDepotSelected(TSharedPtr<FFileTreeItem> InSelectedItem)
+void SSourceControlSubmitWidget::OnDiffAgainstDepotSelected(FChangelistTreeItemPtr InSelectedItem)
 {
 	if (bAllowDiffAgainstDepot)
 	{
 		FString PackageName;
-		if (FPackageName::TryConvertFilenameToLongPackageName(InSelectedItem->GetFileName().ToString(), PackageName))
+		if (FPackageName::TryConvertFilenameToLongPackageName(GetFileItem(InSelectedItem)->GetFileName().ToString(), PackageName))
 		{
 			TArray<FAssetData> Assets;
 			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -595,9 +589,9 @@ bool SSourceControlSubmitWidget::CanRevert() const
 	const auto& SelectedItems = ListView->GetSelectedItems();
 	if (SelectedItems.Num() > 0)
 	{
-		return Algo::AllOf(SelectedItems, [](const FFileTreeItemPtr& SelectedItem)
+		return Algo::AllOf(SelectedItems, [](const FChangelistTreeItemPtr& SelectedItem)
 			{
-				return SelectedItem->CanRevert();
+				return GetFileItem(SelectedItem)->CanRevert();
 			}
 		);
 	}
@@ -614,11 +608,11 @@ void SSourceControlSubmitWidget::OnRevert()
 
 	auto RemoveItemsFromListView = [this](TArray<FString>& ItemsToRemove)
 	{
-		ListViewItems.RemoveAll([&ItemsToRemove](const FFileTreeItemPtr& ListViewItem) -> bool
+		ListViewItems.RemoveAll([&ItemsToRemove](const FChangelistTreeItemPtr& ListViewItem) -> bool
 			{
 				return ItemsToRemove.ContainsByPredicate([&ListViewItem](const FString& ItemToRemove) -> bool
 					{
-						return ItemToRemove == ListViewItem->GetFileName().ToString();
+						return ItemToRemove == GetFileItem(ListViewItem)->GetFileName().ToString();
 					}
 				);
 			}
@@ -627,15 +621,16 @@ void SSourceControlSubmitWidget::OnRevert()
 
 	TArray<FString> PackagesToRevert;
 	TArray<FString> FilesToRevert;
-	for (const auto& SelectedItem : SelectedItems)
+	for (const FChangelistTreeItemPtr& SelectedItem : SelectedItems)
 	{
-		if (FPackageName::IsPackageFilename(SelectedItem->GetFileName().ToString()))
+		const FFileTreeItem* FileItem = GetFileItem(SelectedItem);
+		if (FPackageName::IsPackageFilename(FileItem->GetFileName().ToString()))
 		{
-			PackagesToRevert.Add(SelectedItem->GetFileName().ToString());
+			PackagesToRevert.Add(FileItem->GetFileName().ToString());
 		}
 		else
 		{
-			FilesToRevert.Add(SelectedItem->GetFileName().ToString());
+			FilesToRevert.Add(FileItem->GetFileName().ToString());
 		}
 	}
 
@@ -684,89 +679,40 @@ void SSourceControlSubmitWidget::Tick(const FGeometry& AllottedGeometry, const d
 	ISourceControlModule::Get().Tick();
 }
 
-TSharedRef<SWidget> SSourceControlSubmitWidget::GenerateWidgetForItemAndColumn(TSharedPtr<FFileTreeItem> Item, const FName ColumnID) const
-{
-	check(Item.IsValid());
-
-	const FMargin RowPadding(3, 0, 0, 0);
-
-	TSharedPtr<SWidget> ItemContentWidget;
-
-	if (ColumnID == SSourceControlSubmitWidgetDefs::ColumnID_CheckBoxLabel)
-	{
-		ItemContentWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(RowPadding)
-			[
-				SNew(SCheckBox)
-				.IsChecked(Item.Get(), &FFileTreeItem::GetCheckBoxState)
-				.OnCheckStateChanged(Item.Get(), &FFileTreeItem::SetCheckBoxState)
-			];
-	}
-	else if (ColumnID == SSourceControlSubmitWidgetDefs::ColumnID_IconLabel)
-	{
-		ItemContentWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SImage)
-				.Image(FRevisionControlStyleManager::Get().GetBrush(Item->GetIconName()))
-				.ToolTipText(Item->GetIconTooltip())
-			];
-	}
-	else if (ColumnID == SSourceControlSubmitWidgetDefs::ColumnID_AssetLabel)
-	{
-		ItemContentWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(RowPadding)
-			[
-				SNew(STextBlock)
-				.Text_Lambda([Item]() { return Item->GetAssetName(); })
-			];
-	}
-	else if (ColumnID == SSourceControlSubmitWidgetDefs::ColumnID_FileLabel)
-	{
-		ItemContentWidget = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(RowPadding)
-			[
-				SNew(STextBlock)
-				.Text_Lambda([Item]() { return Item->GetPackageName(); })
-				.ToolTipText(Item->GetFileName())
-			];
-	}
-
-	return ItemContentWidget.ToSharedRef();
-}
-
-
 ECheckBoxState SSourceControlSubmitWidget::GetToggleSelectedState() const
 {
-	// Default to a Checked state
-	ECheckBoxState PendingState = ECheckBoxState::Checked;
-
-	// Iterate through the list of selected items
-	for (const TSharedPtr<FFileTreeItem>& Item : ListViewItems)
+	int32 NumChecked = 0;
+	for (const FChangelistTreeItemPtr& Item : ListViewItems)
 	{
-		if (Item->GetCheckBoxState() == ECheckBoxState::Unchecked)
+		switch (GetFileItem(Item)->GetCheckBoxState())
 		{
-			// If any item in the list is Unchecked, then represent the entire set of highlighted items as Unchecked,
-			// so that the first (user) toggle of ToggleSelectedCheckBox consistently Checks all items
-			PendingState = ECheckBoxState::Unchecked;
+		case ECheckBoxState::Checked:
+			++NumChecked;
 			break;
+		case ECheckBoxState::Undetermined:
+			return ECheckBoxState::Undetermined;
 		}
 	}
 
-	return PendingState;
+	if (NumChecked == 0)
+	{
+		return ECheckBoxState::Unchecked;
+	}
+
+	if (NumChecked == ListViewItems.Num())
+	{
+		return ECheckBoxState::Checked;
+	}
+
+	return ECheckBoxState::Undetermined;
 }
 
 
 void SSourceControlSubmitWidget::OnToggleSelectedCheckBox(ECheckBoxState InNewState)
 {
-	for (const TSharedPtr<FFileTreeItem>& Item : ListViewItems)
+	for (const FChangelistTreeItemPtr& Item : ListViewItems)
 	{
-		Item->SetCheckBoxState(InNewState);
+		GetFileItem(Item)->SetCheckBoxState(InNewState);
 	}
 
 	ListView->RequestListRefresh();
@@ -780,17 +726,18 @@ void SSourceControlSubmitWidget::FillChangeListDescription(FChangeListDescriptio
 	OutDesc.FilesForAdd.Empty();
 	OutDesc.FilesForSubmit.Empty();
 
-	for (const TSharedPtr<FFileTreeItem>& Item : ListViewItems)
+	for (const FChangelistTreeItemPtr& Item : ListViewItems)
 	{
-		if (Item->GetCheckBoxState() == ECheckBoxState::Checked)
+		const FFileTreeItem* FileItem = GetFileItem(Item);
+		if (FileItem->GetCheckBoxState() == ECheckBoxState::Checked)
 		{
-			if (Item->CanCheckIn())
+			if (FileItem->CanCheckIn())
 			{
-				OutDesc.FilesForSubmit.Add(Item->GetFileName().ToString());
+				OutDesc.FilesForSubmit.Add(FileItem->GetFileName().ToString());
 			}
-			else if (Item->NeedsAdding())
+			else if (FileItem->NeedsAdding())
 			{
-				OutDesc.FilesForAdd.Add(Item->GetFileName().ToString());
+				OutDesc.FilesForAdd.Add(FileItem->GetFileName().ToString());
 			}
 		}
 	}
@@ -862,14 +809,12 @@ bool SSourceControlSubmitWidget::CanCheckOut() const
 }
 
 
-TSharedRef<ITableRow> SSourceControlSubmitWidget::OnGenerateRowForList(TSharedPtr<FFileTreeItem> SubmitItem, const TSharedRef<STableViewBase>& OwnerTable)
+TSharedRef<ITableRow> SSourceControlSubmitWidget::OnGenerateRowForList(FChangelistTreeItemPtr SubmitItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	TSharedRef<ITableRow> Row =
-	SNew(SSourceControlSubmitListRow, OwnerTable)
-		.SourceControlSubmitWidget(SharedThis(this))
-		.Item(SubmitItem);
-
-	return Row;
+	return SNew(SFileTableRow, OwnerTable)
+		.TreeItemToVisualize(SubmitItem)
+		.PathFlags((bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default) |
+			SourceControlFileViewColumn::EPathFlags::ShowingPackageName);
 }
 
 
@@ -893,6 +838,13 @@ void SSourceControlSubmitWidget::OnColumnSortModeChanged(const EColumnSortPriori
 }
 
 
+EVisibility SSourceControlSubmitWidget::GetIconColumnContentVisibility() const
+{
+	// Hide the icon when sorting the icon column (it clashes with the sort mode icon).
+	return GetColumnSortMode(SourceControlFileViewColumn::Icon::Id()) == EColumnSortMode::None ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+
 void SSourceControlSubmitWidget::RequestSort()
 {
 	// Sort the list of root items
@@ -904,45 +856,25 @@ void SSourceControlSubmitWidget::RequestSort()
 
 void SSourceControlSubmitWidget::SortTree()
 {
-	if (SortByColumn == SSourceControlSubmitWidgetDefs::ColumnID_AssetLabel)
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
+		SortMode, SortByColumn, (bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default) |
+		SourceControlFileViewColumn::EPathFlags::ShowingPackageName);
+	if (SortPredicate)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
-		{
-			ListViewItems.Sort([](const TSharedPtr<FFileTreeItem>& A, const TSharedPtr<FFileTreeItem>& B) {
-				return A->GetAssetName().ToString() < B->GetAssetName().ToString(); });
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			ListViewItems.Sort([](const TSharedPtr<FFileTreeItem>& A, const TSharedPtr<FFileTreeItem>& B) {
-				return A->GetAssetName().ToString() >= B->GetAssetName().ToString(); });
-		}
+		Algo::SortBy(
+			ListViewItems,
+			[](const FChangelistTreeItemPtr& ListViewItem) -> const IFileViewTreeItem&
+			{
+				return *GetFileItem(ListViewItem);
+			},
+			SortPredicate);
 	}
-	else if (SortByColumn == SSourceControlSubmitWidgetDefs::ColumnID_FileLabel)
-	{
-		if (SortMode == EColumnSortMode::Ascending)
-		{
-			ListViewItems.Sort([](const TSharedPtr<FFileTreeItem>& A, const TSharedPtr<FFileTreeItem>& B) {
-				return A->GetPackageName().ToString() < B->GetPackageName().ToString(); });
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			ListViewItems.Sort([](const TSharedPtr<FFileTreeItem>& A, const TSharedPtr<FFileTreeItem>& B) {
-				return A->GetPackageName().ToString() >= B->GetPackageName().ToString(); });
-		}
-	}
-	else if (SortByColumn == SSourceControlSubmitWidgetDefs::ColumnID_IconLabel)
-	{
-		if (SortMode == EColumnSortMode::Ascending)
-		{
-			ListViewItems.Sort([](const TSharedPtr<FFileTreeItem>& A, const TSharedPtr<FFileTreeItem>& B) {
-				return A->GetIconName().ToString() < B->GetIconName().ToString(); });
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			ListViewItems.Sort([](const TSharedPtr<FFileTreeItem>& A, const TSharedPtr<FFileTreeItem>& B) {
-				return A->GetIconName().ToString() >= B->GetIconName().ToString(); });
-		}
-	}
+}
+
+FFileTreeItem* SSourceControlSubmitWidget::GetFileItem(const FChangelistTreeItemPtr& ChangelistItem)
+{
+	check(ChangelistItem->GetTreeItemType() == IChangelistTreeItem::File);
+	return static_cast<FFileTreeItem*>(ChangelistItem.Get());
 }
 
 #undef LOCTEXT_NAMESPACE

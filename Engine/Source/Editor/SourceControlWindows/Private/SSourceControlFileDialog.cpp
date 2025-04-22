@@ -2,7 +2,10 @@
 
 #include "SSourceControlFileDialog.h"
 
+#include "AssetToolsModule.h"
 #include "Framework/Application/SlateApplication.h"
+#include "IAssetTools.h"
+#include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SSourceControlChangelistRows.h"
 #include "Styling/AppStyle.h"
 #include "SWarningOrErrorBox.h"
@@ -16,6 +19,10 @@
 
 void SSourceControlFileDialog::Construct(const FArguments& InArgs)
 {
+	SortByColumn = SourceControlFileViewColumn::Name::Id();
+
+	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
+
 	Reset();
 	SetMessage(InArgs._Message);
 	SetWarning(InArgs._Warning);
@@ -28,21 +35,51 @@ void SSourceControlFileDialog::Construct(const FArguments& InArgs)
 					.HeaderRow
 					(
 						SNew(SHeaderRow)
-						+ SHeaderRow::Column("Icon")
-						.DefaultLabel(FText::GetEmpty())
+						+ SHeaderRow::Column(SourceControlFileViewColumn::Icon::Id())
+						.DefaultTooltip(SourceControlFileViewColumn::Icon::GetToolTipText())
 						.FillSized(18)
+						.HeaderContentPadding(FMargin(0.0f))
+						.SortMode(this, &SSourceControlFileDialog::GetColumnSortMode, SourceControlFileViewColumn::Icon::Id())
+						.OnSort(this, &SSourceControlFileDialog::OnColumnSortModeChanged)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.Padding(1.0f, 0.0f)
+							[
+								SNew(SBox)
+								.WidthOverride(16.0f)
+								.HeightOverride(16.0f)
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Center)
+								.Visibility(this, &SSourceControlFileDialog::GetIconColumnContentVisibility)
+								[
+									SNew(SImage)
+									.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+									.Image(FRevisionControlStyleManager::Get().GetBrush("RevisionControl.ChangelistsTab"))
+								]
+							]
+						]
 
-						+ SHeaderRow::Column("Name")
-						.DefaultLabel(LOCTEXT("Name", "Name"))
+						+ SHeaderRow::Column(SourceControlFileViewColumn::Name::Id())
+						.DefaultLabel(SourceControlFileViewColumn::Name::GetDisplayText())
+						.DefaultTooltip(SourceControlFileViewColumn::Name::GetToolTipText())
 						.FillWidth(0.2f)
+						.SortMode(this, &SSourceControlFileDialog::GetColumnSortMode, SourceControlFileViewColumn::Name::Id())
+						.OnSort(this, &SSourceControlFileDialog::OnColumnSortModeChanged)
 
-						+ SHeaderRow::Column("Path")
-						.DefaultLabel(LOCTEXT("Path", "Path"))
+						+ SHeaderRow::Column(SourceControlFileViewColumn::Path::Id())
+						.DefaultLabel(SourceControlFileViewColumn::Path::GetDisplayText())
+						.DefaultTooltip(SourceControlFileViewColumn::Path::GetToolTipText())
 						.FillWidth(0.6f)
+						.SortMode(this, &SSourceControlFileDialog::GetColumnSortMode, SourceControlFileViewColumn::Path::Id())
+						.OnSort(this, &SSourceControlFileDialog::OnColumnSortModeChanged)
 
-						+ SHeaderRow::Column("Type")
-						.DefaultLabel(LOCTEXT("Type", "Type"))
+						+ SHeaderRow::Column(SourceControlFileViewColumn::Type::Id())
+						.DefaultLabel(SourceControlFileViewColumn::Type::GetDisplayText())
+						.DefaultTooltip(SourceControlFileViewColumn::Type::GetToolTipText())
 						.FillWidth(0.2f)
+						.SortMode(this, &SSourceControlFileDialog::GetColumnSortMode, SourceControlFileViewColumn::Type::Id())
+						.OnSort(this, &SSourceControlFileDialog::OnColumnSortModeChanged)
 					);
 
 	ChildSlot
@@ -129,16 +166,60 @@ void SSourceControlFileDialog::SetFiles(const TArray<FSourceControlStateRef>& In
 		FileTreeNodes.Add(MakeShared<FFileTreeItem>(FileState, true));
 	}
 
+	SortFiles();
+
 	if (FileTreeView.IsValid())
 	{
 		FileTreeView->RequestTreeRefresh();
 	}
 }
 
+EColumnSortMode::Type SSourceControlFileDialog::GetColumnSortMode(FName ColumnId) const
+{
+	if (SortByColumn != ColumnId)
+	{
+		return EColumnSortMode::None;
+	}
+
+	return SortMode;
+}
+
+void SSourceControlFileDialog::OnColumnSortModeChanged(EColumnSortPriority::Type SortPriority, const FName& ColumnId, EColumnSortMode::Type InSortMode)
+{
+	SortByColumn = ColumnId;
+	SortMode = InSortMode;
+
+	SortFiles();
+	FileTreeView->RequestListRefresh();
+}
+
+EVisibility SSourceControlFileDialog::GetIconColumnContentVisibility() const
+{
+	// Hide the icon when sorting the icon column (it clashes with the sort mode icon).
+	return GetColumnSortMode(SourceControlFileViewColumn::Icon::Id()) == EColumnSortMode::None ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+void SSourceControlFileDialog::SortFiles()
+{
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
+		SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+	if (SortPredicate)
+	{
+		Algo::SortBy(
+			FileTreeNodes,
+			[](const FChangelistTreeItemPtr& ListViewItem) -> const IFileViewTreeItem&
+			{
+				return static_cast<IFileViewTreeItem&>(*ListViewItem);
+			},
+			SortPredicate);
+	}
+}
+
 TSharedRef<ITableRow> SSourceControlFileDialog::OnGenerateRow(TSharedPtr<IChangelistTreeItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return	SNew(SFileTableRow, OwnerTable)
-			.TreeItemToVisualize(InItem);
+			.TreeItemToVisualize(InItem)
+			.PathFlags(bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
 }
 
 void SSourceControlFileDialog::Reset()
