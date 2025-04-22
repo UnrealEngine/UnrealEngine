@@ -2,7 +2,11 @@
 
 
 #include "PCapStageRoot.h"
-#include "Components/SceneCaptureComponent2D.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Materials/MaterialInterface.h"
+
+
 
 // Sets default values
 APerformanceCaptureStageRoot::APerformanceCaptureStageRoot(const FObjectInitializer& ObjectInitializer)
@@ -15,6 +19,31 @@ APerformanceCaptureStageRoot::APerformanceCaptureStageRoot(const FObjectInitiali
 	SetRootComponent(SceneRoot);
 	MapCaptureComponent = CreateDefaultSubobject<USceneCaptureComponent2D>("MapCaptureComponent");
 	MapCaptureComponent->SetupAttachment(GetRootComponent());
+	MapCaptureComponent->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, 500.0f), FRotator(-90.0f, 0.0f, -90.0f));
 	MapCaptureComponent->bCaptureEveryFrame = false;
 	MapCaptureComponent->bCaptureOnMovement = true;
+	MapCaptureComponent->CaptureSource = SCS_BaseColor;
+	MapCaptureComponent->ProjectionType = ECameraProjectionMode::Orthographic;
+	MapCaptureComponent->OrthoWidth = 1024.0f;
+	MapCaptureComponent->bUpdateOrthoPlanes = true;
+	
+	ConstructorHelpers::FObjectFinder<UTextureRenderTarget2D> MapTexture(TEXT("/PerformanceCaptureWorkflow/Stage/RT_OrthoView.RT_OrthoView"));
+	if (MapTexture.Succeeded())
+	{
+		MapCaptureComponent->TextureTarget = MapTexture.Object;
+	}
+
+	DecalComponent = CreateDefaultSubobject<UDecalComponent>("Decal");
+	DecalComponent->SetupAttachment(GetRootComponent());
+	DecalComponent->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -100.0f), FRotator(0.0f, 0.0f, -90.0f));
+	ConstructorHelpers::FObjectFinder<UMaterialInterface> DecalMaterial(TEXT("/PerformanceCaptureWorkflow/Stage/MI_ProcGrid.MI_ProcGrid"));
+	if (DecalMaterial.Succeeded())
+	{
+		DecalComponent->SetDecalMaterial(DecalMaterial.Object);
+
+	}
+	DecalComponent->DecalSize = FVector(256.0f, 256.0f, 256.0f);
+
+	StageMeshParent = CreateDefaultSubobject<USceneComponent>("StageMeshParent");
+	StageMeshParent->SetupAttachment(GetRootComponent());
 }
