@@ -78,7 +78,7 @@ namespace UE::Slate::Private
 				BlockResizeParamsAttribute = NewResizeParams;
 			}
 
-			InMultiBlock->SetResizeParams(InSectionResizeParams);
+			InMultiBlock->SetResizeParams(BlockResizeParamsAttribute);
 		}
 	}
 }
