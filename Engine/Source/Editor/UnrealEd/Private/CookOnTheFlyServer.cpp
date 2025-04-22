@@ -3343,6 +3343,8 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 		IVS.EnableTraceCollision(true);
 		IVS.SetTransactional(false);
 		IVS.CreateWorldPartition(true);
+		IVS.CreateAISystem(false);
+		IVS.CreateNavigation(false);
 
 		World->InitWorld(IVS);
 		bRunCleanupWorld = true;
