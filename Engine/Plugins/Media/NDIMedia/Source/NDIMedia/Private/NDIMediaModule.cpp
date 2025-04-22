@@ -4,13 +4,21 @@
 
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "IMediaIOCoreModule.h"
+#include "IMediaModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "NDIDeviceProvider.h"
 #include "NDIMediaAPI.h"
-#include "NDIMediaCapture.h"
+#include "NDIMediaLog.h"
 #include "NDIMediaSettings.h"
+#include "NDISourceFinder.h"
+#include "Player/NDIMediaPlayer.h"
+#include "Player/NDIStreamReceiverManager.h"
+
+DEFINE_LOG_CATEGORY(LogNDIMedia);
 
 #define LOCTEXT_NAMESPACE "NDIMediaModule"
 
@@ -87,6 +95,12 @@ FNDIMediaRuntimeLibrary::~FNDIMediaRuntimeLibrary()
 
 void FNDIMediaModule::StartupModule()
 {
+	// supported platforms
+	SupportedPlatforms.Add(TEXT("Windows"));
+
+	// supported schemes
+	SupportedUriSchemes.Add(TEXT("ndi")); // Also in NdiDeviceProvider.cpp
+	
 #if UE_EDITOR
 	if (UNDIMediaSettings* Settings = GetMutableDefault<UNDIMediaSettings>())
 	{
@@ -94,10 +108,22 @@ void FNDIMediaModule::StartupModule()
 	}
 #endif
 
+	// register player factory
+    if (IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media"))
+    {
+    	MediaModule->RegisterPlayerFactory(*this);
+    }
+
 	if (!LoadModuleDependencies())
 	{
 		UE_LOG(LogNDIMedia, Error, TEXT("Unable to load \"" NDILIB_LIBRARY_NAME "\" from the specified location(s)."));
+		return;
 	}
+
+	DeviceProvider = MakeShared<FNDIDeviceProvider>();
+	IMediaIOCoreModule::Get().RegisterDeviceProvider(DeviceProvider.Get());
+
+	StreamReceiverManager = MakeShared<FNDIStreamReceiverManager>();
 }
 
 void FNDIMediaModule::ShutdownModule()
@@ -110,7 +136,103 @@ void FNDIMediaModule::ShutdownModule()
 	}
 #endif	
 
+	// unregister player factory
+	if (IMediaModule* MediaModule = FModuleManager::GetModulePtr<IMediaModule>("Media"))
+	{
+		MediaModule->UnregisterPlayerFactory(*this);
+	}
+
+	if (IMediaIOCoreModule::IsAvailable())
+	{
+		IMediaIOCoreModule::Get().UnregisterDeviceProvider(DeviceProvider.Get());
+	}
+	DeviceProvider.Reset();
+
+	StreamReceiverManager.Reset();
+	
 	NDILib.Reset();
+}
+
+TSharedPtr<FNDISourceFinder> FNDIMediaModule::GetFindInstance()
+{
+	if (!FindInstance)
+	{
+		FindInstance = MakeShared<FNDISourceFinder>(NDILib);
+	}
+	else
+	{
+		FindInstance->Validate(NDILib);
+	}
+	return FindInstance;
+}
+
+bool FNDIMediaModule::CanPlayUrl(const FString& Url, const IMediaOptions* Options, TArray<FText>* OutWarnings, TArray<FText>* OutErrors) const
+{
+	return GetPlayabilityConfidenceScore(Url, Options, OutWarnings, OutErrors) > 0 ? true : false;
+}
+
+int32 FNDIMediaModule::GetPlayabilityConfidenceScore(const FString& Url, const IMediaOptions* Options, TArray<FText>* OutWarnings, TArray<FText>* OutErrors) const
+{
+	FString Scheme;
+	FString Location;
+
+	// check scheme
+	if (!Url.Split(TEXT("://"), &Scheme, &Location, ESearchCase::CaseSensitive))
+	{
+		if (OutErrors != nullptr)
+		{
+			OutErrors->Add(LOCTEXT("NoSchemeFound", "No URI scheme found"));
+		}
+
+		return 0;
+	}
+
+	if (!SupportedUriSchemes.Contains(Scheme))
+	{
+		if (OutErrors != nullptr)
+		{
+			OutErrors->Add(FText::Format(LOCTEXT("SchemeNotSupported", "The URI scheme '{0}' is not supported"), FText::FromString(Scheme)));
+		}
+
+		return 0;
+	}
+
+	return 100;
+}
+
+TSharedPtr<IMediaPlayer> FNDIMediaModule::CreatePlayer(IMediaEventSink& InEventSink)
+{
+	return MakeShared<FNDIMediaPlayer>(InEventSink);
+}
+
+FText FNDIMediaModule::GetDisplayName() const
+{
+	return LOCTEXT("MediaPlayerFactory_DisplayName", "NDI");
+}
+
+FName FNDIMediaModule::GetPlayerName() const
+{
+	static FName PlayerName(TEXT("NDIMedia"));
+	return PlayerName;
+}
+
+const FGuid FNDIMediaModule::PlayerPluginGUID(0xc25ed21c, 0x1a7f4320, 0x8e898ae5, 0xb0f6aea2);
+
+FGuid FNDIMediaModule::GetPlayerPluginGUID() const
+{
+	return PlayerPluginGUID;
+}
+
+const TArray<FString>& FNDIMediaModule::GetSupportedPlatforms() const
+{
+	return SupportedPlatforms;
+}
+
+bool FNDIMediaModule::SupportsFeature(EMediaFeature Feature) const
+{
+	return Feature == EMediaFeature::AudioSamples ||
+			Feature == EMediaFeature::MetadataTracks ||
+			Feature == EMediaFeature::VideoSamples;
 }
 
 namespace UE::NDIMedia::Private
@@ -161,7 +283,7 @@ bool FNDIMediaModule::LoadModuleDependencies()
 	bool bIsLoaded = NDILib.IsValid() && NDILib->IsLoaded();
 
 	// Fallback to bundled library if something was wrong with system one.
-	if(!bIsLoaded && !Settings->bUseBundledLibrary)
+	if (!bIsLoaded && !Settings->bUseBundledLibrary)
 	{
 		LibraryPath = GetRuntimeLibraryFullPath();
 		UE_LOG(LogNDIMedia, Warning, TEXT("Falling back to bundled NDI runtime library: \"%s\"."), *LibraryPath);

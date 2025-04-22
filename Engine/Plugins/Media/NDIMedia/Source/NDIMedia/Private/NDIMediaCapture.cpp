@@ -6,11 +6,10 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaIOCoreSubsystem.h"
 #include "NDIMediaAPI.h"
+#include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
 #include "NDIMediaOutput.h"
 #include "Slate/SceneViewport.h"
-
-DEFINE_LOG_CATEGORY(LogNDIMedia);
 
 class UNDIMediaCapture::FNDICaptureInstance
 {
@@ -218,7 +217,7 @@ public:
 
 		// Take a local copy of the audio output in case it is switched from the main thread.
 		const TSharedPtr<FMediaIOAudioOutput> LocalAudioOutput = AudioOutput;
-		if(!LocalAudioOutput)
+		if (!LocalAudioOutput)
 		{
 			return;
 		}

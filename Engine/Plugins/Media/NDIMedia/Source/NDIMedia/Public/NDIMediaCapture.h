@@ -7,8 +7,6 @@
 
 #include "NDIMediaCapture.generated.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogNDIMedia, Log, All);
-
 /**
  * 
  */

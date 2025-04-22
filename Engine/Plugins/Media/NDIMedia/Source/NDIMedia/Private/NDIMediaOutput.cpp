@@ -3,10 +3,12 @@
 #include "NDIMediaOutput.h"
 
 #include "NDIMediaCapture.h"
+#include "NDIMediaLog.h"
 #include "UnrealEngine.h"
 
 UNDIMediaOutput::UNDIMediaOutput(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, DesiredSize(0,0)
 {
 }
 

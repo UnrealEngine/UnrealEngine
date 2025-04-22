@@ -11,7 +11,8 @@ public class NDIMedia : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
-				"MediaIOCore",
+				"MediaAssets",
+				"MediaIOCore"
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -19,10 +20,15 @@ public class NDIMedia : ModuleRules
 				"CoreUObject",
 				"DeveloperSettings",
 				"Engine",
+				"MediaIOCore",
+				"MediaUtils",
 				"NDISDK",
 				"Projects",
+				"RenderCore",
+				"RHI",
 				"Slate",
 				"SlateCore",
+				"TimeManagement",
 			});
 
 		if (Target.bBuildEditor == true)
