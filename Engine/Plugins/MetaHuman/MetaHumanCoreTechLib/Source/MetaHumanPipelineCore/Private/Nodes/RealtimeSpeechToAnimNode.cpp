@@ -211,29 +211,12 @@ bool FRealtimeSpeechToAnimNode::End(const TSharedPtr<FPipelineData>& InPipelineD
 	return true;
 }
 
-static UNNEModelData* LoadAudioModel(const FString &InPath)
-{
-	UNNEModelData* ModelData = nullptr;
-
-	for (const FString Plugin : { "/MetaHumanModelData/", "/MetaHumanLiveLink/"})
-	{		
-		ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *(Plugin + InPath));
-
-		if (ModelData)
-		{ 
-			break;
-		}
-	}
-
-	return ModelData;
-}
-
 bool FRealtimeSpeechToAnimNode::LoadModels()
 {
 	using namespace UE::NNE;
 
 	// Where should the NNE model live! For now search in a number of plugins to find it.
-	UNNEModelData* ModelData = LoadAudioModel("RealtimeAudio/ethereal-2_80ms_kalman.ethereal-2_80ms_kalman");
+	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeAudio/ethereal-2_80ms_kalman.ethereal-2_80ms_kalman"));
 	if (!ModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));

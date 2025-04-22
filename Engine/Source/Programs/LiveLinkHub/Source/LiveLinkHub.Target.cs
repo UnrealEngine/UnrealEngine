@@ -16,7 +16,7 @@ public class LiveLinkHubTarget : TargetRules
 
 	// Whether to enable building MetaHuman LiveLink plugin.
 	[CommandLine("-EnableMetaHumanLiveLinkPlugin=")]
-	public bool bEnableMetaHumanLiveLinkPlugin = false;
+	public bool bEnableMetaHumanLiveLinkPlugin = true;
 
 	public LiveLinkHubTarget(TargetInfo Target) : base(Target)
 	{
@@ -70,7 +70,6 @@ public class LiveLinkHubTarget : TargetRules
 			EnablePlugins.AddRange(new string[]
 			{
 				"MetaHumanLiveLink",
-				"MetaHumanModelData",
 				"WmfMedia"
 			});
 		}
