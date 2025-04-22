@@ -151,6 +151,15 @@ void UMetaHumanCharacterEditorMakeupTool::Setup()
 	PreviousMakeupSettings = Character->MakeupSettings;
 	OriginalMakeupSettings = PreviousMakeupSettings;
 	MakeupProperties->CopyFrom(PreviousMakeupSettings);
+
+	// Auto select skin preview
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	check(Subsystem);
+
+	if (Character->PreviewMaterialType != EMetaHumanCharacterSkinPreviewMaterial::Editable)
+	{
+		Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
+	}
 }
 
 void UMetaHumanCharacterEditorMakeupTool::Shutdown(EToolShutdownType InShutdownType)

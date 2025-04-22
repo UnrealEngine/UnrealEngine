@@ -432,6 +432,18 @@ void UMetaHumanCharacterEditorHeadModelTool::UpdateHeadModelState(bool bInCommit
 void UMetaHumanCharacterEditorHeadMaterialsTool::Setup()
 {
 	Super::Setup();
+
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	check(Character);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	check(Subsystem);
+
+	// Auto select skin preview
+	if (Character->PreviewMaterialType != EMetaHumanCharacterSkinPreviewMaterial::Editable)
+	{
+		Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
+	}
 }
 
 void UMetaHumanCharacterEditorHeadMaterialsTool::RegisterSubTools()
