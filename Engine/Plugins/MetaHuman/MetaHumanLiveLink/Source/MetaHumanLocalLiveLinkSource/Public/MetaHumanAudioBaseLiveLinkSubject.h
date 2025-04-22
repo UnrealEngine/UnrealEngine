@@ -28,7 +28,8 @@ protected:
 		int32 SampleRate = -1;
 		int32 NumSamples = -1;
 		TArray<float> Data;
-		double Time = 0;
+		FQualifiedFrameTime Time;
+		ETimeSource TimeSource = ETimeSource::NotSet;
 	};
 
 	void AddAudioSample(FAudioSample&& InAudioSample);
@@ -37,9 +38,6 @@ protected:
 	virtual void ExtractPipelineData(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData) override;
 
 private:
-
-	double StartSceneTime = 0;
-	double StartSampleTime = 0;
 
 	TSharedPtr<UE::MetaHuman::Pipeline::FAudioSourceNode> AudioSource;
 	TSharedPtr<UE::MetaHuman::Pipeline::FRealtimeSpeechToAnimNode> RealtimeAudioSolver;

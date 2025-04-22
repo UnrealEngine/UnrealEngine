@@ -62,7 +62,7 @@ public:
 	virtual void CaptureNeutralHeadTranslation() override;
 
 	/* A confidence value produced by the processing between 0 (poor) and 1 (good). */
-	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "50"))
+	UPROPERTY(Transient)
 	FString Confidence;
 
 	/* The resolution of the video being processed. */

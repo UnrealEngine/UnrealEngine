@@ -30,6 +30,16 @@ public:
 
 	void RemoveSubject();
 
+	enum class ETimeSource : uint8
+	{
+		NotSet = 0,
+		System,
+		Media,
+	};
+
+	static void GetSampleTime(const FFrameRate& InFrameRate, FQualifiedFrameTime& OutSampleTime, ETimeSource& OutSampleTimeSource);
+	static void GetSampleTime(const TOptional<FTimecode>& InOptionalTimecode, const FFrameRate& InFrameRate, FQualifiedFrameTime& OutSampleTime, ETimeSource& OutSampleTimeSource);
+
 protected:
 
 	/** Name to use as the Live Link subject */

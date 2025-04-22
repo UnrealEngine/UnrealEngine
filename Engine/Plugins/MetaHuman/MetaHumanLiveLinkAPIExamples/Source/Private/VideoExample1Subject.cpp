@@ -44,10 +44,15 @@ void FVideoExample1Subject::MediaSamplerMain()
 			Buffer[3] = 255;	  // Alpha = 255 for fully opaque. The alpha value is not relevant for processing.
 		}
 
-		// A timestamp for the video sample. This timestamp is measured as the number
-		// of seconds past midnight (to sub-second accuracy). Typically the sample's 
-		// timecode would be used here, but for this example just use current time.
-		VideoSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
+		// A timestamp for the video sample. Use a timecode starting at 01:00:00:00
+		// and increments every frame. (A seconds field > 60 will correctly be converted
+		// into minutes). Its a non-drop frame timecode at 60 fps.
+		FTimecode Timecode(1, 0, Frame / 60, Frame % 60, false);
+		VideoSample.Time = FQualifiedFrameTime(Timecode, FFrameRate(60, 1));
+
+		// Also provide a hint as to the source of this timestamp. Maybe its unset, obtained
+		// from the system clock, or like here, specified by the media itself.
+		VideoSample.TimeSource = ETimeSource::Media;
 
 		// Pass video sample to realtime animation - this requires
 		// a move operation to avoid an expensive copy of the pixel data.

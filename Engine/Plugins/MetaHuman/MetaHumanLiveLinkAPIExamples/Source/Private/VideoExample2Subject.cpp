@@ -58,7 +58,10 @@ void FVideoExample2Subject::MediaSamplerMain()
 						{
 							VideoSample.Width = ImageWrapper->GetWidth();
 							VideoSample.Height = ImageWrapper->GetHeight();
-							VideoSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
+
+							FTimecode Timecode(1, 0, Frame / 60, Frame % 60, false);
+							VideoSample.Time = FQualifiedFrameTime(Timecode, FFrameRate(60, 1));
+							VideoSample.TimeSource = ETimeSource::Media;
 
 							AddVideoSample(MoveTemp(VideoSample));
 

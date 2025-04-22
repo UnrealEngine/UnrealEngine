@@ -7,8 +7,6 @@
 #include "Nodes/HyprsenseRealtimeNode.h"
 #include "Nodes/NeutralFrameNode.h"
 
-#include "Misc/App.h"
-
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Log, All);
 
 
@@ -127,22 +125,11 @@ void FMetaHumanVideoBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 
 	HeadControlSwitch = (bHeadOrientation || bHeadTranslation) ? 1 : 0;
 
-	const double CurrentSampleTime = InPipelineData->GetData<double>(VideoSource->Name + TEXT(".UE Image Sample Time Out"));
-
-	if (InPipelineData->GetFrameNumber() == 0)
-	{
-		StartSceneTime = FApp::GetCurrentFrameTime().GetValue().AsSeconds();
-		StartSampleTime = CurrentSampleTime;
-	}
-
-	// The frame rate used here is quite arbitrary. Its only used to convert a time to a frame number (with sub frame) and then back again so any rate will do
-	FFrameRate FrameRate(1, 1);
-
-	SceneTime = FQualifiedFrameTime(FrameRate.AsFrameTime(StartSceneTime + (CurrentSampleTime - StartSampleTime)), FrameRate);
+	SceneTime = InPipelineData->GetData<FQualifiedFrameTime>(VideoSource->Name + TEXT(".UE Image Sample Time Out"));
 
 	// Latency timestamps
 	Timestamps.Reset();
-	Timestamps.Add(TEXT("Sample Timestamp"), CurrentSampleTime);
+	Timestamps.Add(TEXT("Sample Timestamp"), SceneTime.AsSeconds());
 	Timestamps.Add(TEXT("Processing Start"), InPipelineData->GetMarkerEndTime(VideoSource->Name));
 	Timestamps.Add(TEXT("Processing End"), FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
 }
@@ -155,6 +142,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::AddVideoSample(FVideoSample&& InVideoSa
 	PipelineVideoSample.Image.Height = InVideoSample.Height;
 	PipelineVideoSample.Image.Data = MoveTemp(InVideoSample.Data);
 	PipelineVideoSample.Time = InVideoSample.Time;
+	PipelineVideoSample.TimeSource = InVideoSample.TimeSource;
 
 	VideoSource->AddVideoSample(MoveTemp(PipelineVideoSample));
 }

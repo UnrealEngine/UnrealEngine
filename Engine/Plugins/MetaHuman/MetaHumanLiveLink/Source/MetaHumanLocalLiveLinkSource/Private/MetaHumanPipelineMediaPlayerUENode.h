@@ -39,6 +39,7 @@ public:
 		UnsupportedVideoFormat,
 		FailedToPlayVideo,
 		FailedToPlayAudio,
+		NoVideoSampleData,
 	};
 
 	//~ Begin FGCObject interface

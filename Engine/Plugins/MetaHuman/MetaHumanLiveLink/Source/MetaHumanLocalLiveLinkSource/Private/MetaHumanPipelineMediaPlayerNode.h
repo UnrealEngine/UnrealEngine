@@ -4,6 +4,7 @@
 
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
+#include "MetaHumanLocalLiveLinkSubject.h"
 
 #include "IMediaTextureSample.h"
 
@@ -14,7 +15,8 @@ class FVideoSample
 {
 public:
 	TArray<uint8> Data;
-	double SampleTime = 0;
+	FQualifiedFrameTime SampleTime;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource SampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 };
 
 class FMediaPlayerNode : public FNode
@@ -42,6 +44,8 @@ protected:
 
 	const double StartWaitTime = 0.1;
 	const double SampleWaitTime = 0.001;
+
+	FFrameRate FrameRate;
 
 	template <class T> void SafeRelease(T** InPointer)
 	{

@@ -2,6 +2,7 @@
 
 #include "MetaHumanPipelineMediaPlayerUENode.h"
 #include "MetaHumanTrace.h"
+#include "MetaHumanLocalLiveLinkSubject.h"
 
 #include "UObject/Package.h"
 
@@ -183,6 +184,27 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 			if (VideoPlayer && VideoFrames->Dequeue(VideoSample) && VideoSample.IsValid())
 			{
+				if (bIsFirstFrame)
+				{
+					const float Rate = VideoPlayer->GetVideoTrackFrameRate(VideoTrack, VideoTrackFormat);
+
+					int32 Numerator = 0;
+					int32 Denominator = 0;
+
+					if (Rate - static_cast<int32>(Rate) > 1.0e-5) // The only fractional frame rates supported are the 29.97 types
+					{
+						Numerator = FMath::CeilToInt(Rate) * 1000;
+						Denominator = 1001;
+					}
+					else
+					{
+						Numerator = Rate;
+						Denominator = 1;
+					}
+
+					FrameRate = FFrameRate(Numerator, Denominator);
+				}
+
 				if (bAllowFrameDropping)
 				{
 					TSharedPtr<IMediaTextureSample> LatestVideoSample;
@@ -207,6 +229,12 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 				// For now this is 50Hz since that ties in with immediate use case of realtime audio-to-animation.
 				// Maybe this should be a configurable parameter? but ideally I'd like to get away from using
 				// it altogether and instead get the "low latency" issues fixed and run at 100Hz.
+
+				if (bIsFirstFrame)
+				{
+					FrameRate = FFrameRate(50, 1);
+				}
+
 				if (AudioBufferDataSizePerFrame < 0)
 				{
 					AudioBufferSampleRate = AudioSample->GetSampleRate();
@@ -220,6 +248,11 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 				for (int32 DataIndex = 0; DataIndex < NumDataItems; ++DataIndex, ++Data)
 				{
 					AudioBuffer.Add(*Data / MaxValue);
+				}
+
+				if (AudioSample->GetTimecode().IsSet())
+				{
+					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Ignoring audio sample timecode"));
 				}
 			}
 
@@ -236,14 +269,14 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 	FUEImageDataType Image;
 	FAudioDataType Audio;
-	double ImageSampleTime = 0;
-	double AudioSampleTime = 0;
+	FQualifiedFrameTime ImageSampleTime;
+	FQualifiedFrameTime AudioSampleTime;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 
 	if (VideoSample)
 	{ 
-		// VideoSample->GetTime().Time.GetTotalSeconds() is not in a common clock with UE, so just use current time.
-		// Maybe it is though for timecode locked sources. Needs testing.
-		ImageSampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
+		FMetaHumanLocalLiveLinkSubject::GetSampleTime(VideoSample->GetTimecode(), FrameRate, ImageSampleTime, ImageSampleTimeSource);
 
 		MHA_CPUPROFILER_EVENT_SCOPE_STR("Video Conversion");
 
@@ -259,14 +292,20 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 			return false;
 		}
 
+		if (!VideoSample->GetBuffer()) // Some player backends, eg Electra, dont appear to fill in buffer. Maybe their image is in a texture (in GPU memory)
+		{
+			InPipelineData->SetErrorNodeCode(ErrorCode::NoVideoSampleData);
+			InPipelineData->SetErrorNodeMessage(TEXT("No video sample data"));
+
+			return false;
+		}
+
 		ConvertSample(VideoSample->GetOutputDim(), VideoSample->GetStride(), VideoSample->GetFormat(), (const uint8*) VideoSample->GetBuffer(), Image);
 	}
 
 	if (AudioBufferDataSizePerFrame > 0 && AudioBuffer.Num() >= AudioBufferDataSizePerFrame)
 	{
-		// AudioSample->GetTime().Time.GetTotalSeconds() is not in a common clock with UE, so just use current time.
-		// Maybe it is though for timecode locked sources. Needs testing.
-		AudioSampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
+		FMetaHumanLocalLiveLinkSubject::GetSampleTime(FrameRate, AudioSampleTime, AudioSampleTimeSource);
 
 		Audio.NumChannels = AudioBufferNumChannels;
 		Audio.SampleRate = AudioBufferSampleRate;
@@ -279,9 +318,11 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
-	InPipelineData->SetData<double>(Pins[2], ImageSampleTime);
-	InPipelineData->SetData<double>(Pins[3], AudioSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[2], ImageSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[3], AudioSampleTime);
 	InPipelineData->SetData<bool>(Pins[4], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
+	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
 
 	return true;
 }

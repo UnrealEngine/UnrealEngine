@@ -10,13 +10,15 @@ namespace UE::MetaHuman::Pipeline
 FAudioSourceNode::FAudioSourceNode(const FString& InName) : FNode("AudioSource", InName)
 {
 	Pins.Add(FPin("Audio Out", EPinDirection::Output, EPinType::Audio));
-	Pins.Add(FPin("Audio Sample Time Out", EPinDirection::Output, EPinType::Float));
+	Pins.Add(FPin("Audio Sample Time Out", EPinDirection::Output, EPinType::QualifiedFrameTime));
+	Pins.Add(FPin("Audio Sample Time Source Out", EPinDirection::Output, EPinType::Int));
 }
 
 bool FAudioSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	FAudioDataType Audio;
-	double AudioSampleTime = 0;
+	FQualifiedFrameTime AudioSampleTime;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 
 	int32 NumSamples = 0;
 
@@ -57,11 +59,14 @@ bool FAudioSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 
 		Audio = MoveTemp(AudioSamples[0].Audio);
 		AudioSampleTime = AudioSamples[0].Time;
+		AudioSampleTimeSource = AudioSamples[0].TimeSource;
+
 		AudioSamples.RemoveAt(0);
 	}
 
 	InPipelineData->SetData<FAudioDataType>(Pins[0], MoveTemp(Audio));
-	InPipelineData->SetData<double>(Pins[1], AudioSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[1], AudioSampleTime);
+	InPipelineData->SetData<int32>(Pins[2], static_cast<uint8>(AudioSampleTimeSource));
 
 	return true;
 }

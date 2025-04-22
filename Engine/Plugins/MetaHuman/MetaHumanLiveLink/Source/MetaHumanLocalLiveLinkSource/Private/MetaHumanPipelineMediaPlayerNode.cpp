@@ -13,9 +13,11 @@ FMediaPlayerNode::FMediaPlayerNode(const FString& InTypeName, const FString& InN
 {
 	Pins.Add(FPin("UE Image Out", EPinDirection::Output, EPinType::UE_Image));
 	Pins.Add(FPin("Audio Out", EPinDirection::Output, EPinType::Audio));
-	Pins.Add(FPin("UE Image Sample Time Out", EPinDirection::Output, EPinType::Float, 0));
-	Pins.Add(FPin("Audio Sample Time Out", EPinDirection::Output, EPinType::Float, 1));
+	Pins.Add(FPin("UE Image Sample Time Out", EPinDirection::Output, EPinType::QualifiedFrameTime, 0));
+	Pins.Add(FPin("Audio Sample Time Out", EPinDirection::Output, EPinType::QualifiedFrameTime, 1));
 	Pins.Add(FPin("Dropped Frame Out", EPinDirection::Output, EPinType::Bool));
+	Pins.Add(FPin("UE Image Sample Time Source Out", EPinDirection::Output, EPinType::Int, 0));
+	Pins.Add(FPin("Audio Sample Time Source Out", EPinDirection::Output, EPinType::Int, 1));
 }
 
 static void RGBfromYUV(double& R, double& G, double& B, double Y, double U, double V)

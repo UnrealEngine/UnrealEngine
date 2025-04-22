@@ -6,8 +6,6 @@
 #include "Nodes/RealtimeSpeechToAnimNode.h"
 #include "Nodes/AudioUtilNodes.h"
 
-#include "Misc/App.h"
-
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanAudioBaseLiveLinkSourceProcessing, Log, All);
 
 
@@ -40,22 +38,11 @@ void FMetaHumanAudioBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 {
 	Animation = InPipelineData->MoveData<FFrameAnimationData>(RealtimeAudioSolver->Name + TEXT(".Animation Out"));
 
-	const double CurrentSampleTime = InPipelineData->GetData<double>(AudioSource->Name + TEXT(".Audio Sample Time Out"));
-
-	if (InPipelineData->GetFrameNumber() == 0)
-	{
-		StartSceneTime = FApp::GetCurrentFrameTime().GetValue().AsSeconds();
-		StartSampleTime = CurrentSampleTime;
-	}
-
-	// The frame rate used here is quite arbitrary. Its only used to convert a time to a frame number (with sub frame) and then back again so any rate will do
-	FFrameRate FrameRate(1, 1);
-
-	SceneTime = FQualifiedFrameTime(FrameRate.AsFrameTime(StartSceneTime + (CurrentSampleTime - StartSampleTime)), FrameRate);
+	SceneTime = InPipelineData->GetData<FQualifiedFrameTime>(AudioSource->Name + TEXT(".Audio Sample Time Out"));
 
 	// Latency timestamps
 	Timestamps.Reset();
-	Timestamps.Add(TEXT("Sample Timestamp"), CurrentSampleTime);
+	Timestamps.Add(TEXT("Sample Timestamp"), SceneTime.AsSeconds());
 	Timestamps.Add(TEXT("Processing Start"), InPipelineData->GetMarkerEndTime(AudioSource->Name));
 	Timestamps.Add(TEXT("Processing End"), FDateTime::Now().GetTimeOfDay().GetTotalSeconds());
 }
@@ -69,6 +56,7 @@ void FMetaHumanAudioBaseLiveLinkSubject::AddAudioSample(FAudioSample&& InAudioSa
 	PipelineAudioSample.Audio.NumSamples = InAudioSample.NumSamples;
 	PipelineAudioSample.Audio.Data = MoveTemp(InAudioSample.Data);
 	PipelineAudioSample.Time = InAudioSample.Time;
+	PipelineAudioSample.TimeSource = InAudioSample.TimeSource;
 
 	AudioSource->AddAudioSample(MoveTemp(PipelineAudioSample));
 }

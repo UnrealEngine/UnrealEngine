@@ -17,6 +17,7 @@ void FVideoExample3Subject::MediaSamplerMain()
 		return;
 	}
 
+	int32 Frame = 0;
 	const double Start = FPlatformTime::Seconds();
 
 	while (IsRunning())
@@ -49,7 +50,10 @@ void FVideoExample3Subject::MediaSamplerMain()
 					VideoSample.Width = 1920;
 					VideoSample.Height = 1080;
 					VideoSample.Data.SetNumUninitialized(VideoSample.Width * VideoSample.Height * 4);
-					VideoSample.Time = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
+
+					FTimecode Timecode(1, 0, Frame / 60, Frame % 60, false);
+					VideoSample.Time = FQualifiedFrameTime(Timecode, FFrameRate(60, 1));
+					VideoSample.TimeSource = ETimeSource::Media;
 
 					uint8* Buffer = VideoSample.Data.GetData();
 					const FColor Colour = FColor::MakeRandomColor();
@@ -63,6 +67,8 @@ void FVideoExample3Subject::MediaSamplerMain()
 					}
 
 					AddVideoSample(MoveTemp(VideoSample));
+
+					Frame++;
 				}
 			}
 		}

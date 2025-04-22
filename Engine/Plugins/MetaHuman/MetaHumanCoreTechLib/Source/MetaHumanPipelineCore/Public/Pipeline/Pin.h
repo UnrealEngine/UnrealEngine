@@ -34,6 +34,7 @@ enum class EPinType // Cant replace with std::type_info, due to RTTI
 	FlowOutput,
 	DepthMapDiagnostics,
 	Audio,
+	QualifiedFrameTime,
 };
 
 class METAHUMANPIPELINECORE_API FPin

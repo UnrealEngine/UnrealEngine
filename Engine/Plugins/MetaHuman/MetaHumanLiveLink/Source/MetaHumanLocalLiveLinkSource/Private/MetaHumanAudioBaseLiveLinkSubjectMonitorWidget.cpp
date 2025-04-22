@@ -43,6 +43,7 @@ void SMetaHumanAudioBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 		Settings->StateLED = FColor::Green;
 
 		const FString AudioPin = TEXT("MediaPlayer.Audio Out");
+		const FString AudioSampleTimePin = TEXT("MediaPlayer.Audio Sample Time Out");
 
 		const UE::MetaHuman::Pipeline::FAudioDataType& Audio = InPipelineData->GetData<UE::MetaHuman::Pipeline::FAudioDataType>(AudioPin);
 
@@ -54,5 +55,9 @@ void SMetaHumanAudioBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 		{
 			Settings->Level = FMath::Max(Settings->Level, fabs(Data[Index]));
 		}
+
+		FTimecode Timecode = InPipelineData->GetData<FQualifiedFrameTime>(AudioSampleTimePin).ToTimecode();
+		Timecode.Subframe = 0; // For the purpose of display, ignore subframe - just looks wrong
+		Settings->Timecode = Timecode.ToString();
 	}
 }

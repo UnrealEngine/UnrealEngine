@@ -4,6 +4,7 @@
 
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
+#include "MetaHumanLocalLiveLinkSubject.h"
 
 
 
@@ -28,7 +29,8 @@ public:
 	{
 	public:
 		FAudioDataType Audio;
-		double Time = 0;
+		FQualifiedFrameTime Time;
+		FMetaHumanLocalLiveLinkSubject::ETimeSource TimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 	};
 
 	void AddAudioSample(FAudioSample&& InImageSample);

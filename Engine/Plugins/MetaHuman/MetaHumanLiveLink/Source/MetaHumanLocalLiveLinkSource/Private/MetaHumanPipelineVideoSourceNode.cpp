@@ -10,14 +10,16 @@ namespace UE::MetaHuman::Pipeline
 FVideoSourceNode::FVideoSourceNode(const FString& InName) : FNode("VideoSource", InName)
 {
 	Pins.Add(FPin("UE Image Out", EPinDirection::Output, EPinType::UE_Image));
-	Pins.Add(FPin("UE Image Sample Time Out", EPinDirection::Output, EPinType::Float));
+	Pins.Add(FPin("UE Image Sample Time Out", EPinDirection::Output, EPinType::QualifiedFrameTime));
 	Pins.Add(FPin("Dropped Frame Out", EPinDirection::Output, EPinType::Bool));
+	Pins.Add(FPin("UE Image Sample Time Source Out", EPinDirection::Output, EPinType::Int));
 }
 
 bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	FUEImageDataType Image;
-	double ImageSampleTime = 0;
+	FQualifiedFrameTime ImageSampleTime;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
 	bool bDroppedFrame = false;
 
 	int32 NumSamples = 0;
@@ -61,12 +63,15 @@ bool FVideoSourceNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 
 		Image = MoveTemp(VideoSamples[NumSamples - 1].Image);
 		ImageSampleTime = VideoSamples[NumSamples - 1].Time;
+		ImageSampleTimeSource = VideoSamples[NumSamples - 1].TimeSource;
+
 		VideoSamples.Reset();
 	}
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
-	InPipelineData->SetData<double>(Pins[1], ImageSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[1], ImageSampleTime);
 	InPipelineData->SetData<bool>(Pins[2], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[3], static_cast<uint8>(ImageSampleTimeSource));
 
 	return true;
 }

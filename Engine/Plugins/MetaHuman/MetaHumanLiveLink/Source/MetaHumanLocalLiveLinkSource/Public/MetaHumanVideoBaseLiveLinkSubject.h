@@ -38,7 +38,8 @@ protected:
 		int32 Width = 0;
 		int32 Height = 0;
 		TArray<uint8> Data;
-		double Time = 0;
+		FQualifiedFrameTime Time;
+		ETimeSource TimeSource = ETimeSource::NotSet;
 	};
 
 	void AddVideoSample(FVideoSample&& InVideoSample);
@@ -49,9 +50,6 @@ protected:
 private:
 
 	UMetaHumanVideoBaseLiveLinkSubjectSettings* VideoBaseLiveLinkSubjectSettings = nullptr;
-
-	double StartSceneTime = 0;
-	double StartSampleTime = 0;
 
 	bool bHeadOrientation = true;
 	bool bHeadTranslation = true;

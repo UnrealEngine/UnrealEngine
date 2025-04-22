@@ -63,8 +63,11 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 	FUEImageDataType Image;
 	FAudioDataType Audio;
-	double ImageSampleTime = 0;
-	double AudioSampleTime = 0;
+	FQualifiedFrameTime ImageSampleTime;
+	FQualifiedFrameTime AudioSampleTime;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
+
 	bool bDroppedFrame = false; // Not supported for WMFReader player
 
 	while (true)
@@ -94,8 +97,7 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 		if (VideoSample)
 		{
-			// TimeStamp variable is not in a common clock with UE, so just use current time
-			ImageSampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds();
+			FMetaHumanLocalLiveLinkSubject::GetSampleTime(FrameRate, ImageSampleTime, ImageSampleTimeSource);
 
 			break;
 		}
@@ -151,9 +153,11 @@ bool FMediaPlayerWMFReaderNode::Process(const TSharedPtr<FPipelineData>& InPipel
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
-	InPipelineData->SetData<double>(Pins[2], ImageSampleTime);
-	InPipelineData->SetData<double>(Pins[3], AudioSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[2], ImageSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[3], AudioSampleTime);
 	InPipelineData->SetData<bool>(Pins[4], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
+	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
 
 	bOk = true;
 
@@ -292,6 +296,16 @@ bool FMediaPlayerWMFReaderNode::Play(const FString& InVideoURL, int32 InVideoTra
 			{
 				goto done;
 			}
+
+			uint32 Numerator = 0;
+			uint32 Denominator = 0;
+			Result = MFGetAttributeRatio(MediaType, MF_MT_FRAME_RATE, &Numerator, &Denominator);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			FrameRate = FFrameRate(Numerator, Denominator);
 
 			Result = MFCreateSourceReaderFromMediaSource(Source, Config, &Impl->Reader);
 			if (FAILED(Result))

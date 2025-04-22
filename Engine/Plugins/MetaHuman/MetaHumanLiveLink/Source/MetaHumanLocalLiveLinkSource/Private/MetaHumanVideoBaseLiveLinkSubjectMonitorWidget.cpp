@@ -71,6 +71,7 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 		const FString StatePin = TEXT("RealtimeMonoSolver.State Out");
 		const FString DroppedFramePin = TEXT("MediaPlayer.Dropped Frame Out");
 		const FString ResPin = TEXT("Rotate.UE Image Out");
+		const FString ImageSampleTimePin = TEXT("MediaPlayer.UE Image Sample Time Out");
 
 		const UE::MetaHuman::Pipeline::FUEImageDataType& Image = InPipelineData->GetData<UE::MetaHuman::Pipeline::FUEImageDataType>(ImagePin);
 		FillTexture(Image);
@@ -131,6 +132,10 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 		}
 
 		Settings->Dropping = FString::Printf(TEXT("%s"), bIsDropping ? TEXT("Yes") : TEXT("No"));
+
+		FTimecode Timecode = InPipelineData->GetData<FQualifiedFrameTime>(ImageSampleTimePin).ToTimecode();
+		Timecode.Subframe = 0; // For the purpose of display, ignore subframe - just looks wrong
+		Settings->Timecode = Timecode.ToString();
 	}
 }
 

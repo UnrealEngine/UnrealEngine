@@ -224,3 +224,23 @@ const bool* FMetaHumanLocalLiveLinkSubject::GetIsRunningPtr() const
 { 
 	return &bPipelineCompleted;
 }
+
+void FMetaHumanLocalLiveLinkSubject::GetSampleTime(const FFrameRate& InFrameRate, FQualifiedFrameTime& OutSampleTime, ETimeSource& OutSampleTimeSource)
+{
+	const FTimecode Timecode = FTimecode::FromTimespan(FDateTime::Now().GetTimeOfDay(), InFrameRate, false);
+	OutSampleTime = FQualifiedFrameTime(Timecode, InFrameRate);
+	OutSampleTimeSource = ETimeSource::System; // from system time of day
+}
+
+void FMetaHumanLocalLiveLinkSubject::GetSampleTime(const TOptional<FTimecode>& InOptionalTimecode, const FFrameRate& InFrameRate, FQualifiedFrameTime& OutSampleTime, ETimeSource& OutSampleTimeSource)
+{
+	if (InOptionalTimecode.IsSet())
+	{
+		OutSampleTime = FQualifiedFrameTime(InOptionalTimecode.GetValue(), InFrameRate);
+		OutSampleTimeSource = ETimeSource::Media; // from media
+	}
+	else
+	{
+		FMetaHumanLocalLiveLinkSubject::GetSampleTime(InFrameRate, OutSampleTime, OutSampleTimeSource);
+	}
+}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanPipelineMediaPlayerWMFNode.h"
+#include "MetaHumanLocalLiveLinkSubject.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -57,6 +58,7 @@ public:
 
 	FCriticalSection VideoSampleMutex;
 	TArray<FVideoSample> VideoSamples;
+	FFrameRate FrameRate;
 
 private:
 
@@ -107,7 +109,8 @@ HRESULT SampleGrabberCallback::OnProcessSample(REFGUID, DWORD, LONGLONG InSample
 			VideoSample.Data.SetNumUninitialized(InSampleSize);
 			FMemory::Memcpy(VideoSample.Data.GetData(), InSampleData, InSampleSize);
 
-			VideoSample.SampleTime = FDateTime::Now().GetTimeOfDay().GetTotalSeconds() - ((CurrentTime - InSampleTime) / 10000000.0); // TimeStamp is in 100 nanosecond units
+			FMetaHumanLocalLiveLinkSubject::GetSampleTime(FrameRate, VideoSample.SampleTime, VideoSample.SampleTimeSource);
+			VideoSample.SampleTime.Time -= ((CurrentTime - InSampleTime) / 10000000.0) * FrameRate; // TimeStamp is in 100 nanosecond units
 
 			FScopeLock Lock(&VideoSampleMutex);
 			VideoSamples.Add(MoveTemp(VideoSample));
@@ -145,8 +148,11 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 
 	FUEImageDataType Image;
 	FAudioDataType Audio;
-	double ImageSampleTime = 0;
-	double AudioSampleTime = 0;
+	FQualifiedFrameTime ImageSampleTime;
+	FQualifiedFrameTime AudioSampleTime;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource ImageSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
+	FMetaHumanLocalLiveLinkSubject::ETimeSource AudioSampleTimeSource = FMetaHumanLocalLiveLinkSubject::ETimeSource::NotSet;
+
 	bool bDroppedFrame = false;
 
 	int32 Frame = InPipelineData->GetFrameNumber();
@@ -175,6 +181,7 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 				SampleGrabber->VideoSamples.Reset();
 
 				ImageSampleTime = VideoSample.SampleTime;
+				ImageSampleTimeSource = VideoSample.SampleTimeSource;
 
 				bDroppedFrame = NumVideoSamples > 1;
 
@@ -208,9 +215,11 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));
-	InPipelineData->SetData<double>(Pins[2], ImageSampleTime);
-	InPipelineData->SetData<double>(Pins[3], AudioSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[2], ImageSampleTime);
+	InPipelineData->SetData<FQualifiedFrameTime>(Pins[3], AudioSampleTime);
 	InPipelineData->SetData<bool>(Pins[4], bDroppedFrame);
+	InPipelineData->SetData<int32>(Pins[5], static_cast<uint8>(ImageSampleTimeSource));
+	InPipelineData->SetData<int32>(Pins[6], static_cast<uint8>(AudioSampleTimeSource));
 
 	return true;
 }
@@ -351,6 +360,16 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 				goto done;
 			}
 
+			uint32 Numerator = 0;
+			uint32 Denominator = 0;
+			Result = MFGetAttributeRatio(MediaType, MF_MT_FRAME_RATE, &Numerator, &Denominator);
+			if (FAILED(Result))
+			{
+				goto done;
+			}
+
+			FrameRate = FFrameRate(Numerator, Denominator);
+
 			Result = MediaTypeHandler->SetCurrentMediaType(MediaType);
 			if (FAILED(Result))
 			{
@@ -400,6 +419,7 @@ bool FMediaPlayerWMFNode::Play(const FString& InVideoURL, int32 InVideoTrack, in
 			}
 
 			SampleGrabber = new SampleGrabberCallback();
+			SampleGrabber->FrameRate = FrameRate;
 
 			Result = MFCreateSampleGrabberSinkActivate(MediaType, SampleGrabber, &SinkActivate);
 			if (FAILED(Result))

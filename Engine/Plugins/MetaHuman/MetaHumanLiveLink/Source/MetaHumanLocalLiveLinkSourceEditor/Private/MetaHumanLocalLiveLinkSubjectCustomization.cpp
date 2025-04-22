@@ -168,6 +168,26 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 			})
 		];
 
+	TSharedRef<IPropertyHandle> TimecodeProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLocalLiveLinkSubjectSettings, Timecode));
+	IDetailPropertyRow* TimecodeRow = InDetailBuilder.EditDefaultProperty(TimecodeProperty);
+	check(TimecodeRow);
+
+	TimecodeRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	TimecodeRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([Settings]()
+			{
+				return FText::FromString(Settings->Timecode);
+			})
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

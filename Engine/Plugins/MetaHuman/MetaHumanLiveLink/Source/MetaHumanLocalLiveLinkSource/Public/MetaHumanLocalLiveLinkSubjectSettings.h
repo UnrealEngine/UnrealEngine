@@ -44,6 +44,9 @@ public:
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "110"))
 	FString FPS;
 
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "120"))
+	FString Timecode;
+
 	UPROPERTY(Transient, VisibleAnywhere, Category = "nocategory", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	FString Remove;
 };

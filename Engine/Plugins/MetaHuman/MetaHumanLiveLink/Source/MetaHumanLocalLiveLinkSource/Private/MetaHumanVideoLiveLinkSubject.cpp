@@ -105,7 +105,8 @@ void FMetaHumanVideoLiveLinkSubject::MediaSamplerMain()
 		VideoSample.Width = Image.Width;
 		VideoSample.Height = Image.Height;
 		VideoSample.Data = MoveTemp(Image.Data);
-		VideoSample.Time = PipelineData->GetData<double>(MediaPlayer->Name + TEXT(".UE Image Sample Time Out"));
+		VideoSample.Time = PipelineData->GetData<FQualifiedFrameTime>(MediaPlayer->Name + TEXT(".UE Image Sample Time Out"));
+		VideoSample.TimeSource = static_cast<ETimeSource>(PipelineData->GetData<int32>(MediaPlayer->Name + TEXT(".UE Image Sample Time Source Out")));
 
 		AddVideoSample(MoveTemp(VideoSample));
 	}
