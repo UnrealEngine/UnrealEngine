@@ -1056,7 +1056,7 @@ namespace Gauntlet
 					string OSVersionString = JsonDevice.GetObjectField("deviceProperties").GetStringField("osVersionNumber");
 					int IOSMajorVersion = int.Parse(OSVersionString.Substring(0, OSVersionString.IndexOf('.')));
 
-					bool bIsConnected = ValidateDeviceConnection(JsonDevice, true);
+					bool bIsConnected = ValidateDeviceConnection(JsonDevice);
 
 					ConnectedDevice Device = new ConnectedDevice(UUID, IOSMajorVersion, bIsConnected);
 					Devices.Add(UUID, Device);
