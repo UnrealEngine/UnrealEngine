@@ -5,6 +5,10 @@
 #include "IO/IoStoreOnDemand.h"
 #include "HAL/PlatformTime.h"
 
+#ifndef WITH_IOSTORE_ONDEMAND_TESTS
+#define WITH_IOSTORE_ONDEMAND_TESTS 0
+#endif
+
 #define UE_API IOSTOREONDEMANDCORE_API
 
 namespace UE::IoStore

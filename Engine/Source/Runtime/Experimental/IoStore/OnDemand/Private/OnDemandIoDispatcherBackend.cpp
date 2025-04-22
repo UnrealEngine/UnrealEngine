@@ -44,7 +44,7 @@
 
 #include <atomic>
 
-#if defined(WITH_IOSTORE_ONDEMAND_TESTS)
+#if WITH_IOSTORE_ONDEMAND_TESTS
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
 #include <catch2/generators/catch_generators.hpp>
@@ -1790,7 +1790,7 @@ TSharedPtr<IOnDemandIoDispatcherBackend> MakeOnDemandIoDispatcherBackend(
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-#if defined(WITH_IOSTORE_ONDEMAND_TESTS)
+#if WITH_IOSTORE_ONDEMAND_TESTS
 
 TEST_CASE("IoStore::OnDemand::Ias::Misc", "[IoStoreOnDemand][Ias]")
 {

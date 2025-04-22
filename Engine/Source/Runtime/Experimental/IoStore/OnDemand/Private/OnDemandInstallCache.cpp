@@ -27,7 +27,7 @@
 #include "Tasks/Task.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 
-#if defined(WITH_IOSTORE_ONDEMAND_TESTS)
+#if WITH_IOSTORE_ONDEMAND_TESTS
 #include "Algo/Find.h"
 #include "TestHarness.h"
 #include "TestMacros/Assertions.h"
@@ -2434,10 +2434,6 @@ TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-#ifndef WITH_IOSTORE_ONDEMAND_TESTS
-#define WITH_IOSTORE_ONDEMAND_TESTS 0
-#endif
-
 #if WITH_IOSTORE_ONDEMAND_TESTS
 
 class FTmpDirectoryScope
