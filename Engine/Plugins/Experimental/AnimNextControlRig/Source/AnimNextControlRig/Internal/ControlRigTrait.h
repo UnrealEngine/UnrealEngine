@@ -213,6 +213,9 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 
+		void InitializeControlRig(const FExecutionContext& Context, const FTraitBinding& Binding);
+		void DestroyControlRig(const FExecutionContext& Context, const FTraitBinding& Binding);
+
 		static UObject* GetAnimContext(const FExecutionContext& Context);
 		static const USkeletalMeshComponent* GetBindableObject(const FExecutionContext& Context);
 		static UClass* GetTargetClass(const FSharedData* SharedData);
@@ -227,6 +230,8 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 
 #if WITH_EDITOR
 		void OnObjectsReinstanced(const TMap<UObject*, UObject*>& OldToNewInstanceMap);
+		bool bRefreshBindableObject = false;
+		bool bReinitializeControlRig = false;
 		bool bRegenerateVariableMappings = false;
 #endif
 	};
@@ -253,7 +258,8 @@ struct FControlRigTrait : FBaseTrait, IEvaluate, IUpdate, IHierarchy, IGarbageCo
 protected:
 	static UControlRig* GetControlRig(FInstanceData* InstanceData);
 
-	static bool SetupControlRig(UObject* InAnimContext, UObject* InBindableObject, UClass* InControlRigClass, FInstanceData* InstanceData);
+	static bool CreateControlRig(UObject* InAnimContext, UObject* InBindableObject, UClass* InControlRigClass, FInstanceData* InstanceData);
+	static bool SetBindableObject(UControlRig* ControlRig, UObject* InAnimContext, UObject* InBindableObject);
 
 	static UClass* GetTargetClass(const FSharedData* SharedData, const TTraitBinding<IUpdate>& Binding);
 
