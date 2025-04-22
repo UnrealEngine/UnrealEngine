@@ -129,6 +129,7 @@ void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 		.ValueContent()
 		[
 			SNew(SCheckBox)
+			.IsEnabled(IsUIEnabled())
 			.IsChecked_Lambda([this]() -> ECheckBoxState
 			{
 				bool bUseSystemDefault;
@@ -203,7 +204,7 @@ void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 		{
 			bool bUseSystemDefault;
 			UseSystemDevicePropertyHandle->GetValue(bUseSystemDefault);
-			return !bUseSystemDefault;
+			return IsUIEnabled() && !bUseSystemDefault;
 		})
 		.Text_Lambda([this]()
 		{
@@ -219,6 +220,16 @@ void FAudioOutputDeviceCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 	{
 		TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(TickDelegate, TickDelay);
 	}
+}
+
+bool FAudioOutputDeviceCustomization::IsUIEnabled()
+{
+	// Only enable UI on Windows platform
+#if PLATFORM_WINDOWS
+	return true;
+#else
+	return false;
+#endif
 }
 
 TArray<FAudioPlatformDeviceInfo> FAudioOutputDeviceCustomization::GetAvailableAudioOutputDevices()

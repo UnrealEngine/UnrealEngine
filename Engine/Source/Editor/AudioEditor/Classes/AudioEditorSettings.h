@@ -95,6 +95,8 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	//~ End IDetailCustomization
 
+	static bool IsUIEnabled();
+
 private:
 	TSharedPtr<IPropertyHandle> UseSystemDevicePropertyHandle;
 	TSharedPtr<IPropertyHandle> AudioDeviceIdPropertyHandle;
