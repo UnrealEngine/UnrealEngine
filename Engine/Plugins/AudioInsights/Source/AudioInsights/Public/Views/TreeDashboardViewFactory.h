@@ -100,6 +100,19 @@ namespace UE::Audio::Insights
 		virtual void ProcessEntries(EProcessReason Reason) = 0;
 		virtual void SortTable() = 0;
 
+		virtual TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& GetTreeItemsSource() { return DataViewEntries; }
+
+		virtual bool ResetTreeData()
+		{
+			if (!DataViewEntries.IsEmpty())
+			{
+				DataViewEntries.Empty();
+				return true;
+			}
+
+			return false;
+		}
+
 		void Tick(float InElapsed);
 
 #if WITH_EDITOR
@@ -137,11 +150,7 @@ namespace UE::Audio::Insights
 				}
 				else
 				{
-					if (!DataViewEntries.IsEmpty())
-					{
-						DataViewEntries.Empty();
-						return true;
-					}
+					return ResetTreeData();
 				}
 			}
 

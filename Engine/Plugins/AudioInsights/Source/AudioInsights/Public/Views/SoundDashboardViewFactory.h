@@ -9,6 +9,8 @@ class FUICommandList;
 
 namespace UE::Audio::Insights
 {
+	class FSoundDashboardEntry;
+
 	enum class ESoundDashboardFilterFlags : uint32
 	{
 		None = 0,
@@ -60,6 +62,35 @@ namespace UE::Audio::Insights
 		bool bIsActive = false;
 	};
 
+	/**
+	* Helper class for pinned items in the dashboard tree
+	*	- Contains a weak handle to the original entry (OriginalDataEntry) which is updated from the trace provider
+	*	- Copies updated params to PinnedSectionEntry for display
+	*/
+	class AUDIOINSIGHTS_API FPinnedSoundEntryWrapper
+	{
+	public:
+		FPinnedSoundEntryWrapper() = delete;
+		FPinnedSoundEntryWrapper(const TSharedPtr<IDashboardDataTreeViewEntry>& OriginalEntry, const bool bIsCategory);
+
+		TSharedPtr<IDashboardDataTreeViewEntry> GetPinnedSectionEntry() const { return PinnedSectionEntry; }
+
+		TSharedPtr<FPinnedSoundEntryWrapper> AddChildEntry(const TSharedPtr<IDashboardDataTreeViewEntry> Child, const bool bIsCategory);
+
+		void UpdateParams();
+
+		void CleanUp();
+
+		bool EntryIsValid() const;
+
+		TArray<TSharedPtr<FPinnedSoundEntryWrapper>> PinnedWrapperChildren;
+		const bool bIsCategoryEntry = false;
+
+	private:
+		TSharedPtr<IDashboardDataTreeViewEntry> PinnedSectionEntry;
+		TWeakPtr<IDashboardDataTreeViewEntry> OriginalDataEntry;
+	};
+
 	class AUDIOINSIGHTS_API FSoundDashboardViewFactory : public FTraceTreeDashboardViewFactory
 	{
 	public:
@@ -81,6 +112,7 @@ namespace UE::Audio::Insights
 
 		bool IsRootItem(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const;
 		bool EntryCanHaveChildren(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const;
+		bool IsCategoryItem(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const;
 
 		TSharedRef<SWidget> GenerateWidgetForRootColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, const FText& InValueText);
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn) override;
@@ -93,6 +125,11 @@ namespace UE::Audio::Insights
 		virtual const TMap<FName, FTraceTreeDashboardViewFactory::FColumnData>& GetColumns() const override;
 
 		virtual void SortTable() override;
+		virtual TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& GetTreeItemsSource() override { return FullTree; }
+		virtual bool ResetTreeData() override;
+
+		void RecursiveSort(TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& OutTree, TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren);
+		void SortByPredicate(TFunctionRef<bool(const FSoundDashboardEntry&, const FSoundDashboardEntry&)> Predicate, const bool bSortByChildren = true);
 
 #if WITH_EDITOR
 		TSharedRef<SWidget> MakeMuteSoloWidget();
@@ -108,6 +145,11 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		void PinSound();
+		void PinSelectedItems(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedItems);
+		void MarkBranchAsPinned(const TSharedPtr<IDashboardDataTreeViewEntry> Entry);
+		void InitPinnedItemEntries();
+		void CreatePinnedEntry(TSharedPtr<IDashboardDataTreeViewEntry> Entry);
+		void UpdatePinnedSection();
 
 #if WITH_EDITOR
 		void BrowseSoundAsset() const;
@@ -115,6 +157,9 @@ namespace UE::Audio::Insights
 #endif
 		// @TODO UE-250399: Hide category pending to implement
 		//void HideSound();
+
+		TSharedPtr<FPinnedSoundEntryWrapper> PinnedItemEntries;
+		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> FullTree;
 
 		TSharedPtr<FUICommandList> CommandList;
 		TSharedPtr<SWidget> SoundsFilterBar;

@@ -25,7 +25,8 @@ namespace UE::Audio::Insights
 		SoundCue,
 		ProceduralSource,
 		SoundWave,
-		SoundCueTemplate
+		SoundCueTemplate,
+		Pinned
 	};
 
 	// Trace messages
@@ -154,13 +155,20 @@ namespace UE::Audio::Insights
 		virtual bool ShouldInitExpandChildren() const override { return bShouldForceExpandChildren; }
 		virtual void ResetShouldInitExpandChildren() override { bShouldForceExpandChildren = false; }
 
+		enum class EPinnedEntryType : uint8
+		{
+			None = 0,
+			PinnedCopy,
+			HiddenOriginalEntry
+		};
+
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
 		double Timestamp = 0.0;
 		double TimeoutTimestamp = INVALID_TIMEOUT;
 		FString Name;
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
-
+		EPinnedEntryType PinnedEntryType = EPinnedEntryType::None;
 		bool bShouldForceExpandChildren = true;
 		bool bIsVisible = true;
 

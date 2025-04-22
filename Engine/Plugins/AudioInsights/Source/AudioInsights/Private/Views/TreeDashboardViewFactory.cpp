@@ -115,7 +115,7 @@ namespace UE::Audio::Insights
 				[
 					SAssignNew(FilteredEntriesListView, STreeView<TSharedPtr<IDashboardDataTreeViewEntry>>)
 					.HeaderRow(MakeHeaderRowWidget())
-					.TreeItemsSource(&DataViewEntries)
+					.TreeItemsSource(&GetTreeItemsSource())
 					.OnGenerateRow(this, &FTraceTreeDashboardViewFactory::OnGenerateRow)
 					.OnContextMenuOpening(this, &FTraceTreeDashboardViewFactory::OnConstructContextMenu)
 					.SelectionMode(ESelectionMode::Multi)
