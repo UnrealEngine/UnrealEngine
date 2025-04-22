@@ -4,6 +4,7 @@
 
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/AccountIdEOS.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 struct EOS_EpicAccountIdDetails;
 struct EOS_ProductUserIdDetails;
@@ -59,7 +60,7 @@ private:
 	friend class FOnlineServicesEOSModule;
 	friend FAccountIdReplicationTest;
 
-	mutable FRWLock Lock;
+	mutable FTransactionallySafeRWLock Lock;
 
 	TArray<FOnlineAccountIdDataEOS> AccountIdData; // Actual container for the info, indexed by the handle
 
