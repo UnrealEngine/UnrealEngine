@@ -212,7 +212,7 @@ namespace EpicGames.UHT.Parsers
 
 				// NOTE: The argument list reader doesn't handle templates with multiple arguments (i.e. the ',' issue)
 				topScope.TokenReader
-					.OptionalEndsWith("_API", (api) => { methodInfo.DllStorage = " " + api; })
+					.OptionalEndsWith("_API", (api) => { methodInfo.DllStorage = api + " "; })
 					.Optional("virtual")
 					.RequireIdentifier((ref UhtToken identifier) => methodInfo.ReturnType = identifier.Value.ToString())
 					.RequireIdentifier((ref UhtToken identifier) => methodInfo.Name = identifier.Value.ToString());
