@@ -168,11 +168,28 @@ void FSequencerSelection::PreBroadcastChangeEvent()
 	}
 
 	// Gather selection states from selected keys
-	for (FKeyHandle Key : KeySelection)
 	{
-		TViewModelPtr<FChannelModel>      Channel            = KeySelection.GetModelForKey(Key);
-		TViewModelPtr<IOutlinerExtension> ParentOutlinerNode = Channel ? Channel->GetLinkedOutlinerItem() : nullptr;
-		if (ParentOutlinerNode)
+		TSet<TViewModelPtr<FChannelModel>> Channels;
+		for (const FKeyHandle& Key : KeySelection)
+		{
+			if (TViewModelPtr<FChannelModel> Channel = KeySelection.GetModelForKey(Key))
+			{
+				Channels.Add(Channel);
+			}
+		}
+
+		TSet<TViewModelPtr<IOutlinerExtension>> ParentOutlinerNodes;
+		ParentOutlinerNodes.Reserve(Channels.Num());
+		for (const TViewModelPtr<FChannelModel>& Channel : Channels)
+		{
+			if (TViewModelPtr<IOutlinerExtension> ParentOutlinerNode = Channel ? Channel->GetLinkedOutlinerItem() : nullptr)
+			{
+				ParentOutlinerNodes.Add(ParentOutlinerNode);			
+			}
+		}
+
+		NodesWithKeysOrSections.Reserve(NodesWithKeysOrSections.Num() + ParentOutlinerNodes.Num());
+		for (TViewModelPtr<IOutlinerExtension> ParentOutlinerNode: ParentOutlinerNodes)
 		{
 			ParentOutlinerNode->ToggleSelectionState(EOutlinerSelectionState::HasSelectedKeys, true);
 			NodesWithKeysOrSections.Add(ParentOutlinerNode);

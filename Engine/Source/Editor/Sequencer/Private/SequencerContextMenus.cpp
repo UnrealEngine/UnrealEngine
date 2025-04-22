@@ -112,6 +112,36 @@ static void CreateKeyStructForSelection(TWeakPtr<ISequencer> InWeakSequencer, TS
 	}
 }
 
+namespace UE::Sequencer::Private
+{
+	
+TSet<TSharedPtr<FChannelModel>> GetChannelModels(const TWeakPtr<FSequencer>& InWeakSequencer)
+{
+	TSet<TSharedPtr<FChannelModel>> Channels;
+	
+	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.IsValid() ? InWeakSequencer.Pin() : nullptr;
+	if (Sequencer.IsValid())
+	{
+		const FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
+		for (const TViewModelPtr<IOutlinerExtension>& Item : Selection.Outliner)
+		{
+			SequencerHelpers::GetAllChannels(Item, Channels);
+		}
+
+		if (Channels.IsEmpty())
+		{
+			for (const TWeakViewModelPtr<IOutlinerExtension>& DisplayNode : Selection.GetNodesWithSelectedKeysOrSections())
+			{
+				SequencerHelpers::GetAllChannels(DisplayNode.Pin(), Channels);
+			}
+		}
+	}
+	
+	return MoveTemp(Channels);
+}
+
+}
+
 void FKeyContextMenu::BuildMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FExtender> MenuExtender, TWeakPtr<FSequencer> InWeakSequencer)
 {
 	TSharedRef<FKeyContextMenu> Menu = MakeShareable(new FKeyContextMenu(InWeakSequencer));
@@ -855,27 +885,20 @@ void FSectionContextMenu::SelectAllKeys()
 		return;
 	}
 
-	TArray<FKeyHandle> HandlesScratch;
-
-	FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
-	for (TViewModelPtr<FSectionModel> Section : Selection.TrackArea.Filter<FSectionModel>())
+	const TSet<TSharedPtr<FChannelModel>> Channels = Private::GetChannelModels(WeakSequencer);
+	if (!Channels.IsEmpty())
 	{
-		UMovieSceneSection* SectionObject = Section->GetSection();
-		if (SectionObject)
+		FSequencerSelection& Selection = *Sequencer->GetViewModel()->GetSelection();
+		FSelectionEventSuppressor EventSuppressor = Selection.SuppressEvents();
+		
+		TArray<FKeyHandle> HandlesScratch;
+		for (const TSharedPtr<FChannelModel>& Channel: Channels)
 		{
-			// Iterate all channels
-			for (const TViewModelPtr<FChannelModel>& Channel : Section->GetDescendantsOfType<FChannelModel>())
+			if (Channel->GetLinkedOutlinerItem() && !Channel->GetLinkedOutlinerItem()->IsFilteredOut())
 			{
-				if (Channel->GetLinkedOutlinerItem() && !Channel->GetLinkedOutlinerItem()->IsFilteredOut())
-				{
-					HandlesScratch.Reset();
-					Channel->GetKeyArea()->GetKeyHandles(HandlesScratch);
-
-					for (FKeyHandle KeyHandle : HandlesScratch)
-					{
-						Selection.KeySelection.Select(Channel, KeyHandle);
-					}
-				}
+				HandlesScratch.Reset();
+				Channel->GetKeyArea()->GetKeyHandles(HandlesScratch);
+				Selection.KeySelection.SelectRange(Channel, HandlesScratch);
 			}
 		}
 	}
@@ -1013,45 +1036,55 @@ void FSectionContextMenu::ReduceKeys()
 	{
 		return;
 	}
-
-	FScopedTransaction ReduceKeysTransaction(LOCTEXT("ReduceKeys_Transaction", "Reduce Keys"));
-
-	TSet<TSharedPtr<IKeyArea> > KeyAreas;
-	for (TViewModelPtr<IOutlinerExtension> Item : Sequencer->GetViewModel()->GetSelection()->Outliner)
+	
+	const TSet<TSharedPtr<FChannelModel>> ChannelModels = Private::GetChannelModels(WeakSequencer);
+	if (ChannelModels.IsEmpty())
 	{
-		SequencerHelpers::GetAllKeyAreas(Item, KeyAreas);
+		return;
 	}
 
-	if (KeyAreas.Num() == 0)
+	TSet<UMovieSceneSection*> Sections;
+	TSet<FMovieSceneChannel*> Channels;
+	Channels.Reserve(ChannelModels.Num());
+	
+	for (const TSharedPtr<FChannelModel>& ChannelModel: ChannelModels)
 	{
-		for (const TWeakViewModelPtr<IOutlinerExtension>& DisplayNode : Sequencer->GetViewModel()->GetSelection()->GetNodesWithSelectedKeysOrSections())
+		if (ChannelModel->GetLinkedOutlinerItem() && !ChannelModel->GetLinkedOutlinerItem()->IsFilteredOut())
 		{
-			SequencerHelpers::GetAllKeyAreas(DisplayNode.Pin(), KeyAreas);
-		}
-	}
-
-	FKeyDataOptimizationParams Params;
-	Params.bAutoSetInterpolation = true;
-	Params.Tolerance = Sequencer->GetSequencerSettings()->GetReduceKeysTolerance();
-
-	for (TSharedPtr<IKeyArea> KeyArea : KeyAreas)
-	{
-		if (KeyArea.IsValid())
-		{
-			UMovieSceneSection* Section = KeyArea->GetOwningSection();
-			if (Section)
+			const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+			if (KeyArea.IsValid())
 			{
-				Section->Modify();
-
-				if (FMovieSceneChannel* Channel = KeyArea->GetChannel().Get())
+				FMovieSceneChannel* Channel = KeyArea->GetChannel().Get();
+				UMovieSceneSection* Section = KeyArea->GetOwningSection();
+				if (Channel && Section)
 				{
-					Channel->Optimize(Params);
+					Channels.Add(Channel);
+					Sections.Add(Section);
 				}
 			}
 		}
 	}
 
-	Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::TrackValueChanged );
+	if (!Sections.IsEmpty())
+	{
+		FScopedTransaction ReduceKeysTransaction(LOCTEXT("ReduceKeys_Transaction", "Reduce Keys"));
+
+		for (UMovieSceneSection* Section: Sections)
+		{
+			Section->Modify();
+		}
+
+		FKeyDataOptimizationParams Params;
+		Params.bAutoSetInterpolation = true;
+		Params.Tolerance = Sequencer->GetSequencerSettings()->GetReduceKeysTolerance();
+	
+		for (FMovieSceneChannel* Channel: Channels)
+		{
+			Channel->Optimize(Params);
+		}
+
+		Sequencer->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::TrackValueChanged );
+	}
 }
 
 bool FSectionContextMenu::CanAutoSize() const
