@@ -665,6 +665,7 @@ private:
 
 #if WITH_EDITOR
 	static TMap<FString, TSharedPtr<SNotificationItem>> EditorNotifications;
+	TSet<FString> TickDependencyErrorMessages;
 #endif
 
 	UPROPERTY(transient)
