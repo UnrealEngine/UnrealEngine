@@ -2084,7 +2084,7 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 				Arguments += " --terminate-existing";	// if it's already running on device, kill it first
 				Arguments += " --console";	// attach to the console so we can get log output
 				Arguments += " --device " + Params.DeviceNames[0];
-				Arguments += " \"" + BundleIdentifier + "\"";
+				Arguments += " \"" + BundleIdentifier + "\" --";
 			}
 			else
 			{
