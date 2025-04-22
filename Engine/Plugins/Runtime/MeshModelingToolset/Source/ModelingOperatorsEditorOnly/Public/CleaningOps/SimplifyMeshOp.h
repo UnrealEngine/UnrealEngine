@@ -54,6 +54,9 @@ enum class ESimplifyType : uint8
 	/** Only preserve polygroup boundaries; ignore all other shape features */
 	MinimalPolygroup = 5 UMETA(DisplayName = "Minimal PolyGroup-Preserving"),
 
+	/** Simplify by locally clustering vertices, and re-creating the mesh triangles from the cluster connectivity */
+	ClusterBased = 6,
+
 };
 
 namespace UE
@@ -84,6 +87,9 @@ public:
 
 	// For minimal polygroup-preserving simplification: Threshold angle change (in degrees) along a polygroup edge, above which a vertex must be added
 	float PolyEdgeAngleTolerance = 0.1f;
+
+	// For cluster-based simplification, equivalent to PolyEdgeAngleTolerance but only for boundary edges. Helpful for preserving open boundary shape.
+	float BoundaryEdgeAngleTolerance = 30.0f;
 
 	bool bGeometricDeviationConstraint = false;
 	float GeometricTolerance = 0.0f;

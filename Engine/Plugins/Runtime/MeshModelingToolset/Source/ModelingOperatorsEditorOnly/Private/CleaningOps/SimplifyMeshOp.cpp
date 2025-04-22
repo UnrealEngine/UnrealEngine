@@ -19,6 +19,7 @@
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 #include "GroupTopology.h"
 #include "Operations/PolygroupRemesh.h"
+#include "Operations/MeshClusterSimplifier.h"
 #include "ConstrainedDelaunay2.h"
 #include "OverlappingCorners.h"
 #include "StaticMeshOperations.h"
@@ -312,6 +313,50 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 		FPolygroupRemesh Remesh(ResultMesh.Get(), &Topology, ConstrainedDelaunayTriangulate<double>);
 		Remesh.SimplificationAngleTolerance = PolyEdgeAngleTolerance;
 		Remesh.Compute();
+	}
+	else if (SimplifierType == ESimplifyType::ClusterBased)
+	{
+		MeshClusterSimplify::FSimplifyOptions SimplifyOptions;
+		SimplifyOptions.TargetEdgeLength = TargetEdgeLength;
+		SimplifyOptions.FixBoundaryAngleTolerance = BoundaryEdgeAngleTolerance;
+
+		auto RefineFlagsToConstraintLevel = [](EEdgeRefineFlags Flags)
+		{
+			if (bool(int(Flags) & (int)EEdgeRefineFlags::NoCollapse))
+			{
+				return MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Fixed;
+			}
+			else if (bool(int(Flags) & (int)EEdgeRefineFlags::NoFlip))
+			{
+				return MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Constrained;
+			}
+			return MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free;
+		};
+		SimplifyOptions.PreserveEdges.Boundary = RefineFlagsToConstraintLevel(MeshBoundaryConstraint);
+		SimplifyOptions.PreserveEdges.PolyGroup = RefineFlagsToConstraintLevel(GroupBoundaryConstraint);
+		SimplifyOptions.PreserveEdges.Material = RefineFlagsToConstraintLevel(MaterialBoundaryConstraint);
+
+		if (bDiscardAttributes)
+		{
+			// if discarding attributes, also discard constraints from the attribute layer
+			SimplifyOptions.PreserveEdges.SetSeamConstraints(MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free);
+			SimplifyOptions.PreserveEdges.Material = MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free;
+			SimplifyOptions.bTransferAttributes = false;
+		}
+		else
+		{
+			SimplifyOptions.PreserveEdges.SetSeamConstraints(MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Constrained);
+			// typically don't actually want tangent seams to prevent simplification
+			SimplifyOptions.PreserveEdges.TangentSeam = MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free;
+			SimplifyOptions.bTransferAttributes = true;
+		}
+
+		// drive normal seams by the bPreserveSharpEdges flag, rather than the more general bDiscardAttributes
+		SimplifyOptions.PreserveEdges.NormalSeam = bPreserveSharpEdges ? 
+			MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Constrained :
+			MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free;
+		
+		MeshClusterSimplify::Simplify(*OriginalMesh, *ResultMesh, SimplifyOptions);
 	}
 	else // SimplifierType == ESimplifyType::UEStandard
 	{
