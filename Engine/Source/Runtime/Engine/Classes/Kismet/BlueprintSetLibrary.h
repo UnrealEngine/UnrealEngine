@@ -151,6 +151,27 @@ public:
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(BlueprintInternalUseOnly = "true", SetParam = "Value"))
 	static ENGINE_API void SetSetPropertyByName(UObject* Object, FName PropertyName, const TSet<int32>& Value);
 
+	/**
+	 * Given a set and an index, returns a copy of the item found at that index.
+	 * Index may differ from the order in which they were added. This function is implemented
+	 * for the purpose of iterating sets by index.
+	 *
+	 * @param	TargetSet		The set to get an item from
+	 * @param	Index			The index in the set to get an item from
+	 * @return	A copy of the item stored at the index
+	 */
+	UFUNCTION(BlueprintPure, CustomThunk, meta = (DisplayName = "Get Item By Index", CompactNodeTitle = "GET ITEM BY INDEX", SetParam = "TargetSet|Item", AutoCreateRefTerm = "Item", BlueprintThreadSafe), Category = "Utilities|Set")
+	static void Set_GetItemByIndex(const TSet<int32>& TargetSet, int32 Index, int32& Item);
+
+	/** 
+	 * Retrieves the last valid index for a set
+	 *
+	 * @param	TargetSet		The set in question
+	 * @return	The number of entries in the set
+	 */
+	UFUNCTION(BlueprintPure, CustomThunk, meta=(DisplayName = "Last Index", CompactNodeTitle = "GET LAST INDEX", SetParam = "TargetSet", BlueprintThreadSafe), Category="Utilities|Set")
+	static int32 Set_GetLastIndex(const TSet<int32>& TargetSet);
+
 	DECLARE_FUNCTION(execSet_Add)
 	{
 		Stack.MostRecentProperty = nullptr;
@@ -545,6 +566,68 @@ public:
 		P_NATIVE_END;
 	}
 
+	DECLARE_FUNCTION(execSet_GetItemByIndex)
+	{
+		Stack.MostRecentProperty = nullptr;
+		Stack.StepCompiledIn<FSetProperty>(nullptr);
+		void* SetAddr = Stack.MostRecentPropertyAddress;
+		FSetProperty* SetProperty = CastField<FSetProperty>(Stack.MostRecentProperty);
+		if (!SetProperty)
+		{
+			Stack.bArrayContextFailed = true;
+			return;
+		}
+		P_GET_PROPERTY(FIntProperty, Index);
+
+		// Since Item isn't really an int, step the stack manually
+		const FProperty* ElementProp = SetProperty->ElementProp;
+		const int32 PropertySize = ElementProp->GetElementSize() * ElementProp->ArrayDim;
+		void* StorageSpace = FMemory_Alloca(PropertySize);
+		ElementProp->InitializeValue(StorageSpace);
+
+		Stack.MostRecentPropertyAddress = nullptr;
+		Stack.MostRecentPropertyContainer = nullptr;
+		Stack.StepCompiledIn<FProperty>(StorageSpace);
+		const FFieldClass* ElementPropClass = ElementProp->GetClass();
+		const FFieldClass* MostRecentPropClass = Stack.MostRecentProperty->GetClass();
+		void* ItemPtr;
+
+		// If the destination and the inner type are identical in size and their field classes derive from one another, then permit the writing out of the array element to the destination memory
+		if (Stack.MostRecentPropertyAddress != nullptr && (PropertySize == Stack.MostRecentProperty->GetElementSize() * Stack.MostRecentProperty->ArrayDim) &&
+			(MostRecentPropClass->IsChildOf(ElementPropClass) || ElementPropClass->IsChildOf(MostRecentPropClass)))
+		{
+			ItemPtr = Stack.MostRecentPropertyAddress;
+		}
+		else
+		{
+			ItemPtr = StorageSpace;
+		}
+
+		P_FINISH;
+		P_NATIVE_BEGIN;
+		GenericSet_GetItemByIndex(SetAddr, SetProperty, Index, ItemPtr);
+		P_NATIVE_END;
+		ElementProp->DestroyValue(StorageSpace);
+	}
+
+	DECLARE_FUNCTION(execSet_GetLastIndex)
+	{
+		Stack.MostRecentProperty = nullptr;
+		Stack.StepCompiledIn<FSetProperty>(nullptr);
+		void* SetAddr = Stack.MostRecentPropertyAddress;
+		FSetProperty* SetProperty = CastField<FSetProperty>(Stack.MostRecentProperty);
+		if (!SetProperty)
+		{
+			Stack.bArrayContextFailed = true;
+			return;
+		}
+	
+		P_FINISH;
+		P_NATIVE_BEGIN;
+		*(int32*)RESULT_PARAM = GenericSet_GetLastIndex(SetAddr, SetProperty);
+		P_NATIVE_END
+	}
+
 	static ENGINE_API void GenericSet_Add(const void* TargetSet, const FSetProperty* SetProperty, const void* ItemPtr);
 	static ENGINE_API void GenericSet_AddItems(const void* TargetSet, const FSetProperty* SetProperty, const void* TargetArray, const FArrayProperty* ArrayProperty);
 	static ENGINE_API bool GenericSet_Remove(const void* TargetSet, const FSetProperty* SetProperty, const void* ItemPtr);
@@ -559,8 +642,9 @@ public:
 	static ENGINE_API void GenericSet_Union(const void* SetA, const FSetProperty* SetPropertyA, const void* SetB, const FSetProperty* SetPropertyB, const void* SetResult, const FSetProperty* SetPropertyResult);
 	static ENGINE_API void GenericSet_Difference(const void* SetA, const FSetProperty* SetPropertyA, const void* SetB, const FSetProperty* SetPropertyB, const void* SetResult, const FSetProperty* SetPropertyResult);
 	static ENGINE_API void GenericSet_SetSetPropertyByName(UObject* OwnerObject, FName SetPropertyName, const void* SrcSetAddr);
+	static ENGINE_API void GenericSet_GetItemByIndex(void* TargetSet, const FSetProperty* SetProperty, int32 Index, void* Item);
+	static ENGINE_API int32 GenericSet_GetLastIndex(const void* TargetSet, const FSetProperty* SetProperty);
 
 private:
 	static constexpr int32 MaxSupportedSetSize = TNumericLimits<int32>::Max();
 };
-

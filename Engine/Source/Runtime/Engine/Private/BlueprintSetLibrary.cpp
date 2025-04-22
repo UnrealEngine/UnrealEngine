@@ -201,3 +201,39 @@ void UBlueprintSetLibrary::GenericSet_SetSetPropertyByName(UObject* OwnerObject,
 		}
 	}
 }
+
+void UBlueprintSetLibrary::GenericSet_GetItemByIndex(void* TargetSet, const FSetProperty* SetProperty, int32 Index, void* Item)
+{
+	if (TargetSet)
+	{
+		FScriptSetHelper SetHelper(SetProperty, TargetSet);
+		const FProperty* ElementProp = SetProperty->ElementProp;
+		const TScriptContainerIterator<FScriptSetHelper> Iterator = SetHelper.CreateIterator(Index);
+
+		if (Iterator)
+		{
+			ElementProp->CopySingleValueToScriptVM(Item, SetHelper.GetElementPtr(Iterator));
+		}
+		else
+		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Attempted to access invalid index %d from set '%s' of length %d in '%s'!"),
+				Index,
+				*SetProperty->GetName(),
+				SetHelper.Num(),
+				*SetProperty->GetOwnerVariant().GetPathName()),
+				ELogVerbosity::Warning,
+				FName(TEXT("GetOutOfBoundsWarning")));
+		}
+	}
+}
+
+int32 UBlueprintSetLibrary::GenericSet_GetLastIndex(const void* TargetSet, const FSetProperty* SetProperty)
+{
+	if (TargetSet)
+	{
+		FScriptSetHelper SetHelper(SetProperty, TargetSet);
+		return SetHelper.Num() - 1;
+	}
+
+	return 0;
+}
