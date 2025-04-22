@@ -128,7 +128,7 @@ namespace UE::MetaHuman
 					for (const TRequestParams& RequestParams : TextureTypesToRequest)
 					{
 						TArray<uint8>& Data = HighFrequencyData->GetMutable(RequestParams.Type);
-						if (TryGetCachedData(Data, static_cast<ERequestCategory>(CategoryId), TextureRequestIndices[TextureIndex++], static_cast<int32>(RequestParams.Type), RequestParams.Resolution))
+						if (TryGetCachedData(Data, static_cast<ERequestCategory>(CategoryId), TextureRequestIndices[TextureIndex], static_cast<int32>(RequestParams.Type), RequestParams.Resolution))
 						{
 							MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(Counter / TextureTypesToRequest.Num());
 							Counter += 1.0f;
@@ -137,6 +137,7 @@ namespace UE::MetaHuman
 						{
 							UncachedTexturesToRequest.Add(TextureIndex);
 						}
+						TextureIndex++;
 					}
 				}
 				if (UncachedTexturesToRequest.Num() == 0)
