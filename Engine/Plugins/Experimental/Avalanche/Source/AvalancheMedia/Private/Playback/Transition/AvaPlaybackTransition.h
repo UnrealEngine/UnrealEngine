@@ -23,16 +23,23 @@ public:
 	 */
 	virtual bool CanStart(bool& bOutShouldDiscard) { bOutShouldDiscard = true; return false; }
 
+	/** 
+	* Start the transition.
+	* @remark Transition start is synchronized on clusters, but it is implemented by the derived classes.
+	 */
 	virtual void Start() {}
 
+	/** Stop transition */
 	virtual void Stop() {}
 
+	/** Returns true if the transition is running, false otherwise. */
 	virtual bool IsRunning() const { return false; }
 	
 	//~ Begin IAvaPlayableVisibilityConstraint
 	virtual bool IsVisibilityConstrained(const UAvaPlayable* InPlayable) const override { return false; }
 	//~ End IAvaPlayableVisibilityConstraint
 
+	/** Returns the TransitionId, a unique identifier (replicated on server) for this transition. */
 	const FGuid& GetTransitionId() const { return TransitionId; }
 	
 protected:

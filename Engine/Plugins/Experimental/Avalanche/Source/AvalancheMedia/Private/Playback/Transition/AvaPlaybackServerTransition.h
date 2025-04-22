@@ -68,6 +68,9 @@ public:
 	FString GetBriefTransitionDescription() const;
 	
 protected:
+	/** Implementation of the Start function intended to be synchronized on cluster. */
+	void Start_Synchronized();
+
 	TSharedPtr<FAvaPlaybackInstance> FindInstanceForPlayable(const UAvaPlayable* InPlayable);
 
 	void OnTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags);

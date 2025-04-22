@@ -2,6 +2,7 @@
 
 #include "Rundown/Transition/AvaRundownPageTransition.h"
 
+#include "Playable/AvaPlayableGroupManager.h"
 #include "Playable/Transition/AvaPlayableTransition.h"
 #include "Playback/AvaPlaybackManager.h"
 #include "Playback/AvaPlaybackUtils.h"
@@ -262,10 +263,35 @@ bool UAvaRundownPageTransition::CanStart(bool& bOutShouldDiscard)
 
 void UAvaRundownPageTransition::Start()
 {
+	TWeakObjectPtr<UAvaRundownPageTransition> ThisWeak(this);
+	auto StartEventHandler = [ThisWeak]()
+	{
+		if (UAvaRundownPageTransition* This = ThisWeak.Get())
+		{
+			This->Start_Synchronized();
+		}
+	};
+
+	// Build unique signature for this event.
+	FString StartEventSignature = FString(TEXT("PageTransitionStart_")) + TransitionId.ToString();
+	
+	if (const UAvaRundown* Rundown = GetRundown())
+	{
+		if (UAvaPlayableGroupManager* GroupManager = Rundown->GetPlaybackManager().GetPlayableGroupManager())
+		{
+			if (!GroupManager->IsSynchronizedEventPushed(StartEventSignature))
+			{
+				GroupManager->PushSynchronizedEvent(MoveTemp(StartEventSignature), MoveTemp(StartEventHandler));
+			}
+		}
+	}
+}
+
+void UAvaRundownPageTransition::Start_Synchronized()
+{
 	RegisterToPlayableTransitionEvent();
 
-	// May fail if playables are not loaded yet. Playables are loaded
-	// when the playback object has ticked at least one.
+	// Playables should be loaded at this point since the synchronized part is to wait on loading assets.
 	MakePlayableTransition();
 
 	bool bTransitionStarted = false;
@@ -273,9 +299,6 @@ void UAvaRundownPageTransition::Start()
 	if (PlayableTransition)
 	{
 		LogDetailedTransitionInfo();
-
-		// Todo: validate the level streaming playables are finished streaming the asset.
-		// Otherwise, transition start must be queued on playable streaming events. 
 		bTransitionStarted = PlayableTransition->Start();
 	}
 	

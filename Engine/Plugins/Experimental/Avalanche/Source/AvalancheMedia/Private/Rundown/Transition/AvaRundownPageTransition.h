@@ -86,6 +86,9 @@ public:
 	bool  bIsPreviewFrameTransition = false;
 
 protected:
+	/** Implementation of the Start function intended to be synchronized on cluster. */
+	void Start_Synchronized();
+	
 	UAvaRundownPlaybackInstancePlayer* FindInstancePlayerForPlayable(const UAvaPlayable* InPlayable) const;
 	UAvaRundownPagePlayer* FindPagePlayerForPlayable(const UAvaPlayable* InPlayable) const;
 

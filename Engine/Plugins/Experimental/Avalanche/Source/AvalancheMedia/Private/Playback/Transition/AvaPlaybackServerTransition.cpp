@@ -2,6 +2,7 @@
 
 #include "Playback/Transition/AvaPlaybackServerTransition.h"
 
+#include "Playable/AvaPlayableGroupManager.h"
 #include "Playable/Transition/AvaPlayableTransition.h"
 #include "Playback/AvaPlaybackManager.h"
 #include "Playback/AvaPlaybackServer.h"
@@ -328,10 +329,34 @@ bool UAvaPlaybackServerTransition::CanStart(bool& bOutShouldDiscard)
 
 void UAvaPlaybackServerTransition::Start()
 {
+	TWeakObjectPtr<UAvaPlaybackServerTransition> ThisWeak(this);
+	auto StartEventHandler = [ThisWeak]()
+	{
+		if (UAvaPlaybackServerTransition* This = ThisWeak.Get())
+		{
+			This->Start_Synchronized();
+		}
+	};
+
+	FString StartEventSignature = FString(TEXT("PlaybackServerTransitionStart_")) + TransitionId.ToString();
+	
+	if (TSharedPtr<FAvaPlaybackServer> PlaybackServer = PlaybackServerWeak.Pin())
+	{
+		if (UAvaPlayableGroupManager* GroupManager = PlaybackServer->GetPlaybackManager().GetPlayableGroupManager())
+		{
+			if (!GroupManager->IsSynchronizedEventPushed(StartEventSignature))
+			{
+				GroupManager->PushSynchronizedEvent(MoveTemp(StartEventSignature), MoveTemp(StartEventHandler));
+			}
+		}
+	}
+}
+
+void UAvaPlaybackServerTransition::Start_Synchronized()
+{
 	RegisterToPlayableTransitionEvent();
 
-	// May fail if playables are not loaded yet. Playables are loaded
-	// when the playback object has ticked at least one.
+	// Playables should be loaded at this point since the synchronized part is to wait on loading assets.
 	MakePlayableTransition();
 
 	bool bTransitionStarted = false;
@@ -339,9 +364,6 @@ void UAvaPlaybackServerTransition::Start()
 	if (PlayableTransition)
 	{
 		LogDetailedTransitionInfo();
-
-		// Todo: validate the level streaming playables are finished streaming the asset.
-		// Otherwise, transition start must be queued on playable streaming events. 
 		bTransitionStarted = PlayableTransition->Start();
 	}
 
