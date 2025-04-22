@@ -622,6 +622,7 @@ private:
 	mutable TRigVMTypeIndex LastKnownTypeIndex;
 	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedIsStringType;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedDefaultValue;
+	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedAdaptedDefaultValue;
 	mutable TRigVMModelCachedValue<URigVMPin, uint32> CachedCPPTypeObjectHash;
 	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedShowInDetailsPanelOnly;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPath;
