@@ -433,6 +433,11 @@ static int64 CalculateTextureSourceBytesFromImageInfo(const FImageInfo & InImage
 
 TEXTUREBUILDUTILITIES_API EPixelFormat GetOutputPixelFormatWithFallback(const FTextureBuildSettings& InBuildSettings, bool bInKnownAlphaFallback)
 {
+	if (InBuildSettings.BaseTextureFormat == nullptr)
+	{
+		return PF_Unknown;
+	}
+
 	bool bHasAlpha = false;
 	InBuildSettings.GetOutputAlphaFromKnownAlphaOrFallback(&bHasAlpha, bInKnownAlphaFallback);
 

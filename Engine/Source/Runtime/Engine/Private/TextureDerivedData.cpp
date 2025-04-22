@@ -1048,8 +1048,9 @@ static void FinalizeBuildSettingsForLayer(
 		}
 	}
 	
-	// this is called once first with NAME_None and then called again after Name is set up
-	if ( ! OutSettings.bVirtualStreamable && ! OutSettings.TextureFormatName.IsNone() )
+	// this is called once first with NAME_None and then called again after Name is set up. TextureFormat might also
+	// be null due to incorrect SDK configuration.
+	if ( ! OutSettings.bVirtualStreamable && TextureFormat )
 	{
 		check( LayerIndex == 0 );
 		ModifyMaxTextureResolutionBuildSettingsForPlatformLimit(Texture,TargetPlatform,TextureFormat,OutSettings);
