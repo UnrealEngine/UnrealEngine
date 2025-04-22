@@ -47,7 +47,10 @@ public:
 
 	/** The asset registry tag that contains the level-path for this meta-data */
 	static const FName AssetRegistryTag_LevelPath;
-
+	
+	/** The asset registry tag that contains whether this is a subsequence. */
+	static const FName AssetRegistryTag_IsSubSequence;
+	
 	/**
 	 * Access the global config instance that houses default settings for take meta data for a given project
 	 */
