@@ -1935,7 +1935,8 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 				VisibleDynamicPrimitivesWithSimpleLights.AddPrim(PrimitiveSceneInfo);
 			}
 		}
-		else if (bHairStrandsRelevance)
+		// Filter with !bStaticRelevance to avoid regular/non-strands geometry to be added two times.
+		else if (!bStaticRelevance && bHairStrandsRelevance)
 		{
 			AddDynamicPrimitive(BitIndex);
 		}
