@@ -51,5 +51,14 @@ protected:
 	TObjectPtr<class UGroomComponent> PeachfuzzComponent;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
+	TObjectPtr<class USkeletalMeshComponent> TopComponent;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
+	TObjectPtr<class USkeletalMeshComponent> BottomComponent;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
+	TObjectPtr<class USkeletalMeshComponent> ShoesComponent;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Character")
 	TArray<TObjectPtr<class UChaosClothComponent>> ClothComponents;
 };

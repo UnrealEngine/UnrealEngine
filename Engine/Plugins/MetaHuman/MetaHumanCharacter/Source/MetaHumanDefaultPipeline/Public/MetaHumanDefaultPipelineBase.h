@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Item/MetaHumanGroomPipeline.h"
+#include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollectionPipeline.h"
 
@@ -78,15 +79,6 @@ public:
 	TObjectPtr<class USkeletalMesh> BodyMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class USkeletalMesh> TopMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class USkeletalMesh> BottomMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class USkeletalMesh> ShoesMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	FMetaHumanGroomPipelineAssemblyOutput Hair;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
@@ -103,6 +95,15 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	FMetaHumanGroomPipelineAssemblyOutput Peachfuzz;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	FMetaHumanSkeletalMeshPipelineAssemblyOutput Top;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	FMetaHumanSkeletalMeshPipelineAssemblyOutput Bottom;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	FMetaHumanSkeletalMeshPipelineAssemblyOutput Shoes;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TArray<TObjectPtr<class UChaosClothAssetBase>> ClothAssets;

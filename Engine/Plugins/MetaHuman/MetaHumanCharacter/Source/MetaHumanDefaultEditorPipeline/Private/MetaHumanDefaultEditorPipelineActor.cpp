@@ -4,6 +4,7 @@
 
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanDefaultPipeline.h"
+#include "Item/MetaHumanSkeletalMeshPipeline.h"
 
 #include "ChaosClothAsset/ClothComponent.h"
 #include "GroomComponent.h"
@@ -17,6 +18,9 @@ AMetaHumanDefaultEditorPipelineActor::AMetaHumanDefaultEditorPipelineActor()
 	MustacheComponent = CreateDefaultSubobject<UGroomComponent>(TEXT("Mustache"));
 	EyelashesComponent = CreateDefaultSubobject<UGroomComponent>(TEXT("Eyelashes"));
 	PeachfuzzComponent = CreateDefaultSubobject<UGroomComponent>(TEXT("Peachfuzz"));
+	TopComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Top"));
+	BottomComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Bottom"));
+	ShoesComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Shoes"));
 
 	HairComponent->SetupAttachment(FaceComponent);
 	EyebrowsComponent->SetupAttachment(FaceComponent);
@@ -24,6 +28,9 @@ AMetaHumanDefaultEditorPipelineActor::AMetaHumanDefaultEditorPipelineActor()
 	MustacheComponent->SetupAttachment(FaceComponent);
 	EyelashesComponent->SetupAttachment(FaceComponent);
 	PeachfuzzComponent->SetupAttachment(FaceComponent);
+	TopComponent->SetupAttachment(BodyComponent);
+	BottomComponent->SetupAttachment(BodyComponent);
+	ShoesComponent->SetupAttachment(BodyComponent);
 }
 
 void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorActor(
@@ -58,7 +65,11 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Mustache, MustacheComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyelashes, EyelashesComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Peachfuzz, PeachfuzzComponent);
-	
+
+	UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyOutput.Top, TopComponent, BodyComponent);
+	UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyOutput.Bottom, BottomComponent, BodyComponent);
+	UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(AssemblyOutput.Shoes, ShoesComponent, BodyComponent);
+
 	// Set up cloth components
 	{
 		// Remove unneeded components

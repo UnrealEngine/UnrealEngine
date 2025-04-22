@@ -3,6 +3,7 @@
 #include "MetaHumanDefaultEditorPipelineLegacy.h"
 
 #include "Item/MetaHumanGroomPipeline.h"
+#include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanDefaultPipelineLegacy.h"
@@ -22,32 +23,30 @@
 
 namespace UE::MetaHuman::Private
 {
-	template<typename T>
-	bool TryAssignAsset(
-		UActorComponent* InComponent,
-		TObjectPtr<T> FMetaHumanDefaultAssemblyOutput::* InAssemblyStructBindingMember,
-		const FMetaHumanDefaultAssemblyOutput* InAssemblyOutput)
-	{
-		static_assert(sizeof(T) == 0, "Unsupported type.");
-	}
-
-	template<>
-	bool TryAssignAsset<USkeletalMesh>(
-		UActorComponent* InComponent,
-		TObjectPtr<USkeletalMesh> FMetaHumanDefaultAssemblyOutput::* InAssemblyStructBindingMember,
-		const FMetaHumanDefaultAssemblyOutput* InAssemblyOutput)
+	bool SetSkeletalMesh(UActorComponent* InComponent, TObjectPtr<USkeletalMesh> InSkelMesh)
 	{
 		if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
 		{
-			if (USkeletalMesh* SkelMesh = InAssemblyOutput->*InAssemblyStructBindingMember)
-			{
-				SkelMeshComponent->SetSkeletalMeshAsset(SkelMesh);
+			SkelMeshComponent->SetSkeletalMeshAsset(InSkelMesh);
 
-				return true;
-			}
+			return true;
 		}
 
 		return false;
+	}
+
+	void AssignSkeletalMesh(
+		UActorComponent* InComponent,
+		USkeletalMeshComponent* InLeaderComponent,
+		const FMetaHumanSkeletalMeshPipelineAssemblyOutput& InSkelMeshAssemblyOutput)
+	{
+		if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
+		{
+			UMetaHumanSkeletalMeshPipeline::ApplySkeletalMeshAssemblyOutputToSkeletalMeshComponent(
+				InSkelMeshAssemblyOutput,
+				SkelMeshComponent,
+				InLeaderComponent);
+		}
 	}
 
 	void AssignGroom(
@@ -84,6 +83,8 @@ UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FSt
 
 bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
+	using namespace UE::MetaHuman::Private;
+
 	if (!InCharacterInstance || !InCharacterInstance->GetAssemblyOutput().IsValid())
 	{
 		return false;
@@ -122,6 +123,9 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 	// Clothing components found on the actor CDO
 	TArray<FSubobjectDataHandle> ClothingComponentHandles;
 
+	// Skeletal mesh clothings to update
+	TMap<UActorComponent*, const FMetaHumanSkeletalMeshPipelineAssemblyOutput*> SkelMeshClothingComponentToAssemblyOutput;
+
 	FSubobjectDataHandle BodyHandle = FSubobjectDataHandle::InvalidHandle;
 
 	for (const FSubobjectDataHandle& Handle : SubobjectDataHandles)
@@ -131,28 +135,26 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			FString ComponentName = ActorComponent->GetName();
 			ComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
 
-			using namespace UE::MetaHuman::Private;
-
 			if (ComponentName == TEXT("Face"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::FaceMesh, AssemblyStruct);
+				SetSkeletalMesh(ActorComponent, AssemblyStruct->FaceMesh);
 			}
 			else if (ComponentName == TEXT("Body"))
 			{
 				BodyHandle = Handle;
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::BodyMesh, AssemblyStruct);
+				SetSkeletalMesh(ActorComponent, AssemblyStruct->BodyMesh);
 			}
 			else if (ComponentName == TEXT("Torso"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::TopMesh, AssemblyStruct);
+				SkelMeshClothingComponentToAssemblyOutput.Add(ActorComponent, &AssemblyStruct->Top);
 			}
 			else if (ComponentName == TEXT("Legs"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::BottomMesh, AssemblyStruct);
+				SkelMeshClothingComponentToAssemblyOutput.Add(ActorComponent, &AssemblyStruct->Bottom);
 			}
 			else if (ComponentName == TEXT("Feet"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::ShoesMesh, AssemblyStruct);
+				SkelMeshClothingComponentToAssemblyOutput.Add(ActorComponent, &AssemblyStruct->Shoes);
 			}
 			else if (ComponentName == TEXT("Hair"))
 			{
@@ -188,6 +190,14 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 	// Set up cloth components
 	if (BodyHandle.IsValid())
 	{
+		if (USkeletalMeshComponent* BodyComponent = const_cast<USkeletalMeshComponent*>(static_cast<const USkeletalMeshComponent*>(BodyHandle.GetData()->GetObjectForBlueprint<UActorComponent>(InBlueprint))))
+		{
+			for (const TPair<UActorComponent*, const FMetaHumanSkeletalMeshPipelineAssemblyOutput*>& SkelMeshIt : SkelMeshClothingComponentToAssemblyOutput)
+			{
+				AssignSkeletalMesh(SkelMeshIt.Key, BodyComponent, *SkelMeshIt.Value);
+			}
+		}
+
 		// While we have too many components, remove one
 		while (AssemblyStruct->ClothAssets.Num() < ClothingComponentHandles.Num())
 		{

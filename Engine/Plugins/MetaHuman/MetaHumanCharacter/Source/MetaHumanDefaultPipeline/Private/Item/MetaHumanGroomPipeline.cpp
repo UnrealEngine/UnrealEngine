@@ -142,162 +142,36 @@ void UMetaHumanGroomPipeline::AssembleItem(
 					continue;
 				}
 
-				const bool bIsMaterialExposedToInstanceParameter = RuntimeMaterialParameters.ContainsByPredicate(
-					[SlotName = GroupMaterial.SlotName](const FMetaHumanGroomMaterialParameter& GroomMaterialParameter)
-					{
-						return GroomMaterialParameter.MaterialSlot == SlotName;
-					});
+				bool bNewMaterial = false;
 
-				if (bIsMaterialExposedToInstanceParameter)
+				if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
 				{
-					TArray<FPropertyBagPropertyDesc> ParameterProperties;
-					ParameterProperties.Reserve(RuntimeMaterialParameters.Num());
-					for (const FMetaHumanGroomMaterialParameter& GroomMaterialParameter : RuntimeMaterialParameters)
-					{
-						if (GroomMaterialParameter.MaterialSlot == GroupMaterial.SlotName)
-						{
-							FPropertyBagPropertyDesc PropertyDesc;
-							PropertyDesc.Name = GroomMaterialParameter.InstanceParameterName;
-
-#if WITH_EDITORONLY_DATA
-							for (const TPair<FName, FString>& ItPair : GroomMaterialParameter.PropertyMetadata)
-							{
-								PropertyDesc.MetaData.Add(FPropertyBagPropertyDescMetaData(ItPair.Key, ItPair.Value));
-							}
-#endif
-
-							// Determine property type from parameter type
-							bool bSuccess = false;
-							switch (GroomMaterialParameter.ParameterType)
-							{
-								case EMetaHumanRuntimeMaterialParameterType::Toggle:
-								{
-									PropertyDesc.ValueType = EPropertyBagPropertyType::Bool;
-
-									FMaterialParameterMetadata Value;
-									bSuccess = AssemblyMaterial->GetParameterValue(EMaterialParameterType::Scalar, GroomMaterialParameter.MaterialParameter, Value);
-								}
-								break;
-
-								case EMetaHumanRuntimeMaterialParameterType::Scalar:
-								{
-									PropertyDesc.ValueType = EPropertyBagPropertyType::Float;
-
-									FMaterialParameterMetadata Value;
-									bSuccess = AssemblyMaterial->GetParameterValue(EMaterialParameterType::Scalar, GroomMaterialParameter.MaterialParameter, Value);
-								}
-								break;
-
-								case EMetaHumanRuntimeMaterialParameterType::Vector:
-								{
-									PropertyDesc.ValueType = EPropertyBagPropertyType::Struct;
-									PropertyDesc.ValueTypeObject = TBaseStructure<FLinearColor>::Get();
-
-									FMaterialParameterMetadata Value;
-									bSuccess = AssemblyMaterial->GetParameterValue(EMaterialParameterType::Vector, GroomMaterialParameter.MaterialParameter, Value);
-								}
-								break;
-
-								case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
-
-								case EMetaHumanRuntimeMaterialParameterType::Texture:
-								{
-									PropertyDesc.ValueType = EPropertyBagPropertyType::Object;
-									PropertyDesc.ValueTypeObject = UTexture::StaticClass();
-
-									FMaterialParameterMetadata Value;
-									bSuccess = AssemblyMaterial->GetParameterValue(EMaterialParameterType::Texture, GroomMaterialParameter.MaterialParameter, Value);
-								}
-
-								case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
-
-								case EMetaHumanRuntimeMaterialParameterType::Font:
-
-								case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
-
-								case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
-									break;
-							}
-
-							if (!bSuccess)
-							{
-								continue;
-							}
-
-							ParameterProperties.Add(PropertyDesc);
-						}
-					}
-
-					if (ParameterProperties.Num() == 0)
-					{
-						continue;
-					}
-
-					if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
-					{
-						AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, OuterForGeneratedObjects);
-						AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Grooms"), AssemblyMaterial->GetName());
-					}
-
-					InstanceParameterOutput.Parameters.AddProperties(ParameterProperties);
-
-					for (const FMetaHumanGroomMaterialParameter& GroomMaterialParameter : RuntimeMaterialParameters)
-					{
-						if (GroomMaterialParameter.MaterialSlot == GroupMaterial.SlotName)
-						{
-							// Get current parameter value and set property value
-							switch (GroomMaterialParameter.ParameterType)
-							{
-								case EMetaHumanRuntimeMaterialParameterType::Toggle:
-								{
-									float Value = 0.0f;
-									verify(AssemblyMaterial->GetScalarParameterValue(GroomMaterialParameter.MaterialParameter, Value));
-									InstanceParameterOutput.Parameters.SetValueBool(GroomMaterialParameter.InstanceParameterName, Value > 0.0f);
-								}
-								break;
-
-								case EMetaHumanRuntimeMaterialParameterType::Scalar:
-								{
-									float Value = 0.0f;
-									verify(AssemblyMaterial->GetScalarParameterValue(GroomMaterialParameter.MaterialParameter, Value));
-									InstanceParameterOutput.Parameters.SetValueFloat(GroomMaterialParameter.InstanceParameterName, Value);
-								}
-								break;
-
-								case EMetaHumanRuntimeMaterialParameterType::Vector:
-								{
-									FLinearColor Value(ForceInit);
-									verify(AssemblyMaterial->GetVectorParameterValue(GroomMaterialParameter.MaterialParameter, Value));
-									InstanceParameterOutput.Parameters.SetValueStruct(GroomMaterialParameter.InstanceParameterName, Value);
-								}
-								break;
-
-								case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
-
-								case EMetaHumanRuntimeMaterialParameterType::Texture:
-								{
-									UTexture* Value = nullptr;
-									verify(AssemblyMaterial->GetTextureParameterValue(GroomMaterialParameter.MaterialParameter, Value));
-									InstanceParameterOutput.Parameters.SetValueObject(GroomMaterialParameter.InstanceParameterName, Value);
-								}
-								break;
-
-								case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
-
-								case EMetaHumanRuntimeMaterialParameterType::Font:
-
-								case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
-
-								case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
-									break;
-
-							}
-
-						}
-					}
-
-					ParameterContext.MaterialSlotToMaterialInstance.Add(GroupMaterial.SlotName, CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial));
+					bNewMaterial = true;
+					AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, nullptr);
 				}
+
+				UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
+
+				UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
+					AssemblyMaterialDynamic,
+					RuntimeMaterialParameters,
+					[GroupSlotName = GroupMaterial.SlotName](const FMetaHumanMaterialParameter& Parameter)
+					{
+						return Parameter.SlotName == GroupSlotName;
+					},
+					InstanceParameterOutput.Parameters);
+
+				if (InstanceParameterOutput.Parameters.GetNumPropertiesInBag() == 0)
+				{
+					continue;
+				}
+				
+				if (bNewMaterial)
+				{
+					AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Grooms"), AssemblyMaterial->GetName());
+					AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
+				}
+				ParameterContext.MaterialSlotToMaterialInstance.Add(GroupMaterial.SlotName, AssemblyMaterialDynamic);
 
 				if (AssemblyMaterial != GroupMaterial.Material)
 				{
@@ -325,93 +199,10 @@ void UMetaHumanGroomPipeline::SetInstanceParameters(const FInstancedStruct& Para
 
 	const FMetaHumanGroomPipelineParameterContext& GroomParameterContext = ParameterContext.Get<FMetaHumanGroomPipelineParameterContext>();
 
-	const UPropertyBag* PropertyBag = Parameters.GetPropertyBagStruct();
-	if (!PropertyBag)
-	{
-		return;
-	}
-
-	for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyBag->GetPropertyDescs())
-	{
-		const FMetaHumanGroomMaterialParameter* Parameter = Algo::FindBy(RuntimeMaterialParameters, PropertyDesc.Name, &FMetaHumanGroomMaterialParameter::InstanceParameterName);
-		if (!Parameter)
-		{
-			// TODO: log error as this suggests RuntimeMaterialParameters have changed since assembly
-			continue;
-		}
-
-		const TObjectPtr<UMaterialInstanceDynamic>* MaterialInstancePtr = GroomParameterContext.MaterialSlotToMaterialInstance.Find(Parameter->MaterialSlot);
-		if (!MaterialInstancePtr
-			|| !*MaterialInstancePtr)
-		{
-			// TODO: log error. This shouldn't happen
-			continue;
-		}
-
-		UMaterialInstanceDynamic* MaterialInstance = *MaterialInstancePtr;
-		switch (Parameter->ParameterType)
-		{
-			case EMetaHumanRuntimeMaterialParameterType::Toggle:
-			{
-				const TValueOrError<bool, EPropertyBagResult> Result = Parameters.GetValueBool(PropertyDesc);
-				if (!Result.HasValue())
-				{
-					break;
-				}
-
-				MaterialInstance->SetScalarParameterValueByInfo(Parameter->MaterialParameter, Result.GetValue() ? 1.0f : 0.0f);
-			}
-			break;
-
-			case EMetaHumanRuntimeMaterialParameterType::Scalar:
-			{
-				const TValueOrError<float, EPropertyBagResult> Result = Parameters.GetValueFloat(PropertyDesc);
-				if (!Result.HasValue())
-				{
-					break;
-				}
-
-				MaterialInstance->SetScalarParameterValueByInfo(Parameter->MaterialParameter, Result.GetValue());
-			}
-			break;
-
-			case EMetaHumanRuntimeMaterialParameterType::Vector:
-			{
-				const TValueOrError<FLinearColor*, EPropertyBagResult> Result = Parameters.GetValueStruct<FLinearColor>(PropertyDesc);
-				if (!Result.HasValue()
-					&& Result.GetValue() != nullptr)
-				{
-					break;
-				}
-
-				MaterialInstance->SetVectorParameterValueByInfo(Parameter->MaterialParameter, *Result.GetValue());
-			}
-			break;
-
-			case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
-
-			case EMetaHumanRuntimeMaterialParameterType::Texture:
-			{
-				const TValueOrError<UObject*, EPropertyBagResult> Result = Parameters.GetValueObject(PropertyDesc, UTexture::StaticClass());
-				if (!Result.HasValue())
-				{
-					break;
-				}
-
-				MaterialInstance->SetTextureParameterValueByInfo(Parameter->MaterialParameter, Cast<UTexture>(Result.GetValue()));
-				break;
-			}
-
-			case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
-
-			case EMetaHumanRuntimeMaterialParameterType::Font:
-
-			case EMetaHumanRuntimeMaterialParameterType::RuntimeVirtualTexture:
-
-			case EMetaHumanRuntimeMaterialParameterType::SparseVolumeTexture:
-				break;
-		}
-	}
+	UE::MetaHuman::MaterialUtils::SetInstanceParameters(
+		RuntimeMaterialParameters,
+		GroomParameterContext.MaterialSlotToMaterialInstance,
+		Parameters);
 }
 
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanGroomPipeline::GetSpecification() const

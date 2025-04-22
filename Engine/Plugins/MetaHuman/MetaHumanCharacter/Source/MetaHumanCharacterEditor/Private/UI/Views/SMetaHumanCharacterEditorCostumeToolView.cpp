@@ -14,8 +14,25 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "SWarningOrErrorBox.h"
+#include "GroomBindingAsset.h"
+#include "Engine/SkeletalMesh.h"
+#include "ChaosClothAsset/ClothAssetBase.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorCostumeToolView"
+
+namespace UE::MetaHuman::Private
+{
+	template<typename T>
+	bool SlotSupportsType(TObjectPtr<UMetaHumanCollection> Collection, const FName& InSlotName)
+	{
+		if (const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(InSlotName))
+		{
+			return Slot->SupportsAssetType(T::StaticClass());
+		}
+
+		return false;
+	}
+} // UE::MetaHuman::Private
 
 void SMetaHumanCharacterEditorCostumeToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorCostumeTool* InTool)
 {
@@ -57,6 +74,13 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeToolView()
 				.AutoHeight()
 				[
 					CreateCostumeToolViewOutfitClothingSection()
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateCostumeToolViewSkeletalMeshSection()
 				]
 			];
 	}
@@ -129,6 +153,26 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolV
 		];
 
 	return CostumeOutfitClothingSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolViewSkeletalMeshSection()
+{
+	UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = Cast<UMetaHumanCharacterEditorCostumeToolProperties>(GetToolProperties());
+	if (!CostumeToolProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const TSharedRef<SWidget> SkeletalMeshSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("CostumeOutfitClothingSectionLabel", "Skeletal Mesh"))
+		.Visibility(this, &SMetaHumanCharacterEditorCostumeToolView::GetSkeletalMeshBoxVisibility)
+		.Content()
+		[
+			SAssignNew(SkeletalMeshesBox, SVerticalBox)
+		];
+
+	return SkeletalMeshSectionWidget;
 }
 
 void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
@@ -254,7 +298,7 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 			continue;
 		}
 
-		if (IsNameEnumValue(StaticEnum<EMetaHumanCharacterGroomSlotType>(), SlotName))
+		if (UE::MetaHuman::Private::SlotSupportsType<UGroomBindingAsset>(CostumeToolProperties->Collection, SlotName))
 		{
 			GroomsBox->AddSlot()
 				.AutoHeight()
@@ -263,9 +307,18 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 					ItemsSlotBox.ToSharedRef()
 				];
 		}
-		else if (IsNameEnumValue(StaticEnum<EMetaHumanCharacterOutfitClothingSlotType>(), SlotName))
+		else if (UE::MetaHuman::Private::SlotSupportsType<UChaosClothAssetBase>(CostumeToolProperties->Collection, SlotName))
 		{
 			OutfitClothingBox->AddSlot()
+				.AutoHeight()
+				.Padding(4.f, 6.f)
+				[
+					ItemsSlotBox.ToSharedRef()
+				];
+		}
+		else if (UE::MetaHuman::Private::SlotSupportsType<USkeletalMesh>(CostumeToolProperties->Collection, SlotName))
+		{
+			SkeletalMeshesBox->AddSlot()
 				.AutoHeight()
 				.Padding(4.f, 6.f)
 				[
@@ -277,7 +330,10 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 
 EVisibility SMetaHumanCharacterEditorCostumeToolView::GetWarningVisibility() const
 {
-	const bool bIsVisible = GetGroomsBoxVisibility() == EVisibility::Collapsed && GetOutfitClothingBoxVisibility() == EVisibility::Collapsed;
+	const bool bIsVisible =
+		GetGroomsBoxVisibility() == EVisibility::Collapsed
+		&& GetOutfitClothingBoxVisibility() == EVisibility::Collapsed
+		&& GetSkeletalMeshBoxVisibility() == EVisibility::Collapsed;
 	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
@@ -290,6 +346,12 @@ EVisibility SMetaHumanCharacterEditorCostumeToolView::GetGroomsBoxVisibility() c
 EVisibility SMetaHumanCharacterEditorCostumeToolView::GetOutfitClothingBoxVisibility() const
 {
 	const bool bIsVisible = OutfitClothingBox.IsValid() && OutfitClothingBox->NumSlots() > 0;
+	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SMetaHumanCharacterEditorCostumeToolView::GetSkeletalMeshBoxVisibility() const
+{
+	const bool bIsVisible = SkeletalMeshesBox.IsValid() && SkeletalMeshesBox->NumSlots() > 0;
 	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
 }
 

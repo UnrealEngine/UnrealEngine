@@ -3,6 +3,7 @@
 #include "MetaHumanDefaultPipelineBase.h"
 
 #include "Item/MetaHumanGroomPipeline.h"
+#include "Item/MetaHumanSkeletalMeshPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
@@ -22,62 +23,90 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
 		Specification->AssemblyOutputStruct = FMetaHumanDefaultAssemblyOutput::StaticStruct();
 
+		// Grooms
 		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Hair");
-			Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
-			Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
-		}
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Hair");
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+			}
 
-		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Eyebrows");
-			Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
-			Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
-		}
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Eyebrows");
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+			}
 
-		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Beard");
-			Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
-			Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
-		}
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Beard");
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+			}
 		
-		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Mustache");
-			Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
-			Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
-		}
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Mustache");
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+			}
 		
-		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Eyelashes");
-			Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
-			Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
-		}
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Eyelashes");
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+			}
 				
-		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Peachfuzz");
-			Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
-			Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Peachfuzz");
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanGroomPipelineBuildOutput::StaticStruct();
+			}
 		}
 
+		// Outfits
 		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Outfits");
-			Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
-			// This is hidden for now, since the UI doesn't support multi-select. We may expose it later.
-			Slot.bVisibleToUser = false;
-			Slot.bAllowsMultipleSelection = true;
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Outfits");
+				Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
+				// This is hidden for now, since the UI doesn't support multi-select. We may expose it later.
+				Slot.bVisibleToUser = false;
+				Slot.bAllowsMultipleSelection = true;
+			}
+
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Top Garment");
+				Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
+				Slot.TargetSlot = "Outfits";
+			}
+
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Bottom Garment");
+				Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
+				Slot.TargetSlot = "Outfits";
+			}
 		}
 
+		// Skeletal meshes
 		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Top Garment");
-			Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
-			Slot.TargetSlot = "Outfits";
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Top");
+				Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanMeshPartOutput::StaticStruct();
+			}
+
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Bottom");
+				Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanMeshPartOutput::StaticStruct();
+			}
+
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Shoes");
+				Slot.SupportedPrincipalAssetTypes.Add(USkeletalMesh::StaticClass());
+				Slot.BuildOutputStruct = FMetaHumanMeshPartOutput::StaticStruct();
+			}
 		}
 
-		{
-			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Bottom Garment");
-			Slot.SupportedPrincipalAssetTypes.Add(UChaosClothAssetBase::StaticClass());
-			Slot.TargetSlot = "Outfits";
-		}
-
+		// Character
 		{
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Character);
 			Slot.SupportedPrincipalAssetTypes.Add(UMetaHumanCharacter::StaticClass());
@@ -105,27 +134,65 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	FMetaHumanDefaultAssemblyOutput& AssemblyStruct = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanDefaultAssemblyOutput>();
 
 	// Retrieves the mesh assigned to the given slot and sets it to the given member of the assembly output
-	auto AssembleMeshPart = [&BuildOutput, &SlotSelections](
+	auto AssembleMeshPart = [Collection, &BuildOutput, &SlotSelections, OuterForGeneratedObjects, &AssemblyStruct, &AssemblyOutput](
 		const FName SlotName,
-		TObjectPtr<USkeletalMesh> FMetaHumanDefaultAssemblyOutput::* AssemblyOutputMember,
-		FMetaHumanDefaultAssemblyOutput& AssemblyOutput)
+		FMetaHumanSkeletalMeshPipelineAssemblyOutput FMetaHumanDefaultAssemblyOutput::* AssemblyOutputMember)
 	{
 		FMetaHumanPaletteItemKey ItemKey;
 		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
 		{
-			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(ItemKey));
+			const FMetaHumanPaletteItemPath ItemPath(ItemKey);
+			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(ItemPath);
 
-			if (BuildOutputForSlot
-				&& BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanMeshPartOutput>())
+			if (!BuildOutputForSlot)
 			{
-				AssemblyOutput.*AssemblyOutputMember = BuildOutputForSlot->BuiltData.BuildOutput.Get<FMetaHumanMeshPartOutput>().Mesh;
+				return;
+			}
+
+			if (const FMetaHumanMeshPartOutput* MeshPartOutput = BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanMeshPartOutput>())
+			{
+				if (!MeshPartOutput->Mesh)
+				{
+					return;
+				}
+
+				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+				if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
+				{
+					ItemPipeline = GetDefault<UMetaHumanSkeletalMeshPipeline>();
+				}
+
+				FInstancedStruct ItemAssemblyInput;
+				FMetaHumanSkeletalMeshPipelineAssemblyInput& SkeletalMeshAssemblyInput = ItemAssemblyInput.InitializeAs<FMetaHumanSkeletalMeshPipelineAssemblyInput>();
+				SkeletalMeshAssemblyInput.TargetMesh = MeshPartOutput->Mesh;
+
+				// TODO: Check that slot and item struct types match
+
+				FMetaHumanAssemblyOutput ItemAssemblyOutput;
+				ItemPipeline->AssembleItemSynchronous(
+					ItemPath,
+					// Sub-item selections not supported yet
+					TArray<FMetaHumanPipelineSlotSelectionData>(),
+					BuildOutputForSlot->BuiltData.BuildOutput,
+					ItemAssemblyInput,
+					OuterForGeneratedObjects,
+					ItemAssemblyOutput);
+
+
+				if (const FMetaHumanSkeletalMeshPipelineAssemblyOutput* SkeletalMeshAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanSkeletalMeshPipelineAssemblyOutput>())
+				{
+					AssemblyOutput.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
+					AssemblyOutput.InstanceParameters.Append(MoveTemp(ItemAssemblyOutput.InstanceParameters));
+
+					AssemblyStruct.*AssemblyOutputMember = *SkeletalMeshAssemblyOutput;
+				}
 			}
 		}
 	};
 
-	AssembleMeshPart(TEXT("Top"), &FMetaHumanDefaultAssemblyOutput::TopMesh, AssemblyStruct);
-	AssembleMeshPart(TEXT("Bottom"), &FMetaHumanDefaultAssemblyOutput::BottomMesh, AssemblyStruct);
-	AssembleMeshPart(TEXT("Shoes"), &FMetaHumanDefaultAssemblyOutput::ShoesMesh, AssemblyStruct);
+	AssembleMeshPart(TEXT("Top"), &FMetaHumanDefaultAssemblyOutput::Top);
+	AssembleMeshPart(TEXT("Bottom"), &FMetaHumanDefaultAssemblyOutput::Bottom);
+	AssembleMeshPart(TEXT("Shoes"), &FMetaHumanDefaultAssemblyOutput::Shoes);
 
 	// Character slot
 	FMetaHumanPaletteItemKey SelectedCharacterItem;

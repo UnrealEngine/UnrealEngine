@@ -64,31 +64,6 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeIndividualAssets
 };
 
 UENUM()
-enum class EMetaHumanCharacterGroomSlotType : uint8
-{
-	Hair = 0,
-	Eyebrows,
-	Beard,
-	Mustache,
-	Eyelashes,
-	Peachfuzz,
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EMetaHumanCharacterGroomSlotType, EMetaHumanCharacterGroomSlotType::Count);
-
-UENUM()
-enum class EMetaHumanCharacterOutfitClothingSlotType : uint8
-{
-	TopGarment = 0 UMETA(DisplayName = "Top Garment"),
-	BottomGarment UMETA(DisplayName = "Bottom Garment"),
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EMetaHumanCharacterOutfitClothingSlotType, EMetaHumanCharacterOutfitClothingSlotType::Count);
-
-
-UENUM()
 enum class EMetaHumanCharacterTemplateType : uint8
 {
 	MetaHuman,

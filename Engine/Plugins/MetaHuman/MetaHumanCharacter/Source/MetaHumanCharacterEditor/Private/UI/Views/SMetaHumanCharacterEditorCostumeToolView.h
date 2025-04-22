@@ -43,17 +43,23 @@ private:
 	/** Creates the section widget for showing the Outfit Clothing properties. */
 	TSharedRef<SWidget> CreateCostumeToolViewOutfitClothingSection();
 
+	/** Creates the section widget for showing the Skeletal Mesh properties. */
+	TSharedRef<SWidget> CreateCostumeToolViewSkeletalMeshSection();
+
 	/** Makes the costume item boxes content, based on the current wardrobe selection. */
 	void MakeCostumeItemsBoxes();
 
 	/** Gets the visibility of the warning panel */
 	EVisibility GetWarningVisibility() const;
 
-	/** Gets the visibility of the grooms continer box. */
+	/** Gets the visibility of the grooms container box. */
 	EVisibility GetGroomsBoxVisibility() const;
 
-	/** Gets the visibility of the outfit clothing continer box. */
+	/** Gets the visibility of the outfit clothing container box. */
 	EVisibility GetOutfitClothingBoxVisibility() const;
+
+	/** Gets the visibility of the skeletal mesh container box. */
+	EVisibility GetSkeletalMeshBoxVisibility() const;
 
 	/** True if the given name is one of the given enum's values. */
 	bool IsNameEnumValue(UEnum* EnumPtr, const FName& NameToCheck) const;
@@ -63,4 +69,7 @@ private:
 
 	/** Reference to the container box for outfit clothing. */
 	TSharedPtr<SVerticalBox> OutfitClothingBox;
+
+	/** Reference to the container box for skeletal meshes. */
+	TSharedPtr<SVerticalBox> SkeletalMeshesBox;
 };

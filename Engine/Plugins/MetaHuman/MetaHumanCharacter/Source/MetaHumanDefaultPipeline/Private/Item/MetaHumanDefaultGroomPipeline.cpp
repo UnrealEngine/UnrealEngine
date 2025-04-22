@@ -138,9 +138,9 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 			continue;
 		}
 
-		FMetaHumanGroomMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
+		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 		Param.InstanceParameterName = Property->GetFName();
-		Param.MaterialSlot = MaterialSlot;
+		Param.SlotName = MaterialSlot;
 		Param.MaterialParameter.Name = FName(MaterialParamName);
 		Param.ParameterType = PropertyToParameterType(Property);
 		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
@@ -150,9 +150,9 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 	if (FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ThisClass, HighlightsRootDistance)))
 	{
 		// TODO: Hide in UI
-		FMetaHumanGroomMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
+		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 		Param.InstanceParameterName = Property->GetFName();
-		Param.MaterialSlot = MaterialSlot;
+		Param.SlotName = MaterialSlot;
 		Param.MaterialParameter.Name = FName(Property->GetMetaData(MetaDataKey::MaterialParamName));
 		Param.ParameterType = PropertyToParameterType(Property);
 		Param.PropertyMetadata = CopyMetadataFromProperty(Property);
@@ -162,9 +162,9 @@ void UMetaHumanDefaultGroomPipeline::UpdateParameters()
 	if (FProperty* Property = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ThisClass, HighlightsMask)))
 	{
 		// TODO: Hide in UI
-		FMetaHumanGroomMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
+		FMetaHumanMaterialParameter& Param = RuntimeMaterialParameters.AddDefaulted_GetRef();
 		Param.InstanceParameterName = Property->GetFName();
-		Param.MaterialSlot = MaterialSlot;
+		Param.SlotName = MaterialSlot;
 		Param.MaterialParameter.Name = FName(Property->GetMetaData(MetaDataKey::MaterialParamName));
 		Param.ParameterType = PropertyToParameterType(Property);
 		Param.PropertyMetadata = CopyMetadataFromProperty(Property);

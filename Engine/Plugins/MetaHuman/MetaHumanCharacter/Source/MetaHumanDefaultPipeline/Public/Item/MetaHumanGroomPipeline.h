@@ -5,7 +5,7 @@
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
 
-#include "MaterialTypes.h"
+#include "Item/MetaHumanMaterialPipelineCommon.h"
 
 #include "MetaHumanGroomPipeline.generated.h"
 
@@ -58,46 +58,6 @@ public:
 	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> MaterialSlotToMaterialInstance;
 };
 
-
-// Material parameters that can be changed at runtime
-//
-// A subset of EMaterialParameterType
-UENUM()
-enum class EMetaHumanRuntimeMaterialParameterType
-{
-	Toggle,
-	Scalar,
-	Vector,
-	DoubleVector,
-	Texture,
-	TextureCollection,
-	Font,
-	RuntimeVirtualTexture,
-	SparseVolumeTexture
-};
-
-USTRUCT()
-struct FMetaHumanGroomMaterialParameter
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FName InstanceParameterName;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FName MaterialSlot;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	FMaterialParameterInfo MaterialParameter;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	EMetaHumanRuntimeMaterialParameterType ParameterType;
-
-	UPROPERTY(EditAnywhere, Category = "Material")
-	TMap<FName, FString> PropertyMetadata;
-};
-
 UCLASS(Blueprintable, EditInlineNew)
 class METAHUMANDEFAULTPIPELINE_API UMetaHumanGroomPipeline : public UMetaHumanItemPipeline
 {
@@ -131,7 +91,7 @@ public:
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
-	TArray<FMetaHumanGroomMaterialParameter> RuntimeMaterialParameters;
+	TArray<FMetaHumanMaterialParameter> RuntimeMaterialParameters;
 
 private:
 #if WITH_EDITOR
