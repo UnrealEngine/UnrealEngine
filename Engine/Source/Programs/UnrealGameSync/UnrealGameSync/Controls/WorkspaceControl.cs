@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -18,7 +19,9 @@ using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
 using EpicGames.Core;
 using EpicGames.Horde;
+using EpicGames.OIDC;
 using EpicGames.Perforce;
+using EpicGames.ProjectStore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -328,6 +331,24 @@ namespace UnrealGameSync
 				}
 			}
 
+			if (projectConfigFile != null)
+			{
+				string? cloudHost = projectConfigFile.GetValue("CloudStorage.Host", null);
+				string? cloudNamespace = projectConfigFile.GetValue("CloudStorage.Namespace", null);
+
+				if (cloudHost != null && cloudNamespace != null && ProjectInfo.StreamName != null)
+				{
+					UpdateImportSnapshotDropdown(cloudHost, cloudNamespace, ProjectInfo.StreamName, ProjectInfo.LocalFileName.GetFileNameWithoutAnyExtensions());
+					_settings.SnapshotHost = cloudHost;
+					_settings.SnapshotNamespace = cloudNamespace;
+				}
+				else
+				{
+					OptionsContextMenu_ImportSnapshots.Enabled = false;
+					_logger.LogWarning("Unable to determine cloud host and namespace from project's UnrealGameSync.ini. Specify Host=<host> and Namespace=<namespace> in the [CloudStorage] section of your UnrealGameSync.ini to enable snapshot import.");					
+				}
+			}
+
 			DesiredTaskbarState = Tuple.Create(TaskbarState.NoProgress, 0.0f);
 
 			System.Reflection.PropertyInfo doubleBufferedProperty = typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
@@ -448,6 +469,11 @@ namespace UnrealGameSync
 			}
 
 			_owner.ToolUpdateMonitor.OnChange += UpdateStatusPanel_CrossThread;
+			FilterContextMenu_Author_Name.Text = AuthorFilterPlaceholderText;
+
+			FilterContextMenu_Author_Name.TextBox.GotFocus += new System.EventHandler(FilterContextMenu_Author_Name_GotFocus);
+			FilterContextMenu_Author_Name.TextBox.LostFocus += new System.EventHandler(FilterContextMenu_Author_Name_LostFocus);
+			FilterContextMenu_Author_Name.TextBox.TextChanged += new System.EventHandler(FilterContextMenu_Author_Name_Changed);
 		}
 
 		public void IssueMonitor_OnIssuesChangedAsync()
@@ -933,6 +959,24 @@ namespace UnrealGameSync
 		void StartSync(int changeNumber, bool syncOnly, WorkspaceUpdateCallback? callback, bool skipKnownChangeLists)
 		{
 			WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives;
+
+			_settings.Snapshots.Clear();
+
+			foreach (ToolStripMenuItem menuItem in OptionsContextMenu_ImportSnapshots.DropDownItems)
+			{
+				if (menuItem.Checked)
+				{
+					if (menuItem.Tag is SnapshotSettings settings)
+					{
+						_settings.Snapshots.Add(settings);
+					}
+				}
+			}
+
+			if (_settings.Snapshots.Count > 0)
+			{
+				options |= WorkspaceUpdateOptions.ImportSnapshots;
+			}
 			
 			if (_settings.SyncOptions.UseFastSync is true)
 			{
@@ -1029,6 +1073,14 @@ namespace UnrealGameSync
 					}
 				}
 			}
+
+			if (options.HasFlag(WorkspaceUpdateOptions.ImportSnapshots))
+			{
+				context.Snapshots.AddRange(_settings.Snapshots);
+				context.SnapshotHost = _settings.SnapshotHost;
+				context.SnapshotNamespace = _settings.SnapshotNamespace;
+			}
+
 			StartWorkspaceUpdate(context, callback);
 		}
 
@@ -5127,6 +5179,72 @@ namespace UnrealGameSync
 			}
 		}
 
+		private void UpdateImportSnapshotDropdown(string host, string ns, string branch, string project, bool allowInteractiveLogin = false)
+		{
+			OptionsContextMenu_ImportSnapshots.DropDownItems.Clear();
+
+			try
+			{
+				Task<UnrealCloudDDCBuildIndex> buildIndexTask = Task.Run(() => UnrealCloudDDCBuildIndex.CreateBuildIndexAsync(host, ns, (app, cmdline) => { }, allowInteractiveLogin));
+				buildIndexTask.Wait();
+
+				if (!buildIndexTask.IsCompletedSuccessfully)
+				{
+					OptionsContextMenu_ImportSnapshots.DropDownItems.Add(new ToolStripMenuItem("Unable to determine valid platforms for snapshot import"));
+					return;
+				}
+
+				UnrealCloudDDCBuildIndex buildIndex = buildIndexTask.Result;
+				List<string> cookPlatforms = buildIndex.GetAvailablePlatforms(branch, project);
+
+				foreach (string cookPlatform in cookPlatforms)
+				{
+					string runtime = cookPlatform.EndsWith("client", StringComparison.OrdinalIgnoreCase) ? "client"
+						: cookPlatform.EndsWith("server", StringComparison.OrdinalIgnoreCase) ? "server"
+						: "game";
+
+					string platform = cookPlatform.Replace(runtime, "", StringComparison.OrdinalIgnoreCase);
+
+					TextInfo textInfo = new CultureInfo("en-US").TextInfo;
+
+					ToolStripMenuItem item = new ToolStripMenuItem(textInfo.ToTitleCase(platform + " " + runtime));
+					item.Enabled = true;
+					item.CheckOnClick = true;
+					item.Tag = new SnapshotSettings { Platform = platform, Runtime = runtime };
+
+					OptionsContextMenu_ImportSnapshots.DropDown.Closing += (sender, eventArgs) =>
+					{
+						ToolStripDropDown dropDown = (ToolStripDropDown)sender!;
+						Point p = dropDown.PointToClient(Control.MousePosition);
+						if (dropDown.DisplayRectangle.Contains(p))
+						{
+							eventArgs.Cancel = true;
+						}
+					};
+
+					OptionsContextMenu_ImportSnapshots.DropDownItems.Add(item);
+				}
+			}
+			catch (AggregateException e)
+			{
+				if (e.GetBaseException() is NotLoggedInException)
+				{
+					ToolStripMenuItem item = new ToolStripMenuItem("Populate available platforms");
+					item.Enabled = true;
+					item.Click += (sender, eventArgs) =>
+					{
+						UpdateImportSnapshotDropdown(host, ns, branch, project, true);
+					};
+
+					OptionsContextMenu_ImportSnapshots.DropDownItems.Add(item);
+				}
+				else
+				{
+					throw;
+				}
+			}
+		}
+
 		private void BuildList_FontChanged(object? sender, EventArgs e)
 		{
 			_buildFont?.Dispose();
@@ -7028,7 +7146,7 @@ namespace UnrealGameSync
 		/// </summary>
 		/// <param name="sender"></param>
 		/// <param name="e"></param>
-		private void FilterContextMenu_Author_Name_GotFocus(object sender, EventArgs e)
+		private void FilterContextMenu_Author_Name_GotFocus(object? sender, EventArgs e)
 		{
 			if (FilterContextMenu_Author_Name.Text == AuthorFilterPlaceholderText)
 			{
@@ -7044,7 +7162,7 @@ namespace UnrealGameSync
 		/// </summary>
 		/// <param name="sender"></param>
 		/// <param name="e"></param>
-		private void FilterContextMenu_Author_Name_LostFocus(object sender, EventArgs e)
+		private void FilterContextMenu_Author_Name_LostFocus(object? sender, EventArgs e)
 		{
 			if (String.IsNullOrEmpty(FilterContextMenu_Author_Name.Text))
 			{
@@ -7060,7 +7178,7 @@ namespace UnrealGameSync
 		/// </summary>
 		/// <param name="sender"></param>
 		/// <param name="e"></param>
-		private void FilterContextMenu_Author_Name_Changed(object sender, EventArgs e)
+		private void FilterContextMenu_Author_Name_Changed(object? sender, EventArgs e)
 		{
 			_authorFilterText = FilterContextMenu_Author_Name.Text;
 			if (!String.IsNullOrWhiteSpace(_authorFilterText) && _authorFilterText != AuthorFilterPlaceholderText)

@@ -245,6 +245,12 @@ namespace UnrealGameSync
 		}
 	}
 
+	public class SnapshotSettings
+	{
+		public string Runtime { get; set;  } = "";
+		public string Platform { get; set; } = "";
+	}
+
 	public class UserSelectedProjectSettings
 	{
 		public string? ServerAndPort { get; set; }
@@ -562,6 +568,10 @@ namespace UnrealGameSync
 
 		// Precompiled binaries
 		public List<ArchiveSettings> Archives { get; init; } = new List<ArchiveSettings>();
+
+		public List<SnapshotSettings> Snapshots { get; init; } = new List<SnapshotSettings>();
+		public string SnapshotHost { get; set; } = "";
+		public string SnapshotNamespace { get; set; } = "";
 
 		// OIDC Settings
 		public Dictionary<string, string> ProviderToRefreshTokens { get; init; } = new Dictionary<string, string>();

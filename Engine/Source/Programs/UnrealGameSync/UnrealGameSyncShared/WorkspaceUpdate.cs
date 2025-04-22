@@ -15,7 +15,10 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.OIDC;
 using EpicGames.Perforce;
+using EpicGames.ProjectStore;
+using Google.Protobuf.WellKnownTypes;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
@@ -41,7 +44,8 @@ namespace UnrealGameSync
 		Clobber = 0x8000,
 		Refilter = 0x10000,
 		UprojectSpecificSolution = 0x20000,
-		FastSync = 0x40000
+		FastSync = 0x40000,
+		ImportSnapshots = 0x80000
 	}
 
 	public enum WorkspaceUpdateResult
@@ -106,6 +110,9 @@ namespace UnrealGameSync
 		public Dictionary<string, string> AdditionalVariables { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		public PerforceSyncOptions? PerforceSyncOptions { get; set; }
 		public List<HaveRecord> HaveFiles { get; } = new List<HaveRecord>(); // Cached when sync filter has changed
+		public List<SnapshotSettings> Snapshots {  get; } = new List<SnapshotSettings>();
+		public string SnapshotHost { get; set; } = "";
+		public string SnapshotNamespace { get; set; } = "";
 
 		// May be updated during sync
 		public ConfigFile? ProjectConfigFile { get; set; }
@@ -1384,6 +1391,57 @@ namespace UnrealGameSync
 
 					// Add the finish time
 					times.Add(new Tuple<string, TimeSpan>("Archive", stopwatch.Stop("Success")));
+				}
+			}
+
+			if (Context.Options.HasFlag(WorkspaceUpdateOptions.ImportSnapshots))
+			{
+				if (project.ProjectDir == null)
+				{
+					logger.LogWarning("Unable to determine project directory to use for snapshot import - snapshot import will be skipped");
+				}
+				else if (project.StreamName == null)
+				{
+					logger.LogWarning("Unable to determine stream to use for snapshot import - snapshot import will be skipped");
+				}
+				else
+				{
+					using (TelemetryStopwatch stopwatch = new TelemetryStopwatch("Workspace_ImportSnapshots", project.TelemetryProjectIdentifier))
+					{
+						stopwatch.AddData(new { MachineName = System.Net.Dns.GetHostName(), DomainName = Environment.UserDomainName, ServerAndPort = perforce.Settings.ServerAndPort, ClientName = perforce.Settings.ClientName, UserName = perforce.Settings.UserName });
+						List<Task<int>> snapshotTasks = new List<Task<int>>();
+
+						Action<string, string> runApp = (string app, string cmdLine) =>
+						{
+							logger.LogInformation("zen> Running Zen command {App} {CommandLine}", app, cmdLine);
+							snapshotTasks.Add(ExecuteShellCommandAsync(app + " " + cmdLine, line => ProcessOutput(line, "zen> ", Progress, logger), cancellationToken));
+						};
+
+						try
+						{
+							BuildIndex buildIndex = await UnrealCloudDDCBuildIndex.CreateBuildIndexAsync(Context.SnapshotHost, Context.SnapshotNamespace, (string app, string cmdLine) => runApp(app, cmdLine), true);
+							DirectoryReference cookedPlatformDir = DirectoryReference.Combine(project.EngineDir, "Saved", "Cooked", "{Platform}");
+
+							foreach (SnapshotSettings snapshot in Context.Snapshots)
+							{
+								Build build = buildIndex.GetBuild(project.StreamName, project.LocalFileName.GetFileNameWithoutAnyExtensions(), snapshot.Platform, snapshot.Runtime, Context.ChangeNumber, true);
+								if (build.GetChangelist() != Context.ChangeNumber)
+								{
+									logger.LogWarning("No exact match found for target changelist {}. Closest changelist found was {}. You may require an incremental cook for this snapshot to function properly.", Context.ChangeNumber, build.GetChangelist());
+								}
+
+								build.Import(project.LocalFileName, cookedPlatformDir, false, false);
+							}
+
+							await Task.WhenAll(snapshotTasks);
+
+							times.Add(new Tuple<string, TimeSpan>("ImportSnapshots", stopwatch.Stop("Success")));
+						}
+						catch (BuildIndexException e)
+						{
+							logger.LogWarning("Failed to import snapshots: {}", e.Message);
+						}
+					}
 				}
 			}
 

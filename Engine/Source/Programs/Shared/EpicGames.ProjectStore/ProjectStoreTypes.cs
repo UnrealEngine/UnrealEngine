@@ -15,6 +15,9 @@ using System.Text;
 using EpicGames.Core;
 using EpicGames.Horde;
 using UnrealBuildBase;
+using EpicGames.OIDC;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 
 namespace EpicGames.ProjectStore
 {
@@ -152,6 +155,11 @@ namespace EpicGames.ProjectStore
 		/// <param name="forceImport"></param>
 		/// <param name="asyncImport"></param>
 		public abstract void Import(FileReference projectFile, DirectoryReference platformCookedDirectory, bool forceImport, bool asyncImport);
+
+		/// <summary>
+		/// Returns the changelist associated with this snapshot.
+		/// </summary>
+		public abstract int GetChangelist();
 
 		private static string[] GetHostAddresses()
 		{
@@ -356,6 +364,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		private readonly SnapshotDescriptorCollection _snapshotDescriptors = new SnapshotDescriptorCollection();
+		private readonly int _changelist;
 
 		private void LoadSnapshotDescriptors(string snapshotDescriptorJSON)
 		{
@@ -372,10 +381,12 @@ namespace EpicGames.ProjectStore
 		/// Constructs a fileshare build using a JSON string
 		/// </summary>
 		/// <param name="snapshotDescriptorJSON"></param>
+		/// <param name="changelist">The changelist associated with this build.</param>
 		/// <param name="runApp">A delegate to use to run command-line apps.</param>
-		public FileshareBuild(string snapshotDescriptorJSON, RunAppDelegate runApp)
+		public FileshareBuild(string snapshotDescriptorJSON, int changelist, RunAppDelegate runApp)
 			: base(runApp)
 		{
+			_changelist = changelist;
 			LoadSnapshotDescriptors(snapshotDescriptorJSON);
 		}
 
@@ -383,10 +394,12 @@ namespace EpicGames.ProjectStore
 		/// Constructs a fileshare build using a snapshot descriptor from a network fileshare.
 		/// </summary>
 		/// <param name="snapshotDescriptor"></param>
+		/// <param name="changelist">The changelist associated with this build.</param>
 		/// <param name="runApp">A delegate to use to run command-line apps.</param>
-		public FileshareBuild(FileReference snapshotDescriptor, RunAppDelegate runApp)
+		public FileshareBuild(FileReference snapshotDescriptor, int changelist, RunAppDelegate runApp)
 			: base(runApp)
 		{
+			_changelist = changelist;
 			string data = FileReference.ReadAllText(snapshotDescriptor);
 			LoadSnapshotDescriptors(data);
 		}
@@ -451,6 +464,12 @@ namespace EpicGames.ProjectStore
 				_runApp(zenExe.FullName, oplogCreateCommandLine.ToString());
 				_runApp(zenExe.FullName, oplogImportCommandLine.ToString());
 			}
+		}
+
+		/// <inheritdoc/>
+		public override int GetChangelist()
+		{
+			return _changelist;
 		}
 	}
 
@@ -520,6 +539,12 @@ namespace EpicGames.ProjectStore
 			FileReference zenExe = GetZenExecutable();
 			_runApp(zenExe.FullName, oplogCreateCommandLine.ToString());
 			_runApp(zenExe.FullName, oplogImportCommandLine.ToString());
+		}
+
+		/// <inheritdoc/>
+		public override int GetChangelist()
+		{
+			return _buildData.Metadata.Changelist;
 		}
 	}
 
@@ -668,7 +693,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			DirectoryReference buildDir = DirectoryReference.Combine(buildsDir, changelist.ToString());
-			return new FileshareBuild(DirectoryReference.EnumerateFiles(buildDir).First(), _runApp);
+			return new FileshareBuild(DirectoryReference.EnumerateFiles(buildDir).First(), foundChangelist, _runApp);
 		}
 	}
 
@@ -740,6 +765,7 @@ namespace EpicGames.ProjectStore
 
 		/// <summary>
 		/// Constructs an Unreal Cloud build index that will search the given Unreal Cloud host and namespace.
+		/// Uses OidcToken.exe to perform authorization with the host.
 		/// </summary>
 		/// <param name="host">The Unreal Cloud host to search.</param>
 		/// <param name="ns">The Unreal Cloud namespace to search.</param>
@@ -751,6 +777,63 @@ namespace EpicGames.ProjectStore
 			_host = host;
 			_namespace = ns;
 			_accessToken = GetAccessToken(cloudAuthServiceName);
+		}
+
+		/// <summary>
+		/// Creates an Unreal Cloud build index that will search the given Unreal Cloud host and namespace,
+		/// using an existing OidcTokenInfo from OidcTokenManager.
+		/// </summary>
+		/// <param name="host">The Unreal CLoud host to search.</param>
+		/// <param name="ns">The Unreal Cloud namespace to search.</param>
+		/// <param name="accessTokenInfo"></param>
+		/// <param name="runApp">A delegate used to run command-line apps.</param>
+		public UnrealCloudDDCBuildIndex(string host, string ns, OidcTokenInfo accessTokenInfo, RunAppDelegate runApp)
+			: base(runApp)
+		{
+			_host = host;
+			_namespace = ns;
+			_accessToken = accessTokenInfo.AccessToken!;
+		}
+
+		/// <summary>
+		/// Creates an Unreal Cloud build index asynchronously using remote auth configuration provided by a given host.
+		/// </summary>
+		/// <param name="host">The Unreal CLoud host to search.</param>
+		/// <param name="ns">The Unreal Cloud namespace to search.</param>
+		/// <param name="runApp">A delegate used to run command-line apps.</param>
+		/// <param name="allowInteractiveLogin">Whether we should allow an interactive login or raise NotLoggedInException.</param>
+		/// <returns>A task that can be awaited to get the authorized Unreal Cloud build index.</returns>
+		/// <exception cref="BuildIndexException">Raised if we fail to determine the auth provider from the host.</exception>
+		/// <exception cref="NotLoggedInException">Raised if we require interactive login and allowInteractiveLogin is false..</exception>
+		public static async Task<UnrealCloudDDCBuildIndex> CreateBuildIndexAsync(string host, string ns, RunAppDelegate runApp, bool allowInteractiveLogin = false)
+		{
+			ClientAuthConfigurationV1? authConfig = await ProviderConfigurationFactory.ReadRemoteAuthConfigurationAsync(new Uri(host), ProviderConfigurationFactory.DefaultEncryptionKey);
+			if (authConfig?.DefaultProvider == null)
+			{
+				throw new BuildIndexException(String.Format("Failed to determine default auth provider from {0}", host));
+			}
+
+			IConfiguration config = ProviderConfigurationFactory.BindOptions(authConfig);
+			using (ITokenStore tokenStore = TokenStoreFactory.CreateTokenStore())
+			{ 
+				OidcTokenManager tokenManager = OidcTokenManager.CreateTokenManager(config, tokenStore);
+
+				try
+				{
+					OidcTokenInfo tokenInfo = await tokenManager.GetAccessToken(authConfig.DefaultProvider);
+					return new UnrealCloudDDCBuildIndex(host, ns, tokenInfo, runApp);
+				}
+				catch (NotLoggedInException)
+				{
+					if (!allowInteractiveLogin)
+					{
+						throw;
+					}
+
+					OidcTokenInfo tokenInfo = await tokenManager.LoginAsync(authConfig.DefaultProvider);
+					return new UnrealCloudDDCBuildIndex(host, ns, tokenInfo, runApp);
+				}
+			}
 		}
 
 		class AccessTokenOutput
@@ -796,6 +879,11 @@ namespace EpicGames.ProjectStore
 			public bool PartialResult { get; set; }
 		}
 
+		class QueryBucketsResponse
+		{
+			public List<string> Buckets { get; set; } = new List<string>();
+		}
+
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1308", Justification = "We know the provided strings are safe to lowercase using ToLowerInvariant()")]
 		private static string GetBucket(string project, string branch, string platform, string runtime)
 		{
@@ -820,6 +908,62 @@ namespace EpicGames.ProjectStore
 			}
 
 			return String.Format("{0}.oplog.{1}.{2}",  project, branch, platform);
+		}
+
+		/// <summary>
+		/// Gets a list of the available platforms this build index can find for a given branch and project.
+		/// </summary>
+		/// <param name="branch">The branch to search for.</param>
+		/// <param name="project">The project to search for.</param>
+		/// <returns></returns>
+		/// <exception cref="BuildIndexException">Raised on request failure or unexpected response format.</exception>
+		public List<string> GetAvailablePlatforms(string branch, string project)
+		{
+			Uri uri = new Uri(String.Format("{0}/api/v2/builds/{1}", _host, _namespace));
+
+			HttpResponseMessage response;
+			using (HttpClient client = new HttpClient())
+			{
+				using (HttpRequestMessage request = new HttpRequestMessage())
+				{
+					request.Method = HttpMethod.Get;
+					request.RequestUri = uri;
+					request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+
+					response = client.Send(request);
+				}
+			}
+
+			string body;
+			using (StreamReader reader = new StreamReader(response.Content.ReadAsStream()))
+			{
+				body = reader.ReadToEnd();
+			}
+
+			if (!response.IsSuccessStatusCode)
+			{
+				throw new BuildIndexException(String.Format("Failed to query builds: {0} ({1})", response.ReasonPhrase, body));
+			}
+
+			QueryBucketsResponse? buckets = JsonSerializer.Deserialize<QueryBucketsResponse>(body, Build.GetDefaultJsonSerializerOptions());
+			if (buckets == null)
+			{
+				throw new BuildIndexException("Failed to deserialize bucket info returned from Unreal Cloud");
+			}
+
+			branch = StringId.Sanitize(branch).ToString();
+			// Bucket format for snapshot buckets is <project>.oplog.<branch>.<platform>.
+			// Find buckets matching the format, with the specified project and branch,
+			// then return the associated platform.
+			return buckets.Buckets
+				.Select(b => b.Split("."))
+				.Where(b =>
+					b.Length == 4
+					&& b[0].Equals(project, StringComparison.OrdinalIgnoreCase)
+					&& b[1].Equals("oplog", StringComparison.OrdinalIgnoreCase)
+					&& b[2].Equals(branch, StringComparison.OrdinalIgnoreCase))
+				.Select(b => b[3].ToLower())
+				.ToList();
 		}
 
 		private List<UnrealCloudDDCBuildData> QueryBuilds(string branch, string project, string platform, string runtime, int changelist = 0)
