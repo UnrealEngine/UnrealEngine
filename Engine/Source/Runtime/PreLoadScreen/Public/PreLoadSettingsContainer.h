@@ -5,10 +5,12 @@
 #include "CoreMinimal.h"
 #include "RenderDeferredCleanup.h"
 #include "UObject/GCObject.h"
+#include "Tasks/Task.h"
 
 struct FSlateDynamicImageBrush;
 struct FCompositeFont;
 struct FStandaloneCompositeFont;
+
 
 //This is a helper class that we use to hold values we parse from the .ini. Clean way to access things like dynamic image brushes / fonts / etc used in our UI that
 //we want to be somewhat data driven but we can't rely on UObject support to implement(as the PreLoad stuff happens too early for UObject support)
@@ -67,6 +69,16 @@ public:
 	{
 	public:
 		TArray<FCustomBrushDefine> CustomBrushDefinesToLoad;
+	};
+
+	//Pre-load image bytes
+	struct FPreLoadImage
+	{
+		int32 SizeX = 0;
+		int32 SizeY = 0;
+		TArray<uint8> RawData;
+
+		FName FilePath;
 	};
 
 public:
@@ -153,11 +165,15 @@ public:
     
 	FName GetCurrentLoadGrouping() const { return CurrentLoadGroup; }
 	PRELOADSCREEN_API void LoadGrouping(FName Identifier);
+	PRELOADSCREEN_API void BeginAsyncLoadCustomBrushImages();
 	PRELOADSCREEN_API void PerformInitialAssetLoad();
 
     //Helper function that takes in a file path and tries to reconsile it to be Plugin Specific if applicable.
     //Ensures if file is not found in either Plugin's content dir or the original path
     PRELOADSCREEN_API virtual FString ConvertIfPluginRelativeContentPath(const FString& FilePath);
+
+    // Helper function to search plugin names case insensitively to find the content directory
+	static TOptional<FString> FindPluginContentDirIgnoreCase(const FString& PluginName);
 
 protected:
 
@@ -179,6 +195,8 @@ protected:
     TMap<FName, FScreenGroupingBase> ScreenGroupings;
 
 	TMap<FName, FCustomBrushLoadingGroup> BrushLoadingGroups;
+
+	UE::Tasks::TTask<TArray<FPreLoadImage>> PreloadImagesTask;
 
     //This string is used to make file paths relative to a particular Plugin's content directory when parsing file paths.
     FString PluginContentDir;

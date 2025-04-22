@@ -21,6 +21,7 @@ public class PreLoadScreen : ModuleRules
 					"InputCore",
 					"RenderCore",
 					"CoreUObject",
+					"ImageCore",
 					"RHI",
 					"Slate",
 					"SlateCore",

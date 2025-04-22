@@ -7,13 +7,35 @@
 #include "Fonts/UnicodeBlockRange.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "ImageUtils.h"
+#include "IImageWrapperModule.h"
+#include "Interfaces/IPluginManager.h"
 
 #include "Internationalization/Culture.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPreLoadSettingsContainer, Log, All);
 
 FString FPreLoadSettingsContainerBase::UseSystemFontOverride = TEXT("SYSTEM");
 FString FPreLoadSettingsContainerBase::DefaultInitialLoadingGroupIdentifier = TEXT("InitialLoad");
 FPreLoadSettingsContainerBase* FPreLoadSettingsContainerBase::Instance = nullptr;
+
+TOptional<FString> FPreLoadSettingsContainerBase::FindPluginContentDirIgnoreCase(const FString& PluginName)
+{
+    //Find plugin content path from name by going through enabled content plugins and see if one matches.
+    FString PluginContentDir;
+    for (TSharedRef<IPlugin> Plugin : IPluginManager::Get().GetEnabledPlugins())
+    {
+        if (Plugin->CanContainContent() && (Plugin->GetName().Equals(PluginName, ESearchCase::IgnoreCase)))
+        {
+            return Plugin->GetContentDir();
+        }
+    }
+
+    return {};
+}
 
 FPreLoadSettingsContainerBase::~FPreLoadSettingsContainerBase()
 {
@@ -214,11 +236,115 @@ void FPreLoadSettingsContainerBase::ParseScreenOrderConfigString(const FString& 
 
 void FPreLoadSettingsContainerBase::PerformInitialAssetLoad()
 {
+	if (PreloadImagesTask.IsValid())
+	{
+		PreloadImagesTask.Wait();
+		TArray<FPreLoadImage> PreloadImages = MoveTemp(PreloadImagesTask.GetResult());
+
+		for (FPreLoadImage& PreLoadImage : PreloadImages)
+		{
+			FSlateTextureDataRef TextureStorage = MakeShareable(
+				new FSlateTextureData(
+					PreLoadImage.SizeX,
+					PreLoadImage.SizeY,
+					GPixelFormats[PF_B8G8R8A8].BlockBytes,
+					MoveTemp(PreLoadImage.RawData)
+				)
+			);
+
+			FSlateApplication::Get().GetRenderer()->GenerateDynamicImageResource(PreLoadImage.FilePath, TextureStorage);
+		}
+	}
+
 	//Try and load the default initial loading group, but only if we know we have it to avoid triggering any ensures
 	FCustomBrushLoadingGroup* FoundDefaultLoadingGroup = BrushLoadingGroups.Find(*DefaultInitialLoadingGroupIdentifier);
 	if (FoundDefaultLoadingGroup != nullptr)
 	{
 		LoadGrouping(*DefaultInitialLoadingGroupIdentifier);
+	}
+}
+
+void FPreLoadSettingsContainerBase::BeginAsyncLoadCustomBrushImages()
+{	
+	TArray<FString> AsyncPreLoadScreenPlugins;
+	GConfig->GetArray(TEXT("PreLoadScreen.AsyncPreload"), TEXT("AsyncPreLoadScreenPlugins"), AsyncPreLoadScreenPlugins, GGameIni);
+
+	const FString UIConfigSection = TEXT("PreLoadScreen.UISettings");
+
+    // this is the same logic that happens in FPreLoadScreenBase::InitSettingsFromConfig
+    // to pre-parse the .ini files and start a background load job, so when the images are requested later they are already present.
+    //
+    // The pre-load screens themselves have a chicken and egg scenario where they need the window to create the slate renderer
+    // and they need the slate renderer to load the images.
+    // 
+    // So doing things here lets us cache the images outside of that
+
+	for (const FString& PluginName : AsyncPreLoadScreenPlugins)
+	{
+    	FConfigFile* Config = GConfig->FindConfigFileWithBaseName(*PluginName);	
+    	if (!Config)
+    	{
+    		UE_LOG(LogPreLoadSettingsContainer, Error, TEXT("Config file '%s' not found"), *PluginName);
+    		continue;
+    	}
+
+    	TOptional<FString> OptPluginContentDir = FindPluginContentDirIgnoreCase(PluginName);
+    	if (!OptPluginContentDir.IsSet())
+    	{
+	    	UE_LOG(LogPreLoadSettingsContainer, Error, TEXT("Plugin '%s' not found"), *PluginName)
+	    	continue;
+	    }
+
+	    // this must be set so the Parse* functions below function correctly
+	    SetPluginContentDir(*OptPluginContentDir);
+
+		TArray<FString> LoadingGroups;
+		Config->GetArray(*UIConfigSection, TEXT("LoadingGroups"), LoadingGroups);
+		ParseLoadingGroups(LoadingGroups);
+
+	    TArray<FString> CustomImageBrushes;
+        Config->GetArray(*UIConfigSection, TEXT("CustomImageBrushes"), CustomImageBrushes);
+        for (const FString& BrushConfigEntry : CustomImageBrushes)
+        {
+            ParseBrushConfigEntry(BrushConfigEntry);
+        } 
+	}
+
+	// ensure the module we need is present
+	FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
+
+	FCustomBrushLoadingGroup* FoundDefaultLoadingGroup = BrushLoadingGroups.Find(*DefaultInitialLoadingGroupIdentifier);
+	if (FoundDefaultLoadingGroup != nullptr)
+	{
+		// start this group loading as one job
+		PreloadImagesTask = UE::Tasks::Launch(TEXT("Async Preload Images"), [BrushesToLoad = FoundDefaultLoadingGroup->CustomBrushDefinesToLoad]() -> TArray<FPreLoadImage> {
+
+			SCOPED_BOOT_TIMING("FPreLoadSettingsContainerBase::LoadGrouping Async");
+
+			TArray<FPreLoadImage> Result;
+
+			for (const FCustomBrushDefine& BrushDefine : BrushesToLoad)
+			{
+				FImage Image;
+
+				if (!FImageUtils::LoadImage(*BrushDefine.FilePath, Image))
+				{
+					UE_LOG(LogPreLoadSettingsContainer, Log, TEXT("Could not load file for Slate resource: [%s] file: [%s]"), *BrushDefine.BrushIdentifier, *BrushDefine.FilePath );
+					Result.Pop();
+					continue;
+				}
+				Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+
+				FPreLoadImage& Texture = Result.Emplace_GetRef();
+
+				Texture.FilePath = *BrushDefine.FilePath;
+				Texture.RawData = TArray<uint8>(MoveTemp(Image.RawData));
+				Texture.SizeX = Image.SizeX;
+				Texture.SizeY = Image.SizeY;
+			}
+
+			return Result;
+		});
 	}
 }
 
