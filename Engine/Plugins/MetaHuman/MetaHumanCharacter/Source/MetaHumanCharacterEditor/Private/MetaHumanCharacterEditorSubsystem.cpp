@@ -958,7 +958,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		// Create a new face material set to be applied in the face mesh being built
 		FMetaHumanCharacterFaceMaterialSet FaceMaterialSet =
 		{
-			.Eyes = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyes, InOuterForGeneratedAssets),
+			.EyeLeft = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyeLeft, InOuterForGeneratedAssets),
+			.EyeRight = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyeRight, InOuterForGeneratedAssets),
 			.EyeShell = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyeShell, InOuterForGeneratedAssets),
 			.LacrimalFluid = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.LacrimalFluid, InOuterForGeneratedAssets),
 			.Teeth = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Teeth, InOuterForGeneratedAssets),
@@ -988,7 +989,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Eyelashes, TEXT("Face/Materials"), TEXT("MI_Face_Eyelashes"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.EyelashesHiLods, TEXT("Face/Materials"), TEXT("MI_Face_EyelashesHiLODs"));
-			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Eyes, TEXT("Face/Materials"), TEXT("MI_Face_Eye"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.EyeLeft, TEXT("Face/Materials"), TEXT("MI_Face_Eye_Left"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.EyeRight, TEXT("Face/Materials"), TEXT("MI_Face_Eye_Right"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.EyeShell, TEXT("Face/Materials"), TEXT("MI_Face_EyeShell"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.LacrimalFluid, TEXT("Face/Materials"), TEXT("MI_Face_LacrimalFluid"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Teeth, TEXT("Face/Materials"), TEXT("MI_Face_Teeth"));

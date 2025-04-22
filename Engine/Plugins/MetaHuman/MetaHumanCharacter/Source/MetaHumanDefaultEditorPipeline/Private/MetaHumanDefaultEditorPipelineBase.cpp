@@ -1808,9 +1808,14 @@ void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacter
 			}
 		);
 
-		if (NewFaceMaterialSet.Eyes == nullptr && OldFaceMaterialSet.Eyes != nullptr)
+		if (NewFaceMaterialSet.EyeLeft == nullptr && OldFaceMaterialSet.EyeLeft != nullptr)
 		{
-			InGeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.Eyes);
+			InGeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.EyeLeft);
+		}
+
+		if (NewFaceMaterialSet.EyeRight == nullptr && OldFaceMaterialSet.EyeRight != nullptr)
+		{
+			InGeneratedAssets.RemoveAssetMetadata(OldFaceMaterialSet.EyeRight);
 		}
 
 		if (NewFaceMaterialSet.Eyelashes == nullptr && OldFaceMaterialSet.Eyelashes != nullptr)

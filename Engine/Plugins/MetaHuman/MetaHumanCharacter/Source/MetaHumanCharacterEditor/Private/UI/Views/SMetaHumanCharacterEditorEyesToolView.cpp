@@ -116,9 +116,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeSelectionSec
 					  {
 						  return EyeToolProperties->EyeSelection;
 					  })
-		.OnValueChanged_Lambda([EyeToolProperties](EMetaHumanCharacterEyeEditSelection Selection)
+		.OnValueChanged_Lambda([this, EyeToolProperties](EMetaHumanCharacterEyeEditSelection Selection)
 							   {
-									EyeToolProperties->EyeSelection = Selection;
+									CastChecked<UMetaHumanCharacterEditorEyesTool>(GetTool())->SetEyeSelection(Selection);
 							   });
 
 	for (EMetaHumanCharacterEyeEditSelection EyeSelection : TEnumRange<EMetaHumanCharacterEyeEditSelection>())
@@ -143,7 +143,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeSelectionSec
 TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIrisSection()
 {
 	UMetaHumanCharacterEditorEyesToolProperties* EyesToolProperties = Cast<UMetaHumanCharacterEditorEyesToolProperties>(GetToolProperties());
-	FMetaHumanCharacterEyeIrisProperties* IrisProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Iris : nullptr;
+	FMetaHumanCharacterEyeIrisProperties* IrisProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Eye.Iris : nullptr;
 	if (!IrisProperties)
 	{
 		return SNullWidget::NullWidget;
@@ -187,7 +187,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 				SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEyesIrisPattern>)
 					.OnGetSlateBrush(this, &SMetaHumanCharacterEditorEyesToolView::GetIrisSectionBrush)
 					.OnSelectionChanged(this, &SMetaHumanCharacterEditorEyesToolView::OnEnumPropertyValueChanged, IrisPatternProperty, (void*) IrisProperties)
-					.InitiallySelectedItem(EyesToolProperties->Iris.IrisPattern)
+					.InitiallySelectedItem(IrisProperties->IrisPattern)
 			]
 
 			// Iris Rotation
@@ -232,7 +232,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesBlendMethod>(BlendMethodProperty->GetDisplayNameText().ToString(), EyesToolProperties->Iris.BlendMethod, BlendMethodProperty, IrisProperties)
+				CreatePropertyComboBoxWidget<EMetaHumanCharacterEyesBlendMethod>(BlendMethodProperty->GetDisplayNameText().ToString(), IrisProperties->BlendMethod, BlendMethodProperty, IrisProperties)
 			]
 
 			// ShadowDetails spinbox section
@@ -296,7 +296,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeToolViewPupilSection()
 {
 	UMetaHumanCharacterEditorEyesToolProperties* EyesToolProperties = Cast<UMetaHumanCharacterEditorEyesToolProperties>(GetToolProperties());
-	FMetaHumanCharacterEyePupilProperties* PupilProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Pupil: nullptr;
+	FMetaHumanCharacterEyePupilProperties* PupilProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Eye.Pupil: nullptr;
 	if (!PupilProperties)
 	{
 		return SNullWidget::NullWidget;
@@ -339,7 +339,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeToolViewPupi
 TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeCorneaViewSection()
 {
 	UMetaHumanCharacterEditorEyesToolProperties* EyesToolProperties = Cast<UMetaHumanCharacterEditorEyesToolProperties>(GetToolProperties());
-	FMetaHumanCharacterEyeCorneaProperties* CorneaProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Cornea : nullptr;
+	FMetaHumanCharacterEyeCorneaProperties* CorneaProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Eye.Cornea : nullptr;
 	if (!CorneaProperties)
 	{
 		return SNullWidget::NullWidget;
@@ -392,7 +392,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyeCorneaViewSe
 TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScleraSection()
 {
 	UMetaHumanCharacterEditorEyesToolProperties* EyesToolProperties = Cast<UMetaHumanCharacterEditorEyesToolProperties>(GetToolProperties());
-	FMetaHumanCharacterEyeScleraProperties* ScleraProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Sclera : nullptr;
+	FMetaHumanCharacterEyeScleraProperties* ScleraProperties = IsValid(EyesToolProperties) ? &EyesToolProperties->Eye.Sclera : nullptr;
 	if (!ScleraProperties)
 	{
 		return SNullWidget::NullWidget;
@@ -467,7 +467,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewScl
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidgetNormalized(VascularityCoverageProperty, ScleraProperties, 0.0f, 0.4f)
+				CreatePropertySpinBoxWidgetNormalized(VascularityCoverageProperty, ScleraProperties, 0.1f, 0.4f)
 			]
 		];
 

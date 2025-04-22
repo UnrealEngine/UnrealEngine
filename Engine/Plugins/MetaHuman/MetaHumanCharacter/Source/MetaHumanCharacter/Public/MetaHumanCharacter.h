@@ -735,7 +735,7 @@ struct FMetaHumanCharacterEyeCorneaProperties
 };
 
 USTRUCT()
-struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
+struct METAHUMANCHARACTER_API FMetaHumanCharacterEyeProperties
 {
 	GENERATED_BODY()
 
@@ -750,6 +750,18 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
 
 	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyeScleraProperties Sclera;
+};
+
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Eye", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterEyeProperties EyeLeft;
+
+	UPROPERTY(EditAnywhere, Category = "Eye", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterEyeProperties EyeRight;
 };
 
 
@@ -1000,7 +1012,10 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterFaceMaterialSet
 	TMap<EMetaHumanCharacterSkinMaterialSlot, TObjectPtr<class UMaterialInstance>> Skin;
 
 	UPROPERTY()
-	TObjectPtr<class UMaterialInstance> Eyes;
+	TObjectPtr<class UMaterialInstance> EyeLeft;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> EyeRight;
 
 	UPROPERTY()
 	TObjectPtr<class UMaterialInstance> EyeShell;
@@ -1032,16 +1047,6 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterFaceMaterialSet
 			{
 				InCallback(Slot, SkinMaterial);
 			}
-		}
-	}
-
-	// TODO: Add support for editing left or right eye
-	template<typename MaterialType>
-	void ForEachEyeMaterial(TFunction<void(MaterialType*)> InCallback) const
-	{
-		if (MaterialType* EyeMaterial = Cast<MaterialType>(Eyes))
-		{
-			InCallback(EyeMaterial);
 		}
 	}
 

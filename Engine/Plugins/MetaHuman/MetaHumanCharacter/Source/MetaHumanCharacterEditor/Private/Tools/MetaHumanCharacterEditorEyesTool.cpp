@@ -8,9 +8,6 @@
 #include "ToolTargetManager.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolChange.h"
-#include "Editor/EditorEngine.h"
-
-extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -18,8 +15,12 @@ class FEyesToolCommandChange : public FToolCommandChange
 {
 public:
 
-	FEyesToolCommandChange(TNotNull<UInteractiveToolManager*> InToolManager)
-		: ToolManager{ InToolManager }
+	FEyesToolCommandChange(const FMetaHumanCharacterEyesSettings& InOldEyeSettings,
+						   const FMetaHumanCharacterEyesSettings& InNewEyeSettings,
+						   TNotNull<UInteractiveToolManager*> InToolManager)
+		: OldEyesSettings{ InOldEyeSettings }
+		, NewEyesSettings{ InNewEyeSettings }
+		, ToolManager(InToolManager)
 	{
 	}
 
@@ -34,20 +35,20 @@ public:
 		return !ToolManager.IsValid();
 	}
 
-	void Apply(UObject* InObject) override
+	virtual void Apply(UObject* InObject) override
 	{
 		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
 
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitEyesSettings(Character, NewEyesSettings);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, NewEyesSettings);
 
 		UpdateEyesToolProperties(NewEyesSettings);
 	}
 
-	void Revert(UObject* InObject) override
+	virtual void Revert(UObject* InObject) override
 	{
 		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
 
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitEyesSettings(Character, OldEyesSettings);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, OldEyesSettings);
 
 		UpdateEyesToolProperties(OldEyesSettings);
 	}
@@ -66,20 +67,17 @@ protected:
 				{
 					EyesToolProperties->CopyFrom(InEyesSettings);
 					EyesToolProperties->SilentUpdateWatched();
-
-					EyesTool->PreviousEyesSettings = InEyesSettings;
 				}
 			}
 		}
 	}
 
-protected:
+private:
 
 	FMetaHumanCharacterEyesSettings OldEyesSettings;
 	FMetaHumanCharacterEyesSettings NewEyesSettings;
 
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
-
 };
 
 bool UMetaHumanCharacterEditorEyesToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
@@ -118,18 +116,42 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorEyesToolBuilder::Get
 
 void UMetaHumanCharacterEditorEyesToolProperties::CopyFrom(const FMetaHumanCharacterEyesSettings& InEyesSettings)
 {
-	Iris = InEyesSettings.Iris;
-	Pupil = InEyesSettings.Pupil;
-	Cornea = InEyesSettings.Cornea;
-	Sclera = InEyesSettings.Sclera;
+	if (EyeSelection == EMetaHumanCharacterEyeEditSelection::Left || EyeSelection == EMetaHumanCharacterEyeEditSelection::Both)
+	{
+		Eye = InEyesSettings.EyeLeft;
+	}
+	else if (EyeSelection == EMetaHumanCharacterEyeEditSelection::Right)
+	{
+		Eye = InEyesSettings.EyeRight;
+	}
 }
 
 void UMetaHumanCharacterEditorEyesToolProperties::CopyTo(FMetaHumanCharacterEyesSettings& OutEyesSettings) const
 {
-	OutEyesSettings.Iris = Iris;
-	OutEyesSettings.Pupil = Pupil;
-	OutEyesSettings.Cornea = Cornea;
-	OutEyesSettings.Sclera = Sclera;
+	if (EyeSelection == EMetaHumanCharacterEyeEditSelection::Left || EyeSelection == EMetaHumanCharacterEyeEditSelection::Both)
+	{
+		OutEyesSettings.EyeLeft = Eye;
+	}
+	
+	if (EyeSelection == EMetaHumanCharacterEyeEditSelection::Right || EyeSelection == EMetaHumanCharacterEyeEditSelection::Both)
+	{
+		OutEyesSettings.EyeRight = Eye;
+	}
+}
+
+UMetaHumanCharacterEditorEyesToolProperties* UMetaHumanCharacterEditorEyesTool::GetEyesToolProperties() const
+{
+	return EyesProperties;
+}
+
+void UMetaHumanCharacterEditorEyesTool::SetEyeSelection(EMetaHumanCharacterEyeEditSelection InSelection)
+{
+	EyesProperties->EyeSelection = InSelection;
+
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	check(Character);
+
+	EyesProperties->CopyFrom(Character->EyesSettings);
 }
 
 void UMetaHumanCharacterEditorEyesTool::Setup()
@@ -146,44 +168,20 @@ void UMetaHumanCharacterEditorEyesTool::Setup()
 
 	EyesProperties->RestoreProperties(this);
 
-	PreviousEyesSettings = Character->EyesSettings;
-	OriginalEyesSettings = PreviousEyesSettings;
-	EyesProperties->CopyFrom(PreviousEyesSettings);
+	EyesProperties->CopyFrom(Character->EyesSettings);
 
 	// Auto select skin preview
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(Subsystem);
-
 	if (Character->PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Default)
 	{
-		Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
+		UMetaHumanCharacterEditorSubsystem::Get()->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
 	}
 }
 
 void UMetaHumanCharacterEditorEyesTool::Shutdown(EToolShutdownType InShutdownType)
 {
-	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(Character);
-
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	if (InShutdownType == EToolShutdownType::Accept)
-	{
-		EyesProperties->CopyTo(OriginalEyesSettings);
-		Subsystem->CommitEyesSettings(Character, OriginalEyesSettings);
-	}
-	else if (InShutdownType == EToolShutdownType::Cancel)
-	{
-		Subsystem->CommitEyesSettings(Character, OriginalEyesSettings);
-	}
+	Super::Shutdown(InShutdownType);
 
 	EyesProperties->SaveProperties(this);
-
-	// Add the undo command
-	const FText CommandChangeDescription = FText::Format(LOCTEXT("EyesToolCommandChangeTransaction", "{0} Eyes Tool"), UEnum::GetDisplayValueAsText(InShutdownType));
-
-	TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(GetToolManager());
-	GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), CommandChangeDescription);
 }
 
 void UMetaHumanCharacterEditorEyesTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)
@@ -192,31 +190,15 @@ void UMetaHumanCharacterEditorEyesTool::OnPropertyModified(UObject* InPropertySe
 	{
 		if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
 		{
-			UpdateEyesSettings();
-
-			FMetaHumanCharacterEyesSettings NewEyesSettings;
+			FMetaHumanCharacterEyesSettings NewEyesSettings = Character->EyesSettings;
 			EyesProperties->CopyTo(NewEyesSettings);
 
-			TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(GetToolManager());
+			TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(Character->EyesSettings, NewEyesSettings, GetToolManager());
 			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyesToolCommandChange", "Edit Eyes"));
 
-			PreviousEyesSettings = NewEyesSettings;
+			UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, NewEyesSettings);
 		}
 	}
-}
-
-void UMetaHumanCharacterEditorEyesTool::UpdateEyesSettings()
-{
-	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(Character);
-
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(Subsystem);
-
-	FMetaHumanCharacterEyesSettings NewEyesSettings;
-	EyesProperties->CopyTo(NewEyesSettings);
-
-	Subsystem->ApplyEyesSettings(Character, NewEyesSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

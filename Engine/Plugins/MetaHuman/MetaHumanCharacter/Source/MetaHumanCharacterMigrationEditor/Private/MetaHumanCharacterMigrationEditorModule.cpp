@@ -593,40 +593,73 @@ void FMetaHumanCharacterMigrationEditorModule::SetMakeup(TNotNull<UMetaHumanChar
 
 void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHumanCharacter*> InCharacter, const struct FMetaHumanMigrationInfo& InMigrationInfo)
 {
-	// TODO: Using left eye for now until we have support for independent eyes
-	const FMetaHumanIrisMigrationInfo& Iris = InMigrationInfo.Face.LeftEye.Iris;
-	const FMetaHumanScleraMigrationInfo& Sclera = InMigrationInfo.Face.LeftEye.Sclera;
+	const FMetaHumanEyeMigrationInfo& LeftEye = InMigrationInfo.Face.LeftEye;
+	const FMetaHumanEyeMigrationInfo& RightEye = InMigrationInfo.Face.RightEye;
 
-	const FString IrisTypeName = FString::Format(TEXT("Iris{0}"), { Iris.Option.ToString() });
-	const int64 IrisType = StaticEnum<EMetaHumanCharacterEyesIrisPattern>()->GetValueByNameString(IrisTypeName);
+	const FString LeftIrisPatternName = FString::Format(TEXT("Iris{0}"), { LeftEye.Iris.Option.ToString() });
+	const FString RightIrisPatternName = FString::Format(TEXT("Iris{0}"), { RightEye.Iris.Option.ToString() });
+
+	const EMetaHumanCharacterEyesIrisPattern LeftIrisPattern = static_cast<EMetaHumanCharacterEyesIrisPattern>(StaticEnum<EMetaHumanCharacterEyesIrisPattern>()->GetValueByNameString(LeftIrisPatternName));
+	const EMetaHumanCharacterEyesIrisPattern RightIrisPattern = static_cast<EMetaHumanCharacterEyesIrisPattern>(StaticEnum<EMetaHumanCharacterEyesIrisPattern>()->GetValueByNameString(RightIrisPatternName));
 
 	// Mapping Cloud MetaHuman material properties to new VFI material parameters
 	const FMetaHumanCharacterEyesSettings EyeSettings =
 	{
-		.Iris =
+		.EyeLeft =
 		{
-			.IrisPattern = static_cast<EMetaHumanCharacterEyesIrisPattern>(IrisType),
-			.PrimaryColorU = static_cast<float>(Iris.Color1UI.X),
-			.PrimaryColorV = static_cast<float>(Iris.Color1UI.Y),
-			.SecondaryColorU = static_cast<float>(Iris.Color2UI.X),
-			.SecondaryColorV = static_cast<float>(Iris.Color2UI.Y),
-			.ColorBlend = Iris.ColorBalance,
-			.ColorBlendSoftness = Iris.ColorBalanceSmoothness,
-			.BlendMethod = Iris.bUseRadialBlend ? EMetaHumanCharacterEyesBlendMethod::Radial : EMetaHumanCharacterEyesBlendMethod::Structural,
-			.GlobalSaturation = Iris.Saturation,
-		},
+			.Iris =
+			{
+				.IrisPattern = LeftIrisPattern,
+				.PrimaryColorU = static_cast<float>(LeftEye.Iris.Color1UI.X),
+				.PrimaryColorV = static_cast<float>(LeftEye.Iris.Color1UI.Y),
+				.SecondaryColorU = static_cast<float>(LeftEye.Iris.Color2UI.X),
+				.SecondaryColorV = static_cast<float>(LeftEye.Iris.Color2UI.Y),
+				.ColorBlend = LeftEye.Iris.ColorBalance,
+				.ColorBlendSoftness = LeftEye.Iris.ColorBalanceSmoothness,
+				.BlendMethod = LeftEye.Iris.bUseRadialBlend ? EMetaHumanCharacterEyesBlendMethod::Radial : EMetaHumanCharacterEyesBlendMethod::Structural,
+				.GlobalSaturation = LeftEye.Iris.Saturation,
+			},
 
-		.Cornea = 
-		{
-			.Size = Iris.Size,
-			.LimbusColor = FLinearColor{ Iris.LimbusDarkAmount, Iris.LimbusDarkAmount, Iris.LimbusDarkAmount },
-		},
+			.Cornea =
+			{
+				.Size = LeftEye.Iris.Size,
+				.LimbusColor = FLinearColor{ LeftEye.Iris.LimbusDarkAmount, LeftEye.Iris.LimbusDarkAmount, LeftEye.Iris.LimbusDarkAmount },
+			},
 
-		.Sclera =
+			.Sclera =
+			{
+				.Rotation = LeftEye.Sclera.Rotation,
+				.Tint = LeftEye.Sclera.Tint,
+				.VascularityIntensity = LeftEye.Sclera.Vascularity,
+			}
+		},
+		.EyeRight =
 		{
-			.Rotation = Sclera.Rotation,
-			.Tint = Sclera.Tint,
-			.VascularityIntensity = Sclera.Vascularity,
+			.Iris =
+			{
+				.IrisPattern = RightIrisPattern,
+				.PrimaryColorU = static_cast<float>(RightEye.Iris.Color1UI.X),
+				.PrimaryColorV = static_cast<float>(RightEye.Iris.Color1UI.Y),
+				.SecondaryColorU = static_cast<float>(RightEye.Iris.Color2UI.X),
+				.SecondaryColorV = static_cast<float>(RightEye.Iris.Color2UI.Y),
+				.ColorBlend = RightEye.Iris.ColorBalance,
+				.ColorBlendSoftness = RightEye.Iris.ColorBalanceSmoothness,
+				.BlendMethod = RightEye.Iris.bUseRadialBlend ? EMetaHumanCharacterEyesBlendMethod::Radial : EMetaHumanCharacterEyesBlendMethod::Structural,
+				.GlobalSaturation = RightEye.Iris.Saturation,
+			},
+
+			.Cornea =
+			{
+				.Size = RightEye.Iris.Size,
+				.LimbusColor = FLinearColor{ RightEye.Iris.LimbusDarkAmount, RightEye.Iris.LimbusDarkAmount, RightEye.Iris.LimbusDarkAmount },
+			},
+
+			.Sclera =
+			{
+				.Rotation = RightEye.Sclera.Rotation,
+				.Tint = RightEye.Sclera.Tint,
+				.VascularityIntensity = RightEye.Sclera.Vascularity,
+			}
 		}
 	};
 

@@ -56,17 +56,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Presets", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterPresetsEyesProperties Presets;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (ShowOnlyInnerProperties), Transient)
-	FMetaHumanCharacterEyeIrisProperties Iris;
-
-	UPROPERTY(EditAnywhere, Category = "Pupil", meta = (ShowOnlyInnerProperties), Transient)
-	FMetaHumanCharacterEyePupilProperties Pupil;
-
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties), Transient)
-	FMetaHumanCharacterEyeScleraProperties Sclera;
-
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties), Transient)
-	FMetaHumanCharacterEyeCorneaProperties Cornea;
+	UPROPERTY(EditAnywhere, Category = "Eye", meta = (ShowOnlyInnerProperties), Transient)
+	FMetaHumanCharacterEyeProperties Eye;
 };
 
 UCLASS()
@@ -75,9 +66,6 @@ class UMetaHumanCharacterEditorEyesTool : public USingleSelectionTool
 	GENERATED_BODY()
 
 public:
-	/** Get the Eyes Tool properties. */
-	UMetaHumanCharacterEditorEyesToolProperties* GetEyesToolProperties() const { return EyesProperties; }
-
 	//~Begin USingleTargetWithSelectionTool interface
 	virtual void Setup();
 	virtual void Shutdown(EToolShutdownType InShutdownType);
@@ -89,9 +77,10 @@ public:
 	virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
 	//~End USingleTargetWithSelectionTool interface
 
-private:
+	/** Get the Eyes Tool properties. */
+	UMetaHumanCharacterEditorEyesToolProperties* GetEyesToolProperties() const;
 
-	void UpdateEyesSettings();
+	void SetEyeSelection(EMetaHumanCharacterEyeEditSelection InSelection);
 
 private:
 
@@ -100,8 +89,4 @@ private:
 	/** Properties of the Eyes Tool. These are displayed in the details panel when the tool is activated. */
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorEyesToolProperties> EyesProperties;
-
-	/** Keep track of previously set eyes settings */
-	FMetaHumanCharacterEyesSettings PreviousEyesSettings;
-	FMetaHumanCharacterEyesSettings OriginalEyesSettings;
 };

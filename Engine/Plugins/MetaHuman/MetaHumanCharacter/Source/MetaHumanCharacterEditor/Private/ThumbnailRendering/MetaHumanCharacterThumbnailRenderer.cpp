@@ -144,8 +144,8 @@ void FMetaHumanCharacterThumbnailScene::CreatePreview(UMetaHumanCharacter* InCha
 	FaceComp->SetMaterial( 0, HeadMaterialSet.Skin[EMetaHumanCharacterSkinMaterialSlot::LOD0]);
 	FaceComp->SetMaterial( 1, HeadMaterialSet.Teeth);
 	FaceComp->SetMaterial( 2, nullptr);
-	FaceComp->SetMaterial( 3, HeadMaterialSet.Eyes);
-	FaceComp->SetMaterial( 4, HeadMaterialSet.Eyes);
+	FaceComp->SetMaterial( 3, HeadMaterialSet.EyeRight);
+	FaceComp->SetMaterial( 4, HeadMaterialSet.EyeLeft);
 	FaceComp->SetMaterial( 5, nullptr);
 	FaceComp->SetMaterial( 6, nullptr);
 	FaceComp->SetMaterial( 7, nullptr);
