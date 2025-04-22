@@ -108,6 +108,13 @@ TAutoConsoleVariable<bool> CVarTestForcePlayerCreateFailed(
 
 #endif // !UE_BUILD_SHIPPING
 
+float GBlockOnFetchTimeout = 10.0f;
+static FAutoConsoleVariableRef CVarMediaUtilsBlockOnFetchTimeout(
+	TEXT("MediaUtils.BlockOnFetchTimeout"),
+	GBlockOnFetchTimeout,
+	TEXT("Maximum time that TickInput/Fetch will block waiting for samples (in seconds).\n")
+);
+
 }
 
 /* Local helpers
@@ -2305,7 +2312,7 @@ void FMediaPlayerFacade::TickInput(FTimespan DeltaTime, FTimespan Timecode)
 				}
 
 				// Timeout?
-				if ((FPlatformTime::Seconds() - BlockingStart) > MEDIAUTILS_MAX_BLOCKONFETCH_SECONDS)
+				if ((FPlatformTime::Seconds() - BlockingStart) > static_cast<double>(UE::MediaUtils::Private::GBlockOnFetchTimeout))
 				{
 					FString Url;
 #if !UE_BUILD_SHIPPING
@@ -2410,6 +2417,7 @@ void FMediaPlayerFacade::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 		// process samples in range
 		IMediaSamples& Samples = CurrentPlayer->GetSamples();
 
+		const double BlockOnFetchTimeout = static_cast<double>(UE::MediaUtils::Private::GBlockOnFetchTimeout);
 		bool Blocked = false;
 		FDateTime BlockedTime;
 
@@ -2426,11 +2434,11 @@ void FMediaPlayerFacade::TickFetch(FTimespan DeltaTime, FTimespan Timecode)
 
 			if (Blocked)
 			{
-				if ((FDateTime::UtcNow() - BlockedTime) >= FTimespan::FromSeconds(MEDIAUTILS_MAX_BLOCKONFETCH_SECONDS))
+				if ((FDateTime::UtcNow() - BlockedTime) >= FTimespan::FromSeconds(BlockOnFetchTimeout))
 				{
 					UE_LOG(LogMediaUtils, Verbose, TEXT("PlayerFacade: Aborted block on fetch %s after %i seconds"),
 						*BlockOnRange.GetRange().GetLowerBoundValue().Time.ToString(TEXT("%h:%m:%s.%t")),
-						MEDIAUTILS_MAX_BLOCKONFETCH_SECONDS
+						static_cast<int32>(BlockOnFetchTimeout)
 					);
 
 					break;
