@@ -43,6 +43,7 @@ APerformanceCaptureStageRoot::APerformanceCaptureStageRoot(const FObjectInitiali
 
 	}
 	DecalComponent->DecalSize = FVector(256.0f, 256.0f, 256.0f);
+	DecalComponent->SetVisibility(false);
 
 	StageMeshParent = CreateDefaultSubobject<USceneComponent>("StageMeshParent");
 	StageMeshParent->SetupAttachment(GetRootComponent());
