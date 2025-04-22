@@ -1,4 +1,6 @@
-﻿namespace AndroidZenServerPlugin;
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+namespace AndroidZenServerPlugin;
 
 // Redirects console output, errors and unhandled exceptions to a delegate invoked per output line.
 internal sealed class ConsoleRedirector : IDisposable

@@ -1,4 +1,6 @@
-﻿#if TEST_CLI
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if TEST_CLI
 
 using AndroidZenServerPlugin;
 
