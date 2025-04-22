@@ -1,4 +1,6 @@
-﻿#include "CelestialVaultEditor.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CelestialVaultEditor.h"
 
 #define LOCTEXT_NAMESPACE "FCelestialVaultEditorModule"
 
