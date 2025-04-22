@@ -172,4 +172,6 @@ private:
 	* this OC we early out. Basically we don't respond to refresh calls for a component we are midway through setting up.
 	*/
 	const UPCGComponent* OriginalComponentBeingGenerated = nullptr;
+
+	int32 FramesUntilGeneration = 0;
 };

@@ -91,6 +91,11 @@ namespace PCGRuntimeGenSchedulerHelpers
 		false,
 		TEXT("Checks that the world is streamed in before triggering generation of local (partitioned) components."));
 
+	static TAutoConsoleVariable<int32> CVarFramesBeforeFirstGenerate(
+		TEXT("pcg.RuntimeGeneration.FramesBeforeFirstGenerate"),
+		0,
+		TEXT("Waits this many engine ticks before allowing runtime gen to schedule generation."));
+
 	static TAutoConsoleVariable<bool> CVarEnableVirtualTexturePriming(
 		TEXT("pcg.VirtualTexturePriming.Enable"),
 		false,
@@ -117,6 +122,7 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGActorAndCo
 	GenSourceManager = new FPCGGenSourceManager(InWorld);
 	bPoolingWasEnabledLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnablePooling.GetValueOnAnyThread();
 	BasePoolSizeLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationBasePoolSize.GetValueOnAnyThread();
+	FramesUntilGeneration = PCGRuntimeGenSchedulerHelpers::CVarFramesBeforeFirstGenerate.GetValueOnGameThread();
 }
 
 FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
@@ -160,6 +166,14 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor)
 		// @todo_pcg: To support VT priming outside of RuntimeGen, this should probably move outside of the RGS tick, and be ticked directly by the PCGSubsystem.
 		// However, that would require also moving the GenSourceManager out of the RGS, 
 		TickRequestVirtualTexturePriming(GenSources);
+	}
+
+	// Allow virtual texture priming to tick even when generation has not begun. This helps alleviate issues where we
+	// generate before the virtual textures have finished streaming in, which is particularly problematic on load.
+	if (FramesUntilGeneration > 0)
+	{
+		--FramesUntilGeneration;
+		return;
 	}
 
 	// Initialize RuntimeGen PA pool if necessary. If PoolSize is 0, then we have not initialized the pool yet.
