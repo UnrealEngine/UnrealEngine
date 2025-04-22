@@ -832,8 +832,8 @@ bool FWindowsPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float&
 
 	if (bSuccess)
 	{
-		ProcessUsageFraction = LastProcessTime;
-		IdleUsageFraction = LastIdleTime;
+		ProcessUsageFraction = LastProcessTime * 100.0f;
+		IdleUsageFraction = LastIdleTime * 100.0f;
 	}
 	else
 	{
