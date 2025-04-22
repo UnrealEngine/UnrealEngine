@@ -29,6 +29,8 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
 #include "Interfaces/IPluginManager.h"
+#include "SMetaHumanCharacterEditorPreviewSettingsView.h"
+#include "SMetaHumanPreviewSceneDetailCustomization.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanCharacterEditor)
 
@@ -113,6 +115,9 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorPipelineToolProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::MakeInstance));
 
+	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorPreviewSceneDescription::StaticClass()->GetFName(),
+											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanPreviewSceneCustomization::MakeInstance));
+
 	FMetaHumanCharacterEditorCommands::Register();
 	FMetaHumanCharacterEditorDebugCommands::Register();
 	FMetaHumanCharacterEditorToolCommands::Register();
@@ -139,6 +144,7 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName());
+		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorPreviewSceneDescription::StaticClass()->GetFName());
 	}
 }
 
