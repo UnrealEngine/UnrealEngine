@@ -35,6 +35,7 @@ void UCineAssembly::SetSchema(UCineAssemblySchema* InSchema)
 	if (BaseSchema == nullptr)
 	{
 		BaseSchema = InSchema;
+		ChangeSchema(InSchema);
 	}
 }
 

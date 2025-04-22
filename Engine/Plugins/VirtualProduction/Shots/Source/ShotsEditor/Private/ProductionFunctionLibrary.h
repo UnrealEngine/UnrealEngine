@@ -7,6 +7,9 @@
 
 #include "ProductionFunctionLibrary.generated.h"
 
+class UCineAssembly;
+class UCineAssemblySchema;
+
 /**
  * Library of Blueprint/Python accessible functions to interface with the Cinematic Production Settings
  */
@@ -59,4 +62,17 @@ public:
 	/** Renames the Cinematic Production matching the input ProductionID */
 	UFUNCTION(BlueprintCallable, Category = "Shot Management")
 	static void RenameProduction(FGuid ProductionID, FString NewName);
+
+	/** 
+	 * Create a new CineAssembly asset using the input Schema, Level, and Metadata.
+	 * If bUseDefaultNameFromSchema is true, the default assembly name from the specified schema will be used as the new asset name.
+	 * It is important that any metadata required for resolving asset naming tokens is provided to this function so that the Assembly and SubAssemblies are all named correctly. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Shot Management")
+	static UCineAssembly* CreateAssembly(UCineAssemblySchema* Schema, TSoftObjectPtr<UWorld> Level, TMap<FString, FString> Metadata, const FString& Path, const FString& Name, bool bUseDefaultNameFromSchema = true);
+
+private:
+
+	static void AddMetadataToAssembly(UCineAssembly* Assembly, TMap<FString, FString> Metadata);
+	static void RenameAssembly(UCineAssembly* Assembly);
 };
