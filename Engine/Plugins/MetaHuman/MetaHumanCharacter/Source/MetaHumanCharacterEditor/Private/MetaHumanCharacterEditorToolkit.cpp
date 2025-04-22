@@ -709,19 +709,24 @@ void FMetaHumanCharacterEditorToolkit::RemoveFaceRig()
 		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 		check(MetaHumanCharacterSubsystem);
 
-		// stop any animation TODO this is not right and needs to be done using a delegate
-		AMetaHumanInvisibleDrivingActor* DrivingActor = MetaHumanCharacterSubsystem->GetInvisibleDrivingActor(MetaHumanCharacter);
-		if (DrivingActor)
-		{
-			DrivingActor->StopAnimation();
-		}
+		const FScopedTransaction Transaction(MetaHumanCharacterEditorToolkitTransactionContext, LOCTEXT("CharacterRemoveRigTransaction", "Remove Face Rig"), MetaHumanCharacter);
+		MetaHumanCharacter->Modify();
 
-		// TODO revisit undo for DNA as this won't work
-		//const FScopedTransaction Transaction(MetaHumanCharacterEditorToolkitTransactionContext, LOCTEXT("CharacterRemoveRigTransation", "Remove Face Rig"), MetaHumanCharacter);
-		//MetaHumanCharacter->Modify();
+		TArray<uint8> DNABuffer = MetaHumanCharacter->GetFaceDNABuffer();
+		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = MetaHumanCharacterSubsystem->CopyFaceState(MetaHumanCharacter);
 
 		// remove the rig
 		MetaHumanCharacterSubsystem->RemoveFaceRig(MetaHumanCharacter);
+
+		TUniquePtr<FRemoveFaceRigCommandChange> Change = MakeUnique<FRemoveFaceRigCommandChange>(
+			DNABuffer,
+			OriginalFaceState,
+			MetaHumanCharacter);
+
+		if (GUndo != nullptr)
+		{
+			GUndo->StoreUndo(MetaHumanCharacter, MoveTemp(Change));
+		}
 	}
 	else
 	{

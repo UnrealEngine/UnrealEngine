@@ -19,6 +19,7 @@
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "Subsystem/MetaHumanCharacterService.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
+#include "Misc/Change.h"
 
 #include "MetaHumanCharacterEditorSubsystem.generated.h"
 
@@ -50,6 +51,64 @@ enum class EImportErrorCode : uint8
 	GeneralError,
 	Success
 };
+
+class FRemoveFaceRigCommandChange : public FCommandChange
+{
+public:
+
+	FRemoveFaceRigCommandChange(
+		const TArray<uint8>& InOldDNABuffer,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+		TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	//~Begin FCommandChange interface
+	virtual FString ToString() const override
+	{
+		return FString(TEXT("Remove Face Rig"));
+	}
+
+	virtual void Apply(UObject* InObject) override
+	{
+		ApplyChange(InObject, NewDNABuffer, NewState);
+	}
+
+	virtual void Revert(UObject* InObject) override
+	{
+		ApplyChange(InObject, OldDNABuffer, OldState);
+	}
+	//~End FCommandChange interface
+
+
+protected:
+
+	void ApplyChange(UObject* InObject, const TArray<uint8>& InDNABuffer, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState);
+
+	TArray<uint8> OldDNABuffer;
+	TArray<uint8> NewDNABuffer;
+
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldState;
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewState;
+
+};
+
+// a specialization of the above with identical functionality but a different name so it appears correctly in the undo stack
+class FAutoRigCommandChange : public FRemoveFaceRigCommandChange
+{
+public:
+
+	FAutoRigCommandChange(
+		const TArray<uint8>& InOldDNABuffer,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+		TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	//~Begin FCommandChange interface
+	virtual FString ToString() const override
+	{
+		return FString(TEXT("Apply Auto-rig"));
+	}
+};
+
+
 
 /**
  * Enum with the valid texture resolutions to request from the service
@@ -861,9 +920,14 @@ public:
 	void AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType);
 
 	/**
-	 * Remove the rig UDNAAsset from InCharacter
+	 * Remove the face rig from InCharacter
 	 */
 	void RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	/**
+	 * Remove the body rig from InCharacter
+	 */
+	void RemoveBodyRig(TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	/**
 	 * Utility function that sets the eyelashes variant to the input state based on the eyelashes type property

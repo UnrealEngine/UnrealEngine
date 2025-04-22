@@ -82,6 +82,8 @@ public:
 	//~End UMetaHumanCharacterEditorToolWithSubTools interface
 
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> GetOriginalState() const;
+	const TArray<uint8>& GetOriginalDNABuffer() const;
+
 private:
 
 	UPROPERTY()
@@ -92,4 +94,7 @@ private:
 
 	// Hold the original state of the character, used to undo changes on cancel
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState;
+
+	// Hold the original DNA buffer of the character, used to undo changes on cancel
+	TArray<uint8> OriginalDNABuffer;
 };

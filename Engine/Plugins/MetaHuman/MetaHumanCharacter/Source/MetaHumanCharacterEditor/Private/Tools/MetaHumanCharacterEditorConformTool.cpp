@@ -12,22 +12,24 @@
 #include "DNAUtils.h"
 #include "Editor/EditorEngine.h"
 #include "Misc/ScopedSlowTask.h"
+#include "DNAUtils.h"
+
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorConformTool"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
 
-class FConformToolCommandChange : public FToolCommandChange
+class FConformToolStateCommandChange : public FToolCommandChange
 {
 public:
 
-	FConformToolCommandChange(
+	FConformToolStateCommandChange(
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		TNotNull<UInteractiveToolManager*> InToolManager)
 		: OldState{ InOldState }
-		, NewState{ GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CopyFaceState(InCharacter) }
+		, NewState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(InCharacter) }
 		, ToolManager{ InToolManager }
 	{
 	}
@@ -35,16 +37,14 @@ public:
 	//~Begin FToolCommandChange interface
 	virtual void Apply(UObject* InObject) override
 	{
-		// TODO we may want to implement an undo which includes storing changes to the DNA
 		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitFaceState(Character, NewState);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, NewState);
 	}
 
 	virtual void Revert(UObject* InObject) override
 	{
-		// TODO we may want to implement an undo which includes storing changes to the DNA
 		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-		GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->CommitFaceState(Character, OldState);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, OldState);
 	}
 
 	virtual bool HasExpired(UObject* InObject) const override
@@ -59,6 +59,77 @@ protected:
 
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldState;
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewState;
+
+	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
+
+};
+
+
+class FConformToolDNACommandChange : public FToolCommandChange
+{
+public:
+
+	FConformToolDNACommandChange(
+		const TArray<uint8>& InOldDNABuffer,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+		TNotNull<UMetaHumanCharacter*> InCharacter,
+		TNotNull<UInteractiveToolManager*> InToolManager)
+		: OldDNABuffer{ InOldDNABuffer }
+		, NewDNABuffer{ InCharacter->GetFaceDNABuffer() }
+		, OldState{ InOldState }
+		, NewState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(InCharacter) }
+		, ToolManager{ InToolManager }
+	{
+	}
+
+	//~Begin FToolCommandChange interface
+	virtual void Apply(UObject* InObject) override
+	{
+		ApplyChange(InObject, NewDNABuffer, NewState);
+	}
+
+	virtual void Revert(UObject* InObject) override
+	{
+		ApplyChange(InObject, OldDNABuffer, OldState);
+	}
+
+	virtual bool HasExpired(UObject* InObject) const override
+	{
+		// If the ToolManager is not valid anymore it means the asset editor was closed so mark the transaction as expired
+		return !ToolManager.IsValid();
+	}
+	//~End FToolCommandChange interface
+
+
+protected:
+
+	void ApplyChange(UObject* InObject, const TArray<uint8>& InDNABuffer, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
+	{
+		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+
+		// if an empty buffer, remove the rig from the character (special case)
+		if (InDNABuffer.IsEmpty())
+		{
+			UMetaHumanCharacterEditorSubsystem::Get()->RemoveFaceRig(Character);
+		}
+		else
+		{
+			TArray<uint8> BufferCopy;
+			BufferCopy.SetNumUninitialized(InDNABuffer.Num());
+			FMemory::Memcpy(BufferCopy.GetData(), InDNABuffer.GetData(), InDNABuffer.Num());
+			UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceDNA(Character, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef());
+		}
+
+		// reset the face state
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, InState);
+	}
+
+	TArray<uint8> OldDNABuffer;
+	TArray<uint8> NewDNABuffer;
+
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldState;
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewState;
+
 
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 
@@ -118,17 +189,29 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 		check(Character);
 
-		EImportErrorCode ErrorCode = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->ImportFromFaceDna(Character, DNAReader.ToSharedRef(), ImportOptions);
+		EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromFaceDna(Character, DNAReader.ToSharedRef(), ImportOptions);
 
 		if (ErrorCode == EImportErrorCode::Success)
 		{
 			// Add command change to undo stack
-			TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
-				OwnerTool->GetOriginalState(),
-				Character,
-				OwnerTool->GetToolManager());
+			if (ImportOptions.bImportWholeRig)
+			{
+				TUniquePtr<FConformToolDNACommandChange> CommandChange = MakeUnique<FConformToolDNACommandChange>(
+					OwnerTool->GetOriginalDNABuffer(),
+					OwnerTool->GetOriginalState(),
+					Character,
+					OwnerTool->GetToolManager());
+				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolDNAWholeRigCommandChangeUndo", "Conform Tool DNA Import Whole Rig"));
+			}
+			else
+			{
+				TUniquePtr<FConformToolStateCommandChange> CommandChange = MakeUnique<FConformToolStateCommandChange>(
+					OwnerTool->GetOriginalState(),
+					Character,
+					OwnerTool->GetToolManager());
+				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolDNACommandChangeUndo", "Conform Tool DNA Import"));
+			}
 
-			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolDNACommandChangeUndo", "Conform Tool DNA Import"));
 			
 			// make sure we clear any errors
 			OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError); 
@@ -185,12 +268,12 @@ void UMetaHumanCharacterImportIdentityProperties::Import()
 	TNotNull<UMetaHumanIdentity*> ImportedMetaHumanIdentity = MetaHumanIdentity.LoadSynchronous();
 
 	ImportIdentityTask.EnterProgressFrame(1.5f);
-	EImportErrorCode ErrorCode = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->ImportFromIdentity(Character, ImportedMetaHumanIdentity, ImportOptions);
+	EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromIdentity(Character, ImportedMetaHumanIdentity, ImportOptions);
 
 	if (ErrorCode == EImportErrorCode::Success)
 	{
 		// Add command change to undo stack
-		TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
+		TUniquePtr<FConformToolStateCommandChange> CommandChange = MakeUnique<FConformToolStateCommandChange>(
 			OwnerTool->GetOriginalState(),
 			Character,
 			OwnerTool->GetToolManager());
@@ -266,14 +349,14 @@ void UMetaHumanCharacterImportTemplateProperties::Import()
 	}
 
 	ImportTemplateTask.EnterProgressFrame(1.5f);
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	EImportErrorCode ErrorCode = Subsystem->ImportFromTemplate(Character, ImportedMetaHumanTemplate, ImportedLeftEyeMesh,
 		ImportedRightEyeMesh, ImportedTeethMesh, ImportOptions);
 
 	if (ErrorCode == EImportErrorCode::Success)
 	{
 		// Add command change to undo stack
-		TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
+		TUniquePtr<FConformToolStateCommandChange> CommandChange = MakeUnique<FConformToolStateCommandChange>(
 			OwnerTool->GetOriginalState(),
 			Character,
 			OwnerTool->GetToolManager());
@@ -323,8 +406,9 @@ void UMetaHumanCharacterEditorConformTool::Setup()
 	// Save the original state to restored in case the tool is cancelled
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(MetaHumanCharacter);
-	const UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	OriginalState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	OriginalDNABuffer = MetaHumanCharacter->GetFaceDNABuffer();
 
 	ImportDNAProperties = NewObject<UMetaHumanCharacterImportDNAProperties>(this);
 	ImportDNAProperties->RestoreProperties(this);
@@ -357,5 +441,11 @@ TSharedRef<const FMetaHumanCharacterIdentity::FState> UMetaHumanCharacterEditorC
 {
 	return OriginalState.ToSharedRef();
 }
+
+const TArray<uint8>& UMetaHumanCharacterEditorConformTool::GetOriginalDNABuffer() const
+{
+	return OriginalDNABuffer;
+}
+
 
 #undef LOCTEXT_NAMESPACE

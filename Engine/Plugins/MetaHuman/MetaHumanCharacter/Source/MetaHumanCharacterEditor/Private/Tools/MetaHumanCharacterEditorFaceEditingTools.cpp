@@ -233,6 +233,7 @@ void UFaceStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 		InToolManager);
 
 	InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(CommandChange), InCommandChangeDescription);
+	BeginDragState = nullptr;
 }
 
 TSharedRef<FMetaHumanCharacterIdentity::FState> UFaceStateChangeTransactor::GetBeginDragState() const

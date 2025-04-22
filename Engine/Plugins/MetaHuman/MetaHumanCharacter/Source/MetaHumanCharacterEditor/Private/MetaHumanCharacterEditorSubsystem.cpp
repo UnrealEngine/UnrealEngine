@@ -65,6 +65,8 @@
 #include "ScopedTransaction.h"
 #include "TextureResource.h"
 #include "ImageUtils.h"
+#include "Animation/MorphTarget.h"
+#include "DNAReaderAdapter.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -186,6 +188,46 @@ FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
 	, BodyDnaToSkelMeshMap(MakeShared<FDNAToSkelMeshMap>())
 	, FaceState(MakeShared<FMetaHumanCharacterIdentity::FState>())
 	, BodyState(MakeShared<FMetaHumanCharacterBodyIdentity::FState>())
+{
+}
+
+FRemoveFaceRigCommandChange::FRemoveFaceRigCommandChange(
+	const TArray<uint8>& InOldDNABuffer,
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+	TNotNull<UMetaHumanCharacter*> InCharacter)
+	: OldDNABuffer{ InOldDNABuffer }
+	, NewDNABuffer{ InCharacter->GetFaceDNABuffer() }
+	, OldState{ InOldState }
+	, NewState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(InCharacter) }
+{}
+
+
+void FRemoveFaceRigCommandChange::ApplyChange(UObject* InObject, const TArray<uint8>& InDNABuffer, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
+{
+    UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+
+    // if an empty buffer, remove the rig from the character (special case)
+    if (InDNABuffer.IsEmpty())
+    {
+		UMetaHumanCharacterEditorSubsystem::Get()->RemoveFaceRig(Character);
+    }
+    else
+    {
+        TArray<uint8> BufferCopy;
+        BufferCopy.SetNumUninitialized(InDNABuffer.Num());
+        FMemory::Memcpy(BufferCopy.GetData(), InDNABuffer.GetData(), InDNABuffer.Num());
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceDNA(Character, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef());
+    }
+
+	// reset the face state
+	UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, InState);
+}
+
+FAutoRigCommandChange::FAutoRigCommandChange(
+	const TArray<uint8>& InOldDNABuffer,
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+	TNotNull<UMetaHumanCharacter*> InCharacter)
+	: FRemoveFaceRigCommandChange(InOldDNABuffer, InOldState, InCharacter)
 {
 }
 
@@ -1529,15 +1571,88 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<c
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
 
+// TODO move this to UDNAAsset
+TSharedRef<IDNAReader> GetDnaReaderFromAsset(UDNAAsset* InDna)
+{
+	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
+	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
+
+	DnaWriter->setFrom(InDna->GetBehaviorReader()->Unwrap(), dna::DataLayer::All);
+#if WITH_EDITORONLY_DATA
+	DnaWriter->setFrom(InDna->GetGeometryReader()->Unwrap(), dna::DataLayer::Geometry);
+#endif
+	DnaWriter->write();
+
+	pma::ScopedPtr<dna::BinaryStreamReader> BinaryDnaReader = pma::makeScoped<dna::BinaryStreamReader>(MemoryStream.get());
+	BinaryDnaReader->read();
+
+	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(BinaryDnaReader.release());
+}
+
 void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	// stop any animation if we have any
+	AMetaHumanInvisibleDrivingActor* DrivingActor = GetInvisibleDrivingActor(InCharacter);
+	if (DrivingActor)
+	{
+		DrivingActor->StopAnimation();
+	}
 
 	// reset the bulk data
 	InCharacter->SetFaceDNABuffer({});
 	InCharacter->MarkPackageDirty();
 
-	// note that we do NOT remove the DNA user data from the SkelMesh as this is always present, but only used during animation; we just disable animation
+	// delete morph targets if there are any
+	if (!CharacterData->FaceMesh->GetMorphTargets().IsEmpty())
+	{
+		CharacterData->FaceMesh->UnregisterAllMorphTarget();
+	}
+
+	// set the face mesh DNA back to the archetype
+	UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
+	check(FaceArchetypeDNA);
+	ApplyFaceDNA(InCharacter, GetDnaReaderFromAsset(FaceArchetypeDNA), ELodUpdateOption::All);
+
+
+	CharacterData->FaceMesh->PostEditChange();
+	CharacterData->FaceMesh->MarkPackageDirty();	
+	
+	// set LOD to LOD0
+	UpdateCharacterLOD(InCharacter, EMetaHumanCharacterLOD::LOD0);
+}
+
+
+void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	// stop any animation if we have any
+	AMetaHumanInvisibleDrivingActor* DrivingActor = GetInvisibleDrivingActor(InCharacter);
+	if (DrivingActor)
+	{
+		DrivingActor->StopAnimation();
+	}
+
+	// reset the bulk data
+	InCharacter->SetBodyDNABuffer({});
+	InCharacter->MarkPackageDirty();
+
+	// delete morph targets if there are any
+	if (!CharacterData->BodyMesh->GetMorphTargets().IsEmpty())
+	{
+		CharacterData->BodyMesh->UnregisterAllMorphTarget();
+	}
+
+	// set the body mesh DNA back to the archetype
+	UDNAAsset* BodyArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
+	check(BodyArchetypeDNA);
+	ApplyBodyDNA(InCharacter, GetDnaReaderFromAsset(BodyArchetypeDNA));
+
+
+	CharacterData->BodyMesh->PostEditChange();
+	CharacterData->BodyMesh->MarkPackageDirty();
 
 	// set LOD to LOD0
 	UpdateCharacterLOD(InCharacter, EMetaHumanCharacterLOD::LOD0);
@@ -1631,21 +1746,35 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		ApplyDNATask.MakeDialog();
 
 
+        FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransaction", "Apply Auto-rig"), Character);
+        Character->Modify();
+
+        TArray<uint8> DNABuffer = Character->GetFaceDNABuffer();
+		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CopyFaceState(Character);
+
+
 		TSharedPtr<IDNAReader> OutDna = ApplyFaceDNA(Character, InResponse.Dna, ELodUpdateOption::LOD1AndHigher);
 
 		if (OutDna.IsValid())
 		{
-			// undo - only implemented on Success
-			// TODO revisit undo for DNA as this won't work
-			//const FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransation", "Apply Auto-rig"), Character);
-			//Character->Modify();
-
 			// Store the DNA into the character asset
 			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
 			Character->MarkPackageDirty();
+
+            TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
+                DNABuffer,
+				OriginalFaceState,
+                Character);
+
+            if (GUndo != nullptr)
+            {
+                GUndo->StoreUndo(Character, MoveTemp(Change));
+            }
 		}
 		else
 		{
+            // cancel the undo transaction
+            Transaction.Cancel();
 			UE::MetaHuman::ShowNotification(LOCTEXT("AutoRiggingCheckDNAFailed", "Auto-Rigging failed due to incompatible DNA"), SNotificationItem::CS_Fail);
 		}
 

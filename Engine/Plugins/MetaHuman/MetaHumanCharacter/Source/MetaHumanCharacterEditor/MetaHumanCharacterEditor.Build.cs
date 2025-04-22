@@ -98,6 +98,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"TextureGraph",
 			"FileUtilities",
 			"JsonUtilities",
+			"RigLogicLib",
 		});
 	}
 }
