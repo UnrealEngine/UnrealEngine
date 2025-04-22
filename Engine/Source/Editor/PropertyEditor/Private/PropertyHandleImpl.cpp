@@ -70,8 +70,13 @@ FPropertyValueImpl::FPropertyValueImpl( TSharedPtr<FPropertyNode> InPropertyNode
 
 void FPropertyValueImpl::EnumerateObjectsToModify( FPropertyNode* InPropertyNode, const EnumerateObjectsToModifyFuncRef& InObjectsToModifyCallback ) const
 {
-	// Find the parent object node which contains offset addresses for reading a property value on an object
+	// EnumerateObjectsToModify catch the first ComplexNode and iterates on its number of instances to get the property address in memory.
+	// A complex node can be an object node or a struct node (at this time of writing).
+	// If the complex node is an object, we also extract the address of this object.
+	// If the complex node is a struct, we still want to know if it is owned by an object, so we look further up to find the first object node (if it exists).
+	// If it exists, we have a complex struct owned by an object, so we extract the object address.
 	FComplexPropertyNode* ComplexNode = InPropertyNode->FindComplexParent();
+	FObjectPropertyNode* ObjectNode = InPropertyNode->FindObjectItemParent();
 	if (ComplexNode)
 	{
 		const bool bIsStruct = FComplexPropertyNode::EPT_StandaloneStructure == ComplexNode->GetPropertyType();
@@ -83,12 +88,17 @@ void FPropertyValueImpl::EnumerateObjectsToModify( FPropertyNode* InPropertyNode
 			if (bIsStruct)
 			{
 				StructAddress = ComplexNode->GetMemoryOfInstance(Index);
+				if (ObjectNode)
+				{
+					Object = ObjectNode->GetInstanceAsUObject(Index).Get();
+				}
 			}
 			else
 			{
 				Object = ComplexNode->GetInstanceAsUObject(Index).Get();
 				StructAddress = InPropertyNode->GetStartAddressFromObject(Object);
 			}
+
 			uint8* BaseAddress = InPropertyNode->GetValueBaseAddress(StructAddress, InPropertyNode->HasNodeFlags(EPropertyNodeFlags::IsSparseClassData), bIsStruct);
 
 			if (!InObjectsToModifyCallback(FObjectBaseAddress(Object, StructAddress, BaseAddress), Index, NumInstances))

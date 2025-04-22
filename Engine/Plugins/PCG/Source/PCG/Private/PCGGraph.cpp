@@ -2171,7 +2171,9 @@ void UPCGGraphInstance::PostEditChangeChainProperty(FPropertyChangedChainEvent& 
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(FPCGOverrideInstancedPropertyBag, PropertiesIDsOverridden))
 	{
-		// Changes to this property will be caught by the update on override status, and "OnGraphParametersChanged" will be called accordingly.
+		// A change on the overriden properties can come from multiple places (like ImportText), and we don't know what changed or caused the change
+		// so treat it as a Undo/Redo.
+		OnGraphParametersChanged(Graph, EPCGGraphParameterEvent::UndoRedo, NAME_None);
 	}
 	else if (VerifyIfGraphCustomizationChanged(PropertyChangedEvent))
 	{
@@ -2462,6 +2464,43 @@ bool UPCGGraphInstance::IsPropertyOverriddenAndNotDefault(const FProperty* InPro
 {
 	return Graph ? ParametersOverrides.IsPropertyOverriddenAndNotDefault(InProperty, Graph->GetUserParametersStruct()) : false;
 }
+
+#if WITH_EDITOR
+FString UPCGGraphInstance::ExportOverriddenPropertyIdsChangeForEditor(const FProperty* InProperty, bool bMarkAsOverridden, bool& bHasChanged)
+{
+	TSet<FGuid> CopyOfPropertyIDsOverridden;
+	bHasChanged = false;
+	
+	if (const FPropertyBagPropertyDesc* PropertyDesc = ParametersOverrides.Parameters.FindPropertyDescByName(InProperty->GetFName()))
+	{
+		if (bMarkAsOverridden && !ParametersOverrides.PropertiesIDsOverridden.Contains(PropertyDesc->ID))
+		{
+			CopyOfPropertyIDsOverridden = ParametersOverrides.PropertiesIDsOverridden;
+			CopyOfPropertyIDsOverridden.Add(PropertyDesc->ID);
+			bHasChanged = true;
+		}
+		else if (!bMarkAsOverridden && ParametersOverrides.PropertiesIDsOverridden.Contains(PropertyDesc->ID))
+		{
+			CopyOfPropertyIDsOverridden = ParametersOverrides.PropertiesIDsOverridden;
+			CopyOfPropertyIDsOverridden.Remove(PropertyDesc->ID);
+			bHasChanged = true;
+		}
+	}
+
+	if (bHasChanged)
+	{
+		const FProperty* PropertyIDsOverriddenProperty = FPCGOverrideInstancedPropertyBag::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FPCGOverrideInstancedPropertyBag, PropertiesIDsOverridden));
+		check(PropertyIDsOverriddenProperty);
+		FString Result{};
+		PropertyIDsOverriddenProperty->ExportTextItem_Direct(Result, &CopyOfPropertyIDsOverridden, nullptr, nullptr, PPF_None);
+		return Result;
+	}
+	else
+	{
+		return FString{};
+	}
+}
+#endif // WITH_EDITOR
 
 bool UPCGGraphInstance::IsGraphParameterOverridden(const FName PropertyName) const
 {

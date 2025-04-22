@@ -623,6 +623,14 @@ public:
 	void ResetPropertyToDefault(const FProperty* InProperty);
 	bool IsPropertyOverridden(const FProperty* InProperty) const { return ParametersOverrides.IsPropertyOverridden(InProperty); }
 	bool IsPropertyOverriddenAndNotDefault(const FProperty* InProperty) const;
+	
+#if WITH_EDITOR
+	/** For properties to be propagated correctly, changes need to happen with ImportText.
+	 * This function will make a copy of the currently overridden property ids, add/remove the InProperty (depending on bMarkAsOverridden)
+	 * and return the ExportText of the set of overridden property ids, for it to be re-imported by the Editor to effectively make the change.
+	 */
+	FString ExportOverriddenPropertyIdsChangeForEditor(const FProperty* InProperty, bool bMarkAsOverridden, bool& bHasChanged);
+#endif // WITH_EDITOR
 
 	/** Because subgraph nodes hold graph instances, delegation of the selection can't be done elsewhere, so this function gets called when the dialog is opened and will forward to the graph customization if filtering is applied. */
 	UFUNCTION()
