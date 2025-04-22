@@ -68,12 +68,6 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromAsset(
 		return {};
 	}
 
-	if (!InObject->IsAsset())
-	{
-		UE_LOG(LogMediaStream, Error, TEXT("Subobject given instead of Asset in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromAsset"));
-		return {};
-	}
-
 	return MakeMediaSourceFromSchemePath(InMediaStream, FMediaStreamAssetSchemeHandler::Scheme, InObject.ToSoftObjectPath().ToString());
 }
 

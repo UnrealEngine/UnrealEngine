@@ -43,6 +43,8 @@ protected:
 	void HandleDroppedMediaViewerOp(const FMediaViewerLibraryItemDragDropOperation& InMediaViewerOp);
 
 	void HandleDroppedAssets(const TArrayView<FAssetData> InDroppedAssets);
+	
+	void HandleDroppeFileOp(const FExternalDragOperation& InFileDragDropOp);
 
 	//~ Begin SDropTarget
 	virtual bool OnAllowDrop(TSharedPtr<FDragDropOperation> InDragDropOperation) const override;
