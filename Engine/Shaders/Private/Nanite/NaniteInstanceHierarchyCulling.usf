@@ -47,11 +47,22 @@ RWStructuredBuffer<FInstanceCullingGroupWork> OutInstanceWorkGroups;
 // Output indirect dispatch args for the following instance culling pass (x will contain all the groups, which matches the array count above).
 RWBuffer<uint> OutInstanceWorkArgs;
 uint MaxInstanceWorkGroups;
+uint bAllowStaticGeometryPath;
 
-bool AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uint ActiveViewMask)
+bool AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uint ActiveViewMask, bool bIsStaticSceneGeometry)
 {
 	uint InstanceGroupsOutOffset = 0;
-	WaveInterlockedAddScalar_(OutInstanceWorkArgs[0], 1u, InstanceGroupsOutOffset);
+	BRANCH
+	if (bIsStaticSceneGeometry && bAllowStaticGeometryPath)
+	{
+		WaveInterlockedAddScalar_(OutInstanceWorkArgs[0u], 1u, InstanceGroupsOutOffset);
+	}
+	else
+	{
+		WaveInterlockedAddScalar_(OutInstanceWorkArgs[4u], 1u, InstanceGroupsOutOffset);
+		// Write from the end
+		InstanceGroupsOutOffset = MaxInstanceWorkGroups - InstanceGroupsOutOffset - 1u;
+	}
 
 	if (InstanceGroupsOutOffset < MaxInstanceWorkGroups)
 	{
@@ -61,9 +72,8 @@ bool AppendInstanceCullingWorkGroup(uint ItemChunksOffset, uint ViewGroupId, uin
 		InstanceCullingGroupWork.ViewGroupId = ViewGroupId;
 		InstanceCullingGroupWork.PackedItemChunkDesc = PackedItemChunkDesc;
 		InstanceCullingGroupWork.ActiveViewMask = ActiveViewMask;
-
+		// Allocate the static geo to the end of the buffer
 		OutInstanceWorkGroups[InstanceGroupsOutOffset] = InstanceCullingGroupWork;
-
 		return true;
 	}
 	return false;
@@ -98,10 +108,15 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 {
 	FViewDrawGroup ViewDrawGroup = InViewDrawRanges[ViewGroupId];
 
-	FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(ExplicitChunkCellIds[ChunkId]);
+	uint CellId = ExplicitChunkCellIds[ChunkId];
+	FSceneHiearchyCellData CellData = GetSceneHiearchyCellData(CellId);
 
 	const float LevelCellSize = CellData.BlockData.LevelCellSize;
 	FInstanceChunkAttributes ChunkAttributes = UnpackInstanceChunkAttributes(ExplicitChunkBounds[ChunkId], LevelCellSize * 2.0f, LevelCellSize * 0.5f);
+
+
+	FCellHeader CellHeader = GetCellHeader(CellId);
+	const bool bIsStaticSceneGeometry = (ChunkId - CellHeader.ItemChunksOffset) < CellHeader.NumStaticChunks;
 
 #if VIRTUAL_TEXTURE_TARGET
 	// Early out if none of the instances in the chunk cast shadows
@@ -198,7 +213,7 @@ void ProcessChunk(uint ChunkId, uint ViewGroupId, uint InOccludedViewMask)
 #endif
 	if (ActiveViewMask != 0u)
 	{
-		AppendInstanceCullingWorkGroup(ChunkId, ViewGroupId, ActiveViewMask);
+		AppendInstanceCullingWorkGroup(ChunkId, ViewGroupId, ActiveViewMask, bIsStaticSceneGeometry);
 	}
 }
 
@@ -285,7 +300,7 @@ void AppendUncullableInstanceWork(uint3 DispatchThreadID : SV_DispatchThreadID)
 		{
 			uint ActiveViewMask = (1u << ViewDrawGroup.NumViews) - 1u;
 
-			AppendInstanceCullingWorkGroup(UncullableItemChunksOffset + ChunkIndex, ViewGroupId, ActiveViewMask);
+			AppendInstanceCullingWorkGroup(UncullableItemChunksOffset + ChunkIndex, ViewGroupId, ActiveViewMask, false);
 		}
 	}
 }
@@ -300,7 +315,12 @@ void InitArgs()
 	OutInstanceWorkArgs0[1] = 1;
 	OutInstanceWorkArgs0[2] = 1;
 	OutInstanceWorkArgs0[3] = 0; // instance count
-	OutInstanceWorkArgs0[4] = 0; // num groups (not the same as x dim because we drive also occluded instances from this indirect call)
+
+	// Second args for static geo args growing from the rear
+	OutInstanceWorkArgs0[4] = 0; 
+	OutInstanceWorkArgs0[5] = 1; 
+	OutInstanceWorkArgs0[6] = 1; 
+	OutInstanceWorkArgs0[7] = 0; 
 
 #if OCCLUSION_CULLING
 	// occluded chunks
@@ -313,7 +333,12 @@ void InitArgs()
 	OutInstanceWorkArgs1[1] = 1;
 	OutInstanceWorkArgs1[2] = 1;
 	OutInstanceWorkArgs1[3] = 0; // instance count
-	OutInstanceWorkArgs1[4] = 0; // num groups (not the same as x dim because we drive also occluded instances from this indirect call)
+
+	// Second args for static geo args growing from the rear
+	OutInstanceWorkArgs1[4] = 0; 
+	OutInstanceWorkArgs1[5] = 1; 
+	OutInstanceWorkArgs1[6] = 1; 
+	OutInstanceWorkArgs1[7] = 0; 
 #endif
 }
 
@@ -326,6 +351,10 @@ uint GroupWorkArgsMaxCount;
 void InstanceHierarchySanitizeInstanceArgsCS()
 {
 	InOutInstanceWorkArgs[0] = min(InOutInstanceWorkArgs[0], GroupWorkArgsMaxCount);
+
+	// Clamp the number of non-static-geo work groups (thread arg)
+	uint ClampedNumStatic = min(InOutInstanceWorkArgs[4], GroupWorkArgsMaxCount);
+	InOutInstanceWorkArgs[4] = ClampedNumStatic;
 }
 
 #endif

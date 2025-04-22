@@ -195,7 +195,7 @@ StructuredBuffer<FInstanceDraw>			InInstanceDraws;
 Buffer<uint>							InOccludedInstancesArgs;
 
 #if INSTANCE_CULL_USE_WORK_GROUP_BUFFER
-
+uint MaxInstanceWorkGroups;
 Buffer<uint>								InInstanceWorkArgs;
 StructuredBuffer<FInstanceCullingGroupWork> InInstanceWorkGroups;
 
@@ -241,18 +241,20 @@ void InstanceCull(
 
 #if INSTANCE_CULL_USE_WORK_GROUP_BUFFER
 
-	// First range of groups fetch data from the group work buffer (view-scalar -> refactor to drive by calling helper function? Only affects post-pass)
-	uint NumInstanceWorkGroups = InInstanceWorkArgs[0];
-	//uint NumInstanceWorkGroups = InNumInstanceWorkGroups[0];
-
 #if DEBUG_FLAGS && CULLING_PASS == CULLING_PASS_OCCLUSION_POST
+	uint NumInstanceWorkGroups = InInstanceWorkArgs[STATIC_GEOMETRY_ONLY ? 0 : 4];
 	if ((RenderFlags & NANITE_RENDER_FLAG_WRITE_STATS) != 0u && DispatchIndex == 0)
 	{
-		InterlockedAdd(OutStatsBuffer[0].NumPostInstancesPreCull, InInstanceWorkArgs[0]);
+		InterlockedAdd(OutStatsBuffer[0].NumPostInstancesPreCull, NumInstanceWorkGroups);
 	}
 #endif
 
-	FInstanceCullingGroupWork GroupWorkItem = InInstanceWorkGroups[GroupId.x];
+#if STATIC_GEOMETRY_ONLY
+	uint WorkItemIndex = GroupId.x;
+#else
+	uint WorkItemIndex = MaxInstanceWorkGroups - 1 - GroupId.x;
+#endif
+	FInstanceCullingGroupWork GroupWorkItem = InInstanceWorkGroups[WorkItemIndex];
 
 	bool bIsRLEPackedChunk = false;
 	uint GroupNumInstances =  UnpackChunkInstanceCount(GroupWorkItem.PackedItemChunkDesc, bIsRLEPackedChunk);
@@ -385,7 +387,12 @@ void InstanceCull(
 			}
 
 			FBoxCull Cull;
+			// If we know there is only static geometry, then previous-LTW == LocalToTranslatedWorld, this cuts a lot of state especially for the VSM cull that performs looping
+#if STATIC_GEOMETRY_ONLY
+			Cull.Init( NaniteView, LocalBoundsCenter, LocalBoundsExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.LocalToTranslatedWorld );
+#else
 			Cull.Init( NaniteView, LocalBoundsCenter, LocalBoundsExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld );
+#endif
 			if( CULLING_PASS == CULLING_PASS_OCCLUSION_POST )
 			{
 				Cull.bSkipCullFrustum = true;

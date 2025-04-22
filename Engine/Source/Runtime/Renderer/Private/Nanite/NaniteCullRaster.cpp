@@ -376,8 +376,15 @@ static TAutoConsoleVariable<int32> CVarNaniteInstanceHierarchyArgsMaxWorkGroups(
 	4*1024*1024,
 	TEXT("Sanitize instance hierarchy arguments to prevent dispatching more workgroups than there are items to consume.\n")
 	TEXT("  Sets the dispatch work group size to the minimum of the group work buffer size and the value provided in this cvar.\n")
-	TEXT("  Setting it to zero disables the clamping kernel.\n")
+	TEXT("  The minimum is 32 (anything lower is ignored).\n")
 	TEXT("	NOTE: This cvar is only for testing/hot fixing purposes."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarNaniteAllowStaticGeometryPath(
+	TEXT("r.Nanite.StaticGeometryInstanceCull"),
+	true,
+	TEXT("If enabled (default: on) static instances are use a specialized instance culling permutation which doesn't need to use the previous transform, reducing register pressure significantly."),
 	ECVF_RenderThreadSafe
 );
 
@@ -724,6 +731,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FViewDrawGroup >, InViewDrawRanges)
 
 		SHADER_PARAMETER(uint32, MaxInstanceWorkGroups)
+		SHADER_PARAMETER(uint32, bAllowStaticGeometryPath)
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FInstanceCullingGroupWork >, OutInstanceWorkGroups )
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >, OutInstanceWorkArgs )
 
@@ -809,6 +817,7 @@ class FInstanceHierarchyAppendUncullable_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWStructuredBuffer< FInstanceCullingGroupWork >, OutInstanceWorkGroups )
 		SHADER_PARAMETER_RDG_BUFFER_UAV( RWBuffer< uint >, OutInstanceWorkArgs )
 		SHADER_PARAMETER(uint32, MaxInstanceWorkGroups)
+		SHADER_PARAMETER(uint32, bAllowStaticGeometryPath)
 		SHADER_PARAMETER(uint32, UncullableItemChunksOffset)
 		SHADER_PARAMETER(uint32, UncullableNumItemChunks)
 
@@ -881,8 +890,9 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 	class FDepthOnlyDim : SHADER_PERMUTATION_BOOL("DEPTH_ONLY");
 	class FVirtualTextureTargetDim : SHADER_PERMUTATION_BOOL("VIRTUAL_TEXTURE_TARGET");
 	class FMaterialCacheDim : SHADER_PERMUTATION_BOOL("MATERIAL_CACHE");
+	class FStaticGeoDim : SHADER_PERMUTATION_BOOL("STATIC_GEOMETRY_ONLY");
 	class FUseGroupWorkBufferDim : SHADER_PERMUTATION_BOOL("INSTANCE_CULL_USE_WORK_GROUP_BUFFER"); // TODO: this permutation is mutually exclusive with NANITE_MULTI_VIEW, but need to be careful around what defines are set. )
-	using FPermutationDomain = TShaderPermutationDomain<FCullingPassDim, FMultiViewDim, FPrimitiveFilterDim, FDebugFlagsDim, FDepthOnlyDim, FVirtualTextureTargetDim, FMaterialCacheDim, FUseGroupWorkBufferDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FCullingPassDim, FMultiViewDim, FPrimitiveFilterDim, FDebugFlagsDim, FDepthOnlyDim, FVirtualTextureTargetDim, FMaterialCacheDim, FStaticGeoDim, FUseGroupWorkBufferDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -905,6 +915,12 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 		// These are mutually exclusive
 		if (PermutationVector.Get<FCullingPassDim>() == CULLING_PASS_EXPLICIT_LIST
 			&& (PermutationVector.Get<FVirtualTextureTargetDim>() || PermutationVector.Get<FUseGroupWorkBufferDim>()))
+		{
+			return false;
+		}
+
+		// Only used together
+		if (PermutationVector.Get<FStaticGeoDim>() && !PermutationVector.Get<FUseGroupWorkBufferDim>())
 		{
 			return false;
 		}
@@ -934,6 +950,7 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER( uint32, NumInstances )
 		SHADER_PARAMETER( uint32, MaxNodes )
 		SHADER_PARAMETER( int32,  ImposterMaxPixels )
+		SHADER_PARAMETER( uint32, MaxInstanceWorkGroups )
 		
 		SHADER_PARAMETER_STRUCT_INCLUDE( FCullingParameters, CullingParameters )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
@@ -3064,6 +3081,8 @@ public:
 	inline bool IsEnabled() const { return bIsEnabled; }
 
 	bool bIsEnabled = false;
+	bool bAllowStaticGeometryPath = true;
+
 	uint32 GroupWorkArgsMaxCount = 0u;
 	// pass around hierarhcy arguments to drive culling etc etc.
 	FInstanceHierarchyParameters ShaderParameters;
@@ -3093,6 +3112,13 @@ public:
 			MaxOccludedChunkDrawsPOT = FMath::RoundUpToPowerOfTwo(SceneInstanceCullResult->MaxOccludedChunkDraws);
 			NumChunkViewGroups = SceneInstanceCullResult->ChunkCullViewGroupIds.Num();
 			NumAllocatedChunks = SceneInstanceCullResult->NumAllocatedChunks;
+		}
+
+		uint32 GetMaxInstanceWorkGroups()
+		{
+			check(bAlreadySynced);
+			check(MaxInstanceWorkGroups != ~0u);
+			return MaxInstanceWorkGroups;
 		}
 
 		FSceneInstanceCullingQuery* SceneInstanceCullingQuery = nullptr;
@@ -4279,6 +4305,9 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 
 	FRDGBufferRef Dummy = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 8);
 
+	{
+		RDG_EVENT_SCOPE(GraphBuilder, "InstanceCulling");
+
 	FInstanceWorkGroupParameters InstanceWorkGroupParameters;
 	// Run hierarchical instance culling pass
 	if (InstanceHierarchyDriver.IsEnabled())
@@ -4286,56 +4315,65 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 		InstanceWorkGroupParameters = InstanceHierarchyDriver.DispatchCullingPass(GraphBuilder, CullingPass, *this);
 	}
 
-	{
-		auto DispatchInstanceCullPass = [&](const FInstanceWorkGroupParameters &InstanceWorkGroupParameters, 
-			FRDGBufferUAVRef OutQueueStateUAV,
-			FRDGBufferUAVRef OutMainAndPostNodesAndClusterBatchesUAV)
+		// make sure the passes can overlap
+		FRDGBufferUAVRef QueueStateSkipBarrierUAV = GraphBuilder.CreateUAV( QueueState, ERDGUnorderedAccessViewFlags::SkipBarrier );
+		FRDGBufferUAVRef MainAndPostNodesAndClusterBatcheUAV = GraphBuilder.CreateUAV( MainAndPostNodesAndClusterBatchesBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier );
+		FRDGBufferUAVRef OccludedInstancesSkipBarrierUAV = nullptr;
+		FRDGBufferUAVRef OccludedInstancesArgsSkipBarrierUAV = nullptr;
+	
+		if (CullingPass == CULLING_PASS_OCCLUSION_MAIN)
 		{
-			FInstanceCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceCull_CS::FParameters >();
+			OccludedInstancesSkipBarrierUAV = GraphBuilder.CreateUAV( OccludedInstances, ERDGUnorderedAccessViewFlags::SkipBarrier );
+			OccludedInstancesArgsSkipBarrierUAV = GraphBuilder.CreateUAV( OccludedInstancesArgs, ERDGUnorderedAccessViewFlags::SkipBarrier );
+		}
 
-			PassParameters->NumInstances						= NumInstancesPreCull;
-			PassParameters->MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
-			PassParameters->ImposterMaxPixels					= CVarNaniteImposterMaxPixels.GetValueOnRenderThread();
+		auto DispatchInstanceCullPass = [&](const FInstanceWorkGroupParameters &InstanceWorkGroupParameters)
+		{
+			FInstanceCull_CS::FParameters SharedParameters;
 
-			PassParameters->Scene = SceneUniformBuffer;
-			PassParameters->RasterParameters = RasterContext.Parameters;
-			PassParameters->CullingParameters = CullingParameters;
+			SharedParameters.NumInstances						= NumInstancesPreCull;
+			SharedParameters.MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
+			SharedParameters.ImposterMaxPixels					= CVarNaniteImposterMaxPixels.GetValueOnRenderThread();
 
-			PassParameters->ImposterAtlas = Nanite::GStreamingManager.GetImposterDataSRV(GraphBuilder);
+			SharedParameters.Scene = SceneUniformBuffer;
+			SharedParameters.RasterParameters = RasterContext.Parameters;
+			SharedParameters.CullingParameters = CullingParameters;
 
-			PassParameters->OutQueueState = OutQueueStateUAV;
+			SharedParameters.ImposterAtlas = Nanite::GStreamingManager.GetImposterDataSRV(GraphBuilder);
 
-			PassParameters->VirtualShadowMap = VirtualTargetParameters;
+			SharedParameters.OutQueueState = QueueStateSkipBarrierUAV;
+
+			SharedParameters.VirtualShadowMap = VirtualTargetParameters;
 
 			if (StatsBuffer)
 			{
-				PassParameters->OutStatsBuffer					= StatsBufferSkipBarrierUAV;
+				SharedParameters.OutStatsBuffer					= StatsBufferSkipBarrierUAV;
 			}
 
-			PassParameters->OutMainAndPostNodesAndClusterBatches = OutMainAndPostNodesAndClusterBatchesUAV;
+			SharedParameters.OutMainAndPostNodesAndClusterBatches = MainAndPostNodesAndClusterBatcheUAV;
 			if (CullingPass == CULLING_PASS_NO_OCCLUSION)
 			{
 				if( InstanceDrawsBuffer )
 				{
-					PassParameters->InInstanceDraws			= GraphBuilder.CreateSRV( InstanceDrawsBuffer );
+					SharedParameters.InInstanceDraws			= GraphBuilder.CreateSRV( InstanceDrawsBuffer );
 				}
 			}
 			else if (CullingPass == CULLING_PASS_OCCLUSION_MAIN)
 			{
-				PassParameters->OutOccludedInstances		= GraphBuilder.CreateUAV( OccludedInstances );
-				PassParameters->OutOccludedInstancesArgs	= GraphBuilder.CreateUAV( OccludedInstancesArgs );
+				SharedParameters.OutOccludedInstances		= OccludedInstancesSkipBarrierUAV;
+				SharedParameters.OutOccludedInstancesArgs	= OccludedInstancesArgsSkipBarrierUAV;
 			}
 			else if (!IsValid(InstanceWorkGroupParameters))
 			{
-				PassParameters->InInstanceDraws				= GraphBuilder.CreateSRV( OccludedInstances );
-				PassParameters->InOccludedInstancesArgs		= GraphBuilder.CreateSRV( OccludedInstancesArgs );
+				SharedParameters.InInstanceDraws				= GraphBuilder.CreateSRV( OccludedInstances );
+				SharedParameters.InOccludedInstancesArgs		= GraphBuilder.CreateSRV( OccludedInstancesArgs );
 			}
 
-			PassParameters->InstanceWorkGroupParameters = InstanceWorkGroupParameters;
+			SharedParameters.InstanceWorkGroupParameters = InstanceWorkGroupParameters;
 
 			if (PrimitiveFilterBuffer)
 			{
-				PassParameters->InPrimitiveFilterBuffer		= GraphBuilder.CreateSRV(PrimitiveFilterBuffer);
+				SharedParameters.InPrimitiveFilterBuffer		= GraphBuilder.CreateSRV(PrimitiveFilterBuffer);
 			}
 
 			check(ViewsBuffer);
@@ -4352,50 +4390,73 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 			check(!(IsValid(InstanceWorkGroupParameters) && bUseExplicitListCullingPass));
 			PermutationVector.Set<FInstanceCull_CS::FVirtualTextureTargetDim>(IsUsingVirtualShadowMap() && !bUseExplicitListCullingPass);
 			PermutationVector.Set<FInstanceCull_CS::FMaterialCacheDim>(IsMaterialCache());
-			PermutationVector.Set<FInstanceCull_CS::FUseGroupWorkBufferDim>(IsValid(InstanceWorkGroupParameters) && !bUseExplicitListCullingPass);
-
 			bool bGroupWorkBuffer = IsValid(InstanceWorkGroupParameters) && !bUseExplicitListCullingPass;
+			PermutationVector.Set<FInstanceCull_CS::FUseGroupWorkBufferDim>(bGroupWorkBuffer);
 
-			auto ComputeShader = SharedContext.ShaderMap->GetShader<FInstanceCull_CS>(PermutationVector);
-			if (IsValid(InstanceWorkGroupParameters))
+			if (bGroupWorkBuffer)
 			{
+				FInstanceCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceCull_CS::FParameters >(&SharedParameters);
 				PassParameters->IndirectArgs = InstanceWorkGroupParameters.InInstanceWorkArgs->GetParent();
-				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("InstanceCull - GroupWork"), ComputeShader, PassParameters, PassParameters->IndirectArgs, 0);
-			}
-			else if (InstanceCullingPass == CULLING_PASS_OCCLUSION_POST)
-			{
-				PassParameters->IndirectArgs = OccludedInstancesArgs;
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME( "InstanceCull" ),
-					ComputeShader,
+
+				// Get the general (not specialized for static) CS and use that to clear any unused graph resources. There is no difference between the permutations.
+				PermutationVector.Set<FInstanceCull_CS::FStaticGeoDim>(false);
+				auto GeneralComputeShader = SharedContext.ShaderMap->GetShader<FInstanceCull_CS>(PermutationVector);
+				PermutationVector.Set<FInstanceCull_CS::FStaticGeoDim>(true);
+				auto StaticComputeShader = SharedContext.ShaderMap->GetShader<FInstanceCull_CS>(PermutationVector);
+				ClearUnusedGraphResources(GeneralComputeShader, PassParameters);
+
+				GraphBuilder.AddPass(
+					RDG_EVENT_NAME("InstanceCull - GroupWork"),
 					PassParameters,
-					PassParameters->IndirectArgs,
-					0
-				);
+					ERDGPassFlags::Compute,
+					[this, PassParameters, PermutationVector, GeneralComputeShader, StaticComputeShader](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList) mutable
+					{
+						PassParameters->MaxInstanceWorkGroups = InstanceHierarchyDriver.DeferredSetupContext->GetMaxInstanceWorkGroups();
+
+						if (InstanceHierarchyDriver.bAllowStaticGeometryPath)
+						{
+							FComputeShaderUtils::DispatchIndirect(RHICmdList, StaticComputeShader, *PassParameters, PassParameters->IndirectArgs->GetIndirectRHICallBuffer(), 0);
+						}
+						// always run the general path, everything gets funneled here if the static path is disabled
+						FComputeShaderUtils::DispatchIndirect(RHICmdList, GeneralComputeShader, *PassParameters, PassParameters->IndirectArgs->GetIndirectRHICallBuffer(), 4 * sizeof(uint32));
+					});
 			}
-			else
+			else 
 			{
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					InstanceCullingPass == CULLING_PASS_EXPLICIT_LIST ? RDG_EVENT_NAME("InstanceCull - Explicit List") : RDG_EVENT_NAME("InstanceCull"),
-					ComputeShader,
-					PassParameters,
-					FComputeShaderUtils::GetGroupCountWrapped(NumInstancesPreCull, 64)
-				);
+				auto ComputeShader = SharedContext.ShaderMap->GetShader<FInstanceCull_CS>(PermutationVector);
+				FInstanceCull_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceCull_CS::FParameters >(&SharedParameters);
+				if (InstanceCullingPass == CULLING_PASS_OCCLUSION_POST)
+				{
+					PassParameters->IndirectArgs = OccludedInstancesArgs;
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME( "InstanceCull" ),
+						ComputeShader,
+						PassParameters,
+						PassParameters->IndirectArgs,
+						0
+					);
+				}
+				else
+				{
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						InstanceCullingPass == CULLING_PASS_EXPLICIT_LIST ? RDG_EVENT_NAME("InstanceCull - Explicit List") : RDG_EVENT_NAME("InstanceCull"),
+						ComputeShader,
+						PassParameters,
+						FComputeShaderUtils::GetGroupCountWrapped(NumInstancesPreCull, 64)
+					);
+				}
 			}
 		};
-		// make sure the passes can overlap
-		FRDGBufferUAVRef QueueStateSkipBarrierUAV = GraphBuilder.CreateUAV( QueueState, ERDGUnorderedAccessViewFlags::SkipBarrier );
-		FRDGBufferUAVRef MainAndPostNodesAndClusterBatcheUAV = GraphBuilder.CreateUAV( MainAndPostNodesAndClusterBatchesBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier );
 		// We need to add an extra pass to cover for the post-pass occluded instances, this is a workaround for an issue where the instances from 
 		// pre-pass & hierarchy cull were not able to co-exist in the same args, for obscure reasons. We should perhaps re-merge them.
 		if (CullingPass == CULLING_PASS_OCCLUSION_POST && IsValid(InstanceWorkGroupParameters))
 		{
 			static FInstanceWorkGroupParameters DummyInstanceWorkGroupParameters;
-			DispatchInstanceCullPass(DummyInstanceWorkGroupParameters, QueueStateSkipBarrierUAV, MainAndPostNodesAndClusterBatcheUAV);
+			DispatchInstanceCullPass(DummyInstanceWorkGroupParameters);
 		}
-		DispatchInstanceCullPass(InstanceWorkGroupParameters, QueueStateSkipBarrierUAV, MainAndPostNodesAndClusterBatcheUAV);
+		DispatchInstanceCullPass(InstanceWorkGroupParameters);
 	}
 
 	AddPass_NodeAndClusterCull( CullingPass );
@@ -6734,7 +6795,8 @@ void FConfiguration::SetViewFlags(const FViewInfo& View)
 void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled, bool bTwoPassOcclusion, const FGlobalShaderMap* ShaderMap, FSceneInstanceCullingQuery* SceneInstanceCullingQuery, FRDGBufferRef InViewDrawRanges)
 {
 	bIsEnabled = bInIsEnabled && SceneInstanceCullingQuery != nullptr;
-	GroupWorkArgsMaxCount = uint32(CVarNaniteInstanceHierarchyArgsMaxWorkGroups.GetValueOnRenderThread());
+	bAllowStaticGeometryPath = CVarNaniteAllowStaticGeometryPath.GetValueOnRenderThread() ? 1 : 0;
+	GroupWorkArgsMaxCount = uint32(FMath::Max(32, CVarNaniteInstanceHierarchyArgsMaxWorkGroups.GetValueOnRenderThread()));
 
 	if (bIsEnabled)
 	{
@@ -6747,17 +6809,17 @@ void FInstanceHierarchyDriver::Init(FRDGBuilder& GraphBuilder, bool bInIsEnabled
 
 		ChunkDrawViewGroupIdsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.CellChunkDraws"), [DeferredSetupContext = DeferredSetupContext]() -> const typename FSceneInstanceCullResult::FChunkCullViewGroupIds& { DeferredSetupContext->Sync(); return DeferredSetupContext->SceneInstanceCullResult->ChunkCullViewGroupIds; });
 
-		InstanceWorkArgs[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[0]"));
+		InstanceWorkArgs[0] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4 * 2), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[0]"));
 		if (bTwoPassOcclusion)
 		{
 			// Note: 4 element indirect args buffer to enable using the 4th to store the count of singular items (to handle fractional work groups)
 			OccludedChunkArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4), TEXT("Nanite.InstanceHierarhcy.OccludedChunkArgs"));
-			InstanceWorkArgs[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(5), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[1]"));
+			InstanceWorkArgs[1] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(4 * 2), TEXT("Nanite.InstanceHierarhcy.InstanceWorkArgs[1]"));
 			OccludedChunkDrawsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FOccludedChunkDraw), 1u/*temp*/), TEXT("Nanite.InstanceHierarhcy.OccludedChunkDraws"), [DeferredSetupContext = DeferredSetupContext]() { DeferredSetupContext->Sync(); return DeferredSetupContext->MaxOccludedChunkDrawsPOT;});
 		}
 
 		// Instance work, this is what has passed cell culling and needs to enter instance culling.
-		InstanceWorkGroupsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FInstanceCullingGroupWork), 1), TEXT("Nanite.InstanceHierarhcy.InstanceWorkGroups"), [DeferredSetupContext = DeferredSetupContext]() 	{ DeferredSetupContext->Sync(); return DeferredSetupContext->MaxInstanceWorkGroups; });
+		InstanceWorkGroupsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FInstanceCullingGroupWork), 1), TEXT("Nanite.InstanceHierarhcy.InstanceWorkGroups"), [DeferredSetupContext = DeferredSetupContext]() 	{ DeferredSetupContext->Sync(); return DeferredSetupContext->GetMaxInstanceWorkGroups(); });
 
 		// Note: This is the sync point for the setup since this is where we demand the shader parameters and thus must have produced the uploaded stuff.
 		ShaderParameters = SceneInstanceCullingQuery->GetSceneCullingRenderer().GetShaderParameters(GraphBuilder);
@@ -6796,7 +6858,6 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 	FRDGBuffer* PassInstanceWorkArgs = InstanceWorkArgs[CullingPass == CULLING_PASS_OCCLUSION_POST];
 
 	FRDGBufferUAVRef OutInstanceWorkGroupsUAV = GraphBuilder.CreateUAV(InstanceWorkGroupsRDG, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	// Double buffer because the post pass buffer is used as output to in the main pass instance cull (and then in the post pass hierachy cull) so both must exist at the same time
 	FRDGBufferUAVRef OutInstanceWorkArgsUAV = GraphBuilder.CreateUAV(PassInstanceWorkArgs, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier );
 
 	// deferred: SHADER_PARAMETER(uint32, MaxInstanceWorkGroups)
@@ -6810,6 +6871,8 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 		CommonParameters.OutInstanceWorkGroups = OutInstanceWorkGroupsUAV;
 		CommonParameters.OutInstanceWorkArgs = OutInstanceWorkArgsUAV;
 		CommonParameters.OutOccludedChunkArgs = nullptr;
+		CommonParameters.bAllowStaticGeometryPath = bAllowStaticGeometryPath ? 1 : 0;
+
 		if( CullingPass == CULLING_PASS_OCCLUSION_POST )
 		{
 			CommonParameters.InOccludedChunkArgs = GraphBuilder.CreateSRV(OccludedChunkArgsRDG);
@@ -6839,8 +6902,6 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 		PermutationVector.Set<FInstanceHierarchyCullShader::FVirtualTextureTargetDim>(Renderer.IsUsingVirtualShadowMap());
 
 		{
-
-
 			if( CullingPass == CULLING_PASS_OCCLUSION_POST )
 			{
 				{
@@ -6861,8 +6922,7 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 						[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
 						{
 							DeferredSetupContext->Sync();
-							check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
-							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
+							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
 						}
 					);
 				}
@@ -6883,8 +6943,7 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 						[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
 						{
 							DeferredSetupContext->Sync();
-							check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
-							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
+							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
 							DeferredSetupContext->SceneInstanceCullResult->CellChunkDraws.FinalizeParametersAsync(PassParameters->CellChunkDraws);
 							return DeferredSetupContext->SceneInstanceCullResult->CellChunkDraws.GetWrappedCsGroupCount();
 						}
@@ -6908,9 +6967,8 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 						{
 							DeferredSetupContext->Sync();
 							check(DeferredSetupContext->NumChunkViewGroups < ~0u);
-							check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
 							check(DeferredSetupContext->NumAllocatedChunks < ~0u);
-							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
+							PassParameters->CommonParameters.MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
 							PassParameters->NumGroupIds = DeferredSetupContext->NumChunkViewGroups;
 							PassParameters->NumAllocatedChunks = DeferredSetupContext->NumAllocatedChunks;
 					
@@ -6932,6 +6990,7 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 		PassParameters->InViewDrawRanges = GraphBuilder.CreateSRV(ViewDrawRangesRDG);
 		PassParameters->OutInstanceWorkGroups = OutInstanceWorkGroupsUAV;
 		PassParameters->OutInstanceWorkArgs = OutInstanceWorkArgsUAV;
+		PassParameters->bAllowStaticGeometryPath = bAllowStaticGeometryPath ? 1 : 0;
 		
 		if (Renderer.StatsBuffer)
 		{
@@ -6951,8 +7010,7 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 			[DeferredSetupContext = DeferredSetupContext, PassParameters]() 
 			{
 				DeferredSetupContext->Sync();
-				check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
-				PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->MaxInstanceWorkGroups;
+				PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
 				PassParameters->NumViewDrawGroups = DeferredSetupContext->SceneInstanceCullingQuery->GetViewDrawGroups().Num();
 				PassParameters->UncullableItemChunksOffset = DeferredSetupContext->SceneInstanceCullResult->UncullableItemChunksOffset;
 				PassParameters->UncullableNumItemChunks = DeferredSetupContext->SceneInstanceCullResult->UncullableNumItemChunks;
@@ -6969,10 +7027,8 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 		);
 	}
 
-	if (GroupWorkArgsMaxCount > 0u)
 	{
 		FInstanceHierarchySanitizeInstanceArgs_CS::FParameters* PassParameters = GraphBuilder.AllocParameters< FInstanceHierarchySanitizeInstanceArgs_CS::FParameters >();
-
 		// Note: important to create new UAV _with_ barrier
 		PassParameters->InOutInstanceWorkArgs = GraphBuilder.CreateUAV(PassInstanceWorkArgs, PF_R32_UINT);
 		// Clear the arg to something that will be conservative, it is set before dispatch in the argument count callback below.
@@ -6996,8 +7052,8 @@ FInstanceWorkGroupParameters FInstanceHierarchyDriver::DispatchCullingPass(FRDGB
 			[DeferredSetupContext = DeferredSetupContext, GroupWorkArgsMaxCount = GroupWorkArgsMaxCount, PassParameters]() 
 			{
 				DeferredSetupContext->Sync();
-				check(DeferredSetupContext->MaxInstanceWorkGroups < ~0u);
-				PassParameters->GroupWorkArgsMaxCount = FMath::Min(GroupWorkArgsMaxCount, DeferredSetupContext->MaxInstanceWorkGroups);
+				PassParameters->GroupWorkArgsMaxCount = FMath::Min(GroupWorkArgsMaxCount, DeferredSetupContext->GetMaxInstanceWorkGroups());
+				PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
 				return FIntVector(1,1,1);
 			}
 		);
