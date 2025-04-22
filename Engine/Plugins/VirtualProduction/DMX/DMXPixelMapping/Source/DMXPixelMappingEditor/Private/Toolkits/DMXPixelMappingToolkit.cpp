@@ -17,6 +17,7 @@
 #include "DMXPixelMappingEditorModule.h"
 #include "DMXPixelMappingEditorStyle.h"
 #include "DMXPixelMappingEditorUtils.h"
+#include "DMXPixelMappingMainStreamObjectVersion.h"
 #include "DMXPixelMappingToolbar.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
@@ -72,6 +73,15 @@ FDMXPixelMappingToolkit::~FDMXPixelMappingToolkit()
 void FDMXPixelMappingToolkit::InitPixelMappingEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UDMXPixelMapping* InDMXPixelMapping)
 {
 	check(InDMXPixelMapping);
+
+	// Upgrade to use a per pixel mapping DMX reset mode
+	if (InDMXPixelMapping->GetLinkerCustomVersion(FDMXPixelMappingMainStreamObjectVersion::GUID) < FDMXPixelMappingMainStreamObjectVersion::PerPixelMappingResetDMXMode)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		InDMXPixelMapping->SetResetDMXMode(GetDefault<UDMXPixelMappingEditorSettings>()->EditorResetDMXMode);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	InDMXPixelMapping->DestroyInvalidComponents();
 
 	// Make sure we loaded all UObjects
@@ -275,10 +285,6 @@ void FDMXPixelMappingToolkit::Tick(float DeltaTime)
 
 	// Render, send DMX if required
 	RootComponent->Render();
-	if (bIsPlayingDMX && !bIsPaused)
-	{
-		RootComponent->SendDMX();
-	}
 
 	// Detect and broadcast editor setting changes
 	if (FMemory::Memcmp(EditorSettingsDump.GetData(), GetDefault<UDMXPixelMappingEditorSettings>(), sizeof(UDMXPixelMappingEditorSettings)) != 0)
@@ -424,66 +430,63 @@ void FDMXPixelMappingToolkit::AddRenderer()
 
 void FDMXPixelMappingToolkit::PlayDMX()
 {
-	bIsPaused = false;
-	bIsPlayingDMX = true;
+	UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+	if (PixelMapping)
+	{
+		PixelMapping->StartSendingDMX();
+	}
 }
 
 void FDMXPixelMappingToolkit::PauseDMX()
 {
-	bIsPaused = true;
-	bIsPlayingDMX = false;
+	UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+	if (PixelMapping)
+	{
+		PixelMapping->PauseSendingDMX();
+	}
 }
 
 void FDMXPixelMappingToolkit::StopPlayingDMX()
 {
 	UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
-	if (!PixelMapping)
+	if (PixelMapping)
 	{
-		return;
+		PixelMapping->StopSendingDMX();
 	}
-
-	UDMXPixelMappingRootComponent* RootComponent = PixelMapping->RootComponent;
-	if (!ensure(RootComponent))
-	{
-		return;
-	}
-
-	const UDMXPixelMappingEditorSettings* Settings = GetDefault<UDMXPixelMappingEditorSettings>();
-	RootComponent->ResetDMX(Settings->EditorResetDMXMode);
-
-	bIsPaused = false;
-	bIsPlayingDMX = false;
 }
 
 void FDMXPixelMappingToolkit::TogglePlayPauseDMX()
 {
-	if (bIsPlayingDMX)
+	UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+	if (PixelMapping && PixelMapping->IsPlayingDMX())
 	{
-		PauseDMX();
+		PixelMapping->PauseSendingDMX();
 	}
-	else
+	else if (PixelMapping)
 	{
-		PlayDMX();
+		PixelMapping->StartSendingDMX();
 	}
 }
 
 void FDMXPixelMappingToolkit::TogglePlayStopDMX()
 {
-	if (bIsPlayingDMX)
+	UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+	if (PixelMapping && PixelMapping->IsPlayingDMX())
 	{
-		StopPlayingDMX();
+		PixelMapping->StopSendingDMX();
 	}
-	else
+	else if (PixelMapping)
 	{
-		PlayDMX();
+		PixelMapping->StartSendingDMX();
 	}
 }
 
 void FDMXPixelMappingToolkit::SetEditorResetDMXMode(EDMXPixelMappingResetDMXMode NewMode)
 {
-	UDMXPixelMappingEditorSettings* EditorSettings = GetMutableDefault<UDMXPixelMappingEditorSettings>();
-	EditorSettings->EditorResetDMXMode = NewMode;
-	EditorSettings->SaveConfig();
+	if (UDMXPixelMapping* PixelMapping = GetDMXPixelMapping())
+	{
+		PixelMapping->SetResetDMXMode(NewMode);
+	}
 }
 
 void FDMXPixelMappingToolkit::UpdateBlueprintNodes() const
@@ -1017,6 +1020,13 @@ TSharedRef<SDMXPixelMappingLayoutView> FDMXPixelMappingToolkit::GetOrCreateLayou
 	return LayoutView.ToSharedRef();
 }
 
+bool FDMXPixelMappingToolkit::IsPlayingDMX() const
+{
+	const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+
+	return PixelMapping && PixelMapping->IsPlayingDMX();
+}
+
 #define UE_DMX_MAP_EDITOR_SETTING_TO_TOGGLE_COMMAND(EditorSettings, StructName, MemberName, Action) \
 	GetToolkitCommands()->MapAction( \
 		FDMXPixelMappingEditorCommands::Get().Action, \
@@ -1053,11 +1063,19 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FExecuteAction::CreateSP(this, &FDMXPixelMappingToolkit::PlayDMX),
 		FCanExecuteAction::CreateLambda([this]
 			{
+				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
+
 				return !bIsPlayingDMX && !bIsPaused;
 			}),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateLambda([this]
-			{
+			{				
+				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
+
 				return !bIsPlayingDMX && !bIsPaused;
 			})
 	);
@@ -1067,11 +1085,17 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FExecuteAction::CreateSP(this, &FDMXPixelMappingToolkit::PauseDMX),
 		FCanExecuteAction::CreateLambda([this] 
 			{ 
+				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+
 				return bIsPlayingDMX; 
 			}),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateLambda([this]
 			{
+				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+
 				return bIsPlayingDMX;
 			})
 	);
@@ -1081,11 +1105,19 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FExecuteAction::CreateSP(this, &FDMXPixelMappingToolkit::PlayDMX),
 		FCanExecuteAction::CreateLambda([this]
 			{
+				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
+
 				return !bIsPlayingDMX && bIsPaused;
 			}),
 		FIsActionChecked(),
 		FIsActionButtonVisible::CreateLambda([this]
 			{
+				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
+
 				return !bIsPlayingDMX && bIsPaused;
 			})
 	);
@@ -1095,6 +1127,10 @@ void FDMXPixelMappingToolkit::SetupCommands()
 		FExecuteAction::CreateSP(this, &FDMXPixelMappingToolkit::StopPlayingDMX),
 		FCanExecuteAction::CreateLambda([this]
 			{
+				const UDMXPixelMapping* PixelMapping = GetDMXPixelMapping();
+				const bool bIsPlayingDMX = PixelMapping && PixelMapping->IsPlayingDMX();
+				const bool bIsPaused = PixelMapping && PixelMapping->IsPaused();
+
 				return bIsPlayingDMX || bIsPaused;
 			})
 	);
@@ -1200,8 +1236,12 @@ void FDMXPixelMappingToolkit::ExtendToolbar()
 
 ECheckBoxState FDMXPixelMappingToolkit::GetEditorResetDMXModeCheckboxState(EDMXPixelMappingResetDMXMode CompareMode) const
 {
-	const UDMXPixelMappingEditorSettings* EditorSettings = GetDefault<UDMXPixelMappingEditorSettings>();
-	return EditorSettings->EditorResetDMXMode == CompareMode ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	if (UDMXPixelMapping* PixelMapping = GetDMXPixelMapping())
+	{
+		return PixelMapping->GetResetDMXMode() == CompareMode ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
 }
 
 ECheckBoxState FDMXPixelMappingToolkit::GetTransformHandleModeCheckboxState(EDMXPixelMappingTransformHandleMode CompareTransformHandleMode) const

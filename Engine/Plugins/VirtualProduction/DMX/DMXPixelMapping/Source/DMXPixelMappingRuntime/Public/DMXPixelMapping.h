@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Tickable.h"
 #include "UObject/Object.h"
+
 #include "DMXPixelMapping.generated.h"
 
 class SWidget;
@@ -10,7 +12,7 @@ class UDMXEntityFixturePatch;
 class UDMXPixelMappingBaseComponent;
 class UDMXPixelMappingOutputComponent;
 class UTexture;
-
+enum class EDMXPixelMappingResetDMXMode : uint8;
 
 /** 
  * DMX Pixel Mapping.
@@ -20,6 +22,7 @@ class UTexture;
 UCLASS(BlueprintType, Blueprintable)
 class DMXPIXELMAPPINGRUNTIME_API UDMXPixelMapping
 	: public UObject
+	, public FTickableGameObject
 {
 	using TComponentPredicate = TFunctionRef<void(UDMXPixelMappingBaseComponent*)>;
 
@@ -31,7 +34,29 @@ class DMXPIXELMAPPINGRUNTIME_API UDMXPixelMapping
 public:
 	UDMXPixelMapping();
 
+	/** Starts to send DMX */
+	void StartSendingDMX();
+
+	/** Stops sending DMX  */
+	void StopSendingDMX();
+
+	/** Pauses sending DMX */
+	void PauseSendingDMX();
+
+	/** Returns true if the pixel mapping is playing DMX. Note this returns false while it's paused */
+	bool IsPlayingDMX() const { return bIsPlayingDMX; }
+
+	/** Returns true if the pixel mapping is paused from playing DMX */
+	bool IsPaused() const { return bIsPaused; }
+
+	/** Sets how pixel mapping resets the channels it sends to when Stop Sending DMX is called. */
+	void SetResetDMXMode(EDMXPixelMappingResetDMXMode InResetDMXMode) { ResetDMXMode = InResetDMXMode; }
+
+	/** Returns how the DMX channels used by pixel mapping are reset when playing the pixel mapping is stopped */
+	EDMXPixelMappingResetDMXMode GetResetDMXMode() const { return ResetDMXMode; }
+
 	//~ Begin UObject implementation
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 	//~ End UObject implementation
 
@@ -140,6 +165,17 @@ public:
 	 */
 	void RemoveComponent(UDMXPixelMappingBaseComponent* InComponent);
 
+	//~ Begin FTickableGameObject interface
+	virtual bool IsTickableInEditor() const { return true; }
+	virtual ETickableTickType GetTickableTickType() const override;
+	virtual bool IsTickable() const override;
+	virtual void Tick(float DeltaTime) override;
+	TStatId GetStatId() const
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(UDMXPixelMapping, STATGROUP_Tickables);
+	}
+	//~ End FTickableGameObject interface
+
 public:
 	/** Holds the reference to root component */
 	UPROPERTY()
@@ -185,4 +221,16 @@ public:
 	UPROPERTY()
 	TObjectPtr<UTexture> ThumbnailImage;
 #endif // WITH_EDITORONLY_DATA
+
+private:
+	/** True while the pixel mapping is sending DMX on tick */
+	bool bIsPlayingDMX = false;
+
+	/** True while the pixel mapping is paused */
+	bool bIsPaused = false;
+
+	/** Defines how DMX is reset when playback is stopped */
+	UPROPERTY()
+	EDMXPixelMappingResetDMXMode ResetDMXMode;
+
 };

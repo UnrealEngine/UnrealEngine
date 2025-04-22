@@ -132,7 +132,8 @@ public:
 	/** Gets or creates the Layout View for this Pixel Mapping instance */
 	TSharedRef<SDMXPixelMappingLayoutView> GetOrCreateLayoutView();
 
-	bool IsPlayingDMX() const { return bIsPlayingDMX; }
+	/** Returns true if the pixel mapping asset is currently playing DMX */
+	bool IsPlayingDMX() const;
 
 	void SetActiveRenderComponent(UDMXPixelMappingRendererComponent* InComponent);
 
@@ -291,12 +292,6 @@ private:
 
 	/** Command list for handling widget actions in the PixelMapping Toolkit */
 	TSharedPtr<FUICommandList> DesignerCommandList;
-
-	/** True while playing DMX */
-	bool bIsPlayingDMX = false;
-
-	/** True if paused */
-	bool bIsPaused = false;
 
 	/** True while adding components (to avoid needlessly updating blueprint nodes on each component added via our own methods) */
 	bool bAddingComponents = false;

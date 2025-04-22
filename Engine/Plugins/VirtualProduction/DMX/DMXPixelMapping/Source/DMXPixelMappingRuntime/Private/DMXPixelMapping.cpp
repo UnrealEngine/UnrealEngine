@@ -2,10 +2,12 @@
 
 #include "DMXPixelMapping.h"
 
+#include "Components/DMXPixelMappingRendererComponent.h"
 #include "Components/DMXPixelMappingRootComponent.h"
 #include "Components/DMXPixelMappingFixtureGroupItemComponent.h"
 #include "Components/DMXPixelMappingMatrixComponent.h"
 #include "Components/DMXPixelMappingMatrixCellComponent.h"
+#include "DMXPixelMappingMainStreamObjectVersion.h"
 #include "Library/DMXEntityFixturePatch.h"
 #include "UObject/LinkerLoad.h"
 
@@ -16,10 +18,41 @@
 
 
 UDMXPixelMapping::UDMXPixelMapping()
+	: ResetDMXMode(EDMXPixelMappingResetDMXMode::DoNotSendValues)
 {
 #if WITH_EDITOR
 	SnapGridColor = FLinearColor::White.CopyWithNewOpacity(.12f);
 #endif // WITH_EDITOR
+}
+
+void UDMXPixelMapping::StartSendingDMX()
+{
+	bIsPaused = false;
+	bIsPlayingDMX = true;
+}
+
+void UDMXPixelMapping::StopSendingDMX()
+{
+	if (RootComponent)
+	{
+		RootComponent->ResetDMX(ResetDMXMode);
+	}
+
+	bIsPaused = false;
+	bIsPlayingDMX = false;
+}
+
+void UDMXPixelMapping::PauseSendingDMX()
+{
+	bIsPaused = true;
+	bIsPlayingDMX = false;
+}
+
+void UDMXPixelMapping::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FDMXPixelMappingMainStreamObjectVersion::GUID);
 }
 
 void UDMXPixelMapping::PostLoad()
@@ -147,6 +180,30 @@ void UDMXPixelMapping::RemoveComponent(UDMXPixelMappingBaseComponent* InComponen
 			{
 				Parent->RemoveChild(InComponent);
 			}
+		}
+	}
+}
+
+ETickableTickType UDMXPixelMapping::GetTickableTickType() const
+{
+	return ETickableTickType::Conditional;
+}
+
+bool UDMXPixelMapping::IsTickable() const
+{
+	return bIsPlayingDMX && !bIsPaused;
+}
+
+void UDMXPixelMapping::Tick(float DeltaTime)
+{
+	TArray<UDMXPixelMappingRendererComponent*> RendererComponents;
+	GetAllComponentsOfClass<UDMXPixelMappingRendererComponent>(RendererComponents);
+
+	for (UDMXPixelMappingRendererComponent* RendererComponent : RendererComponents)
+	{
+		if (RendererComponent)
+		{
+			RendererComponent->RenderAndSendDMX();
 		}
 	}
 }

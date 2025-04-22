@@ -6,7 +6,7 @@
 
 
 // Custom serialization version for changes to DMX Pixel Mapping Objects in the Main Stream
-struct FDMXPixelMappingMainStreamObjectVersion
+struct DMXPIXELMAPPINGRUNTIME_API FDMXPixelMappingMainStreamObjectVersion
 {
 	enum Type
 	{
@@ -30,6 +30,9 @@ struct FDMXPixelMappingMainStreamObjectVersion
 
 		// 5.5: Color spaces now apply a gamma correction
 		DMXOutputAppliesGammaCorrection,
+
+		// 5.6: Each pixel mapping holds its own reset DMX mode
+		PerPixelMappingResetDMXMode,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

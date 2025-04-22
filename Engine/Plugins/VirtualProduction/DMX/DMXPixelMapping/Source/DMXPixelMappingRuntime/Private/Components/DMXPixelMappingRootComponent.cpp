@@ -71,13 +71,20 @@ void UDMXPixelMappingRootComponent::SendDMX()
 
 void UDMXPixelMappingRootComponent::Render()
 {
-	ForEachChild([&](UDMXPixelMappingBaseComponent* InComponent)
+	// Only ever render once per frame
+	if (LastRenderedFrameNumber < GFrameNumber ||
+		GFrameNumber == 0)
 	{
-		if (UDMXPixelMappingRendererComponent* Component = Cast<UDMXPixelMappingRendererComponent>(InComponent))
-		{
-			Component->Render();
-		}
-	}, false);
+		LastRenderedFrameNumber = GFrameNumber;
+	
+		ForEachChild([&](UDMXPixelMappingBaseComponent* InComponent)
+			{
+				if (UDMXPixelMappingRendererComponent* Component = Cast<UDMXPixelMappingRendererComponent>(InComponent))
+				{
+					Component->Render();
+				}
+			}, false);
+	}
 }
 
 void UDMXPixelMappingRootComponent::RenderAndSendDMX()

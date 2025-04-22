@@ -90,6 +90,7 @@ public:
 	FDMXPixelMappingDesignerSettings DesignerSettings;
 
 	/** Reset DMX mode to be used in editor */
+	UE_DEPRECATED(5.6, "Each pixel mapping holds its own stop mode now. See UDMXPixelMapping::SetResetDMXMode")
 	UPROPERTY(Config)
 	EDMXPixelMappingResetDMXMode EditorResetDMXMode;
 

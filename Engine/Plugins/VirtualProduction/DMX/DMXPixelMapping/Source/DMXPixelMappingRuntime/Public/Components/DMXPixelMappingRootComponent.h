@@ -49,4 +49,7 @@ private:
 	/** Chached Renderer Component names and their actual object pointer. Useful to speed up access (see DMXPixelMappingSubsystem) */
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UDMXPixelMappingRendererComponent>> CachedRendererComponentsByName;
+
+	/** Holds the last rendered frame number, to avoid rendering multiple times in a single frame */
+	uint32 LastRenderedFrameNumber = 0;
 };
