@@ -30,7 +30,7 @@ enum class EShallowWaterCollisionContextType : uint8
 };
 
 // Shallow Water Rigid Body collision
-USTRUCT(BlueprintType)
+USTRUCT()
 struct WATERADVANCED_API FShallowWaterCollisionContext
 {
 	GENERATED_BODY()
@@ -70,22 +70,18 @@ struct WATERADVANCED_API FShallowWaterCollisionContext
  * CollisionTracker that records the actor affecting the waterbody, used by logs or fishing lures etc.,
  * where the collision is handled by Niagara Data Channel and the subsystem isn't aware of them without a tracking device. This is intended as a solution.
  */
-USTRUCT(BlueprintType)
 struct WATERADVANCED_API FShallowWaterCollisionTracker_Actor
 {
-	GENERATED_BODY()
-
 	FShallowWaterCollisionTracker_Actor() {}
 	FShallowWaterCollisionTracker_Actor(float InTimeSpawned, float InLifespan, TWeakObjectPtr<AActor> InCollisionActor)
 		: TimeSpawned(InTimeSpawned), Lifespan(InLifespan), CollisionActor(InCollisionActor)
 	{}
 
-	TArray<AWaterBody*> GetOverlappingWaterBodies() const;
+	void GetOverlappingWaterBodies(TSet<AWaterBody*>& WaterBodies) const;
 	bool IsValid(const float CurrentTime) const { return CollisionActor.IsValid() && CurrentTime - TimeSpawned <= Lifespan; }
 
 	float TimeSpawned = 0;
 	float Lifespan = 10.f;
-	UPROPERTY()
 	TWeakObjectPtr<AActor> CollisionActor = nullptr;
 
 	bool operator==(const FShallowWaterCollisionTracker_Actor& Other) const
@@ -97,11 +93,8 @@ struct WATERADVANCED_API FShallowWaterCollisionTracker_Actor
 /*
  * CollisionTracker that directly records the water body affected, used by Impacts
  */
-USTRUCT()
 struct WATERADVANCED_API FShallowWaterCollisionTracker_Direct
 {
-	GENERATED_BODY()
-
 	FShallowWaterCollisionTracker_Direct() {}
 	FShallowWaterCollisionTracker_Direct(float InTimeSpawned, float InLifespan, TWeakObjectPtr<AWaterBody> InWaterBody)
 		: TimeSpawned(InTimeSpawned), Lifespan(InLifespan), WaterBody(InWaterBody)
@@ -112,10 +105,8 @@ struct WATERADVANCED_API FShallowWaterCollisionTracker_Direct
 
 	float TimeSpawned = 0;
 	float Lifespan = 10.f;
-	UPROPERTY()
 	TWeakObjectPtr<AWaterBody> WaterBody = nullptr;
 };
-
 
 
 UCLASS(Abstract)
@@ -202,10 +193,11 @@ protected:
 	void RemoveCollisionTrackerForActor(AActor* CollisionTrackerActor);
 	
 	virtual TSet<AWaterBody*> GetOverlappingWaterBodiesFromPawns() const;
-	TSet<AWaterBody*> GetOverlappingWaterBodiesFromActorTrackersAndUpdate();
-	TSet<AWaterBody*> GetOverlappingWaterBodiesFromDirectTrackersAndUpdate();
+	void GetOverlappingWaterBodiesFromActorTrackersAndUpdate(TSet<AWaterBody*>& WaterBodies);
+	void GetOverlappingWaterBodiesFromDirectTrackersAndUpdate(TSet<AWaterBody*>& WaterBodies);
 	void UpdateOverlappingWaterBodiesHistory(TArray<AWaterBody*> OverlappingWaterBodies);
 	bool ShouldSimulateThisFrame() const;
+	void ClearTickCache();
 
 	/*
 	 * Collision
@@ -213,9 +205,8 @@ protected:
 
 	static FName ColliderComponentTag;
 	
-	// Override to get most relevant pawns every frame
+	// Override to get most relevant pawns every frame, this also sets up the per-tick cache that is reset with ClearTickCache
 	virtual int32 UpdateActivePawns();
-	virtual void GatherContextsFromPawns(TArray<TWeakObjectPtr<APawn>> ActivePawns);
 	// By default getting the first SKM, if is ACharacter, get 'Mesh' component
 	// Override if e.g. The pawn is driving a boat, return SKM of boat instead
 	virtual TOptional<FShallowWaterCollisionContext> GetCollisionContextFromPawn(APawn* InPawn) const;
@@ -251,11 +242,15 @@ protected:
 
 	// Consistent record through multiple frames since we want active pawns that affects the fluidsim to remain active
 	// Even when it's less significant than newly available pawns. Fluidsim enabled for different pawns each frame is bad.
-	UPROPERTY()
 	TArray<TWeakObjectPtr<APawn>> ActivePawns;
 
 	FVector PreviousProjectedLocation = FVector::ZeroVector;
 	TWeakObjectPtr<APlayerController> WeakPlayerController;
+
+	// Cached variables only valid during a tick
+	bool bTickCacheValid = false;
+	APawn* CachedCursorPawn = nullptr;
+	TArray<APawn*> CachedPawnsInRange;
 
 private:
 	float LastTimeOverlappingAnyWaterBody = -FLT_MAX;
@@ -265,8 +260,8 @@ private:
 	bool bIsShallowWaterInitialized = false;
 
 	bool bInitializationAsyncLoadsAttempted = false;
-
-	TSet<const AWaterZone*> WaterZonesWithMaterialsInitialized;
+	
+	TSet<TWeakObjectPtr<AWaterZone>> WaterZonesWithMaterialsInitialized;
 
 	struct PendingImpact
 	{
@@ -278,10 +273,7 @@ private:
 	TArray<PendingImpact> PendingImpacts;
 	bool bFlushPendingImpactsNextTick;
 
-
-	UPROPERTY()
 	TSet<TWeakObjectPtr<UWaterBodyComponent>> WaterBodyComponentsWithProperMIDParameters;
-	UPROPERTY()
 	TArray<TWeakObjectPtr<AWaterBody>> PendingWaterBodiesToSetMIDOnInitialize;
 
 	/*
@@ -301,9 +293,7 @@ private:
 	UFUNCTION()
 	void OnLocalPlayerPawnBecomesValid(APawn* OldPawn, APawn* NewPawn);
 
-	UPROPERTY()
 	TArray<FShallowWaterCollisionTracker_Actor> Tracker_Actors;
-	UPROPERTY()
 	TArray<FShallowWaterCollisionTracker_Direct> Tracker_Directs;
 
 	// Overrides collected from RegisterPhysicsAssetOverridesDataAsset

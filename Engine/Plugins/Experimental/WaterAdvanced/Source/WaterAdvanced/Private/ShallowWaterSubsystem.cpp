@@ -82,22 +82,17 @@ static FAutoConsoleVariableRef CVarSWUUseFullVehiclePhysicsAssetse(
 
 FName UShallowWaterSubsystem::ColliderComponentTag = FName("RigidMesh_ShallowWaterCollider");
 
-TArray<AWaterBody*> FShallowWaterCollisionTracker_Actor::GetOverlappingWaterBodies() const
+void FShallowWaterCollisionTracker_Actor::GetOverlappingWaterBodies(TSet<AWaterBody*>& WaterBodies) const
 {
-	TArray<AWaterBody*> Result;
 	if(const AActor* ActorPointer = CollisionActor.Get())
 	{
-    	TArray<AActor*> OverlappingActors;
+    	TSet<AActor*> OverlappingActors;
 		ActorPointer->GetOverlappingActors(OverlappingActors, AWaterBody::StaticClass());
 		for (AActor* WaterBody : OverlappingActors)
 		{
-			if (AWaterBody* Actor = Cast<AWaterBody>(WaterBody))
-			{
-				Result.AddUnique(Actor);
-			}
+			WaterBodies.Add(CastChecked<AWaterBody>(WaterBody));
 		}
 	}
-    return Result;
 }
 
 UShallowWaterSubsystem::UShallowWaterSubsystem()
@@ -173,7 +168,6 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 	}
 
 	UpdateActivePawns();
-	GatherContextsFromPawns(ActivePawns);
 	UpdateCollisionForPendingContexts();
 
 	/*
@@ -207,9 +201,9 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 
 			// loop over the water bodies for the current water zone and make sure each one has all of the materials setup with 
 			// references to the simulation texture(s)
-			if (const UWaterBodyComponent* WaterBodyComp = Water->GetWaterBodyComponent())
+			if (UWaterBodyComponent* WaterBodyComp = Water->GetWaterBodyComponent())
 			{
-				if (const AWaterZone* WaterZone = WaterBodyComp->GetWaterZone())
+				if (AWaterZone* WaterZone = WaterBodyComp->GetWaterZone())
 				{
 					// Update all water bodies in the water zone only if it hasn't already been done
 					if (!WaterZonesWithMaterialsInitialized.Find(WaterZone))
@@ -255,6 +249,8 @@ void UShallowWaterSubsystem::Tick(float DeltaTime)
 			ShallowWaterNiagaraSimulation->Deactivate();
 		}
 	}
+
+	ClearTickCache();
 }
 
 TStatId UShallowWaterSubsystem::GetStatId() const
@@ -432,6 +428,11 @@ TOptional<FVector> UShallowWaterSubsystem::GetCameraLocationFromWeakController()
 
 APawn* UShallowWaterSubsystem::GetTheMostRelevantPlayerPawn() const
 {
+	if (bTickCacheValid && CachedCursorPawn)
+	{
+		return CachedCursorPawn;
+	}
+
 	const APlayerController* Controller = WeakPlayerController.Get();
 	if (Controller)
 	{
@@ -744,8 +745,8 @@ void UShallowWaterSubsystem::RegisterPhysicsAssetProxiesDataAsset(const UShallow
 TSet<AWaterBody*> UShallowWaterSubsystem::GetAllOverlappingWaterBodiesAndUpdateCollisionTrackers() 
 {
 	TSet<AWaterBody*> Result = GetOverlappingWaterBodiesFromPawns();
-	Result.Append(GetOverlappingWaterBodiesFromActorTrackersAndUpdate());
-	Result.Append(GetOverlappingWaterBodiesFromDirectTrackersAndUpdate());
+	GetOverlappingWaterBodiesFromActorTrackersAndUpdate(Result);
+	GetOverlappingWaterBodiesFromDirectTrackersAndUpdate(Result);
 	return Result;
 }
 
@@ -792,24 +793,23 @@ TSet<AWaterBody*> UShallowWaterSubsystem::GetOverlappingWaterBodiesFromPawns() c
 {
 	TSet<AWaterBody*> Result;
 	TArray<APawn*> Pawns = GetPawnsInRange();
+
+	TSet<AActor*> OverlappingActors;
+	TSubclassOf<AActor> WaterBodyClass = AWaterBody::StaticClass();
+
 	for (const APawn* Pawn : Pawns)
 	{
-		TArray<AActor*> OverlappingActors;
-		Pawn->GetOverlappingActors(OverlappingActors, AWaterBody::StaticClass());
+		Pawn->GetOverlappingActors(OverlappingActors, WaterBodyClass);
 		for (AActor* WaterBody : OverlappingActors)
 		{
-			if (AWaterBody* Actor = Cast<AWaterBody>(WaterBody))
-			{
-				Result.Add(Actor);
-			}
+			Result.Add(CastChecked<AWaterBody>(WaterBody));
 		}
 	}
 	return Result;
 }
 
-TSet<AWaterBody*> UShallowWaterSubsystem::GetOverlappingWaterBodiesFromActorTrackersAndUpdate()
+void UShallowWaterSubsystem::GetOverlappingWaterBodiesFromActorTrackersAndUpdate(TSet<AWaterBody*>& WaterBodies)
 {
-	TSet<AWaterBody*> Result;
 	for (int32 Index = Tracker_Actors.Num() - 1; Index >= 0; Index--)
 	{
 		if (!Tracker_Actors[Index].IsValid(GetWorld()->GetTimeSeconds()))
@@ -817,14 +817,12 @@ TSet<AWaterBody*> UShallowWaterSubsystem::GetOverlappingWaterBodiesFromActorTrac
 			Tracker_Actors.RemoveAt(Index);
 			continue;
 		}
-		Result.Append(Tracker_Actors[Index].GetOverlappingWaterBodies());
+		Tracker_Actors[Index].GetOverlappingWaterBodies(WaterBodies);
 	}
-	return Result;
 }
 
-TSet<AWaterBody*> UShallowWaterSubsystem::GetOverlappingWaterBodiesFromDirectTrackersAndUpdate()
+void UShallowWaterSubsystem::GetOverlappingWaterBodiesFromDirectTrackersAndUpdate(TSet<AWaterBody*>& WaterBodies)
 {
-	TSet<AWaterBody*> Result;
 	for (int32 Index = Tracker_Directs.Num() - 1; Index >= 0; Index--)
 	{
 		if (!Tracker_Directs[Index].IsValid(GetWorld()->GetTimeSeconds()))
@@ -832,12 +830,11 @@ TSet<AWaterBody*> UShallowWaterSubsystem::GetOverlappingWaterBodiesFromDirectTra
 			Tracker_Directs.RemoveAt(Index);
 			continue;
 		}
-		if(AWaterBody* WaterBody = Tracker_Directs[Index].GetOverlappingWaterBody())
+		if (AWaterBody* WaterBody = Tracker_Directs[Index].GetOverlappingWaterBody())
 		{
-			Result.Add(WaterBody);
+			WaterBodies.Add(WaterBody);
 		}
 	}
-	return Result;
 }
 
 void UShallowWaterSubsystem::UpdateOverlappingWaterBodiesHistory(TArray<AWaterBody*> OverlappingWaterBodies)
@@ -858,47 +855,60 @@ bool UShallowWaterSubsystem::ShouldSimulateThisFrame() const
 	return (GetWorld()->GetTimeSeconds() - LastTimeOverlappingAnyWaterBody <= GSWRemainActiveForSeconds);
 }
 
+void UShallowWaterSubsystem::ClearTickCache()
+{
+	bTickCacheValid = false;
+	CachedCursorPawn = nullptr;
+	CachedPawnsInRange.Reset();
+}
+
 int32 UShallowWaterSubsystem::UpdateActivePawns()
 {
-	const APawn* CursorPawn = GetTheMostRelevantPlayerPawn();
-	if (CursorPawn == nullptr)
+	bTickCacheValid = false;
+
+	CachedCursorPawn = GetTheMostRelevantPlayerPawn();
+	if (CachedCursorPawn == nullptr)
 	{
 		ActivePawns.Empty();
 		return 0;
 	}
-	FVector CursorPawnLocation = CursorPawn->GetActorLocation();
+
+	FVector CursorPawnLocation = CachedCursorPawn->GetActorLocation();
 	
-	// Remove irrelevant pawns from ActivePawns
-	ActivePawns.RemoveAll([&](TWeakObjectPtr<APawn> Pawn)
+	// Use an array of hard pointers to speed up processing
+	TArray<APawn*> ValidActivePawns;
+	ValidActivePawns.Reserve(ActivePawns.Num());
+
+	FVector::FReal DistanceSquared = FMath::Square(GetColliderMaxRange());
+	
+	ActivePawns.RemoveAll([&](TWeakObjectPtr<APawn> WeakPawn)
 	{
-		if(Pawn == nullptr)
+		APawn* Pawn = WeakPawn.Get();
+		if (Pawn && (Pawn->GetActorLocation() - CursorPawnLocation).SquaredLength() <= DistanceSquared)
 		{
-			return true;
+			// Add to valid list if it's within range
+			ValidActivePawns.Add(Pawn);
+			return false;
 		}
-		if ((Pawn->GetActorLocation() - CursorPawnLocation).SquaredLength() > GetColliderMaxRange() * GetColliderMaxRange())
-		{
-			return true;
-		}
-		return false;
+		// Remove from weak pointer list
+		return true;
 	});
 
-	const int32 SlotsLeft = Settings->MaxActivePawnNum - ActivePawns.Num();
+	// Update the cached pawns here for later
+	CachedPawnsInRange = GetPawnsInRange(CursorPawnLocation, false);
+
+	const int32 SlotsLeft = Settings->MaxActivePawnNum - ValidActivePawns.Num();
 	int32 NewPawnsAdded = 0;
 	if (SlotsLeft > 0)
 	{
 		// Get pawns nearby who become relevant this frame
-		TArray<APawn*> RelevantPawns = GetPawnsInRange();
-		RelevantPawns.RemoveAll([&](APawn* Pawn)
+		TArray<APawn*> RelevantPawns = CachedPawnsInRange;
+				
+		// Remove ones already in active list
+		RelevantPawns.RemoveAllSwap([&](APawn* Pawn)
 		{
-			for (const TWeakObjectPtr<APawn> Other : ActivePawns)
-			{
-				if (Pawn == nullptr || Pawn == Other.Get())
-				{
-					return true;
-				}
-			}
-			return false;
-		});
+			return ValidActivePawns.Contains(Pawn);
+		}, EAllowShrinking::No);
 
 		// Sort pawn candidates
 		RelevantPawns.Sort([CursorPawnLocation] (const APawn& Left, const APawn& Right)
@@ -912,7 +922,9 @@ int32 UShallowWaterSubsystem::UpdateActivePawns()
 		NewPawnsAdded = FMath::Min(SlotsLeft, RelevantPawns.Num());
 		for (int32 Index = 0; Index < NewPawnsAdded; Index++)
 		{
+			// Update both weak and strong lists
 			ActivePawns.Add(RelevantPawns[Index]);
+			ValidActivePawns.Add(RelevantPawns[Index]);
 		}
 
 #if ENABLE_DRAW_DEBUG
@@ -922,24 +934,22 @@ int32 UShallowWaterSubsystem::UpdateActivePawns()
 		}
 #endif
 	}
-	
-	return NewPawnsAdded;
-}
 
-void UShallowWaterSubsystem::GatherContextsFromPawns(TArray<TWeakObjectPtr<APawn>> InActivePawns)
-{
-	for (const TWeakObjectPtr<APawn>& Pawn : InActivePawns)
+	// Update pending collision contexts for new list
+	for (APawn* PawnPtr : ValidActivePawns)
 	{
-		if (APawn* PawnPtr = Pawn.Get())
+		TOptional<FShallowWaterCollisionContext> Context = GetCollisionContextFromPawn(PawnPtr);
+		if (Context.IsSet())
 		{
-			TOptional<FShallowWaterCollisionContext> Context = GetCollisionContextFromPawn(PawnPtr);
-			if (Context.IsSet())
-			{
-				// AddUnique() since multiple pawns can return the same Context. E.g. a multi-seat vehicle
-				PendingContexts.AddUnique(Context.GetValue());
-			}
+			// AddUnique() since multiple pawns can return the same Context. E.g. a multi-seat vehicle
+			PendingContexts.AddUnique(Context.GetValue());
 		}
 	}
+	
+	// Update tick cache, ResetTickCache must be called before the calling function returns to ensure safety
+	bTickCacheValid = true;
+
+	return NewPawnsAdded;
 }
 
 TOptional<FShallowWaterCollisionContext> UShallowWaterSubsystem::GetCollisionContextFromPawn(APawn* InPawn) const
@@ -953,12 +963,7 @@ TOptional<FShallowWaterCollisionContext> UShallowWaterSubsystem::GetCollisionCon
 	}
 	else
 	{
-		TArray<USkeletalMeshComponent*> SKMs;
-		InPawn->GetComponents<USkeletalMeshComponent>(SKMs);
-		if (!SKMs.IsEmpty())
-		{
-			Component = SKMs[0];
-		}
+		Component = InPawn->GetComponentByClass<USkeletalMeshComponent>();
 	}
 	if (Component)
 	{
@@ -991,32 +996,25 @@ void UShallowWaterSubsystem::UpdateCollisionForPendingContexts()
 	CleanUpVehicleCollisionProxies();
 	
 	// Find components that need their collision disabled
-	TArray<FShallowWaterCollisionContext> ContextsToDisable = PreviousContexts;
-	ContextsToDisable.RemoveAll([&] (FShallowWaterCollisionContext Context)
+	for (const FShallowWaterCollisionContext& Context : PreviousContexts)
 	{
-		return PendingContexts.Find(Context) != INDEX_NONE;
-	});
+		if (!PendingContexts.Contains(Context))
+		{
+			DisableCollisionForContext(Context);
+		}
+	}
 
 	// Find components that don't already exist
-	TArray<FShallowWaterCollisionContext> ContextsToEnable = PendingContexts;
-	ContextsToEnable.RemoveAll([&] (FShallowWaterCollisionContext Context)
+	for (const FShallowWaterCollisionContext& Context : PendingContexts)
 	{
-		return PreviousContexts.Find(Context) != INDEX_NONE;
-	});
-	
-
-	
-	for (const FShallowWaterCollisionContext& Context : ContextsToDisable)
-	{
-		DisableCollisionForContext(Context);
-	}
-	for (const FShallowWaterCollisionContext& Context : ContextsToEnable)
-	{
-		EnableCollisionForContext(Context);
+		if (!PreviousContexts.Contains(Context))
+		{
+			EnableCollisionForContext(Context);
+		}
 	}
 
 	PreviousContexts = PendingContexts;
-	PendingContexts.Empty();
+	PendingContexts.Reset();
 }
 
 void UShallowWaterSubsystem::EnableCollisionForContext(const FShallowWaterCollisionContext& Context)
@@ -1167,6 +1165,11 @@ float UShallowWaterSubsystem::GetColliderMaxRange() const
 
 TArray<APawn*> UShallowWaterSubsystem::GetPawnsInRange(const bool bShouldSortBySignificance) const
 {
+	if (bTickCacheValid && !bShouldSortBySignificance)
+	{
+		return CachedPawnsInRange;
+	}
+
 	const APlayerController* Controller = WeakPlayerController.Get();
 	APawn* CursorPawn = nullptr;
 	if (Controller)
@@ -1200,12 +1203,12 @@ TArray<APawn*> UShallowWaterSubsystem::GetPawnsInRange(const FVector ObservingLo
 {
 	UWorld* World = GetWorld();
 
+	FVector::FReal DistanceSquared = FMath::Square(GetColliderMaxRange());
 	TArray<APawn*> Results;
 	for (TActorIterator<APawn> It(World, APawn::StaticClass()); It; ++It)
 	{
 		APawn *Pawn = *It;
-		const float Distance = FVector::Distance(ObservingLocation, Pawn->GetActorLocation());
-		if (Distance <= GetColliderMaxRange())
+		if ((ObservingLocation - Pawn->GetActorLocation()).SquaredLength() <= DistanceSquared)
 		{
 			Results.Add(Pawn);
 		}
@@ -1215,7 +1218,7 @@ TArray<APawn*> UShallowWaterSubsystem::GetPawnsInRange(const FVector ObservingLo
 	{
 		Results.Sort([ObservingLocation](APawn& PawnA, APawn& PawnB)
 		{
-			return FVector::DistSquared(ObservingLocation, PawnA.GetActorLocation()) < FVector::DistSquared(ObservingLocation, PawnB.GetActorLocation());
+			return (ObservingLocation - PawnA.GetActorLocation()).SquaredLength() < (ObservingLocation - PawnB.GetActorLocation()).SquaredLength();
 		});
 	}
 	
