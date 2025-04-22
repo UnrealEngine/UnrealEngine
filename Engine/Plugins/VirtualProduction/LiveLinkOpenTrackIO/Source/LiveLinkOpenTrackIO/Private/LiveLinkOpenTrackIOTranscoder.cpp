@@ -22,6 +22,7 @@ bool AddStaticData(FName SourceId, const T& Item, TMap<FName, T>& Container)
 		FoundItem = Item;
 		return true;
 	}
+	FoundItem.UpdateStaticData(Item);
 
 	return false;
 }
@@ -29,7 +30,8 @@ bool AddStaticData(FName SourceId, const T& Item, TMap<FName, T>& Container)
 
 FName FLiveLinkOpenTrackIOCache::GetSubjectNameFromData(const FLiveLinkOpenTrackIOData& InData)
 {
-	return UE::OpenTrackIO::ConvertTypeToFName(InData.Static.Camera); 
+	const FString SourceNumberAsString = FString::FromInt(InData.SourceNumber);
+	return UE::OpenTrackIO::ConvertTypeToFName(InData.Static.Camera, SourceNumberAsString); 
 }
 
 TOptional<FLiveLinkStaticDataStruct> FLiveLinkOpenTrackIOCache::TryAddCamera(const FLiveLinkOpenTrackIOData& Data)
@@ -49,6 +51,8 @@ TOptional<FLiveLinkStaticDataStruct> FLiveLinkOpenTrackIOCache::TryAddCamera(con
 	LensData.bIsFocalLengthSupported = true;
 	LensData.bIsApertureSupported = true;
 	LensData.bIsFocusDistanceSupported = true;
+	LensData.bIsDynamicFilmbackSupported = true;
+	
 	LensData.FilmBackHeight = Data.Static.Camera.ActiveSensorPhysicalDimensions.Height;
 	LensData.FilmBackWidth = Data.Static.Camera.ActiveSensorPhysicalDimensions.Width;
 
@@ -100,16 +104,16 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 		SampleTC = Data.Timing.Timecode.GetQualifiedFrameTime();
 	}
 
-	TArray<FName> Keys;
-	StaticCameras.GenerateKeyArray(Keys);
-
 	double WorldTime = FPlatformTime::Seconds();
-	for (const FName SourceId : Keys)
+
+	const FName SourceId = FName(Data.SourceId);
+	
+	// We require cameras to exist but it is optional to have a lens.
+	//
+	const FLiveLinkOpenTrackIOStaticCamera* Camera = StaticCameras.Find(SourceId);
+	if (Camera)
 	{
-		// We require cameras to exist but it is optional to have a lens.
-		// 
-		FLiveLinkOpenTrackIOStaticCamera& Camera = StaticCameras.FindChecked(SourceId);
-		FLiveLinkOpenTrackIOStaticLens* Lens = StaticLenses.Find(SourceId);
+		const FLiveLinkOpenTrackIOStaticLens* Lens = StaticLenses.Find(SourceId);
 		
 		FLiveLinkFrameDataStruct FrameDataStruct = FLiveLinkFrameDataStruct(FLiveLinkLensFrameData::StaticStruct());
 		FLiveLinkLensFrameData& CameraAndLensData = *FrameDataStruct.Cast<FLiveLinkLensFrameData>();
@@ -122,12 +126,18 @@ TArray<FSubjectAndFrameDataTuple> FLiveLinkOpenTrackIOCache::TryReadFrameData(co
 		CameraAndLensData.Aperture = Data.Lens.FStop;
 		CameraAndLensData.FocalLength = Data.Lens.PinholeFocalLength;
 
+		CameraAndLensData.FilmBackHeight = Camera->ActiveSensorPhysicalDimensions.Height;
+		CameraAndLensData.FilmBackWidth = Camera->ActiveSensorPhysicalDimensions.Width;
+		
 		if (Lens)
 		{
-			CameraAndLensData.PrincipalPoint = Data.Lens.DistortionOffset.AsVector(); 
+			CameraAndLensData.PrincipalPoint = Data.Lens.DistortionOffset.AsVector();
 		}
+		FName SubjectName = GetSubjectNameFromData(Data);
 
-		FName SubjectName = UE::OpenTrackIO::ConvertTypeToFName(Camera);
+		// Note that although we are only adding frame data for a single subject. This function returns an array to
+		// support sending frame data for other parts of the OpenTrackIO spec.
+		// 
 		Result.Add({SubjectName, MoveTemp(FrameDataStruct)});
 	}
 

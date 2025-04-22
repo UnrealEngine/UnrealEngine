@@ -58,6 +58,10 @@ public:
 	//Set to false to force the camera to disable depth of field
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LiveLink")
 	bool bIsDepthOfFieldSupported = true;
+
+	// Specifies if the live link subject will send dynamic changes to the film back.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LiveLink")
+	bool bIsDynamicFilmbackSupported = false;
 };
 
 /**
@@ -91,6 +95,15 @@ struct FLiveLinkCameraFrameData : public FLiveLinkTransformFrameData
 	// ProjectionMode of the camera (Perspective, Orthographic, etc...)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LiveLink", Interp)
 	ELiveLinkCameraProjectionMode ProjectionMode = ELiveLinkCameraProjectionMode::Perspective;
+
+	// Used with CinematicCamera. Values greater than 0 will be applied if bIsDynamicFilmbackSupported is true on static data.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LiveLink")
+	float FilmBackWidth = -1.0f;
+
+	// Used with CinematicCamera. Values greater than 0 will be applied if bIsDynamicFilmbackSupported is true on static data.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LiveLink")
+	float FilmBackHeight = -1.0f;
+
 };
 
 /**

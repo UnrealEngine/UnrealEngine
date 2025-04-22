@@ -32,43 +32,31 @@ BEGIN_DEFINE_SPEC(FOpenTrackIOReaderTests,
 	};
 
 	const TArray<FOTIO_DataValidation> CborValidationData = []() -> TArray<FOTIO_DataValidation> {
-		return { {.SequenceNumber =  2,
-					 .Checksum = 0x4532},
-				 {.SequenceNumber =  3,
-					 .Checksum = 0xDFC0},
-				 {.SequenceNumber =  4,
-				     .Checksum = 0xDCA4},
-				 {.SequenceNumber =  5,
-				     .Checksum = 0xCD54},
-				 {.SequenceNumber =  6,
-				     .Checksum = 0xCEB},
-				 {.SequenceNumber =  7,
-				     .Checksum = 0x647},
-				 {.SequenceNumber =  8,
-				     .Checksum = 0xE29D}};
+		return {
+		{ .SequenceNumber = 2, .Checksum = 0x86C }
+		,{ .SequenceNumber = 3, .Checksum = 0xA587 }
+		,{ .SequenceNumber = 4, .Checksum = 0xF596 }
+		,{ .SequenceNumber = 5, .Checksum = 0x46A5 }
+		,{ .SequenceNumber = 6, .Checksum = 0x96B4 }
+		,{ .SequenceNumber = 7, .Checksum = 0xE6C3 }
+		,{ .SequenceNumber = 8, .Checksum = 0x12CC }
+		,{ .SequenceNumber = 9, .Checksum = 0x3DD5 }
+		,{ .SequenceNumber = 10, .Checksum = 0x68DE }
+		,{ .SequenceNumber = 11, .Checksum = 0x93E7 }
+		,{ .SequenceNumber = 12, .Checksum = 0xBEF0 }};
 	}();
 	const TArray<FOTIO_DataValidation> JsonValidationData = []() -> TArray<FOTIO_DataValidation> {
-		return { 
-			{.SequenceNumber = 2,
-			 .Checksum =  0xB728},
-			{.SequenceNumber = 3,
-			 .Checksum =  0x8308},
-			{.SequenceNumber = 4,
-			 .Checksum =  0x239},
-			{.SequenceNumber = 5,
-			 .Checksum =  0xCE19},
-			{.SequenceNumber = 6,
-			 .Checksum =  0x4D4A},
-			{.SequenceNumber = 7,
-			 .Checksum =  0x192A},
-			{.SequenceNumber = 8,
-			 .Checksum =  0x985B},
-			{.SequenceNumber = 9,
-			 .Checksum =  0x643B},
-			{.SequenceNumber = 10,
-			 .Checksum =  0xE36C},
-			{.SequenceNumber = 11,
-			.Checksum =  0x9793}};
+		return {
+		{ .SequenceNumber = 2, .Checksum = 0xDA9C }
+		,{ .SequenceNumber = 3, .Checksum = 0xA293 }
+		,{ .SequenceNumber = 4, .Checksum = 0x7CA5 }
+		,{ .SequenceNumber = 5, .Checksum = 0x449C }
+		,{ .SequenceNumber = 6, .Checksum = 0x1EAE }
+		,{ .SequenceNumber = 7, .Checksum = 0xE5A5 }
+		,{ .SequenceNumber = 8, .Checksum = 0xBFB7 }
+		,{ .SequenceNumber = 9, .Checksum = 0x87AE }
+		,{ .SequenceNumber = 10, .Checksum = 0x61C0 }
+		,{ .SequenceNumber = 11, .Checksum = 0xA608 }};
 	}();
 END_DEFINE_SPEC(FOpenTrackIOReaderTests)
 

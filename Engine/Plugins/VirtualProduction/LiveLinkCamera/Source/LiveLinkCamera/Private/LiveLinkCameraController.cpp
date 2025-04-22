@@ -80,14 +80,21 @@ void ULiveLinkCameraController::Tick(float DeltaTime, const FLiveLinkSubjectFram
 				ULensFile* SelectedLensFile = LensFilePicker.GetLensFile();
 				LensFileEvalData.LensFile = SelectedLensFile;
 
-				if (StaticData->FilmBackWidth > 0.0f && UpdateFlags.bApplyFilmBack) 
-				{ 
-					CineCameraComponent->Filmback.SensorWidth = StaticData->FilmBackWidth; 
-				}
-
-				if (StaticData->FilmBackHeight > 0.0f && UpdateFlags.bApplyFilmBack) 
-				{ 
-					CineCameraComponent->Filmback.SensorHeight = StaticData->FilmBackHeight; 
+				auto ConditionallyApplySensorChanges = [StaticData](float& Target, float StaticValue, float FrameValue)
+				{
+					if (StaticData->bIsDynamicFilmbackSupported && FrameValue > 0.0f)
+					{
+						Target = FrameValue;
+					}
+					else if (StaticValue > 0.0f)
+					{
+						Target = StaticValue;
+					}
+				};
+				if (UpdateFlags.bApplyFilmBack)
+				{
+					ConditionallyApplySensorChanges(CineCameraComponent->Filmback.SensorWidth, StaticData->FilmBackWidth, FrameData->FilmBackWidth);
+					ConditionallyApplySensorChanges(CineCameraComponent->Filmback.SensorHeight, StaticData->FilmBackHeight, FrameData->FilmBackHeight);
 				}
 
 				//Verify different Lens Tables based on streamed FIZ at some intervals

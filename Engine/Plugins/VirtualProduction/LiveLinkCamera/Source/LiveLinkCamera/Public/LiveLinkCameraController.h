@@ -38,7 +38,7 @@ struct FLiveLinkCameraControllerUpdateFlags
 	UPROPERTY(EditAnywhere, Category = "Updates")
 	bool bApplyProjectionMode= true;
 
-	/** Whether to apply Filmback if it's available in LiveLink StaticData */
+	/** Whether to apply Filmback if it's available in LiveLink StaticData or sent in the LiveLink FrameData*/
 	UPROPERTY(EditAnywhere, Category = "Updates")
 	bool bApplyFilmBack = true;
 
