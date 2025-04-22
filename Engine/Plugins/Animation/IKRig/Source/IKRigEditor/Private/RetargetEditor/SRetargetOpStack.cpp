@@ -421,7 +421,8 @@ FReply SRetargetOpList::OnAcceptDrop(
 	const bool bWasReparented = AssetController->MoveRetargetOpInStack(DraggedElement->GetIndexInStack(),IndexToMoveTo);
 	if (bWasReparented)
 	{
-		RequestListRefresh();
+		// refresh the op stack
+		EditorController.Pin()->RefreshOpStackView();
 	}
 	
 	return FReply::Handled();
