@@ -5469,7 +5469,7 @@ struct FRHIParallelRenderPassInfo : public FRHIRenderPassInfo
 	const TCHAR* PassName;
 	
 	// Contains platform specific data
-	void* RHIPlatformData;
+	void* RHIPlatformData = nullptr;
 
 	FRHIParallelRenderPassInfo(FRHIRenderPassInfo&& Info, const TCHAR* InPassName)
 		: FRHIRenderPassInfo(MoveTemp(Info)), PassName(InPassName)

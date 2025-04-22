@@ -912,6 +912,20 @@ public:
 		IRHIUploadContext* UploadContext;
 	};
 	
+	//
+	// Close the current translate chain or ignore if we are not finalizing
+	//
+	#if ENABLE_RHI_VALIDATION
+	virtual
+	#endif
+	void RHICloseTranslateChain(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output, bool bShouldFinalize)
+	{
+		if(bShouldFinalize)
+		{
+			RHIFinalizeContext(MoveTemp(Args), Output);
+		}
+	}
+
 	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) = 0;
 	
 	virtual IRHIPlatformCommandList* RHIFinalizeParallelContext(IRHIComputeContext* Context)

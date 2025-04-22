@@ -1120,15 +1120,6 @@ void FRHICommandListExecutor::FTranslateState::Translate(FRHICommandListBase* Cm
 
 FGraphEventRef FRHICommandListExecutor::FTranslateState::Finalize()
 {
-	if(!bShouldFinalize)
-	{
-		// Don't finalize if this chain ended with the start of a parallel render pass,
-		// and the contexts will be forwarded to the chain that processes the rest of the parent.
-		ENamedThreads::Type NamedThread = ENamedThreads::AnyHiPriThreadHiPriTask;
-		FTaskPipe* Pipe = GetTranslateTaskPipe(NamedThread);
-		return Pipe->Close();
-	}
-	
 	FTaskPipe* Pipe = EnqueueTranslateTask({},
 		[this]()
 		{
@@ -1155,7 +1146,7 @@ FGraphEventRef FRHICommandListExecutor::FTranslateState::Finalize()
 				}
 				else
 				{
-					GDynamicRHI->RHIFinalizeContext(MoveTemp(FinalizeArgs), PlatformCommandLists);
+					GDynamicRHI->RHICloseTranslateChain(MoveTemp(FinalizeArgs), PlatformCommandLists, bShouldFinalize);
 
 					for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 					{

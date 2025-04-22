@@ -686,6 +686,71 @@ void FValidationRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipe
 	}
 }
 
+IRHIComputeContext* FValidationRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+{
+	IRHIComputeContext* InnerContext = RHI->RHIGetParallelCommandContext(ParallelRenderPass, GPUMask);
+	check(InnerContext);
+
+	FValidationContext* OuterContext = new FValidationContext(FValidationContext::EType::Parallel);
+	OuterContext->LinkToContext(static_cast<IRHICommandContext*>(InnerContext));
+
+	// Parallel contexts are always inside a renderpass
+	OuterContext->State.bInsideBeginRenderPass = true;
+	OuterContext->State.RenderPassInfo = ParallelRenderPass;
+	if (ParallelRenderPass.PassName)
+	{
+		OuterContext->State.RenderPassName = ParallelRenderPass.PassName;
+	}
+
+	return OuterContext;
+}
+
+void FValidationRHI::RHICloseTranslateChain(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output, bool bShouldFinalize)
+{
+	// If we aren't finalizing the context we need to finalize the tracking
+	if(!bShouldFinalize)
+	{
+		for(IRHIComputeContext* Context : Args.Contexts)
+		{
+			if(Context)
+			{
+				check(Context->GetPipeline() == ERHIPipeline::Graphics);
+				
+				IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
+				
+				FValidationCommandList* OuterCommandList = new FValidationCommandList();
+				OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
+				OuterCommandList->Pipeline = ERHIPipeline::Graphics;
+				
+				Output[ERHIPipeline::Graphics] = OuterCommandList;
+			}
+		}
+		
+		return;
+	}
+
+	FDynamicRHI::RHICloseTranslateChain(MoveTemp(Args), Output, bShouldFinalize);
+}
+
+IRHIPlatformCommandList* FValidationRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
+{
+	check(Context->GetPipeline() == ERHIPipeline::Graphics);
+
+	IRHIComputeContext& InnerContext = Context->GetLowestLevelContext();
+
+	FValidationCommandList* OuterCommandList = new FValidationCommandList();
+	OuterCommandList->CompletedOpList = InnerContext.Tracker->Finalize();
+	OuterCommandList->Pipeline = ERHIPipeline::Graphics;
+
+	IRHIPlatformCommandList* InnerCommandList = RHI->RHIFinalizeParallelContext(&InnerContext);
+	OuterCommandList->InnerCommandLists[ERHIPipeline::Graphics] = InnerCommandList;
+
+	check(static_cast<FValidationContext*>(Context)->Type == FValidationContext::EType::Parallel);
+	delete Context;
+
+	return OuterCommandList;
+}
+
 void FValidationRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
 	FDynamicRHI::FRHISubmitCommandListsArgs InnerArgs;

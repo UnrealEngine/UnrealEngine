@@ -1167,6 +1167,16 @@ public:
 		State.PreviousRenderPassName = State.RenderPassName;
 	}
 
+	virtual void RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName) override final
+	{
+		RHIContext->RHIBeginParallelRenderPass(InInfo, InName);
+	}
+
+	virtual void RHIEndParallelRenderPass() override final
+	{
+		RHIContext->RHIEndParallelRenderPass();
+	}
+
 	virtual void RHIWriteGPUFence(FRHIGPUFence* FenceRHI) override final
 	{
 		RHIContext->RHIWriteGPUFence(FenceRHI);
