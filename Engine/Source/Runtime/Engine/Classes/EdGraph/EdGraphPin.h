@@ -317,9 +317,6 @@ public:
 
 	/** If true, the default value on this pin is ignored and should not be set. */
 	uint8 bDefaultValueIsIgnored:1;
-
-	UE_DEPRECATED(5.0, "bIsDiffing is deprecated. Please use SGraphPanel::DiffResults and SGraphPanel::FocusedDiffResult instead")
-	uint32 bIsDiffing:1;
 	
 	/** If true, the pin may be hidden by user. */
 	uint8 bAdvancedView:1;

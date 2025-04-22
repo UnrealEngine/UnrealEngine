@@ -554,20 +554,6 @@ public:
 	 */
 	ENGINE_API virtual FUniqueNetIdRepl GetPreferredUniqueNetId() const;
 
-	UE_DEPRECATED(5.0, "Platform User Id now has priority over ControllerId, these are not expected to be the same")
-	ENGINE_API bool IsCachedUniqueNetIdPairedWithControllerId() const;
-
-	struct FOptionalAllottedSize
-	{
-		FVector2f Value;
-
-		ENGINE_API FOptionalAllottedSize(std::nullptr_t Empty);
-		ENGINE_API FOptionalAllottedSize(const FVector2d* InVector2D);
-		ENGINE_API FOptionalAllottedSize(const FVector2f* InVector2D);
-
-		ENGINE_API explicit operator bool() const;
-	};
-
 	/**
 	 * This function will give you two points in Pixel Space that surround the World Space box.
 	 *
@@ -579,11 +565,6 @@ public:
 	ENGINE_API bool GetPixelBoundingBox(const FBox& ActorBox, FVector2D& OutLowerLeft, FVector2D& OutUpperRight, const FVector2f* OptionalAllotedSize = nullptr);
 	static ENGINE_API bool GetPixelBoundingBox(const FSceneViewProjectionData& ProjectionData, const FBox& ActorBox, FVector2D& OutLowerLeft, FVector2D& OutUpperRight, const FVector2f* OptionalAllotedSize = nullptr);
 
-	UE_DEPRECATED(5.2, "Please use const FVector2f* directly")
-	ENGINE_API bool GetPixelBoundingBox(const FBox& ActorBox, FVector2D& OutLowerLeft, FVector2D& OutUpperRight, FOptionalAllottedSize OptionalAllotedSize);
-	UE_DEPRECATED(5.2, "Please use const FVector2f* directly")
-	static ENGINE_API bool GetPixelBoundingBox(const FSceneViewProjectionData& ProjectionData, const FBox& ActorBox, FVector2D& OutLowerLeft, FVector2D& OutUpperRight, FOptionalAllottedSize OptionalAllotedSize);
-
 	/**
 	 * This function will give you a point in Pixel Space from a World Space position
 	 *
@@ -593,11 +574,6 @@ public:
 	 */
 	ENGINE_API bool GetPixelPoint(const FVector& InPoint, FVector2D& OutPoint, const FVector2f* OptionalAllotedSize = nullptr);
 	static ENGINE_API bool GetPixelPoint(const FSceneViewProjectionData& ProjectionData, const FVector& InPoint, FVector2D& OutPoint, const FVector2f* OptionalAllotedSize = nullptr);
-
-	UE_DEPRECATED(5.2, "Please use const FVector2f* directly")
-	ENGINE_API bool GetPixelPoint(const FVector& InPoint, FVector2D& OutPoint, FOptionalAllottedSize OptionalAllotedSize);
-	UE_DEPRECATED(5.2, "Please use const FVector2f* directly")
-	static ENGINE_API bool GetPixelPoint(const FSceneViewProjectionData& ProjectionData, const FVector& InPoint, FVector2D& OutPoint, FOptionalAllottedSize OptionalAllotedSize);
 
 	/**
 	 * Helper function for deriving various bits of data needed for projection

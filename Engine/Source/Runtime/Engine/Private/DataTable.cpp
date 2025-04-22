@@ -336,10 +336,6 @@ void UDataTable::FinishDestroy()
 }
 
 #if WITH_EDITORONLY_DATA
-FName UDataTable::GetRowStructName() const
-{
-	return (RowStruct) ? RowStruct->GetFName() : RowStructName_DEPRECATED;
-}
 
 FTopLevelAssetPath UDataTable::GetRowStructPathName() const
 {

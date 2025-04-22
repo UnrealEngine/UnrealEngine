@@ -369,14 +369,6 @@ struct FBPEditorBookmarkNode
 };
 
 UENUM()
-enum class UE_DEPRECATED(5.0, "Blueprint Nativization has been removed as a supported feature. This type will eventually be removed.") EBlueprintNativizationFlag : uint8
-{
-	Disabled,
-	Dependency, // conditionally enabled (set from sub-class as a dependency)
-	ExplicitlyEnabled
-};
-
-UENUM()
 enum class EShouldCookBlueprintPropertyGuids
 {
 	/** Don't cook the property GUIDs for this Blueprint */
@@ -503,13 +495,6 @@ class UBlueprint : public UBlueprintCore, public IBlueprintPropertyGuidProvider
 	ENGINE_API bool ShouldCookPropertyGuids() const;
 
 public:
-	/** When exclusive nativization is enabled, then this asset will be nativized. All super classes must be also nativized. */
-	UE_DEPRECATED(5.0, "Blueprint Nativization has been removed as a supported feature. This property will eventually be removed.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UPROPERTY(transient)
-	EBlueprintNativizationFlag NativizationFlag;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** The mode that will be used when compiling this class. */
 	UPROPERTY(EditAnywhere, Category=ClassOptions, AdvancedDisplay)
 	EBlueprintCompileMode CompileMode;
@@ -878,18 +863,6 @@ public:
 	 * when this returns false
 	 */
 	ENGINE_API virtual bool CanAlwaysRecompileWhilePlayingInEditor() const;
-
-	UE_DEPRECATED(5.0, "CanRecompileWhilePlayingInEditor was renamed to CanAlwaysRecompileWhilePlayingInEditor to better explain usage.")
-	bool CanRecompileWhilePlayingInEditor() const
-	{
-		return CanAlwaysRecompileWhilePlayingInEditor();
-	}
-
-	/**
-	 * Check whether this blueprint can be nativized or not
-	 */
-	UE_DEPRECATED(5.0, "Blueprint Nativization has been removed as a supported feature. This API will eventually be removed.")
-	virtual bool SupportsNativization(FText* OutReason = nullptr) const { return false; }
 
 private:
 

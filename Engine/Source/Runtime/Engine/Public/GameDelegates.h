@@ -94,12 +94,6 @@ public:
 	DEFINE_GAME_DELEGATE(ExtendedSaveGameInfoDelegate);
 	DEFINE_GAME_DELEGATE(WebServerActionDelegate);	
 
-public:
-	UE_DEPRECATED(5.0, "Use AssetManager or ModifyCookDelegate instead.")
-	FCookModificationDelegate& GetCookModificationDelegate() { return CookModificationDelegate; }
-private:
-	FCookModificationDelegate CookModificationDelegate;
-
 	// Called at start of CookByTheBook
 	DEFINE_GAME_DELEGATE(ModifyCookDelegate);
 

@@ -799,19 +799,6 @@ public:
 	ENGINE_API virtual void ClearCameraLensEffects();
 
 	//
-	// Legacy Camera Lens Effect Functions
-	//
-
-	UE_DEPRECATED(5.0, "APlayerCameraManager::FindGenericCameraLensEffect is favored now, and this function forwards to that one.")
-	ENGINE_API virtual AEmitterCameraLensEffectBase* FindCameraLensEffect(TSubclassOf<AEmitterCameraLensEffectBase> LensEffectEmitterClass);
-
-	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "APlayerCameraManager::AddGenericCameraLensEffect is favored now, and this function forwards to that one."))
-	ENGINE_API virtual AEmitterCameraLensEffectBase* AddCameraLensEffect(TSubclassOf<AEmitterCameraLensEffectBase> LensEffectEmitterClass);
-
-	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "APlayerCameraManager::RemoveGenericCameraLensEffect is favored now, and this function forwards to that one."))
-	ENGINE_API virtual void RemoveCameraLensEffect(AEmitterCameraLensEffectBase* Emitter);
-
-	//
 	// Camera Shakes.
 	//
 

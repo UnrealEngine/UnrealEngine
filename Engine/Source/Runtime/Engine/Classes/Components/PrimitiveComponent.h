@@ -1336,11 +1336,6 @@ public:
 	 */
 	ENGINE_API virtual bool UpdateOverlapsImpl(const TOverlapArrayView* NewPendingOverlaps=nullptr, bool bDoNotifies=true, const TOverlapArrayView* OverlapsAtEndLocation=nullptr) override;
 
-#if WITH_EDITOR
-	UE_DEPRECATED(5.2, "Use GetIgnoreBoundsForEditorFocus instead")
-	virtual bool IgnoreBoundsForEditorFocus() const { return bIgnoreBoundsForEditorFocus; }
-#endif	
-
 	/**
 	 * Whether or not the bounds of this component should be considered when focusing the editor camera to an actor with this component in it.
 	 * Useful for debug components which need a bounds for rendering but don't contribute to the visible part of the mesh in a meaningful way
@@ -2412,40 +2407,12 @@ public:
 	 * Used by the editor in orthographic viewports.
 	 *
 	 * @param	InSelBBox						Bounding box to test against
-	 * @param	ShowFlags						Engine ShowFlags for the viewport
-	 * @param	bConsiderOnlyBSP				If only BSP geometry should be tested
-	 * @param	bMustEncompassEntireComponent	Whether the component bounding box must lay wholly within the supplied bounding box
-	 *
-	 * @return	true if the supplied bounding box is determined to intersect the component (partially or wholly)
-	 */
-	UE_DEPRECATED(5.1, "This function is deprecated. Use the function IsShown and the overload that doesn't take an EngineShowFlags instead.")
-	ENGINE_API virtual bool ComponentIsTouchingSelectionBox(const FBox& InSelBBox, const FEngineShowFlags& ShowFlags, const bool bConsiderOnlyBSP, const bool bMustEncompassEntireComponent) const;
-
-	/**
-	 * Determines whether the supplied bounding box intersects with the component.
-	 * Used by the editor in orthographic viewports.
-	 *
-	 * @param	InSelBBox						Bounding box to test against
 	 * @param	bConsiderOnlyBSP				If only BSP geometry should be tested
 	 * @param	bMustEncompassEntireComponent	Whether the component bounding box must lay wholly within the supplied bounding box
 	 *
 	 * @return	true if the supplied bounding box is determined to intersect the component (partially or wholly)
 	 */
 	ENGINE_API virtual bool ComponentIsTouchingSelectionBox(const FBox& InSelBBox, const bool bConsiderOnlyBSP, const bool bMustEncompassEntireComponent) const;
-
-	/**
-	 * Determines whether the supplied frustum intersects with the component.
-	 * Used by the editor in perspective viewports.
-	 *
-	 * @param	InFrustum						Frustum to test against
-	 * @param	ShowFlags						Engine ShowFlags for the viewport
-	 * @param	bConsiderOnlyBSP				If only BSP geometry should be tested
-	 * @param	bMustEncompassEntireComponent	Whether the component bounding box must lay wholly within the supplied bounding box
-	 *
-	 * @return	true if the supplied bounding box is determined to intersect the component (partially or wholly)
-	 */
-	UE_DEPRECATED(5.1, "This function is deprecated. Use the function IsShown and the overload that doesn't take an EngineShowFlags instead.")
-	ENGINE_API virtual bool ComponentIsTouchingSelectionFrustum(const FConvexVolume& InFrustum, const FEngineShowFlags& ShowFlags, const bool bConsiderOnlyBSP, const bool bMustEncompassEntireComponent) const;
 
 	/**
 	 * Determines whether the supplied frustum intersects with the component.

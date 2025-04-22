@@ -346,15 +346,6 @@ public:
 	/**
 	 * Adds a LocalPlayer to the local and global list of Players.
 	 *
-	 * @param	NewPlayer	the player to add
-	 * @param	ControllerId id of the controller associated with the player
-	 */
-	UE_DEPRECATED(5.1, "This version of AddLocalPlayer has been deprecated, pleasse use the version that takes a FPlatformUserId instead.")
-	ENGINE_API virtual int32			AddLocalPlayer(ULocalPlayer* NewPlayer, int32 ControllerId);
-
-	/**
-	 * Adds a LocalPlayer to the local and global list of Players.
-	 *
 	 * @param	NewPlayer	The player to add
 	 * @param	UserId		Id of the platform user associated with the player
 	 */

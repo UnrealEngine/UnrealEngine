@@ -4687,22 +4687,6 @@ void ULevel::OnApplyNewLightingData(bool bLightingSuccessful)
 	}
 }
 
-TArray<UBlueprint*> ULevel::GetLevelBlueprints() const
-{
-	TArray<UBlueprint*> LevelBlueprints;
-
-	ForEachObjectWithOuter(this, [&LevelBlueprints](UObject* LevelChild)
-	{
-		UBlueprint* LevelChildBP = Cast<UBlueprint>(LevelChild);
-		if (LevelChildBP)
-		{
-			LevelBlueprints.Add(LevelChildBP);
-		}
-	}, false, RF_NoFlags, EInternalObjectFlags::Garbage);
-
-	return LevelBlueprints;
-}
-
 ULevelScriptBlueprint* ULevel::GetLevelScriptBlueprint(bool bDontCreate)
 {
 	const FString LevelScriptName = ULevelScriptBlueprint::CreateLevelScriptNameFromLevel(this);

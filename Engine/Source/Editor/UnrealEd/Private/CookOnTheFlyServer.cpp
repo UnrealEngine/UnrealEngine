@@ -8398,15 +8398,6 @@ void UCookOnTheFlyServer::CollectFilesToCook(TArray<FName>& FilesInPath, TMap<FN
 	{
 		UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(CookModificationDelegate, DetailedCookStats::GameCookModificationDelegateTimeSec);
 
-		TArray<FString> FilesInPathStrings;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		FGameDelegates::Get().GetCookModificationDelegate().ExecuteIfBound(FilesInPathStrings);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-		for (const FString& FileString : FilesInPathStrings)
-		{
-			AddFileToCook(FilesInPath, Instigators, FileString, EInstigator::CookModificationDelegate);
-		}
-
 		FModifyCookDelegate& ModifyCookDelegate = FGameDelegates::Get().GetModifyCookDelegate();
 		TArray<FName> PackagesToNeverCook;
 
