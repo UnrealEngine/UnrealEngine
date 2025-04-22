@@ -369,16 +369,19 @@ void FOnDemandContentInstaller::ProcessRequest(FInstallRequestState& RequestStat
 	uint64 TotalInstallSize	= 0;
 
 	{
-		TMap<FIoHash, uint64> ChunksToInstall;
+		// TODO: This may double-request chunks. Chunks don't become referenced until the request completes, so two requests that
+		// share chunks can race to download the same chunk and it may be cached more than once.
+
+		TSet<FIoHash> ChunksToInstall;
 		for (int32 ContainerIndex = 0; FResolvedContainerChunks& ResolvedChunks : RequestState.ResolvedChunks)
 		{
-			for (int32 EntryIndex : ResolvedChunks .EntryIndices)
+			for (int32 EntryIndex : ResolvedChunks.EntryIndices)
 			{
 				const FOnDemandChunkEntry& Entry = ResolvedChunks.Container->ChunkEntries[EntryIndex];
 				const bool bInstalled = IoStore.InstallCache->IsChunkCached(Entry.Hash);
 				if (bInstalled == false)
 				{
-					ChunksToInstall.Add(Entry.Hash, Entry.EncodedSize);
+					ChunksToInstall.Add(Entry.Hash);
 					RequestState.HttpRequestHandles.Add(FChunkHttpRequestHandle
 					{
 						.Handle			= nullptr,

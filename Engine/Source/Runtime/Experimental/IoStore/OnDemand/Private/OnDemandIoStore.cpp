@@ -1615,7 +1615,7 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::PurgeInstallCache);
 
-		TMap<FIoHash, uint64> ChunksToInstall;
+		TSet<FIoHash> ChunksToInstall;
 		for (const auto& Kv : InstallData)
 		{
 			FOnDemandContainer&						Container = *Kv.Key;
@@ -1626,7 +1626,7 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 				const int32 EntryIndex = ChunkPair.Key;
 
 				const FOnDemandChunkEntry& Entry = Container.ChunkEntries[EntryIndex];
-				ChunksToInstall.Add(Entry.Hash, Entry.EncodedSize);
+				ChunksToInstall.Add(Entry.Hash);
 			}
 		}
 
