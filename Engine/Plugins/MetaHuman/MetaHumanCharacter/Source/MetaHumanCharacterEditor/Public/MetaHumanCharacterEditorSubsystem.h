@@ -1260,7 +1260,7 @@ public:
 	* This function executes an EnvironmentUpdate delegate which has a bound function inside of an EditorToolkit.
 	* It is called when change happens inside a tile view which holds lighting studio options in toolbar menu.
 	*/
-	void UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool InToneMapperEnabled) const;
+	void UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInToneMapperEnabled) const;
 
 
 	/**
@@ -1272,4 +1272,9 @@ public:
 	* Updates the Character Level of detail shown in Editor.
 	*/
 	void UpdateCharacterLOD(TNotNull<UMetaHumanCharacter*> InCharacter, const EMetaHumanCharacterLOD NewLODValue) const;
+
+	/**
+	 * Updates character actor groom components to always use cards instead of strands.
+	 */
+	void UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards) const;
 };

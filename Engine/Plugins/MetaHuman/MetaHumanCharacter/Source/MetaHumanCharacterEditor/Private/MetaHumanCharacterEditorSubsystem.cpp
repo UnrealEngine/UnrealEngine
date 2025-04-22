@@ -32,6 +32,7 @@
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/Texture.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "GroomComponent.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -3595,13 +3596,13 @@ void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMet
 	CharacterDataMap[InCharacter]->EnvironmentUpdateDelegate.ExecuteIfBound(InLightingEnvironment);
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool InToneMapperEnabled) const
+void UMetaHumanCharacterEditorSubsystem::UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInToneMapperEnabled) const
 {
 	check(CharacterDataMap.Contains(InCharacter));
 
-	InCharacter->ViewportSettings.bTonemapperEnabled = InToneMapperEnabled;
+	InCharacter->ViewportSettings.bTonemapperEnabled = bInToneMapperEnabled;
 	InCharacter->MarkPackageDirty();
-	CharacterDataMap[InCharacter]->EnvironmentTonemapperOptionChangedDelegate.ExecuteIfBound(InToneMapperEnabled);
+	CharacterDataMap[InCharacter]->EnvironmentTonemapperOptionChangedDelegate.ExecuteIfBound(bInToneMapperEnabled);
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateLightRotation(TNotNull<UMetaHumanCharacter*> InCharacter, float InRotation) const
@@ -3634,6 +3635,20 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterLOD(TNotNull<UMetaHumanC
 		});
 }
 
+void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards) const
+{
+	ForEachCharacterActor(CharacterDataMap[InCharacter], [this, bInAlwaysUseHairCards](TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor)
+		{
+			// Update groom settings on each groom component for each actor.			
+			AActor* CharacterActor = Cast<AActor>(MetaHumanCharacterActor.GetObject());
+			TArray<UGroomComponent*> GroomComponents;
+			CharacterActor->GetComponents(UGroomComponent::StaticClass(), GroomComponents);
+			for (UGroomComponent* GroomComponent : GroomComponents)
+			{
+				GroomComponent->SetUseCards(bInAlwaysUseHairCards);
+			}
+		});
+}
 
 bool UMetaHumanCharacterEditorSubsystem::FitToFaceDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions)
 {

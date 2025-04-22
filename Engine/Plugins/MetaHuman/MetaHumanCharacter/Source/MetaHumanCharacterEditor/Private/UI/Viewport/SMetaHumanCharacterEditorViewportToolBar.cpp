@@ -25,8 +25,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 {
 	check(MetaHumanCharacterEditorViewport);
 
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	check(MetaHumanCharacterSubsystem);
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 	UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 	check(MetaHumanCharacter);
@@ -51,8 +50,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 							{
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-									check(MetaHumanCharacterSubsystem);
+									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 									check(MetaHumanCharacter);
 									return MetaHumanCharacter->ViewportSettings.CharacterEnvironment;
@@ -69,8 +67,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 							{
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-									check(MetaHumanCharacterSubsystem);
+									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 									check(MetaHumanCharacter);
 									GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateLightingEnvironment(MetaHumanCharacter, EMetaHumanCharacterEnvironment(InItem));
@@ -112,8 +109,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 							{
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-									check(MetaHumanCharacterSubsystem);
+									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 									check(MetaHumanCharacter);
 									GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateLightRotation(MetaHumanCharacter, NewValue);
@@ -153,8 +149,7 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 							{
 								if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 								{
-									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-									check(MetaHumanCharacterSubsystem);
+									UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 									UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 									check(MetaHumanCharacter);
 									GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateTonemapperOption(MetaHumanCharacter, (NewState == ECheckBoxState::Checked));
@@ -335,8 +330,7 @@ void PopulateLODMenu(UToolMenu* InMenu)
 					{
 						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 						{
-							UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-							check(MetaHumanCharacterSubsystem);
+							UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 							check(MetaHumanCharacter);
@@ -348,8 +342,7 @@ void PopulateLODMenu(UToolMenu* InMenu)
 					{
 						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 						{
-							UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-							check(MetaHumanCharacterSubsystem);
+							UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 							check(MetaHumanCharacter);
@@ -362,8 +355,45 @@ void PopulateLODMenu(UToolMenu* InMenu)
 			),
 			EUserInterfaceActionType::Button
 		);
-
 	}
+	FToolMenuSection& AlwaysUseCardsSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_AlwaysUseCards");
+	AlwaysUseCardsSection.AddMenuEntry(
+		NAME_None,
+		LOCTEXT("AlwaysUseCardsLabel", "Always Use Hair Cards"),
+		LOCTEXT("AlwaysUseCardsSubmenuTooltip", "Toggle always use hair cards on groom components"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+				{
+					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+					{
+						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+						check(MetaHumanCharacter);
+						const bool bUseCards = !MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards;
+						MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards = bUseCards;
+						MetaHumanCharacterSubsystem->UpdateAlwaysUseHairCardsOption(MetaHumanCharacter, bUseCards);
+						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+					}
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([WeakMetaHumanCharacterEditorViewport]()
+				{
+					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+					{
+						UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+						check(MetaHumanCharacter);
+
+						return MetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards;
+					}
+					return false;
+				})
+
+		),
+		EUserInterfaceActionType::Check
+	);
 }
 
 
@@ -428,9 +458,6 @@ void PopulateRenderingQualityMenu(UToolMenu* InMenu)
 					{
 						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 						{
-							UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-							check(MetaHumanCharacterSubsystem);
-
 							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 							check(MetaHumanCharacter);
 
@@ -508,8 +535,7 @@ void PopulatePreviewMaterialMenu(UToolMenu* InMenu)
 					{
 						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 						{
-							UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-							check(MetaHumanCharacterSubsystem);
+							UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
 							check(MetaHumanCharacter);

@@ -987,6 +987,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;
 
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	bool bAlwaysUseHairCards = false;
 };
 
 UENUM()
