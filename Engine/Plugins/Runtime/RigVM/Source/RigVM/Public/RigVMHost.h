@@ -88,6 +88,9 @@ public:
 	/** Locks for the scope of Evaluate_AnyThread */
 	FTransactionallySafeCriticalSection& GetEvaluateMutex() { return EvaluateMutex; };
 
+	/** Lock for editing the event queue to run once */
+	FTransactionallySafeCriticalSection& GetEventQueueToRunOnceMutex() const { return EventQueueToRunOnceMutex; };
+
 	/** Returns the member properties as an external variable array */
 	UE_API TArray<FRigVMExternalVariable> GetExternalVariables() const;
 
@@ -536,6 +539,7 @@ public:
 private:
 
 	FTransactionallySafeCriticalSection EvaluateMutex;
+	mutable FTransactionallySafeCriticalSection EventQueueToRunOnceMutex;
 
 protected:
 

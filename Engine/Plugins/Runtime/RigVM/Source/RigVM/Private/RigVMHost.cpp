@@ -348,7 +348,10 @@ void URigVMHost::Evaluate_AnyThread()
 	AdaptEventQueueForEvaluate(EventQueueToRun);
 	
 	// insert the events queued to run once at the beginning of the queue (in the order specified)
-	EventQueueToRun.Insert(EventsToRunOnce, 0);
+	{
+		UE::TScopeLock EventQueueToRunOnceLock(GetEventQueueToRunOnceMutex());
+		EventQueueToRun.Insert(EventsToRunOnce, 0);
+	}
 
 #if WITH_EDITOR
 	FName FirstEvent = NAME_None;
@@ -790,16 +793,19 @@ void URigVMHost::RequestInit()
 
 void URigVMHost::RequestRunOnceEvent(const FName& InEventName, int32 InEventIndex)
 {
+	UE::TScopeLock EventQueueToRunOnceLock(GetEventQueueToRunOnceMutex());
 	EventsToRunOnce.AddUnique(InEventName);
 }
 
 bool URigVMHost::RemoveRunOnceEvent(const FName& InEventName)
 {
+	UE::TScopeLock EventQueueToRunOnceLock(GetEventQueueToRunOnceMutex());
 	return EventsToRunOnce.Remove(InEventName) > 0;
 }
 
 bool URigVMHost::IsRunOnceEvent(const FName& InEventName) const
 {
+	UE::TScopeLock EventQueueToRunOnceLock(GetEventQueueToRunOnceMutex());
 	return EventsToRunOnce.Contains(InEventName);
 }
 
