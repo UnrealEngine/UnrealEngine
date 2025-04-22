@@ -409,6 +409,11 @@ namespace EpicGames.UHT.Types
 		/// True if the property should codegen as a byte enumeration
 		/// </summary>
 		IsRigVMEnumAsByte = 1 << 15,
+
+		/// <summary>
+		/// If true, the property type can be TOptional value
+		/// </summary>
+		CanBeOptionalValue = 1 << 16,
 	}
 
 	/// <summary>
@@ -1179,7 +1184,7 @@ namespace EpicGames.UHT.Types
 		protected UhtProperty(UhtType outer, int lineNumber) : base(outer.HeaderFile, outer, lineNumber)
 		{
 			PropertyFlags = EPropertyFlags.None;
-			PropertyCaps = UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey | UhtPropertyCaps.CanHaveConfig;
+			PropertyCaps = UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey | UhtPropertyCaps.CanBeOptionalValue | UhtPropertyCaps.CanHaveConfig;
 		}
 
 		/// <summary>
@@ -1208,7 +1213,7 @@ namespace EpicGames.UHT.Types
 			Getter = propertySettings.Getter;
 			Setter = propertySettings.Setter;
 			IsBitfield = propertySettings.IsBitfield;
-			PropertyCaps = UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey | UhtPropertyCaps.CanHaveConfig;
+			PropertyCaps = UhtPropertyCaps.CanBeContainerValue | UhtPropertyCaps.CanBeContainerKey | UhtPropertyCaps.CanBeOptionalValue | UhtPropertyCaps.CanHaveConfig;
 			TypeTokens = propertySettings.TypeTokens;
 		}
 

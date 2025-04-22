@@ -419,15 +419,27 @@ namespace EpicGames.UHT.Parsers
 			foreach (KeyValuePair<StringView, StringView> kvp in values)
 			{
 				ReadOnlySpan<char> key = kvp.Key.Span;
-				if (key.Equals("NativeCallable", StringComparison.OrdinalIgnoreCase))
+				if (key.Equals("native_callable", StringComparison.OrdinalIgnoreCase))
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseNativeCallable;
 				}
-				else if (key.Equals("Decides", StringComparison.OrdinalIgnoreCase))
+				else if (key.Equals("verse_callable", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseCallable;
+				}
+				else if (key.Equals("decides", StringComparison.OrdinalIgnoreCase))
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseDecides;
 				}
-				else if (key.Equals("Name", StringComparison.OrdinalIgnoreCase))
+				else if (key.Equals("no_rollback", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseNoRollback;
+				}
+				else if (key.Equals("rtfm_always_open", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseRTFMAlwaysOpen;
+				}
+				else if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
 				{
 					functionObj.VerseName = kvp.Value.ToString();
 				}

@@ -710,6 +710,32 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		/// <summary>
+		/// Append just the overall return type of the verse callable function
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="function">Function in question</param>
+		/// <param name="isVerseVM">If true, this is for the verse VM where the outer TOptional is stripped</param>
+		/// <returns>Builder</returns>
+		public static StringBuilder AppendVerseCallableReturnType(this StringBuilder builder, UhtFunction function, bool isVerseVM)
+		{
+			UhtProperty? returnProperty = function.ReturnProperty;
+
+			if (returnProperty == null)
+			{
+				builder.Append("void");
+			}
+			else
+			{
+				if (isVerseVM && returnProperty is UhtOptionalProperty optionalProperty)
+				{
+					returnProperty = optionalProperty.ValueProperty;
+				}
+				builder.AppendTokens(returnProperty.TypeTokens.MyTokens);
+			}
+			return builder;
+		}
+
+		/// <summary>
 		/// Append just the overall return type of the native callable verse function
 		/// </summary>
 		/// <param name="builder">Destination builder</param>

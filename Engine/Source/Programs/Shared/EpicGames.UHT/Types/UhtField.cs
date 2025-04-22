@@ -117,18 +117,10 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Return the complete verse name
 		/// </summary>
-		public string VersePath
-		{
-			get
-			{
-				StringBuilder builder = new();
-				AppendVerseFullName(builder, UhtVerseFullNameMode.Default);
-				return builder.ToString();
-			}
-		}
+		public string VersePath => GetVerseFullName(UhtVerseFullNameMode.Default);
 
 		/// <summary>
-		/// REturn the function name encoded for BPVM
+		/// Return the function name encoded for BPVM
 		/// </summary>
 		public string EncodedVersePath
 		{
@@ -148,6 +140,18 @@ namespace EpicGames.UHT.Types
 		/// <param name="lineNumber">Line number of declaration</param>
 		protected UhtField(UhtHeaderFile headerFile, UhtType outer, int lineNumber) : base(headerFile, outer, lineNumber)
 		{
+		}
+
+		/// <summary>
+		/// Return the full name of the verse type
+		/// </summary>
+		/// <param name="mode">Controls how the name is generated</param>
+		/// <returns></returns>
+		public string GetVerseFullName(UhtVerseFullNameMode mode)
+		{
+			StringBuilder builder = new();
+			AppendVerseFullName(builder, mode);
+			return builder.ToString();
 		}
 
 		/// <summary>

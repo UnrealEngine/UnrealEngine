@@ -1259,11 +1259,26 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			foreach (UhtFunction function in functions)
 			{
-				if (!ShouldExportFunction(function))
+				if (ShouldExportFunction(function))
 				{
-					continue;
+					builder.Append("\tDECLARE_FUNCTION(").Append(function.UnMarshalAndCallName).Append("); \\\r\n");
 				}
-				builder.Append("\tDECLARE_FUNCTION(").Append(function.UnMarshalAndCallName).Append("); \\\r\n");
+				if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable))
+				{
+					if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoRollback))
+					{
+						builder.Append("\tV_DECLARE_EXEC_NOROLLBACK(").Append(function.VerseName).Append("); \\\r\n");
+					}
+					else if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+					{
+						builder.Append("\tV_DECLARE_EXEC_SUSPENDS(").Append(function.VerseName).Append("); \\\r\n");
+					}
+					else
+					{
+						builder.Append("\tV_DECLARE_EXEC(").Append(function.VerseName).Append("); \\\r\n");
+					}
+					builder.Append("\tV_DECLARE_IMPL_NO_PRED(").Append(function.VerseName).Append("); \\\r\n");
+				}
 			}
 			return builder;
 		}

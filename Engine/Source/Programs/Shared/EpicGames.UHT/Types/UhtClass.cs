@@ -1625,9 +1625,9 @@ namespace EpicGames.UHT.Types
 				{
 					if (IsVerseField)
 					{
-						if (ClassType == UhtClassType.Interface && SuperClass != Session.UObject)
+						if (ClassType == UhtClassType.Interface && SuperClass != Session.UInterface)
 						{
-							this.LogError($"Verse Interface class '{SourceName}' must inherit from UObject'");
+							this.LogError($"Verse Interface class '{SourceName}' must inherit from UInterface'");
 						}
 						else if (ClassType == UhtClassType.NativeInterface && SuperClass != Session.IInterface)
 						{

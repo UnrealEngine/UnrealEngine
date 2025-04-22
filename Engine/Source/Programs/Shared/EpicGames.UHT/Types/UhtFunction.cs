@@ -131,6 +131,21 @@ namespace EpicGames.UHT.Types
 		/// True if the return value is wrapped with TVerseTask
 		/// </summary>
 		VerseSuspends = 1 << 20,
+
+		/// <summary>
+		/// Function can be called from verse
+		/// </summary>
+		VerseCallable = 1 << 21,
+
+		/// <summary>
+		/// True if the function is a no_rollback function
+		/// </summary>
+		VerseNoRollback = 1 << 22,
+
+		/// <summary>
+		/// True if the function is marked as rtfm_always_open
+		/// </summary>
+		VerseRTFMAlwaysOpen = 1 << 23,
 	}
 
 	/// <summary>
@@ -842,6 +857,16 @@ namespace EpicGames.UHT.Types
 						if (Outer is UhtClass parent && !parent.IsVerseField)
 						{
 							this.LogError($"Function '{SourceName}' is marked as a Verse function but appears in a class that isn't a Verse class");
+						}
+
+						if (!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable | UhtFunctionExportFlags.VerseCallable))
+						{
+							this.LogError($"Verse function '{SourceName}' must either be marked as NativeCallable or VerseCallable");
+						}
+
+						if (VersePath == SourceName)
+						{
+							this.LogError($"Verse function '{SourceName}' has the same name as the Verse generated name.  Change the source name and then specify the name in the UFUNCTION attributes");
 						}
 					}
 					break;

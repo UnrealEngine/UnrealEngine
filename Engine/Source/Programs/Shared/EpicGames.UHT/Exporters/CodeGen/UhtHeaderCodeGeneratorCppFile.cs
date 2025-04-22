@@ -738,7 +738,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				if (scriptStruct.IsVerseField)
 				{
 					builder.Append("\t},\r\n");
-					builder.Append("\t\"").AppendVersePath(scriptStruct, UhtVerseFullNameMode.Qualified).Append("\"\r\n");
+
+					// NOTE: This is temporary while the new VM doesn't match the value in the old VM
+					string defaultName = scriptStruct.GetVerseFullName(UhtVerseFullNameMode.Default);
+					string qualifiedName = scriptStruct.GetVerseFullName(UhtVerseFullNameMode.Qualified);
+					if (defaultName.Equals(qualifiedName, StringComparison.Ordinal))
+					{
+						builder.Append($"\t\"{qualifiedName}\"\r\n");
+					}
+					else
+					{
+						builder.Append("\t#if WITH_VERSE_VM\r\n");
+						builder.Append($"\t\"{defaultName}\"\r\n");
+						builder.Append("\t#else\r\n");
+						builder.Append($"\t\"{qualifiedName}\"\r\n");
+						builder.Append("\t#endif\r\n");
+					}
 				}
 				builder.Append("};\r\n");
 			}
@@ -1130,6 +1145,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isRpc = IsRpcFunction(function) && ShouldExportFunction(function);
 			bool isCallback = IsCallbackFunction(function);
 			bool isVerseNativeCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable);
+			bool isVerseCallable = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable);
 			if (isNotDelegate || isRpc || isCallback)
 			{
 				using UhtCodeBlockComment blockCommand = new(builder, classObj, function);
@@ -1153,6 +1169,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							AppendVerseNativeCallableFunction(builder, classObj, function, UhtNames.VerseProxySuffix);
 						}
+					}
+					if (isVerseCallable)
+					{
+						AppendVerseCallableFunction(builder, classObj, function, "verse_exe_");
 					}
 				}
 				if (isRpc)
@@ -1326,6 +1346,192 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append(");\r\n");
 
 			builder.Append(isVerseVM ? "\t});\r\n" : "\t}\r\n");
+			return builder;
+		}
+
+		private static StringBuilder AppendVerseCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, string functionPrefix)
+		{
+			UhtProperty? returnProperty = function.ReturnProperty;
+
+			bool isDecides = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides);
+			bool isCoroutine = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
+			bool isNoRollback = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoRollback);
+			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
+			bool isVoidReturn = returnProperty == null;
+
+			// Write _exec_ wrapper that checks for native method implementation
+			if (isNoRollback)
+			{
+				builder.Append("V_DEFINE_EXEC_NOROLLBACK(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+			}
+			else if (isCoroutine)
+			{
+				builder.Append("V_DEFINE_EXEC_SUSPENDS(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+			}
+			else
+			{
+				builder.Append("V_DEFINE_EXEC(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+			}
+
+			builder.Append("{\r\n");
+			builder.Append("\tV_CALL_IMPL_NO_PRED(").Append(function.VerseName).Append(");\r\n");
+			builder.Append("}\r\n");
+
+			builder.Append("V_DEFINE_IMPL_NO_PRED(").Append(classObj.SourceName).Append(", ").Append(function.VerseName).Append(")\r\n");
+			builder.Append("{\r\n");
+			// The bodies must differ based on the VM
+			builder.Append("#if WITH_VERSE_VM\r\n");
+			AppendVerseCallableFunctionBody(builder, classObj, function, returnProperty, true);
+			builder.Append("#else\r\n");
+			AppendVerseCallableFunctionBody(builder, classObj, function, returnProperty, false);
+			builder.Append("#endif\r\n");
+			builder.Append("}\r\n");
+			return builder;
+		}
+
+		private static StringBuilder AppendVerseCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, UhtProperty? returnProperty, bool isVerseVM)
+		{
+			bool isDecides = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides);
+			bool isCoroutine = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
+			bool isNoRollback = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNoRollback);
+			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
+			bool isVoidReturn = returnProperty == null;
+
+			builder.Append("\tV_MARSHALLING_PARAM_BEGIN\r\n");
+			if (isVerseVM || !isCoroutine)
+			{
+				// TODO 
+				//WriteParamMarshallingMacros(ParamExpression, Signature.GetParams().begin(), InteropBlock);
+				builder.Append("\tV_MARSHAL_TUPLE_BEGIN\r\n");				
+				builder.Append("\tV_MARSHAL_TUPLE_END\r\n");
+			}
+			builder.Append("\tV_MARSHALLING_END\r\n");
+
+			builder.Append("\tV_NATIVE_BEGIN(").Append(classObj.SourceName).Append(", V_COMMA_SEPARATED(");
+			if (!isVerseVM)
+			{
+				if (isCoroutine)
+				{
+					builder.Append("FVerseResult");
+				}
+				else
+				{
+					builder.AppendVerseCallableReturnType(function, isVerseVM);
+				}
+			}
+			else
+			{
+				builder.AppendVerseCallableReturnType(function, isVerseVM);
+			}
+			builder.Append("))\r\n");
+
+			//if (bUseVerseBPVM && bCoroutine)
+			//{
+			//	WriteCoroutineTask(Name, Signature, Scope->GetKind() != CScope::EKind::Module, Function->_ExtensionFieldAccessorKind, InteropBlock);
+			//}
+			if (isVerseVM && !isCoroutine && !isDecides && (isIncompleteReturn || isVoidReturn))
+			{
+				builder.Append("\t__NativeReturnValue.Emplace();");
+			}
+
+			builder.Append('\t');
+			if (isCoroutine)
+			{
+				if (!isVerseVM)
+				{
+					builder.Append("*__NativeReturnValue = ");
+				}
+				else
+				{
+					builder.Append("__ControlFlow = ");
+				}
+			}
+			else if (!isIncompleteReturn && (isDecides || !isVoidReturn))
+			{
+				if (!isVerseVM)
+				{
+					builder.Append('*');
+				}
+				builder.Append("__NativeReturnValue = ");
+			}
+			//if (Scope->GetKind() == CScope::EKind::Module)
+			//{
+			//	InteropBlock.WriteFormat("verse::%s::", Scope->GetScopeName().AsCString());
+			//}
+			//else
+			{
+				if (!isVerseVM && isCoroutine)
+				{
+					builder.Append("((FTask*)V_THIS)->_Self->");
+				}
+				else
+				{
+					builder.Append("V_THIS->");
+				}
+			}
+
+			builder.Append(function.SourceName).Append('(');
+
+			bool needsComma = false;
+			if (isCoroutine)
+			{
+				if (!isVerseVM)
+				{
+					builder.Append("(FTask*)V_THIS");
+				}
+				else
+				{
+					builder.Append("{__Context}");
+				}
+				needsComma = true;
+			}
+
+			foreach (UhtType argumentType in function.ParameterProperties.Span)
+			{
+				if (argumentType is UhtProperty argument)
+				{
+					if (needsComma)
+					{
+						builder.Append(", ");
+					}
+					if (!isVerseVM && isCoroutine)
+					{
+						builder.Append("((FTask*)V_THIS)->");
+					}
+					builder.Append(argument.SourceName); // InteropBlock << GetRemappedSymbolString(Param->GetName());
+					needsComma = true;
+				}
+			}
+			if (!isCoroutine && isIncompleteReturn)
+			{
+				if (needsComma)
+				{
+					builder.Append(", ");
+				}
+				if (!isVerseVM)
+				{
+					builder.Append("*__NativeReturnValue");
+				}
+				else
+				{
+					if (isDecides)
+					{
+						builder.Append("__NativeReturnValue");
+					}
+					else
+					{
+						builder.Append("*__NativeReturnValue");
+					}
+				}
+				needsComma = true;
+			}
+			builder.Append(");\r\n");
+
+			if (!isVerseVM && isCoroutine)
+			{
+				builder.Append("\t((FTask*)V_THIS)->_bEverSuspended = true;\r\n");
+			}
+			builder.Append("\tV_NATIVE_END(").Append(function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseRTFMAlwaysOpen) ? "true" : "false").Append(")\r\n");
 			return builder;
 		}
 
@@ -2144,6 +2350,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (!functions.IsEmpty)
 			{
+				bool hasVerseCallableFunctions = false;
 				{
 					using UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.WithEditor, functions.SoleScope);
 					builder.Append("\tUClass* Class = ").Append(classObj.SourceName).Append("::StaticClass();\r\n");
@@ -2160,6 +2367,31 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append("::exec")
 							.Append(function.EngineName)
 							.Append(" },\r\n");
+						if (function.IsVerseField && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable))
+						{
+							hasVerseCallableFunctions = true;
+						}
+					}
+
+					if (hasVerseCallableFunctions)
+					{
+						builder.Append("#if WITH_VERSE_BPVM\r\n");
+						foreach (UhtFunction function in functions.Instances)
+						{
+							if (function.IsVerseField && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable))
+							{
+								blockEmitter.Set(function.DefineScope);
+								builder
+									.Append("\t\t{ ")
+									.AppendUTF8LiteralString(function.EncodedVersePath)
+									.Append(", &")
+									.AppendClassSourceNameOrInterfaceName(classObj)
+									.Append("::_exec_")
+									.Append(function.SourceName)
+									.Append("___ },\r\n");
+							}
+						}
+						builder.Append("#endif\r\n");
 					}
 
 					// This will close the block if we have one that isn't editor only
@@ -2167,6 +2399,36 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					builder.Append("\t};\r\n");
 					builder.Append("\tFNativeFunctionRegistrar::RegisterFunctions(Class, Funcs, UE_ARRAY_COUNT(Funcs));\r\n");
+				}
+
+				if (hasVerseCallableFunctions)
+				{
+					builder.Append("#if WITH_VERSE_VM\r\n");
+					using UhtMacroBlockEmitter blockEmitter = new(builder, UhtDefineScopeNames.WithEditor, functions.SoleScope);
+					builder.Append("\tstatic const FVerseCallableThunk VerseFuncs[] = {\r\n");
+
+					foreach (UhtFunction function in functions.Instances)
+					{
+						if (function.IsVerseField && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseCallable))
+						{
+							blockEmitter.Set(function.DefineScope);
+							builder
+								.Append("\t\t{ ")
+								.AppendUTF8LiteralString(function.VersePath)
+								.Append(", &")
+								.AppendClassSourceNameOrInterfaceName(classObj)
+								.Append("::_exec_")
+								.Append(function.SourceName)
+								.Append("___ },\r\n");
+						}
+					}
+
+					// This will close the block if we have one that isn't editor only
+					blockEmitter.Set(functions.SoleScope);
+
+					builder.Append("\t};\r\n");
+					builder.Append("\tVerse::CodeGen::Private::RegisterVerseCallableThunks(Class, VerseFuncs, UE_ARRAY_COUNT(VerseFuncs));\r\n");
+					builder.Append("#endif\r\n");
 				}
 			}
 
