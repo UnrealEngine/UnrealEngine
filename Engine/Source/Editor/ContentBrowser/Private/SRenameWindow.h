@@ -14,6 +14,11 @@ class SRenameWindow : public SWindow
 {
 	SLATE_BEGIN_ARGS(SRenameWindow)
 		: _ScreenPosition(FVector2D(0.f, 0.f))
+		, _OnTextCommitted()
+		, _OnVerifyTextChanged()
+		, _OnBeginTextEdit()
+		, _InitialText()
+		, _ForceRename(false)
 	{}
 
 	SLATE_ARGUMENT(UE::Slate::FDeprecateVector2DParameter, ScreenPosition)
@@ -26,6 +31,8 @@ class SRenameWindow : public SWindow
 
 	SLATE_ARGUMENT(FText, InitialText)
 
+	SLATE_ARGUMENT(bool, ForceRename)
+
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -37,4 +44,5 @@ private:
 
 private:
 	TSharedPtr<SRenameEditableTextBox> RenameEditableTextBox;
+	bool bForceRename;
 };

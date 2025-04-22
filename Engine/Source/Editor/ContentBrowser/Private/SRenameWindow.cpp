@@ -32,12 +32,12 @@ class SRenameEditableTextBox : public SEditableTextBox
 			.OnTextCommitted(this, &SRenameEditableTextBox::OnRenameTextCommitted));
 	}
 
-	void EndRename()
+	void EndRename(bool bForceRename = false)
 	{
 		if (!bOnTextCommittedCalled)
 		{
 			bOnTextCommittedCalled = true;
-			OnRenameCommittedDelegate.ExecuteIfBound(GetText(), ETextCommit::OnCleared);
+			OnRenameCommittedDelegate.ExecuteIfBound(GetText(), bForceRename ? ETextCommit::OnEnter : ETextCommit::OnCleared);
 		}
 	}
 
@@ -77,6 +77,8 @@ private:
 
 void SRenameWindow::Construct(const FArguments& InArgs)
 {
+	bForceRename = InArgs._ForceRename;
+
 	float DPIScale = 1.f;
 	{
 		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
@@ -132,7 +134,7 @@ void SRenameWindow::DeactivateWindow()
 {
 	if (RenameEditableTextBox.IsValid())
 	{
-		RenameEditableTextBox->EndRename();
+		RenameEditableTextBox->EndRename(bForceRename);
 	}
 	RequestDestroyWindow();
 }

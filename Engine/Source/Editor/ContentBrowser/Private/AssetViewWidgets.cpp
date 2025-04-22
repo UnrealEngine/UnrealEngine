@@ -2320,6 +2320,7 @@ void SAssetTileItem::Construct( const FArguments& InArgs )
 		.IsSelected(InArgs._IsSelected)
 		);
 
+	bCreatedInTinySize = CurrentThumbnailSize.Get() == EThumbnailSize::Tiny;
 	bShowType = InArgs._ShowType;
 	AssetThumbnail = InArgs._AssetThumbnail;
 	ItemWidth = InArgs._ItemWidth;
@@ -2712,30 +2713,33 @@ const FSlateBrush* SAssetTileItem::GetBorderImage() const
 
 void SAssetTileItem::OnRequestingRename()
 {
-	if (InlineRenameWidget.IsValid())
+	if (InlineRenameWidget.IsValid() && CurrentThumbnailSize.Get() != EThumbnailSize::Tiny)
 	{
-		if (CurrentThumbnailSize.Get() != EThumbnailSize::Tiny)
-		{
-			InlineRenameWidget->EnterEditingMode();
-			return;
-		}
-
-		const FGeometry& WidgetGeometry = GetCachedGeometry();
-		FVector2f Position = WidgetGeometry.GetAbsolutePosition();
-
-		// Lower the Y Position of the Widget by Half the Height of the TileItem minus half of the RenameWindow to keep it centered.
-		constexpr float RenameWindowHalfSize = 15.f;
-		Position.Y += (WidgetGeometry.GetAbsoluteSize().Y * 0.5f) - RenameWindowHalfSize;
-
-		// DPI scale and AppScale is handled by the SRenameWindow
-		FSlateApplication::Get().AddWindow(
-			SNew(SRenameWindow)
-			.ScreenPosition(Position)
-			.OnBeginTextEdit(this, &SAssetTileItem::HandleBeginNameChange)
-			.OnVerifyTextChanged(this, &SAssetTileItem::HandleVerifyNameChanged)
-			.InitialText(InlineRenameWidget->GetText())
-			.OnTextCommitted(this, &SAssetTileItem::HandleNameCommitted));
+		InlineRenameWidget->EnterEditingMode();
+		return;
 	}
+
+	const FGeometry& WidgetGeometry = GetCachedGeometry();
+	FVector2f Position = WidgetGeometry.GetAbsolutePosition();
+
+	// Lower the Y Position of the Widget by Half the Height of the TileItem minus half of the RenameWindow to keep it centered.
+	const float AppScale = FSlateApplication::Get().GetApplicationScale();
+	constexpr float RenameWindowHalfSize = 15.f;
+	Position.Y += (WidgetGeometry.GetAbsoluteSize().Y * 0.5f) - (RenameWindowHalfSize * AppScale);
+
+	// DPI scale and AppScale is handled by the SRenameWindow
+	FSlateApplication::Get().AddWindow(
+		SNew(SRenameWindow)
+		.ScreenPosition(Position)
+		.ForceRename(bCreatedInTinySize)
+		.OnBeginTextEdit(this, &SAssetTileItem::HandleBeginNameChange)
+		.OnVerifyTextChanged(this, &SAssetTileItem::HandleVerifyNameChanged)
+		.InitialText(InlineRenameWidget->GetText())
+		.OnTextCommitted(this, &SAssetTileItem::HandleNameCommitted));
+
+	// After the first time this is called, it shouldn't force the rename anymore.
+	// This is used on AssetCreation rename to avoid destroying the asset immediately if no name is given.
+	bCreatedInTinySize = false;
 }
 
 float SAssetTileItem::GetExtraStateIconWidth() const

@@ -820,6 +820,9 @@ private:
 
 	/** Current thumbnail size when this widget was generated */
 	TAttribute<EThumbnailSize> CurrentThumbnailSize;
+
+	/** Set to true if the current size during the tile item creation is Tiny */
+	bool bCreatedInTinySize = false;
 };
 
 /** An item in the asset column view */
