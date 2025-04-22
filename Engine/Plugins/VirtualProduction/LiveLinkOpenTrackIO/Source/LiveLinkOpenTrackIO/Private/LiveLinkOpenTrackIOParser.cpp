@@ -79,25 +79,36 @@ TOptional<FLiveLinkOpenTrackIOData> ParseCborBlob(TArrayView<uint8> InBytes)
 }
 
 /**
- * OpenTrackIO specifies using Fletcher-16 algorithm for checksum. This follows from the reference
- * code for Fletcher-16. The article on wikipedia suggests some possible performance improvements
- * but we opted for the unoptimized version: https://en.wikipedia.org/wiki/Fletcher%27s_checksum
+ * OpenTrackIO specifies using Fletcher-16 algorithm for checksum. 
+ * Optimized version from: https://en.wikipedia.org/wiki/Fletcher%27s_checksum
  */
 uint16_t CalculateChecksum(TArrayView<uint8> HeaderBytes, TArrayView<uint8> PayloadBytes)
 {
-	uint8 Sum1 = 0;
-	uint8 Sum2 = 0;
-	for (uint8 Byte : HeaderBytes)
-	{
-		Sum1 = (Sum1 + Byte) % 256;
-		Sum2 = (Sum2 + Sum1) % 256;
-	}
-	for (uint8 Byte : PayloadBytes)
-	{
-		Sum1 = (Sum1 + Byte) % 256;
-		Sum2 = (Sum2 + Sum1) % 256;		
-	}
-	return ((uint16) Sum2 << 8) | (uint16) Sum1;
+	uint32_t C0 = 0;
+	uint32_t C1 = 0;
+
+	auto CalcFletcher16Chunk = [&](const uint8* Data, uint32 Len)
+		{
+			while (Len > 0)
+			{
+				uint32 BlockLen = Len > 5802 ? 5802 : Len;
+
+				Len -= BlockLen;
+
+				do {
+					C0 += *Data++;
+					C1 += C0;
+				} while (--BlockLen);
+
+				C0 %= 255;
+				C1 %= 255;
+			}
+		};
+
+	CalcFletcher16Chunk(HeaderBytes.GetData(), HeaderBytes.Num());
+	CalcFletcher16Chunk(PayloadBytes.GetData(), PayloadBytes.Num());
+
+	return static_cast<uint16>((C1 << 8) | C0);
 }
 
 /**

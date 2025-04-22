@@ -339,6 +339,16 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 
 void FLiveLinkOpenTrackIOSource::CloseSockets()
 {
+	if (MulticastReceiver)
+	{
+		MulticastReceiver->Stop();
+	}
+	
+	if (UnicastReceiver)
+	{
+		UnicastReceiver->Stop();
+	}
+
 	MulticastReceiver.Reset();
 	UnicastReceiver.Reset();
 
