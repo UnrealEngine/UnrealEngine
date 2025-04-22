@@ -14,8 +14,11 @@ class FNavigationToolColorColumn : public FNavigationToolColumn
 public:
 	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolColorColumn, FNavigationToolColumn);
 
+	static FName StaticColumnId() { return TEXT("Color"); }
+
 protected:
 	//~ Begin INavigationToolColumn
+	virtual FName GetColumnId() const override { return StaticColumnId(); }
 	SEQUENCER_API virtual FText GetColumnDisplayNameText() const override;
 	virtual bool ShouldShowColumnByDefault() const override { return true; }
 	SEQUENCER_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InToolView, const float InFillSize) override;

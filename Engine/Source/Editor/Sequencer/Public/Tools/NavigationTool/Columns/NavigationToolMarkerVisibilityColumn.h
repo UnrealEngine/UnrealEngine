@@ -14,7 +14,11 @@ class FNavigationToolMarkerVisibilityColumn : public FNavigationToolColumn
 public:
 	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolMarkerVisibilityColumn, FNavigationToolColumn);
 
+	static FName StaticColumnId() { return TEXT("MarkerVisibility"); }
+
+protected:
 	//~ Begin INavigationToolColumn
+	virtual FName GetColumnId() const override { return StaticColumnId(); }
 	SEQUENCER_API virtual FText GetColumnDisplayNameText() const override;
 	SEQUENCER_API virtual const FSlateBrush* GetIconBrush() const override;
 	SEQUENCER_API virtual SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn(const TSharedRef<INavigationToolView>& InToolView, const float InFillSize) override;

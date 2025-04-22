@@ -14,8 +14,11 @@ class FNavigationToolTakeColumn : public FNavigationToolColumn
 public:
 	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolTakeColumn, FNavigationToolColumn);
 
+	static FName StaticColumnId() { return TEXT("ShotTake"); }
+
 protected:
 	//~ Begin INavigationToolColumn
+	virtual FName GetColumnId() const override { return StaticColumnId(); }
 	SEQUENCER_API virtual FText GetColumnDisplayNameText() const override;
 	SEQUENCER_API virtual const FSlateBrush* GetIconBrush() const override;
 	virtual bool ShouldShowColumnByDefault() const override { return false; }
