@@ -218,8 +218,9 @@ bool FD3D12Texture::CanBe4KAligned(const FD3D12ResourceDesc& Desc, EPixelFormat 
 		return false;
 	}
 
-	// 4KB alignment is only available for non-RT/DS textures
-	if (!EnumHasAnyFlags(Desc.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) &&
+	// 4KB alignment is only available for read only textures
+	if (!EnumHasAnyFlags(Desc.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) &&
+		!Desc.NeedsUAVAliasWorkarounds() && // UAV aliased resources are secretly writable.
 		Desc.SampleDesc.Count == 1)
 	{
 		D3D12_TILE_SHAPE Tile = {};
@@ -352,7 +353,7 @@ FD3D12ResourceDesc FD3D12DynamicRHI::GetResourceDesc(const FRHITextureDesc& Text
 		ResourceDesc.UAVPixelFormat = GetBlockCompressedFormatUAVAliasFormat(TextureDesc.Format);
 	}
 
-	if (EnumHasAnyFlags(TextureDesc.Flags, TexCreate_UAV))
+	if (EnumHasAnyFlags(TextureDesc.Flags, TexCreate_UAV) && !ResourceDesc.NeedsUAVAliasWorkarounds())
 	{
 		ResourceDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 	}
@@ -729,12 +730,10 @@ FD3D12DynamicRHI::FCreateTextureInternalResult FD3D12DynamicRHI::CreateTextureIn
 
 		check(Location.IsValid());
 
-#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
 		if (ResourceDesc.NeedsUAVAliasWorkarounds())
 		{
-			Adapter->CreateUAVAliasResourceDesc(Location);
+			Adapter->CreateUAVAliasResource(ClearValuePtr, CreateDesc.DebugName, Location);
 		}
-#endif
 
 		NewTexture->CreateViews(FirstLinkedObject);
 

@@ -84,35 +84,20 @@ void FD3D12UnorderedAccessView::ResourceRenamed(FD3D12ContextArray const& Contex
 
 void FD3D12UnorderedAccessView::UpdateDescriptor()
 {
-	ID3D12Resource* Resource = ResourceInfo.Resource->GetResource();
+	ID3D12Resource* Resource = ResourceInfo.Resource->GetUAVAccessResource()
+		? ResourceInfo.Resource->GetUAVAccessResource()
+		: ResourceInfo.Resource->GetResource();
 
 	ID3D12Resource* Counter = CounterResource
 		? CounterResource->GetResource()
 		: nullptr;
 
-#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
-	const D3D12_RESOURCE_DESC* AliasResourceDesc =
-		ResourceInfo.Resource->GetUAVAccessResourceDesc();
-
-	if (AliasResourceDesc)
-	{
-		GetParentDevice()->CreateUnorderedAccessViewAlias(
-			Resource,
-			Counter,
-			*AliasResourceDesc,
-			D3DViewDesc,
-			OfflineCpuHandle);
-	}
-	else
-#endif
-	{
-		GetParentDevice()->GetDevice()->CreateUnorderedAccessView(
-			Resource, 
-			Counter, 
-			&D3DViewDesc,
-			OfflineCpuHandle
-		);
-	}
+	GetParentDevice()->GetDevice()->CreateUnorderedAccessView(
+		Resource, 
+		Counter, 
+		&D3DViewDesc,
+		OfflineCpuHandle
+	);
 
 	OfflineCpuHandle.IncrementVersion();
 }

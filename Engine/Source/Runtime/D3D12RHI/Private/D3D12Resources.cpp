@@ -1102,19 +1102,29 @@ HRESULT FD3D12Adapter::CreateBuffer(const D3D12_HEAP_PROPERTIES& HeapProps,
 		ppOutResource, Name);
 }
 
-#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
-void FD3D12Adapter::CreateUAVAliasResourceDesc(const FD3D12ResourceLocation& Location)
+void FD3D12Adapter::CreateUAVAliasResource(D3D12_CLEAR_VALUE* ClearValuePtr, const TCHAR* DebugName, FD3D12ResourceLocation& Location)
 {
 	FD3D12Resource* SourceResource = Location.GetResource();
 
 	const FD3D12ResourceDesc& SourceDesc = SourceResource->GetDesc();
+	const FD3D12Heap* const ResourceHeap = SourceResource->GetHeap();
 
 	const EPixelFormat SourceFormat = SourceDesc.PixelFormat;
 	const EPixelFormat AliasTextureFormat = SourceDesc.UAVPixelFormat;
 
-	if (ensure(SourceFormat != PF_Unknown) && (SourceFormat != AliasTextureFormat))
+	if (ensure(ResourceHeap != nullptr) && ensure(SourceFormat != PF_Unknown) && SourceFormat != AliasTextureFormat)
 	{
-		D3D12_RESOURCE_DESC AliasTextureDesc = SourceDesc;
+		uint64 SourceOffset = Location.GetOffsetFromBaseOfResource();
+
+		if (Location.GetAllocatorType() == FD3D12ResourceLocation::AT_Pool && Location.GetType() == FD3D12ResourceLocation::ResourceLocationType::eSubAllocation)
+		{
+			FD3D12HeapAndOffset HeapAndOffset = Location.GetPoolAllocator()->GetBackingHeapAndAllocationOffsetInBytes(Location);
+			check(SourceOffset == 0);
+			check(ResourceHeap == HeapAndOffset.Heap);
+			SourceOffset = HeapAndOffset.Offset;
+		}
+
+		FD3D12ResourceDesc AliasTextureDesc = SourceDesc;
 		AliasTextureDesc.Format = (DXGI_FORMAT)GPixelFormats[AliasTextureFormat].PlatformFormat;
 		AliasTextureDesc.Width = SourceDesc.Width / GPixelFormats[SourceFormat].BlockSizeX;
 		AliasTextureDesc.Height = SourceDesc.Height / GPixelFormats[SourceFormat].BlockSizeY;
@@ -1123,10 +1133,30 @@ void FD3D12Adapter::CreateUAVAliasResourceDesc(const FD3D12ResourceLocation& Loc
 
 		EnumAddFlags(AliasTextureDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 
-		SourceResource->SetUAVAccessResourceDesc(AliasTextureDesc);
+		AliasTextureDesc.UAVPixelFormat = PF_Unknown;
+
+		TRefCountPtr<ID3D12Resource> pAliasResource;
+		HRESULT AliasHR = GetD3DDevice()->CreatePlacedResource(
+			ResourceHeap->GetHeap(),
+			SourceOffset,
+			&AliasTextureDesc,
+			D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+			ClearValuePtr,
+			IID_PPV_ARGS(pAliasResource.GetInitReference()));
+
+		if (pAliasResource && DebugName)
+		{
+			TCHAR NameBuffer[512]{};
+			FCString::Snprintf(NameBuffer, UE_ARRAY_COUNT(NameBuffer), TEXT("%s UAVAlias"), DebugName);
+			SetName(pAliasResource, NameBuffer);
+		}
+
+		if (SUCCEEDED(AliasHR))
+		{
+			SourceResource->SetUAVAccessResource(pAliasResource);
+		}
 	}
 }
-#endif
 
 /////////////////////////////////////////////////////////////////////
 //	FD3D12 Resource Location
@@ -1540,6 +1570,10 @@ bool FD3D12ResourceLocation::OnAllocationMoved(FD3D12ContextArray const& Context
 		OtherResourceLocation->UnderlyingResource = UnderlyingResource;
 		OtherResourceLocation->GPUVirtualAddress = GPUVirtualAddress;
 	}
+
+	// TODO: recreate the aliased UAV resource if we have one. For the time being we just check that we don't get here with such a resource,
+	// because defrag is disabled for the UAV pool in the FD3D12TextureAllocatorPool constructor.
+	check(!CurrentResource->GetDesc().NeedsUAVAliasWorkarounds());
 
 	// Notify all the dependent resources about the change
 	Owner->ResourceRenamed(Contexts);

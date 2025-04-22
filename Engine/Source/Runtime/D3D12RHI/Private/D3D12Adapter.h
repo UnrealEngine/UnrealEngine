@@ -387,9 +387,10 @@ public:
 		ID3D12ResourceAllocator* ResourceAllocator = nullptr
 	);
 
-#if !D3D12RHI_SUPPORTS_UNCOMPRESSED_UAV
-	void CreateUAVAliasResourceDesc(const FD3D12ResourceLocation& Location);
-#endif
+	void CreateUAVAliasResource(
+		D3D12_CLEAR_VALUE* ClearValuePtr,
+		const TCHAR* DebugName,
+		FD3D12ResourceLocation& Location);
 
 	template <typename ObjectType, typename CreationCoreFunction>
 	inline ObjectType* CreateLinkedObject(FRHIGPUMask GPUMask, const CreationCoreFunction& pfnCreationCore)

@@ -450,7 +450,7 @@ FD3D12CommandList::FState::FState(FD3D12CommandAllocator* CommandAllocator, FD3D
 	}
 }
 
-void FD3D12ContextCommon::TransitionResource(FD3D12Resource* Resource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, uint32 Subresource)
+bool FD3D12ContextCommon::TransitionResource(FD3D12Resource* Resource, D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, uint32 Subresource)
 {
 	check(Resource);
 	check(Resource->RequiresResourceStateTracking());
@@ -470,10 +470,14 @@ void FD3D12ContextCommon::TransitionResource(FD3D12Resource* Resource, D3D12_RES
 #endif
 	UpdateResidency(Resource);
 
-	TransitionResource(Resource, Subresource, Before, After);
+	bool bRequireUAVBarrier = false;
+
+	bRequireUAVBarrier = TransitionResource(Resource, Subresource, Before, After);
+
+	return bRequireUAVBarrier;
 }
 
-static inline bool IsTransitionNeeded(D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES After, FD3D12Resource* InResource = nullptr)
+static inline bool IsTransitionNeeded(D3D12_RESOURCE_STATES Before, D3D12_RESOURCE_STATES& After, FD3D12Resource* InResource = nullptr)
 {
 	check(Before != D3D12_RESOURCE_STATE_CORRUPT && After != D3D12_RESOURCE_STATE_CORRUPT);
 	check(Before != D3D12_RESOURCE_STATE_TBD && After != D3D12_RESOURCE_STATE_TBD);
@@ -490,15 +494,51 @@ static inline bool IsTransitionNeeded(D3D12_RESOURCE_STATES Before, D3D12_RESOUR
 	return Before != After;
 }
 
-void FD3D12ContextCommon::TransitionResource(FD3D12Resource* InResource, uint32 InSubresourceIndex, D3D12_RESOURCE_STATES InBeforeState, D3D12_RESOURCE_STATES InAfterState)
+bool FD3D12ContextCommon::TransitionResource(FD3D12Resource* InResource, uint32 InSubresourceIndex, D3D12_RESOURCE_STATES InBeforeState, D3D12_RESOURCE_STATES InAfterState)
 {
 	check(InBeforeState != D3D12_RESOURCE_STATE_TBD);
 	check(InAfterState != D3D12_RESOURCE_STATE_TBD);
 
-	if (IsTransitionNeeded(InBeforeState, InAfterState, InResource))
+	D3D12_RESOURCE_STATES BeforeState = InBeforeState;
+	D3D12_RESOURCE_STATES AfterState = InAfterState;
+
+	bool bRequireUAVBarrier = false;
+
+	// Require UAV barrier when before and after are UAV
+	if (BeforeState == D3D12_RESOURCE_STATE_UNORDERED_ACCESS && InAfterState == D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
 	{
-		AddTransitionBarrier(InResource, InBeforeState, InAfterState, InSubresourceIndex);
+		bRequireUAVBarrier = true;
 	}
+	// Special case for UAV access resources
+	else if (InResource->GetUAVAccessResource() && EnumHasAnyFlags(BeforeState | InAfterState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
+	{
+		// We are issuing an Aliasing Barrier from or to GetUAVAccessResource
+		// while we are transitioning to a known resource state (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) the original resource since it can't go int UAV
+		// the transition into D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE is not needed but in this way the tracking of the resource will be consistent at the higher level
+
+		// inject an aliasing barrier
+		const bool bFromUAV = EnumHasAnyFlags(BeforeState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		const bool bToUAV = EnumHasAnyFlags(InAfterState, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		check(bFromUAV != bToUAV);
+
+		if (bToUAV)
+		{
+			AddAliasingBarrier(InResource->GetResource(), InResource->GetUAVAccessResource());
+			AfterState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE; //original resource CAN'T go into D3D12_RESOURCE_STATE_UNORDERED_ACCESS so we transition it in a known state D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+		}
+		else
+		{
+			AddAliasingBarrier(InResource->GetUAVAccessResource(), InResource->GetResource());
+			BeforeState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE; //original resource CAN'T be into D3D12_RESOURCE_STATE_UNORDERED_ACCESS so it was transitioned to D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
+		}
+	}
+
+	if (IsTransitionNeeded(BeforeState, AfterState, InResource))
+	{
+		AddTransitionBarrier(InResource, BeforeState, AfterState, InSubresourceIndex);
+	}
+
+	return bRequireUAVBarrier;
 }
 
 namespace D3D12RHI
