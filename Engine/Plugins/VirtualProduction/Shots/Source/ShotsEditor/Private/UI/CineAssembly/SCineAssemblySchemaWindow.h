@@ -11,6 +11,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STreeView.h"
 
+struct FPropertyAndParent;
+
 /** Mode that configures the UI based on the intended user interactions with the Cine Assembly Schema asset */
 enum class ESchemaConfigMode : uint8
 {
@@ -116,6 +118,15 @@ private:
 	/** Creates the content for the Hierarchy tab */
 	TSharedRef<SWidget> MakeHierarchyTabContent();
 
+	/** Creates the content for the Overview tab */
+	TSharedRef<SWidget> MakeOverviewWidget();
+
+	/** Creates the content for the Details and Data tabs (metadata properties are only shown in the Data tab) */
+	TSharedRef<SWidget> MakeDetailsWidget(bool bShowMetadata);
+
+	/** Filter used by the Details Views to determine which schema properties to display */
+	bool IsPropertyVisible(const FPropertyAndParent& PropertyAndParent, bool bShowMetadata);
+
 	/** Closes the window and indicates that a new asset should be created by the asset factory */
 	FReply OnCreateAssetClicked();
 
@@ -207,8 +218,11 @@ private:
 	FReply OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FSchemaTreeItem> InItem);
 
 private:
-	/** Switcher that controls which tab widget is currently visible */
-	TSharedPtr<SWidgetSwitcher> TabSwitcher;
+	/** Switcher that controls which menu tab is currently visible */
+	TSharedPtr<SWidgetSwitcher> MenuTabSwitcher;
+
+	/** Switcher that controls which tab widget in the Asset Tab is currently visible */
+	TSharedPtr<SWidgetSwitcher> AssetTabSwitcher;
 
 	/** Whether a new asset should be created after closing this window */
 	bool bShouldCreateNewAsset = false;

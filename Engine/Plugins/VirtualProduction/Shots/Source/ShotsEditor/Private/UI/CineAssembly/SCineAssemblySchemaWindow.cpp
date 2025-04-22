@@ -9,6 +9,7 @@
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
 #include "ShotsEditorStyle.h"
 #include "Styling/StyleColors.h"
@@ -110,11 +111,11 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 				.MaxSegmentsPerLine(1)
 				.Value_Lambda([this]()
 				{ 
-					return TabSwitcher->GetActiveWidgetIndex(); 
+					return MenuTabSwitcher->GetActiveWidgetIndex();
 				})
 				.OnValueChanged_Lambda([this](int32 NewValue)
 				{
-					TabSwitcher->SetActiveWidgetIndex(NewValue);
+					MenuTabSwitcher->SetActiveWidgetIndex(NewValue);
 				})
 
 				+ SSegmentedControl<int32>::Slot(0)
@@ -131,7 +132,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 {
-	TabSwitcher = SNew(SWidgetSwitcher)
+	MenuTabSwitcher = SNew(SWidgetSwitcher)
 		+ SWidgetSwitcher::Slot()
 		[
 			MakeAssetTabContent()
@@ -147,7 +148,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeContentPanel()
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
 		[
-			TabSwitcher.ToSharedRef()
+			MenuTabSwitcher.ToSharedRef()
 		]
 
 		+SVerticalBox::Slot()
@@ -234,6 +235,114 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeButtonsPanel()
 
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeAssetTabContent()
 {
+	AssetTabSwitcher = SNew(SWidgetSwitcher)
+		+ SWidgetSwitcher::Slot()
+		[ MakeOverviewWidget() ]
+
+		+ SWidgetSwitcher::Slot()
+		[ MakeDetailsWidget(false) ]
+
+		+ SWidgetSwitcher::Slot()
+		[ MakeDetailsWidget(true) ];
+
+	return SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Center)
+		.Padding(8.0f)
+		[
+			SNew(SSegmentedControl<int32>)
+				.Value(0)
+				.OnValueChanged_Lambda([Switcher = AssetTabSwitcher](int32 NewValue)
+					{
+						Switcher->SetActiveWidgetIndex(NewValue);
+					})
+
+				+ SSegmentedControl<int32>::Slot(0)
+				.Text(LOCTEXT("OverviewTab", "Overview"))
+				.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.Animation").GetIcon())
+
+				+ SSegmentedControl<int32>::Slot(1)
+				.Text(LOCTEXT("DetailsTab", "Details"))
+				.Icon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Details").GetIcon())
+
+				+ SSegmentedControl<int32>::Slot(2)
+				.Text(LOCTEXT("DataTab", "Data"))
+				.Icon(FSlateIcon(FShotsEditorStyle::StyleName, "Icons.DataAsset").GetIcon())
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Fill)
+		[
+			AssetTabSwitcher.ToSharedRef()
+		];
+}
+
+TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeOverviewWidget()
+{
+	return SNew(SBorder)
+		.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.PanelNoBorder"))
+		.Padding(16.0f)
+		[
+			SNew(SVerticalBox)
+
+				// TODO: Populate this with an actual preview image sourced from the schema
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				[
+					SNew(SBox)
+					.WidthOverride(420.0f)
+					.HeightOverride(300.0f)
+						[
+							SNew(SBorder)
+								.BorderImage(FShotsEditorStyle::Get().GetBrush("Borders.Background"))
+								.HAlign(HAlign_Center)
+								.VAlign(VAlign_Center)
+								[
+									SNew(STextBlock).Text(LOCTEXT("PreviewImageText", "PREVIEW IMAGE"))
+								]
+						]
+				]
+	
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+				[
+					SNew(STextBlock)
+						.AutoWrapText(true)
+						.Text_Lambda([this]() -> FText
+							{
+								return FText::FromString(SchemaToConfigure->SchemaName);
+							})
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				[
+					SNew(STextBlock)
+						.Text(LOCTEXT("SchemClassName", "Cine Assembly Schema"))
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(STextBlock)
+						.Text_Lambda([this]() -> FText
+							{
+								return !SchemaToConfigure->Description.IsEmpty() ? FText::FromString(SchemaToConfigure->Description) : LOCTEXT("EmptyDescription", "No description");
+							})
+				]
+		];
+}
+
+TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeDetailsWidget(bool bShowMetadata)
+{
 	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
 	FDetailsViewArgs DetailsViewArgs;
@@ -241,11 +350,26 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeAssetTabContent()
 	DetailsViewArgs.bHideSelectionTip = true;
 
 	TSharedRef<IDetailsView> DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
-	DetailsView->SetObject(SchemaToConfigure, true);
 
+	DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateSP(this, &SCineAssemblySchemaWindow::IsPropertyVisible, bShowMetadata));
+
+	DetailsView->SetObject(SchemaToConfigure, true);
 	DetailsView->OnFinishedChangingProperties().AddSP(this, &SCineAssemblySchemaWindow::OnSchemaPropertiesChanged);
 
 	return DetailsView;
+}
+
+bool SCineAssemblySchemaWindow::IsPropertyVisible(const FPropertyAndParent& PropertyAndParent, bool bShowMetadata)
+{
+	if (PropertyAndParent.Property.GetFName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, AssemblyMetadata))
+	{
+		return bShowMetadata;
+	}
+	else if ((PropertyAndParent.ParentProperties.Num() > 0) && (PropertyAndParent.ParentProperties[0]->GetFName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, AssemblyMetadata)))
+	{
+		return bShowMetadata;
+	}
+	return !bShowMetadata;
 }
 
 TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
