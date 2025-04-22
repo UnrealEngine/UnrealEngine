@@ -54,14 +54,11 @@ void FAvaTransitionTreeEditorDataCustomization::CustomizeDetails(IDetailLayoutBu
 
 void FAvaTransitionTreeEditorDataCustomization::CustomizeParameters(IDetailLayoutBuilder& InDetailBuilder)
 {
-	TSharedPtr<IPropertyHandle> RootParametersHandle = InDetailBuilder.GetProperty(TEXT("RootParameters"));
+	TSharedPtr<IPropertyHandle> RootParametersHandle = InDetailBuilder.GetProperty(TEXT("RootParameterPropertyBag"));
 	check(RootParametersHandle);
 	RootParametersHandle->MarkHiddenByCustomization();
 
-	TSharedPtr<IPropertyHandle> PropertyBagParametersHandle = RootParametersHandle->GetChildHandle(TEXT("Parameters")); // FInstancedPropertyBag
-	check(PropertyBagParametersHandle);
-
-	TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShared<FPropertyBagInstanceDataDetails>(PropertyBagParametersHandle
+	TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShared<FPropertyBagInstanceDataDetails>(RootParametersHandle
 		, InDetailBuilder.GetPropertyUtilities()
 		, /*bFixedLayout*/true);
 
