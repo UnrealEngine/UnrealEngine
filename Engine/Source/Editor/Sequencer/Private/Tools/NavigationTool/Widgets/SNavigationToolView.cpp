@@ -358,34 +358,34 @@ void SNavigationToolView::ReconstructColumns()
 	// Add the Columns allocated by the Owning Instance
 	for (const TPair<FName, TSharedPtr<INavigationToolColumn>>& Pair : ToolView->GetColumns())
 	{
-		const TSharedPtr<INavigationToolColumn>& Column = Pair.Value;
-		if (!Column.IsValid())
-		{
-			continue;
-		}
-
-		const TSharedPtr<FNavigationToolProvider> Provider = Column->GetProvider();
-		if (!Provider.IsValid())
-		{
-			continue;
-		}
-
-		const FName ColumnId = Pair.Key;
-
-		bool bColumnVisible = Column->ShouldShowColumnByDefault();
-		float ColumnWidth = Column->GetFillWidth();
-
-		if (FNavigationToolViewSaveState* const ToolViewSaveState = Provider->GetViewSaveState(*OwnerTool, ToolView->GetToolViewId()))
-		{
-			if (const FNavigationToolViewColumnSaveState* const ColumnState = ToolViewSaveState->ColumnsState.Find(ColumnId))
+		OwnerTool->ForEachProvider([this, &ToolView, &OwnerTool, &Pair]
+			(const TSharedRef<FNavigationToolProvider>& InProvider)
 			{
-				bColumnVisible = ColumnState->bVisible;
-				ColumnWidth = ColumnState->Size;
-			}
-		}
+				const TSharedPtr<INavigationToolColumn>& Column = Pair.Value;
+				if (!Column.IsValid())
+				{
+					return true;
+				}
 
-		HeaderRowWidget->AddColumn(Column->ConstructHeaderRowColumn(ToolView.ToSharedRef(), ColumnWidth));
-		HeaderRowWidget->SetShowGeneratedColumn(ColumnId, bColumnVisible);
+				const FName ColumnId = Pair.Key;
+
+				bool bColumnVisible = Column->ShouldShowColumnByDefault();
+				float ColumnWidth = Column->GetFillWidth();
+
+				if (FNavigationToolViewSaveState* const ToolViewSaveState = InProvider->GetViewSaveState(*OwnerTool, ToolView->GetToolViewId()))
+				{
+					if (const FNavigationToolViewColumnSaveState* const ColumnState = ToolViewSaveState->ColumnsState.Find(ColumnId))
+					{
+						bColumnVisible = ColumnState->bVisible;
+						ColumnWidth = ColumnState->Size;
+					}
+				}
+
+				HeaderRowWidget->AddColumn(Column->ConstructHeaderRowColumn(ToolView.ToSharedRef(), ColumnWidth));
+				HeaderRowWidget->SetShowGeneratedColumn(ColumnId, bColumnVisible);
+
+				return true;
+			});
 	}
 }
 

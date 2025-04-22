@@ -149,8 +149,6 @@ void FNavigationToolProvider::Activate(FNavigationTool& InTool)
 
 	InTool.ForEachToolView([&SharedThisRef](const TSharedRef<FNavigationToolView>& InToolView)
 		{
-			//InToolView->LoadViewState(InProvider);
-
 			InToolView->CreateColumns(SharedThisRef);
 			InToolView->CreateDefaultColumnViews(SharedThisRef);
 		});
@@ -175,7 +173,7 @@ void FNavigationToolProvider::CleanupExtendedColumnViews()
 
 	TSet<FNavigationToolColumnView>& CustomColumnViews = Settings->GetCustomColumnViews();
 
-	for (const FName ColumnViewName : ExtendedColumnViewNames)
+	for (const FText& ColumnViewName : ExtendedColumnViewNames)
 	{
 		CustomColumnViews.Remove(ColumnViewName);
 	}

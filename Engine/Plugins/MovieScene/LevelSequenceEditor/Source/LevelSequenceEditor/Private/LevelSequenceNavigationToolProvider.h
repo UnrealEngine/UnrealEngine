@@ -21,7 +21,7 @@ class FLevelSequenceNavigationToolProvider : public FNavigationToolProvider
 public:
 	static const FName Identifier;
 
-	static const FName AnimationColumnViewId;
+	static const FText AnimationColumnViewName;
 
 	FLevelSequenceNavigationToolProvider();
 	virtual ~FLevelSequenceNavigationToolProvider() override = default;
@@ -32,7 +32,7 @@ public:
 
 	virtual TSet<TSubclassOf<UMovieSceneSequence>> GetSupportedSequenceClasses() const override;
 
-	virtual FName GetDefaultColumnView() const override;
+	virtual FText GetDefaultColumnView() const override;
 
 	virtual void BindCommands(const TSharedRef<FUICommandList>& InCommandList) override;
 

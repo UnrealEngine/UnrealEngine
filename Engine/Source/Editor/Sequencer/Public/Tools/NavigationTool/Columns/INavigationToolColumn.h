@@ -9,16 +9,13 @@
 namespace UE::Sequencer::NavigationTool
 {
 
-class FNavigationToolProvider;
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
 class INavigationToolColumn : public INavigationToolItemTypeCastable, public TSharedFromThis<INavigationToolColumn>
 {
 public:
-	FName GetColumnId() const { return GetTypeId().ToName(); }
-
-	virtual TSharedPtr<FNavigationToolProvider> GetProvider() const = 0;
+	virtual FName GetColumnId() const { return GetTypeId().ToName(); }
 
 	virtual FText GetColumnDisplayNameText() const = 0;
 

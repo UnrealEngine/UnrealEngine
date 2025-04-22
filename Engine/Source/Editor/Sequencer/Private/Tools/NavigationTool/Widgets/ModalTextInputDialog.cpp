@@ -187,7 +187,7 @@ FModalTextInputDialog::FModalTextInputDialog()
 	InputLabel = FText::GetEmpty();
 }
 
-bool FModalTextInputDialog::Open(const FString& InDefaultText, FString& OutText, const TSharedPtr<SWindow>& InParentWindow)
+bool FModalTextInputDialog::Open(const FText& InDefaultText, FText& OutText, const TSharedPtr<SWindow>& InParentWindow)
 {
 	if (WindowWidget.IsValid())
 	{
@@ -198,7 +198,7 @@ bool FModalTextInputDialog::Open(const FString& InDefaultText, FString& OutText,
 	const TSharedRef<SModalTextInputDialog> DialogWidget = SNew(SModalTextInputDialog)
 		.DialogTitle(DialogTitle)
 		.InputLabel(InputLabel)
-		.DefaultText(FText::FromString(InDefaultText));
+		.DefaultText(InDefaultText);
 	WindowWidget = DialogWidget;
 
 	WindowWidget->SetOnWindowClosed(FOnWindowClosed::CreateLambda([this](const TSharedRef<SWindow>& InWindow)
@@ -210,7 +210,7 @@ bool FModalTextInputDialog::Open(const FString& InDefaultText, FString& OutText,
 
 	if (DialogWidget->WasLastAccepted())
 	{
-		OutText = DialogWidget->GetText().ToString();
+		OutText = DialogWidget->GetText();
 		return true;
 	}
 

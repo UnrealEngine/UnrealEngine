@@ -28,24 +28,24 @@ struct FNavigationToolColumnView
 	GENERATED_BODY()
 
 	FNavigationToolColumnView() = default;
-	FNavigationToolColumnView(const FName InViewName)
+	FNavigationToolColumnView(const FText& InViewName)
 		: ViewName(InViewName)
 	{}
 
 	UPROPERTY()
-	FName ViewName;
+	FText ViewName;
 
 	UPROPERTY()
 	TSet<FName> VisibleColumns;
 
 	bool operator==(const FNavigationToolColumnView& InOtherView) const
 	{
-		return ViewName == InOtherView.ViewName;
+		return ViewName.EqualTo(InOtherView.ViewName);
 	}
 
 	friend uint32 GetTypeHash(const FNavigationToolColumnView& InOtherView)
 	{
-		return GetTypeHash(InOtherView.ViewName);
+		return GetTypeHash(InOtherView.ViewName.ToString());
 	} 
 };
 
@@ -82,7 +82,7 @@ public:
 	void ToggleItemProxyViewModeSupport(const ENavigationToolItemViewMode InFlags);
 
 	TSet<FNavigationToolColumnView>& GetCustomColumnViews() { return CustomColumnViews; }
-	FNavigationToolColumnView* FindCustomColumnView(const FName InColumnId);
+	FNavigationToolColumnView* FindCustomColumnView(const FText& InColumnViewName);
 
 	const TSet<FName>& GetEnabledBuiltInFilters() const { return EnabledBuiltInFilters; }
 	void SetBuiltInFilterEnabled(const FName InFilterName, const bool bInEnabled);

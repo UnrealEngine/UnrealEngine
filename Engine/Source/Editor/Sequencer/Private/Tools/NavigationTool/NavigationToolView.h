@@ -327,7 +327,7 @@ public:
 	void SaveNewCustomColumnView();
 
 	/** Apply a saved custom column view by name */
-	void ApplyCustomColumnView(const FName InColumnViewName);
+	void ApplyCustomColumnView(const FText InColumnViewName);
 
 protected:
 	/** Initializes the Navigation Tool Instance. Only executed once */

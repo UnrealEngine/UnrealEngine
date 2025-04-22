@@ -31,8 +31,8 @@ protected:
 	void CreateColumnViewOptionsMenu(UToolMenu* const InMenu);
 	void CreateFilterBarOptionsMenu(UToolMenu* const InMenu);
 
-	ECheckBoxState GetCustomColumnViewMenuItemCheckState(const FName InColumnId, const TSharedRef<FNavigationToolView> InToolView) const;
-	void OnDeleteCustomColumnViewMenuItemClick(const FName InColumnId);
+	ECheckBoxState GetCustomColumnViewMenuItemCheckState(const FText InColumnViewName, const TSharedRef<FNavigationToolView> InToolView) const;
+	void OnDeleteCustomColumnViewMenuItemClick(const FText InColumnViewName);
 
 	bool IsGlobalFilterActive(const TSharedRef<FNavigationToolBuiltInFilter> InFilter) const;
 	void OnToggleGlobalFilter(const TSharedRef<FNavigationToolBuiltInFilter> InFilter, const TSharedRef<FNavigationTool> InTool);

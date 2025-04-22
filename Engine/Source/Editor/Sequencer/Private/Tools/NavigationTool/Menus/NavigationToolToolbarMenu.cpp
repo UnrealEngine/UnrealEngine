@@ -312,14 +312,19 @@ void FNavigationToolToolbarMenu::CreateColumnViewOptionsMenu(UToolMenu* const In
 	ColumnViewsSection.AddMenuEntryWithCommandList(ToolCommands.ResetVisibleColumnSizes, ViewCommandList);
 	ColumnViewsSection.AddMenuEntryWithCommandList(ToolCommands.SaveCurrentColumnView, ViewCommandList);
 
-	const TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
+	TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
+	CustomColumnViews.Sort([](const FNavigationToolColumnView& InA, const FNavigationToolColumnView& InB)
+		{
+			return InA.ViewName.CompareTo(InB.ViewName) > 0;
+		});
+
 	if (!CustomColumnViews.IsEmpty())
 	{
 		ColumnViewsSection.AddSeparator(NAME_None);
 
 		for (const FNavigationToolColumnView& ColumnView : CustomColumnViews)
 		{
-			const TSharedRef<SWidget> MenuItemWidget = FNavigationToolFilterMenu::ConstructCustomMenuItemWidget(FText::FromName(ColumnView.ViewName),
+			const TSharedRef<SWidget> MenuItemWidget = FNavigationToolFilterMenu::ConstructCustomMenuItemWidget(ColumnView.ViewName,
 				FSimpleDelegate::CreateSP(ToolViewRef, &FNavigationToolView::ApplyCustomColumnView, ColumnView.ViewName),
 				TAttribute<ECheckBoxState>::CreateSP(this, &FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState, ColumnView.ViewName, ToolViewRef),
 				FAppStyle::GetBrush(TEXT("Icons.Delete")),
@@ -351,7 +356,7 @@ void FNavigationToolToolbarMenu::CreateFilterBarOptionsMenu(UToolMenu* const InM
 	FilterBarLayoutSection.AddMenuEntry(FilterCommands.SetToHorizontalLayout);
 }
 
-ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState(const FName InColumnId, const TSharedRef<FNavigationToolView> InToolView) const
+ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState(const FText InColumnViewName, const TSharedRef<FNavigationToolView> InToolView) const
 {
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
 	if (!ensure(IsValid(ToolSettings)))
@@ -359,7 +364,7 @@ ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState
 		return ECheckBoxState::Unchecked;
 	}
 
-	FNavigationToolColumnView* const SavedColumnView = ToolSettings->FindCustomColumnView(InColumnId);
+	FNavigationToolColumnView* const SavedColumnView = ToolSettings->FindCustomColumnView(InColumnViewName);
 	if (!SavedColumnView)
 	{
 		return ECheckBoxState::Unchecked;
@@ -378,7 +383,7 @@ ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState
 	return ECheckBoxState::Checked;
 }
 
-void FNavigationToolToolbarMenu::OnDeleteCustomColumnViewMenuItemClick(const FName InColumnId)
+void FNavigationToolToolbarMenu::OnDeleteCustomColumnViewMenuItemClick(const FText InColumnViewName)
 {
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
 	if (!ensure(IsValid(ToolSettings)))
@@ -388,7 +393,7 @@ void FNavigationToolToolbarMenu::OnDeleteCustomColumnViewMenuItemClick(const FNa
 
 	TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
 
-	CustomColumnViews.Remove(InColumnId);
+	CustomColumnViews.Remove(InColumnViewName);
 
 	ToolSettings->SaveConfig();
 

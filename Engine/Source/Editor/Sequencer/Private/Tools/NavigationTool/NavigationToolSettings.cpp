@@ -123,11 +123,11 @@ ENavigationToolItemViewMode UNavigationToolSettings::GetItemProxyViewMode() cons
 	return ItemProxyViewMode;
 }
 
-FNavigationToolColumnView* UNavigationToolSettings::FindCustomColumnView(const FName InColumnId)
+FNavigationToolColumnView* UNavigationToolSettings::FindCustomColumnView(const FText& InColumnViewName)
 {
 	for (FNavigationToolColumnView& ColumnView : CustomColumnViews)
 	{
-		if (ColumnView.ViewName == InColumnId)
+		if (ColumnView.ViewName.EqualTo(InColumnViewName))
 		{
 			return &ColumnView;
 		}

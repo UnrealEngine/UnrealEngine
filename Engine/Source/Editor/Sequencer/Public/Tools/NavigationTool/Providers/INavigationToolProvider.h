@@ -5,6 +5,7 @@
 #include "Containers/Set.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
+#include "Internationalization/Text.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolBuiltInFilterParams.h"
 #include "Tools/NavigationTool/NavigationToolDefines.h"
 
@@ -102,7 +103,7 @@ public:
 	virtual bool ShouldHideItem(const FNavigationToolItemPtr& InItem) const = 0;
 
 	/** @return The name of the default column view to load when this provider is registered  */
-	virtual FName GetDefaultColumnView() const { return NAME_None; }
+	virtual FText GetDefaultColumnView() const { return FText::GetEmpty(); }
 
 	/** Determines whether an external Drag Drop event (i.e. not an Navigation Tool one) can be accepted by the Navigation Tool for a given Target Item */
 	virtual TOptional<EItemDropZone> OnToolItemCanAcceptDrop(const FDragDropEvent& InDragDropEvent

@@ -17,7 +17,7 @@ public:
 	FModalTextInputDialog();
 
 	/** @return True if the text input was accepted. False if cancel was clicked. */
-	bool Open(const FString& InDefaultText, FString& OutText, const TSharedPtr<SWindow>& InParentWindow = nullptr);
+	bool Open(const FText& InDefaultText, FText& OutText, const TSharedPtr<SWindow>& InParentWindow = nullptr);
 
 	bool IsOpen();
 

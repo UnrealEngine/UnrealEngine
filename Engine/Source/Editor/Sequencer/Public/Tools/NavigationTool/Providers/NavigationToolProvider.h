@@ -50,7 +50,7 @@ protected:
 
 	void CleanupExtendedColumnViews();
 
-	TArray<FName> ExtendedColumnViewNames;
+	TArray<FText> ExtendedColumnViewNames;
 	TArray<FName> ExtendedBuiltInFilterNames;
 
 private:

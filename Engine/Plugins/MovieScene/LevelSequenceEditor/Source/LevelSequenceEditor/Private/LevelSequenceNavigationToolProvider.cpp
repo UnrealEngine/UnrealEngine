@@ -34,7 +34,7 @@ namespace UE::Sequencer::NavigationTool
 
 const FName FLevelSequenceNavigationToolProvider::Identifier = TEXT("LevelSequence");
 
-const FName FLevelSequenceNavigationToolProvider::AnimationColumnViewId = TEXT("Animation");
+const FText FLevelSequenceNavigationToolProvider::AnimationColumnViewName = LOCTEXT("AnimationColumnViewName", "Animation");
 
 FLevelSequenceNavigationToolProvider::FLevelSequenceNavigationToolProvider()
 	: ToolCommands(MakeShared<FUICommandList>())
@@ -51,9 +51,9 @@ TSet<TSubclassOf<UMovieSceneSequence>> FLevelSequenceNavigationToolProvider::Get
 	return { ULevelSequence::StaticClass() };
 }
 
-FName FLevelSequenceNavigationToolProvider::GetDefaultColumnView() const
+FText FLevelSequenceNavigationToolProvider::GetDefaultColumnView() const
 {
-	return AnimationColumnViewId;
+	return AnimationColumnViewName;
 }
 
 void FLevelSequenceNavigationToolProvider::BindCommands(const TSharedRef<FUICommandList>& InCommandList)
@@ -110,17 +110,17 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumns(FNavigationToolColumn
 void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationToolColumnView>& OutColumnViews)
 {
 	FNavigationToolColumnView& AnimationColumnView = OutColumnViews
-		.FindOrAdd(FNavigationToolColumnView(AnimationColumnViewId));
+		.FindOrAdd(FNavigationToolColumnView(AnimationColumnViewName));
 
 	AnimationColumnView.VisibleColumns =
 		{
-			FNavigationToolPlayheadColumn::GetStaticTypeId().ToName(),
-			FNavigationToolColorColumn::GetStaticTypeId().ToName(),
-			FNavigationToolLabelColumn::GetStaticTypeId().ToName(),
-			FNavigationToolItemsColumn::GetStaticTypeId().ToName(),
-			FNavigationToolInTimeColumn::GetStaticTypeId().ToName(),
-			FNavigationToolOutTimeColumn::GetStaticTypeId().ToName(),
-			FNavigationToolHBiasColumn::GetStaticTypeId().ToName()
+			FNavigationToolPlayheadColumn::StaticColumnId(),
+			FNavigationToolColorColumn::StaticColumnId(),
+			FNavigationToolLabelColumn::StaticColumnId(),
+			FNavigationToolItemsColumn::StaticColumnId(),
+			FNavigationToolInTimeColumn::StaticColumnId(),
+			FNavigationToolOutTimeColumn::StaticColumnId(),
+			FNavigationToolHBiasColumn::StaticColumnId()
 		};
 
 	FNavigationToolProvider::OnExtendColumnViews(OutColumnViews);

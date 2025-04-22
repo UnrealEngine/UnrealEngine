@@ -1278,14 +1278,14 @@ void FNavigationTool::OnSequencerActivate(FMovieSceneSequenceIDRef InSequenceId)
 	// We apply default views *after* all columns have been created for all providers
 	if (ToolSettings->ShouldApplyDefaultColumnView())
 	{
-		TArray<FName> DefaultColumnViews;
+		TArray<FText> DefaultColumnViews;
 
 		ForEachProvider([&DefaultColumnViews](const TSharedRef<FNavigationToolProvider>& InProvider)
 			{
-				const FName DefaultColumnView = InProvider->GetDefaultColumnView();
-				if (!DefaultColumnView.IsNone())
+				const FText DefaultColumnView = InProvider->GetDefaultColumnView();
+				if (!DefaultColumnView.IsEmptyOrWhitespace())
 				{
-					DefaultColumnViews.AddUnique(DefaultColumnView);
+					DefaultColumnViews.Add(DefaultColumnView);
 				}
 				return true;
 			});

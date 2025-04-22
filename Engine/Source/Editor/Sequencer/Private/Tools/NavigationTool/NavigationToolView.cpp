@@ -97,12 +97,6 @@ void FNavigationToolView::CreateColumns(const TSharedRef<FNavigationToolProvider
 	FNavigationToolColumnExtender ColumnExtender;
 	InProvider->OnExtendColumns(ColumnExtender);
 
-	// Automatically set provider for the extended columns
-	for (const TSharedPtr<FNavigationToolColumn>& Column : ColumnExtender.GetColumns())
-	{
-		Column->SetProvider(InProvider);
-	}
-
 	// Sort and re-cache columns
 	const TArray<TSharedPtr<FNavigationToolColumn>>& ColumnsToAdd = ColumnExtender.GetColumns();
 
@@ -336,31 +330,17 @@ bool FNavigationToolView::ShouldShowColumnByDefault(const TSharedPtr<INavigation
 		return false;
 	}
 
-	const TSharedPtr<FNavigationToolProvider> Provider = InColumn->GetProvider();
-	if (!Provider.IsValid())
-	{
-		return false;
-	}
-
 	const TSharedPtr<FNavigationTool> Tool = WeakTool.Pin();
 	if (!Tool.IsValid())
 	{
 		return false;
 	}
 
-	const FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(*Tool, ToolViewId);
-	if (!ViewSaveState)
-	{
-		return false;
-	}
+	bool bShouldShow = IsColumnVisible(InColumn);
 
-	const FName ColumnId = InColumn->GetColumnId();
-	if (const FNavigationToolViewColumnSaveState* const FoundColumnState = ViewSaveState->ColumnsState.Find(ColumnId))
-	{
-		return FoundColumnState->bVisible;
-	}
+	bShouldShow |= InColumn->ShouldShowColumnByDefault();
 
-	return InColumn->ShouldShowColumnByDefault();
+	return bShouldShow;
 }
 
 void FNavigationToolView::RequestRefresh()
@@ -1036,31 +1016,29 @@ void FNavigationToolView::HideColumn(const TSharedPtr<INavigationToolColumn>& In
 
 bool FNavigationToolView::IsColumnVisible(const TSharedPtr<INavigationToolColumn>& InColumn) const
 {
-	const TSharedPtr<FNavigationToolProvider> Provider = InColumn->GetProvider();
-	if (!Provider.IsValid())
-	{
-		return false;
-	}
-
 	const TSharedPtr<FNavigationTool> Tool = WeakTool.Pin();
 	if (!Tool.IsValid())
 	{
 		return false;
 	}
 
-	FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(*Tool, ToolViewId);
-	if (!ViewSaveState)
-	{
-		return false;
-	}
+	bool bShouldShow = false;
 
-	const FName ColumnId = InColumn->GetColumnId();
-	if (const FNavigationToolViewColumnSaveState* const FoundColumnState = ViewSaveState->ColumnsState.Find(ColumnId))
-	{
-		return FoundColumnState->bVisible;
-	}
+	Tool->ForEachProvider([this, &InColumn, &Tool, &bShouldShow]
+		(const TSharedRef<FNavigationToolProvider>& InProvider)
+		{
+			if (FNavigationToolViewSaveState* const ViewSaveState = InProvider->GetViewSaveState(*Tool, ToolViewId))
+			{
+				const FName ColumnId = InColumn->GetColumnId();
+				if (const FNavigationToolViewColumnSaveState* const FoundColumnState = ViewSaveState->ColumnsState.Find(ColumnId))
+				{
+					bShouldShow |= FoundColumnState->bVisible;
+				}
+			}
+			return true;
+		});
 
-	return false;
+	return bShouldShow;
 }
 
 ENavigationToolItemViewMode FNavigationToolView::GetItemDefaultViewMode() const
@@ -1094,7 +1072,7 @@ void FNavigationToolView::ToggleItemProxyViewModeSupport(ENavigationToolItemView
 ECheckBoxState FNavigationToolView::GetViewModeCheckState(ENavigationToolItemViewMode InViewMode, ENavigationToolItemViewMode InFlags) const
 {
 	const ENavigationToolItemViewMode Result = InViewMode & InFlags;
-	
+
 	if (Result == InFlags)
 	{
 		return ECheckBoxState::Checked;
@@ -1707,7 +1685,7 @@ void FNavigationToolView::SaveViewState(const TSharedRef<FNavigationToolProvider
 			ViewSaveState->ActiveItemFilters.Add(*ActiveItemFilter->GetDisplayName().ToString());
 		}
 
-		SaveColumnState(NAME_None);
+		SaveColumnState();
 		SaveToolViewItems(*ViewSaveState);
 	}
 }
@@ -1756,7 +1734,8 @@ void FNavigationToolView::SaveColumnState(const FName InColumnId)
 	// Save all columns unless a specific column is specified
 	if (InColumnId.IsNone())
 	{
-		// Save each column to their respective provider save data
+		// Save each column to their respective providers save data
+		// Note: Some columns may have multiple providers
 		for (const TTuple<FName, TSharedPtr<INavigationToolColumn>>& Column : Columns)
 		{
 			if (!Column.Value.IsValid())
@@ -1764,32 +1743,34 @@ void FNavigationToolView::SaveColumnState(const FName InColumnId)
 				continue;
 			}
 
-			const TSharedPtr<FNavigationToolProvider> Provider = Column.Value->GetProvider();
-			if (!Provider.IsValid())
-			{
-				continue;
-			}
+			const FName ColumnId = Column.Value->GetColumnId();
 
-			if (FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(ToolRef, ToolViewId))
-			{
-				const FName ColumnId = Column.Value->GetColumnId();
-				FNavigationToolViewColumnSaveState& FoundColumnState = ViewSaveState->ColumnsState.FindOrAdd(ColumnId);
-				ToolViewWidget->GenerateColumnState(ColumnId, FoundColumnState);
-			}
+			Tool->ForEachProvider([this, &ColumnId, &ToolRef]
+				(const TSharedRef<FNavigationToolProvider>& InProvider)
+				{
+					if (FNavigationToolViewSaveState* const ViewSaveState = InProvider->GetViewSaveState(ToolRef, ToolViewId))
+					{
+						FNavigationToolViewColumnSaveState& FoundColumnState = ViewSaveState->ColumnsState.FindOrAdd(ColumnId);
+						ToolViewWidget->GenerateColumnState(ColumnId, FoundColumnState);
+					}
+					return true;
+				});
 		}
 	}
 	else if (ensure(Columns.Contains(InColumnId)))
 	{
-		// Save the specific column to its providers save data
-		const TSharedPtr<INavigationToolColumn>& Column = Columns[InColumnId];
-		if (const TSharedPtr<FNavigationToolProvider> Provider = Column->GetProvider())
-		{
-			if (FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(ToolRef, ToolViewId))
+		Tool->ForEachProvider([this, &InColumnId, &ToolRef]
+			(const TSharedRef<FNavigationToolProvider>& InProvider)
 			{
-				FNavigationToolViewColumnSaveState& FoundColumnState = ViewSaveState->ColumnsState.FindOrAdd(InColumnId);
-				ToolViewWidget->GenerateColumnState(InColumnId, FoundColumnState);
-			}
-		}
+				// Save the specific column to its providers save data
+				const TSharedPtr<INavigationToolColumn>& Column = Columns[InColumnId];
+				if (FNavigationToolViewSaveState* const ViewSaveState = InProvider->GetViewSaveState(ToolRef, ToolViewId))
+				{
+					FNavigationToolViewColumnSaveState& FoundColumnState = ViewSaveState->ColumnsState.FindOrAdd(InColumnId);
+					ToolViewWidget->GenerateColumnState(InColumnId, FoundColumnState);
+				}
+				return true;
+			});
 	}
 }
 
@@ -1916,12 +1897,6 @@ void FNavigationToolView::ResetColumnSize(const FName InColumnId)
 		return;
 	}
 
-	const TSharedPtr<FNavigationToolProvider> Provider = Columns[InColumnId]->GetProvider();
-	if (!Provider.IsValid())
-	{
-		return;
-	}
-
 	const TSharedPtr<FNavigationTool> Tool = WeakTool.Pin();
 	if (!Tool.IsValid())
 	{
@@ -1930,23 +1905,23 @@ void FNavigationToolView::ResetColumnSize(const FName InColumnId)
 
 	const FNavigationTool& ToolRef = *Tool;
 
-	FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(ToolRef, ToolViewId);
-	if (!ViewSaveState)
-	{
-		return;
-	}
+	Tool->ForEachProvider([this, &InColumnId, &ToolRef]
+		(const TSharedRef<FNavigationToolProvider>& InProvider)
+		{
+			if (FNavigationToolViewSaveState* const ViewSaveState = InProvider->GetViewSaveState(ToolRef, ToolViewId))
+			{
+				const float DefaultSize = Columns[InColumnId]->GetFillWidth();
+				if (DefaultSize > 0.f)
+				{
+					ViewSaveState->ColumnsState.FindOrAdd(InColumnId).Size = DefaultSize;
 
-	const float DefaultSize = Columns[InColumnId]->GetFillWidth();
-	if (DefaultSize <= 0.f)
-	{
-		return;
-	}
+					ToolViewWidget->SetColumnWidth(InColumnId, DefaultSize);
 
-	ViewSaveState->ColumnsState.FindOrAdd(InColumnId).Size = DefaultSize;
-
-	ToolViewWidget->SetColumnWidth(InColumnId, DefaultSize);
-
-	ToolViewWidget->GenerateColumnState(InColumnId, ViewSaveState->ColumnsState.FindOrAdd(InColumnId));
+					ToolViewWidget->GenerateColumnState(InColumnId, ViewSaveState->ColumnsState.FindOrAdd(InColumnId));
+				}
+			}
+			return true;
+		});
 }
 
 bool FNavigationToolView::CanResetColumnSize(const FName InColumnId) const
@@ -1956,12 +1931,6 @@ bool FNavigationToolView::CanResetColumnSize(const FName InColumnId) const
 		return false;
 	}
 
-	const TSharedPtr<FNavigationToolProvider> Provider = Columns[InColumnId]->GetProvider();
-	if (!Provider.IsValid())
-	{
-		return false;
-	}
-
 	const TSharedPtr<FNavigationTool> Tool = WeakTool.Pin();
 	if (!Tool.IsValid())
 	{
@@ -1970,19 +1939,29 @@ bool FNavigationToolView::CanResetColumnSize(const FName InColumnId) const
 
 	const FNavigationTool& ToolRef = *Tool;
 
-	const FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(ToolRef, ToolViewId);
-	if (!ViewSaveState || !ViewSaveState->ColumnsState.Contains(InColumnId))
-	{
-		return false;
-	}
+	bool bCanReset = false;
 
-	const float DefaultSize = Columns[InColumnId]->GetFillWidth();
-	if (DefaultSize <= 0.f)
-	{
-		return false;
-	}
+	Tool->ForEachProvider([this, &InColumnId, &ToolRef, &bCanReset]
+		(const TSharedRef<FNavigationToolProvider>& InProvider)
+		{
+			const FNavigationToolViewSaveState* const ViewSaveState = InProvider->GetViewSaveState(ToolRef, ToolViewId);
+			if (!ViewSaveState || !ViewSaveState->ColumnsState.Contains(InColumnId))
+			{
+				return true;
+			}
 
-	return ViewSaveState->ColumnsState[InColumnId].Size != DefaultSize;
+			const float DefaultSize = Columns[InColumnId]->GetFillWidth();
+			if (DefaultSize <= 0.f)
+			{
+				return true;
+			}
+
+			bCanReset |= ViewSaveState->ColumnsState[InColumnId].Size != DefaultSize;
+
+			return true;
+		});
+
+	return bCanReset;
 }
 
 void FNavigationToolView::ResetVisibleColumnSizes()
@@ -2015,21 +1994,16 @@ void FNavigationToolView::ResetVisibleColumnSizes()
 			continue;
 		}
 
-		const TSharedPtr<FNavigationToolProvider> Provider = Pair.Value->GetProvider();
-		if (!Provider.IsValid())
-		{
-			continue;
-		}
-
-		FNavigationToolViewSaveState* const ViewSaveState = Provider->GetViewSaveState(ToolRef, ToolViewId);
-		if (!ViewSaveState)
-		{
-			return;
-		}
-
-		ToolViewWidget->SetColumnWidth(ColumnId, DefaultSize);
-
-		ToolViewWidget->GenerateColumnState(ColumnId, ViewSaveState->ColumnsState.FindOrAdd(ColumnId));
+		Tool->ForEachProvider([this, &ColumnId, &ToolRef, DefaultSize]
+			(const TSharedRef<FNavigationToolProvider>& InProvider)
+			{
+				if (FNavigationToolViewSaveState* const ViewSaveState = InProvider->GetViewSaveState(ToolRef, ToolViewId))
+				{
+					ToolViewWidget->SetColumnWidth(ColumnId, DefaultSize);
+					ToolViewWidget->GenerateColumnState(ColumnId, ViewSaveState->ColumnsState.FindOrAdd(ColumnId));
+				}
+				return true;
+			});
 	}
 }
 
@@ -2042,9 +2016,33 @@ void FNavigationToolView::SaveNewCustomColumnView()
 {
 	TSet<FNavigationToolColumnView>& CustomColumnViews = ToolSettings->GetCustomColumnViews();
 
+	SaveColumnState();
+
+	// Create a unique column view name suggestion
+	auto DoesColumnViewExist = [&CustomColumnViews](const FText& InViewName)
+	{
+		for (const FNavigationToolColumnView& ColumnView : CustomColumnViews)
+		{
+			if (ColumnView.ViewName.EqualTo(InViewName))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
 	FNavigationToolColumnView NewColumnView;
-	NewColumnView.ViewName = TEXT("Column View 1");
-	for (const TPair<FName, TSharedPtr<INavigationToolColumn>>& Column : GetColumns())
+
+	for (int32 Index = 1; Index < INT_MAX; ++Index)
+	{
+		NewColumnView.ViewName = FText::Format(LOCTEXT("ColumnViewName", "Column View {0}"), { Index });
+		if (!DoesColumnViewExist(NewColumnView.ViewName))
+		{
+			break;
+		}
+	}
+
+	for (const TPair<FName, TSharedPtr<INavigationToolColumn>>& Column : Columns)
 	{
 		const FName ColumnId = Column.Value->GetColumnId();
 		if (IsColumnVisible(Column.Value))
@@ -2053,16 +2051,13 @@ void FNavigationToolView::SaveNewCustomColumnView()
 		}
 	}
 
-	FString UserEnteredText;
-
+	// Prompt user for name, using the generated unique suggestion as the default name
 	FModalTextInputDialog InputDialog;
 	InputDialog.InputLabel = LOCTEXT("NewColumnViewName_InputLabel", "New Column View Name");
-	if (!InputDialog.Open(NewColumnView.ViewName.ToString(), UserEnteredText))
+	if (!InputDialog.Open(NewColumnView.ViewName, NewColumnView.ViewName))
 	{
 		return;
 	}
-
-	NewColumnView.ViewName = FName(UserEnteredText);
 
 	bool bAlreadyExists = false;
 	CustomColumnViews.Add(NewColumnView, &bAlreadyExists);
@@ -2076,26 +2071,26 @@ void FNavigationToolView::SaveNewCustomColumnView()
 
 	CustomColumnViews.Sort([](const FNavigationToolColumnView& InA, const FNavigationToolColumnView& InB)
 		{
-			return InA.ViewName.FastLess(InB.ViewName);
+			return InA.ViewName.CompareTo(InB.ViewName) < 0;
 		});
 
 	ToolSettings->SaveConfig();
 }
 
-void FNavigationToolView::ApplyCustomColumnView(const FName InColumnViewName)
+void FNavigationToolView::ApplyCustomColumnView(const FText InColumnViewName)
 {
-	if (!ToolViewWidget.IsValid() || InColumnViewName.IsNone())
+	if (!ToolViewWidget.IsValid() || InColumnViewName.IsEmptyOrWhitespace())
 	{
 		return;
 	}
 
-	FNavigationToolColumnView* const SavedColumnView = ToolSettings->FindCustomColumnView(InColumnViewName);
+	const FNavigationToolColumnView* const SavedColumnView = ToolSettings->FindCustomColumnView(InColumnViewName);
 	if (!SavedColumnView)
 	{
 		return;
 	}
 
-	for (const TPair<FName, TSharedPtr<INavigationToolColumn>>& Column : GetColumns())
+	for (const TPair<FName, TSharedPtr<INavigationToolColumn>>& Column : Columns)
 	{
 		const FName ColumnId = Column.Value->GetColumnId();
 		const bool bColumnVisible = SavedColumnView->VisibleColumns.Contains(ColumnId);
