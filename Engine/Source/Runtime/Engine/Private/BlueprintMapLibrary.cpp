@@ -137,3 +137,41 @@ void UBlueprintMapLibrary::GenericMap_SetMapPropertyByName(UObject* OwnerObject,
 		}
 	}
 }
+
+void UBlueprintMapLibrary::GenericMap_GetKeyValueByIndex(const void* TargetMap, const FMapProperty* MapProperty, int32 Index, void* KeyPtr, void* ValuePtr)
+{
+	if (TargetMap)
+	{
+		FScriptMapHelper MapHelper(MapProperty, TargetMap);
+		const FProperty* KeyProp = MapProperty->KeyProp;
+		const FProperty* ValueProp = MapProperty->ValueProp;
+		const TScriptContainerIterator<FScriptMapHelper> Iterator = MapHelper.CreateIterator(Index);
+		
+		if (Iterator)
+		{
+			KeyProp->CopySingleValueToScriptVM(KeyPtr, MapHelper.GetKeyPtr(Iterator));
+			ValueProp->CopySingleValueToScriptVM(ValuePtr, MapHelper.GetValuePtr(Iterator));
+		}
+		else
+		{
+			FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Attempted to access index %d from map '%s' of length %d in '%s'!"),
+				Index,
+				*MapProperty->GetName(),
+				MapHelper.Num(),
+				*MapProperty->GetOwnerVariant().GetPathName()),
+				ELogVerbosity::Warning,
+				FName(TEXT("GetOutOfBoundsWarning")));
+		}
+	}
+}
+
+int32 UBlueprintMapLibrary::GenericMap_GetLastIndex(const void* TargetMap, const FMapProperty* MapProperty)
+{
+	if (TargetMap)
+	{
+		FScriptMapHelper MapHelper(MapProperty, TargetMap);
+		return MapHelper.Num() - 1;
+	}
+
+	return 0;
+}

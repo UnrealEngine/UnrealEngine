@@ -37,7 +37,7 @@ bool FWildcardNodeUtils::HasAnyWildcards(const UEdGraphPin* const Pin)
 {
 	check(Pin);
 	return Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Wildcard ||
-		Pin->PinType.PinValueType.TerminalCategory == UEdGraphSchema_K2::PC_Wildcard ;
+		Pin->PinType.PinValueType.TerminalCategory == UEdGraphSchema_K2::PC_Wildcard;
 }
 
 bool FWildcardNodeUtils::HasAnyNonWildcards(const UEdGraphPin* Pin)
@@ -121,7 +121,7 @@ void FWildcardNodeUtils::InferType(UEdGraphPin* ToPin, const FEdGraphPinType& Ty
 void FWildcardNodeUtils::InferType(FEdGraphPinType& ToType, const FEdGraphPinType& Type)
 {
 	bool bInferredSomething = false;
-	if(ToType.PinCategory == UEdGraphSchema_K2::PC_Wildcard)
+	if (ToType.PinCategory == UEdGraphSchema_K2::PC_Wildcard)
 	{
 		bInferredSomething = true;
 		ToType.PinCategory = Type.PinCategory;
@@ -129,10 +129,24 @@ void FWildcardNodeUtils::InferType(FEdGraphPinType& ToType, const FEdGraphPinTyp
 		ToType.PinSubCategoryObject = Type.PinSubCategoryObject;
 		ToType.bIsUObjectWrapper = Type.bIsUObjectWrapper;
 	}
-	if(ToType.PinValueType.TerminalCategory == UEdGraphSchema_K2::PC_Wildcard)
+	if (ToType.PinValueType.TerminalCategory == UEdGraphSchema_K2::PC_Wildcard)
 	{
 		bInferredSomething = true;
 		ToType.PinValueType = Type.PinValueType;
+	}
+	check(bInferredSomething);
+}
+
+void FWildcardNodeUtils::InferType(FEdGraphPinType& ToType, const FEdGraphTerminalType& Type)
+{
+	bool bInferredSomething = false;
+	if (ToType.PinCategory == UEdGraphSchema_K2::PC_Wildcard)
+	{
+		bInferredSomething = true;
+		ToType.PinCategory = Type.TerminalCategory;
+		ToType.PinSubCategory = Type.TerminalSubCategory;
+		ToType.PinSubCategoryObject = Type.TerminalSubCategoryObject;
+		ToType.bIsUObjectWrapper = Type.bTerminalIsUObjectWrapper;
 	}
 	check(bInferredSomething);
 }
@@ -156,5 +170,9 @@ void FWildcardNodeUtils::ResetToWildcard(FEdGraphPinType& PinType)
 	PinType.PinSubCategory = NAME_None;
 	PinType.PinSubCategoryObject = nullptr;
 	PinType.bIsUObjectWrapper = false;
+	PinType.PinValueType.TerminalCategory = UEdGraphSchema_K2::PC_Wildcard;
+	PinType.PinValueType.TerminalSubCategory = NAME_None;
+	PinType.PinValueType.TerminalSubCategoryObject = nullptr;
+	PinType.PinValueType.bTerminalIsUObjectWrapper = false;
 }
 

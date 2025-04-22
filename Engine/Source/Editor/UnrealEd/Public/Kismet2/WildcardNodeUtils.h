@@ -80,6 +80,7 @@ public:
 	 */
 	static UNREALED_API void InferType(UEdGraphPin* ToPin, const FEdGraphPinType& Type);
 	static UNREALED_API void InferType(FEdGraphPinType& ToType, const FEdGraphPinType& Type);
+	static UNREALED_API void InferType(FEdGraphPinType& ToType, const FEdGraphTerminalType& Type);
 
 	/** Utility functions for resetting a pin to wildcard, again, leaving container information unchanged */
 	static UNREALED_API void ResetToWildcard(UEdGraphPin* Pin);

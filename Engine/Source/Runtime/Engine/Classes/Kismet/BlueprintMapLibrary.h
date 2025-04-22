@@ -112,11 +112,32 @@ public:
 	static ENGINE_API void Map_Clear(const TMap<int32, int32>& TargetMap);
 
 	/** 
-	* Not exposed to users. Supports setting a map property on an object by name.
-	*/
+	 * Not exposed to users. Supports setting a map property on an object by name.
+	 */
 	UFUNCTION(BlueprintCallable, CustomThunk, meta=(BlueprintInternalUseOnly = "true", MapParam = "Value"))
 	static ENGINE_API void SetMapPropertyByName(UObject* Object, FName PropertyName, const TMap<int32, int32>& Value);
 
+	/**
+	 * Given a map and an index, returns a copy of the key and value found at that index.
+	 * Index may differ from the order in which they were added. This function is implemented
+	 * for the purpose of iterating maps by index.
+	 *
+	 * @param	TargetMap	The map to get a key & value from
+	 * @param	Index		The index in the map to get the key & value
+	 * @param	Key			A copy of the key stored in the map at the index
+	 * @param	Value		A copy of the value stored in the map at the index
+	 */
+	UFUNCTION(BlueprintPure, CustomThunk, meta = (DisplayName = "Get Key Value By Index", CompactNodeTitle = "GET KEY VALUE BY INDEX", MapParam = "TargetMap", MapKeyParam = "Key", MapValueParam = "Value", AutoCreateRefTerm = "Key, Value", BlueprintThreadSafe), Category = "Utilities|Map")
+	static ENGINE_API void Map_GetKeyValueByIndex(const TMap<int32, int32>& TargetMap, int32 Index, int32& Key, int32& Value);
+
+	/** 
+	 * Determines the last valid index for a map
+	 *
+	 * @param	TargetMap		The map in question
+	 * @return	The number of entries in the map
+	 */
+	UFUNCTION(BlueprintPure, CustomThunk, meta=(DisplayName = "Get Last Index", CompactNodeTitle = "GET LAST INDEX", MapParam = "TargetMap", BlueprintThreadSafe), Category="Utilities|Map")
+	static ENGINE_API int32 Map_GetLastIndex(const TMap<int32, int32>& TargetMap);
 
 	DECLARE_FUNCTION(execMap_Add)
 	{
@@ -416,6 +437,86 @@ public:
 		P_NATIVE_END;
 	}
 
+	DECLARE_FUNCTION(execMap_GetKeyValueByIndex)
+	{
+		Stack.MostRecentProperty = nullptr;
+		Stack.StepCompiledIn<FMapProperty>(nullptr);
+		void* MapAddr = Stack.MostRecentPropertyAddress;
+		FMapProperty* MapProperty = CastField<FMapProperty>(Stack.MostRecentProperty);
+		if (!MapProperty)
+		{
+			Stack.bArrayContextFailed = true;
+			return;
+		}
+		P_GET_PROPERTY(FIntProperty, Index);
+		
+		// Since Key isn't really an int, step the stack manually
+		const FProperty* CurrKeyProp = MapProperty->KeyProp;
+		const int32 KeyPropertySize = CurrKeyProp->GetElementSize() * CurrKeyProp->ArrayDim;
+		void* KeyStorageSpace = FMemory_Alloca(KeyPropertySize);
+		CurrKeyProp->InitializeValue(KeyStorageSpace);
+
+		Stack.MostRecentPropertyAddress = nullptr;
+		Stack.MostRecentPropertyContainer = nullptr;
+		Stack.StepCompiledIn<FProperty>(KeyStorageSpace);
+		const FFieldClass* CurrKeyPropClass = CurrKeyProp->GetClass();
+		const FFieldClass* MostRecentPropClass = Stack.MostRecentProperty->GetClass();
+
+		// If the destination and the inner type are identical in size and their field classes derive from one another, then permit the writing out of the array element to the destination memory
+		void* KeyPtr = KeyStorageSpace;
+		if (Stack.MostRecentPropertyAddress != nullptr && (KeyPropertySize == Stack.MostRecentProperty->GetElementSize() * Stack.MostRecentProperty->ArrayDim) &&
+			(MostRecentPropClass->IsChildOf(CurrKeyPropClass) || CurrKeyPropClass->IsChildOf(MostRecentPropClass)))
+		{
+			KeyPtr = Stack.MostRecentPropertyAddress;
+		}
+
+		// Since the Value isn't really an int, step the stack manually
+		const FProperty* CurrValueProp = MapProperty->ValueProp;
+		const int32 ValuePropertySize = CurrValueProp->GetElementSize() * CurrValueProp->ArrayDim;
+		void* ValueStorageSpace = FMemory_Alloca(ValuePropertySize);
+		CurrValueProp->InitializeValue(ValueStorageSpace);
+		
+		Stack.MostRecentPropertyAddress = nullptr;
+		Stack.MostRecentPropertyContainer = nullptr;
+		Stack.StepCompiledIn<FProperty>(ValueStorageSpace);
+		const FFieldClass* CurrValuePropClass = CurrValueProp->GetClass();
+		MostRecentPropClass = Stack.MostRecentProperty->GetClass();
+
+		// If the destination and the inner type are identical in size and their field classes derive from one another, then permit the writing out of the array element to the destination memory
+		void* ItemPtr = ValueStorageSpace;
+		if (Stack.MostRecentPropertyAddress != nullptr && (ValuePropertySize == Stack.MostRecentProperty->GetElementSize() * Stack.MostRecentProperty->ArrayDim) &&
+			(MostRecentPropClass->IsChildOf(CurrValuePropClass) || CurrValuePropClass->IsChildOf(MostRecentPropClass)))
+		{
+			ItemPtr = Stack.MostRecentPropertyAddress;
+		}
+			
+		P_FINISH;
+		P_NATIVE_BEGIN;
+		GenericMap_GetKeyValueByIndex(MapAddr, MapProperty, Index, KeyPtr, ItemPtr);
+		P_NATIVE_END;
+
+		CurrValueProp->DestroyValue(ValueStorageSpace);
+		CurrKeyProp->DestroyValue(KeyStorageSpace);
+	}
+	
+	DECLARE_FUNCTION(execMap_GetLastIndex)
+	{
+		Stack.MostRecentProperty = nullptr;
+		Stack.StepCompiledIn<FMapProperty>(nullptr);
+		void *MapAddr = Stack.MostRecentPropertyAddress;
+		FMapProperty* MapProperty = CastField<FMapProperty>(Stack.MostRecentProperty);
+		if (!MapProperty)
+		{
+			Stack.bArrayContextFailed = true;
+			return;
+		}
+	
+		P_FINISH;
+		P_NATIVE_BEGIN;
+		*(int32*)RESULT_PARAM = GenericMap_GetLastIndex(MapAddr, MapProperty);
+		P_NATIVE_END
+	}
+
 	static ENGINE_API void GenericMap_Add(const void* TargetMap, const FMapProperty* MapProperty, const void* KeyPtr, const void* ValuePtr);
 	static ENGINE_API bool GenericMap_Remove(const void* TargetMap, const FMapProperty* MapProperty, const void* KeyPtr);
 	static ENGINE_API bool GenericMap_Find(const void* TargetMap, const FMapProperty* MapProperty, const void* KeyPtr, void* ValuePtr);
@@ -426,8 +527,9 @@ public:
 	static ENGINE_API bool GenericMap_IsNotEmpty(const void* TargetMap, const FMapProperty* MapProperty);
 	static ENGINE_API void GenericMap_Clear(const void* TargetMap, const FMapProperty* MapProperty);
 	static ENGINE_API void GenericMap_SetMapPropertyByName(UObject* OwnerObject, FName MapPropertyName, const void* SrcMapAddr);
+	static ENGINE_API void GenericMap_GetKeyValueByIndex(const void* TargetMap, const FMapProperty* MapProperty, int32 Index, void* KeyPtr, void* ValuePtr);
+	static ENGINE_API int32 GenericMap_GetLastIndex(const void* TargetMap, const FMapProperty* MapProperty);
 
 private:
 	static constexpr int32 MaxSupportedMapSize = TNumericLimits<int32>::Max();
 };
-
