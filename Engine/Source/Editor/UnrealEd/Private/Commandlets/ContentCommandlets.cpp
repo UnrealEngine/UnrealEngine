@@ -46,6 +46,7 @@
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "PlatformInfo.h"
+#include "Serialization/BulkDataRegistry.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 #include "StaticMeshCompiler.h"
@@ -383,6 +384,12 @@ int32 UResavePackagesCommandlet::InitializeResaveParameters( const TArray<FStrin
 			*SystemNames);
 		bResaveOnDemand = true;
 		UE::SavePackageUtilities::OnAddResaveOnDemandPackage.BindUObject(this, &UResavePackagesCommandlet::OnAddResaveOnDemandPackage);
+
+		if (!IBulkDataRegistry::IsEnabled() && ResaveOnDemandSystems.Contains(FName("bulkdataduplicates")))
+		{
+			UE_LOG(LogContentCommandlet, Error, TEXT("The BulkDataRegistry must be enabled to use -ResaveOnDemand=BulkDataDuplicates! Try using the -AllowCommandletBulkDataRegistry cmdline switch."));
+			return 1;
+		}
 	}
 
 	// This option allows the dependency graph and soft object path redirect map to be populated. This is useful if you want soft object references to redirectors to be followed to the destination asset at save time.
@@ -1020,6 +1027,11 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 			if (FApp::CanEverRender())
 			{
 				FAssetCompilingManager::Get().FinishAllCompilation();
+			}
+
+			if (IBulkDataRegistry::IsEnabled())
+			{
+				FTickableEditorObject::TickObjects(0.0f);
 			}
 
 			if (GarbageCollectionFrequency > 1)
