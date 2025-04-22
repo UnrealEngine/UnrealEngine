@@ -688,7 +688,7 @@ public:
 	FManagedArrayCollection Collection;
 
 	/** Translation */
-	UPROPERTY(EditAnywhere, Category = "Transform");
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
 	FVector Translate = FVector(0.0);
 
 	/** Rotation Order */
@@ -696,11 +696,11 @@ public:
 	ERotationOrderEnum RotationOrder = ERotationOrderEnum::Dataflow_RotationOrder_XYZ;
 
 	/** Rotation */
-	UPROPERTY(EditAnywhere, Category = "Transform");
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
 	FVector Rotate = FVector(0.0);
 
 	/** Scale */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (UIMin = 0.001f), meta = (DataflowInput));
 	FVector Scale = FVector(1.0);
 
 	/** Shear */
@@ -727,6 +727,9 @@ public:
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterInputConnection(&Collection);
+		RegisterInputConnection(&Translate);
+		RegisterInputConnection(&Rotate);
+		RegisterInputConnection(&Scale);
 		RegisterOutputConnection(&Collection, &Collection);
 	}
 

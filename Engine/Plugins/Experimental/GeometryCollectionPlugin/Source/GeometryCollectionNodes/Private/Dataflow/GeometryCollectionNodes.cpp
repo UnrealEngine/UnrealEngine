@@ -478,10 +478,15 @@ void FTransformCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context,
 	{
 		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 
-		FTransform NewTransform = GeometryCollection::Facades::FCollectionTransformFacade::BuildTransform(Translate,
+		const FVector InTranslate = GetValue(Context, &Translate);
+		const FVector InRotate = GetValue(Context, &Rotate);
+		const FVector InScale = GetValue(Context, &Scale);
+
+		FTransform NewTransform = GeometryCollection::Facades::FCollectionTransformFacade::BuildTransform(
+			InTranslate,
 			(uint8)RotationOrder,
-			Rotate,
-			Scale,
+			InRotate,
+			InScale,
 			UniformScale,
 			RotatePivot,
 			ScalePivot,
