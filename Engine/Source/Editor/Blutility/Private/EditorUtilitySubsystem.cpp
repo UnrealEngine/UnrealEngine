@@ -4,12 +4,12 @@
 
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "EditorUtilityCommon.h"
 #include "EditorUtilityTask.h"
+#include "EditorUtilityToolMenu.h"
 #include "EditorUtilityWidgetBlueprint.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintCore.h"
@@ -23,6 +23,7 @@
 #include "Interfaces/IMainFrameModule.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "LevelEditor.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -47,6 +48,28 @@ class UWorld;
 
 #define LOCTEXT_NAMESPACE "EditorUtilitySubsystem"
 
+namespace UE::EditorUtility::Private
+{
+
+static const FName RunFunctionName = "Run";
+static const FName RunOnStartupTagName = "bRunEditorUtilityOnStartup";
+
+UClass* GetRunnableClassForAsset(UObject* Asset)
+{
+	if (UClass* Class = Cast<UClass>(Asset))
+	{
+		return Class;
+	}
+
+	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
+	{
+		return Blueprint->GeneratedClass;
+	}
+
+	return Asset->GetClass();
+}
+
+}
 
 UEditorUtilitySubsystem::UEditorUtilitySubsystem()
 	: UEditorSubsystem()
@@ -94,6 +117,8 @@ void UEditorUtilitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 	LevelEditor.OnMapChanged().AddUObject(this, &UEditorUtilitySubsystem::OnMapChanged);
+
+	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.AddUObject(this, &UEditorUtilitySubsystem::OnBlueprintGeneratedClassUnloaded);
 }
 
 void UEditorUtilitySubsystem::Deinitialize()
@@ -122,6 +147,8 @@ void UEditorUtilitySubsystem::Deinitialize()
 	{
 		LevelEditor->OnMapChanged().RemoveAll(this);
 	}
+
+	FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.RemoveAll(this);
 }
 
 void UEditorUtilitySubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -142,6 +169,7 @@ void UEditorUtilitySubsystem::MainFrameCreationFinished(TSharedPtr<SWindow> InRo
 
 void UEditorUtilitySubsystem::HandleStartup()
 {
+	// Handle Blueprints in the StartupObjects config list
 	for (const FSoftObjectPath& ObjectPath : StartupObjects)
 	{
 		UObject* Object = GetValid(ObjectPath.TryLoad());
@@ -151,7 +179,96 @@ void UEditorUtilitySubsystem::HandleStartup()
 			continue;
 		}
 		
-		TryRun(ObjectPath.TryLoad());
+		TryRun(Object);
+	}
+
+	// Handle Blueprints with bRunEditorUtilityOnStartup set to true
+	if (IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+		AssetRegistry.IsLoadingAssets())
+	{
+		AssetRegistry.OnFilesLoaded().AddUObject(this, &UEditorUtilitySubsystem::HandleStartupAssets);
+	}
+	else
+	{
+		HandleStartupAssets();
+	}
+}
+
+void UEditorUtilitySubsystem::HandleStartupAssets()
+{
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	check(!AssetRegistry.IsLoadingAssets());
+
+	// Handle the current set of assets
+	{
+		FARFilter Filter;
+		Filter.bRecursiveClasses = true;
+		Filter.ClassPaths.Add(UBlueprintCore::StaticClass()->GetClassPathName());
+		Filter.ClassPaths.Add(UBlueprintGeneratedClass::StaticClass()->GetClassPathName());
+		Filter.TagsAndValues.Emplace(UE::EditorUtility::Private::RunOnStartupTagName, TEXT("True"));
+
+		TArray<FAssetData> StartupAssets;
+		AssetRegistry.GetAssets(Filter, StartupAssets);
+
+		for (const FAssetData& StartupAsset : StartupAssets)
+		{
+			UObject* Object = StartupAsset.GetAsset();
+			if (!Object || Object->IsUnreachable())
+			{
+				UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *StartupAsset.GetSoftObjectPath().ToString());
+				continue;
+			}
+
+			TryRun(Object);
+		}
+	}
+
+	// Watch for new assets being added
+	AssetRegistry.OnAssetsAdded().AddUObject(this, &UEditorUtilitySubsystem::HandleDynamicStartupAssets);
+}
+
+void UEditorUtilitySubsystem::HandleDynamicStartupAssets(TConstArrayView<FAssetData> InAssets)
+{
+	for (const FAssetData& Asset : InAssets)
+	{
+		if (const UClass* AssetClass = Asset.GetClass();
+			AssetClass && (AssetClass->IsChildOf<UBlueprintCore>() || AssetClass->IsChildOf<UBlueprintGeneratedClass>()))
+		{
+			if (bool bRunOnStartup = false;
+				Asset.GetTagValue<bool>(UE::EditorUtility::Private::RunOnStartupTagName, bRunOnStartup) && bRunOnStartup)
+			{
+				UObject* Object = Asset.GetAsset();
+				if (!Object || Object->IsUnreachable())
+				{
+					UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Could not load: %s"), *Asset.GetSoftObjectPath().ToString());
+					continue;
+				}
+
+				TryRun(Object);
+			}
+		}
+	}
+}
+
+void UEditorUtilitySubsystem::OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BPGC)
+{
+	if (BPGC->IsChildOf<UEditorUtilityToolMenuEntry>())
+	{
+		// Unregister any menus related to this BPGC
+		TArray<UObject*> MenuInstanceObjects;
+		GetObjectsOfClass(BPGC, MenuInstanceObjects, /*bIncludeDerivedClasses*/false, RF_NewerVersionExists, EInternalObjectFlags::Garbage);
+
+		for (UObject* MenuInstanceObject : MenuInstanceObjects)
+		{
+			UEditorUtilityToolMenuEntry* MenuInstance = CastChecked<UEditorUtilityToolMenuEntry>(MenuInstanceObject);
+			MenuInstance->UnregisterMenuEntry();
+		}
+	}
+
+	ReleaseInstanceOfAsset(BPGC);
+	if (BPGC->ClassGeneratedBy)
+	{
+		ReleaseInstanceOfAsset(BPGC->ClassGeneratedBy);
 	}
 }
 
@@ -163,12 +280,7 @@ bool UEditorUtilitySubsystem::TryRun(UObject* Asset)
 		return false;
 	}
 
-	UClass* ObjectClass = Asset->GetClass();
-	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
-	{
-		ObjectClass = Blueprint->GeneratedClass;
-	}
-
+	UClass* ObjectClass = UE::EditorUtility::Private::GetRunnableClassForAsset(Asset);
 	if (!ObjectClass)
 	{
 		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("Missing class: %s"), *Asset->GetPathName());
@@ -181,8 +293,7 @@ bool UEditorUtilitySubsystem::TryRun(UObject* Asset)
 		return false;
 	}
 
-	static const FName RunFunctionName("Run");
-	UFunction* RunFunction = ObjectClass->FindFunctionByName(RunFunctionName);
+	UFunction* RunFunction = ObjectClass->FindFunctionByName(UE::EditorUtility::Private::RunFunctionName);
 	if (RunFunction && RunFunction->ParmsSize == 0)
 	{
 		UObject* Instance = NewObject<UObject>(this, ObjectClass);
@@ -202,8 +313,7 @@ bool UEditorUtilitySubsystem::TryRun(UObject* Asset)
 
 bool UEditorUtilitySubsystem::TryRunClass(UClass* ObjectClass)
 {
-	static const FName RunFunctionName("Run");
-	UFunction* RunFunction = ObjectClass->FindFunctionByName(RunFunctionName);
+	UFunction* RunFunction = ObjectClass->FindFunctionByName(UE::EditorUtility::Private::RunFunctionName);
 	if (RunFunction && RunFunction->ParmsSize == 0)
 	{
 		UObject* Instance = NewObject<UObject>(this, ObjectClass);
@@ -223,12 +333,7 @@ bool UEditorUtilitySubsystem::TryRunClass(UClass* ObjectClass)
 
 bool UEditorUtilitySubsystem::CanRun(UObject* Asset) const
 {
-	UClass* ObjectClass = Asset->GetClass();
-	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
-	{
-		ObjectClass = Blueprint->GeneratedClass;
-	}
-
+	UClass* ObjectClass = UE::EditorUtility::Private::GetRunnableClassForAsset(Asset);
 	if (ObjectClass)
 	{
 		if (ObjectClass->IsChildOf(AActor::StaticClass()))
@@ -557,16 +662,15 @@ void UEditorUtilitySubsystem::RunTaskCommand(const TArray<FString>& Params, UWor
 		FString TaskName = Params[0];
 		if (UClass* FoundClass = FindClassByName(TaskName))
 		{
-			TSubclassOf<UEditorUtilityTask> TaskToSpawn(FoundClass);
-			if (FoundClass == nullptr)
+			if (!FoundClass->IsChildOf<UEditorUtilityTask>())
 			{
 				UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("Found Task: %s, but it's not a subclass of 'EditorUtilityTask'."), *FoundClass->GetName());
 				return;
 			}
 
-			UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Running task %s"), *TaskToSpawn->GetPathName());
+			UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("Running task %s"), *FoundClass->GetPathName());
 
-			UEditorUtilityTask* NewTask = NewObject<UEditorUtilityTask>(this, *TaskToSpawn);
+			UEditorUtilityTask* NewTask = NewObject<UEditorUtilityTask>(this, FoundClass);
 			
 			//TODO Attempt to map XXX=YYY to properties on the task to make the tasks parameterizable
 
@@ -700,21 +804,18 @@ UClass* UEditorUtilitySubsystem::FindClassByName(const FString& RawTargetName)
 	return ResultClass;
 }
 
-UClass* UEditorUtilitySubsystem::FindBlueprintClass(const FString& TargetNameRaw)
+UClass* UEditorUtilitySubsystem::FindBlueprintClass(const FString& TargetName)
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	if (AssetRegistry.IsLoadingAssets())
 	{
 		AssetRegistry.SearchAllAssets(true);
 	}
 
-	FString TargetName = TargetNameRaw;
-	TargetName.RemoveFromEnd(TEXT("_C"), ESearchCase::CaseSensitive);
-
 	FARFilter Filter;
 	Filter.bRecursiveClasses = true;
 	Filter.ClassPaths.Add(UBlueprintCore::StaticClass()->GetClassPathName());
+	Filter.ClassPaths.Add(UBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 
 	// We enumerate all assets to find any blueprints who inherit from native classes directly - or
 	// from other blueprints.
@@ -723,15 +824,15 @@ UClass* UEditorUtilitySubsystem::FindBlueprintClass(const FString& TargetNameRaw
 	{
 		if ((AssetData.AssetName.ToString() == TargetName) || (AssetData.GetObjectPathString() == TargetName))
 		{
-			if (UBlueprint* BP = Cast<UBlueprint>(AssetData.GetAsset()))
+			if (UObject* Asset = AssetData.GetAsset())
 			{
-				FoundClass = BP->GeneratedClass;
+				FoundClass = UE::EditorUtility::Private::GetRunnableClassForAsset(Asset);
 				return false;
 			}
 		}
 
 		return true;
-	});
+	}, UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets);
 
 	return FoundClass;
 }

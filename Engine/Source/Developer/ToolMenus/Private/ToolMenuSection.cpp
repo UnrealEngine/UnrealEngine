@@ -202,6 +202,11 @@ int32 FToolMenuSection::RemoveEntry(const FName InName)
 	return Blocks.RemoveAll([InName](const FToolMenuEntry& Block) { return Block.Name == InName; });
 }
 
+int32 FToolMenuSection::RemoveEntryObject(const UToolMenuEntryScript* InObject)
+{
+	return Blocks.RemoveAll([InObject](const FToolMenuEntry& Block) { return Block.ScriptObject == InObject && Block.Name == InObject->Data.Name; });
+}
+
 int32 FToolMenuSection::RemoveEntriesByOwner(const FToolMenuOwner InOwner)
 {
 	if (InOwner != FToolMenuOwner())

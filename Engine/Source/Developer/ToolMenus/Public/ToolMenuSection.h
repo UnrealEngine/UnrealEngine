@@ -99,6 +99,7 @@ private:
 	void InitGeneratedSectionCopy(const FToolMenuSection& Source, FToolMenuContext& InContext);
 
 	int32 RemoveEntry(const FName InName);
+	int32 RemoveEntryObject(const UToolMenuEntryScript* InObject);
 	int32 RemoveEntriesByOwner(const FToolMenuOwner InOwner);
 
 	int32 IndexOfBlock(const FName InName) const;

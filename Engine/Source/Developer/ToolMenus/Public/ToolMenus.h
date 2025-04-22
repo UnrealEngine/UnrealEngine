@@ -202,6 +202,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Tool Menus")
 	static bool AddMenuEntryObject(UToolMenuEntryScript* MenuEntryObject);
 
+	/** Unregisters menu entry object from blueprint/script */
+	UFUNCTION(BlueprintCallable, Category = "Tool Menus")
+	static bool RemoveMenuEntryObject(UToolMenuEntryScript* MenuEntryObject);
+
 	/** Removes all entries that were registered under a specific owner name */
 	UFUNCTION(BlueprintCallable, Category = "Tool Menus")
 	void UnregisterOwnerByName(FName InOwnerName);

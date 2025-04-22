@@ -28,6 +28,7 @@ class IConsoleObject;
 class SDockTab;
 class SWindow;
 class UClass;
+class UBlueprintGeneratedClass;
 class UEditorUtilityTask;
 class UEditorUtilityWidget;
 class UEditorUtilityWidgetBlueprint;
@@ -145,6 +146,11 @@ public:
 	FOnEditorUtilityPIEEvent OnEndPIE;
 
 protected:
+	void HandleStartupAssets();
+	void HandleDynamicStartupAssets(TConstArrayView<FAssetData> InAssets);
+
+	void OnBlueprintGeneratedClassUnloaded(UBlueprintGeneratedClass* BPGC);
+
 	UEditorUtilityTask* GetActiveTask() { return ActiveTaskStack.Num() > 0 ? ActiveTaskStack[ActiveTaskStack.Num() - 1] : nullptr; };
 
 	void StartTask(UEditorUtilityTask* Task);

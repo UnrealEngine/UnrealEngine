@@ -156,6 +156,9 @@ public:
 	void RegisterMenuEntry();
 
 	UFUNCTION(BlueprintCallable, Category = "Advanced")
+	void UnregisterMenuEntry();
+
+	UFUNCTION(BlueprintCallable, Category = "Advanced")
 	void InitEntry(const FName OwnerName, const FName Menu, const FName Section, const FName Name, const FText& Label = FText(), const FText& ToolTip = FText());
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
@@ -193,4 +196,7 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data")
 	FToolMenuEntryScriptData Data;
+
+	UPROPERTY(Transient)
+	bool bHasRegisteredMenuEntry = false;
 };

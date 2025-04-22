@@ -314,6 +314,19 @@ void UToolMenu::AddMenuEntryObject(UToolMenuEntryScript* InObject)
 	}
 }
 
+void UToolMenu::RemoveMenuEntryObject(UToolMenuEntryScript* InObject)
+{
+	if (FToolMenuSection* Section = FindSection(InObject->Data.Section))
+	{
+		Section->RemoveEntryObject(InObject);
+	}
+
+	if (MenuType == EMultiBoxType::MenuBar || MenuType == EMultiBoxType::ToolBar)
+	{
+		UToolMenus::Get()->RefreshAllWidgets();
+	}
+}
+
 UToolMenu* UToolMenu::AddSubMenuScript(const FName InOwner, const FName SectionName, const FName InName, const FText& InLabel, const FText& InToolTip)
 {
 	return AddSubMenu(InOwner, SectionName, InName, InLabel, InToolTip);

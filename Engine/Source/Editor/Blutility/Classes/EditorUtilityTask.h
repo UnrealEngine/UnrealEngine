@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Engine/World.h"
+#include "IAssetRegistryTagProviderInterface.h"
 #include "Misc/AsyncTaskNotification.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/Object.h"
@@ -26,7 +27,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnEditorUtilityTaskDelegate, UEditorUtility
  * 
  */
 UCLASS(Abstract, Blueprintable, meta = (ShowWorldContextPin))
-class BLUTILITY_API UEditorUtilityTask : public UObject
+class BLUTILITY_API UEditorUtilityTask : public UObject, public IAssetRegistryTagProviderInterface
 {
 	GENERATED_BODY()
 
@@ -38,6 +39,13 @@ public:
 
 	UFUNCTION()
 	void Run();
+
+	//~ Begin IAssetRegistryTagProviderInterface interface
+	virtual bool ShouldAddCDOTagsToBlueprintClass() const override
+	{
+		return true;
+	}
+	//~ End IAssetRegistryTagProviderInterface interface
 
 	virtual UWorld* GetWorld() const override;
 
@@ -74,6 +82,11 @@ private:
 
 	// Calls BeginExecution() and ReceiveBeginExecution()
 	void StartExecutingTask();
+
+protected:
+	/** Run this editor utility on start-up (after asset discovery)? */
+	UPROPERTY(Category=Settings, EditDefaultsOnly, AssetRegistrySearchable, DisplayName="Run on Start-up")
+	bool bRunEditorUtilityOnStartup = false;
 
 private:
 	UPROPERTY(Transient)

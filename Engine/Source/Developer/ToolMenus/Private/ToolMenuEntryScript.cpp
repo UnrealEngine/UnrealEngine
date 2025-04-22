@@ -138,7 +138,16 @@ FSlateIcon UToolMenuEntryScript::GetSlateIcon(const FToolMenuContext& Context) c
 
 void UToolMenuEntryScript::RegisterMenuEntry()
 {
-	UToolMenus::AddMenuEntryObject(this);
+	bHasRegisteredMenuEntry = UToolMenus::AddMenuEntryObject(this);
+}
+
+void UToolMenuEntryScript::UnregisterMenuEntry()
+{
+	if (bHasRegisteredMenuEntry)
+	{
+		UToolMenus::RemoveMenuEntryObject(this);
+		bHasRegisteredMenuEntry = false;
+	}
 }
 
 void UToolMenuEntryScript::InitEntry(const FName OwnerName, const FName Menu, const FName Section, const FName Name, const FText& Label, const FText& ToolTip)

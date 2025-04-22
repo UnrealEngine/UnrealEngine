@@ -3265,6 +3265,16 @@ bool UToolMenus::AddMenuEntryObject(UToolMenuEntryScript* MenuEntryObject)
 	return true;
 }
 
+bool UToolMenus::RemoveMenuEntryObject(UToolMenuEntryScript* MenuEntryObject)
+{
+	if (UToolMenu* Menu = UToolMenus::Get()->FindMenu(MenuEntryObject->Data.Menu))
+	{
+		Menu->RemoveMenuEntryObject(MenuEntryObject);
+		return true;
+	}
+	return false;
+}
+
 void UToolMenus::SetSectionLabel(const FName MenuName, const FName SectionName, const FText Label)
 {
 	ExtendMenu(MenuName)->FindOrAddSection(SectionName).Label = TAttribute<FText>(Label);

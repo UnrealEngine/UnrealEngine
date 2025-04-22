@@ -29,4 +29,9 @@ class BLUTILITY_API UEditorUtilityObject : public UObject, public IAssetRegistry
 		return true; 
 	}
 	//~ End IAssetRegistryTagProviderInterface interface
+
+protected:
+	/** Run this editor utility on start-up (after asset discovery)? */
+	UPROPERTY(Category=Settings, EditDefaultsOnly, AssetRegistrySearchable, DisplayName="Run on Start-up")
+	bool bRunEditorUtilityOnStartup = false;
 };

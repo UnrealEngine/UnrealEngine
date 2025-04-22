@@ -48,6 +48,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Tool Menus")
 	void AddMenuEntryObject(UToolMenuEntryScript* InObject);
 
+	UFUNCTION(BlueprintCallable, Category = "Tool Menus")
+	void RemoveMenuEntryObject(UToolMenuEntryScript* InObject);
+
 	UFUNCTION(BlueprintCallable, Category = "Tool Menus", meta = ( ScriptName = "AddSubMenu", AutoCreateRefTerm = "Label,ToolTip" ))
 	UToolMenu* AddSubMenuScript(const FName Owner, const FName SectionName, const FName Name, const FText& Label, const FText& ToolTip = FText());
 

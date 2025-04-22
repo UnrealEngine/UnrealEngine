@@ -9,6 +9,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
+#include "IAssetRegistryTagProviderInterface.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
@@ -21,7 +22,7 @@ class UEditorPerProjectUserSettings;
 class UObject;
 
 UCLASS(Abstract, meta = (ShowWorldContextPin), config = Editor)
-class BLUTILITY_API UEditorUtilityWidget : public UUserWidget
+class BLUTILITY_API UEditorUtilityWidget : public UUserWidget, public IAssetRegistryTagProviderInterface
 {
 	GENERATED_BODY()
 
@@ -29,6 +30,13 @@ public:
 	// The default action called when the widget is invoked if bAutoRunDefaultAction=true (it is never called otherwise)
 	UFUNCTION(BlueprintCallable, BlueprintImplementableEvent, Category = "Editor")
 	void Run();
+
+	//~ Begin IAssetRegistryTagProviderInterface interface
+	virtual bool ShouldAddCDOTagsToBlueprintClass() const override
+	{
+		return true;
+	}
+	//~ End IAssetRegistryTagProviderInterface interface
 
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Editor Utility Widget")
 	UWidget* FindChildWidgetByName(FName WidgetName) const;
@@ -69,4 +77,8 @@ protected:
 	// Should this blueprint automatically run OnDefaultActionClicked, or should it open up a details panel to edit properties and/or offer multiple buttons
 	UPROPERTY(Category = Settings, EditDefaultsOnly, BlueprintReadOnly)
 	bool bAutoRunDefaultAction;
+
+	/** Run this editor utility on start-up (after asset discovery)? */
+	UPROPERTY(Category=Settings, EditDefaultsOnly, AssetRegistrySearchable, DisplayName="Run on Start-up")
+	bool bRunEditorUtilityOnStartup = false;
 };
