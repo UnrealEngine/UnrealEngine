@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "LiveLinkTypes.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "MVVMViewModelBase.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -86,6 +87,11 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Performance Capture|Assets")
 	FOnPCapAssetEditorClose OnPCapAssetEditorClose;
 
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPCapLiveLinkSubjectUpdate, FLiveLinkSubjectKey, Subject, ELiveLinkSubjectState, State);
+	/** Editor Only*/
+	UPROPERTY(BlueprintAssignable, Category="Performance Capture|LiveLink")
+	FOnPCapLiveLinkSubjectUpdate OnPCapLiveLinkSubjectUpdate;
+
 
 #endif
 
@@ -125,6 +131,8 @@ private:
 	void OnAssetOpened(UObject* Object, IAssetEditorInstance* Instance) const;
 	
 	void OnAssetClosed(UObject* Object, IAssetEditorInstance* Instance) const;
+
+	void OnLiveLinkSubjectUpdated(FLiveLinkSubjectKey Subject, ELiveLinkSubjectState State) const;
 };
 
 //Todo: add post edit change to re-int the viewmodel and database helper if the user changes these once the editor has started. 

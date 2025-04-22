@@ -10,6 +10,8 @@
 #include "Misc/CoreDelegates.h"
 #include "UObject/Package.h"
 #include "Editor.h"
+#include "ILiveLinkClient.h"
+#include "Features/IModularFeatures.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 
@@ -46,7 +48,6 @@ void UPerformanceCaptureSubsystem::OnEngineInitComplete()
 	AssetRegistry->OnAssetAdded().AddUObject(this, &UPerformanceCaptureSubsystem::OnAssetAdded);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UPerformanceCaptureSubsystem::OnObjectPropertyChanged);
 
-
 #if WITH_EDITOR
 	if (GEditor)
 	{
@@ -58,11 +59,16 @@ void UPerformanceCaptureSubsystem::OnEngineInitComplete()
 
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetOpenedInEditor().AddUObject(this, &UPerformanceCaptureSubsystem::OnAssetOpened);
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetClosedInEditor().AddUObject(this, &UPerformanceCaptureSubsystem::OnAssetClosed);
-
 	}
 #endif
 	
-
+// Bind to LiveLink Subject changed delegate
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+	{
+		ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
+		LiveLinkClient.OnLiveLinkSubjectStateChanged().AddUObject(this, &UPerformanceCaptureSubsystem::OnLiveLinkSubjectUpdated);
+	}
 }
 
 void UPerformanceCaptureSubsystem::InitiateDatabaseHelper()
@@ -138,5 +144,13 @@ void UPerformanceCaptureSubsystem::OnAssetClosed(UObject* Object, IAssetEditorIn
 {
 	OnPCapAssetEditorClose.Broadcast(Object);
 }
+
+void UPerformanceCaptureSubsystem::OnLiveLinkSubjectUpdated(FLiveLinkSubjectKey Subject, ELiveLinkSubjectState State) const
+{
+	OnPCapLiveLinkSubjectUpdate.Broadcast(Subject, State);
+}
+
+
+
 
 
