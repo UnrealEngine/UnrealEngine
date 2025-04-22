@@ -278,6 +278,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Take")
 	void SetFrameRateFromTimecode(bool InFromTimecode);
 
+	/**
+	 * True if this take meta data was recorded as part of a subsequence.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Take")
+	bool IsSubSequence() const;
+
+	/** Set whether the take meta data is part of a subsequence. */
+	UFUNCTION(BlueprintCallable, Category = "Take")
+	void SetIsSubSequence(bool bNewValue);
+
 private:
 
 	/** Whether the take is locked */
@@ -329,4 +339,8 @@ private:
 	/** Whether or not we get or frame rate from Timecode, default to true */
 	UPROPERTY()
 	bool bFrameRateFromTimecode;
+
+	/** If this meta data was recorded as a subsequence. */
+	UPROPERTY()
+	bool bIsSubSequence = false;
 };

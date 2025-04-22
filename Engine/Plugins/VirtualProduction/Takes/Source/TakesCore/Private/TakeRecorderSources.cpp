@@ -479,6 +479,7 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 				ULevelSequence* SequenceAsset = CastChecked<ULevelSequence>(SubSequence);
 				UTakeMetaData* AssetMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
 				check(AssetMetaData);
+				AssetMetaData->SetIsSubSequence(true);
 				AssetMetaData->Lock();
 
 				SubSection->SetRange(SubSequence->GetMovieScene()->GetPlaybackRange());

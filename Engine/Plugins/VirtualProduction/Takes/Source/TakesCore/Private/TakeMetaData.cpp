@@ -343,6 +343,19 @@ void UTakeMetaData::SetFrameRateFromTimecode(bool InFromTimecode)
 	}
 }
 
+bool UTakeMetaData::IsSubSequence() const
+{
+	return bIsSubSequence;
+}
+
+void UTakeMetaData::SetIsSubSequence(bool bNewValue)
+{
+	if (!bIsLocked)
+	{
+		bIsSubSequence = bNewValue;
+	}
+}
+
 
 void UTakeMetaData::ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
