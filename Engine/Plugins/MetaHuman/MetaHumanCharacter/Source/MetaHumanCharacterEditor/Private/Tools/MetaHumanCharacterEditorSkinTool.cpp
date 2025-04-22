@@ -295,7 +295,7 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 							});
 
 						TUniquePtr<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange>(Character, PreviousFaceEvaluationSettings, OnSettingsUpdateDelegate, GetToolManager());
-						GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("FaceBlendToolCommandChange", "Face Blend Tool Vertex Delta"));
+						GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("FaceBlendToolVertexDeltaCommandChange", "Face Blend Tool Vertex Delta"));
 						PreviousFaceEvaluationSettings = NewFaceEvaluationSettings;
 					}
 					else

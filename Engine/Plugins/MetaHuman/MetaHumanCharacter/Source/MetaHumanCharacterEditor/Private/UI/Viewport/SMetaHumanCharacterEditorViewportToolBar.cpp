@@ -190,8 +190,8 @@ void PopulateEnvironmentMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& EnvironmentSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_EnvironmentSelection", LOCTEXT("EnvironmentSelectionSubmenuLabel", "Environment"));
-	EnvironmentSection.AddEntry(FToolMenuEntry::InitWidget(NAME_None, CreateEnvironmentWidget(MetaHumanCharacterEditorViewport), LOCTEXT("EnvironmentSelectionSubmenuLabel", "Environment selection")));
+	FToolMenuSection& EnvironmentSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_EnvironmentSelection", LOCTEXT("EnvironmentSubmenuLabel", "Environment Submenu"));
+	EnvironmentSection.AddEntry(FToolMenuEntry::InitWidget(NAME_None, CreateEnvironmentWidget(MetaHumanCharacterEditorViewport), LOCTEXT("EnvironmentSelectionSubmenuLabel", "Environment Selection")));
 }
 
 
@@ -211,14 +211,14 @@ FToolMenuEntry CreateEnvironmentSubmenu()
 						{
 							return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.CharacterEnvironment);
 						}
-						return LOCTEXT("EnvironmentSubmenuLabel", "Environment selection");
+						return LOCTEXT("EnvironmentLabel", "Environment");
 					}
 				);
 
 				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
 					"Environment",
 					Label,
-					LOCTEXT("EnvironmentSubmenuTooltip", "Environment options"),
+					LOCTEXT("EnvironmentSubmenuTooltip", "Environment Options"),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* Submenu) -> void
 						{
@@ -248,7 +248,7 @@ void PopulateCameraSelectionMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& CameraSelectionSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_CameraSelection", LOCTEXT("CameraSelectionSubmenuLabel", "Camera Switching"));
+	FToolMenuSection& CameraSelectionSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_CameraSelection", LOCTEXT("CameraSwitchSubmenuLabel", "Camera Switching"));
 
 	for (EMetaHumanCharacterCameraFrame FrameOption : TEnumRange<EMetaHumanCharacterCameraFrame>())
 	{
@@ -290,7 +290,7 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 						{
 							return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.CameraFrame);
 						}
-						return LOCTEXT("CameraSelectionSubmenuLabel", "Camera selection");
+						return LOCTEXT("CameraSelectionSubmenuLabel", "Camera Selection");
 					}
 				);
 
@@ -321,7 +321,7 @@ void PopulateLODMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& LODSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_LOD", LOCTEXT("LODSubmenuLabel", "Level of Detail"));
+	FToolMenuSection& LODSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_LOD", LOCTEXT("LODSubmenuLabel", "LOD"));
 
 	for (EMetaHumanCharacterLOD LODOption : TEnumRange<EMetaHumanCharacterLOD>())
 	{
@@ -383,7 +383,7 @@ FToolMenuEntry CreateLODSubmenu()
 						{
 							return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.LevelOfDetail);
 						}
-						return LOCTEXT("LODSubmenuLabel", "LOD selection");
+						return LOCTEXT("LODSelectionSubmenuLabel", "LOD Selection");
 					}
 				);
 
@@ -414,7 +414,7 @@ void PopulateRenderingQualityMenu(UToolMenu* InMenu)
 		return;
 	}
 
-	FToolMenuSection& RenderingQualitySection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_RenderingQuality", LOCTEXT("RenderingQualitySubmenuLabel", "Rendering quality"));
+	FToolMenuSection& RenderingQualitySection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_RenderingQuality", LOCTEXT("RenderingQualitySubmenuLabel", "Rendering Quality"));
 
 	for (EMetaHumanCharacterRenderingQuality RenderingQualityOption : TEnumRange<EMetaHumanCharacterRenderingQuality>())
 	{
@@ -463,7 +463,7 @@ FToolMenuEntry CreateRenderingQualitySubmenu()
 						{
 							return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.RenderingQuality);
 						}
-						return LOCTEXT("RenderingQualitySubmenuLabel", "Rendering quality selection");
+						return LOCTEXT("RenderingQualitySelectionSubmenuLabel", "Rendering Quality Selection");
 					}
 				);
 
