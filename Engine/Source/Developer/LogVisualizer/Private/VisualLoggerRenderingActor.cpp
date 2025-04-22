@@ -219,5 +219,5 @@ void AVisualLoggerRenderingActor::IterateDebugShapes(const TFunction<void(const 
 
 bool AVisualLoggerRenderingActor::MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity) const
 {
-	return FVisualLoggerFilters::Get().MatchCategoryFilters(CategoryName.ToString(), Verbosity);
+	return FVisualLoggerFilters::Get().ShouldDisplayCategory(CategoryName, Verbosity);
 }

@@ -245,24 +245,57 @@ const TArray<FString>& FVisualLoggerFilters::GetSelectedObjects() const
 	return SelectedClasses;
 }
 
-// @todo both MatchCategoryFilters and MatchSearchString function names are not clear enough
-bool FVisualLoggerFilters::MatchCategoryFilters(FString String, ELogVerbosity::Type Verbosity)
+bool FVisualLoggerFilters::ShouldDisplayLine(const FVisualLogLine& Line, const bool bSearchInsideLogs) const
 {
-	ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
+	bool bShowLine = ShouldDisplayCategory(Line.Category, Line.Verbosity);
+	if (bShowLine && bSearchInsideLogs)
+	{
+		const FString SearchString = GetSearchString();
+		if (SearchString.Len() > 0
+			&& Line.Line.Find(SearchString) == INDEX_NONE
+			&& Line.Category.ToString().Find(SearchString) == INDEX_NONE)
+		{
+			bShowLine = false;
+		}
+	}
+	return bShowLine;
+}
 
+bool FVisualLoggerFilters::ShouldDisplayCategory(const FName Name, const ELogVerbosity::Type Verbosity) const
+{
+	const ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
 	for (const FCategoryFilter& Filter : Categories)
 	{
-		if (Filter.CategoryName.Equals(String, ESearchCase::IgnoreCase))
+		if (Filter.CategoryName == Name)
 		{
 			if (Filter.Enabled)
 			{
 				const bool bFineWithSearchString = Settings->bSearchInsideLogs == true || (SearchBoxFilter.Len() == 0 || Filter.CategoryName.Find(SearchBoxFilter) != INDEX_NONE);
 				return bFineWithSearchString && Verbosity <= Filter.LogVerbosity;
 			}
-			else
+
+			return false;
+		}
+	}
+
+	// if filter for a given log category has not been found we let it be, we allow it.
+	return true;
+}
+
+bool FVisualLoggerFilters::ShouldDisplayCategoryByString(const FStringView String, const ELogVerbosity::Type Verbosity) const
+{
+	const ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
+	for (const FCategoryFilter& Filter : Categories)
+	{
+		if (Filter.CategoryName.Equals(String.GetData(), ESearchCase::IgnoreCase))
+		{
+			if (Filter.Enabled)
 			{
-				return false;
+				const bool bFineWithSearchString = Settings->bSearchInsideLogs == true || (SearchBoxFilter.Len() == 0 || Filter.CategoryName.Find(SearchBoxFilter) != INDEX_NONE);
+				return bFineWithSearchString && Verbosity <= Filter.LogVerbosity;
 			}
+
+			return false;
 		}
 	}
 
@@ -274,7 +307,7 @@ void FVisualLoggerFilters::DeactivateAllButThis(const FString& InName)
 {
 	for (FCategoryFilter& Filter : Categories)
 	{
-		Filter.Enabled = Filter.CategoryName != InName ? false : true;
+		Filter.Enabled = Filter.CategoryName == InName;
 	}
 }
 

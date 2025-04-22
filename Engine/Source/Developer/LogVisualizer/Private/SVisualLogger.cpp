@@ -126,8 +126,8 @@ SVisualLogger::~SVisualLogger()
 	InternalDevice.Reset();
 
 #if WITH_EDITOR
-	ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->SavePersistentData();
-	ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->OnSettingChanged().RemoveAll(this);
+	GetMutableDefault<ULogVisualizerSettings>()->SavePersistentData();
+	GetMutableDefault<ULogVisualizerSettings>()->OnSettingChanged().RemoveAll(this);
 #endif
 
 	if (LastUsedWorld.IsValid())
@@ -205,7 +205,7 @@ void SVisualLogger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 		}
 	});
 
-	ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->OnSettingChanged().AddRaw(this, &SVisualLogger::OnSettingsChanged);
+	GetMutableDefault<ULogVisualizerSettings>()->OnSettingChanged().AddRaw(this, &SVisualLogger::OnSettingsChanged);
 #endif
 
 	GEngine->OnWorldAdded().AddRaw(this, &SVisualLogger::OnNewWorld);
@@ -219,7 +219,7 @@ void SVisualLogger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	const FVisualLoggerCommands& Commands = FVisualLoggerCommands::Get();
 	FUICommandList& ActionList = *CommandList;
 
-	ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
+	ULogVisualizerSettings* Settings = GetMutableDefault<ULogVisualizerSettings>();
 	Settings->ConfigureVisLog();
 	Settings->LoadPersistentData();
 
@@ -480,7 +480,7 @@ void SVisualLogger::HandleStopRecordingCommandExecute()
 {
 	UWorld* World = FLogVisualizer::Get().GetWorld();
 
-	if (FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")) == true && ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->bLogNavOctreeOnStop)
+	if (FParse::Param(FCommandLine::Get(), TEXT("LogNavOctree")) == true && GetDefault<ULogVisualizerSettings>()->bLogNavOctreeOnStop)
 	{
 		FVisualLogger::NavigationDataDump(World, LogNavigation, ELogVerbosity::Log, FBox());
 	}
@@ -511,7 +511,7 @@ bool SVisualLogger::HandlePauseCommandCanExecute() const
 
 void SVisualLogger::HandlePauseCommandExecute()
 {
-	if (ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->bUsePlayersOnlyForPause)
+	if (GetDefault<ULogVisualizerSettings>()->bUsePlayersOnlyForPause)
 	{
 		const TIndirectArray<FWorldContext>& WorldContexts = GEngine->GetWorldContexts();
 		for (const FWorldContext& Context : WorldContexts)
@@ -538,7 +538,7 @@ bool SVisualLogger::HandleResumeCommandCanExecute() const
 
 void SVisualLogger::HandleResumeCommandExecute()
 {
-	if (ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->bUsePlayersOnlyForPause)
+	if (GetDefault<ULogVisualizerSettings>()->bUsePlayersOnlyForPause)
 	{
 		const TIndirectArray<FWorldContext>& WorldContexts = GEngine->GetWorldContexts();
 		for (const FWorldContext& Context : WorldContexts)
@@ -871,7 +871,7 @@ void SVisualLogger::OnNewWorld(UWorld* NewWorld)
 
 	// Only reset data when activating a new game world, not when returning to the Editor world (i.e. after PIE)
 	if (!IsValid(NewWorld) ||
-		(NewWorld->IsGameWorld() && ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->bResetDataWithNewSession))
+		(NewWorld->IsGameWorld() && GetDefault<ULogVisualizerSettings>()->bResetDataWithNewSession))
 	{
 		ResetData();
 	}
@@ -923,7 +923,6 @@ void SVisualLogger::OnItemsSelectionChanged(const FVisualLoggerDBRow& ChangedRow
 void SVisualLogger::OnFiltersChanged()
 {
 	const uint32 StartCycles = FPlatformTime::Cycles();
-	const FString QuickSearchStrng = FVisualLoggerFilters::Get().GetSearchString();
 
 	TArray<TFuture<void> > AllFutures;
 	for (auto Iterator = FVisualLoggerDatabase::Get().GetRowIterator(); Iterator; ++Iterator)
@@ -962,7 +961,7 @@ void SVisualLogger::OnFiltersChanged()
 	for (auto Iterator = FVisualLoggerDatabase::Get().GetRowIterator(); Iterator; ++Iterator)
 	{
 		FVisualLoggerDBRow& DBRow = *Iterator;
-		FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.GetNumberOfHiddenItems() != DBRow.GetItems().Num());
+		FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.IsRowVisible());
 	}
 
 	const int32 BlockingCycles = int32(FPlatformTime::Cycles() - StartCycles);
@@ -990,8 +989,6 @@ void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
 	const uint32 StartCycles = FPlatformTime::Cycles();
 
 	FVisualLoggerFilters::Get().SetSearchString(Filter.ToString());
-
-	const FString QuickSearchStrng = FVisualLoggerFilters::Get().GetSearchString();
 
 	TArray<TFuture<void> > AllFutures;
 	for (auto Iterator = FVisualLoggerDatabase::Get().GetRowIterator(); Iterator; ++Iterator)
@@ -1031,7 +1028,7 @@ void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
 	for (auto Iterator = FVisualLoggerDatabase::Get().GetRowIterator(); Iterator; ++Iterator)
 	{
 		FVisualLoggerDBRow& DBRow = *Iterator;
-		FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.GetNumberOfHiddenItems() != DBRow.GetItems().Num());
+		FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.IsRowVisible());
 	}
 
 	if (LogsList.IsValid())
@@ -1056,7 +1053,7 @@ void SVisualLogger::OnNewItemHandler(const FVisualLoggerDBRow& DBRow, int32 Item
 	// A new item can be hidden by the category filters by UpdateVisibilityForEntry.
 	// In such case, we might need to update row visibility/
 	// Note that this is not called within UpdateVisibilityForEntry since it can be called by async tasks.
-	FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.GetNumberOfHiddenItems() != DBRow.GetItems().Num());
+	FVisualLoggerDatabase::Get().SetRowVisibility(DBRow.GetOwnerName(), DBRow.IsRowVisible());
 
 	if (bAutoScrollToLastItem)
 	{
@@ -1067,25 +1064,23 @@ void SVisualLogger::OnNewItemHandler(const FVisualLoggerDBRow& DBRow, int32 Item
 
 void SVisualLogger::UpdateVisibilityForEntry(const FVisualLoggerDBRow& DBRow, int32 ItemIndex)
 {
-	ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
+	const ULogVisualizerSettings* Settings = GetDefault<ULogVisualizerSettings>();
 	const FVisualLogDevice::FVisualLogEntryItem& CurrentEntry = DBRow.GetItems()[ItemIndex];
-	FString SearchString = FVisualLoggerFilters::Get().GetSearchString();
+	const FString SearchString = FVisualLoggerFilters::Get().GetSearchString();
 
 	TArray<FVisualLoggerCategoryVerbosityPair> OutCategories;
 	FVisualLoggerHelpers::GetCategories(CurrentEntry.Entry, OutCategories);
 
-	bool bPassingFilter = true;
+	bool bPassingFilter = false;
 
-	bool bHasValidCategories = false;
 	for (FVisualLoggerCategoryVerbosityPair& CategoryPair : OutCategories)
 	{
-		if (FVisualLoggerFilters::Get().MatchCategoryFilters(CategoryPair.CategoryName.ToString(), CategoryPair.Verbosity))
+		if (FVisualLoggerFilters::Get().ShouldDisplayCategory(CategoryPair.CategoryName, CategoryPair.Verbosity))
 		{
-			bHasValidCategories = true;
+			bPassingFilter = true;
 			break;
 		}
 	}
-	bPassingFilter &= bHasValidCategories;
 
 	if (bPassingFilter && Settings->bUseFilterVolumes && FilterBoxes.Num() > 0 && CurrentEntry.Entry.bIsLocationValid)
 	{
@@ -1104,28 +1099,27 @@ void SVisualLogger::UpdateVisibilityForEntry(const FVisualLoggerDBRow& DBRow, in
 
 	if (bPassingFilter && Settings->bSearchInsideLogs && SearchString.Len() > 0)
 	{
-		bool bMatchSearchString = false;
+		bPassingFilter = false;
 		for (const FVisualLogLine& CurrentLine : CurrentEntry.Entry.LogLines)
 		{
 			if (CurrentLine.Line.Find(SearchString) != INDEX_NONE || CurrentLine.Category.ToString().Find(SearchString) != INDEX_NONE)
 			{
-				bMatchSearchString = true;
+				bPassingFilter = true;
 				break;
 			}
 		}
-		if (!bMatchSearchString)
+
+		if (!bPassingFilter)
 		{
 			for (const FVisualLogEvent& CurrentEvent : CurrentEntry.Entry.Events)
 			{
 				if (CurrentEvent.Name.Find(SearchString) != INDEX_NONE)
 				{
-					bMatchSearchString = true;
+					bPassingFilter = true;
 					break;
 				}
 			}
 		}
-
-		bPassingFilter &= bMatchSearchString;
 	}
 
 	FVisualLoggerDatabase::Get().GetRowByName(DBRow.GetOwnerName()).SetItemVisibility(ItemIndex, bPassingFilter);

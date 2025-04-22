@@ -93,7 +93,7 @@ void SVisualLoggerView::Construct(const FArguments& InArgs, const TSharedRef<FUI
 		.Thickness(FVector2D(6.0f, 6.0f));
 
 
-	ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
+	const ULogVisualizerSettings* Settings = GetDefault<ULogVisualizerSettings>();
 
 	ChildSlot
 		[
@@ -268,11 +268,14 @@ void SVisualLoggerView::Construct(const FArguments& InArgs, const TSharedRef<FUI
 	});
 
 	OnSearchSplitterResized();
+
+	OnFiltersChangedDelegateHandle = FLogVisualizer::Get().GetEvents().OnFiltersChanged.AddSP(this, &SVisualLoggerView::OnFiltersChanged);
 }
 
 SVisualLoggerView::~SVisualLoggerView()
 {
 	FLogVisualizer::Get().GetEvents().GetAnimationOutlinerFillPercentageFunc.Unbind();
+	FLogVisualizer::Get().GetEvents().OnFiltersChanged.Remove(OnFiltersChangedDelegateHandle);
 }
 
 void SVisualLoggerView::SetAnimationOutlinerFillPercentage(float FillPercentage) 
@@ -450,7 +453,7 @@ TSharedRef<SWidget> SVisualLoggerView::MakeClassesFilterMenu()
 
 void SVisualLoggerView::OnChangedClassesFilter()
 {
-	ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->SaveConfig();
+	GetMutableDefault<ULogVisualizerSettings>()->SaveConfig();
 	for (auto CurrentItem : TimelinesContainer->GetAllNodes())
 	{
 		CurrentItem->UpdateVisibility();

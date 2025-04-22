@@ -59,5 +59,7 @@ protected:
 	TSharedPtr<class SSearchBox> SearchBox;
 	TSharedPtr<class SComboButton> ClassesComboButton;
 
+	FDelegateHandle OnFiltersChangedDelegateHandle;
+
 	float AnimationOutlinerFillPercentage;
 };

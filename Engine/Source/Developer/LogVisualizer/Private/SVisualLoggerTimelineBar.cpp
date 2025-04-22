@@ -6,6 +6,7 @@
 #include "VisualLoggerDatabase.h"
 #include "LogVisualizerStyle.h"
 #include "LogVisualizerPublic.h"
+#include "LogVisualizerSettings.h"
 #include "VisualLoggerTimeSliderController.h"
 #include "Misc/OutputDeviceHelper.h"
 
@@ -64,8 +65,10 @@ FReply SVisualLoggerTimelineBar::OnMouseMove(const FGeometry& MyGeometry, const 
 	const int32 NewItemIndex = DBRow.GetClosestItem(ClosestMouseTime);
 	const auto& Items = DBRow.GetItems();
 
-	if (NewItemIndex != MouseMoveClosestItemIndex)
+	if (NewItemIndex != MouseMoveClosestItemIndex
+		|| bToolTipUpdateRequested)
 	{
+		bToolTipUpdateRequested = false;
 		MouseMoveClosestItemIndex = NewItemIndex;
 
 		FString TooltipBuilder;
@@ -75,17 +78,34 @@ FReply SVisualLoggerTimelineBar::OnMouseMove(const FGeometry& MyGeometry, const 
 			
 			TooltipBuilder = FString::Printf(TEXT("Time: %.2lf WorldTime: %.2lf"), CurrentEntry.TimeStamp, CurrentEntry.WorldTimeStamp);
 
+			int32 DebugShapesWithoutTextCount = 0;
 			for (const FVisualLogShapeElement& Shape : CurrentEntry.ElementsToDraw)
 			{
-				if (!Shape.Description.IsEmpty())
+				if (FVisualLoggerFilters::Get().ShouldDisplayCategory(Shape.Category, Shape.Verbosity))
 				{
-					TooltipBuilder += FString::Printf(TEXT("\n(shape) %s: %s"), ::ToString(Shape.Verbosity), *Shape.Description);
+					if (Shape.Description.IsEmpty())
+					{
+						DebugShapesWithoutTextCount++;
+					}
+					else
+					{
+						TooltipBuilder += FString::Printf(TEXT("\n(shape) %s[%s]: %s"), *Shape.Category.ToString(), ::ToString(Shape.Verbosity), *Shape.Description);
+					}
 				}
 			}
 
+			if (DebugShapesWithoutTextCount > 0)
+			{
+				TooltipBuilder += FString::Printf(TEXT("\n%d shape(s) without description"), DebugShapesWithoutTextCount);
+			}
+
+			const bool bSearchInsideLogs = GetDefault<ULogVisualizerSettings>()->bSearchInsideLogs;
 			for (const FVisualLogLine& Line : CurrentEntry.LogLines)
 			{
-				TooltipBuilder += FString::Printf(TEXT("\n(log) %s: %s"), ::ToString(Line.Verbosity), *Line.Line);
+				if (FVisualLoggerFilters::Get().ShouldDisplayLine(Line, bSearchInsideLogs))
+				{
+					TooltipBuilder += FString::Printf(TEXT("\n(log) %s: %s"), ::ToString(Line.Verbosity), *Line.Line);
+				}
 			}
 		}
 
@@ -121,6 +141,7 @@ FReply SVisualLoggerTimelineBar::OnMouseButtonDoubleClick(const FGeometry& MyGeo
 
 SVisualLoggerTimelineBar::~SVisualLoggerTimelineBar()
 {
+	FLogVisualizer::Get().GetEvents().OnFiltersChanged.Remove(OnFiltersChangedDelegateHandle);
 }
 
 void SVisualLoggerTimelineBar::Construct(const FArguments& InArgs, TSharedPtr<FVisualLoggerTimeSliderController> InTimeSliderController, TSharedPtr<SLogVisualizerTimeline> InTimelineOwner)
@@ -131,6 +152,12 @@ void SVisualLoggerTimelineBar::Construct(const FArguments& InArgs, TSharedPtr<FV
 	TRange<double> LocalViewRange = TimeSliderController->GetTimeSliderArgs().ViewRange.Get();
 
 	MouseMoveClosestItemIndex = INDEX_NONE;
+
+	// Listen for changes in filters to force refresh the tooltip text of the element closest to the current mouse position
+	OnFiltersChangedDelegateHandle = FLogVisualizer::Get().GetEvents().OnFiltersChanged.AddSPLambda(this, [&bToolTipUpdateRequested = bToolTipUpdateRequested]
+	{
+		bToolTipUpdateRequested = true;
+	});
 }
 
 FVector2D SVisualLoggerTimelineBar::ComputeDesiredSize(float) const
@@ -196,6 +223,7 @@ int32 SVisualLoggerTimelineBar::OnPaint(const FPaintArgs& Args, const FGeometry&
 		const double StartPos = (Entry.TimeStamp - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput - 2;
 		double EndPos = (Entry.TimeStamp - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput + 2;
 		int32 StartIndex = EntryIndex;
+		const bool bSearchInsideLogs = GetDefault<ULogVisualizerSettings>()->bSearchInsideLogs;
 		for (; StartIndex < Entries.Num(); ++StartIndex)
 		{
 			const FVisualLogEntry& CurrentEntry = Entries[StartIndex].Entry;
@@ -214,12 +242,16 @@ int32 SVisualLoggerTimelineBar::OnPaint(const FPaintArgs& Args, const FGeometry&
 			bool bAddedError = false;
 			for (const FVisualLogLine& CurrentLine : LogLines)
 			{
-				if (CurrentLine.Verbosity <= ELogVerbosity::Error && !bAddedError)
+				if (CurrentLine.Verbosity <= ELogVerbosity::Error
+					&& !bAddedError
+					&& FVisualLoggerFilters::Get().ShouldDisplayLine(CurrentLine, bSearchInsideLogs))
 				{
 					ErrorTimes.AddUnique(CurrentEntry.TimeStamp);
 					bAddedError = true;
 				}
-				else if (CurrentLine.Verbosity == ELogVerbosity::Warning && !bAddedWarning)
+				else if (CurrentLine.Verbosity == ELogVerbosity::Warning
+					&& !bAddedWarning
+					&& FVisualLoggerFilters::Get().ShouldDisplayLine(CurrentLine, bSearchInsideLogs))
 				{
 					WarningTimes.AddUnique(CurrentEntry.TimeStamp);
 					bAddedWarning = true;
@@ -255,48 +287,59 @@ int32 SVisualLoggerTimelineBar::OnPaint(const FPaintArgs& Args, const FGeometry&
 		EntryIndex = StartIndex;
 	}
 
-	if (WarningTimes.Num()) RetLayerId++;
-	for (auto CurrentTime : WarningTimes)
+	constexpr double NoSelectionTime = -1;
+	double SelectedTime = NoSelectionTime;
+	if (TimelineOwner.Pin()->IsSelected() && DBRow.GetCurrentItemIndex() != INDEX_NONE)
 	{
-		double LinePos = (CurrentTime - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput;
+		const  FVisualLogDevice::FVisualLogEntryItem& HighlightedItemEntry = DBRow.GetCurrentItem();
+		SelectedTime = HighlightedItemEntry.Entry.TimeStamp;
+	}
 
+	if (WarningTimes.Num())
+	{
+		RetLayerId++;
+	}
+
+	for (const double CurrentTime : WarningTimes)
+	{
+		const double LinePos = (CurrentTime - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput;
+		const float BoxWidth = SelectedTime == CurrentTime ? 10.f : 6.f;
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			RetLayerId,
 			AllottedGeometry.ToPaintGeometry(
-			FVector2f(6.f, AllottedGeometry.GetLocalSize().Y),
-			FSlateLayoutTransform(FVector2f(LinePos - 3.f, 0.0f))),
+			FVector2f(BoxWidth, AllottedGeometry.GetLocalSize().Y),
+			FSlateLayoutTransform(FVector2f(LinePos - (0.5f * BoxWidth), 0.0f))),
 			FillImage,
 			DrawEffects,
 			WarningTimeColor
 			);
 	}
 
-	if (ErrorTimes.Num()) RetLayerId++;
-	for (auto CurrentTime : ErrorTimes)
+	if (ErrorTimes.Num())
 	{
-		double LinePos = (CurrentTime - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput;
+		RetLayerId++;
+	}
 
+	for (const double CurrentTime : ErrorTimes)
+	{
+		const double LinePos = (CurrentTime - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput;
+		const float BoxWidth = SelectedTime == CurrentTime ? 10.f : 6.f;
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			RetLayerId,
 			AllottedGeometry.ToPaintGeometry(
-			FVector2f(6, AllottedGeometry.GetLocalSize().Y),
-			FSlateLayoutTransform(FVector2f(LinePos - 3, 0.0f))),
+			FVector2f(BoxWidth, AllottedGeometry.GetLocalSize().Y),
+			FSlateLayoutTransform(FVector2f(LinePos - (0.5f * BoxWidth), 0.0f))),
 			FillImage,
 			DrawEffects,
 			ErrorTimeColor
 			);
 	}
 
-	int32 BestItemIndex = DBRow.GetClosestItem(LocalScrubPosition);
-
-	if (TimelineOwner.Pin()->IsSelected() && DBRow.GetCurrentItemIndex() != INDEX_NONE)
+	if (SelectedTime != NoSelectionTime)
 	{
-		const auto &HighlightedItemEntry = DBRow.GetCurrentItem();
-		double CurrentTime = HighlightedItemEntry.Entry.TimeStamp;
-		double LinePos = (CurrentTime - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput;
-
+		const double LinePos = (SelectedTime - LocalViewRange.GetLowerBoundValue()) * PixelsPerInput;
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			++RetLayerId,

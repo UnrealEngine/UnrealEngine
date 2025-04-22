@@ -84,7 +84,7 @@ public:
 	FText GetFilterText() const
 	{
 		static FText NoText;
-		const bool bSearchInsideLogs = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->bSearchInsideLogs;
+		const bool bSearchInsideLogs = GetDefault<ULogVisualizerSettings>()->bSearchInsideLogs;
 		return bSearchInsideLogs ? FText::FromString(FVisualLoggerFilters::Get().GetSearchString()) : NoText;
 	}
 
@@ -169,13 +169,6 @@ TSharedRef<ITableRow> SVisualLoggerLogsList::LogEntryLinesGenerateRow(TSharedPtr
 	return SNew(SVisualLoggerTableRow, OwnerTable, Item);
 }
 
-FText SVisualLoggerLogsList::GetFilterText() const
-{
-	static FText NoText;
-	const bool bSearchInsideLogs = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->bSearchInsideLogs;
-	return bSearchInsideLogs ? FText::FromString(FVisualLoggerFilters::Get().GetSearchString()) : NoText;
-}
-
 void SVisualLoggerLogsList::OnFiltersSearchChanged(const FText& Filter)
 {
 	OnFiltersChanged();
@@ -255,13 +248,17 @@ void SVisualLoggerLogsList::GenerateLogs(const FVisualLogDevice::FVisualLogEntry
 {
 	TArray<FVisualLoggerCategoryVerbosityPair> OutCategories;
 	FVisualLoggerHelpers::GetCategories(LogEntry.Entry, OutCategories);
-	bool bHasValidCategory = false;
-	for (auto& CurrentCategory : OutCategories)
+	bool bHasDisplayedCategory = false;
+	for (const FVisualLoggerCategoryVerbosityPair& CurrentCategory : OutCategories)
 	{
-		bHasValidCategory |= FVisualLoggerFilters::Get().MatchCategoryFilters(CurrentCategory.CategoryName.ToString(), CurrentCategory.Verbosity);
+		if (FVisualLoggerFilters::Get().ShouldDisplayCategory(CurrentCategory.CategoryName, CurrentCategory.Verbosity))
+		{
+			bHasDisplayedCategory = true;
+			break;
+		}
 	}
 	
-	if (!bHasValidCategory)
+	if (!bHasDisplayedCategory)
 	{
 		return;
 	}
@@ -279,21 +276,10 @@ void SVisualLoggerLogsList::GenerateLogs(const FVisualLogDevice::FVisualLogEntry
 	}
 
 	const FVisualLogLine* LogLine = LogEntry.Entry.LogLines.GetData();
-	const bool bSearchInsideLogs = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->bSearchInsideLogs;
+	const bool bSearchInsideLogs = GetDefault<ULogVisualizerSettings>()->bSearchInsideLogs;
 	for (int LineIndex = 0; LineIndex < LogEntry.Entry.LogLines.Num(); ++LineIndex, ++LogLine)
 	{
-		bool bShowLine = FVisualLoggerFilters::Get().MatchCategoryFilters(LogLine->Category.ToString(), LogLine->Verbosity);
-		if (bSearchInsideLogs)
-		{
-			FString String = FVisualLoggerFilters::Get().GetSearchString();
-			if (String.Len() > 0)
-			{
-				bShowLine &= LogLine->Line.Find(String) != INDEX_NONE || LogLine->Category.ToString().Find(String) != INDEX_NONE;
-			}
-		}
-		
-
-		if (bShowLine)
+		if (FVisualLoggerFilters::Get().ShouldDisplayLine(*LogLine, bSearchInsideLogs))
 		{
 			FLogEntryItem EntryItem;
 			EntryItem.Category = LogLine->Category.ToString();
@@ -309,9 +295,7 @@ void SVisualLoggerLogsList::GenerateLogs(const FVisualLogDevice::FVisualLogEntry
 
 	for (auto& Event : LogEntry.Entry.Events)
 	{
-		bool bShowLine = FVisualLoggerFilters::Get().MatchCategoryFilters(Event.Name, Event.Verbosity);
-
-		if (bShowLine)
+		if (FVisualLoggerFilters::Get().ShouldDisplayCategoryByString(Event.Name, Event.Verbosity))
 		{
 			FLogEntryItem EntryItem;
 			EntryItem.Category = Event.Name;

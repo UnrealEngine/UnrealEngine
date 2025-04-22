@@ -53,9 +53,19 @@ public:
 	const FVisualLogDevice::FVisualLogEntryItem& GetCurrentItem() const;
 	int32 GetCurrentItemIndex() const { return CurrentItemIndex; }
 
+	bool IsRowVisible() const
+	{
+		return !bHiddenBySearchFilter
+			&& GetNumberOfHiddenItems() != GetItems().Num();
+	}
 	void SetItemVisibility(int32 ItemIndex, bool IsVisible);
 	bool IsItemVisible(int32 ItemIndex) const { return HiddenItems[ItemIndex] == false; }
 	int32 GetNumberOfHiddenItems() const { return NumHiddenItems; }
+	void SetHiddenBySearchFilter(const bool bInHiddenBySearchFilter)
+	{
+		bHiddenBySearchFilter = bInHiddenBySearchFilter;
+	}
+
 
 	int32 GetClosestItem(double Time) const;
 	int32 GetClosestItem(double Time, double ScrubTime) const;
@@ -70,6 +80,7 @@ protected:
 	TArray<FVisualLogDevice::FVisualLogEntryItem> Items;
 	TBitArray<> HiddenItems;
 	int32 NumHiddenItems = 0;
+	bool bHiddenBySearchFilter = false;
 };
 
 struct FVisualLoggerDatabase

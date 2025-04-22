@@ -65,17 +65,19 @@ bool SLogVisualizerTimeline::IsSelected() const
 
 void SLogVisualizerTimeline::UpdateVisibility()
 {
-	ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
+	const ULogVisualizerSettings* Settings = GetDefault<ULogVisualizerSettings>();
 
-	if (FVisualLoggerDatabase::Get().ContainsRowByName(GetName()))
+	const FName RowName = GetName();
+	if (FVisualLoggerDatabase::Get().ContainsRowByName(RowName))
 	{
-		FVisualLoggerDBRow& DataRow = FVisualLoggerDatabase::Get().GetRowByName(GetName());
+		FVisualLoggerDBRow& DataRow = FVisualLoggerDatabase::Get().GetRowByName(RowName);
 		const TArray<FVisualLogDevice::FVisualLogEntryItem>& Entries = DataRow.GetItems();
 
 		const bool bJustIgnore = Settings->bIgnoreTrivialLogs && Entries.Num() <= Settings->TrivialLogsThreshold;
 		const bool bVisibleByOwnerClasses = FVisualLoggerFilters::Get().MatchObjectName(OwnerClassName.ToString());
-		const bool bIsCollapsed = bJustIgnore || DataRow.GetNumberOfHiddenItems() == Entries.Num() || (SearchFilter.Len() > 0 && OwnerName.ToString().Find(SearchFilter) == INDEX_NONE);
-
+		const bool bHiddenBySearchFilter = (SearchFilter.Len() > 0 && OwnerName.ToString().Find(SearchFilter) == INDEX_NONE);
+		const bool bIsCollapsed = bJustIgnore || DataRow.GetNumberOfHiddenItems() == Entries.Num() || bHiddenBySearchFilter;
+		DataRow.SetHiddenBySearchFilter(bHiddenBySearchFilter);
 		const bool bIsHidden = bIsCollapsed || !bVisibleByOwnerClasses;
 		SetVisibility(bIsHidden ? EVisibility::Collapsed : EVisibility::Visible);
 		if (bIsCollapsed)
@@ -83,12 +85,12 @@ void SLogVisualizerTimeline::UpdateVisibility()
 			Owner->SetSelectionState(SharedThis(this), false, false);
 		}
 
-		FVisualLoggerDatabase::Get().SetRowVisibility(GetName(), !bIsHidden);
+		FVisualLoggerDatabase::Get().SetRowVisibility(RowName, !bIsHidden);
 	}
 	else
 	{
 		Owner->SetSelectionState(SharedThis(this), false, false);
-		FVisualLoggerDatabase::Get().SetRowVisibility(GetName(), false);
+		FVisualLoggerDatabase::Get().SetRowVisibility(RowName, false);
 	}
 }
 
@@ -121,15 +123,7 @@ const TArray<FVisualLogDevice::FVisualLogEntryItem>& SLogVisualizerTimeline::Get
 
 void SLogVisualizerTimeline::AddEntry(const FVisualLogDevice::FVisualLogEntryItem& Entry) 
 { 
-	//Entries.Add(Entry); 
-
-	ULogVisualizerSettings* Settings = ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>();
-	
-	FVisualLoggerDBRow& DataRow = FVisualLoggerDatabase::Get().GetRowByName(GetName());
-	const TArray<FVisualLogDevice::FVisualLogEntryItem>& Entries = DataRow.GetItems();
-
 	UpdateVisibility();
-
 }
 
 void SLogVisualizerTimeline::Construct(const FArguments& InArgs, TSharedPtr<FVisualLoggerTimeSliderController> InTimeSliderController, TSharedPtr<SVisualLoggerTimelinesContainer> InContainer, 
@@ -205,14 +199,14 @@ void SLogVisualizerTimeline::Construct(const FArguments& InArgs, TSharedPtr<FVis
 			]
 		];
 
-	ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->OnSettingChanged().AddRaw(this, &SLogVisualizerTimeline::HandleLogVisualizerSettingChanged);
+	GetMutableDefault<ULogVisualizerSettings>()->OnSettingChanged().AddRaw(this, &SLogVisualizerTimeline::HandleLogVisualizerSettingChanged);
 	FVisualLoggerDatabase::Get().GetEvents().OnNewItem.AddRaw(this, &SLogVisualizerTimeline::OnNewItemHandler);
 	FVisualLoggerDatabase::Get().GetEvents().OnRowSelectionChanged.AddRaw(this, &SLogVisualizerTimeline::OnRowSelectionChanged);
 }
 
 SLogVisualizerTimeline::~SLogVisualizerTimeline()
 {
-	ULogVisualizerSettings::StaticClass()->GetDefaultObject<ULogVisualizerSettings>()->OnSettingChanged().RemoveAll(this);
+	GetMutableDefault<ULogVisualizerSettings>()->OnSettingChanged().RemoveAll(this);
 	FVisualLoggerDatabase::Get().GetEvents().OnNewItem.RemoveAll(this);
 	FVisualLoggerDatabase::Get().GetEvents().OnRowSelectionChanged.RemoveAll(this);
 }

@@ -481,5 +481,5 @@ AActor* FVisualLoggerEditorInterface::GetHelperActor(UWorld* InWorld) const
 
 bool FVisualLoggerEditorInterface::MatchCategoryFilters(const FString& String, ELogVerbosity::Type Verbosity)
 {
-	return FVisualLoggerFilters::Get().MatchCategoryFilters(String, Verbosity);
+	return FVisualLoggerFilters::Get().ShouldDisplayCategoryByString(String, Verbosity);
 }

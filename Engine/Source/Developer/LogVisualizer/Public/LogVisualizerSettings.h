@@ -5,9 +5,12 @@ GameplayDebuggerSettings.h: Declares the UGameplayDebuggerSettings class.
 =============================================================================*/
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "VisualLogger/VisualLoggerTypes.h"
 #include "LogVisualizerSettings.generated.h"
 
 struct FVisualLoggerDBRow;
@@ -73,12 +76,50 @@ struct FVisualLoggerFilters : public FVisualLoggerFiltersData
 	void Reset();
 	void InitWith(const FVisualLoggerFiltersData& NewFiltersData);
 
-	/** @return whether given String represents a log category we allow to be displayed at given Verbosity  */
-	bool MatchCategoryFilters(FString String, ELogVerbosity::Type Verbosity = ELogVerbosity::All);
+	/** @return whether given log line should be displayed */
+	bool ShouldDisplayLine(const FVisualLogLine& Line, const bool bSearchInsideLogs) const;
 
-	bool MatchSearchString(FString String) { return SearchBoxFilter.Equals(String, ESearchCase::IgnoreCase); }
-	void SetSearchString(FString InString) { SearchBoxFilter = InString; }
-	FString GetSearchString() { return SearchBoxFilter; }
+	/**
+	 * This is the preferred version to determine if a category should be displayed base on its name.
+	 * @return whether given category name represents a log category we allow to be displayed at given Verbosity
+	 */
+	bool ShouldDisplayCategory(FName Name, ELogVerbosity::Type Verbosity = ELogVerbosity::All) const;
+
+	/**
+	 * @return whether given String represents a log category we allow to be displayed at given Verbosity
+	 * @note this function relies on case-insensitive string comparison and is slower than the FName based version
+	 * that should be used when the category name is directly accessible.
+	 * @see ShouldDisplayCategory
+	 */
+	bool ShouldDisplayCategoryByString(FStringView String, ELogVerbosity::Type Verbosity = ELogVerbosity::All) const;
+
+	UE_DEPRECATED(5.6, "Use ShouldDisplayCategoryVerbosity instead")
+	bool MatchCategoryFilters(FString String, const ELogVerbosity::Type Verbosity = ELogVerbosity::All)
+	{
+		return ShouldDisplayCategoryByString(String, Verbosity);
+	}
+
+	/** @return whether given String is a case-insensitive match to the active search filter */
+	bool IsStringMatchingSearchFilter(const FStringView String) const
+	{
+		return SearchBoxFilter.Equals(String.GetData(), ESearchCase::IgnoreCase);
+	}
+
+	UE_DEPRECATED(5.6, "Use IsStringMatchingSearchFilter instead")
+	bool MatchSearchString(FString String)
+	{
+		return IsStringMatchingSearchFilter(String);
+	}
+
+	void SetSearchString(FString InString)
+	{
+		SearchBoxFilter = MoveTemp(InString);
+	}
+
+	FString GetSearchString() const
+	{
+		return SearchBoxFilter;
+	}
 
 	void AddCategory(FString InName, ELogVerbosity::Type InVerbosity);
 	void RemoveCategory(FString InName);
@@ -115,7 +156,10 @@ class LOGVISUALIZER_API ULogVisualizerSettings : public UObject
 
 public:
 	DECLARE_EVENT_OneParam(ULogVisualizerSettings, FSettingChangedEvent, FName /*PropertyName*/);
-	FSettingChangedEvent& OnSettingChanged() { return SettingChangedEvent; }
+	FSettingChangedEvent& OnSettingChanged()
+	{
+		return SettingChangedEvent;
+	}
 
 	/**Whether to show trivial logs, i.e. the ones with only one entry.*/
 	UPROPERTY(EditAnywhere, config, Category = "VisualLogger")
