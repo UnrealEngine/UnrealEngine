@@ -363,8 +363,6 @@ namespace UE::Slate::PrioritizedWrapBox
 									{
 										NextLineBlocks.Emplace(BlockCopy);
 									}
-
-									NextLineBlocks.Emplace(BlockCopy);
 								}
 							}
 						}
