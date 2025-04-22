@@ -61,7 +61,7 @@ protect /Binaries/IOS/
 # Binaries/TVOS
 protect /Binaries/TVOS/
 
-# Binaries/ThirdParty, just DotNet and VisualStudio required to run UnrealBuildTool, and libtbb used by UHT
+# Binaries/ThirdParty, just DotNet and VisualStudio required to run UnrealBuildTool
 + /Binaries/ThirdParty/
 + /Binaries/ThirdParty/DotNet/
 + /Binaries/ThirdParty/DotNet/6.0.302/
@@ -74,11 +74,6 @@ protect /Binaries/TVOS/
 + /Binaries/ThirdParty/VisualStudio/
 + /Binaries/ThirdParty/VisualStudio/**
 + /Binaries/ThirdParty/fastJSON/***
-+ /Binaries/ThirdParty/Intel/
-+ /Binaries/ThirdParty/Intel/TBB/
-+ /Binaries/ThirdParty/Intel/TBB/Mac/
-+ /Binaries/ThirdParty/Intel/TBB/Mac/libtbb.dylib
-+ /Binaries/ThirdParty/Intel/TBB/Mac/libtbbmalloc.dylib
 + /Binaries/ThirdParty/Python3/
 + /Binaries/ThirdParty/Python3/Mac/
 + /Binaries/ThirdParty/Python3/Mac/lib/
