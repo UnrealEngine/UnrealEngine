@@ -221,7 +221,8 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 				Player->Play();
 				Brush = MakeShared<FSlateImageBrush>(MediaTexture, FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y));
 
-				SampleCache = FTextureSampleCache(MediaTexture);
+				// We can't know the pixel format of the media texture at this point.
+				SampleCache = FTextureSampleCache(MediaTexture, PF_Unknown);
 			}
 		}
 	}
@@ -252,6 +253,11 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaSourceImageViewer::CreateLibraryItem()
 
 TOptional<TVariant<FColor, FLinearColor>> FMediaSourceImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	if (!SampleCache.IsValid())
+	{
+		return {};
+	}
+	
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
 		SampleCache.Invalidate();

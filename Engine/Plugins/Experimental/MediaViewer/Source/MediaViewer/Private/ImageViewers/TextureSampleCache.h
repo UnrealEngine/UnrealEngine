@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Templates/SharedPointer.h"
+
 #include "Math/Color.h"
 #include "Math/IntPoint.h"
 #include "Misc/NotNull.h"
@@ -9,15 +11,20 @@
 #include "Misc/Timespan.h"
 
 class UTexture;
+enum EPixelFormat : uint8;
 
 namespace UE::MediaViewer::Private
 {
+
+class FTextureMipCache;
 
 class FTextureSampleCache
 {
 public:
 	FTextureSampleCache();
-	FTextureSampleCache(TNotNull<UTexture*> InTexture);
+	FTextureSampleCache(TNotNull<UTexture*> InTexture, EPixelFormat InPixelFormat);
+
+	bool IsValid() const;
 
 	const FLinearColor* GetPixelColor(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime = {});
 
@@ -34,8 +41,14 @@ protected:
 	};
 
 	UTexture* Texture = nullptr;
+	EPixelFormat PixelFormat;
 	bool bDirty = true;
 	TOptional<FPixelColorSample> PixelColorSample;
+	TSharedPtr<FTextureMipCache> MipCache;
+
+	void SetPixelColor_RHI(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime);
+
+	void SetPixelColor_Mip(const FIntPoint& InPixelCoordinates, const TOptional<FTimespan>& InTime);
 };
 
 } // UE::MediaViewer::Private

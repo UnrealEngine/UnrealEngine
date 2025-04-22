@@ -20,6 +20,7 @@ namespace UE::MediaViewer::Private
 FViewportImageViewer::FViewportImageViewer(const FMediaImageViewerInfo& InImageInfo)
 	: FMediaImageViewer(InImageInfo)
 {
+	DrawEffects |= ESlateDrawEffect::InvertAlpha | ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
 }
 
 FViewportImageViewer::~FViewportImageViewer()
@@ -33,6 +34,11 @@ bool FViewportImageViewer::IsValid() const
 
 TOptional<TVariant<FColor, FLinearColor>> FViewportImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	if (!SampleCache.IsValid())
+	{
+		return {};
+	}
+
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
 		SampleCache.Invalidate();
@@ -104,7 +110,7 @@ void FViewportImageViewer::CreateBrush()
 
 	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
 
-	SampleCache = FTextureSampleCache(RenderTarget);
+	SampleCache = FTextureSampleCache(RenderTarget, RenderTarget->GetFormat());
 }
 
 void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotNull<UTextureRenderTarget2D*> InRenderTarget, 
@@ -169,7 +175,10 @@ void FViewportImageViewer::RenderViewport()
 
 	RenderViewport(TNotNull<FViewport*>(Viewport), TNotNull<UTextureRenderTarget2D*>(ViweportSettings.RenderTarget));
 
-	SampleCache.MarkDirty();
+	if (SampleCache.IsValid())
+	{
+		SampleCache.MarkDirty();
+	}
 }
 
 } // UE::MediaViewer::Private

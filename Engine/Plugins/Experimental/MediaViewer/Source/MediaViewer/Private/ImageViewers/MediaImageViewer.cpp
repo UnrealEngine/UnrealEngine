@@ -167,13 +167,6 @@ void FMediaImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const 
 		return;
 	}
 
-	ESlateDrawEffect DrawEffects = ESlateDrawEffect::NoPixelSnapping;
-	
-	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Brush->GetResourceObject()))
-	{
-		DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
-	}
-
 	FSlateDrawElement::MakeBox(
 		InPaintParams.DrawElements,
 		InPaintParams.LayerId,

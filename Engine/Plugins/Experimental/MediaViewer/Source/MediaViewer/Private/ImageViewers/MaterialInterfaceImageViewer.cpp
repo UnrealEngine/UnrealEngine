@@ -214,6 +214,8 @@ FMaterialInterfaceImageViewer::FMaterialInterfaceImageViewer(const FGuid& InId, 
 		FText::FromName(InMaterialInterface->GetFName())
 	})
 {
+	DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
+
 	MaterialSettings.MaterialInterface = InMaterialInterface;
 
 	CreateBrush();
@@ -249,6 +251,11 @@ TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::CreateLibrary
 
 TOptional<TVariant<FColor, FLinearColor>> FMaterialInterfaceImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	if (!SampleCache.IsValid())
+	{
+		return {};
+	}
+
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
 		SampleCache.Invalidate();
@@ -322,9 +329,9 @@ void FMaterialInterfaceImageViewer::CreateBrush()
 	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::RenderMaterial(MaterialSettings.MaterialInterface);
 	MaterialSettings.RenderTarget = RenderTarget;
 
-	SampleCache = FTextureSampleCache(RenderTarget);
+	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y));
 
-	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+	SampleCache = FTextureSampleCache(RenderTarget, RenderTarget->GetFormat());
 }
 
 void FMaterialInterfaceImageViewer::RenderMaterial()
@@ -332,7 +339,11 @@ void FMaterialInterfaceImageViewer::RenderMaterial()
 	if (::IsValid(MaterialSettings.MaterialInterface) && ::IsValid(MaterialSettings.RenderTarget))
 	{
 		FMediaViewerUtils::RenderMaterial(MaterialSettings.MaterialInterface, MaterialSettings.RenderTarget);
-		SampleCache.MarkDirty();
+
+		if (SampleCache.IsValid())
+		{
+			SampleCache.MarkDirty();
+		}
 	}
 }
 

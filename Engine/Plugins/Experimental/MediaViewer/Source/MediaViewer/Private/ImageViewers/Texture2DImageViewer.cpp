@@ -197,7 +197,7 @@ FTexture2DImageViewer::FTexture2DImageViewer(const FGuid& InId, TNotNull<UTextur
 		InTexture->GetPlatformData()->Mips.Num(),
 		FText::FromName(InTexture->GetFName())
 	})
-	, SampleCache(InTexture)
+	, SampleCache(InTexture, InTexture->GetPixelFormat())
 {
 	TextureSettings.Texture = InTexture;
 
@@ -227,6 +227,11 @@ TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::CreateLibraryItem() c
 
 TOptional<TVariant<FColor, FLinearColor>> FTexture2DImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	if (!SampleCache.IsValid())
+	{
+		return {};
+	}
+
 	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
 	{
 		return {};

@@ -15,6 +15,7 @@
 #include "MediaViewer.h"
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
+#include "Rendering/RenderingCommon.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/StructOnScope.h"
 
@@ -283,6 +284,7 @@ protected:
 	FMediaImagePaintSettings PaintSettings;
 	FSlateImageBrush BackgroundImageBrush;
 	TSharedPtr<FSlateBrush> Brush;
+	ESlateDrawEffect DrawEffects = ESlateDrawEffect::NoPixelSnapping;
 
 	FSlateClippingZone CreateSlateClippingZone(const FGeometry& InGeometry, const FVector2D& InViewerSize,
 		const FVector2D& InViewerPosition, EOrientation InOrientation, const FFloatRange& InUVRange) const;

@@ -182,7 +182,8 @@ FMediaTextureImageViewer::FMediaTextureImageViewer(const FGuid& InId, TNotNull<U
 		FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y)
 	);
 
-	SampleCache = FTextureSampleCache(InMediaTexture);
+	// We can't know the pixel format of the media texture at this point.
+	SampleCache = FTextureSampleCache(InMediaTexture, PF_Unknown);
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::CreateLibraryItem() const
@@ -205,6 +206,11 @@ TSharedPtr<FMediaViewerLibraryItem> FMediaTextureImageViewer::CreateLibraryItem(
 
 TOptional<TVariant<FColor, FLinearColor>> FMediaTextureImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	if (!SampleCache.IsValid())
+	{
+		return {};
+	}
+
 	// Always mark the sample cache dirty. We have no control over the state of the media texture.
 	SampleCache.MarkDirty();
 

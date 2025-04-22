@@ -167,6 +167,8 @@ FTextureRenderTarget2DImageViewer::FTextureRenderTarget2DImageViewer(const FGuid
 		FText::FromName(InRenderTarget->GetFName())
 	})
 {
+	DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
+
 	RenderTargetSettings.RenderTarget = InRenderTarget;
 
 	Brush = MakeShared<FSlateImageBrush>(
@@ -174,7 +176,7 @@ FTextureRenderTarget2DImageViewer::FTextureRenderTarget2DImageViewer(const FGuid
 		FVector2D(InRenderTarget->GetSurfaceWidth(), InRenderTarget->GetSurfaceHeight())
 	);
 	
-	SampleCache = FTextureSampleCache(InRenderTarget);
+	SampleCache = FTextureSampleCache(InRenderTarget, InRenderTarget->GetFormat());
 }
 
 TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::CreateLibraryItem() const
@@ -197,6 +199,11 @@ TSharedPtr<FMediaViewerLibraryItem> FTextureRenderTarget2DImageViewer::CreateLib
 
 TOptional<TVariant<FColor, FLinearColor>> FTextureRenderTarget2DImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
 {
+	if (!SampleCache.IsValid())
+	{
+		return {};
+	}
+
 	// Always mark the sample cache dirty. We have no control over the state of the media texture.
 	SampleCache.MarkDirty();
 
