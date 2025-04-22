@@ -52,6 +52,13 @@ public:
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::BuildCollection,);
 
 	/**
+	 * Utility to check if the pipeline has valid properties to build and unpack a collection
+	 * Gives the opportunity for backwards compatibility checks and user prompts before even attempting to unpack
+	 */
+	virtual bool CanBuild() const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::CanBuild, return true;);
+
+	/**
 	 * IMPORTANT: Don't call this directly. Call UnpackAssets on the Collection.
 	 * 
 	 * Builds the Collection if necessary and then moves any internal assets such as meshes and 

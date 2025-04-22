@@ -5,6 +5,7 @@
 #include "MetaHumanTypesEditor.h"
 
 #include "Containers/UnrealString.h"
+#include "Misc/NotNull.h"
 
 enum class EMetaHumanQualityLevel : uint8;
 class FZipArchiveReader;
@@ -34,6 +35,8 @@ public:
 
 	EMetaHumanQualityLevel GetQualityLevel() const;
 
+	FString GetCommonAssetPath() const;
+
 	// Finds MetaHumans in the destination of a given import
 	static TArray<FInstalledMetaHuman> GetInstalledMetaHumans(const FString& CharactersFolder, const FString& CommonAssetsFolder);
 
@@ -58,5 +61,9 @@ public:
 	static void METAHUMANSDKEDITOR_API OverrideVersionServiceUrl(const FString& BaseUrl);
 	// Returns a list of all MetaHumans in the project
 	static TArray<FInstalledMetaHuman> METAHUMANSDKEDITOR_API GetInstalledMetaHumans();
+
+	// Copy the MetaHuman version metadata from the Source Object to the Destination Object
+	static void METAHUMANSDKEDITOR_API CopyVersionMetadata(TNotNull<class UObject*> InSourceObject, TNotNull<class UObject*> InDestObject);
 };
-}
+
+} // namespace UE::MetaHuman

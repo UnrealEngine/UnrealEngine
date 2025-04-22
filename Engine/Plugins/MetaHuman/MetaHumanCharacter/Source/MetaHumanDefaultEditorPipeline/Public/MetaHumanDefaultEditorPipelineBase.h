@@ -21,6 +21,11 @@ class ITargetPlatform;
 class UMetaHumanCharacterEditorPipelineSpecification;
 class UMetaHumanCharacterInstance;
 
+namespace UE::MetaHuman
+{
+	struct FMetaHumanAssetVersion;
+}
+
 USTRUCT()
 struct FMetaHumanInputTextureProperties
 {
@@ -301,6 +306,8 @@ public:
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const override;
 
+	virtual bool CanBuild() const override;
+
 	virtual void UnpackCollectionAssets(
 		TNotNull<UMetaHumanCollection*> Collection,
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,
@@ -436,6 +443,8 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
+
+	UE::MetaHuman::FMetaHumanAssetVersion GetActorBlueprintVersion() const;
 
 private:
 

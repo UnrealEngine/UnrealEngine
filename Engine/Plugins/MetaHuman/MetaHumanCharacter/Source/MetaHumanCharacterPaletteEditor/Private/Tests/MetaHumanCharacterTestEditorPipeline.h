@@ -27,6 +27,8 @@ public:
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const override;
 
+	virtual bool CanBuild() const override;
+
 	virtual void UnpackCollectionAssets(
 		TNotNull<UMetaHumanCollection*> CharacterPalette,
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,

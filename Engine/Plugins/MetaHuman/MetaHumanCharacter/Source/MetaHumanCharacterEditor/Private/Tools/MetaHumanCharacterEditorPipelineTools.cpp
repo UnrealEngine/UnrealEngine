@@ -233,10 +233,13 @@ void UMetaHumanCharacterEditorPipelineTool::Build() const
 		}
 		else if (TObjectPtr<UMetaHumanCollectionPipeline> SelectedPipeline = PropertyObject->GetSelectedPipeline())
 		{
-			FMetaHumanCharacterEditorBuildParameters BuildParams = PropertyObject->InitParametersForCollectionPipeline();
-			BuildParams.PipelineOverride = SelectedPipeline;
+			if (SelectedPipeline->GetEditorPipeline()->CanBuild())
+			{
+				FMetaHumanCharacterEditorBuildParameters BuildParams = PropertyObject->InitParametersForCollectionPipeline();
+				BuildParams.PipelineOverride = SelectedPipeline;
 
-			FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(Character, BuildParams);
+				FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(Character, BuildParams);
+			}
 		}
 	}
 }

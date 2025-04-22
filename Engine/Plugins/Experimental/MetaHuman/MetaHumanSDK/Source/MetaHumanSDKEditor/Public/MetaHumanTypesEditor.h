@@ -87,12 +87,12 @@ struct METAHUMANSDKEDITOR_API FMetaHumanVersion
 	explicit FMetaHumanVersion(const int Major, const int Minor, const int Revision);
 
 	// Comparison operators
-	friend bool operator <(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
-	friend bool operator >(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
-	friend bool operator <=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
-	friend bool operator >=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
-	friend bool operator ==(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
-	friend bool operator !=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator <(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator >(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator <=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator >=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator ==(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
+	friend METAHUMANSDKEDITOR_API bool operator !=(const FMetaHumanVersion& Left, const FMetaHumanVersion& Right);
 
 	// Hash function
 	friend uint32 GetTypeHash(FMetaHumanVersion Version);
@@ -166,5 +166,42 @@ private:
 	FString CommonPath;
 	FString Name;
 	FMetaHumanVersion Version;
+};
+
+/*
+ * Represents the Asset Version stored in MetaData on MetaHuman assets. Major version changes imply breaking changes.
+ */
+struct METAHUMANSDKEDITOR_API FMetaHumanAssetVersion
+{
+	int32 Major;
+	int32 Minor;
+
+	friend bool operator <(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+	{
+		return Left.Major < Right.Major || (Left.Major == Right.Major && Left.Minor < Right.Minor);
+	}
+	friend bool operator>(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return Right < Left; }
+	friend bool operator<=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left > Right); }
+	friend bool operator>=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left < Right); }
+
+	friend bool operator ==(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right)
+	{
+		return Right.Major == Left.Major && Right.Minor == Left.Minor;
+	}
+
+	friend bool operator!=(const FMetaHumanAssetVersion& Left, const FMetaHumanAssetVersion& Right) { return !(Left == Right); }
+
+	static FMetaHumanAssetVersion FromString(const FString& String)
+	{
+		FString MajorPart;
+		FString MinorPart;
+		String.Split(TEXT("."), &MajorPart, &MinorPart);
+		return FMetaHumanAssetVersion{ FCString::Atoi(*MajorPart), FCString::Atoi(*MinorPart) };
+	}
+
+	FString AsString() const
+	{
+		return FString::Format(TEXT("{0}.{1}"), { Major, Minor });
+	}
 };
 }

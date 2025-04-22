@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanDefaultPipelineLegacy.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
 #include "BlueprintCompilationManager.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -77,7 +78,15 @@ UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FSt
 			const FString BlueprintShortName = FPackageName::GetShortName(InBlueprintPath);
 			UBlueprint* SourceBlueprint = Cast<UBlueprint>(TemplateClass->ClassGeneratedBy);
 
-			return Cast<UBlueprint>(DuplicateObject(SourceBlueprint, BPPackage, FName(BlueprintShortName)));
+			UBlueprint* TargetBlueprint = Cast<UBlueprint>(DuplicateObject(SourceBlueprint, BPPackage, FName(BlueprintShortName)));
+
+			// Copy the metadata
+			if (TargetBlueprint)
+			{
+				UE::MetaHuman::FMetaHumanProjectUtilities::CopyVersionMetadata(SourceBlueprint, TargetBlueprint);
+			}
+
+			return TargetBlueprint;
 		});
 }
 

@@ -21,6 +21,11 @@ void UMetaHumanCharacterTestEditorPipeline::BuildCollection(
 	unimplemented();
 }
 
+bool UMetaHumanCharacterTestEditorPipeline::CanBuild() const
+{
+	return true;
+}
+
 void UMetaHumanCharacterTestEditorPipeline::UnpackCollectionAssets(
 	TNotNull<UMetaHumanCollection*> Collection, 
 	FMetaHumanCollectionBuiltData& CollectionBuiltData,

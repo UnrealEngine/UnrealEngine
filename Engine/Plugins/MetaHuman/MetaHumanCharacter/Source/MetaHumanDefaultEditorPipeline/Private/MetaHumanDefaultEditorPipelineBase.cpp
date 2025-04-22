@@ -15,6 +15,8 @@
 #include "MetaHumanDefaultPipelineBase.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "ProjectUtilities/MetaHumanProjectUtilities.h"
+#include "MetaHumanTypesEditor.h"
 
 #include "ChaosClothAsset/ClothAssetBase.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
@@ -48,6 +50,7 @@
 #include "BlueprintCompilationManager.h"
 #include "AssetToolsModule.h"
 #include "ObjectTools.h"
+#include "Misc/MessageDialog.h"
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
@@ -393,6 +396,72 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	}
 
 	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuiltData);
+}
+
+bool UMetaHumanDefaultEditorPipelineBase::CanBuild() const
+{
+	using namespace UE::MetaHuman;
+
+	// Check if the pipeline is about to overwrite pre 5.6 MH Common assets
+	if (bCopyCommonAssets)
+	{
+		// Get all MetaHumans installed in the pre 5.6 default folders
+		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();
+		if (!DefaultInstalledMetaHumans.IsEmpty())
+		{
+			const FName VersionTag("MHAssetVersion");
+			const FMetaHumanAssetVersion CurrentMetaHumanBPVersion = GetActorBlueprintVersion();
+
+			// Find any pre 5.6 MHs
+			TArray<FInstalledMetaHuman> OldMetaHumans;
+			for (const FInstalledMetaHuman& InstalledMH : DefaultInstalledMetaHumans)
+			{
+				if (const UObject* Asset = LoadObject<UObject>(nullptr, *InstalledMH.GetRootAsset()))
+				{
+					if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(Asset))
+					{
+						if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
+						{
+							FMetaHumanAssetVersion AssetMetaHumanVersion = FMetaHumanAssetVersion::FromString(*AssetMetaHumanVersionStr);
+							if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
+							{
+								OldMetaHumans.Add(InstalledMH);
+							}
+
+						}
+					}
+				}
+			}
+
+			if (!OldMetaHumans.IsEmpty())
+			{
+				FString OldMetaHumansList;
+				for (const FInstalledMetaHuman& OldMetaHuman : OldMetaHumans)
+				{
+					if (OldMetaHuman.GetCommonAssetPath() == CommonAssetsPath.Path)
+					{
+						OldMetaHumansList += OldMetaHuman.GetRootPackage().ToString() + TEXT("\n");
+					}
+				}
+
+				if (!OldMetaHumansList.IsEmpty())
+				{
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("OldMetaHumansList"), FText::FromString(OldMetaHumansList));
+					const FText Message = FText::Format(
+						LOCTEXT("OldMetaHumanCommonAssetsWarning", "The assembly is about to write over MetaHuman Common assets which have been imported to the project using Quixel Bridge. "
+							"Continuing may break functionality on these existing MetaHumans. Do you wish to continue?\n\n{OldMetaHumansList}"),
+						Args
+					);
+
+					const EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
+					return Result == EAppReturnType::Ok;
+				}
+			}
+		}
+	}
+
+	return true;
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UObject*> OuterForGeneratedAssets)  const
@@ -1322,6 +1391,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		const bool bExportAll = false;
 		UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(TextureGraphInstance, bOverwriteTextures, bSave, bExportAll);
 		Task->ActivateBlocking(nullptr);
+		Task->MarkAsGarbage();
 	}
 
 	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("AssigningGeneratedTextures", "Assigning baked textures"));
@@ -1425,6 +1495,35 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 
 	if (GeneratedBP)
 	{
+		// Check BP MH version
+		if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(GeneratedBP))
+		{
+			const FName VersionTag("MHAssetVersion");
+			if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
+			{
+				const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion = GetActorBlueprintVersion();
+				UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion = UE::MetaHuman::FMetaHumanAssetVersion::FromString(*AssetMetaHumanVersionStr);
+				if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
+				{
+					FFormatNamedArguments Args;
+					Args.Add(TEXT("AssetPath"), FText::FromString(AssetPath));
+					Args.Add(TEXT("AssetMetaHumanVersion"), FText::FromString(*AssetMetaHumanVersionStr));
+					const FText Message = FText::Format(
+						LOCTEXT("AssemblyOldBPOverwriteWarning", "The assembly is about to write over a MetaHuman Actor Blueprint imported with Quixel Bridge. "
+																 "Continuing may break functionality on this MetaHuman. Do you wish to continue?\n\n"
+																"{AssetPath} - Version: {AssetMetaHumanVersion}"),
+						Args
+					);
+
+					EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
+					if (Result == EAppReturnType::Cancel)
+					{
+						return nullptr;
+					}
+				}
+			}
+		}
+
 		if (!CanReuseBlueprintFunc(GeneratedBP))
 		{
 			FFormatNamedArguments FormatArguments;
@@ -1513,6 +1612,18 @@ bool UMetaHumanDefaultEditorPipelineBase::IsAssetSupported(UObject* InObject) co
 
 void UMetaHumanDefaultEditorPipelineBase::OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const
 {
+}
+
+UE::MetaHuman::FMetaHumanAssetVersion UMetaHumanDefaultEditorPipelineBase::GetActorBlueprintVersion() const
+{
+	// TODO: get this from the referenced BP asset user data
+	const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion
+	{
+		.Major = 2,
+		.Minor = 0 
+	};
+
+	return CurrentMetaHumanBPVersion;
 }
 
 void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const UMetaHumanCollection*> InCollection) const
@@ -1617,37 +1728,34 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCha
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
 	// Collect all dependencies recursively
-	TArray<UObject*> DependenciesStack = CollectedDependencies.Array();
+	TArray<UObject*> DependenciesStack = CollectedDependencies.Array(); 
 	while (!DependenciesStack.IsEmpty())
 	{
 		UObject* Object = DependenciesStack.Pop();
 
 		TArray<FAssetIdentifier> AssetDependencyIdentifiers;
-		AssetRegistry.GetDependencies(Object->GetPackage()->GetFName(), AssetDependencyIdentifiers);
+		AssetRegistry.GetDependencies(Object->GetPackage()->GetFName(), AssetDependencyIdentifiers, UE::AssetRegistry::EDependencyCategory::Package);
 
 		for (const FAssetIdentifier& AssetDependencyIdentifier : AssetDependencyIdentifiers)
 		{
-			if (AssetDependencyIdentifier.IsPackage())
+			TArray<FAssetData> AssetsInPackage;
+			AssetRegistry.GetAssetsByPackageName(AssetDependencyIdentifier.PackageName, AssetsInPackage);
+
+			if (!AssetsInPackage.IsEmpty())
 			{
-				TArray<FAssetData> AssetsInPackage;
-				AssetRegistry.GetAssetsByPackageName(AssetDependencyIdentifier.PackageName, AssetsInPackage);
+				const FAssetData& PrimaryAssetData = AssetsInPackage[0];
 
-				if (!AssetsInPackage.IsEmpty())
+				const FName PackageRoot = FPackageName::GetPackageMountPoint(PrimaryAssetData.PackageName.ToString());
+
+				// Skip dependencies that are not in the plugin
+				if (PackageRoot == UE_PLUGIN_NAME)
 				{
-					const FAssetData& PrimaryAssetData = AssetsInPackage[0];
-
-					const FName PackageRoot = FPackageName::GetPackageMountPoint(PrimaryAssetData.PackageName.ToString());
-
-					// Skip dependencies that are not in the plugin
-					if (PackageRoot == UE_PLUGIN_NAME)
+					if (UObject* DependencyAsset = PrimaryAssetData.GetAsset())
 					{
-						if (UObject* DependencyAsset = PrimaryAssetData.GetAsset())
+						if (DependencyAsset->IsAsset() && !CollectedDependencies.Contains(DependencyAsset))
 						{
-							if (DependencyAsset->IsAsset() && !CollectedDependencies.Contains(DependencyAsset))
-							{
-								CollectedDependencies.Add(DependencyAsset);
-								DependenciesStack.Add(DependencyAsset);
-							}
+							CollectedDependencies.Add(DependencyAsset);
+							DependenciesStack.Add(DependencyAsset);
 						}
 					}
 				}

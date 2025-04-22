@@ -103,6 +103,11 @@ FMetaHumanVersion FInstalledMetaHuman::GetVersion() const
 	return FMetaHumanVersion::ReadFromFile(VersionFilePath);
 }
 
+FString FInstalledMetaHuman::GetCommonAssetPath() const
+{
+	return CommonAssetPath;
+}
+
 // External APIs
 void METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::EnableAutomation(IMetaHumanImportAutomationHandler* Handler)
 {
@@ -159,5 +164,33 @@ TArray<FInstalledMetaHuman> METAHUMANSDKEDITOR_API FMetaHumanProjectUtilities::G
 
 	return InstalledMetaHumans;
 }
+
+void FMetaHumanProjectUtilities::CopyVersionMetadata(TNotNull<UObject*> InSourceObject, TNotNull<UObject*> InDestObject)
+{
+	TNotNull<UPackage*> DestPackage = InDestObject->GetOutermost();
+	FMetaData& DestMetadata = DestPackage->GetMetaData();
+
+	// Get all source metadata
+	TMap<FName, FString>* SourceMap = FMetaData::GetMapForObject(InSourceObject);
+	if (!SourceMap)
+	{
+		return;
+	}
+
+	const FName VersionTag("MHAssetVersion");
+	FString* Version = SourceMap->Find(VersionTag);
+	if (Version != nullptr)
+	{
+		DestMetadata.SetValue(InDestObject, VersionTag, **Version);
+	}
+
+	const FName AlwaysUpdateTag("MHAlwaysUpdateOnImport");
+	FString* AlwaysUpdate = SourceMap->Find(AlwaysUpdateTag);
+	if (AlwaysUpdate != nullptr)
+	{
+		DestMetadata.SetValue(InDestObject, AlwaysUpdateTag, **AlwaysUpdate);
+	}
+}
+
 }
 #undef LOCTEXT_NAMESPACE

@@ -1153,7 +1153,7 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 	if (IsAutoRiggingFace(InCharacter))
 	{
 		OutErrorMessage = LOCTEXT("BuildDisabled_FaceAutoRigInProgress", "Face auto rig in progress.");
-		return true;
+		return false;
 	}
 
 	if (!InCharacter->HasFaceDNA())
