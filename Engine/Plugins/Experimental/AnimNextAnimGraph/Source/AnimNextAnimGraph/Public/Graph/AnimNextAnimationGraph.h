@@ -70,6 +70,9 @@ public:
 
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITORONLY_DATA
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#endif
 
 	// Allocates an instance of the graph with an optional module and/or parent graph instance
 	// @param	InModuleInstance			The module instance to use

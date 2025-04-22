@@ -18,6 +18,7 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "DataRegistryTypes.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
+#include "RigVMBlueprintGeneratedClass.h"
 
 #if WITH_EDITOR	
 #include "Engine/ExternalAssetDependencyGatherer.h"
@@ -176,6 +177,23 @@ void UAnimNextAnimationGraph::Serialize(FArchive& Ar)
 #endif
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+void UAnimNextAnimationGraph::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	Super::GetPreloadDependencies(OutDeps);
+
+	// Temp fix for Control Rig Trait getting called serialization before the class it depends has been loaded
+	// Ideally, we need a mechanism to allow traits to provide dependencies
+	for (TObjectPtr<UObject>& ReferencedObject : GraphReferencedObjects)
+	{
+		if (URigVMBlueprintGeneratedClass* ReferencedObjectPtr = Cast<URigVMBlueprintGeneratedClass>(ReferencedObject.Get()))
+		{
+			OutDeps.Add(ReferencedObjectPtr);
+		}
+	}
+}
+#endif
 
 bool UAnimNextAnimationGraph::LoadFromArchiveBuffer(const TArray<uint8>& InSharedDataArchiveBuffer)
 {
