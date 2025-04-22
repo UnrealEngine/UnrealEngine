@@ -13,6 +13,7 @@
 #include "DSP/EnvelopeFollower.h"
 #include "DSP/InterpolatedOnePole.h"
 #include "DSP/ParamInterpolator.h"
+#include "DSP/RuntimeResampler.h"
 #include "IAudioExtensionPlugin.h"
 #include "ISoundfieldFormat.h"
 #include "Misc/SpinLock.h"
@@ -62,9 +63,6 @@ enum class ESourceManagerRenderThreadPhase: uint8
 	
 	Finished,
 };
-
-// Forward declaration from libSampleRate
-typedef struct SRC_STATE_tag SRC_STATE;
 
 namespace Audio
 {
@@ -440,7 +438,7 @@ namespace Audio
 		
 		struct FSourceInfo
 		{
-			FSourceInfo() {}
+			FSourceInfo() : Resampler(1 /* NumChannels */) {}
 			~FSourceInfo() {}
 
 			// Object which handles source buffer decoding
@@ -559,6 +557,7 @@ namespace Audio
 			uint8 bHasPreDistanceAttenuationSend:1;
 			uint8 bModFiltersUpdated : 1;
 			uint8 bShouldSourceBufferListenerZeroBuffer : 1;
+			uint8 bResampling : 1;
 
 			// Source format info
 			int32 NumInputChannels;
@@ -572,7 +571,7 @@ namespace Audio
 			uint64 AudioComponentID;
 
 			// Resampler instance
-			SRC_STATE* Resampler;
+			FRuntimeResampler Resampler;
 
 			FORCEINLINE void ResetModulators(const Audio::FDeviceId InDeviceId)
 			{
@@ -629,9 +628,6 @@ namespace Audio
 		void LogInflightAsyncTasks();
 		void LogCallstacks();
 		void LogCallstack(uint32 InThreadId);
-
-		void AcquireResampler(FSourceInfo& SourceInfo);
-		void ReleaseResampler(FSourceInfo& SourceInfo);
 
 		// Array of listener transforms
 		TArray<FTransform> ListenerTransforms;
@@ -697,9 +693,6 @@ namespace Audio
 		};
 
 		TMpscQueue<FPendingAudioBusConnection> PendingAudioBusConnections;
-
-		UE::FSpinLock ResamplerPoolLock;
-		TArray<SRC_STATE*> ResamplerPool;
 
 		friend class FMixerSourceVoice;
 	};

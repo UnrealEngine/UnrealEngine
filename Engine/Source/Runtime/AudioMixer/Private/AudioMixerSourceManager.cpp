@@ -13,7 +13,6 @@
 #include "DSP/FloatArrayMath.h"
 #include "IAudioExtensionPlugin.h"
 #include "AudioMixer.h"
-#include "samplerate.h"
 #include "Sound/SoundModulationDestination.h"
 #include "SoundFieldRendering.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -382,17 +381,6 @@ namespace Audio
 		}
 
 		FPlatformProcess::ReturnSynchEventToPool(CommandsProcessedEvent);
-
-		for (FSourceInfo& SourceInfo : SourceInfos)
-		{
-			ReleaseResampler(SourceInfo);
-		}
-
-		for (int32 i = 0; i < ResamplerPool.Num(); ++i)
-		{
-			src_delete(ResamplerPool[i]);
-		}
-		ResamplerPool.Reset();
 	}
 
 	void FMixerSourceManager::Init(const FSourceManagerInitParams& InitParams)
@@ -488,6 +476,7 @@ namespace Audio
 			SourceInfo.bIsVorbis = false;
 			SourceInfo.bHasPreDistanceAttenuationSend = false;
 			SourceInfo.bModFiltersUpdated = false;
+			SourceInfo.bResampling = false;
 
 #if AUDIO_MIXER_ENABLE_DEBUG_MODE
 			SourceInfo.bIsDebugMode = false;
@@ -496,8 +485,6 @@ namespace Audio
 			SourceInfo.NumInputChannels = 0;
 			SourceInfo.NumPostEffectChannels = 0;
 			SourceInfo.NumInputFrames = 0;
-
-			SourceInfo.Resampler = nullptr;
 		}
 		
 		GameThreadInfo.bIsBusy.AddDefaulted(NumTotalSources);
@@ -1043,6 +1030,7 @@ namespace Audio
 			SourceInfo.ActiveSoundPlayOrder = InitParams.ActiveSoundPlayOrder;
 			SourceInfo.AudioComponentID = InitParams.AudioComponentID;
 			SourceInfo.bIsSoundfield = InitParams.bIsSoundfield;
+			SourceInfo.bResampling = false;
 
 			// Call initialization from the render thread so anything wanting to do any initialization here can do so (e.g. procedural sound waves)
 			SourceInfo.SourceListener = InitParams.SourceListener;
@@ -1051,7 +1039,7 @@ namespace Audio
 			SourceInfo.NumInputChannels = InitParams.NumInputChannels;
 			SourceInfo.NumInputFrames = InitParams.NumInputFrames;
 
-			ReleaseResampler(SourceInfo);
+			SourceInfo.Resampler.Reset(SourceInfo.NumInputChannels);
 
 			// init and zero-out buffers
 			const int32 BufferSize = NumOutputFrames * InitParams.NumInputChannels;
@@ -2440,6 +2428,7 @@ namespace Audio
 			}
 			else // PerSourceResampling
 			{
+				const bool bIsFirstRun = !SourceInfo.bHasStarted;
 				SourceInfo.bHasStarted = true;
 
 				// Fill PreDistanceAttenuationBuffer with incoming source data
@@ -2494,9 +2483,14 @@ namespace Audio
 							}
 						}
 
-						if (FinalPitch != 1 && !SourceInfo.Resampler)
+						if (FinalPitch != 1 && !SourceInfo.bResampling)
 						{
-							AcquireResampler(SourceInfo);
+							SourceInfo.bResampling = true;
+							if (bIsFirstRun)
+							{
+								// Immediately start at the requested playback rate
+								SourceInfo.Resampler.SetFrameRatio(FinalPitch, 0);
+							}
 						}
 
 						// Pump as many samples as possibe from CurrentPCMBuffer to PreDistanceAttenuationBuffer
@@ -2505,23 +2499,22 @@ namespace Audio
 						float* CopyDestination = SourceInfo.PreDistanceAttenuationBuffer.GetData() + DestinationOffset;
 						const float* CopySource = SourceInfo.CurrentPCMBuffer->GetData() + SourceInfo.CurrentFrameIndex * SourceInfo.NumInputChannels;
 
-						if (SourceInfo.Resampler)
+						if (SourceInfo.bResampling)
 						{
 							// Resample if required
-							SRC_DATA SampleRateParams{};
-							SampleRateParams.data_in = CopySource;
-							SampleRateParams.data_out = CopyDestination;
-							SampleRateParams.input_frames = CurrentChunkFrames - SourceInfo.CurrentFrameIndex;
-							SampleRateParams.output_frames = FramesToWrite;
-							check(FinalPitch > 0);
-							SampleRateParams.src_ratio = 1 / FinalPitch;
-
-							src_process(SourceInfo.Resampler, &SampleRateParams);
+							int32 NumFramesConsumed = 0;
+							int32 NumFramesProduced = 0;
+							SourceInfo.Resampler.SetFrameRatio(FinalPitch, NumOutputFrames);
+							SourceInfo.Resampler.ProcessInterleaved(
+								TConstArrayView<float>{ CopySource, SourceInfo.NumInputChannels* (CurrentChunkFrames - SourceInfo.CurrentFrameIndex) },
+								TArrayView<float>{ CopyDestination, SourceInfo.NumInputChannels* FramesToWrite },
+								NumFramesConsumed, NumFramesProduced);
 
 							// Update bookkeeping
-							SourceInfo.CurrentFrameIndex += SampleRateParams.input_frames_used;
-							SourceInfo.NumFramesPlayed += SampleRateParams.input_frames_used;
-							FramesToWrite -= SampleRateParams.output_frames_gen;
+							check(NumFramesConsumed > 0 || NumFramesProduced > 0); // Make sure we don't get completely stuck
+							SourceInfo.CurrentFrameIndex += NumFramesConsumed;
+							SourceInfo.NumFramesPlayed += NumFramesConsumed;
+							FramesToWrite -= NumFramesProduced;
 						}
 						else
 						{
@@ -3948,51 +3941,6 @@ namespace Audio
 			ANSICHAR StackTrace[StackTraceSize] = { 0 };
 			FPlatformStackWalk::ThreadStackWalkAndDump(StackTrace, StackTraceSize, 0, InThreadId);
 			UE_LOG(LogAudioMixer, Warning, TEXT("***** ThreadStackWalkAndDump for ThreadId(%lu) ******\n%s"), InThreadId, ANSI_TO_TCHAR(StackTrace));
-		}
-	}
-
-	void FMixerSourceManager::AcquireResampler(FSourceInfo& SourceInfo)
-	{
-		check(!SourceInfo.Resampler);
-
-		{
-			UE::TScopeLock<UE::FSpinLock> ScopeLock(ResamplerPoolLock);
-
-			for (int32 i = 0; i < ResamplerPool.Num(); ++i)
-			{
-				SRC_STATE* Resampler = ResamplerPool[i];
-				check(Resampler);
-				if (src_get_channels(Resampler) == SourceInfo.NumInputChannels)
-				{
-					// Reuse this resampler
-					ResamplerPool.RemoveAtSwap(i);
-					SourceInfo.Resampler = Resampler;
-					break;
-				}
-			}
-		}
-
-		if (SourceInfo.Resampler)
-		{
-			// Reset and return the reusable resampler
-			src_reset(SourceInfo.Resampler);
-			return;
-		}
-
-		// Allocate a new resampler
-		int Error = 0;
-		SourceInfo.Resampler = src_new(SRC_LINEAR, SourceInfo.NumInputChannels, &Error);
-		checkf(SourceInfo.Resampler, TEXT("src_new failed with error code %i"), Error);
-	}
-
-	void FMixerSourceManager::ReleaseResampler(FSourceInfo& SourceInfo)
-	{
-		SRC_STATE* Resampler = SourceInfo.Resampler;
-		if (Resampler)
-		{
-			SourceInfo.Resampler = nullptr;
-			UE::TScopeLock<UE::FSpinLock> ScopeLock(ResamplerPoolLock);
-			ResamplerPool.Add(Resampler);
 		}
 	}
 }
