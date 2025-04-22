@@ -151,7 +151,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		.Padding(4.f)
 		.AutoHeight()
 		[
-			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelShape", "Shape"), {
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelGlobal", "Global"), {
 				FName(TEXT("Body Type")),
 				FName(TEXT("Muscularity")),
 				FName(TEXT("Fat")),
