@@ -45,6 +45,6 @@ public:
 	virtual void SetControlRigElementValueFromCurrent(UControlRig* ControlRig, FRigControlElement* ControlElement, const FRigControlModifiedContext& Context) override;
 	//~ End UAnimDetailsProxyBase interface
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Enum")
+	UPROPERTY(EditAnywhere, Interp, Meta = (ShowOnlyInnerProperties), Category = "Enum")
 	FAnimDetailsEnum Enum;
 };

@@ -103,9 +103,11 @@ namespace UE::ControlRigEditor
 
 	void FAnimDetailsValueCustomization::MakeHeaderRow(TSharedRef<IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& InRow)
 	{
-		if (IsStructPropertyHiddenByFilter(InStructPropertyHandle))
+		constexpr TCHAR ShowOnlyInnerPropertiesMetaDataName[] = TEXT("ShowOnlyInnerProperties");
+		bool bShowHeader = !InStructPropertyHandle->HasMetaData(ShowOnlyInnerPropertiesMetaDataName);
+		if (!bShowHeader || 
+			IsStructPropertyHiddenByFilter(InStructPropertyHandle))
 		{
-			InStructPropertyHandle->MarkHiddenByCustomization();
 			return;
 		}
 
@@ -143,7 +145,13 @@ namespace UE::ControlRigEditor
 		for (int32 ChildIndex = 0; ChildIndex < SortedChildHandles.Num(); ++ChildIndex)
 		{
 			TSharedRef<IPropertyHandle> ChildHandle = SortedChildHandles[ChildIndex];
-			ChildHandle->GetProperty()->SetPropertyFlags(CPF_TextExportTransient); // Hack to turn off shift copy/paste
+			FProperty* Property = ChildHandle->GetProperty();
+			if (!Property)
+			{
+				continue;
+			}
+
+			Property->SetPropertyFlags(CPF_TextExportTransient); // Hack to turn off shift copy/paste
 
 			const TSharedRef<SWidget> ChildWidget = MakeChildWidget(InStructPropertyHandle, ChildHandle);
 
@@ -207,7 +215,13 @@ namespace UE::ControlRigEditor
 		TSharedRef<IPropertyHandle>& StructurePropertyHandle,
 		TSharedRef<IPropertyHandle>& PropertyHandle)
 	{
-		const FName PropertyName = PropertyHandle->GetProperty()->GetFName();
+		const FProperty* Property = PropertyHandle->GetProperty();
+		if (!Property)
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		const FName PropertyName = Property->GetFName();
 		const FFieldClass* PropertyClass = PropertyHandle->GetPropertyClass();
 		const FLinearColor LabelColor = GetColorFromProperty(PropertyName);
 		const TSharedRef<SWidget> Label = SAnimDetailsValueNumeric<double>::BuildNarrowColorLabel(LabelColor);

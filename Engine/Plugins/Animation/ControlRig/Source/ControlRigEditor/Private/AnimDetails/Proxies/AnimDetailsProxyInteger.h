@@ -36,6 +36,6 @@ public:
 	virtual void SetBindingValueFromCurrent(UObject* InObject, const TSharedPtr<FTrackInstancePropertyBindings>& Binding, const FRigControlModifiedContext& Context, bool bInteractive = false) override;
 	//~ End UAnimDetailsProxyBase interface
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Integer")
+	UPROPERTY(EditAnywhere, Interp, Meta = (ShowOnlyInnerProperties), Category = "Integer")
 	FAnimDetailsInteger Integer;
 };

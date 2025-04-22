@@ -90,57 +90,42 @@ namespace UE::ControlRigEditor
 		IDetailCategoryBuilder& DefaultCategory = DetailBuilder.EditCategory(CategoryName);
 		TArray<TSharedRef<IPropertyHandle>> PropertyHandles;
 		DefaultCategory.GetDefaultProperties(PropertyHandles);
-		
-		constexpr bool bForAdvanced = false;
-		constexpr bool bStartExpanded = true;
-		IDetailGroup* IndividualPropertyGroupPtr = bIsIndividual ? &DefaultCategory.AddGroup(CategoryName, DisplayNameText, bForAdvanced, bStartExpanded) : nullptr;
-		
+		DefaultCategory.SetCategoryVisibility(false);
+
+		IDetailGroup* PropertyGroupPtr = nullptr;
 		for (const TSharedRef<IPropertyHandle>& PropertyHandle : PropertyHandles)
-		{
+		{	
+			FProperty* Property = PropertyHandle->GetProperty();
+			if (!Property)
+			{
+				continue;
+			}
+
+			Property->SetPropertyFlags(CPF_TextExportTransient); // Hack to turn off shift copy/paste
+
 			uint32 NumChildren;
 			PropertyHandle->GetNumChildren(NumChildren);
 
 			if (bIsIndividual && NumChildren < 2)
 			{
-				if (const TSharedPtr<IPropertyHandle>& ChildHandle = PropertyHandle->GetChildHandle(0))
-				{
-					// Hack to turn off shift copy/paste
-					ChildHandle->GetProperty()->SetPropertyFlags(CPF_TextExportTransient); 
-
-					DefaultCategory.SetCategoryVisibility(false);
-
-					TArray<UObject*> OuterObjects;
-					ChildHandle->GetOuterObjects(OuterObjects);
-
-					// Show the name of the control instead of the property. 
-					// Otherwise the proxy property name would be e.g. "Bool" when multi editing two bool controls (the default details view behaviour)
-					const FName PropertyName = ChildHandle->GetProperty()->GetFName();
-
-					FText DisplayName;
-					TOptional<FText> StructDisplayName;
-					FirstProxy->GetLocalizedPropertyName(PropertyName, DisplayName, StructDisplayName);
-
-					NoCategory.AddProperty(ChildHandle)
-						.DisplayName(DisplayName);
-
-				}
+				NoCategory.AddProperty(PropertyHandle);
+				NoCategory.InitiallyCollapsed(false);
 			}
+			else if (bIsIndividual)
+			{
+				if (!PropertyGroupPtr)
+				{
+					constexpr bool bForAdvanced = false;
+					constexpr bool bStartExpanded = true;
+					PropertyGroupPtr = &NoCategory.AddGroup(CategoryName, DisplayNameText, bForAdvanced, bStartExpanded);
+				}
+
+				PropertyGroupPtr->AddPropertyRow(PropertyHandle);
+			}			
 			else
 			{
-				// Add properties with more than one child property, e.g. vectors.
-				// Note, we don't need a selection border here. Selection for structs with more than one 
-				// property is handled in their customization, see FAnimDetailValueCustomization.			
-				if (IndividualPropertyGroupPtr)
-				{
-					IndividualPropertyGroupPtr->AddPropertyRow(PropertyHandle);
-				}
-				else
-				{
-					DefaultCategory.SetCategoryVisibility(false);
-
-					NoCategory.AddProperty(PropertyHandle);
-					NoCategory.InitiallyCollapsed(false);
-				}
+				NoCategory.AddProperty(PropertyHandle);
+				NoCategory.InitiallyCollapsed(false);
 			}
 		}
 	}
