@@ -406,29 +406,35 @@ public:
 
 /**
  * Make an FTransform
- * Deprecated (5.6)
- * Use FMakeTransformDataflowNode_v2 instead
+ * Note: Originaly this version was depricated and replaced with FMakeTransformDataflowNode_v2 but when AnyRotationType was
+ * introduced with the ConvertAnyRotation node FMakeTransformDataflowNode_v2 became obsolete and this version became the current version again
  */
-USTRUCT(meta = (Deprecated = "5.6"))
+USTRUCT()
 struct FMakeTransformDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeTransformDataflowNode, "MakeTransform", "Generators|Transform", "")
 
-public:
-
+private:
+	/** Translation */
 	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, DisplayName = "Translation"));
 	FVector InTranslation = FVector(0, 0, 0);
 
+	/** Rotation as Euler */
 	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, DisplayName = "Rotation"));
 	FVector InRotation = FVector(0, 0, 0);
 
+	/** Scale */
 	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, DisplayName = "Scale"));
 	FVector InScale = FVector(1, 1, 1);
 
+	/** Result transform */
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "Transform"));
 	FTransform OutTransform = FTransform::Identity;
 
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
 	FMakeTransformDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{
@@ -437,16 +443,15 @@ public:
 		RegisterInputConnection(&InScale);
 		RegisterOutputConnection(&OutTransform);
 	}
-
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 /**
 *
 * Make a FTransform
-*
+* Deprecated (5.6)
+* Use FMakeTransformDataflowNode instead
 */
-USTRUCT()
+USTRUCT(meta = (Deprecated = "5.6"))
 struct FMakeTransformDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
