@@ -286,8 +286,8 @@ protected:
 	TSharedPtr<FSlateBrush> Brush;
 	ESlateDrawEffect DrawEffects = ESlateDrawEffect::NoPixelSnapping;
 
-	FSlateClippingZone CreateSlateClippingZone(const FGeometry& InGeometry, const FVector2D& InViewerSize,
-		const FVector2D& InViewerPosition, EOrientation InOrientation, const FFloatRange& InUVRange) const;
+	FSlateClippingZone CreateSlateClippingZone(const FSlateRect& InCullingRect, float InDPIScale, const FVector2D& InViewerPosition, 
+		EOrientation InOrientation, const FFloatRange& InUVRange) const;
 
 	MEDIAVIEWER_API virtual void PaintPanel(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry);
 

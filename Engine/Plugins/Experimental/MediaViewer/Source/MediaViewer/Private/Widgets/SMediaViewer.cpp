@@ -9,6 +9,7 @@
 #include "ImageViewer/MediaImageViewer.h"
 #include "ImageViewers/NullImageViewer.h"
 #include "IMediaViewerModule.h"
+#include "Library/MediaViewerLibraryGroup.h"
 #include "MediaViewerCommands.h"
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
@@ -301,8 +302,6 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 	const FSlateLayoutTransform ViewerTransform = FSlateLayoutTransform(ViewerPosition);
 	const FPaintGeometry ViewerPaintGeometry = InAllottedGeometry.ToPaintGeometry(ViewerSize, ViewerTransform);
 
-	InOutDrawElements.PushClip(FSlateClippingZone(ViewerPaintGeometry));
-
 	FSlateDrawElement::MakeBox(
 		InOutDrawElements,
 		InLayerId,
@@ -441,9 +440,7 @@ int32 SMediaViewer::OnPaint(const FPaintArgs& InArgs, const FGeometry& InAllotte
 			break;
 	}
 
-	InOutDrawElements.PopClip();
-
-	int32 NewLayerId = SCompoundWidget::OnPaint(InArgs, InAllottedGeometry, InMyCullingRect, InOutDrawElements, PaintParams.LayerId, InWidgetStyle, bInParentEnabled);
+	const int32 NewLayerId = SCompoundWidget::OnPaint(InArgs, InAllottedGeometry, InMyCullingRect, InOutDrawElements, PaintParams.LayerId, InWidgetStyle, bInParentEnabled);
 
 	// Doing this after rendering or it creates flicker.
 	if (ContentSlot)

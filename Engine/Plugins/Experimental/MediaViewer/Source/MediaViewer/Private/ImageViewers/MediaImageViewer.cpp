@@ -4,6 +4,7 @@
 
 #include "Engine/Texture.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
 #include "Misc/TVariant.h"
 #include "Widgets/SMediaViewer.h"
@@ -59,44 +60,46 @@ FVector2D FMediaImageViewer::GetPaintSize() const
 	return FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y) * GetPaintSettings().Scale;
 }
 
-FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FGeometry& InGeometry, const FVector2D& InViewerSize, 
+FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FSlateRect& InCullingRect, float InDPIScale, 
 	const FVector2D& InViewerPosition, EOrientation InOrientation, const FFloatRange& InUVRange) const
 {
-	FSlateClippingZone Zone(InGeometry);
+	constexpr float WindowBorderPadding = 4.f;
 
-	if (InOrientation == Orient_Horizontal)
+	const float Left = InCullingRect.Left + InViewerPosition.X * InDPIScale + WindowBorderPadding;
+	const float Right = InCullingRect.Right - WindowBorderPadding;
+	const float Top = InCullingRect.Top + InViewerPosition.Y * InDPIScale + WindowBorderPadding;
+	const float Bottom = InCullingRect.Bottom - WindowBorderPadding;
+
+	FSlateClippingZone ClippingZone;
+
+	switch (InOrientation)
 	{
-		const float Offset = InUVRange.GetLowerBound().GetValue() * InViewerSize.X;
-		const float Width = InUVRange.Size<float>() * InViewerSize.X;
+		case Orient_Horizontal:
+			ClippingZone.TopLeft.Y = Top;
+			ClippingZone.TopRight.Y = Top;
+			ClippingZone.BottomLeft.Y = Bottom;
+			ClippingZone.BottomRight.Y = Bottom;
 
-		Zone.TopLeft.X /= InGeometry.Scale;
-		Zone.TopLeft.X += Offset + InViewerPosition.X;
-		Zone.TopRight.X = Zone.TopLeft.X + Width;
+			ClippingZone.TopLeft.X = FMath::Lerp(Left, Right, InUVRange.GetLowerBound().GetValue());
+			ClippingZone.TopRight.X = FMath::Lerp(Left, Right, InUVRange.GetUpperBound().GetValue());
+			ClippingZone.BottomLeft.X = ClippingZone.TopLeft.X;
+			ClippingZone.BottomRight.X = ClippingZone.TopRight.X;
+			break;
 
-		Zone.BottomLeft.X /= InGeometry.Scale;
-		Zone.BottomLeft.X += Offset + InViewerPosition.X;
-		Zone.BottomRight.X = Zone.BottomLeft.X + Width;
+		case Orient_Vertical:
+			ClippingZone.TopLeft.Y = FMath::Lerp(Top, Bottom, InUVRange.GetLowerBound().GetValue());
+			ClippingZone.BottomLeft.Y = FMath::Lerp(Top, Bottom, InUVRange.GetUpperBound().GetValue());
+			ClippingZone.TopRight.Y = ClippingZone.TopLeft.Y;
+			ClippingZone.BottomRight.Y = ClippingZone.BottomLeft.Y;
+
+			ClippingZone.TopLeft.X = Left;
+			ClippingZone.BottomLeft.X = Left;
+			ClippingZone.TopRight.X = Right;
+			ClippingZone.BottomRight.X = Right;
+			break;
 	}
-	else
-	{
-		const float Offset = InUVRange.GetLowerBound().GetValue() * InViewerSize.Y;
-		const float Height = InUVRange.Size<float>() * InViewerSize.Y;
 
-		Zone.TopLeft.Y /= InGeometry.Scale;
-		Zone.TopLeft.Y += Offset + InViewerPosition.Y;
-		Zone.BottomLeft.Y = Zone.TopLeft.Y + Height;
-
-		Zone.TopRight.Y /= InGeometry.Scale;
-		Zone.TopRight.Y += Offset + InViewerPosition.Y;
-		Zone.BottomRight.Y = Zone.TopRight.Y + Height;
-	}
-
-	Zone.TopLeft *= InGeometry.Scale;
-	Zone.TopRight *= InGeometry.Scale;
-	Zone.BottomLeft *= InGeometry.Scale;
-	Zone.BottomRight *= InGeometry.Scale;
-
-	return Zone;
+	return ClippingZone;
 }
 
 void FMediaImageViewer::Paint(FMediaImagePaintParams& InPaintParams)
@@ -112,8 +115,8 @@ void FMediaImageViewer::Paint(FMediaImagePaintParams& InPaintParams)
 	};
 
 	const FSlateClippingZone ClippingZone = CreateSlateClippingZone(
-		InPaintParams.AllottedGeometry,
-		InPaintParams.ViewerSize,
+		InPaintParams.MyCullingRect,
+		InPaintParams.DPIScale,
 		InPaintParams.ViewerPosition,
 		InPaintParams.Orientation,
 		InPaintParams.UVRange
