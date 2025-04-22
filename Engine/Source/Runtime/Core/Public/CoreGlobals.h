@@ -277,8 +277,8 @@ FORCEINLINE bool IsRunningDLCCookCommandlet()
 #endif
 }
 
-/** Returns running commandlet name 
- * 
+/**
+ * Returns the UClass of the currently running commandlet.
  */
 FORCEINLINE UClass* GetRunningCommandletClass()
 {
@@ -288,6 +288,20 @@ FORCEINLINE UClass* GetRunningCommandletClass()
 	return nullptr;
 #endif
 }
+
+/**
+ * Returns the name of the commandlet that was set on the command line by
+ * the arg '-Run=<CommandletName>'.
+ * 
+ * This should be used by code that needs to know the commandlet name
+ * early on during engine startup, before the commandlet has been initialized.
+ * If possible, code should prefer calling GetRunningCommandletClass()->GetName()
+ * instead.
+ * 
+ * @return The name of the commandlet that will end up running. If there is
+ * no commandlet then an empty string will be returned.
+ */
+CORE_API FString GetCommandletNameFromCmdline();
 
 /**
  * Check to see if we should initialise RHI and set up scene for rendering even when running a commandlet.

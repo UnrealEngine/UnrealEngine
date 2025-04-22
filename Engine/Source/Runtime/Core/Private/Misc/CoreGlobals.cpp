@@ -975,6 +975,17 @@ bool IsRunningCookOnTheFly()
 #endif
 }
 
+CORE_API FString GetCommandletNameFromCmdline()
+{
+	FString CommandletName;
+
+#if WITH_ENGINE
+	FParse::Value(FCommandLine::Get(), TEXT("-run="), CommandletName);
+#endif
+
+	return CommandletName;
+}
+
 namespace UE
 {
 
