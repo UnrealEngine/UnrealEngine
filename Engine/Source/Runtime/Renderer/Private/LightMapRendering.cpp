@@ -41,8 +41,7 @@ void LightMapPolicyImpl::ModifyCompilationEnvironment(ELightmapQuality LightmapQ
 	OutEnvironment.SetDefine(GLightmapDefineName[LightmapQuality], TEXT("1"));
 	OutEnvironment.SetDefine(TEXT("NUM_LIGHTMAP_COEFFICIENTS"), GNumLightmapCoefficients[LightmapQuality]);
 
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTexturedLightmaps"));
-	const bool VirtualTextureLightmaps = (CVar->GetValueOnAnyThread() != 0) && UseVirtualTexturing(Parameters.Platform);
+	const bool VirtualTextureLightmaps = UseVirtualTextureLightmap(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("LIGHTMAP_VT_ENABLED"), VirtualTextureLightmaps);
 }
 

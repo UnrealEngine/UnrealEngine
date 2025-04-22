@@ -999,8 +999,7 @@ void UModel::GroupAllNodes(ULevel* Level, const TArray<ULightComponentBase*>& Li
 void UModel::ApplyStaticLighting(const FStaticLightingBuildContext* LightingContext)
 {
 #if WITH_EDITOR
-	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTexturedLightmaps"));
-	const bool bUseVirtualTextures = (CVar->GetValueOnAnyThread() != 0) && UseVirtualTexturing(GMaxRHIShaderPlatform);
+	const bool bUseVirtualTextures = UseVirtualTextureLightmap(GMaxRHIShaderPlatform);
 
 	check(CachedMappings[0]->QuantizedData);
 
