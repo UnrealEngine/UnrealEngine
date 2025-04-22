@@ -513,6 +513,14 @@ static FAutoConsoleVariableRef CVarCreateShadersOnLoad(
 	GCreateShadersOnLoad,
 	TEXT("Whether to create shaders on load, which can reduce hitching, but use more memory.  Otherwise they will be created as needed."));
 
+static TAutoConsoleVariable<bool> CVarForceSpirvDebugInfo(
+	TEXT("r.ShaderCompiler.ForceSpirvDebugInfo"),
+	false,
+	TEXT("Enable SPIR-V specific debug information independently of debug and optimization compilation options.\n")
+	TEXT(" false: Disable (default)\n")
+	TEXT(" true: Enable"),
+	ECVF_ReadOnly);
+
 bool CreateShadersOnLoad()
 {
 	return GCreateShadersOnLoad != 0;
@@ -3340,6 +3348,12 @@ void GlobalBeginCompileShader(
 	if (RenderRectLightsAsSpotLights(GetMaxSupportedFeatureLevel(ShaderPlatform)))
 	{
 		SET_SHADER_DEFINE(Input.Environment, RECT_LIGHT_AS_SPOTLIGHT, 1);
+	}
+
+	static FShaderPlatformCachedIniValue<bool> ForceSpirvDebugInfoCVar(TEXT("r.ShaderCompiler.ForceSpirvDebugInfo"));
+	if (ForceSpirvDebugInfoCVar.Get((EShaderPlatform)Target.GetPlatform()))
+	{
+		Input.Environment.CompilerFlags.Add(CFLAG_ForceSpirvDebugInfo);
 	}
 
 	if (ShaderPlatform == SP_VULKAN_ES3_1_ANDROID || ShaderPlatform == SP_VULKAN_SM5_ANDROID)

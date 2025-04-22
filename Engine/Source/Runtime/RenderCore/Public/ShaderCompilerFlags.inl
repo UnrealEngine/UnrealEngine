@@ -105,6 +105,8 @@ SHADER_COMPILER_FLAGS_ENTRY(DisableSourceStripping)
 SHADER_COMPILER_FLAGS_ENTRY(ShaderBindingLayout)
 // Request full shader analysis artifacts in output statistics. This may contain multiple compilation steps in full text form.
 SHADER_COMPILER_FLAGS_ENTRY(OutputAnalysisArtifacts)
+// Force to generate debug info, i.e. FShaderConductorOptions::bEnableDebugInfo.
+SHADER_COMPILER_FLAGS_ENTRY(ForceSpirvDebugInfo)
 
 #undef SHADER_COMPILER_FLAGS_ENTRY
 #undef SHADER_COMPILER_FLAGS_ENTRY_DEPRECATED
