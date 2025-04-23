@@ -118,7 +118,7 @@ public:
 	SEQUENCER_API static FSlateIcon FindOverrideIcon(TSharedPtr<const FNavigationToolItem> InItem);
 
 protected:
-	static FNavigationToolExtender& Get();
+	SEQUENCER_API static FNavigationToolExtender& Get();
 
 	static TSet<TSharedRef<FNavigationToolProvider>>* FindToolProviders(const FName InToolId);
 

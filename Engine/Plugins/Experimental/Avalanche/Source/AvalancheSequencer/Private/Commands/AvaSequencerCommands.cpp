@@ -6,6 +6,12 @@
 
 void FAvaSequencerCommands::RegisterCommands()
 {
+	UI_COMMAND(AddNew
+		, "Add New"
+		, "Adds a new embedded Sequence to the level"
+		, EUserInterfaceActionType::Button
+		, FInputChord());
+
 	UI_COMMAND(PlaySelected
 		, "Play"
 		, "Plays all selected Sequences"
