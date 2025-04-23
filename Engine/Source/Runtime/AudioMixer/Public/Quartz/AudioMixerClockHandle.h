@@ -39,6 +39,13 @@ public:
 	AUDIOMIXER_API void BeginDestroy() override;
 	// end UObject interface
 
+private:
+	// begin FQuartzTickableObject interface
+	AUDIOMIXER_API virtual bool ShouldUnsubscribe() override;
+	// end FQuartzTickableObject interface
+	
+public:
+
 // Begin Blueprint Interface
 
 	// Clock manipulation

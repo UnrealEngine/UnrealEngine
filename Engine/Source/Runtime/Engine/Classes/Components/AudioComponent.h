@@ -975,8 +975,6 @@ protected:
 
 	// Used for processing queue commands
 	//~ Begin FQuartzTickableObject
-	ENGINE_API virtual void ProcessCommand(const Audio::FQuartzQuantizedCommandDelegateData& Data) override;
-	virtual void ProcessCommand(const Audio::FQuartzMetronomeDelegateData& Data) override {};
 	ENGINE_API virtual void ProcessCommand(const Audio::FQuartzQueueCommandData& InQueueCommandData) override;
 	//~ End FQuartzTickableObject
 

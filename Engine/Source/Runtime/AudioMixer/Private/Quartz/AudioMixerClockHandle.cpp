@@ -27,6 +27,11 @@ void UQuartzClockHandle::BeginDestroy()
 	RawHandle.SendCommandToClock([Subscriber](Audio::FQuartzClock* InClock) { InClock->UnsubscribeFromAllTimeDivisions(Subscriber); });
 }
 
+bool UQuartzClockHandle::ShouldUnsubscribe()
+{
+	return !RawHandle.IsValid();
+}
+
 void UQuartzClockHandle::StartClock(const UObject* WorldContextObject, UQuartzClockHandle*& ClockHandle)
 {
 	ClockHandle = this;

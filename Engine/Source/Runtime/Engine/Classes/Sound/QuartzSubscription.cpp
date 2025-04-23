@@ -154,6 +154,11 @@ Audio::FQuartzGameThreadSubscriber FQuartzTickableObject::GetQuartzSubscriber()
 void FQuartzTickableObject::QuartzTick(float DeltaTime)
 {
 	CommandQueuePtr->PumpCommandQueue(*this);
+	
+	if (ShouldUnsubscribe())
+	{
+		QuartzUnsubscribe();	
+	}
 }
 
 bool FQuartzTickableObject::QuartzIsTickable() const
