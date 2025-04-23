@@ -44,10 +44,14 @@ public:
 	/** Called to start the graph execution */
 	DATALINK_API void Run();
 
-	/** Retrieves the Node Instance Data of this execution for the given Node */
+	/** Retrieves the node instance data of this execution for the given node */
 	DATALINK_API const FDataLinkNodeInstance& GetNodeInstance(const UDataLinkNode* InNode) const;
 
+	/** Retrieves the node instance data (mutable) of this execution for the given node */
 	DATALINK_API FDataLinkNodeInstance& GetNodeInstanceMutable(const UDataLinkNode* InNode);
+
+	/** Finds the node instance data (mutable) of this execution for the given node, or null if already removed */
+	DATALINK_API FDataLinkNodeInstance* FindNodeInstanceMutable(const UDataLinkNode* InNode);
 
 	/**
 	 * Called when a node has finished executing successfully

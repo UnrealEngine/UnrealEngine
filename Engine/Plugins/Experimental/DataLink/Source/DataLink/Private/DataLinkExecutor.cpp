@@ -106,6 +106,11 @@ FDataLinkNodeInstance& FDataLinkExecutor::GetNodeInstanceMutable(const UDataLink
 	return NodeInstanceMap.FindChecked(InNode);
 }
 
+FDataLinkNodeInstance* FDataLinkExecutor::FindNodeInstanceMutable(const UDataLinkNode* InNode)
+{
+	return NodeInstanceMap.Find(InNode);
+}
+
 void FDataLinkExecutor::SucceedNode(const UDataLinkNode* InNode, FConstStructView InOutputDataView)
 {
 	if (!ProcessFinishedNode(InNode))
@@ -375,13 +380,20 @@ FDataLinkNodeInstance& FDataLinkExecutor::FindOrAddNodeInstance(const UDataLinkN
 
 bool FDataLinkExecutor::ProcessFinishedNode(const UDataLinkNode* InNode)
 {
-	FDataLinkNodeInstance& NodeInstance = GetNodeInstanceMutable(InNode);
+	FDataLinkNodeInstance* const NodeInstance = FindNodeInstanceMutable(InNode);
+	if (!ensureAlwaysMsgf(NodeInstance, TEXT("[%.*s] FinishNode called on a node that no longer has node instance data!"), GetContextName().Len(), GetContextName().GetData()))
+	{
+		return false;
+	}
 
-	const bool bWasExecuting = ensureAlwaysMsgf(NodeInstance.Status == EDataLinkNodeStatus::Executing
-		, TEXT("[%s] FinishNode called on a node that was not executing!"), GetContextName().GetData());
+	const bool bWasExecuting = NodeInstance->Status == EDataLinkNodeStatus::Executing;
+	if (!ensureAlwaysMsgf(bWasExecuting, TEXT("[%.*s] FinishNode called on a node that was not executing!"), GetContextName().Len(), GetContextName().GetData()))
+	{
+		return false;
+	}
 
-	NodeInstance.Status = EDataLinkNodeStatus::Finished;
-	return bWasExecuting;
+	NodeInstance->Status = EDataLinkNodeStatus::Finished;
+	return true;
 }
 
 void FDataLinkExecutor::Finish(EDataLinkExecutionResult InStatus, FConstStructView InOutputData)

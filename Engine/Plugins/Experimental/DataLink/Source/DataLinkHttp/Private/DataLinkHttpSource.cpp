@@ -76,11 +76,9 @@ EDataLinkExecutionReply UDataLinkHttpSource::OnExecute(FDataLinkExecutor& InExec
 			}
 		});
 
-	const bool bRequestProcessed = HttpRequest->ProcessRequest();
-
-	return bRequestProcessed
-		? EDataLinkExecutionReply::Handled
-		: EDataLinkExecutionReply::Unhandled;
+	// If process request fails, it will be handled within 'OnProcessRequestComplete' lambda above
+	HttpRequest->ProcessRequest();
+	return EDataLinkExecutionReply::Handled;
 }
 
 #undef LOCTEXT_NAMESPACE
