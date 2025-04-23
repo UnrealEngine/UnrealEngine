@@ -311,9 +311,9 @@ TSharedPtr<FUICommandInfo> FModelingToolsManagerCommands::RegisterExtensionPalet
 	const FText& Tooltip,
 	const FSlateIcon& Icon)
 {
-	if (Instance.IsValid())
+	if (IsRegistered())
 	{
-		TSharedPtr<FModelingToolsManagerCommands> Commands = Instance.Pin();
+		TSharedPtr<FModelingToolsManagerCommands> Commands = GetInstance().Pin();
 
 		for (FDynamicExtensionCommand& ExtensionCommand : Commands->ExtensionPaletteCommands)
 		{

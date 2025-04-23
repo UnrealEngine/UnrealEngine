@@ -6,7 +6,9 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Commands/Commands.h"
 
-class SLATE_API FGenericCommands : public TCommands<FGenericCommands>
+UE_DECLARE_COMMANDS_TLS(class FGenericCommands, SLATE_API)
+
+class FGenericCommands : public TCommands<FGenericCommands>
 {
 public:
 	
@@ -19,7 +21,7 @@ public:
 	{
 	}
 
-	virtual void RegisterCommands() override;	
+	SLATE_API virtual void RegisterCommands() override;	
 
 	TSharedPtr<FUICommandInfo> Cut;
 	TSharedPtr<FUICommandInfo> Copy;

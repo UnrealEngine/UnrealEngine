@@ -77,11 +77,6 @@ public:
 	{
 	}
 
-	static FCameraShakePreviewerCommands& Get()
-	{
-		return *(Instance.Pin());
-	}
-
 	virtual void RegisterCommands() override
 	{
 		UI_COMMAND(ToggleCameraShakesPreview, "Allow Camera Shakes", "If enabled, allows the camera shakes previewer panel to apply shakes to this viewport", EUserInterfaceActionType::ToggleButton, FInputChord());

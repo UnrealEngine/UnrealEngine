@@ -37,9 +37,9 @@ TSharedPtr<FUICommandInfo> FScriptableToolsEditorModeManagerCommands::FindToolBy
 
 void FScriptableToolsEditorModeManagerCommands::NotifyCommandsChanged() const
 {
-	if (TSharedPtr<FScriptableToolsEditorModeManagerCommands> Commands = Instance.Pin())
+	if (IsRegistered())
 	{
-		CommandsChanged.Broadcast(*Commands);
+		CommandsChanged.Broadcast(Get());
 	}
 }
 

@@ -21,6 +21,8 @@
 
 #define LOCTEXT_NAMESPACE "LevelViewportActions"
 
+UE_DEFINE_COMMANDS_TLS(FLevelViewportCommands)
+
 FLevelViewportCommands::FOnNewStatCommandAdded FLevelViewportCommands::NewStatCommandDelegate;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

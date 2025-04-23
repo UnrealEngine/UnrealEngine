@@ -15,11 +15,6 @@ FBuilderCommandCreationManager::FBuilderCommandCreationManager()
 {
 }
 
-const FBuilderCommandCreationManager& FBuilderCommandCreationManager::Get()
-{
-	return TCommands<FBuilderCommandCreationManager>::Get();
-}
-
 void FBuilderCommandCreationManager::RegisterCommands()
 {
 	/*
@@ -34,9 +29,9 @@ void FBuilderCommandCreationManager::RegisterCommands()
 
 void FBuilderCommandCreationManager::RegisterCommandForBuilder( UE::DisplayBuilders::FBuilderInput& Input ) const
 {
-	if (Instance.IsValid() && !Input.IsNameNone() )
+	if (IsRegistered() && !Input.IsNameNone() )
 	{
-		const TSharedPtr<FBuilderCommandCreationManager> Commands = Instance.Pin();
+		const TSharedPtr<FBuilderCommandCreationManager> Commands = GetInstance().Pin();
 
 		TSharedPtr<FUICommandInfo> NewCommandInfo;
 
@@ -59,7 +54,7 @@ void FBuilderCommandCreationManager::UnregisterCommandForBuilder( UE::DisplayBui
 {
 	if ( Input.UICommandInfo.IsValid() )
 	{
-		FUICommandInfo::UnregisterCommandInfo( Instance.Pin().ToSharedRef(), Input.UICommandInfo.ToSharedRef() );		
+		FUICommandInfo::UnregisterCommandInfo( GetInstance().Pin().ToSharedRef(), Input.UICommandInfo.ToSharedRef() );		
 	}
 }
 

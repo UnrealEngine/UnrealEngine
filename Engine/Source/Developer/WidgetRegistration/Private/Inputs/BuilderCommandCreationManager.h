@@ -40,9 +40,4 @@ public:
     * @param OutBuilderInput the FBuilderInput for which to unregister and tear down TSharedPtr<FUICommandInfo>
     */
 	void UnregisterCommandForBuilder( UE::DisplayBuilders::FBuilderInput& OutBuilderInput ) const;
-
-	/**
-	 * @return the singleton of the FBuilderCommandCreationManager
-	 */
-	static const FBuilderCommandCreationManager& Get();
 };
