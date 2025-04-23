@@ -7,6 +7,12 @@
 
 class UPCGData;
 
+namespace PCGDataVisualizationConstants
+{
+	/** Names of the columns in the attribute list. */
+	const FName NAME_Index = FName(TEXT("$Index"));
+}
+
 namespace PCGDataVisualizationHelpers
 {
 	struct FColumnInfoOverrides

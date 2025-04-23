@@ -72,7 +72,7 @@ class FPCGListViewUpdater : public TSharedFromThis<FPCGListViewUpdater>
 {
 public:
 	FPCGListViewUpdater(
-		const TArray<PCGListViewItemPtr>& InListViewItems,
+		const TArrayView<const PCGListViewItemPtr>& InListViewItems,
 		const TMap<FName, FPCGColumnData>& InColumnData,
 		const EColumnSortMode::Type InSortMode,
 		const FName InSortingColumn,
@@ -230,6 +230,9 @@ private:
 	void SaveData(bool bUsePinIndex, bool bUseDataIndex);
 	bool CanSaveData(bool bUsePinIndex, bool bUseDataIndex) const;
 
+	void OnToggleShowDefaultValue();
+	bool IsShowingDefaultValue() const;
+
 	TSharedRef<ITableRow> OnGenerateRow(PCGListViewItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnItemDoubleClicked(PCGListViewItemPtr Item) const;
 	TSharedPtr<SWidget> OnItemsContextMenu();
@@ -331,6 +334,8 @@ private:
 
 	/** True if this property view is currently locked (i.e. The objects being observed are not changed automatically due to user selection)*/
 	bool bIsLocked : 1 = false;
+
+	bool bShowDefaultValue : 1 = false;
 
 	TSharedPtr<FPCGListViewUpdater> CurrentUpdateTask = nullptr;
 

@@ -13,9 +13,6 @@ namespace PCGDataVisualizationConstants
 {
 	const FString NoneAttributeId = TEXT("@None");
 
-	/** Names of the columns in the attribute list. */
-	const FName NAME_Index = FName(TEXT("$Index"));
-
 	/** Labels of the columns. */
 	const FText TEXT_Index = LOCTEXT("Index", "$Index");
 }
