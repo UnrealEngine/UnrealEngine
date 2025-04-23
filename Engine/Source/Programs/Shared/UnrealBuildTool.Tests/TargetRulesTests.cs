@@ -50,11 +50,40 @@ namespace UnrealBuildTool.Tests
 					testTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel = preWarningLevel;
 				}
 
+
+				// Mutate the object against a RequiresUniqueEnvironment (Clang only)
+				{
+					WarningLevel preWarningLevel = testTargetRules.CppCompileWarningSettings.NonTrivialMemAccessWarningLevel;
+					testTargetRules.CppCompileWarningSettings.NonTrivialMemAccessWarningLevel = WarningLevel.Warning;
+					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+
+					Assert.IsTrue(result);
+
+					testTargetRules.CppCompileWarningSettings.NonTrivialMemAccessWarningLevel = preWarningLevel;
+				}
+
+				// Mutate the object against a RequiresUniqueEnvironment (Default warning set)
+				{
+					WarningLevel preWarningLevel = testTargetRules.CppCompileWarningSettings.DeprecationWarningLevel;
+					testTargetRules.CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Error;
+					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+
+					Assert.IsTrue(result);
+
+					testTargetRules.CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Warning;
+					result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+
+					Assert.IsFalse(result);
+
+					testTargetRules.CppCompileWarningSettings.DeprecationWarningLevel = preWarningLevel;
+				}
+
 				// Mutate the object against a RequiresUniqueEnvironment, and set bOverrideBuildEnvironment=true
 				{
 					WarningLevel preWarningLevel = testTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel;
 					testTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Warning;
 					testTargetRules.bOverrideBuildEnvironment = true;
+
 					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
 
 					Assert.IsFalse(result);

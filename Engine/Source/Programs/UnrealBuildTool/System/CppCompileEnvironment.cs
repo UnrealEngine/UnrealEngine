@@ -391,15 +391,6 @@ namespace UnrealBuildTool
 		public WarningLevel DefaultWarningLevel = WarningLevel.Warning;
 
 		/// <summary>
-		/// Whether to warn about deprecated variables
-		/// </summary>
-		public WarningLevel DeprecationWarningLevel
-		{
-			get => CppCompileWarnings.DeprecationWarningLevel;
-			set => CppCompileWarnings.DeprecationWarningLevel = value;
-		}
-
-		/// <summary>
 		/// The compiler warnings associacted with the compile environment.
 		/// </summary>
 		public CppCompileWarnings CppCompileWarnings;

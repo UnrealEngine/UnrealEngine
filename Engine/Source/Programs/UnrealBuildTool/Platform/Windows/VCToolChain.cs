@@ -720,15 +720,6 @@ namespace UnrealBuildTool
 
 					// warning C5049: Embedding a full path may result in machine-dependent output
 					Arguments.Add("/wd5049");
-
-					if (CompileEnvironment.DeterministicWarningLevel == WarningLevel.Error)
-					{
-						Arguments.Add("/we5048");
-					}
-					else if (CompileEnvironment.DeterministicWarningLevel == WarningLevel.Off)
-					{
-						Arguments.Add("/wd5048");
-					}
 				}
 			}
 
@@ -1213,15 +1204,6 @@ namespace UnrealBuildTool
 			if (CompileEnvironment.DefaultWarningLevel == WarningLevel.Error)
 			{
 				Arguments.Add("/WX");
-			}
-
-			if (CompileEnvironment.DeprecationWarningLevel == WarningLevel.Off)
-			{
-				Arguments.Add("/wd4996");
-			} 
-			else if (CompileEnvironment.DeprecationWarningLevel == WarningLevel.Error)
-			{
-				Arguments.Add("/we4996");
 			}
 
 			if (CompileEnvironment.bUseHeaderUnitsForPch)

@@ -1864,16 +1864,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Level to report deprecation warnings as errors
 		/// </summary>
-		[RequiresUniqueBuildEnvironment]
 		public WarningLevel DeprecationWarningLevel
 		{
-			get => (DeprecationWarningLevelPrivate == WarningLevel.Default) ? DefaultWarningLevel : DeprecationWarningLevelPrivate;
-			set => DeprecationWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.DeprecationWarningLevel;
+			set => CppCompileWarningSettings.DeprecationWarningLevel = value;
 		}
-
-		/// <inheritdoc cref="DeprecationWarningLevel"/>
-		[XmlConfigFile(Category = "BuildConfiguration", Name = nameof(DeprecationWarningLevel))]
-		private WarningLevel DeprecationWarningLevelPrivate;
 
 		/// <summary>
 		/// C++ Warnings settings object used by the target
@@ -3013,6 +3008,31 @@ namespace UnrealBuildTool
 				}
 
 				foreach (PropertyInfo property in objectType.GetProperties().Where(property => property.GetCustomAttribute<RequiresUniqueBuildEnvironmentAttribute>() != null))
+				{
+					object? thisValue = property.GetValue(thisObjects[idx]);
+					object? baseValue = property.GetValue(baseObjects[idx]);
+					if (!CheckValuesMatch(property.PropertyType, thisValue, baseValue))
+					{
+						propNamesThatRequireUnique.Add(property.Name, (thisValue?.ToString(), baseValue?.ToString()));
+					}
+				}
+			}
+
+			// Iterate through all fields with the [ApplyWarnings] attribute, which are consumed by the CppCompileWarnings system and inserted into the compile arguments
+			for (int idx = 0; idx < baseObjects.Length; idx++)
+			{
+				Type objectType = baseObjects[idx].GetType();
+				foreach (FieldInfo field in objectType.GetFields().Where(field => field.GetCustomAttributes<ApplyWarningsAttribute>().FirstOrDefault() != null))
+				{
+					object? thisValue = field.GetValue(thisObjects[idx]);
+					object? baseValue = field.GetValue(baseObjects[idx]);
+					if (!CheckValuesMatch(field.FieldType, thisValue, baseValue))
+					{
+						propNamesThatRequireUnique.Add(field.Name, (thisValue?.ToString(), baseValue?.ToString()));
+					}
+				}
+
+				foreach (PropertyInfo property in objectType.GetProperties().Where(property => property.GetCustomAttributes<ApplyWarningsAttribute>().FirstOrDefault() != null))
 				{
 					object? thisValue = property.GetValue(thisObjects[idx]);
 					object? baseValue = property.GetValue(baseObjects[idx]);

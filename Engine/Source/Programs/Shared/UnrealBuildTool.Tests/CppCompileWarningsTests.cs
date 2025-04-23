@@ -318,6 +318,41 @@ namespace UnrealBuildTool.Tests
 					baseWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Default;
 				}
 
+				{
+					// DeterministicWarningLevel
+					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+
+					CppCompileEnvironment deterministicCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					deterministicCompileEnvironment.bDeterministic = false;
+
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					deterministicCompileEnvironment.bDeterministic = true;
+
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
+					Assert.IsFalse(args.Any());
+
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Off;
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
+
+					Assert.AreEqual(1, args.Count());
+					Assert.IsTrue(args.Contains("/wd5048"));
+
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Warning;
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
+
+					Assert.AreEqual(0, args.Count());
+					Assert.IsFalse(args.Any());
+
+					baseWarnings.DeterministicWarningLevel = WarningLevel.Error;
+					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
+
+					Assert.AreEqual(1, args.Count());
+					Assert.IsTrue(args.Contains("/we5048"));
+				}
+
 				// Specialized VC toolchain check;  UnsafeTypeCast
 				{
 					RulesAssembly generatedTestGameRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStub", false, false, false, null, false, new TestLogger());

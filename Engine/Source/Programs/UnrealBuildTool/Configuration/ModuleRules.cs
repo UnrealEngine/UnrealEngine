@@ -971,12 +971,9 @@ namespace UnrealBuildTool
 		/// </summary>
 		public WarningLevel DeterministicWarningLevel
 		{
-			get => (DeterministicWarningLevelPrivate == WarningLevel.Default) ? (Target.bDeterministic ? WarningLevel.Warning : WarningLevel.Off) : DeterministicWarningLevelPrivate;
-			set => DeterministicWarningLevelPrivate = value;
+			get => CppCompileWarningSettings.DeterministicWarningLevel;
+			set => CppCompileWarningSettings.DeterministicWarningLevel = value;
 		}
-
-		/// <inheritdoc cref="DeterministicWarningLevelPrivate"/>
-		private WarningLevel DeterministicWarningLevelPrivate;
 
 		/// <summary>
 		/// Settings object used by the module.
