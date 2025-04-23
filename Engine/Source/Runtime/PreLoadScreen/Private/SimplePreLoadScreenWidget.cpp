@@ -104,7 +104,7 @@ FSlateFontInfo SSimplePreLoadScreenWidget::GetTextFont() const
     const FPreLoadSettingsContainerBase::FScreenGroupingBase* CurrentScreenIdentifier = FPreLoadSettingsContainerBase::Get().GetScreenAtIndex(CurrentBackgroundImage);
     const float FontSize = CurrentScreenIdentifier ? CurrentScreenIdentifier->FontSize : 0.0f;
 
-    return GetFontInfo("Main", FontSize);
+    return GetFontInfo("Main-new", FontSize);
 }
 
 FSlateFontInfo SSimplePreLoadScreenWidget::GetFontInfo(const FString& FontName, float FontSize) const
