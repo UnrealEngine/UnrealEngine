@@ -2510,6 +2510,41 @@ struct FAITest_BTLowPriObserverInLoop : public FAITest_SimpleBT
 };
 IMPLEMENT_AI_LATENT_TEST(FAITest_BTLowPriObserverInLoop, "System.AI.Behavior Trees.Other: low priority observer in looped branch")
 
+struct FAITest_BTLoopUntilSuccess : public FAITest_SimpleBT
+{
+	FAITest_BTLoopUntilSuccess()
+	{
+		UBTCompositeNode& CompNode = FBTBuilder::AddSelector(*BTAsset);
+		{
+			// We first set the bool key to false so task number 2 doesn't execute during the first loop
+			FBTBuilder::AddTaskFlagChange(CompNode, false, EBTNodeResult::Failed);
+
+			UBTCompositeNode& CompNode2 = FBTBuilder::AddSelector(CompNode);
+			{
+				// Loop the selector until it succeeds
+				FBTBuilder::WithDecoratorLoopUntil(CompNode, EBTNodeResult::Succeeded);
+
+				// Execute a failed task in the selector so we continue and can verify the looping
+				FBTBuilder::AddTask(CompNode2, 1, EBTNodeResult::Failed);
+
+				// Conditionally execute a succeeding task
+				FBTBuilder::AddTask(CompNode2, 2, EBTNodeResult::Succeeded);
+				{
+					FBTBuilder::WithDecoratorBlackboard(CompNode2, EBasicKeyOperation::Set, EBTFlowAbortMode::None, TEXT("Bool1"));
+				}
+
+				// Set the bool key to true so task number 2 will now execute and make the selector succeed
+				FBTBuilder::AddTaskFlagChange(CompNode2, true, EBTNodeResult::Failed);
+			}
+		}
+
+		ExpectedResult.Add(1);
+		ExpectedResult.Add(1);
+		ExpectedResult.Add(2);
+	}
+};
+IMPLEMENT_AI_LATENT_TEST(FAITest_BTLoopUntilSuccess, "System.AI.Behavior Trees.LoopUntil: Loop until success")
+
 struct FAITest_BTSubtreeSimple : public FAITest_SimpleBT
 {
 	FAITest_BTSubtreeSimple()

@@ -16,8 +16,9 @@
 #include "BehaviorTree/Tasks/BTTask_RunBehavior.h"
 
 #include "BehaviorTree/TestBTDecorator_Blackboard.h"
-#include "BehaviorTree/TestBTDecorator_DelayedAbort.h"
 #include "BehaviorTree/TestBTDecorator_Blueprint.h"
+#include "BehaviorTree/TestBTDecorator_DelayedAbort.h"
+#include "BehaviorTree/TestBTDecorator_LoopUntil.h"
 #include "BehaviorTree/TestBTDecorator_NodeMemoryValidator.h"
 #include "BehaviorTree/TestBTService_Log.h"
 #include "BehaviorTree/TestBTService_BTStopAction.h"
@@ -361,6 +362,12 @@ struct FBTBuilder
 	{
 		UBTDecorator_Loop& LoopDecorator = WithDecorator<UBTDecorator_Loop>(ParentNode);
 		LoopDecorator.NumLoops = NumLoops;
+	}
+
+	static void WithDecoratorLoopUntil(UBTCompositeNode& ParentNode, EBTNodeResult::Type RequiredResult)
+	{
+		UTestBTDecorator_LoopUntil& LoopUntilDecorator = WithDecorator<UTestBTDecorator_LoopUntil>(ParentNode);
+		LoopUntilDecorator.SetRequiredResult(RequiredResult);
 	}
 	
 	template<class T>
