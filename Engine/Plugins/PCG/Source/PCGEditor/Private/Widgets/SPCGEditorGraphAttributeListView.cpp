@@ -418,7 +418,34 @@ void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TShar
 				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(FPCGEditorStyle::Get().GetBrush("PCG.Editor.ZoomToSelection"))
 		];
-		
+
+	TSharedPtr<SButton> OpenViewportButton = SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.OnClicked_Lambda([this]() -> FReply
+			{
+				if (const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorPtr.Pin())
+				{
+					SharedPtr->BringFocusToPanel(ViewportEditorPanel);
+					bViewportNeedsRefresh = true;
+				}
+
+				return FReply::Handled();
+			})
+		.Visibility_Lambda([this]()
+		{
+			const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorPtr.Pin();
+			return (SharedPtr.IsValid() && SharedPtr->IsPanelCurrentlyOpen(ViewportEditorPanel)) ? EVisibility::Collapsed : EVisibility::Visible;
+		})
+		.ContentPadding(FMargin(4, 2))
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.ToolTipText(LOCTEXT("OpenDataViewport_ToolTip", "Opens Data Viewport Panel."))
+		[
+			SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
+				.Image(FAppStyle::GetBrush("ClassIcon.CameraComponent"))
+		];
+
 	TSharedPtr<SComboButton> FilterButton = SNew(SComboButton)
 		.ForegroundColor(FSlateColor::UseStyle())
 		.HasDownArrow(false)
@@ -468,6 +495,12 @@ void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TShar
 			.Padding(1.0f, 0.0f)
 			[
 				FrameDataButton->AsShared()
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(1.0f, 0.0f)
+			[
+				OpenViewportButton->AsShared()
 			]
 			+SHorizontalBox::Slot()
 			.AutoWidth()

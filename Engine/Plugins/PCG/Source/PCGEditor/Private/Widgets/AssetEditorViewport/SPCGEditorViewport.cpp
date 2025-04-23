@@ -5,11 +5,14 @@
 #include "AdvancedPreviewScene.h"
 #include "AssetViewerSettings.h"
 #include "EditorViewportClient.h"
+#include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
 namespace PCGEditorViewportConstants
 {
-	const FVector DefaultViewLocation = FVector::ZeroVector;
-	const float DefaultOrbitDistance = 500.0f;
+	static const FVector DefaultViewLocation = FVector::ZeroVector;
+	static const float DefaultOrbitDistance = 500.0f;
 }
 
 class FPCGEditorViewportClient : public FEditorViewportClient
@@ -148,6 +151,17 @@ void SPCGEditorViewport::Construct(const FArguments& InArgs)
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 }
 
+
+TSharedRef<class SEditorViewport> SPCGEditorViewport::GetViewportWidget()
+{
+	return SharedThis(this);
+}
+
+TSharedPtr<FExtender> SPCGEditorViewport::GetExtenders() const
+{
+	return MakeShareable(new FExtender);
+}
+
 void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const FPCGSetupSceneFunc& SetupFunc)
 {
 	ResetScene();
@@ -201,6 +215,31 @@ TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 	EditorViewportClient->Invalidate();
 
 	return EditorViewportClient.ToSharedRef();
+}
+
+TSharedPtr<SWidget> SPCGEditorViewport::BuildViewportToolbar()
+{
+	const FName ToolbarName = "PCG.DataViewportToolbar";
+	
+	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarName))
+	{
+		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ToolbarName, /*Parent=*/NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		Menu->StyleName = "ViewportToolbar";
+		Menu->AddSection("Left");
+		
+		FToolMenuSection& RightSection = Menu->AddSection("Right");
+		RightSection.Alignment = EToolMenuSectionAlign::Last;
+		RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));
+		RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
+		RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
+	}
+	
+	FToolMenuContext Context;
+	Context.AppendCommandList(GetCommandList());
+	Context.AddExtender(GetExtenders());
+	Context.AddObject(UE::UnrealEd::CreateViewportToolbarDefaultContext(GetViewportWidget()));
+	
+	return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
 }
 
 void SPCGEditorViewport::ReleaseManagedResources()
