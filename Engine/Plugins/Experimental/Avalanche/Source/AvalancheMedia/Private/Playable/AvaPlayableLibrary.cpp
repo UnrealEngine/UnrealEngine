@@ -149,9 +149,9 @@ public:
 
 				auto SyncEventHandler = [SyncFenceWeak]()
 				{
-					if (TSharedPtr<bool> SyncFence = SyncFenceWeak.Pin())
+					if (TSharedPtr<bool> SyncFencePtr = SyncFenceWeak.Pin())
 					{
-						*SyncFence = true;
+						*SyncFencePtr = true;
 					}
 				};
 
