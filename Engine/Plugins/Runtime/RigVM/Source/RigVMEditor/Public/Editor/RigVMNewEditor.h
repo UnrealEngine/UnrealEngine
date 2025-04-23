@@ -124,6 +124,7 @@ public:
 	virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) override;
 	virtual void AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder) override;
 	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) override;
+	virtual void AddAutoCompileWidget(FToolBarBuilder& ToolbarBuilder) override {}
 	virtual void Compile() { FRigVMEditorBase::Compile(); }
 	virtual void OnCreateGraphEditorCommands(TSharedPtr<FUICommandList> GraphEditorCommandsList) { FRigVMEditorBase::OnCreateGraphEditorCommands(GraphEditorCommandsList); }
 	virtual bool ShouldOpenGraphByDefault() const { return FRigVMEditorBase::ShouldOpenGraphByDefault(); }

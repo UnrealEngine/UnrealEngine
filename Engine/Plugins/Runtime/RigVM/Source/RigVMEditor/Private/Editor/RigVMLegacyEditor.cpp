@@ -6,6 +6,7 @@
 #include "SMyBlueprint.h"
 #include "RigVMEditorModule.h"
 #include "SBlueprintEditorSelectedDebugObjectWidget.h"
+#include "RigVMEditorCommands.h"
 
 struct FRigVMEditorZoomLevelsContainer;
 
@@ -64,6 +65,12 @@ void FRigVMLegacyEditor::AddCompileWidget(FToolBarBuilder& ToolbarBuilder)
 void FRigVMLegacyEditor::AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder)
 {
 	ToolbarBuilder.AddWidget(SNew(SBlueprintEditorSelectedDebugObjectWidget, SharedThis(this)));
+}
+
+void FRigVMLegacyEditor::AddAutoCompileWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().AutoCompileGraph,
+		NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM.AutoCompileGraph"));
 }
 
 void FRigVMLegacyEditor::Tick(float DeltaTime)
