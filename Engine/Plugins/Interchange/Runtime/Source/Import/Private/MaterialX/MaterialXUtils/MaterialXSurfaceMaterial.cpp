@@ -38,6 +38,10 @@ UInterchangeBaseNode* FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr Su
 		NodeContainer.ClearNodeParentUid(ShaderGraphNodeUID);
 		bIsShaderGraphInContainer = false;
 	}
+	else
+	{
+		return ShaderGraphNode;
+	}
 
 	mx::InputPtr InputNormal;
 	mx::NodePtr ConnectedSurfaceShaderNode, ConnectedDisplacementShaderNode;
