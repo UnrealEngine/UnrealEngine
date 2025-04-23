@@ -149,3 +149,5 @@ bool FPCGSpawnInstancedActorsElement::ExecuteInternal(FPCGContext* Context) cons
 #endif
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE
