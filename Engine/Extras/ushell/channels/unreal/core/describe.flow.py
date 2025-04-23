@@ -44,6 +44,17 @@ if bundle := ripgrep.bundle(platform="darwin-arm64"):
 
 
 #-------------------------------------------------------------------------------
+vswhere = flow.describe.Tool()
+vswhere.version("3.1.7")
+vswhere.payload("https://github.com/microsoft/vswhere/releases/download/$VERSION/vswhere.exe")
+vswhere.sha1("e3fa9b2db259d8875170717469779ea1280c8466")
+vswhere.platform("win32")
+vswhere.bin("vswhere.exe")
+vswhere.source("https://github.com/microsoft/vswhere/releases", r"(\d+\.\d+\.\d+)/vswhere.exe")
+
+
+
+#-------------------------------------------------------------------------------
 build_target = flow.describe.Command()
 build_target.source("cmds/build.py", "Build")
 build_target.invoke("build", "target")
@@ -274,6 +285,19 @@ perf_insights = flow.describe.Command()
 perf_insights.source("cmds/insights.py", "Insights")
 perf_insights.invoke("perf", "insights")
 
+#-------------------------------------------------------------------------------
+snapshot_get_cmd = flow.describe.Command()
+snapshot_get_cmd.source("cmds/snapshot.py", "Find")
+snapshot_get_cmd.invoke("zen", "snapshot", "find")
+
+snapshot_find_cmd = flow.describe.Command()
+snapshot_find_cmd.source("cmds/snapshot.py", "Get")
+snapshot_find_cmd.invoke("zen", "snapshot", "get")
+
+snapshot_list_cmd = flow.describe.Command()
+snapshot_list_cmd.source("cmds/snapshot.py", "List")
+snapshot_list_cmd.invoke("zen", "snapshot", "list")
+
 
 
 #-------------------------------------------------------------------------------
@@ -293,17 +317,6 @@ tips = flow.describe.Command()
 tips.source("tips.py", "Tips")
 tips.invoke("tip")
 tips.prefix("$")
-
-
-
-#-------------------------------------------------------------------------------
-vswhere = flow.describe.Tool()
-vswhere.version("3.1.7")
-vswhere.payload("https://github.com/microsoft/vswhere/releases/download/$VERSION/vswhere.exe")
-vswhere.sha1("e3fa9b2db259d8875170717469779ea1280c8466")
-vswhere.platform("win32")
-vswhere.bin("vswhere.exe")
-vswhere.source("https://github.com/microsoft/vswhere/releases", r"(\d+\.\d+\.\d+)/vswhere.exe")
 
 
 

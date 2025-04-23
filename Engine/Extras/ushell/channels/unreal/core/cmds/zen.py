@@ -6,20 +6,20 @@ import shutil
 import unreal
 import unrealcmd
 import unreal.cmdline
-import unreal.zencmd
+import zen.cmd
 import http.client
 import json
 import hashlib
 
 #-------------------------------------------------------------------------------
-class Dashboard(unreal.zencmd.ZenUETargetBaseCmd):
+class Dashboard(zen.cmd.ZenUETargetBaseCmd):
     """ Starts the zen dashboard GUI."""
 
     def main(self):
         return self.run_ue_program_target("ZenDashboard")
 
 #-------------------------------------------------------------------------------
-class Start(unreal.zencmd.ZenUETargetBaseCmd):
+class Start(zen.cmd.ZenUETargetBaseCmd):
     """ Starts an instance of zenserver."""
     SponsorProcessID = unrealcmd.Opt("", "Process ID to be added as a sponsor process for the zenserver process")
 
@@ -36,28 +36,28 @@ class Start(unreal.zencmd.ZenUETargetBaseCmd):
         return self.run_ue_program_target("ZenLaunch", args)
 
 #-------------------------------------------------------------------------------
-class Stop(unreal.zencmd.ZenUtilityBaseCmd):
+class Stop(zen.cmd.ZenUtilityBaseCmd):
     """ Stops any running instance of zenserver."""
 
     def main(self):
         return self.run_zen_utility(["down"])
 
 #-------------------------------------------------------------------------------
-class Status(unreal.zencmd.ZenUtilityBaseCmd):
+class Status(zen.cmd.ZenUtilityBaseCmd):
     """ Get the status of running zenserver instances."""
 
     def main(self):
         return self.run_zen_utility(["status"])
 
 #-------------------------------------------------------------------------------
-class Version(unreal.zencmd.ZenUtilityBaseCmd):
+class Version(zen.cmd.ZenUtilityBaseCmd):
     """ Get the version of the in-tree zenserver executable."""
 
     def main(self):
         return self.run_zen_utility(["version"])
 
 #-------------------------------------------------------------------------------
-class ImportSnapshot(unreal.zencmd.ZenUtilityBaseCmd):
+class ImportSnapshot(zen.cmd.ZenUtilityBaseCmd):
     """ Imports an oplog snapshot into the running zenserver process."""
     snapshotdescriptor = unrealcmd.Arg(str, "Snapshot descriptor file path to import from")
     snapshotindex = unrealcmd.Arg(0, "0-based index of the snapshot within the snapshot descriptor to import from")
@@ -99,7 +99,7 @@ class ImportSnapshot(unreal.zencmd.ZenUtilityBaseCmd):
         return self.import_snapshot(snapshot, self.args.sourcehost, self.args.projectid, self.args.oplog, self.args.asyncimport, self.args.forceimport)
 
 #-------------------------------------------------------------------------------
-class CreateWorkspace(unreal.zencmd.ZenUtilityBaseCmd):
+class CreateWorkspace(zen.cmd.ZenUtilityBaseCmd):
     """ Create a Zen workspace"""
     base_dir = unrealcmd.Arg(str, "Base path for the Zen workspace")
     dynamic = unrealcmd.Opt(False, "Should the zen server allow for dynamic creation of shares by clients in this workspace")
@@ -115,7 +115,7 @@ class CreateWorkspace(unreal.zencmd.ZenUtilityBaseCmd):
             self.print_info("Workspace already exists at this location")
 
 #-------------------------------------------------------------------------------
-class CreateShare(unreal.zencmd.ZenUtilityBaseCmd):
+class CreateShare(zen.cmd.ZenUtilityBaseCmd):
     """ Create a Zen workspace share"""
     share_dir = unrealcmd.Arg(str, "Base path for the Zen share. Must be inside an already existing workspace")
 

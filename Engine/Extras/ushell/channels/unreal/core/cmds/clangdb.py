@@ -36,13 +36,12 @@ class ClangDb(unrealcmd.Cmd):
     target    = unrealcmd.Arg("", "Target to use when generating the database")
     ubtargs   = unrealcmd.Arg([str], "Arguments to pass onwards to UnrealBuildTool")
     platform  = unrealcmd.Opt("", "Platform to build a database for")
+    projected = unrealcmd.Opt(False, "Add the -Project= argument when running UnrealBuildTool")
 
     @unrealcmd.Cmd.summarise
     def _run_ubt(self, target, platform, ubt_args):
         ue_context = self.get_unreal_context()
         ubt = ue_context.get_engine().get_ubt()
-        if project := ue_context.get_project():
-            ubt_args = ("-Project=" + str(project.get_path()), *ubt_args)
 
         exec_context = self.get_exec_context()
         for cmd, args in ubt.read_actions(target, platform, "Development", *ubt_args):
@@ -72,16 +71,21 @@ class ClangDb(unrealcmd.Cmd):
 
         # Calculate how to invoke UBT
         target = self.args.target
-        if not target:
+        if target:
+            target = ue_context.get_target_by_name(self.args.target)
+            if not target:
+                raise ValueError(f"Unable to find target {self.args.target}")
+        else:
             target = ue_context.get_target_by_type(unreal.TargetType.EDITOR)
-            target = target.get_name()
+            if not target:
+                raise ValueError(f"Unable to find default editor target")
 
         platform = unreal.Platform.get_host()
         if self.args.platform:
             platform = self.get_platform(self.args.platform).get_name()
 
         self.print_info("Database properties")
-        print("Target:", target)
+        print("Target:", target.get_name())
         print("Platform:", platform)
 
         ubt_args = (
@@ -90,9 +94,13 @@ class ClangDb(unrealcmd.Cmd):
             *self.args.ubtargs,
         )
 
+        if target.is_project_target() or self.args.projected:
+            if project := ue_context.get_project():
+                ubt_args = ("-Project=" + str(project.get_path()), *ubt_args)
+
         # Run UBT
         self.print_info("Running UnrealBuildTool")
-        ret = self._run_ubt(target, platform, ubt_args)
+        ret = self._run_ubt(target.get_name(), platform, ubt_args)
         if ret:
             return ret
 
