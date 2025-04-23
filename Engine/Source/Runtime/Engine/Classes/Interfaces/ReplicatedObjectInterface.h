@@ -20,9 +20,9 @@ class IReplicatedObjectInterface
 {
 	GENERATED_IINTERFACE_BODY()
 
-	ENGINE_API virtual bool ShouldClientDestroyWhenNotRelevant() { return false; }
-	ENGINE_API virtual void OnLostRelevancy() {}
-	ENGINE_API virtual bool IsStaticReplicator() { return false; }
+	virtual bool ShouldClientDestroyWhenNotRelevant() { return false; }
+	virtual void OnLostRelevancy() {}
+	virtual bool IsStaticReplicator() { return false; }
 };
 
 

@@ -9,36 +9,38 @@
 #include "Misc/AES.h"
 #include "Misc/Guid.h"
 
+#define UE_API CORE_API
+
 namespace UE
 {
 
 /** Manages a set of registered encryption key(s). */
-class CORE_API FEncryptionKeyManager
+class FEncryptionKeyManager
 {
 public:
 	FEncryptionKeyManager(const FEncryptionKeyManager&) = delete;
 	FEncryptionKeyManager(FEncryptionKeyManager&&) = delete;
 	FEncryptionKeyManager& operator=(const FEncryptionKeyManager&) = delete;
 	FEncryptionKeyManager& operator=(FEncryptionKeyManager&&) = delete;
-	~FEncryptionKeyManager();
+	UE_API ~FEncryptionKeyManager();
 
 	/** Returns whether the specified encrypton key exist or not. */
-	bool ContainsKey(const FGuid& Id) const;
+	UE_API bool ContainsKey(const FGuid& Id) const;
 	/** Add a new encryption key, ignored if the key already exist. */
-	void AddKey(const FGuid& Id, const FAES::FAESKey& Key);
+	UE_API void AddKey(const FGuid& Id, const FAES::FAESKey& Key);
 	/** Try retrieve the encryption key for the specified key ID. */
-	bool TryGetKey(const FGuid& Id, FAES::FAESKey& OutKey) const;
+	UE_API bool TryGetKey(const FGuid& Id, FAES::FAESKey& OutKey) const;
 	/** Returns a map of all available keys */
-	TMap<FGuid, FAES::FAESKey> GetAllKeys() const;
+	UE_API TMap<FGuid, FAES::FAESKey> GetAllKeys() const;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FEncryptionKeyAddedDelegate, const FGuid&, const FAES::FAESKey&);
 	/** Event triggered when a new key as been added. */
 	FEncryptionKeyAddedDelegate& OnKeyAdded() { return KeyAdded; }
 	/** Returns the single instance of the key manager. */
-	static FEncryptionKeyManager& Get();
+	static UE_API FEncryptionKeyManager& Get();
 
 private:
-	FEncryptionKeyManager();
+	UE_API FEncryptionKeyManager();
 
 	mutable FMutex Mutex;
 	TMap<FGuid, FAES::FAESKey> Keys;
@@ -46,3 +48,5 @@ private:
 };
 
 } // namespace UE
+
+#undef UE_API

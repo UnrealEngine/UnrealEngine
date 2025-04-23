@@ -82,7 +82,7 @@ public:
 	ENGINE_API void SetDataLayerInstanceNames(const FDataLayerInstanceNames& InDataLayerInstanceNames);
 	ENGINE_API void SetParentView(const FStreamingGenerationActorDescView* InParentView);
 	ENGINE_API void SetEditorOnlyParentTransform(const FTransform& InEditorOnlyParentTransform);
-	ENGINE_API FTransform GetEditorOnlyParentTransform() const { return EditorOnlyParentTransform.IsSet() ? EditorOnlyParentTransform.GetValue() : FTransform::Identity; }
+	FTransform GetEditorOnlyParentTransform() const { return EditorOnlyParentTransform.IsSet() ? EditorOnlyParentTransform.GetValue() : FTransform::Identity; }
 
 	ENGINE_API void SetForcedNoHLODLayer();
 	ENGINE_API void SetRuntimeHLODLayer(const FSoftObjectPath& InHLODLayer);
@@ -173,10 +173,10 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.4, "Use FStreamingGenerationActorDescView version instead")
-	ENGINE_API FWorldPartitionActorDescView* Emplace(const FGuid& InActorGuid, const FWorldPartitionActorDescView& InActorDescView) { return nullptr; }
+	FWorldPartitionActorDescView* Emplace(const FGuid& InActorGuid, const FWorldPartitionActorDescView& InActorDescView) { return nullptr; }
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	ENGINE_API class FWorldPartitionActorDescView* Emplace(const FWorldPartitionActorDesc* InActorDesc) { return nullptr; }
+	class FWorldPartitionActorDescView* Emplace(const FWorldPartitionActorDesc* InActorDesc) { return nullptr; }
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			

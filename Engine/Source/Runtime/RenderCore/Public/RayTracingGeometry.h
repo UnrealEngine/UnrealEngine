@@ -35,8 +35,8 @@ public:
 
 	//disable deprecation warnings for default constructors
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	RENDERCORE_API FRayTracingGeometry() = default;
-	RENDERCORE_API virtual ~FRayTracingGeometry() = default;
+	FRayTracingGeometry() = default;
+	virtual ~FRayTracingGeometry() = default;
 
 	FRayTracingGeometry(const FRayTracingGeometry&) = delete;
 	FRayTracingGeometry& operator=(const FRayTracingGeometry&) = delete;
@@ -177,7 +177,7 @@ public:
 	RENDERCORE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
 	RENDERCORE_API virtual void ReleaseResource() override;
 
-	RENDERCORE_API int32 GetGeometryHandle() const { return RayTracingGeometryHandle; }
+	int32 GetGeometryHandle() const { return RayTracingGeometryHandle; }
 protected:
 	RENDERCORE_API void RemoveBuildRequest();
 

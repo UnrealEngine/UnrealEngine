@@ -120,31 +120,31 @@ public:
 
 	//~ Begin Deprecation
 	UE_DEPRECATED(5.4, "UActorDescContainer::Update is deprecated.")
-	ENGINE_API void Update() {}
+	void Update() {}
 
 	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetInstancingContext instead")
-	ENGINE_API const FLinkerInstancingContext* GetInstancingContext() const { return nullptr; }
+	const FLinkerInstancingContext* GetInstancingContext() const { return nullptr; }
 	
 	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetInstanceTransform instead")
-	ENGINE_API FTransform GetInstanceTransform() const { return FTransform::Identity; }
+	FTransform GetInstanceTransform() const { return FTransform::Identity; }
 
 	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::LoadAllActors instead")
-	ENGINE_API void LoadAllActors(TArray<FWorldPartitionReference>& OutReferences) {}
+	void LoadAllActors(TArray<FWorldPartitionReference>& OutReferences) {}
 
 	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::OnObjectsReplaced instead")
-	ENGINE_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewObjectMap) {}
+	void OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewObjectMap) {}
 
 	UE_DEPRECATED(5.4, "UActorDescContainer::IsTemplateContainer is deprecated")
-	ENGINE_API bool IsTemplateContainer() const { return true;}
+	bool IsTemplateContainer() const { return true;}
 
 	UE_DEPRECATED(5.4, "UActorDescContainer::IsMainWorldPartitionContainer is deprecated")
-	ENGINE_API bool IsMainPartitionContainer() const { return false; }
+	bool IsMainPartitionContainer() const { return false; }
 	
 	UE_DEPRECATED(5.4, "Use UActorDescContainerInstance::GetWorldPartition instead")
-	ENGINE_API UWorldPartition* GetWorldPartition() const { return nullptr; }
+	UWorldPartition* GetWorldPartition() const { return nullptr; }
 
 	UE_DEPRECATED(5.4, "Use version without UWorld parameter")
-	ENGINE_API void RegisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc, UWorld* InWorldContext) {}
+	void RegisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc, UWorld* InWorldContext) {}
 	//~ End Deprecation
 
 protected:

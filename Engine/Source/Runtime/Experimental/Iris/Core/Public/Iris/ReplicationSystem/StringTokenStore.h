@@ -26,7 +26,7 @@ public:
 	IRISCORE_API const TCHAR* ResolveToken(FNetToken Token, const FNetTokenStoreState* RemoteTokenStoreState = nullptr) const;	
 
 	// Resolve a token received from remote
-	IRISCORE_API const TCHAR* ResolveRemoteToken(FNetToken Token, const FNetTokenStoreState& NetTokenStoreState) const
+	const TCHAR* ResolveRemoteToken(FNetToken Token, const FNetTokenStoreState& NetTokenStoreState) const
 	{ 
 		return ResolveToken(Token, &NetTokenStoreState);
 	}

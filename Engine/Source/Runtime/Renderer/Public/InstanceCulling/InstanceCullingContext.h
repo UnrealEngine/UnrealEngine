@@ -95,7 +95,7 @@ public:
 	FInstanceCullingContext() {}
 
 	UE_DEPRECATED(5.4, "Use constructor which provides pass name as first argument")
-	RENDERER_API FInstanceCullingContext(		
+	FInstanceCullingContext(		
 		EShaderPlatform ShaderPlatform,
 		FInstanceCullingManager* InInstanceCullingManager,
 		TArrayView<const int32> InViewIds,

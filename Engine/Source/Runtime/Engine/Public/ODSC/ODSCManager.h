@@ -93,7 +93,7 @@ public:
 	);
 
 	UE_DEPRECATED(5.5, "RequestShaderIds is needed for AddThreadedShaderPipelineRequest and need to match the ones from FMaterialShaderMap::GetShaderList")
-	ENGINE_API void AddThreadedShaderPipelineRequest(
+	void AddThreadedShaderPipelineRequest(
 		EShaderPlatform ShaderPlatform,
 		ERHIFeatureLevel::Type FeatureLevel,
 		EMaterialQualityLevel::Type QualityLevel,

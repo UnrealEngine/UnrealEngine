@@ -205,8 +205,8 @@ namespace FObjectEditorUtils
 
 #endif // WITH_EDITOR
 
-UCLASS(Config = Editor, DefaultConfig)
-class ENGINE_API UValkyrieMetaData : public UObject
+UCLASS(MinimalAPI, Config = Editor, DefaultConfig)
+class UValkyrieMetaData : public UObject
 {
 	GENERATED_BODY()
 

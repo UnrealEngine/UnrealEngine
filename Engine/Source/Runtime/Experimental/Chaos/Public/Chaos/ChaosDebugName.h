@@ -4,6 +4,8 @@
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CHAOS_API
+
 #ifndef CHAOS_DEBUG_NAME
 #define CHAOS_DEBUG_NAME 0
 #endif
@@ -14,7 +16,7 @@ namespace Chaos
 	* A wrapper around shared pointer to a string that compiles away in shipping buiilds,
 	* but Get() always returns a valid string reference to make writing logs a little easier
 	*/
-	class CHAOS_API FSharedDebugName
+	class FSharedDebugName
 	{
 	public:
 		FSharedDebugName() = default;
@@ -31,7 +33,7 @@ namespace Chaos
 #if CHAOS_DEBUG_NAME
 		TSharedPtr<FString, ESPMode::ThreadSafe> Name;
 #endif
-		static FString DefaultName;
+		static UE_API FString DefaultName;
 	};
 
 #if !CHAOS_DEBUG_NAME
@@ -41,3 +43,5 @@ namespace Chaos
 	inline const FString& FSharedDebugName::Value() const { return DefaultName; }
 #endif
 }
+
+#undef UE_API

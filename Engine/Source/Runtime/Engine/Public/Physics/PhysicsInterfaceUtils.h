@@ -36,6 +36,6 @@ class IPhysicsReplicationFactory
 {
 public:
 
-	ENGINE_API virtual TUniquePtr<IPhysicsReplication> CreatePhysicsReplication(FPhysScene* OwningPhysScene) { return nullptr; }
-	ENGINE_API virtual TUniquePtr<IPhysicsReplicationLOD> CreatePhysicsReplicationLOD(FPhysScene* OwningPhysScene) { return nullptr; }
+	virtual TUniquePtr<IPhysicsReplication> CreatePhysicsReplication(FPhysScene* OwningPhysScene) { return nullptr; }
+	virtual TUniquePtr<IPhysicsReplicationLOD> CreatePhysicsReplicationLOD(FPhysScene* OwningPhysScene) { return nullptr; }
 };

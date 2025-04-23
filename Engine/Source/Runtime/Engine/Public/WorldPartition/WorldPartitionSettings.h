@@ -5,15 +5,17 @@
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartitionSettings.generated.h"
 
+#define UE_API ENGINE_API
+
 class UWorldPartitionPropertyOverridePolicy;
 
-UCLASS(config = Engine, defaultconfig, DisplayName = "World Partition")
-class ENGINE_API UWorldPartitionSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Engine, defaultconfig, DisplayName = "World Partition")
+class UWorldPartitionSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UWorldPartitionSettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UWorldPartitionSettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	static UWorldPartitionSettings* Get() { return CastChecked<UWorldPartitionSettings>(UWorldPartitionSettings::StaticClass()->GetDefaultObject()); }
 
@@ -58,3 +60,5 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldPartitionPropertyOverridePolicy> PropertyOverridePolicy;
 };
+
+#undef UE_API

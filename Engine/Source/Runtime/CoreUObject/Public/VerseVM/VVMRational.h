@@ -41,8 +41,8 @@ struct VRational : VHeapValue
 
 	COREUOBJECT_API void Reduce(FAllocationContext Context);
 	COREUOBJECT_API void NormalizeSigns(FAllocationContext Context);
-	COREUOBJECT_API bool IsZero() const { return Numerator.Get().IsZero(); }
-	COREUOBJECT_API bool IsReduced() const { return bIsReduced; }
+	bool IsZero() const { return Numerator.Get().IsZero(); }
+	bool IsReduced() const { return bIsReduced; }
 
 	static VRational& New(FAllocationContext Context, VInt InNumerator, VInt InDenominator)
 	{

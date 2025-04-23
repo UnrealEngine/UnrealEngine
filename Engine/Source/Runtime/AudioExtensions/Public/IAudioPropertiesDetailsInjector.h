@@ -5,6 +5,8 @@
 #include "Features/IModularFeature.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API AUDIOEXTENSIONS_API
+
 class IDetailLayoutBuilder;
 class IPropertyHandle;
 
@@ -14,20 +16,22 @@ namespace AudioPropertiesDetailsInjector
 	
 }
 
-class AUDIOEXTENSIONS_API IAudioPropertiesDetailsInjector : public TSharedFromThis<IAudioPropertiesDetailsInjector>
+class IAudioPropertiesDetailsInjector : public TSharedFromThis<IAudioPropertiesDetailsInjector>
 {
 public:
-	virtual ~IAudioPropertiesDetailsInjector();
+	UE_API virtual ~IAudioPropertiesDetailsInjector();
 
 	virtual void CustomizeInjectedPropertiesDetails(IDetailLayoutBuilder& DetailBuilder, TSharedRef<IPropertyHandle> PropertySheetPropertyHandle) = 0;
 	virtual void BindDetailCustomizationToPropertySheetChanges(IDetailLayoutBuilder& DetailBuilder, TSharedRef<IPropertyHandle> PropertySheetPropertyHandle) = 0;
 	virtual void UnbindFromPropertySheetChanges() = 0;
 };
 
-class AUDIOEXTENSIONS_API IAudioPropertiesDetailsInjectorBuilder : public TSharedFromThis<IAudioPropertiesDetailsInjectorBuilder>, public IModularFeature
+class IAudioPropertiesDetailsInjectorBuilder : public TSharedFromThis<IAudioPropertiesDetailsInjectorBuilder>, public IModularFeature
 {
 public:
-	virtual ~IAudioPropertiesDetailsInjectorBuilder();
+	UE_API virtual ~IAudioPropertiesDetailsInjectorBuilder();
 
     virtual IAudioPropertiesDetailsInjector* CreateAudioPropertiesDetailsInjector() = 0;
 };
+
+#undef UE_API

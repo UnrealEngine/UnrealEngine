@@ -366,7 +366,7 @@ class FArchiveSavePackageCollector : public FArchiveUObject
 {
 public:
 	/** The default constructor sets no flags and relies on subclass calling SetArchiveFlags later instead. */
-	COREUOBJECT_API FArchiveSavePackageCollector() = default;
+	FArchiveSavePackageCollector() = default;
 	/** Convenience constructor that calls SetArchiveFlags. */
 	COREUOBJECT_API FArchiveSavePackageCollector(FArchiveSavePackageData& InSavePackageData,
 		bool bFilterEditorOnly, bool bSaveUnversioned, bool bCooking);

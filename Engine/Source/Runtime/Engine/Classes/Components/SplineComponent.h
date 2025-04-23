@@ -508,11 +508,11 @@ public:
 
 	/** Adds a world space point to the spline */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use AddSplinePoint, specifying SplineCoordinateSpace::World"))
-	ENGINE_API void AddSplineWorldPoint(const FVector& Position);
+	void AddSplineWorldPoint(const FVector& Position);
 
 	/** Adds a local space point to the spline */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use AddSplinePoint, specifying SplineCoordinateSpace::Local"))
-	ENGINE_API void AddSplineLocalPoint(const FVector& Position);
+	void AddSplineLocalPoint(const FVector& Position);
 
 	/** Sets the spline to an array of points */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -520,11 +520,11 @@ public:
 
 	/** Sets the spline to an array of world space points */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use SetSplinePoints, specifying SplineCoordinateSpace::World"))
-	ENGINE_API void SetSplineWorldPoints(const TArray<FVector>& Points);
+	void SetSplineWorldPoints(const TArray<FVector>& Points);
 
 	/** Sets the spline to an array of local space points */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use SetSplinePoints, specifying SplineCoordinateSpace::Local"))
-	ENGINE_API void SetSplineLocalPoints(const TArray<FVector>& Points);
+	void SetSplineLocalPoints(const TArray<FVector>& Points);
 
 	/** Move an existing point to a new location */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -532,7 +532,7 @@ public:
 
 	/** Move an existing point to a new world location */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use SetLocationAtSplinePoint, specifying SplineCoordinateSpace::World"))
-	ENGINE_API void SetWorldLocationAtSplinePoint(int32 PointIndex, const FVector& InLocation);
+	void SetWorldLocationAtSplinePoint(int32 PointIndex, const FVector& InLocation);
 
 	/** Specify the tangent at a given spline point */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -585,7 +585,7 @@ public:
 
 	/** Get the world location at spline point */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetLocationAtSplinePoint, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FVector GetWorldLocationAtSplinePoint(int32 PointIndex) const;
+	FVector GetWorldLocationAtSplinePoint(int32 PointIndex) const;
 
 	/** Get the direction at spline point */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -636,7 +636,7 @@ public:
 
 	/** Get local location and tangent at a spline point */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetLocationAndTangentAtSplinePoint, specifying SplineCoordinateSpace::Local"))
-	ENGINE_API void GetLocalLocationAndTangentAtSplinePoint(int32 PointIndex, FVector& LocalLocation, FVector& LocalTangent) const;
+	void GetLocalLocationAndTangentAtSplinePoint(int32 PointIndex, FVector& LocalLocation, FVector& LocalTangent) const;
 
 	/** Get the distance along the spline at the spline point */
 	UFUNCTION(BlueprintCallable, Category=Spline)
@@ -683,7 +683,7 @@ public:
 
 	/** Given a distance along the length of this spline, return the point in world space where this puts you */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetLocationAtDistanceAlongSpline, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FVector GetWorldLocationAtDistanceAlongSpline(float Distance) const;
+	FVector GetWorldLocationAtDistanceAlongSpline(float Distance) const;
 	
 	/** Given a distance along the length of this spline, return a unit direction vector of the spline tangent there. */
 	UFUNCTION(BlueprintCallable, Category=Spline)
@@ -691,7 +691,7 @@ public:
 
 	/** Given a distance along the length of this spline, return a unit direction vector of the spline tangent there, in world space. */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetDirectionAtDistanceAlongSpline, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FVector GetWorldDirectionAtDistanceAlongSpline(float Distance) const;
+	FVector GetWorldDirectionAtDistanceAlongSpline(float Distance) const;
 
 	/** Given a distance along the length of this spline, return the tangent vector of the spline there. */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -699,7 +699,7 @@ public:
 
 	/** Given a distance along the length of this spline, return the tangent vector of the spline there, in world space. */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetTangentAtDistanceAlongSpline, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FVector GetWorldTangentAtDistanceAlongSpline(float Distance) const;
+	FVector GetWorldTangentAtDistanceAlongSpline(float Distance) const;
 
 	/** Given a distance along the length of this spline, return a quaternion corresponding to the spline's rotation there. */
 	ENGINE_API FQuat GetQuaternionAtDistanceAlongSpline(float Distance, ESplineCoordinateSpace::Type CoordinateSpace) const;
@@ -710,7 +710,7 @@ public:
 
 	/** Given a distance along the length of this spline, return a rotation corresponding to the spline's rotation there, in world space. */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetRotationAtDistanceAlongSpline, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FRotator GetWorldRotationAtDistanceAlongSpline(float Distance) const;
+	FRotator GetWorldRotationAtDistanceAlongSpline(float Distance) const;
 
 	/** Given a distance along the length of this spline, return a unit direction vector corresponding to the spline's up vector there. */
 	UFUNCTION(BlueprintCallable, Category = Spline)
@@ -738,7 +738,7 @@ public:
 
 	/** Given a time from 0 to the spline duration, return the point in space where this puts you */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetLocationAtTime, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FVector GetWorldLocationAtTime(float Time, bool bUseConstantVelocity = false) const;
+	FVector GetWorldLocationAtTime(float Time, bool bUseConstantVelocity = false) const;
 
 	/** Given a time from 0 to the spline duration, return a unit direction vector of the spline tangent there. */
 	UFUNCTION(BlueprintCallable, Category=Spline)
@@ -746,7 +746,7 @@ public:
 
 	/** Given a time from 0 to the spline duration, return a unit direction vector of the spline tangent there. */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetDirectionAtTime, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FVector GetWorldDirectionAtTime(float Time, bool bUseConstantVelocity = false) const;
+	FVector GetWorldDirectionAtTime(float Time, bool bUseConstantVelocity = false) const;
 
 	/** Given a time from 0 to the spline duration, return the spline's tangent there. */
 	UFUNCTION(BlueprintCallable, Category=Spline)
@@ -761,7 +761,7 @@ public:
 
 	/** Given a time from 0 to the spline duration, return a rotation corresponding to the spline's position and direction there, in world space. */
 	UFUNCTION(BlueprintCallable, Category = Spline, meta = (DeprecatedFunction, DeprecationMessage = "Please use GetRotationAtTime, specifying SplineCoordinateSpace::World"))
-	ENGINE_API FRotator GetWorldRotationAtTime(float Time, bool bUseConstantVelocity = false) const;
+	FRotator GetWorldRotationAtTime(float Time, bool bUseConstantVelocity = false) const;
 
 	/** Given a time from 0 to the spline duration, return the spline's up vector there. */
 	UFUNCTION(BlueprintCallable, Category=Spline)

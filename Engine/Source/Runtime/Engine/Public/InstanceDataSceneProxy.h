@@ -136,7 +136,7 @@ class FInstanceSceneDataBuffers
 public:
 	ENGINE_API FInstanceSceneDataBuffers();
 	ENGINE_API FInstanceSceneDataBuffers(bool InbInstanceDataIsGPUOnly);
-	ENGINE_API FInstanceSceneDataBuffers(FInstanceSceneDataBuffers&& Other) = default;
+	FInstanceSceneDataBuffers(FInstanceSceneDataBuffers&& Other) = default;
 
 	struct FAccessTag
 	{
@@ -451,19 +451,19 @@ public:
 	ENGINE_API FInstanceDataSceneProxy(FInstanceSceneDataBuffers&& InInstanceSceneDataBuffers);
 	ENGINE_API virtual ~FInstanceDataSceneProxy();
 
-	ENGINE_API virtual const FInstanceSceneDataBuffers* GeInstanceSceneDataBuffers() const { return &InstanceSceneDataBuffers; }
+	virtual const FInstanceSceneDataBuffers* GeInstanceSceneDataBuffers() const { return &InstanceSceneDataBuffers; }
 
 	/**
 	 * Implement to provide syncable task info, if this returns a nullptr it is required that GeInstanceSceneDataBuffers() performs any needed synchronization.
 	 */
-	ENGINE_API virtual FInstanceDataUpdateTaskInfo *GetUpdateTaskInfo() { return nullptr; }
+	virtual FInstanceDataUpdateTaskInfo *GetUpdateTaskInfo() { return nullptr; }
 
-	ENGINE_API virtual void DebugDrawInstanceChanges(FPrimitiveDrawInterface* DebugPDI, ESceneDepthPriorityGroup SceneDepthPriorityGroup) {};
+	virtual void DebugDrawInstanceChanges(FPrimitiveDrawInterface* DebugPDI, ESceneDepthPriorityGroup SceneDepthPriorityGroup) {};
 
 	/**
 	 * Workaround to support the ISMC non GPU scene rendering path.
 	 */
-	virtual ENGINE_API FStaticMeshInstanceBuffer* GetLegacyInstanceBuffer() { return nullptr; }
+	virtual FStaticMeshInstanceBuffer* GetLegacyInstanceBuffer() { return nullptr; }
 
 protected:
 	ENGINE_API void IncStatCounters();

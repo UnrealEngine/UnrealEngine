@@ -51,14 +51,14 @@ namespace Chaos
 		template<typename TLambda> decltype(auto) DownCast(const TLambda& Lambda);
 		template<typename TLambda> decltype(auto) DownCast(const TLambda& Lambda) const;
 
-		CHAOS_API Private::FShapeInstanceExtended* AsShapeInstanceExtended();
+		Private::FShapeInstanceExtended* AsShapeInstanceExtended();
 		CHAOS_API const Private::FShapeInstanceExtended* AsShapeInstanceExtended() const;
 
 	public:
 		// Downcasts exposed until we deprecate and remove FPerShapeData
-		CHAOS_API FShapeInstanceProxy* AsShapeInstanceProxy();
+		FShapeInstanceProxy* AsShapeInstanceProxy();
 		CHAOS_API const FShapeInstanceProxy* AsShapeInstanceProxy() const;
-		CHAOS_API FShapeInstance* AsShapeInstance();
+		FShapeInstance* AsShapeInstance();
 		CHAOS_API const FShapeInstance* AsShapeInstance() const;
 
 	public:
@@ -83,7 +83,7 @@ namespace Chaos
 		void UpdateShapeBounds(const FRigidTransform3& WorldTM);
 
 		UE_DEPRECATED(5.4, "Bounds no longer expanded. Use UpdateShapeBounds without BoundsExpansion")
-		CHAOS_API void UpdateShapeBounds(const FRigidTransform3& WorldTM, const FVec3& BoundsExpansion) { UpdateShapeBounds(WorldTM); }
+		void UpdateShapeBounds(const FRigidTransform3& WorldTM, const FVec3& BoundsExpansion) { UpdateShapeBounds(WorldTM); }
 
 		void* GetUserData() const;
 		void SetUserData(void* InUserData);
@@ -255,14 +255,14 @@ namespace Chaos
 		friend class FPerShapeData;
 
 		UE_DEPRECATED(5.4, "Use Make with FImplicitObjectPtr instead")
-		static CHAOS_API TUniquePtr<FShapeInstanceProxy> Make(int32 InShapeIdx, TSerializablePtr<FImplicitObject> InGeometry)
+		static TUniquePtr<FShapeInstanceProxy> Make(int32 InShapeIdx, TSerializablePtr<FImplicitObject> InGeometry)
 		{
 			check(false);
 			return nullptr;
 		}
 
 		UE_DEPRECATED(5.4, "Use UpdateGeometry with FImplicitObjectPtr instead")
-        static CHAOS_API void UpdateGeometry(TUniquePtr<FShapeInstanceProxy>& InOutShapePtr, TSerializablePtr<FImplicitObject> InGeometry)
+        static void UpdateGeometry(TUniquePtr<FShapeInstanceProxy>& InOutShapePtr, TSerializablePtr<FImplicitObject> InGeometry)
 		{
 			check(false);
 		}

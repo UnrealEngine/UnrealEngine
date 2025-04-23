@@ -238,7 +238,7 @@ public:
 
 	/** store the final state of a set of vertices */
 	UE_DEPRECATED(5.6, "Use the version of this method that takes a TSet instead")
-	GEOMETRYCORE_API void StoreAllFinalVertices(const TArray<int>& VertexIDs)
+	void StoreAllFinalVertices(const TArray<int>& VertexIDs)
 	{
 		ensure(false);
 	}

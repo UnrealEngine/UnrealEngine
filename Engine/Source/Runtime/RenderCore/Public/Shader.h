@@ -634,7 +634,7 @@ public:
 	// FShaderMapResource interface
 	RENDERCORE_API virtual FSHAHash GetShaderHash(int32 ShaderIndex) override;
 	RENDERCORE_API virtual FRHIShader* CreateRHIShaderOrCrash(int32 ShaderIndex, bool bRequired) override;
-	RENDERCORE_API virtual FString GetFriendlyName() const override { return TEXT("InlineCode"); }
+	virtual FString GetFriendlyName() const override { return TEXT("InlineCode"); }
 	virtual uint32 GetSizeBytes() const override;
 
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
@@ -2420,7 +2420,7 @@ public:
 	RENDERCORE_API void SaveShaderStableKeys(const FShaderMapBase& InShaderMap, EShaderPlatform TargetShaderPlatform, const struct FStableShaderKeyAndValue& SaveKeyVal);
 
 	UE_DEPRECATED(5.5, "GetShaderStatistics which returns a reference to the stat map is deprecated. Please use the function that returns a non-ref.")
-	RENDERCORE_API const FShader::FShaderStatisticMap GetShaderStatisticsMapForShader(const FShaderMapBase& InShaderMap, FShaderType* ShaderType) const
+	const FShader::FShaderStatisticMap GetShaderStatisticsMapForShader(const FShaderMapBase& InShaderMap, FShaderType* ShaderType) const
 	{
 		static FShader::FShaderStatisticMap DummyStatMap;
 		return DummyStatMap;
@@ -2500,8 +2500,8 @@ public:
 		return Content.Object;
 	}
 	/** Builds a list of the shaders in a shader map. Key is FShaderType::TypeName */
-	RENDERCORE_API virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const = 0;
-	RENDERCORE_API virtual void GetShaderPipelineList(TArray<FShaderPipelineRef>& OutShaderPipelines) const = 0;
+	virtual void GetShaderList(TMap<FHashedName, TShaderRef<FShader>>& OutShaders) const = 0;
+	virtual void GetShaderPipelineList(TArray<FShaderPipelineRef>& OutShaderPipelines) const = 0;
 	
 #if !UE_BUILD_SHIPPING
 	virtual void DumpShaderList(FShaderListReport& Out) const

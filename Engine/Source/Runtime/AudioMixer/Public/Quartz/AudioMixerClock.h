@@ -10,6 +10,8 @@
 #include "Sound/QuartzInterfaces.h"
 #include "Sound/QuartzCommandQueue.h"
 
+#define UE_API AUDIOMIXER_API
+
 namespace Audio
 {
 	// forwards
@@ -44,37 +46,37 @@ namespace Audio
 	 *		FQuartzClock itself when it pumps the command queue.
 	 *
 	 */
-	class AUDIOMIXER_API FQuartzClockProxy
+	class FQuartzClockProxy
 	{
 	public:
 		// ctor
 		FQuartzClockProxy() {}
 		FQuartzClockProxy(const FName& Name) : ClockId(Name){ } // conv ctor from FName
-		FQuartzClockProxy(TSharedPtr<FQuartzClock, ESPMode::ThreadSafe> InClock);
+		UE_API FQuartzClockProxy(TSharedPtr<FQuartzClock, ESPMode::ThreadSafe> InClock);
 
 		FName GetClockName() const { return ClockId; }
 
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 		operator bool() const { return IsValid(); }
 
 		bool operator==(const FName& Name) const { return ClockId == Name; }
 
-		bool DoesClockExist() const;
+		UE_API bool DoesClockExist() const;
 
-		bool IsClockRunning() const;
+		UE_API bool IsClockRunning() const;
 
-		Audio::FQuartzClockTickRate GetTickRate() const;
+		UE_API Audio::FQuartzClockTickRate GetTickRate() const;
 
-		float GetEstimatedClockRunTimeSeconds() const;
+		UE_API float GetEstimatedClockRunTimeSeconds() const;
 
-		FQuartzTransportTimeStamp GetCurrentClockTimestamp() const;
+		UE_API FQuartzTransportTimeStamp GetCurrentClockTimestamp() const;
 
-		float GetDurationOfQuantizationTypeInSeconds(const EQuartzCommandQuantization& QuantizationType, float Multiplier) const;
+		UE_API float GetDurationOfQuantizationTypeInSeconds(const EQuartzCommandQuantization& QuantizationType, float Multiplier) const;
 
-		float GetBeatProgressPercent(const EQuartzCommandQuantization& QuantizationType) const;
+		UE_API float GetBeatProgressPercent(const EQuartzCommandQuantization& QuantizationType) const;
 
 		// returns false if the clock is not valid or has shut down
-		bool SendCommandToClock(TFunction<void(FQuartzClock*)> InCommand);
+		UE_API bool SendCommandToClock(TFunction<void(FQuartzClock*)> InCommand);
 
 		// implicit cast to underlying ID (FName)
 		operator const FName&() const { return ClockId; }
@@ -105,96 +107,96 @@ namespace Audio
 	 *		(see FQuartzClockState)
 	 */
 
-	class AUDIOMIXER_API FQuartzClock : public FQuartzClockCommandQueueType::TConsumerBase<Audio::Quartz::IQuartzClock>
+	class FQuartzClock : public FQuartzClockCommandQueueType::TConsumerBase<Audio::Quartz::IQuartzClock>
 	{
 	public:
 
 		// ctor
-		FQuartzClock(const FName& InName, const FQuartzClockSettings& InClockSettings, FQuartzClockManager* InOwningClockManagerPtr = nullptr);
+		UE_API FQuartzClock(const FName& InName, const FQuartzClockSettings& InClockSettings, FQuartzClockManager* InOwningClockManagerPtr = nullptr);
 
 		// dtor
-		virtual ~FQuartzClock() override;
+		UE_API virtual ~FQuartzClock() override;
 
 		// Transport Control:
 		// alter the tick rate (take by-value to make sample-rate adjustments in-place)
-		void ChangeTickRate(FQuartzClockTickRate InNewTickRate, int32 NumFramesLeft = 0);
+		UE_API void ChangeTickRate(FQuartzClockTickRate InNewTickRate, int32 NumFramesLeft = 0);
 
-		void ChangeTimeSignature(const FQuartzTimeSignature& InNewTimeSignature);
+		UE_API void ChangeTimeSignature(const FQuartzTimeSignature& InNewTimeSignature);
 
-		virtual void Resume() override;
+		UE_API virtual void Resume() override;
 
-		virtual void Pause() override;
+		UE_API virtual void Pause() override;
 
-		virtual void Restart(bool bPause = true) override;
+		UE_API virtual void Restart(bool bPause = true) override;
 
-		virtual void Stop(bool CancelPendingEvents) override;  // Pause + Restart
+		UE_API virtual void Stop(bool CancelPendingEvents) override;  // Pause + Restart
 
-		void SetSampleRate(float InNewSampleRate);
+		UE_API void SetSampleRate(float InNewSampleRate);
 
-		void ResetTransport(const int32 NumFramesToTickBeforeReset = 0);
-
-		// (used for StartOtherClock command to handle the sub-tick as the target clock)
-		void AddToTickDelay(int32 NumFramesOfDelayToAdd);
+		UE_API void ResetTransport(const int32 NumFramesToTickBeforeReset = 0);
 
 		// (used for StartOtherClock command to handle the sub-tick as the target clock)
-		void SetTickDelay(int32 NumFramesOfDelay);
+		UE_API void AddToTickDelay(int32 NumFramesOfDelayToAdd);
 
-		void Shutdown();
+		// (used for StartOtherClock command to handle the sub-tick as the target clock)
+		UE_API void SetTickDelay(int32 NumFramesOfDelay);
+
+		UE_API void Shutdown();
 
 		// Getters:
-		FQuartzClockTickRate GetTickRate();
+		UE_API FQuartzClockTickRate GetTickRate();
 
-		FName GetName() const;
+		UE_API FName GetName() const;
 
-		bool IgnoresFlush() const;
+		UE_API bool IgnoresFlush() const;
 
-		bool DoesMatchSettings(const FQuartzClockSettings& InClockSettings) const;
+		UE_API bool DoesMatchSettings(const FQuartzClockSettings& InClockSettings) const;
 
-		bool HasPendingEvents() const;
+		UE_API bool HasPendingEvents() const;
 
-		int32 NumPendingEvents() const;
+		UE_API int32 NumPendingEvents() const;
 
-		bool IsRunning() const;
+		UE_API bool IsRunning() const;
 
-		float GetDurationOfQuantizationTypeInSeconds(const EQuartzCommandQuantization& QuantizationType, float Multiplier);
+		UE_API float GetDurationOfQuantizationTypeInSeconds(const EQuartzCommandQuantization& QuantizationType, float Multiplier);
 
-		float GetBeatProgressPercent(const EQuartzCommandQuantization& QuantizationType) const;
+		UE_API float GetBeatProgressPercent(const EQuartzCommandQuantization& QuantizationType) const;
 
-		FQuartzTransportTimeStamp GetCurrentTimestamp();
+		UE_API FQuartzTransportTimeStamp GetCurrentTimestamp();
 
-		float GetEstimatedRunTime();
+		UE_API float GetEstimatedRunTime();
 
-		FMixerDevice* GetMixerDevice();
+		UE_API FMixerDevice* GetMixerDevice();
 
-		FMixerSourceManager* GetSourceManager();
+		UE_API FMixerSourceManager* GetSourceManager();
 
-		FQuartzClockManager* GetClockManager();
+		UE_API FQuartzClockManager* GetClockManager();
 
-		FQuartzClockCommandQueueWeakPtr GetCommandQueue() const;
+		UE_API FQuartzClockCommandQueueWeakPtr GetCommandQueue() const;
 
 		// Metronome Event Subscription:
-		virtual void SubscribeToTimeDivision(FQuartzGameThreadSubscriber InSubscriber, EQuartzCommandQuantization InQuantizationBoundary) override;
+		UE_API virtual void SubscribeToTimeDivision(FQuartzGameThreadSubscriber InSubscriber, EQuartzCommandQuantization InQuantizationBoundary) override;
 
-		virtual void SubscribeToAllTimeDivisions(FQuartzGameThreadSubscriber InSubscriber) override;
+		UE_API virtual void SubscribeToAllTimeDivisions(FQuartzGameThreadSubscriber InSubscriber) override;
 
-		virtual void UnsubscribeFromTimeDivision(FQuartzGameThreadSubscriber InSubscriber, EQuartzCommandQuantization InQuantizationBoundary) override;
+		UE_API virtual void UnsubscribeFromTimeDivision(FQuartzGameThreadSubscriber InSubscriber, EQuartzCommandQuantization InQuantizationBoundary) override;
 
-		virtual void UnsubscribeFromAllTimeDivisions(FQuartzGameThreadSubscriber InSubscriber) override;
+		UE_API virtual void UnsubscribeFromAllTimeDivisions(FQuartzGameThreadSubscriber InSubscriber) override;
 
 		// Quantized Command Management:
-		virtual void AddQuantizedCommand(FQuartzQuantizedRequestData& InQuantizedRequestData) override;
-		virtual void AddQuantizedCommand(FQuartzQuantizedCommandInitInfo& InQuantizationCommandInitInfo) override;
+		UE_API virtual void AddQuantizedCommand(FQuartzQuantizedRequestData& InQuantizedRequestData) override;
+		UE_API virtual void AddQuantizedCommand(FQuartzQuantizedCommandInitInfo& InQuantizationCommandInitInfo) override;
 
-		virtual void AddQuantizedCommand(FQuartzQuantizationBoundary InQuantizationBoundary, TSharedPtr<IQuartzQuantizedCommand> InNewEvent) override;
+		UE_API virtual void AddQuantizedCommand(FQuartzQuantizationBoundary InQuantizationBoundary, TSharedPtr<IQuartzQuantizedCommand> InNewEvent) override;
 
-		bool CancelQuantizedCommand(TSharedPtr<IQuartzQuantizedCommand> InCommandPtr);
+		UE_API bool CancelQuantizedCommand(TSharedPtr<IQuartzQuantizedCommand> InCommandPtr);
 		
 		// low-resolution clock update
 		// (not sample-accurate!, useful when running without an Audio Device)
-		void LowResolutionTick(float InDeltaTimeSeconds);
+		UE_API void LowResolutionTick(float InDeltaTimeSeconds);
 
 		// sample accurate clock update
-		void Tick(int32 InNumFramesUntilNextTick);
+		UE_API void Tick(int32 InNumFramesUntilNextTick);
 
 	private:
 		// Contains the pending command and the number of frames it has to wait to fire
@@ -262,3 +264,5 @@ namespace Audio
 
 	}; // class FQuartzClock
 } // namespace Audio
+
+#undef UE_API

@@ -151,7 +151,7 @@ public:
 	 *	@param Seconds							Number of seconds to force all LODs to be resident
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Rendering", meta=(ScriptName="PrestreamMeshLods;PrestreamMeshLODs"))
-	ENGINE_API virtual bool PrestreamMeshLODs( float Seconds ) { return false; }
+	virtual bool PrestreamMeshLODs( float Seconds ) { return false; }
 
 	/**
 	 * Register a one-time callback that will be called when criteria met
@@ -188,13 +188,13 @@ public:
 #endif
 
 	/** Get the mesh paint texture set on this component. This does not take into account any transient override. */
-	ENGINE_API virtual UTexture* GetMeshPaintTexture() const { return nullptr; }
+	virtual UTexture* GetMeshPaintTexture() const { return nullptr; }
 	/** Set the mesh paint texture on this component. */
-	ENGINE_API virtual void SetMeshPaintTexture(UTexture* Texture) {}
+	virtual void SetMeshPaintTexture(UTexture* Texture) {}
 	/** Set a transient override mesh paint texture on this component. */
-	ENGINE_API virtual void SetMeshPaintTextureOverride(UTexture* OverrideTexture) {}
+	virtual void SetMeshPaintTextureOverride(UTexture* OverrideTexture) {}
 	/** Get the default coordinate index for painting to the mesh paint texture on this component. */
-	ENGINE_API virtual int32 GetMeshPaintTextureCoordinateIndex() const { return 0; }
+	virtual int32 GetMeshPaintTextureCoordinateIndex() const { return 0; }
 
 public:
 

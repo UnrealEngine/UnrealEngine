@@ -282,7 +282,7 @@ public:
 	RENDERCORE_API FRHIRenderPassInfo GetRenderPassInfo() const;
 
 	/** Clears out all uniform buffer references in the parameter struct. */
-	static RENDERCORE_API void ClearUniformBuffers(void* Contents, const FRHIUniformBufferLayout* Layout);
+	static void ClearUniformBuffers(void* Contents, const FRHIUniformBufferLayout* Layout);
 
 private:
 	FRDGParameter GetParameterInternal(TArrayView<const FRHIUniformBufferResource> Parameters, uint32 ParameterIndex) const

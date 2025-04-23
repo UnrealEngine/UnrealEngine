@@ -96,37 +96,37 @@ public:
 	RHI_API void AppendValue(const FDebugName& Value);
 	RHI_API void AppendValue(double Value);
 
-	RHI_API void AppendValue(int32 Value)
+	void AppendValue(int32 Value)
 	{
 		AppendValue((int64)Value);
 	}
-	RHI_API void AppendValue(int16 Value)
+	void AppendValue(int16 Value)
 	{
 		AppendValue((int64)Value);
 	}
-	RHI_API void AppendValue(int8 Value)
+	void AppendValue(int8 Value)
 	{
 		AppendValue((int64)Value);
 	}
-	RHI_API void AppendValue(uint32 Value)
+	void AppendValue(uint32 Value)
 	{
 		AppendValue((uint64)Value);
 	}
-	RHI_API void AppendValue(uint16 Value)
+	void AppendValue(uint16 Value)
 	{
 		AppendValue((uint64)Value);
 	}
-	RHI_API void AppendValue(uint8 Value)
+	void AppendValue(uint8 Value)
 	{
 		AppendValue((uint64)Value);
 	}
 
-	RHI_API void AppendValue(float Value)
+	void AppendValue(float Value)
 	{
 		AppendValue((double)Value);
 	}
 
-	RHI_API const TArray<uint8>& GetData() const { return CborData; }
+	const TArray<uint8>& GetData() const { return CborData; }
 
 private:
 	FCborWriter* CborWriter;
@@ -220,18 +220,18 @@ public:
 	RHI_API static void WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value);
 
 #else
-	RHI_API static bool IsAvailable() { return false; }
-	RHI_API static void Initialize() {}
-	RHI_API static void InitializeQueue(uint32 QueueId, const TCHAR* Name) {}
-	RHI_API static void FrameBoundary(uint32 QueueId, uint32 FrameId) {}
-	RHI_API static void BeginBreadcrumb(uint32 SpecId, uint32 QueueId, uint64 GPUTimestampTOP, const TArray<uint8>& CborData) {}
-	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP) {}
-	RHI_API static void BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp) {}
-	RHI_API static void EndWork(uint32 QueueId, uint64 GPUTimestampBOP) {}
-	RHI_API static void TraceWait(uint32 QueueId, uint64 StartTime, uint64 EndTime) {}
-	RHI_API static void Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives) {}
-	RHI_API static void SignalFence(uint32 QueueId, uint64 ResolvedTimestamp, uint64 Value) {}
-	RHI_API static void WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value) {}
+	static bool IsAvailable() { return false; }
+	static void Initialize() {}
+	static void InitializeQueue(uint32 QueueId, const TCHAR* Name) {}
+	static void FrameBoundary(uint32 QueueId, uint32 FrameId) {}
+	static void BeginBreadcrumb(uint32 SpecId, uint32 QueueId, uint64 GPUTimestampTOP, const TArray<uint8>& CborData) {}
+	static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP) {}
+	static void BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp) {}
+	static void EndWork(uint32 QueueId, uint64 GPUTimestampBOP) {}
+	static void TraceWait(uint32 QueueId, uint64 StartTime, uint64 EndTime) {}
+	static void Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives) {}
+	static void SignalFence(uint32 QueueId, uint64 ResolvedTimestamp, uint64 Value) {}
+	static void WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value) {}
 	
 	template<size_t Size>
 	static uint32 BreadcrumbSpec(const TCHAR* StaticName, const TCHAR* NameFormat, const std::array<const TCHAR*, Size>& FieldNames) { return 0; }

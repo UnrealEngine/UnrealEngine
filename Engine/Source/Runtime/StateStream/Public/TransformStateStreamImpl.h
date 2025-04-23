@@ -64,7 +64,7 @@ private:
 class FTransformStateStreamImpl : public TStateStream<TStateStreamSettings<ITransformStateStream, FTransformObject>>
 {
 private:
-	UE_API void SetParent(FTransformObject* Object, const FTransformDynamicState& Ds);
+	void SetParent(FTransformObject* Object, const FTransformDynamicState& Ds);
 	UE_API virtual void Render_OnCreate(const FTransformStaticState& Ss, const FTransformDynamicState& Ds, FTransformObject*& UserData, bool IsDestroyedInSameFrame) override;
 	UE_API virtual void Render_OnUpdate(const FTransformStaticState& Ss, const FTransformDynamicState& Ds, FTransformObject*& UserData) override;
 	UE_API virtual void Render_OnDestroy(const FTransformStaticState& Ss, const FTransformDynamicState& Ds, FTransformObject*& UserData) override;

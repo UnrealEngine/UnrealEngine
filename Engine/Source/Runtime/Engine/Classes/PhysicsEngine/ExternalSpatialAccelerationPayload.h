@@ -32,8 +32,8 @@ public:
 	ENGINE_API void Initialize(TObjectKey<UPrimitiveComponent> InComponent, int32 InBoneId, const Chaos::FUniqueIdx& UniqueIdx);
 
 	ENGINE_API Chaos::FGeometryParticle* GetExternalGeometryParticle_ExternalThread() const;
-	ENGINE_API bool operator==(const FExternalSpatialAccelerationPayload& Other) const;
-	ENGINE_API bool operator!=(const FExternalSpatialAccelerationPayload& Other) const;
+	bool operator==(const FExternalSpatialAccelerationPayload& Other) const;
+	bool operator!=(const FExternalSpatialAccelerationPayload& Other) const;
 	ENGINE_API Chaos::FUniqueIdx UniqueIdx() const;
 	ENGINE_API void Serialize(Chaos::FChaosArchive& Ar);
 	bool PrePreQueryFilter(const void* QueryData) const { return false; }

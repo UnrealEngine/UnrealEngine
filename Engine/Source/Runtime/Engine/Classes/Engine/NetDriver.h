@@ -431,7 +431,7 @@ DECLARE_DELEGATE_RetVal(bool, FShouldSkipRepNotifies);
  * @param Connection       NetConnection to process
  * @param bCPUSaturated    Not used by the engine at the moment but kept for compatibility
  */
-struct ENGINE_API ConsiderListUpdateParams
+struct ConsiderListUpdateParams
 {
 	float DeltaSeconds = 0;
 	UNetConnection* Connection = nullptr;
@@ -681,7 +681,7 @@ struct FNetDriverReplicationSystemConfig
 //
 // Priority sortable list.
 //
-struct ENGINE_API FActorPriority
+struct FActorPriority
 {
 	int32						Priority;	// Update priority, higher = more important.
 	
@@ -694,8 +694,8 @@ struct ENGINE_API FActorPriority
 		Priority(0), ActorInfo(NULL), Channel(NULL), DestructionInfo(NULL)
 	{}
 
-	FActorPriority(class UNetConnection* InConnection, UActorChannel* InChannel, FNetworkObjectInfo* InActorInfo, const TArray<struct FNetViewer>& Viewers, bool bLowBandwidth);
-	FActorPriority(class UNetConnection* InConnection, FActorDestructionInfo * DestructInfo, const TArray<struct FNetViewer>& Viewers );
+	ENGINE_API FActorPriority(class UNetConnection* InConnection, UActorChannel* InChannel, FNetworkObjectInfo* InActorInfo, const TArray<struct FNetViewer>& Viewers, bool bLowBandwidth);
+	ENGINE_API FActorPriority(class UNetConnection* InConnection, FActorDestructionInfo * DestructInfo, const TArray<struct FNetViewer>& Viewers );
 };
 
 struct FCompareFActorPriority
@@ -780,8 +780,8 @@ enum class EProcessRemoteFunctionFlags : uint32
 ENUM_CLASS_FLAGS(EProcessRemoteFunctionFlags);
 
 /** A metrics listener that writes a metric to the 'Replication' CSV category. */
-UCLASS()
-class ENGINE_API UNetworkMetricsCSV_Replication : public UNetworkMetricsCSV
+UCLASS(MinimalAPI)
+class UNetworkMetricsCSV_Replication : public UNetworkMetricsCSV
 {
 	GENERATED_BODY()
 
@@ -1592,7 +1592,7 @@ public:
 	ENGINE_API virtual void ProcessRemoteFunction(class AActor* Actor, class UFunction* Function, void* Parms, struct FOutParmRec* OutParms, struct FFrame* Stack, class UObject* SubObject = nullptr );
 
 	/** Return a reference to the database that holds metrics calcluated by the networking system. */
-	ENGINE_API TObjectPtr<UNetworkMetricsDatabase> GetMetrics() { return NetworkMetricsDatabase; };
+	TObjectPtr<UNetworkMetricsDatabase> GetMetrics() { return NetworkMetricsDatabase; };
 
 	enum class ERemoteFunctionSendPolicy
 	{		

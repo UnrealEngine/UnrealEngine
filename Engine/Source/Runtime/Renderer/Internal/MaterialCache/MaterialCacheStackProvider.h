@@ -6,8 +6,8 @@
 #include "MaterialCacheStack.h"
 #include "MaterialCacheStackProvider.generated.h"
 
-UCLASS(abstract)
-class RENDERER_API UMaterialCacheStackProvider : public UObject
+UCLASS(MinimalAPI, abstract)
+class UMaterialCacheStackProvider : public UObject
 {
 	GENERATED_BODY()
 

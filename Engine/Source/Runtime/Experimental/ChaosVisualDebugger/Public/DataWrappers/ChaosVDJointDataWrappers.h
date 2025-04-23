@@ -425,9 +425,9 @@ struct FChaosVDJointConstraint : public FChaosVDConstraintDataWrapperBase
 	UPROPERTY(VisibleAnywhere, Category=JointSettings)
 	FChaosVDJointSettingsDataWrapper JointSettings;
 	
-	CHAOSVDRUNTIME_API virtual int32 GetSolverID() const override { return SolverID; }
-	CHAOSVDRUNTIME_API virtual int32 GetParticleIDAtSlot(EChaosVDParticlePairIndex IndexSlot) const override { return ParticleParIndexes[static_cast<int32>(IndexSlot)]; }
-	CHAOSVDRUNTIME_API virtual int32 GetConstraintIndex () const override {return ConstraintIndex; }
+	virtual int32 GetSolverID() const override { return SolverID; }
+	virtual int32 GetParticleIDAtSlot(EChaosVDParticlePairIndex IndexSlot) const override { return ParticleParIndexes[static_cast<int32>(IndexSlot)]; }
+	virtual int32 GetConstraintIndex () const override {return ConstraintIndex; }
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDJointConstraint)

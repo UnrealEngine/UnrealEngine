@@ -249,7 +249,7 @@ struct FISMComponentDescriptor : public FISMComponentDescriptorBase
 	ENGINE_API virtual uint32 ComputeHash() const;
 	ENGINE_API virtual void InitComponent(UInstancedStaticMeshComponent* ISMComponent) const override;
 
-	ENGINE_API TWeakObjectPtr<const UStaticMeshComponent> GetStaticMeshComponent() const
+	TWeakObjectPtr<const UStaticMeshComponent> GetStaticMeshComponent() const
 	{
 		return StaticMeshComponent;
 	}

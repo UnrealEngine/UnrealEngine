@@ -29,7 +29,7 @@
  * allowing value to be specified as a FName
  */
 USTRUCT()
-struct COREUOBJECT_API FPropertyTextFName
+struct FPropertyTextFName
 {
 	GENERATED_BODY()
 	
@@ -42,7 +42,7 @@ struct COREUOBJECT_API FPropertyTextFName
  * allowing value to be specified as a FString
  */
 USTRUCT()
-struct COREUOBJECT_API FPropertyTextString
+struct FPropertyTextString
 {
 	GENERATED_BODY()
 	FString ValueString;

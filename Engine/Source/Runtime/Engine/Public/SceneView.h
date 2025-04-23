@@ -97,7 +97,7 @@ public:
 	}
 
 	//Function for retrieving the NearPlane from the existing projection matrix
-	static ENGINE_API float GetNearPlaneFromProjectionMatrix(const FMatrix& ProjectionMatrix)
+	static float GetNearPlaneFromProjectionMatrix(const FMatrix& ProjectionMatrix)
 	{
 		if (ProjectionMatrix.M[3][3] < 1.0f)
 		{
@@ -118,7 +118,7 @@ public:
 
 	// Function for correcting Ortho camera near plane locations to avoid artifacts behind camera view origin
 	static ENGINE_API bool UpdateOrthoPlanes(FSceneViewProjectionData* InOutProjectionData, float& NearPlane, float& FarPlane, float HalfOrthoWidth, bool bUseCameraHeightAsViewTarget);
-	ENGINE_API inline bool UpdateOrthoPlanes(float& NearPlane, float& FarPlane, float HalfOrthoWidth, bool bUseCameraHeightAsViewTarget)
+	inline bool UpdateOrthoPlanes(float& NearPlane, float& FarPlane, float HalfOrthoWidth, bool bUseCameraHeightAsViewTarget)
 	{
 		return UpdateOrthoPlanes(this, NearPlane, FarPlane, HalfOrthoWidth, bUseCameraHeightAsViewTarget);
 	}
@@ -1957,7 +1957,7 @@ public:
 	ENGINE_API bool IsInstancedStereoPass() const;
 
 	/** Instance factor for a stereo pass (normally 2 for ISR views, but see IStereoRendering::GetDesiredNumberOfViews()). Returns 1 for non-instanced stereo views or regular (split screen etc) views. */
-	ENGINE_API int32 GetStereoPassInstanceFactor() const { return InstanceFactor; }
+	int32 GetStereoPassInstanceFactor() const { return InstanceFactor; }
 
 	/** Sets up the view rect parameters in the view's uniform shader parameters */
 	ENGINE_API void SetupViewRectUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters, 

@@ -17,28 +17,28 @@
 
 #if OBJECT_PROPERTY_TRACE_ENABLED
 
-struct ENGINE_API FObjectPropertyTrace
+struct FObjectPropertyTrace
 {
 	/** Initialize object property tracing */
-	static void Init();
+	static ENGINE_API void Init();
 
 	/** Shut down object property tracing */
-	static void Destroy();
+	static ENGINE_API void Destroy();
 
 	/** Check whether object property tracing is enabled */
-	static bool IsEnabled();
+	static ENGINE_API bool IsEnabled();
 
 	/** Toggle registration for a UObject being traced by the system */
-	static void ToggleObjectRegistration(const UObject* InObject);
+	static ENGINE_API void ToggleObjectRegistration(const UObject* InObject);
 
 	/** Register a UObject to be traced by the system */
-	static void RegisterObject(const UObject* InObject);
+	static ENGINE_API void RegisterObject(const UObject* InObject);
 
 	/** Unregister a UObject to be traced by the system */
-	static void UnregisterObject(const UObject* InObject);
+	static ENGINE_API void UnregisterObject(const UObject* InObject);
 
 	/** Check whether an object is registered */
-	static bool IsObjectRegistered(const UObject* InObject);
+	static ENGINE_API bool IsObjectRegistered(const UObject* InObject);
 };
 
 

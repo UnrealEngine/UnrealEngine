@@ -118,7 +118,7 @@ namespace Audio
 		uint32 GetId() const { return Id; }
 
 		// Return the owners name 
-		AUDIOMIXER_API const FString& GetName() const { return SubmixName; }
+		const FString& GetName() const { return SubmixName; }
 
 		// Sets the parent submix to the given submix
 		AUDIOMIXER_API void SetParentSubmix(TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe> Submix);
@@ -336,8 +336,8 @@ namespace Audio
 
 		AUDIOMIXER_API FSoundfieldSpeakerPositionalData GetDefaultPositionalDataForAudioDevice();
 
-		AUDIOMIXER_API TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe>  GetParent() const { return ParentSubmix; }
-		AUDIOMIXER_API const TMap<uint32, FChildSubmixInfo>& GetChildren() const { return ChildSubmixes; }
+		TWeakPtr<FMixerSubmix, ESPMode::ThreadSafe>  GetParent() const { return ParentSubmix; }
+		const TMap<uint32, FChildSubmixInfo>& GetChildren() const { return ChildSubmixes; }
 
 	protected:
 		// Initialize the submix internal
@@ -370,7 +370,7 @@ namespace Audio
 		AUDIOMIXER_API TUniquePtr<ISoundfieldTranscodeStream> GetTranscoderForChildSubmix(const TSharedPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe>& InChildSubmix);
 
 	protected:
-		struct AUDIOMIXER_API FSubmixBufferListenerInfo
+		struct FSubmixBufferListenerInfo
 		{
 			ISubmixBufferListener* Listener = nullptr;
 			FString Descriptor;

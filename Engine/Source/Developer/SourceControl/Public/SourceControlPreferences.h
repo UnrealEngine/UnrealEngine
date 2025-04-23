@@ -12,28 +12,30 @@
 
 #include "SourceControlPreferences.generated.h"
 
+#define UE_API SOURCECONTROL_API
+
 class FName;
 class UObject;
 
 
 /** Settings for the Source Control Integration */
-UCLASS(config = Editor, defaultconfig, meta = (DisplayName = "Revision Control", Keywords = "Source Control"))
-class SOURCECONTROL_API USourceControlPreferences : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Editor, defaultconfig, meta = (DisplayName = "Revision Control", Keywords = "Source Control"))
+class USourceControlPreferences : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 	/** Helper to access easily Enable Validation Tag setting */
-	static bool IsValidationTagEnabled();
+	static UE_API bool IsValidationTagEnabled();
 
 	/** Helper to access easily Should Delete New Files On Revert setting */
-	static bool ShouldDeleteNewFilesOnRevert();
+	static UE_API bool ShouldDeleteNewFilesOnRevert();
 
 	/** Helper to access easily Enable Uncontrolled Changelists setting */
-	static bool AreUncontrolledChangelistsEnabled();
+	static UE_API bool AreUncontrolledChangelistsEnabled();
 
 	/** Helper to access easily Requires Revision Control To Rename Localizable Assets setting */
-	static bool RequiresRevisionControlToRenameLocalizableAssets();
+	static UE_API bool RequiresRevisionControlToRenameLocalizableAssets();
 
 public:
 	/** If enabled, adds a tag in changelist descriptions when they are validated */
@@ -60,3 +62,5 @@ public:
 	UPROPERTY(config, EditAnywhere, DisplayName = "Requires Revision Control To Manage Localizable Assets", Category = Internationalization, meta = (ToolTip = "If the project uses Localization and its localized content might not be on disk (but still in your Revision Control), then enabling this feature will require a Revision Control Provider to be configured to move/rename/delete files to be sure no localized variants become orphaned. (Works only with Perforce for now)"))
 	bool bRequiresRevisionControlToRenameLocalizableAssets = false;
 };
+
+#undef UE_API

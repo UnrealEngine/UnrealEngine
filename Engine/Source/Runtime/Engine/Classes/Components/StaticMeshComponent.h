@@ -751,7 +751,7 @@ public:
 #endif
 
 	UE_DEPRECATED(5.6, "Use UPrimitiveComponent::IsFirstPersonRelevant() instead.")
-	ENGINE_API bool IsStaticMeshFirstPersonRelevant() const { return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None; }
+	bool IsStaticMeshFirstPersonRelevant() const { return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None; }
 
 	/**
 	 * Removes instance vertex colors from the specified LOD

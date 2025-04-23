@@ -30,6 +30,8 @@
 #include "Async/Mutex.h"
 #include "Tasks/Pipe.h"
 
+#define UE_API RENDERCORE_API
+
 namespace UE { namespace Trace { class FChannel; } }
 
 ////////////////////////////////////
@@ -313,12 +315,12 @@ namespace UE::RenderCommandPipe
 	extern RENDERCORE_API FStopRecordingDelegate& GetStopRecordingDelegate();
 
 	// [Game Thread] Stops render command pipe recording during the duration of the scope and restarts recording once the scope is complete.
-	class RENDERCORE_API FSyncScope
+	class FSyncScope
 	{
 	public:
-		FSyncScope();
-		FSyncScope(TConstArrayView<FRenderCommandPipe*> Pipes);
-		~FSyncScope();
+		UE_API FSyncScope();
+		UE_API FSyncScope(TConstArrayView<FRenderCommandPipe*> Pipes);
+		UE_API ~FSyncScope();
 
 	private:
 		FRenderCommandPipeBitArray PipeBits;
@@ -765,3 +767,5 @@ using FStopRenderingThreadDelegate = FStopRenderingThread::FDelegate;
 extern RENDERCORE_API FDelegateHandle RegisterStopRenderingThreadDelegate(const FStopRenderingThreadDelegate& InDelegate);
 
 extern RENDERCORE_API void UnregisterStopRenderingThreadDelegate(FDelegateHandle InDelegateHandle);
+
+#undef UE_API

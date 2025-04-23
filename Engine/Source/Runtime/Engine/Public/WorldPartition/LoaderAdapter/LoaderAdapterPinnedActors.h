@@ -17,7 +17,7 @@ public:
 	{}
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	static ENGINE_API bool SupportsPinning(FWorldPartitionActorDesc* InActorDesc) { return false;}
+	static bool SupportsPinning(FWorldPartitionActorDesc* InActorDesc) { return false;}
 
 	static ENGINE_API bool SupportsPinning(FWorldPartitionActorDescInstance* InActorDescInstance);
 	static ENGINE_API bool SupportsPinning(AActor* InActor);

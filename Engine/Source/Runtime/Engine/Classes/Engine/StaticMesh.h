@@ -967,14 +967,14 @@ private:
 #endif
 
 public:
-	ENGINE_API static FName GetStaticMaterialsName()
+	static FName GetStaticMaterialsName()
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GET_MEMBER_NAME_CHECKED(UStaticMesh, StaticMaterials);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	ENGINE_API const TArray<FStaticMaterialMinimalInfo> GetCopyOfStaticMaterialsInfo() const
+	const TArray<FStaticMaterialMinimalInfo> GetCopyOfStaticMaterialsInfo() const
 	{
 		FScopeLock Lock(&MaterialsInfoCriticalSection);
 		return StaticMaterialsInfoCache;

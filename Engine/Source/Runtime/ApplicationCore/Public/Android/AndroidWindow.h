@@ -74,7 +74,7 @@ public:
 
 	APPLICATIONCORE_API bool GetNativeWindowResolution(int32_t& OutWidth, int32_t& OutHeight) const;
 
-	APPLICATIONCORE_API virtual void SetWindowMode(EWindowMode::Type InNewWindowMode) { WindowMode = InNewWindowMode; }
+	virtual void SetWindowMode(EWindowMode::Type InNewWindowMode) { WindowMode = InNewWindowMode; }
 
 	class FNativeAccessor
 	{

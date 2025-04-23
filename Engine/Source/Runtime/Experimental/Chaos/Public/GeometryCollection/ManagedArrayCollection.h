@@ -436,7 +436,7 @@ public:
 	/**
 	* Whether the collection is ampty ( no group / no attributes ) 
 	*/
-	CHAOS_API bool IsEmpty() const
+	bool IsEmpty() const
 	{
 		return GroupInfo.IsEmpty() && Map.IsEmpty();
 	}

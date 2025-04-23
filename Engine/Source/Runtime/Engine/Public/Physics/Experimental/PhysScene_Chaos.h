@@ -285,10 +285,10 @@ public:
 	ENGINE_API void RegisterForReplicationCache(UPrimitiveComponent* RootComponent);
 
 	UE_DEPRECATED(5.5, "Deprecated, ReplicationCache has been moved to FPhysicsReplicationCache and it's getting populated automatically. Use GetStateFromReplicationCache() and RegisterForReplicationCache() to use the replication cache. ")
-	ENGINE_API void PopulateReplicationCache(const int32 PhysicsStep) { }
+	void PopulateReplicationCache(const int32 PhysicsStep) { }
 
 	/** Get the FPhysicsReplicationCache */
-	ENGINE_API FPhysicsReplicationCache* GetPhysicsReplicationCache()
+	FPhysicsReplicationCache* GetPhysicsReplicationCache()
 	{
 		// Create the physics replication cache if not already created
 		CreatePhysicsReplicationCache();

@@ -4,6 +4,8 @@
 
 #include "Stats/Stats.h" // IWYU pragma: keep
 
+#define UE_API PLATFORMCRYPTOTYPES_API
+
 /**
  * Generic result type for cryptographic functions.
  */
@@ -25,7 +27,7 @@ DECLARE_STATS_GROUP(TEXT("PlatformCrypto"), STATGROUP_PlatformCrypto, STATCAT_Ad
  * Plaintext should be fed into one or more calls to Update, and then Finalize should be called. It is invalid to call
  * Update after Finalize has been called.
  */
-class PLATFORMCRYPTOTYPES_API IPlatformCryptoEncryptor
+class IPlatformCryptoEncryptor
 {
 public:
 	virtual ~IPlatformCryptoEncryptor() = default;
@@ -119,7 +121,7 @@ public:
  * Encrypted ciphertext should be fed into one or more calls to Update, and then Finalize should be called. It is invalid
  * to call Update after Finalize has been called.
  */
-class PLATFORMCRYPTOTYPES_API IPlatformCryptoDecryptor
+class IPlatformCryptoDecryptor
 {
 public:
 	virtual ~IPlatformCryptoDecryptor() = default;
@@ -208,10 +210,10 @@ public:
  * Helper class to ensure that only multiples of block-size get passed into our Encrypt/Decrypt functions.
  * This class will hold onto the last-full or partial block until another call to Update or Finalize happens.
  */
-class PLATFORMCRYPTOTYPES_API FAESBlockEncryptionHelper
+class FAESBlockEncryptionHelper
 {
 public:
-	FAESBlockEncryptionHelper(const int32 BlockSize);
+	UE_API FAESBlockEncryptionHelper(const int32 BlockSize);
 
 	using FBlockHandlerFunctionSignature = EPlatformCryptoResult(const TArrayView<const uint8> /*InDataBuffer*/, const TArrayView<uint8> /*OutDataBuffer*/, int32& /*OutBytesWritten*/);
 
@@ -224,7 +226,7 @@ public:
 	 * @param OutBytesWritten The amount of bytes written to OutDataBuffer
 	 * @return Success if the data could be successfully processed, or Failure otherwise.
 	 */
-	EPlatformCryptoResult Update(const TArrayView<const uint8> InDataBuffer, const TFunctionRef<FBlockHandlerFunctionSignature>& UpdateHandlingFunction, const TArrayView<uint8> OutDataBuffer, int32& OutBytesWritten);
+	UE_API EPlatformCryptoResult Update(const TArrayView<const uint8> InDataBuffer, const TFunctionRef<FBlockHandlerFunctionSignature>& UpdateHandlingFunction, const TArrayView<uint8> OutDataBuffer, int32& OutBytesWritten);
 
 	/**
 	 * Process any remaining block of text that was previously sent to Update. If there are no blocks remaining, the FinalizeHandlingFunction may not be called.
@@ -234,7 +236,7 @@ public:
 	 * @param OutBytesWritten The amount of bytes written to OutDataBuffer
 	 * @return Success if the data could be successfully processed, or Failure otherwise.
 	 */
-	EPlatformCryptoResult Finalize(const TFunctionRef<FBlockHandlerFunctionSignature>& FinalizeHandlingFunction, const TArrayView<uint8> OutDataBuffer, int32& OutBytesWritten);
+	UE_API EPlatformCryptoResult Finalize(const TFunctionRef<FBlockHandlerFunctionSignature>& FinalizeHandlingFunction, const TArrayView<uint8> OutDataBuffer, int32& OutBytesWritten);
 
 protected:
 	/** A buffer to store data waiting to be encrypted/decrypted */
@@ -242,3 +244,5 @@ protected:
 	/** The size of a complete block of data */
 	int32 BlockSize = 0;
 };
+
+#undef UE_API

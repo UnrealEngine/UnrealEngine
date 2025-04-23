@@ -798,7 +798,7 @@ public:
 	 * Can be used to modify which packages should be considered to be already cooked.
 	 * Any packages within the PackagesToClearResults will have their cook results cleared and be cooked again if requested by the cooker.
 	 */
-	ENGINE_API virtual void ModifyDLCBasePackages(const ITargetPlatform* TargetPlatform, TArray<FName>& PlatformBasedPackages, TSet<FName>& PackagesToClearResults) const {};
+	virtual void ModifyDLCBasePackages(const ITargetPlatform* TargetPlatform, TArray<FName>& PlatformBasedPackages, TSet<FName>& PackagesToClearResults) const {};
 
 	/**
 	 * If the given package contains a primary asset, get the packages referenced by its AssetBundleEntries.
@@ -845,7 +845,7 @@ public:
 
 
 	/** Get the encrypted chunk assignments for a give package. Only valid between PreSaveAssetRegistry and PostSaveAssetRegistry */
-	ENGINE_API virtual TSet<int32> GetEncryptedChunkIDsForPackage(FName InPackageName) const { return TSet<int32>(); }
+	virtual TSet<int32> GetEncryptedChunkIDsForPackage(FName InPackageName) const { return TSet<int32>(); }
 
 	/**
 	 * Determine if we should separate the asset registry for this chunk out into its own file and return the unique name that identifies it

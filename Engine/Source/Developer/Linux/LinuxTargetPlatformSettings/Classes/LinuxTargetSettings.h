@@ -15,8 +15,8 @@
 /**
  * Implements the settings for the Linux target platform.
  */
-UCLASS(config=Engine, defaultconfig)
-class LINUXTARGETPLATFORMSETTINGS_API ULinuxTargetSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class ULinuxTargetSettings
 	: public UObject
 {
 public:

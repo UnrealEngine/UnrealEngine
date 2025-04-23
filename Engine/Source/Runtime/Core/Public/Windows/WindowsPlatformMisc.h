@@ -232,8 +232,8 @@ struct FWindowsPlatformMisc
 	// Query the CPUID and parse out various feature bits. This is safe to call multiple times and caches the result internally for rapid access.
 	// Bits are all from the ECPUFeatureBits_X86 namespace.
 	static CORE_API uint32 GetFeatureBits_X86();
-	static CORE_API bool CheckFeatureBit_X86(uint32 FeatureBit_X86) { return (GetFeatureBits_X86() & FeatureBit_X86) != 0; }
-	static CORE_API bool CheckAllFeatureBits_X86(uint32 FeatureBits_X86) { return (GetFeatureBits_X86() & FeatureBits_X86) == FeatureBits_X86; }
+	static bool CheckFeatureBit_X86(uint32 FeatureBit_X86) { return (GetFeatureBits_X86() & FeatureBit_X86) != 0; }
+	static bool CheckAllFeatureBits_X86(uint32 FeatureBits_X86) { return (GetFeatureBits_X86() & FeatureBits_X86) == FeatureBits_X86; }
 #endif
 
 	/**

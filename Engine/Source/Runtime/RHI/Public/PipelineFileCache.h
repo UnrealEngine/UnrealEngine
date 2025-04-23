@@ -395,15 +395,15 @@ public:
 	 * @returns the old mask
 	 */
 	RHI_API static uint64 SetGameUsageMaskWithComparison(uint64 GameUsageMask, FPSOMaskComparisonFn InComparisonFnPtr);
-	RHI_API static uint64 GetGameUsageMask() { return GameUsageMask; }
-	RHI_API static bool IsGameUsageMaskSet() { return GameUsageMaskSet; }
+	static uint64 GetGameUsageMask() { return GameUsageMask; }
+	static bool IsGameUsageMaskSet() { return GameUsageMaskSet; }
 	
 	RHI_API static void PreCompileComplete();
 
 	/*
 	 * Enable or disable the logging of new PSOs (PSOs that were needed but not found in the file cache) to console and CSV.
 	 */
-	RHI_API static void SetNewPSOConsoleAndCSVLogging(bool bEnabled) { LogNewPSOsToConsoleAndCSV = bEnabled; }
+	static void SetNewPSOConsoleAndCSVLogging(bool bEnabled) { LogNewPSOsToConsoleAndCSV = bEnabled; }
 private:
 	
 	static void RegisterPSOUsageDataUpdateForNextSave(FPSOUsageData& UsageData);

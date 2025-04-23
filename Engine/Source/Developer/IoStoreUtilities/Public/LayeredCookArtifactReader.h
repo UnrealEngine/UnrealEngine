@@ -10,7 +10,7 @@ class FLayeredCookArtifactReader
 	: public FCookArtifactReaderCommon
 {
 public:
-	IOSTOREUTILITIES_API FLayeredCookArtifactReader() = default;
+	FLayeredCookArtifactReader() = default;
 
 	IOSTOREUTILITIES_API void AddLayer(TSharedRef<ICookArtifactReader> InLayer);
 	IOSTOREUTILITIES_API bool RemoveLayer(TSharedRef<ICookArtifactReader> InLayer);

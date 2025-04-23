@@ -46,7 +46,7 @@ class FStaticMeshStateStreamImpl : public TStateStream<FStaticMeshStateStreamSet
 public:
 	FStaticMeshStateStreamImpl(FSceneInterface& InScene);
 private:
-	UE_API void SetTransformObject(FStaticMeshObject& Object, const FStaticMeshDynamicState& Ds);
+	void SetTransformObject(FStaticMeshObject& Object, const FStaticMeshDynamicState& Ds);
 	UE_API virtual void Render_OnCreate(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds, FStaticMeshObject*& UserData, bool IsDestroyedInSameFrame) override;
 	UE_API virtual void Render_OnUpdate(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds, FStaticMeshObject*& UserData) override;
 	UE_API virtual void Render_OnDestroy(const FStaticMeshStaticState& Ss, const FStaticMeshDynamicState& Ds, FStaticMeshObject*& UserData) override;

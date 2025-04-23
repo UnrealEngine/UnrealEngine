@@ -168,7 +168,7 @@ namespace GeometryCollection::Facades
 		CHAOS_API FStringIntMap GetGeometryNameToIndexMap() const;
 
 		/** GetMaterialPathAttribute */
-		CHAOS_API const TManagedArray<FString>& GetMaterialPaths() const { return MaterialPathAttribute.Get(); }
+		const TManagedArray<FString>& GetMaterialPaths() const { return MaterialPathAttribute.Get(); }
 
 		/** GetMaterialStart */
 		const TManagedArray< int32 >& GetMaterialStart() const { return MaterialStartAttribute.Get(); }

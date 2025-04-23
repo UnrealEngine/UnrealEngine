@@ -170,7 +170,7 @@ public:
 	 * @note - A use case is when we convert static mesh to skeletal mesh, Interchange need to change the pipeline context
 	 * for the new asset type so we show the correct properties in the re-import dialog.
 	 */
-	ENGINE_API virtual bool ConvertAssetImportDataToNewOwner(UObject* Owner)
+	virtual bool ConvertAssetImportDataToNewOwner(UObject* Owner)
 	{
 		return false;
 	}

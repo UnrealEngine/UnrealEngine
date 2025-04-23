@@ -11,11 +11,11 @@ class AActor;
 /**
  * Pushes a new context initialized from the provided actor.
  */
-class ENGINE_API FScopedActorEditorContextFromActor
+class FScopedActorEditorContextFromActor
 {
 public:
-	FScopedActorEditorContextFromActor(AActor* InActor);
-	~FScopedActorEditorContextFromActor();
+	ENGINE_API FScopedActorEditorContextFromActor(AActor* InActor);
+	ENGINE_API ~FScopedActorEditorContextFromActor();
 };
 
 #endif

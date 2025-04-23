@@ -102,7 +102,7 @@ class ILevelInstanceInterface
 
 	virtual void OnCommitChild(bool bChanged) {}
 	
-	ENGINE_API bool IsInAnyEditMode() const { return IsEditing() || IsEditingPropertyOverrides(); }
+	bool IsInAnyEditMode() const { return IsEditing() || IsEditingPropertyOverrides(); }
 
 	ENGINE_API bool IsEditingPropertyOverrides() const;
 

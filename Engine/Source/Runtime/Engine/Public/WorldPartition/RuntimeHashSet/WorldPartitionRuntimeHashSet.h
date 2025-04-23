@@ -7,6 +7,8 @@
 #include "WorldPartition/RuntimeHashSet/StaticSpatialIndex.h"
 #include "WorldPartitionRuntimeHashSet.generated.h"
 
+#define UE_API ENGINE_API
+
 class UHLODLayer;
 class URuntimePartitionPersistent;
 struct FPropertyChangedChainEvent;
@@ -118,22 +120,22 @@ struct TStructOpsTypeTraits<FRuntimePartitionStreamingData> : public TStructOpsT
 	enum { WithCopy = false };
 };
 
-UCLASS()
-class ENGINE_API URuntimeHashSetExternalStreamingObject : public URuntimeHashExternalStreamingObjectBase
+UCLASS(MinimalAPI)
+class URuntimeHashSetExternalStreamingObject : public URuntimeHashExternalStreamingObjectBase
 {
 	GENERATED_BODY()
 
 #if WITH_EDITOR
-	virtual void DumpStateLog(FHierarchicalLogArchive& Ar) override;
+	UE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) override;
 #endif
 
 public:
 	//~ Begin UObject Interface
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	//~ End UObject Interface
 
-	void CreatePartitionsSpatialIndex() const;
-	void DestroyPartitionsSpatialIndex() const;
+	UE_API void CreatePartitionsSpatialIndex() const;
+	UE_API void DestroyPartitionsSpatialIndex() const;
 
 	UPROPERTY()
 	TArray<FRuntimePartitionStreamingData> RuntimeStreamingData;
@@ -182,7 +184,7 @@ public:
 
 	// External streaming object interface
 #if WITH_EDITOR
-	ENGINE_API virtual TSubclassOf<URuntimeHashExternalStreamingObjectBase> GetExternalStreamingObjectClass() const override { return URuntimeHashSetExternalStreamingObject::StaticClass(); }
+	virtual TSubclassOf<URuntimeHashExternalStreamingObjectBase> GetExternalStreamingObjectClass() const override { return URuntimeHashSetExternalStreamingObject::StaticClass(); }
 #endif
 	ENGINE_API virtual bool InjectExternalStreamingObject(URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject) override;
 	ENGINE_API virtual bool RemoveExternalStreamingObject(URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject) override;
@@ -245,3 +247,5 @@ private:
 	TMap<FName, TArray<const FRuntimePartitionStreamingData*>> RuntimeSpatiallyLoadedDataGridMap;
 	TArray<const FRuntimePartitionStreamingData*> RuntimeNonSpatiallyLoadedDataGridList;
 };
+
+#undef UE_API

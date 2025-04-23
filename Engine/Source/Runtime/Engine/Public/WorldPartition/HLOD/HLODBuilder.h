@@ -121,7 +121,7 @@ public:
 	ENGINE_API FHLODBuildResult Build(const FHLODBuildContext& InHLODBuildContext) const;
 
 	UE_DEPRECATED(5.2, "Use Build() method that takes a single FHLODBuildContext parameter.")
-	ENGINE_API TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<AActor*>& InSourceActors) const { return Build(InHLODBuildContext).HLODComponents; }
+	TArray<UActorComponent*> Build(const FHLODBuildContext& InHLODBuildContext, const TArray<AActor*>& InSourceActors) const { return Build(InHLODBuildContext).HLODComponents; }
 
 	/**
 	 * Return the setting subclass associated with this builder.

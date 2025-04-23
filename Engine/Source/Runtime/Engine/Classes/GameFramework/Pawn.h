@@ -248,7 +248,7 @@ public:
 
 	/** Returns controller for this actor. */
 	UFUNCTION(BlueprintCallable, Category=Pawn)
-	ENGINE_API AController* GetController() const;
+	AController* GetController() const;
 	
 	/** Returns controller for this actor cast to the template type. May return NULL is the cast fails. */
 	template < class T >

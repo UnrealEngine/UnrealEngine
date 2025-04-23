@@ -422,13 +422,13 @@ private:
 public:
 
 	/** Whether asynchronous physics state creation is running or not. */
-	ENGINE_API bool IsAsyncCreatePhysicsStateRunning() const
+	bool IsAsyncCreatePhysicsStateRunning() const
 	{
 		return PhysicsStateAsyncCreationScene && (PhysicsStateAsyncCreationState == EPhysicsStateAsyncCreationState::Creating);
 	}
 
 	/** Whether asynchronous physics state destruction is running or not. */
-	ENGINE_API bool IsAsyncDestroyPhysicsStateRunning() const
+	bool IsAsyncDestroyPhysicsStateRunning() const
 	{
 		return PhysicsStateAsyncCreationScene && (PhysicsStateAsyncCreationState == EPhysicsStateAsyncCreationState::Destroying);
 	}
@@ -488,7 +488,7 @@ private:
 public:
 	/** Follow the Outer chain to get the  AActor  that 'Owns' this component */
 	UFUNCTION(BlueprintCallable, Category="Components", meta=(Keywords = "Actor Owning Parent"))
-	ENGINE_API AActor* GetOwner() const;
+	AActor* GetOwner() const;
 
 	/** Templated version of GetOwner(), will return nullptr if cast fails */
 	template< class T >
@@ -684,7 +684,7 @@ public:
 #endif
 
 	/** Returns true if we are replicating and this client is not authoritative */
-	ENGINE_API bool IsNetSimulating() const;
+	bool IsNetSimulating() const;
 
 	/** Get the network role of the Owner, or ROLE_None if there is no owner. */
 	ENGINE_API ENetRole GetOwnerRole() const;
@@ -693,14 +693,14 @@ public:
 	 * Get the network mode (dedicated server, client, standalone, etc) for this component.
 	 * @see IsNetMode()
 	 */
-	ENGINE_API ENetMode GetNetMode() const;
+	ENetMode GetNetMode() const;
 
 	/**
 	* Test whether net mode is the given mode.
 	* In optimized non-editor builds this can be more efficient than GetNetMode()
 	* because it can check the static build flags without considering PIE.
 	*/
-	ENGINE_API bool IsNetMode(ENetMode Mode) const;
+	bool IsNetMode(ENetMode Mode) const;
 
 	/** Returns true if this component was owned by a net startup actor during level load. */
 	bool IsNetStartupComponent() const { return bIsNetStartupComponent; }
@@ -835,11 +835,11 @@ public:
 	ENGINE_API virtual bool ShouldIncrementalPreUnregister() const;
 
 	//~ Begin IAsyncPhysicsStateProcessor
-	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const
+	virtual bool AllowsAsyncPhysicsStateCreation() const
 	{
 		return false;
 	}
-	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const
+	virtual bool AllowsAsyncPhysicsStateDestruction() const
 	{
 		return false;
 	}
@@ -847,7 +847,7 @@ public:
 	ENGINE_API virtual UObject* GetAsyncPhysicsStateObject() const override final;
 	ENGINE_API virtual void OnAsyncCreatePhysicsState() override;
 	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsState() override {}
+	virtual void OnAsyncDestroyPhysicsState() override {}
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	//~ End IAsyncPhysicsStateProcessor
@@ -1083,7 +1083,7 @@ public:
 	ENGINE_API void MarkForNeededEndOfFrameRecreate();
 
 	/** If we belong to a world, clear the request to do a deferred update. */
-	ENGINE_API void ClearNeedEndOfFrameUpdate();
+	void ClearNeedEndOfFrameUpdate();
 
 	/** return true if this component requires end of frame updates to happen from the game thread. */
 	ENGINE_API virtual bool RequiresGameThreadEndOfFrameUpdates() const;
@@ -1311,7 +1311,7 @@ public:
 	virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) {};
 
 	/** Can this component potentially influence navigation */
-	ENGINE_API bool CanEverAffectNavigation() const;
+	bool CanEverAffectNavigation() const;
 
 	/**
 	 * Sets value of bCanEverAffectNavigation flag and update navigation octree if needed.

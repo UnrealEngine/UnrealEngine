@@ -141,7 +141,7 @@ public:
 	ENGINE_API virtual int32 GetLOD(const FSceneView* View) const override;
 	ENGINE_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 	ENGINE_API virtual bool CanBeOccluded() const override;
-	ENGINE_API virtual bool AllowInstanceCullingOcclusionQueries() const override { return true; }
+	virtual bool AllowInstanceCullingOcclusionQueries() const override { return true; }
 	ENGINE_API virtual bool IsUsingDistanceCullFade() const override;
 	ENGINE_API virtual void GetLightRelevance(const FLightSceneProxy* LightSceneProxy, bool& bDynamic, bool& bRelevant, bool& bLightMapped, bool& bShadowMapped) const override;
 	ENGINE_API virtual void GetDistanceFieldAtlasData(const FDistanceFieldVolumeData*& OutDistanceFieldData, float& SelfShadowBias) const override;
@@ -157,11 +157,11 @@ public:
 
 	ENGINE_API virtual const FCardRepresentationData* GetMeshCardRepresentation() const override;
 
-	ENGINE_API virtual bool IsCullingReversedByComponent() const override { return bReverseCulling; }
+	virtual bool IsCullingReversedByComponent() const override { return bReverseCulling; }
 	
-	ENGINE_API virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
+	virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
 
-	ENGINE_API virtual FUintVector2 GetMaterialCacheTextureDescriptor() const override { return MaterialCacheTextureDescriptor; }
+	virtual FUintVector2 GetMaterialCacheTextureDescriptor() const override { return MaterialCacheTextureDescriptor; }
 
 #if RHI_RAYTRACING
 	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;

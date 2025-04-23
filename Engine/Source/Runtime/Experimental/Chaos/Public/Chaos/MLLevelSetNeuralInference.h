@@ -13,7 +13,7 @@ namespace Chaos
 class FMLLevelSetNeuralInference
 {
   public:
-	  CHAOS_API FMLLevelSetNeuralInference() {}
+	  FMLLevelSetNeuralInference() {}
 	  CHAOS_API FMLLevelSetNeuralInference(TSharedPtr<UE::NNE::IModelCPU> NNEModel, TArray<TArray<int32>>& InModelWeightsShapes);
 	  CHAOS_API FMLLevelSetNeuralInference(FMLLevelSetNeuralInference&& Other);
 	  CHAOS_API FMLLevelSetNeuralInference(const FMLLevelSetNeuralInference& Other);

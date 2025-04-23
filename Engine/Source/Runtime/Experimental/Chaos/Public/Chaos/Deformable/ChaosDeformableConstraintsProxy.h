@@ -14,7 +14,7 @@ namespace Chaos::Softs
 		LinearSpring
 	};
 
-	struct CHAOS_API FDeformableConstraintParameters
+	struct FDeformableConstraintParameters
 	{
 		FDeformableConstraintParameters(float InStiffness = 100000.f, float InDamping = 1.f,
 			EDeformableConstraintType InType = EDeformableConstraintType::Kinematic)

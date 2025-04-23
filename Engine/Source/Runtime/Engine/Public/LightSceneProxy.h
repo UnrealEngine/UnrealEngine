@@ -117,12 +117,12 @@ public:
 	/** Whether this light should create CSM for dynamic objects only (forward renderer) */
 	ENGINE_API virtual bool UseCSMForDynamicObjects() const;
 
-	ENGINE_API float GetVSMTexelDitherScale() const
+	float GetVSMTexelDitherScale() const
 	{
 		return VSMTexelDitherScale;
 	}
 
-	ENGINE_API float GetVSMResolutionLodBias() const
+	float GetVSMResolutionLodBias() const
 	{
 		return VSMResolutionLodBias;
 	}

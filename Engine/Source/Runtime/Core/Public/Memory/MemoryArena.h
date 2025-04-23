@@ -116,9 +116,9 @@ public:
 	CORE_API const TCHAR*		GetDebugName() const;
 
 private:
-	CORE_API virtual void*		InternalAlloc(SIZE_T Size, SIZE_T Alignment) = 0;
+	virtual void*				InternalAlloc(SIZE_T Size, SIZE_T Alignment) = 0;
 	CORE_API virtual void		InternalFree(const void* MemoryBlock, SIZE_T MemoryBlockSize);
-	CORE_API virtual SIZE_T		InternalGetBlockSize(const void* MemoryBlock) const = 0;
+	virtual SIZE_T				InternalGetBlockSize(const void* MemoryBlock) const = 0;
 
 	CORE_API virtual const TCHAR* InternalGetDebugName() const;
 

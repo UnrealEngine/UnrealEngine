@@ -5,6 +5,8 @@
 #include "UObject/ObjectMacros.h"
 #include "Components/PrimitiveComponent.h"
 
+#define UE_API ENGINE_API
+
 class UWorld;
 class UPrimitiveComponent;
 
@@ -14,7 +16,7 @@ class UPrimitiveComponent;
  * FActorPrimitiveColorHandler is a simple mechanism for custom actor coloration registration. Once an actor color
  * handler is registered, it can automatically be activated with the SHOW ACTORCOLORATION <HANDLERNAME> command.
  */
-class ENGINE_API FActorPrimitiveColorHandler
+class FActorPrimitiveColorHandler
 {
 	using FGetColorFunc = TFunction<FLinearColor(const UPrimitiveComponent*)>;
 	using FActivateFunc = TFunction<void(void)>;
@@ -33,25 +35,25 @@ public:
 		FDeactivateFunc DeactivateFunc;
 	};	
 
-	FActorPrimitiveColorHandler();
-	static FActorPrimitiveColorHandler& Get();
+	UE_API FActorPrimitiveColorHandler();
+	static UE_API FActorPrimitiveColorHandler& Get();
 
-	void RegisterPrimitiveColorHandler(FPrimitiveColorHandler& PrimitiveColorHandler);
-	void RegisterPrimitiveColorHandler(FName InHandlerName, const FText& InHandlerText, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = DefaultFunc, const FText& InHandlerToolTipText = FText());
-	void RegisterPrimitiveColorHandler(FName InHandlerName, const FText& InHandlerText, bool bInAvailalbleInEditor, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = DefaultFunc, const FText& InHandlerToolTipText = FText());
-	void UnregisterPrimitiveColorHandler(FName InHandlerName);
-	void GetRegisteredPrimitiveColorHandlers(TArray<FPrimitiveColorHandler>& OutPrimitiveColorHandlers) const;
+	UE_API void RegisterPrimitiveColorHandler(FPrimitiveColorHandler& PrimitiveColorHandler);
+	UE_API void RegisterPrimitiveColorHandler(FName InHandlerName, const FText& InHandlerText, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = DefaultFunc, const FText& InHandlerToolTipText = FText());
+	UE_API void RegisterPrimitiveColorHandler(FName InHandlerName, const FText& InHandlerText, bool bInAvailalbleInEditor, const FGetColorFunc& InHandlerFunc, const FActivateFunc& InActivateFunc = DefaultFunc, const FText& InHandlerToolTipText = FText());
+	UE_API void UnregisterPrimitiveColorHandler(FName InHandlerName);
+	UE_API void GetRegisteredPrimitiveColorHandlers(TArray<FPrimitiveColorHandler>& OutPrimitiveColorHandlers) const;
 
-	FName GetActivePrimitiveColorHandler() const;
-	bool SetActivePrimitiveColorHandler(FName InHandlerName, UWorld* InWorld);
+	UE_API FName GetActivePrimitiveColorHandler() const;
+	UE_API bool SetActivePrimitiveColorHandler(FName InHandlerName, UWorld* InWorld);
 
-	FText GetActivePrimitiveColorHandlerDisplayName() const;
+	UE_API FText GetActivePrimitiveColorHandlerDisplayName() const;
 
-	void RefreshPrimitiveColorHandler(FName InHandlerName, UWorld* InWorld);
-	void RefreshPrimitiveColorHandler(FName InHandlerName, const TArray<AActor*>& InActors);
-	void RefreshPrimitiveColorHandler(FName InHandlerName, const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	UE_API void RefreshPrimitiveColorHandler(FName InHandlerName, UWorld* InWorld);
+	UE_API void RefreshPrimitiveColorHandler(FName InHandlerName, const TArray<AActor*>& InActors);
+	UE_API void RefreshPrimitiveColorHandler(FName InHandlerName, const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
-	FLinearColor GetPrimitiveColor(const UPrimitiveComponent* InPrimitiveComponent) const;
+	UE_API FLinearColor GetPrimitiveColor(const UPrimitiveComponent* InPrimitiveComponent) const;
 
 private:
 	void InitActivePrimitiveColorHandler();
@@ -62,3 +64,5 @@ private:
 	TMap<FName, FPrimitiveColorHandler> Handlers;
 #endif
 };
+
+#undef UE_API

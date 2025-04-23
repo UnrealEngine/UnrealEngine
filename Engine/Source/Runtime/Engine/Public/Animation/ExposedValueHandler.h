@@ -101,10 +101,10 @@ struct FAnimNodeExposedValueHandler
 	virtual ~FAnimNodeExposedValueHandler() {}
 
 	// Set up the handler when the class is loaded
-	ENGINE_API virtual void Initialize(const UClass* InClass) {}
+	virtual void Initialize(const UClass* InClass) {}
 
 	// Execute the handler to set specified values in a node
-	ENGINE_API virtual void Execute(const FAnimationBaseContext& InContext) const {}
+	virtual void Execute(const FAnimationBaseContext& InContext) const {}
 };
 
 USTRUCT()

@@ -982,7 +982,7 @@ private:
 	COREUOBJECT_API bool TryLoadDataIntoMemory(FIoBuffer Dest);
 
 	UE_DEPRECATED(5.5, "No longer provides any functionality")
-	COREUOBJECT_API void FlushAsyncLoading() {}
+	void FlushAsyncLoading() {}
 
 	/** Returns if the offset needs fixing when serialized */
 	COREUOBJECT_API bool NeedsOffsetFixup() const;

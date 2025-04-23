@@ -70,8 +70,8 @@ private:
 #endif
 
 // Actor container class used to duplicate actors during cells streaming in PIE
-UCLASS()
-class ENGINE_API UActorContainer : public UObject
+UCLASS(MinimalAPI)
+class UActorContainer : public UObject
 {
 	GENERATED_BODY()
 
@@ -773,9 +773,9 @@ public:
 	UE_DEPRECATED(5.3, "GetPartitionedLevelCanBeUsedByLevelInstanceFromPackage is deprecated.")
 	static bool GetPartitionedLevelCanBeUsedByLevelInstanceFromPackage(FName LevelPackage) { return true; }
 	UE_DEPRECATED(5.4, "GetLevelScriptExternalActorsReferencesFromAsset is deprecated.")
-	ENGINE_API static bool GetLevelScriptExternalActorsReferencesFromAsset(const FAssetData& Asset, TArray<FGuid>& OutLevelScriptExternalActorsReferences) { return false;}
+	static bool GetLevelScriptExternalActorsReferencesFromAsset(const FAssetData& Asset, TArray<FGuid>& OutLevelScriptExternalActorsReferences) { return false;}
 	UE_DEPRECATED(5.4, "GetLevelScriptExternalActorsReferencesFromPackageis deprecated.")
-	ENGINE_API static bool GetLevelScriptExternalActorsReferencesFromPackage(FName LevelPackage, TArray<FGuid>& OutLevelScriptExternalActorsReferences) { return false; }
+	static bool GetLevelScriptExternalActorsReferencesFromPackage(FName LevelPackage, TArray<FGuid>& OutLevelScriptExternalActorsReferences) { return false; }
 
 	ENGINE_API static FVector GetLevelInstancePivotOffsetFromAsset(const FAssetData& Asset);
 	ENGINE_API static FVector GetLevelInstancePivotOffsetFromPackage(FName LevelPackage);
@@ -787,11 +787,11 @@ public:
 	ENGINE_API bool GetPromptWhenAddingToLevelOutsideBounds() const;
 	ENGINE_API bool GetPromptWhenAddingToLevelBeforeCheckout() const;
 
-	ENGINE_API void SetEditorPathOwner(UObject* InEditorPathOwner) { EditorPathOwner = InEditorPathOwner; }
-	ENGINE_API virtual UObject* GetEditorPathOwner() const override { return EditorPathOwner.Get(); }
+	void SetEditorPathOwner(UObject* InEditorPathOwner) { EditorPathOwner = InEditorPathOwner; }
+	virtual UObject* GetEditorPathOwner() const override { return EditorPathOwner.Get(); }
 
-	ENGINE_API bool GetForceCantReuseUnloadedButStillAround() const { return bForceCantReuseUnloadedButStillAround; }
-	ENGINE_API void SetForceCantReuseUnloadedButStillAround(bool bNewValue) { bForceCantReuseUnloadedButStillAround = bNewValue; }
+	bool GetForceCantReuseUnloadedButStillAround() const { return bForceCantReuseUnloadedButStillAround; }
+	void SetForceCantReuseUnloadedButStillAround(bool bNewValue) { bForceCantReuseUnloadedButStillAround = bNewValue; }
 #endif
 
 private:
@@ -819,46 +819,46 @@ private:
 	/** Cached level collection that this level is contained in, for faster access than looping through the collections in the world. */
 	FLevelCollection* CachedLevelCollection;
 
-	ENGINE_API void OnPreRegisterComponent(UActorComponent* Component)
+	void OnPreRegisterComponent(UActorComponent* Component)
 	{
 		check(IsValid(Component));
 		PreRegisteringActorComponents.Add(Component);
 	}
 
-	ENGINE_API void OnRemovedPreRegisteringComponent(UActorComponent* Component)
+	void OnRemovedPreRegisteringComponent(UActorComponent* Component)
 	{
 		check(IsValid(Component));
 		verify(PreRegisteringActorComponents.Remove(Component));
 	}
 
-	ENGINE_API void OnPreRegisteredComponent(UActorComponent* Component)
+	void OnPreRegisteredComponent(UActorComponent* Component)
 	{
 		OnRemovedPreRegisteringComponent(Component);
 	}
 
-	ENGINE_API bool HasPreRegisteringComponents() const
+	bool HasPreRegisteringComponents() const
 	{
 		return PreRegisteringActorComponents.Num() > 0;
 	}
 
-	ENGINE_API void OnPreUnregisterComponent(UActorComponent* Component) 
+	void OnPreUnregisterComponent(UActorComponent* Component) 
 	{
 		check(IsValid(Component));
 		PreUnregisteringActorComponents.Add(Component);
 	}
 
-	ENGINE_API void OnRemovedPreUnregisteringComponent(UActorComponent* Component) 
+	void OnRemovedPreUnregisteringComponent(UActorComponent* Component) 
 	{
 		check(IsValid(Component));
 		verify(PreUnregisteringActorComponents.Remove(Component));
 	}
 
-	ENGINE_API void OnPreUnregisteredComponent(UActorComponent* Component) 
+	void OnPreUnregisteredComponent(UActorComponent* Component) 
 	{
 		OnRemovedPreUnregisteringComponent(Component);
 	}
 
-	ENGINE_API bool HasPreUnregisteringComponents() const
+	bool HasPreUnregisteringComponents() const
 	{
 		return PreUnregisteringActorComponents.Num() > 0;
 	}
@@ -1478,7 +1478,7 @@ public:
 	/** Unregisters a level mount point resolver */
 	static ENGINE_API void UnregisterLevelMountPointResolver(const FDelegateHandle& ResolverDelegateHandle);
 	/** Returns override spawning level mount point object */
-	static ENGINE_API const UObject* GetOverrideSpawningLevelMountPointObject() { return ULevel::OverrideSpawningLevelMountPointObject.Get(); }
+	static const UObject* GetOverrideSpawningLevelMountPointObject() { return ULevel::OverrideSpawningLevelMountPointObject.Get(); }
 #endif
 
 private:
@@ -1553,17 +1553,17 @@ private:
 struct FLevelRemoveFromWorldAccessor
 {
 private:
-	ENGINE_API static void RouteActorEndPlayForRemoveFromWorld(ULevel* InLevel, int32 InNumActorsToProcess)
+	static void RouteActorEndPlayForRemoveFromWorld(ULevel* InLevel, int32 InNumActorsToProcess)
 	{
 		InLevel->RouteActorEndPlayForRemoveFromWorld(InNumActorsToProcess);
 	}
 
-	ENGINE_API static void ResetRouteActorEndPlayForRemoveFromWorld(ULevel* InLevel)
+	static void ResetRouteActorEndPlayForRemoveFromWorld(ULevel* InLevel)
 	{
 		InLevel->ResetRouteActorEndPlayForRemoveFromWorld();
 	}
 
-	ENGINE_API static bool IsFinishedRouteActorEndPlayForRemoveFromWorld(ULevel* InLevel)
+	static bool IsFinishedRouteActorEndPlayForRemoveFromWorld(ULevel* InLevel)
 	{ 
 		return InLevel->IsFinishedRouteActorEndPlayForRemoveFromWorld();
 	}
@@ -1575,57 +1575,57 @@ private:
 struct FLevelRegistrationAccessor
 {
 private:
-	ENGINE_API static void OnPreRegisterComponent(ULevel* InLevel, UActorComponent* InComponent)
+	static void OnPreRegisterComponent(ULevel* InLevel, UActorComponent* InComponent)
 	{
 		InLevel->OnPreRegisterComponent(InComponent);
 	}
 
-	ENGINE_API static void OnPreRegisteredComponent(ULevel* InLevel, UActorComponent* InComponent)
+	static void OnPreRegisteredComponent(ULevel* InLevel, UActorComponent* InComponent)
 	{
 		InLevel->OnPreRegisteredComponent(InComponent);
 	}
 
-	ENGINE_API static void OnRemovedPreRegisteringComponent(ULevel* InLevel, UActorComponent* InComponent)
+	static void OnRemovedPreRegisteringComponent(ULevel* InLevel, UActorComponent* InComponent)
 	{
 		InLevel->OnRemovedPreRegisteringComponent(InComponent);
 	}
 
-	ENGINE_API static bool HasPreRegisteringComponents(const ULevel* InLevel)
+	static bool HasPreRegisteringComponents(const ULevel* InLevel)
 	{
 		return InLevel->HasPreRegisteringComponents();
 	}
 
-	ENGINE_API static void OnPreUnregisterComponent(ULevel* InLevel, UActorComponent* InComponent)
+	static void OnPreUnregisterComponent(ULevel* InLevel, UActorComponent* InComponent)
 	{
 		InLevel->OnPreUnregisterComponent(InComponent);
 	}
 
-	ENGINE_API static void OnPreUnregisteredComponent(ULevel* InLevel, UActorComponent* InComponent)
+	static void OnPreUnregisteredComponent(ULevel* InLevel, UActorComponent* InComponent)
 	{
 		InLevel->OnPreUnregisteredComponent(InComponent);
 	}
 
-	ENGINE_API static void OnRemovedPreUnregisteringComponent(ULevel* InLevel, UActorComponent* InComponent)
+	static void OnRemovedPreUnregisteringComponent(ULevel* InLevel, UActorComponent* InComponent)
 	{
 		InLevel->OnRemovedPreUnregisteringComponent(InComponent);
 	}
 
-	ENGINE_API static bool HasPreUnregisteringComponents(const ULevel* InLevel)
+	static bool HasPreUnregisteringComponents(const ULevel* InLevel)
 	{
 		return InLevel->HasPreUnregisteringComponents();
 	}
 
-	ENGINE_API static void CreateAsyncRegisterLevelContext(ULevel* InLevel)
+	static void CreateAsyncRegisterLevelContext(ULevel* InLevel)
 	{
 		InLevel->CreateAsyncRegisterLevelContext();
 	}
 
-	ENGINE_API static void DestroyAsyncRegisterLevelContext(ULevel* InLevel)
+	static void DestroyAsyncRegisterLevelContext(ULevel* InLevel)
 	{
 		InLevel->DestroyAsyncRegisterLevelContext();
 	}
 
-	ENGINE_API static FAsyncRegisterLevelContext* GetAsyncRegisterLevelContext(ULevel* InLevel)
+	static FAsyncRegisterLevelContext* GetAsyncRegisterLevelContext(ULevel* InLevel)
 	{
 		return InLevel ? InLevel->AsyncRegisterLevelContext.Get() : nullptr;
 	}
@@ -1638,7 +1638,7 @@ private:
 struct FLevelPendingVisibilityStateAccessor
 {
 private:
-	ENGINE_API static void SetPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState)
+	static void SetPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState)
 	{
 		InLevel->PendingVisibilityState = InState;
 	}
@@ -1647,7 +1647,7 @@ private:
 };
 
 #if WITH_EDITOR
-struct ENGINE_API FScopedOverrideSpawningLevelMountPointObject
+struct FScopedOverrideSpawningLevelMountPointObject
 {
 	FScopedOverrideSpawningLevelMountPointObject(const UObject* InObject)
 	{

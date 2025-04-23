@@ -262,7 +262,7 @@ public:
 	virtual FIntPoint GetRenderTargetTextureSizeXY() const { return (RTTSize.X != 0) ? RTTSize : GetSizeXY(); }
 
 	/** Returns format for the scene of this viewport. */
-	ENGINE_API EPixelFormat GetSceneTargetFormat() const override { return SceneTargetFormat; }
+	EPixelFormat GetSceneTargetFormat() const override { return SceneTargetFormat; }
 
 	/** Get the cached viewport geometry. */
 	const FGeometry& GetCachedGeometry() const { return CachedGeometry; }

@@ -7,19 +7,21 @@
 #include "LevelInstance/LevelInstancePropertyOverridePolicy.h"
 #include "LevelInstanceSettings.generated.h"
 
-UCLASS(config = Engine, defaultconfig)
-class ENGINE_API ULevelInstanceSettings : public UObject
+#define UE_API ENGINE_API
+
+UCLASS(MinimalAPI, config = Engine, defaultconfig)
+class ULevelInstanceSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	ULevelInstanceSettings();
+	UE_API ULevelInstanceSettings();
 	
 	static ULevelInstanceSettings* Get() { return CastChecked<ULevelInstanceSettings>(ULevelInstanceSettings::StaticClass()->GetDefaultObject()); }
 
 #if WITH_EDITOR
-	bool IsPropertyOverrideEnabled() const;
-	bool IsLevelInstanceEditCompatibleWithLandscapeEdit() const;
+	UE_API bool IsPropertyOverrideEnabled() const;
+	UE_API bool IsLevelInstanceEditCompatibleWithLandscapeEdit() const;
 
 	UE_DEPRECATED(5.5, "Use SetIsLevelInstanceDisabled instead.")
 	void DisableLevelInstanceSupport() { bIsLevelInstanceDisabled = true; }
@@ -29,7 +31,7 @@ private:
 	friend class ULevelInstanceSubsystem;
 	friend class ULevelStreamingLevelInstanceEditorPropertyOverride;
 		
-	void UpdatePropertyOverridePolicy();
+	UE_API void UpdatePropertyOverridePolicy();
 	ULevelInstancePropertyOverridePolicy* GetPropertyOverridePolicy() const { return PropertyOverridePolicy; }
 #endif
 
@@ -46,3 +48,5 @@ protected:
 	bool bIsLevelInstanceDisabled;
 #endif
 };
+
+#undef UE_API

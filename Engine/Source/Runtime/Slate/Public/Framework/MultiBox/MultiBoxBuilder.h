@@ -45,7 +45,7 @@ public:
 	 */
 	SLATE_API FMultiBoxBuilder( const EMultiBoxType InType, FMultiBoxCustomization InCustomization, const bool bInShouldCloseWindowAfterMenuSelection, const TSharedPtr< const FUICommandList >& InCommandList, TSharedPtr<FExtender> InExtender = TSharedPtr<FExtender>(), FName InTutorialHighlightName = NAME_None, FName InMenuName = NAME_None );
 
-	SLATE_API virtual ~FMultiBoxBuilder() {}
+	virtual ~FMultiBoxBuilder() {}
 
 	/**
 	 * Adds an editable text entry
@@ -458,7 +458,7 @@ public:
 	 */
 	SLATE_API void AddWrapperSubMenu( const FText& InMenuLabel, const FText& InToolTip, const TSharedPtr<SWidget>& InSubMenu, const FSlateIcon& InIcon );
 
-	SLATE_API void SetSearchable(bool bIsSearchable) { bSearchable = bIsSearchable; };
+	void SetSearchable(bool bIsSearchable) { bSearchable = bIsSearchable; };
 
 private:
 	/** Current extension hook name for sections to determine where sections begin and end */

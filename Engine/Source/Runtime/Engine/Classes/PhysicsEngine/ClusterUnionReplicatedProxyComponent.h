@@ -29,13 +29,13 @@ public:
 	ENGINE_API UClusterUnionReplicatedProxyComponent(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION()
-	ENGINE_API UClusterUnionComponent* GetParentClusterUnionComponent() const { return ParentClusterUnion.Get(); }
+	UClusterUnionComponent* GetParentClusterUnionComponent() const { return ParentClusterUnion.Get(); }
 
 	UFUNCTION()
 	ENGINE_API void SetParentClusterUnion(UClusterUnionComponent* InComponent);
 
 	UFUNCTION()
-	ENGINE_API UPrimitiveComponent* GetChildClusteredComponent() const { return ChildClusteredComponent.Get(); }
+	UPrimitiveComponent* GetChildClusteredComponent() const { return ChildClusteredComponent.Get(); }
 
 	UFUNCTION()
 	ENGINE_API void SetChildClusteredComponent(UPrimitiveComponent* InComponent);
@@ -44,7 +44,7 @@ public:
 	ENGINE_API void SetParticleBoneIds(const TArray<int32>& InIds);
 
 	UFUNCTION()
-	ENGINE_API const TArray<int32>& GetParticleBoneIds() const { return ParticleBoneIds; }
+	const TArray<int32>& GetParticleBoneIds() const { return ParticleBoneIds; }
 
 	UFUNCTION()
 	ENGINE_API void SetParticleChildToParent(int32 BoneId, const FTransform& ChildToParent);
@@ -58,7 +58,7 @@ public:
 	/* reinitialize the internal transient state of the replicated proxy */
 	ENGINE_API void ResetTransientState();
 
-	ENGINE_API const TArray<FTransform>& GetParticleChildToParents() { return ParticleChildToParents; }
+	const TArray<FTransform>& GetParticleChildToParents() { return ParticleChildToParents; }
 
 protected:
 

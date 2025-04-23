@@ -943,7 +943,7 @@ public:
 										   UNetConnection* 		/* ChildGameServerConnection */, 
 										   APlayerController* 	/* PlayerController */, 
 										   UNetConnection* 		/* ParentGameServerConnection */);
-	ENGINE_API FOnConnectionOpened& GetOnConnectionOpened() { return OnConnectionOpened; };
+	FOnConnectionOpened& GetOnConnectionOpened() { return OnConnectionOpened; };
 
 private:
 

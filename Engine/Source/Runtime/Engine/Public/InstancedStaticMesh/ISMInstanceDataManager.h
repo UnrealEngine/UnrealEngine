@@ -70,7 +70,7 @@ public:
 
 	/**
 	 */
-	ENGINE_API EMode GetMode() const { return Mode; }
+	EMode GetMode() const { return Mode; }
 
 	void Add(int32 InInstanceAddAtIndex, bool bInsert);
 

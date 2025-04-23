@@ -18,7 +18,7 @@ struct FNetLevelVisibilityTransactionId
 		ValueMask = ~IsClientTransactionMask,
 	};
 
-	ENGINE_API FNetLevelVisibilityTransactionId();
+	FNetLevelVisibilityTransactionId();
 
 	bool IsClientTransaction() const { return Data & IsClientTransactionMask; }
 	bool IsValid() const { return Data != InvalidTransactionId; }
@@ -26,12 +26,12 @@ struct FNetLevelVisibilityTransactionId
 	uint32 GetTransactionIndex() const { return Data & ValueMask; }
 	void SetTransactionIndex(uint32 TransactionIndex) { Data = (Data & IsClientTransactionMask) | (TransactionIndex & ValueMask); }
 
-	ENGINE_API uint32 IncrementTransactionIndex();
+	uint32 IncrementTransactionIndex();
 	bool operator==(const FNetLevelVisibilityTransactionId& Other) const { return Data == Other.Data; }
 	ENGINE_API bool NetSerialize(FArchive& Ar, UPackageMap* PackageMap, bool& bOutSuccess);
 
 private:
-	ENGINE_API FNetLevelVisibilityTransactionId(uint32 LevelVisibilityTransactionIndex, bool bIsClientInstigator);
+	FNetLevelVisibilityTransactionId(uint32 LevelVisibilityTransactionIndex, bool bIsClientInstigator);
 
 	UPROPERTY()
 	uint32 Data;

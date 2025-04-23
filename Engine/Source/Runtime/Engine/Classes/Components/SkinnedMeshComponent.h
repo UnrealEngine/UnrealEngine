@@ -334,7 +334,7 @@ protected:
 public:
 	const FMeshDeformerInstanceSet& GetMeshDeformerInstances() const { return MeshDeformerInstances; }
 
-	ENGINE_API TObjectPtr<UMeshDeformer> GetComponentMeshDeformer() const { return MeshDeformer; }
+	TObjectPtr<UMeshDeformer> GetComponentMeshDeformer() const { return MeshDeformer; }
 private:
 	/** Initializes the MeshDeformerInstances property */
 	void CreateMeshDeformerInstances(const FMeshDeformerSet& DeformerSet);
@@ -582,7 +582,7 @@ public:
 	/**
 	 * Called by the asset compilers (FAnimBankCompilingManager / FSkinnedAssetCompilingManager) when done to allow render state to be created.
 	 */
-	ENGINE_API virtual void PostAssetCompilation() {};
+	virtual void PostAssetCompilation() {};
 #endif
 
 #if UE_ENABLE_DEBUG_DRAWING

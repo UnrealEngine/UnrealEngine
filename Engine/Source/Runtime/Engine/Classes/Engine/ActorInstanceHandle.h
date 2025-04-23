@@ -33,7 +33,7 @@ struct FActorInstanceHandle
 {
 	GENERATED_BODY()
 
-	ENGINE_API FActorInstanceHandle() = default;
+	FActorInstanceHandle() = default;
 
 	ENGINE_API explicit FActorInstanceHandle(AActor* InActor);
 	ENGINE_API FActorInstanceHandle(const UPrimitiveComponent* RelevantComponent, int32 CollisionInstanceIndex);

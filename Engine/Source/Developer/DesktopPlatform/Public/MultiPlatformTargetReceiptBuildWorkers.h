@@ -6,6 +6,8 @@
 #include "TargetReceiptBuildWorker.h"
 #include "Templates/TypeCompatibleBytes.h"
 
+#define UE_API DESKTOPPLATFORM_API
+
 class FTargetReceiptBuildWorker;
 
 /**
@@ -13,11 +15,11 @@ class FTargetReceiptBuildWorker;
  * Users should include a $(Platform) variable in their file path to indicate that this worker receipt can exist for any platform.
  * If the receipt path does not include a $(Platform) variable, then no attempt will be made to find variations of it for other platforms.
 */
-class DESKTOPPLATFORM_API FMultiPlatformTargetReceiptBuildWorkers
+class FMultiPlatformTargetReceiptBuildWorkers
 {
 public:
-	FMultiPlatformTargetReceiptBuildWorkers(const TCHAR* TargetReceiptFilePath);
-	~FMultiPlatformTargetReceiptBuildWorkers();
+	UE_API FMultiPlatformTargetReceiptBuildWorkers(const TCHAR* TargetReceiptFilePath);
+	UE_API ~FMultiPlatformTargetReceiptBuildWorkers();
 
 private:
 	enum ESupportedPlatform : uint8
@@ -31,3 +33,5 @@ private:
 	TTypeCompatibleBytes<FTargetReceiptBuildWorker> PlatformSpecificWorkerFactories[SupportedPlatform_MAX];
 	bool bAllPlatformsInitialized;
 };
+
+#undef UE_API

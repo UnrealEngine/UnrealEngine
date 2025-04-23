@@ -19,13 +19,13 @@ namespace Chaos
 		}
 	};
 
-	struct CHAOS_API FAABBEdge
+	struct FAABBEdge
 	{
 		int8 VertexIndex0;
 		int8 VertexIndex1;
 	};
 
-	struct CHAOS_API FAABBFace
+	struct FAABBFace
 	{
 		int8 VertexIndex[4];
 		int8 EdgeIndex[4];

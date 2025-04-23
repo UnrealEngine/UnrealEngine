@@ -50,7 +50,7 @@ private:
 	ENGINE_API const FWorldPartitionActorDesc* GetClassDescDefaultForClass(const FTopLevelAssetPath& InClassPath) const;
 
 	friend class UWorldPartitionResaveActorsBuilder;
-	ENGINE_API const FParentClassMap& GetParentClassMap() const { check(IsInitialized()); return ParentClassMap; }
+	const FParentClassMap& GetParentClassMap() const { check(IsInitialized()); return ParentClassMap; }
 
 	ENGINE_API void OnObjectPreSave(UObject* InObject, FObjectPreSaveContext InSaveContext);
 	ENGINE_API void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);

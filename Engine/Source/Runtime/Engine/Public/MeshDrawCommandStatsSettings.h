@@ -45,8 +45,8 @@ struct FMeshDrawCommandStatsBudgetTotals
 };
 
 /** User settings used by the MeshDrawCommandStats system. */
-UCLASS(Config=Engine, defaultconfig, perplatformconfig, meta = (DisplayName = "Mesh Stats"))
-class ENGINE_API UMeshDrawCommandStatsSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, Config=Engine, defaultconfig, perplatformconfig, meta = (DisplayName = "Mesh Stats"))
+class UMeshDrawCommandStatsSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

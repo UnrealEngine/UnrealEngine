@@ -36,8 +36,8 @@ public:
 #endif
 };
 
-UCLASS(Abstract)
-class AUDIOEXTENSIONS_API UAudioPropertiesSheetAssetBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UAudioPropertiesSheetAssetBase : public UObject
 {
 	GENERATED_BODY()
 

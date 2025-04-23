@@ -75,7 +75,7 @@ struct FArenaParams
 	uint32 MaximumAlignmentForSmallBlock;
 };
 
-class CORE_API FMallocBinnedGPU final : public FMalloc
+class FMallocBinnedGPU final : public FMalloc
 {
 	struct FGlobalRecycler;
 	struct FPoolInfoLarge;
@@ -478,8 +478,8 @@ class CORE_API FMallocBinnedGPU final : public FMalloc
 		check(Ptr + BlockOfBlocksSize <= PoolStart + ArenaParams.MaxMemoryPerBlockSize);
 		return Ptr;
 	}
-	FPoolInfoSmall* PushNewPoolToFront(FMallocBinnedGPU& Allocator, uint32 InBlockSize, uint32 InPoolIndex, uint32& OutBlockOfBlocksIndex);
-	FPoolInfoSmall* GetFrontPool(FPoolTable& Table, uint32 InPoolIndex, uint32& OutBlockOfBlocksIndex);
+	CORE_API FPoolInfoSmall* PushNewPoolToFront(FMallocBinnedGPU& Allocator, uint32 InBlockSize, uint32 InPoolIndex, uint32& OutBlockOfBlocksIndex);
+	CORE_API FPoolInfoSmall* GetFrontPool(FPoolTable& Table, uint32 InPoolIndex, uint32& OutBlockOfBlocksIndex);
 
 	FORCEINLINE bool AdjustSmallBlockSizeForAlignment(SIZE_T& InOutSize, uint32 Alignment)
 	{
@@ -509,18 +509,18 @@ class CORE_API FMallocBinnedGPU final : public FMalloc
 public:
 
 
-	FMallocBinnedGPU();
+	CORE_API FMallocBinnedGPU();
 	FArenaParams& GetParams()
 	{
 		return ArenaParams;
 	}
-	void InitMallocBinned();
+	CORE_API void InitMallocBinned();
 
-	virtual ~FMallocBinnedGPU();
+	CORE_API virtual ~FMallocBinnedGPU();
 
 
 	// FMalloc interface.
-	virtual bool IsInternallyThreadSafe() const override;
+	CORE_API virtual bool IsInternallyThreadSafe() const override;
 	FORCEINLINE virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
 	{
 		Alignment = FMath::Max<uint32>(Alignment, ArenaParams.MinimumAlignment);
@@ -604,22 +604,22 @@ public:
 		return SizeOut;
 	}
 
-	virtual bool ValidateHeap() override;
-	virtual void Trim(bool bTrimThreadCaches) override;
-	virtual void SetupTLSCachesOnCurrentThread() override;
-	virtual void ClearAndDisableTLSCachesOnCurrentThread() override;
-	virtual const TCHAR* GetDescriptiveName() override;
+	CORE_API virtual bool ValidateHeap() override;
+	CORE_API virtual void Trim(bool bTrimThreadCaches) override;
+	CORE_API virtual void SetupTLSCachesOnCurrentThread() override;
+	CORE_API virtual void ClearAndDisableTLSCachesOnCurrentThread() override;
+	CORE_API virtual const TCHAR* GetDescriptiveName() override;
 	// End FMalloc interface.
 
-	void FlushCurrentThreadCache();
-	void* MallocExternal(SIZE_T Size, uint32 Alignment);
-	void FreeExternal(void *Ptr);
-	bool GetAllocationSizeExternal(void* Ptr, SIZE_T& SizeOut);
+	CORE_API void FlushCurrentThreadCache();
+	CORE_API void* MallocExternal(SIZE_T Size, uint32 Alignment);
+	CORE_API void FreeExternal(void *Ptr);
+	CORE_API bool GetAllocationSizeExternal(void* Ptr, SIZE_T& SizeOut);
 
 	MBG_STAT(int64 GetTotalAllocatedSmallPoolMemory();)
-	virtual void GetAllocatorStats(FGenericMemoryStats& out_Stats) override;
+	CORE_API virtual void GetAllocatorStats(FGenericMemoryStats& out_Stats) override;
 	/** Dumps current allocator stats to the log. */
-	virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
+	CORE_API virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
 
 	FORCEINLINE uint32 BoundSizeToPoolIndex(SIZE_T Size)
 	{
@@ -634,8 +634,8 @@ public:
 		return uint32(SmallBlockSizesReversedShifted[ArenaParams.PoolCount - PoolIndex - 1]) << ArenaParams.MinimumAlignmentShift;
 	}
 
-	void Commit(uint32 InPoolIndex, void *Ptr, SIZE_T Size);
-	void Decommit(uint32 InPoolIndex, void *Ptr, SIZE_T Size);
+	CORE_API void Commit(uint32 InPoolIndex, void *Ptr, SIZE_T Size);
+	CORE_API void Decommit(uint32 InPoolIndex, void *Ptr, SIZE_T Size);
 
 
 	// Pool tables for different pool sizes

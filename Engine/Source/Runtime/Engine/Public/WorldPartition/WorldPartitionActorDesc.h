@@ -363,19 +363,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline bool HasResolvedDataLayerInstanceNames() const { return false; }
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::GetDataLayerInstanceNames")
-	ENGINE_API TArray<FName> GetDataLayerInstanceNames() const { return TArray<FName>(); }
+	TArray<FName> GetDataLayerInstanceNames() const { return TArray<FName>(); }
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::SetDataLayerInstanceNames")
 	inline void SetDataLayerInstanceNames(const TArray<FName>& InDataLayerInstanceNames) { }
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::IsRuntimeRelevant instead")
-	ENGINE_API virtual bool IsRuntimeRelevant(const FActorContainerID& InContainerID) const { return false; }
+	virtual bool IsRuntimeRelevant(const FActorContainerID& InContainerID) const { return false; }
 		
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance::IsEditorRelevant instead")
-	ENGINE_API virtual bool IsEditorRelevant() const { return false; }
+	virtual bool IsEditorRelevant() const { return false; }
 		
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetUnloadedReason")
-	ENGINE_API FText GetUnloadedReason() const { return FText(); }
+	FText GetUnloadedReason() const { return FText(); }
 
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::SetUnloadedReason")
 	void SetUnloadedReason(FText* InUnloadedReason) { }
@@ -399,22 +399,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void SetContainer(UActorDescContainer* InContainer, UWorld* InWorldContext)	{ }
 
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IsLoaded")
-	ENGINE_API bool IsLoaded(bool bEvenIfPendingKill=false) const { return false; }
+	bool IsLoaded(bool bEvenIfPendingKill=false) const { return false; }
 	
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetActor")
-	ENGINE_API AActor* GetActor(bool bEvenIfPendingKill=true, bool bEvenIfUnreachable=false) const { return nullptr; }
+	AActor* GetActor(bool bEvenIfPendingKill=true, bool bEvenIfUnreachable=false) const { return nullptr; }
 
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::GetActor")
-	ENGINE_API TWeakObjectPtr<AActor>* GetActorPtr(bool bEvenIfPendingKill = true, bool bEvenIfUnreachable = false) const { return nullptr; }
+	TWeakObjectPtr<AActor>* GetActorPtr(bool bEvenIfPendingKill = true, bool bEvenIfUnreachable = false) const { return nullptr; }
 
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::Load")
-	ENGINE_API AActor* Load() const { return nullptr;}
+	AActor* Load() const { return nullptr;}
 
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::Unload")
-	ENGINE_API virtual void Unload() {}
+	virtual void Unload() {}
 
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance")
-	ENGINE_API void TransformInstance(const FString& From, const FString& To) {}
+	void TransformInstance(const FString& From, const FString& To) {}
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
 	virtual void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler) const {}

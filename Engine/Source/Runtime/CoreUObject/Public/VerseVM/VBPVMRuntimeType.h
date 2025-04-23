@@ -37,7 +37,7 @@ using ::GetTypeHash;
 	v(Struct)                            \
 	v(Enumeration)
 
-struct COREUOBJECT_API FRuntimeType : FDynamicallyTypedValueType
+struct FRuntimeType : FDynamicallyTypedValueType
 {
 	enum class EKind : uint8
 	{
@@ -133,32 +133,32 @@ struct TRuntimeTypeTraits;
 
 COREUOBJECT_API bool AreEquivalent(const FRuntimeType& TypeA, const void* DataA, const FDynamicallyTypedValue& ValueB);
 
-struct COREUOBJECT_API FRuntimeTypeDynamic : FRuntimeType
+struct FRuntimeTypeDynamic : FRuntimeType
 {
-	static FRuntimeTypeDynamic& Get();
+	static COREUOBJECT_API FRuntimeTypeDynamic& Get();
 
 	// Verse::FRuntimeType interface.
-	virtual void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, const void* Data, uint32 RecursionDepth) const override;
+	COREUOBJECT_API virtual void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, const void* Data, uint32 RecursionDepth) const override;
 
 	// FDynamicallyTypedValueType interface.
-	virtual void MarkValueReachable(void* Data, FReferenceCollector& Collector) const override;
+	COREUOBJECT_API virtual void MarkValueReachable(void* Data, FReferenceCollector& Collector) const override;
 
-	virtual void InitializeValue(void* Data) const override;
-	virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const override;
-	virtual void DestroyValue(void* Data) const override;
+	COREUOBJECT_API virtual void InitializeValue(void* Data) const override;
+	COREUOBJECT_API virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const override;
+	COREUOBJECT_API virtual void DestroyValue(void* Data) const override;
 
-	virtual void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const override;
+	COREUOBJECT_API virtual void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const override;
 
-	virtual void ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const override;
-	virtual bool ImportValueFromText(const TCHAR*& InputString, void* Data, UObject* Parent, FOutputDevice* ErrorText) const override;
+	COREUOBJECT_API virtual void ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const override;
+	COREUOBJECT_API virtual bool ImportValueFromText(const TCHAR*& InputString, void* Data, UObject* Parent, FOutputDevice* ErrorText) const override;
 
-	virtual uint32 GetValueHash(const void* Data) const override;
-	virtual bool AreIdentical(const void* DataA, const void* DataB) const override;
-	virtual bool AreEquivalent(const void* DataA, const FRuntimeType& TypeB, const void* DataB) const override;
+	COREUOBJECT_API virtual uint32 GetValueHash(const void* Data) const override;
+	COREUOBJECT_API virtual bool AreIdentical(const void* DataA, const void* DataB) const override;
+	COREUOBJECT_API virtual bool AreEquivalent(const void* DataA, const FRuntimeType& TypeB, const void* DataB) const override;
 
-	virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const override;
+	COREUOBJECT_API virtual void InstanceSubobjects(void* Data, void const* DefaultData, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph) const override;
 
-	virtual bool IsValid(const void* Data) const;
+	COREUOBJECT_API virtual bool IsValid(const void* Data) const;
 
 private:
 	FRuntimeTypeDynamic()

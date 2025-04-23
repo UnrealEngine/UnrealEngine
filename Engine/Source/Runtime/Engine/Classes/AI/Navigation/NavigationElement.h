@@ -106,7 +106,7 @@ public:
 	ENGINE_API explicit FNavigationElement(const INavRelevantInterface& NavRelevant, uint64 SubElementId = INDEX_NONE);
 
 	UE_DEPRECATED(5.5, "Temporary constructor to allow deprecation of other navigation types. Use the version taking an object reference instead.")
-	ENGINE_API explicit FNavigationElement(const UObject* Object, const uint64 SubElementId = INDEX_NONE)
+	explicit FNavigationElement(const UObject* Object, const uint64 SubElementId = INDEX_NONE)
 		: FNavigationElement(FPrivateToken{}, Object, SubElementId)
 	{
 	}

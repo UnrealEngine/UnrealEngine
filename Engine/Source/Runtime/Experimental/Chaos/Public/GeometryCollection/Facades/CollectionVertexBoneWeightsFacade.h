@@ -73,7 +73,7 @@ namespace GeometryCollection::Facades
 		CHAOS_API bool IsKinematicVertex(int32 VertexIndex) const;
 
 		/** Return number of vertices */
-		CHAOS_API int32 NumVertices() const { return VerticesAttribute.Num(); };
+		int32 NumVertices() const { return VerticesAttribute.Num(); };
 
 		/** Return the vertex bone weights from the collection. Null if not initialized. */
 		const TManagedArray< TArray<float> >* FindBoneWeights()  const { return BoneWeightAttribute.Find(); }

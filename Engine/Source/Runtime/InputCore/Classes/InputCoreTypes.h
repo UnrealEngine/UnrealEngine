@@ -697,7 +697,7 @@ struct EKeys
 	 *
 	 * Created in EKeys::AddPairedKey. The key details of these types should always be valid
 	 */
-	struct INPUTCORE_API FPairedKeyDetails
+	struct FPairedKeyDetails
 	{
 		explicit FPairedKeyDetails(TSharedPtr<FKeyDetails> XDetails, TSharedPtr<FKeyDetails> YDetails)
 			: XKeyDetails(XDetails)

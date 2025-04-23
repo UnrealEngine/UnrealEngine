@@ -22,7 +22,7 @@ namespace UE::Renderer::Private
 class IShadowInvalidatingInstances
 {
 public:
-	RENDERER_API virtual ~IShadowInvalidatingInstances() = default;
+	virtual ~IShadowInvalidatingInstances() = default;
 
 	/**
 	 * Add primitive for invalidation. Will add all the instances to the queue. 
@@ -57,7 +57,7 @@ public:
 	 * The returned interface will mark primitives for view-dependent shadows according to the supplied SceneView.
 	 * Returns null if there is no need to invalidate anything.
 	 */
-	RENDERER_API virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) { return nullptr; }
+	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) { return nullptr; }
 };
 
 inline TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBufferRef(FRDGBuilder& GraphBuilder, const FSceneView& View)

@@ -10,6 +10,8 @@
 #include "Misc/TVariant.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API COOKMETADATA_API
+
 
 namespace UE::Cook
 {
@@ -157,7 +159,7 @@ enum class ECookMetadataCustomFieldType : uint8
 };
 
 /** The name and dependency information for a plugin that was enabled during cooking. */
-struct COOKMETADATA_API FCookMetadataPluginEntry
+struct FCookMetadataPluginEntry
 {
 	FString Name;
 
@@ -192,7 +194,7 @@ struct COOKMETADATA_API FCookMetadataPluginEntry
 
 	uint32 DependencyCount() const { return DependencyIndexEnd - DependencyIndexStart; }
 
-	FText GetPluginTypeAsText() const;
+	UE_API FText GetPluginTypeAsText() const;
 
 	// !!! If you edit this, be sure to update the upgrade paths in CookMetadata.cpp
 	friend FArchive& operator<<(FArchive& Ar, FCookMetadataPluginEntry& Entry)
@@ -204,7 +206,7 @@ struct COOKMETADATA_API FCookMetadataPluginEntry
 	}
 };
 
-struct COOKMETADATA_API FCookMetadataPluginHierarchy
+struct FCookMetadataPluginHierarchy
 {
 	// The list of plugins that were enabled during the cook that generated the FCookMetadataState
 	TArray<FCookMetadataPluginEntry> PluginsEnabledAtCook;
@@ -273,7 +275,7 @@ struct COOKMETADATA_API FCookMetadataPluginHierarchy
 *	that use them. This can be used to determine an inclusive size for packages
 *	that also considers shader sizes.
 */
-struct COOKMETADATA_API FCookMetadataShaderPseudoAsset
+struct FCookMetadataShaderPseudoAsset
 {
 	// This is artificially generated based on the chunk the shader belongs to
 	// and its hash. It should be consistent across builds. The plugin the shader
@@ -293,7 +295,7 @@ struct COOKMETADATA_API FCookMetadataShaderPseudoAsset
 	}
 };
 
-struct COOKMETADATA_API FCookMetadataShaderPseudoHierarchy
+struct FCookMetadataShaderPseudoHierarchy
 {
 	TArray<FCookMetadataShaderPseudoAsset> ShaderAssets;
 
@@ -317,7 +319,7 @@ struct COOKMETADATA_API FCookMetadataShaderPseudoHierarchy
 *	exist alongside a Development Asset Registry, and to ensure that the pair is not out of sync, users
 *	should validate the development asset registry they are using with GetAssociatedDevelopmentAssetRegistryHash().
 */
-class COOKMETADATA_API FCookMetadataState
+class FCookMetadataState
 {
 public:
 	FCookMetadataState() = default;
@@ -331,9 +333,9 @@ public:
 	bool IsValid() const { return Version == ECookMetadataStateVersion::LatestVersion; }
 	void Reset() { *this = FCookMetadataState(); }
 	
-	bool Serialize(FArchive& Ar);
-	bool ReadFromFile(const FString& FilePath);
-	bool SaveToFile(const FString& FilePath);
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API bool ReadFromFile(const FString& FilePath);
+	UE_API bool SaveToFile(const FString& FilePath);
 
 
 	// Plugin hierarchy information
@@ -373,11 +375,11 @@ public:
 	void SetHordeJobId(FString&& InHordeJobId) { HordeJobId = MoveTemp(InHordeJobId); }
 	const FString& GetHordeJobId() const { return HordeJobId; }
 
-	static uint64 ComputeHashOfDevelopmentAssetRegistry(FMemoryView InSerializedDevelopmentAssetRegistry);
+	static UE_API uint64 ComputeHashOfDevelopmentAssetRegistry(FMemoryView InSerializedDevelopmentAssetRegistry);
 
 	// Returns what size information is present in FCookMetadataPluginEntry. This varies based on the platform
 	// and settings. 
-	FText GetSizesPresentAsText() const;
+	UE_API FText GetSizesPresentAsText() const;
 	ECookMetadataSizesPresent GetSizesPresent() const { return SizesPresent; }
 	void SetSizesPresent(ECookMetadataSizesPresent InSizesPresent) { SizesPresent = InSizesPresent; }
 
@@ -411,3 +413,5 @@ private:
 COOKMETADATA_API const FString& GetCookMetadataFilename();
 
 }; // namespace
+
+#undef UE_API

@@ -56,7 +56,7 @@ public:
 	}
 };
 
-class RENDERER_API FLocalFogVolumeSortKey
+class FLocalFogVolumeSortKey
 {
 public:
 	union

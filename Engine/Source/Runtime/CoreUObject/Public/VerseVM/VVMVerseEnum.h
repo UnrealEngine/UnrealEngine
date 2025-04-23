@@ -28,12 +28,12 @@ enum class EVerseEnumFlags : uint32
 };
 ENUM_CLASS_FLAGS(EVerseEnumFlags)
 
-UCLASS()
-class COREUOBJECT_API UVerseEnum : public UEnum
+UCLASS(MinimalAPI)
+class UVerseEnum : public UEnum
 {
 	GENERATED_BODY()
 public:
-	UVerseEnum(const FObjectInitializer& ObjectInitialzer);
+	COREUOBJECT_API UVerseEnum(const FObjectInitializer& ObjectInitialzer);
 
 	UPROPERTY()
 	EVerseEnumFlags VerseEnumFlags = EVerseEnumFlags::None;
@@ -42,8 +42,8 @@ public:
 	FUtf8String QualifiedName;
 
 	// UObject interface.
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
+	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
 	FORCEINLINE void SetNativeBound()
 	{

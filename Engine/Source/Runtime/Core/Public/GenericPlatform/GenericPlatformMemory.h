@@ -756,7 +756,7 @@ public:
 	/**
 	* Returns initial program size or 0 if the platform doesn't track initial program size
 	*/
-	static CORE_API uint64 GetProgramSize()
+	static uint64 GetProgramSize()
 	{
 		return ProgramSize;
 	}
@@ -764,7 +764,7 @@ public:
 	/**
 	* Sets the initial program size
 	*/
-	static CORE_API void SetProgramSize(uint64 InProgramSize)
+	static void SetProgramSize(uint64 InProgramSize)
 	{
 		ProgramSize = InProgramSize;
 	}
@@ -812,7 +812,7 @@ public:
 	* Return the page allocations from the operating system (/proc/self/smaps). This only means something on
 	* platforms that can fork and have Copy On Write behavior. 
 	*/
-	static CORE_API bool GetForkedPageAllocationInfo(TArray<FForkedPageAllocation>& OutPageAllocationInfos)
+	static bool GetForkedPageAllocationInfo(TArray<FForkedPageAllocation>& OutPageAllocationInfos)
 	{
 		return false; // Most platform do not implement this.
 	}

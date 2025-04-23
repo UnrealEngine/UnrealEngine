@@ -95,9 +95,9 @@ public:
 	};
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	static ENGINE_API void LoadAndRegisterActor(FWorldPartitionActorDesc* ActorDesc) {}
+	static void LoadAndRegisterActor(FWorldPartitionActorDesc* ActorDesc) {}
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	static ENGINE_API void UnloadAndUnregisterActor(FWorldPartitionActorDesc* ActorDesc) {}
+	static void UnloadAndUnregisterActor(FWorldPartitionActorDesc* ActorDesc) {}
 
 private:
 	static void LoadAndRegisterActor(FWorldPartitionActorDescInstance* ActorDescInstance);
@@ -416,13 +416,13 @@ public:
 struct FWorldPartitionImplBase
 {
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API TUniquePtr<FWorldPartitionActorDesc>* GetActorDesc(UActorDescContainer* Container, const FGuid& ActorGuid) { return nullptr;}
+	static TUniquePtr<FWorldPartitionActorDesc>* GetActorDesc(UActorDescContainer* Container, const FGuid& ActorGuid) { return nullptr;}
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API UActorDescContainer* GetActorDescContainer(TUniquePtr<FWorldPartitionActorDesc>* ActorDesc) { return nullptr; }
+	static UActorDescContainer* GetActorDescContainer(TUniquePtr<FWorldPartitionActorDesc>* ActorDesc) { return nullptr; }
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API bool IsActorDescLoaded(FWorldPartitionActorDesc* ActorDesc) { return false; }
+	static bool IsActorDescLoaded(FWorldPartitionActorDesc* ActorDesc) { return false; }
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API AActor* GetActorDescActor(FWorldPartitionActorDesc* ActorDesc) { return nullptr; }
+	static AActor* GetActorDescActor(FWorldPartitionActorDesc* ActorDesc) { return nullptr; }
 	
 	template<class U>
 	static UActorDescContainer* GetActorDescContainer(TActorDescContainerCollection<U>* ContainerCollection, const FGuid& ActorGuid)
@@ -449,9 +449,9 @@ struct FWorldPartitionImplBase
 struct FWorldPartitionHandleImpl : FWorldPartitionImplBase
 {
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API void IncRefCount(FWorldPartitionActorDesc* ActorDesc) {}
+	static void IncRefCount(FWorldPartitionActorDesc* ActorDesc) {}
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API void DecRefCount(FWorldPartitionActorDesc* ActorDesc) {}
+	static void DecRefCount(FWorldPartitionActorDesc* ActorDesc) {}
 
 	static ENGINE_API void IncRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);
 	static ENGINE_API void DecRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);
@@ -462,9 +462,9 @@ struct FWorldPartitionHandleImpl : FWorldPartitionImplBase
 struct FWorldPartitionReferenceImpl : FWorldPartitionImplBase
 {
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API void IncRefCount(FWorldPartitionActorDesc* ActorDesc) {}
+	static void IncRefCount(FWorldPartitionActorDesc* ActorDesc) {}
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance")
-	static ENGINE_API void DecRefCount(FWorldPartitionActorDesc* ActorDesc) {}
+	static void DecRefCount(FWorldPartitionActorDesc* ActorDesc) {}
 
 	static ENGINE_API void IncRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);
 	static ENGINE_API void DecRefCount(FWorldPartitionActorDescInstance* InActorDescInstance);

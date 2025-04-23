@@ -67,14 +67,14 @@ inline uint32 GetTypeHash(const FVerseSample& Sample)
 struct FSamplingProfiler : FRunnable
 {
 	COREUOBJECT_API void Start();
-	COREUOBJECT_API void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }
+	void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }
 
 	FSamplingProfiler() { Start(); };
 	void SetMutatorContext(FRunningContext* Context) { MutatorContext = Context; }
 
 	// FRunnable Interface
 	uint32 Run() override;
-	COREUOBJECT_API void Stop() override { bStopRequested.store(true, std::memory_order_seq_cst); }
+	void Stop() override { bStopRequested.store(true, std::memory_order_seq_cst); }
 	void Exit() override;
 	// ~FRunnable Interface
 

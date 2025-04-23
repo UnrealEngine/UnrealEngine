@@ -57,7 +57,7 @@ public:
 	};
 
 	/** The number of components this vector type has. */
-	CORE_API static constexpr int32 NumComponents = 2;
+	static constexpr int32 NumComponents = 2;
 
 	/** Global 2D zero vector constant (0,0) */
 	CORE_API static const TVector2<T> ZeroVector;

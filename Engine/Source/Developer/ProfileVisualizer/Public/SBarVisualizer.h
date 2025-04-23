@@ -12,6 +12,8 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
 
+#define UE_API PROFILEVISUALIZER_API
+
 class SGraphBar;
 class SScrollBar;
 class STextBlock;
@@ -20,7 +22,7 @@ class STimeline;
 /**
  * Bars Visualizer. Contains a list of bars for each profiler category
  */
-class PROFILEVISUALIZER_API SBarVisualizer : public SCompoundWidget
+class SBarVisualizer : public SCompoundWidget
 {
 public:
 
@@ -66,14 +68,14 @@ public:
 	 * 
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/**
 	 * Handles selection change in the events tree
 	 *
 	 * @param Selection selected event
 	 */
-	void HandleEventSelectionChanged( TSharedPtr< FVisualizerEvent > Selection );
+	UE_API void HandleEventSelectionChanged( TSharedPtr< FVisualizerEvent > Selection );
 
 protected:
 
@@ -114,28 +116,28 @@ protected:
 	 *
 	 * @param InScrollOffsetFraction Scrollbar offset fraction
 	 */
-	void ScrollBar_OnUserScrolled( float InScrollOffsetFraction );
+	UE_API void ScrollBar_OnUserScrolled( float InScrollOffsetFraction );
 
 	/**
 	 * Constructs the zoom label string based on the current zoom level value.
 	 *
 	 * @return Zoom label text
 	 */
-	FText GetZoomLabel() const;
+	UE_API FText GetZoomLabel() const;
 
 	/**
 	 * Callback used to get the current zoom slider value.
 	 *
 	 * @return Zoom slider value
 	 */
-	float GetZoomValue() const;
+	UE_API float GetZoomValue() const;
 
 	/**
 	 * Callback used to handle zoom slider
 	 *
 	 * @param NewValue New Zoom slider value
 	 */
-	void OnSetZoomValue( float NewValue );
+	UE_API void OnSetZoomValue( float NewValue );
 
 	/**
 	 * Function called when the currently selected bar graph changes
@@ -143,7 +145,7 @@ protected:
 	 * @param Selection Currently selected thread events
 	 * @param SelectInfo Provides context on how the selection changed
 	 */
-	void OnBarGraphSelectionChanged( TSharedPtr< FVisualizerEvent > Selection, ESelectInfo::Type SelectInfo );
+	UE_API void OnBarGraphSelectionChanged( TSharedPtr< FVisualizerEvent > Selection, ESelectInfo::Type SelectInfo );
 
 	/**
 	 * Function called when the user selects an event bar in the graph
@@ -151,7 +153,7 @@ protected:
 	 * @param Selection Currently selected event
 	 * @param SelectInfo Provides context on how the selection changed
 	 */
-	void OnBarEventSelectionChanged( TSharedPtr< FVisualizerEvent > Selection, ESelectInfo::Type SelectInfo, int32 BarId );
+	UE_API void OnBarEventSelectionChanged( TSharedPtr< FVisualizerEvent > Selection, ESelectInfo::Type SelectInfo, int32 BarId );
 
 	/** 
 	 * Generates SGraphBar widget for the threads list
@@ -159,7 +161,7 @@ protected:
 	 * @param InItem Graph profile events
 	 * @param OwnerTable Onwer Table
 	 */
-	TSharedRef<ITableRow> OnGenerateWidgetForList( TSharedPtr< FVisualizerEvent > InItem, const TSharedRef< STableViewBase >& OwnerTable );
+	UE_API TSharedRef<ITableRow> OnGenerateWidgetForList( TSharedPtr< FVisualizerEvent > InItem, const TSharedRef< STableViewBase >& OwnerTable );
 
 	/** 
 	 * Generates children for the specified tree view item
@@ -167,7 +169,7 @@ protected:
 	 * @param InItem Graph profile events
 	 * @param OutChildren child graphs
 	 */
-	void OnGetChildrenForList( TSharedPtr<FVisualizerEvent> InItem, TArray<TSharedPtr<FVisualizerEvent> >& OutChildren);
+	UE_API void OnGetChildrenForList( TSharedPtr<FVisualizerEvent> InItem, TArray<TSharedPtr<FVisualizerEvent> >& OutChildren);
 
 	/**
 	 * Forwards right-click event to the visualizer main frame
@@ -176,7 +178,7 @@ protected:
 	 * @param MouseEvent Current mouse event
 	 * @param Selection Selected events
 	 */
-	FReply OnBarRightClicked( const FGeometry& BarGeometry, const FPointerEvent& MouseEvent, TSharedPtr<FVisualizerEvent> Selection );
+	UE_API FReply OnBarRightClicked( const FGeometry& BarGeometry, const FPointerEvent& MouseEvent, TSharedPtr<FVisualizerEvent> Selection );
 
 	/**
 	 * Recursively clears selection on all bar graphs
@@ -184,20 +186,20 @@ protected:
 	 * @param GraphEvents Bar Graph events
 	 * @param Selection Currently selected event
 	 */
-	void ClearBarSelection( TSharedPtr< FVisualizerEvent > GraphEvents, TSharedPtr<FVisualizerEvent> Selection );
+	UE_API void ClearBarSelection( TSharedPtr< FVisualizerEvent > GraphEvents, TSharedPtr<FVisualizerEvent> Selection );
 
 	/** Creates filtered data */
-	void CreateDataView();
+	UE_API void CreateDataView();
 
 	/** Creates flattened data view */
-	void CreateFlattenedData( TSharedPtr< FVisualizerEvent > InData, TArray< TSharedPtr< FVisualizerEvent > >& FlattenedData );
+	UE_API void CreateFlattenedData( TSharedPtr< FVisualizerEvent > InData, TArray< TSharedPtr< FVisualizerEvent > >& FlattenedData );
 
 	/** 
 	 * Sets the current view mode 
 	 *
 	 * @param InMode New view mode
 	 */
-	void SetViewMode( EVisualizerViewMode::Type InMode );
+	UE_API void SetViewMode( EVisualizerViewMode::Type InMode );
 
 	/** 
 	 * Given a view mode checks if it's the currently selected one 
@@ -210,33 +212,33 @@ protected:
 	}
 
 	/** Handles clicking on 'Back to parent' button */
-	FReply OnToParentClicked();
+	UE_API FReply OnToParentClicked();
 
 	/** Handles clickong on 'Home' button */
-	FReply OnHomeClicked();
+	UE_API FReply OnHomeClicked();
 
 	/** Called when bar graph geometry (size) changes */
-	void OnBarGeometryChanged( FGeometry Geometry );
+	UE_API void OnBarGeometryChanged( FGeometry Geometry );
 
 	/** Gets the currently displayed hierarchy node name */
-	FText GetSelectedCategoryName() const;
+	UE_API FText GetSelectedCategoryName() const;
 
 	/** Checks if home button should be visible */
-	EVisibility GetHomeButtonVisibility() const;	
+	UE_API EVisibility GetHomeButtonVisibility() const;	
 
 	/** Checks if 'to parent' button should be visible */
-	EVisibility GetToParentButtonVisibility() const;
+	UE_API EVisibility GetToParentButtonVisibility() const;
 
 	/** Called when the user clicked bar graph's expand button */
-	FReply ExpandBar( TSharedPtr<FVisualizerEvent> BarGraphEvents );
+	UE_API FReply ExpandBar( TSharedPtr<FVisualizerEvent> BarGraphEvents );
 
 	/** Checks if the selected event has children with children */
-	bool IsExpandable( TSharedPtr< FVisualizerEvent > InEvent );
+	UE_API bool IsExpandable( TSharedPtr< FVisualizerEvent > InEvent );
 
 	/** Adjusts timeline to match the selected event's start and duration */
-	void AdjustTimeline( TSharedPtr< FVisualizerEvent > InEvent );
+	UE_API void AdjustTimeline( TSharedPtr< FVisualizerEvent > InEvent );
 
-	TSharedPtr< FVisualizerEvent > FindSelectedEventsParent( TArray< TSharedPtr< FVisualizerEvent > >& BarGraphs, TSharedPtr< FVisualizerEvent > Selection );
+	UE_API TSharedPtr< FVisualizerEvent > FindSelectedEventsParent( TArray< TSharedPtr< FVisualizerEvent > >& BarGraphs, TSharedPtr< FVisualizerEvent > Selection );
 
 	/** A pointer to the ListView of threads graph bars */
 	TSharedPtr< SListView< TSharedPtr< FVisualizerEvent > > > BarGraphsList;
@@ -287,3 +289,5 @@ protected:
 	EVisualizerViewMode::Type ViewMode;
 
 };
+
+#undef UE_API

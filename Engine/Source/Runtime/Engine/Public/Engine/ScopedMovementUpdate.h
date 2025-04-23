@@ -76,37 +76,37 @@ public:
 	};
 
 	/** Get the scope containing this scope. A scope only has an outer scope if they both defer updates. */
-	ENGINE_API const FScopedMovementUpdate* GetOuterDeferredScope() const;
+	const FScopedMovementUpdate* GetOuterDeferredScope() const;
 
 	/** Return true if deferring updates, false if updates are applied immediately. */
-	ENGINE_API bool IsDeferringUpdates() const;
+	bool IsDeferringUpdates() const;
 
 	/** Return true if this movement update should be deferred and applied later in the frame as part of a larger group of components. */
-	ENGINE_API bool IsGroupUpdate() const;
+	bool IsGroupUpdate() const;
 	
 	/** Revert movement to the initial location of the Component at the start of the scoped update. Also clears pending overlaps and sets bHasMoved to false. */
 	ENGINE_API void RevertMove();
 
 	/** Returns whether movement has occurred at all during this scope, optionally checking if the transform is different (since changing scale does not go through a move). RevertMove() sets this back to false. */
-	ENGINE_API bool HasMoved(EHasMovedTransformOption CheckTransform) const;
+	bool HasMoved(EHasMovedTransformOption CheckTransform) const;
 
 	/** Returns true if the Component's transform differs from that at the start of the scoped update. */
 	ENGINE_API bool IsTransformDirty() const;
 
 	/** Returns true if there are pending overlaps queued in this scope. */
-	ENGINE_API bool HasPendingOverlaps() const;
+	bool HasPendingOverlaps() const;
 
 	/**
 	* Returns true if we require GetGenerateOverlapEvents() on both the moving object and the overlapped object to add them to the pending overlaps list.
 	* These flags will still be required when dispatching calls to UpdateOverlaps(), but this allows some custom processing of queued overlaps that would be otherwise missed along the way.
 	*/
-	ENGINE_API bool RequiresOverlapsEventFlag() const;
+	bool RequiresOverlapsEventFlag() const;
 
 	/** Returns the pending overlaps within this scope. */
-	ENGINE_API const TScopedOverlapInfoArray& GetPendingOverlaps() const;
+	const TScopedOverlapInfoArray& GetPendingOverlaps() const;
 
 	/** Returns the list of pending blocking hits, which will be used for notifications once the move is committed. */
-	ENGINE_API const TScopedBlockingHitArray& GetPendingBlockingHits() const;
+	const TScopedBlockingHitArray& GetPendingBlockingHits() const;
 
 	//--------------------------------------------------------------------------------------------------------//
 	// These methods are intended only to be used by SceneComponent and derived classes.
@@ -115,39 +115,39 @@ public:
 	ENGINE_API void AppendOverlapsAfterMove(const TOverlapArrayView& NewPendingOverlaps, bool bSweep, bool bIncludesOverlapsAtEnd);
 
 	/** Keep current pending overlaps after a move but make note that there was movement (just a symmetric rotation). */
-	ENGINE_API void KeepCurrentOverlapsAfterRotation(bool bSweep);
+	void KeepCurrentOverlapsAfterRotation(bool bSweep);
 
 	/** Add blocking hit that will get processed once the move is committed. This is intended for use only by SceneComponent and its derived classes. */
-	ENGINE_API void AppendBlockingHitAfterMove(const FHitResult& Hit);
+	void AppendBlockingHitAfterMove(const FHitResult& Hit);
 
 	/** Clear overlap state at current location, we don't know what it is. */
-	ENGINE_API void InvalidateCurrentOverlaps();
+	void InvalidateCurrentOverlaps();
 
 	/** Force full overlap update once this scope finishes. */
-	ENGINE_API void ForceOverlapUpdate();
+	void ForceOverlapUpdate();
 
 	/** Registers that this move is a teleport */
-	ENGINE_API void SetHasTeleported(ETeleportType InTeleportType);
+	void SetHasTeleported(ETeleportType InTeleportType);
 
 	/** The type of teleport which this scoped move should use to determine overlaps. */
-	ENGINE_API ETeleportType GetTeleportType() const;
+	ETeleportType GetTeleportType() const;
 	
 	/** True if this scoped movement resulted in the component being moved */
-	ENGINE_API bool GetHasMoved() const;
+	bool GetHasMoved() const;
 	
 	/** 
 	* If not INDEX_NONE, overlaps at this index and beyond in PendingOverlaps are at the final destination
 	*/
-	ENGINE_API int32 GetFinalOverlapCandidatesIndex() const;
+	int32 GetFinalOverlapCandidatesIndex() const;
 	
 	/** The current overlap state of this scoped move. */
-	ENGINE_API EOverlapState GetOverlapState() const;
+	EOverlapState GetOverlapState() const;
 	
 	/** The initial transform when this scoped movement began. */
-	ENGINE_API const FTransform& GetInitialTransform() const;
+	const FTransform& GetInitialTransform() const;
 	
 	/** The owning scene component this scoped movement is modifying. */
-	ENGINE_API USceneComponent* GetOwner() const;
+	USceneComponent* GetOwner() const;
 
 protected:
 	/** Fills in the list of overlaps at the end location (in EndOverlaps). Returns pointer to the list, or null if it can't be computed. */

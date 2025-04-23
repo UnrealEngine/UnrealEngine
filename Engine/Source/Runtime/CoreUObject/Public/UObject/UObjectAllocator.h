@@ -21,13 +21,13 @@ public:
 	 * @param InPermanentObjectPoolSize size of permanent object pool
 	 */
 	UE_DEPRECATED(5.5, "Permanent Object Pool is handled by the global instance of FLinearAllocator now")
-	COREUOBJECT_API void AllocatePermanentObjectPool(int32 InPermanentObjectPoolSize) {}
+	void AllocatePermanentObjectPool(int32 InPermanentObjectPoolSize) {}
 
 	/**
 	 * Prints a debugf message to allow tuning
 	 */
 	UE_DEPRECATED(5.6, "BootMessage is obsolete now")
-	COREUOBJECT_API void BootMessage() {}
+	void BootMessage() {}
 
 	/**
 	 * Disables allocation of objects from the persistend allocator

@@ -13,7 +13,7 @@ class FOutputDevice;
 class IFileHandle;
 
 /** Helper class for reading an uncompressed zip archive file. */
-class FILEUTILITIES_API FZipArchiveReader
+class FZipArchiveReader
 {
 	class FImpl;
 	TUniquePtr<FImpl> Impl;
@@ -23,13 +23,13 @@ public:
 	 * Constructs the ZipArchive to read from a FileHandle. Takes ownership of the FileHandle
 	 * (even if it is corrupt); it will be closed by the destructor.
 	 */
-	FZipArchiveReader(IFileHandle* InFileHandle, FOutputDevice* ErrorHandler = nullptr);
-	~FZipArchiveReader();
+	FILEUTILITIES_API FZipArchiveReader(IFileHandle* InFileHandle, FOutputDevice* ErrorHandler = nullptr);
+	FILEUTILITIES_API ~FZipArchiveReader();
 
-	bool IsValid() const;
+	FILEUTILITIES_API bool IsValid() const;
 
-	TArray<FString> GetFileNames() const;
-	bool TryReadFile(FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler = nullptr) const;
+	FILEUTILITIES_API TArray<FString> GetFileNames() const;
+	FILEUTILITIES_API bool TryReadFile(FStringView FileName, TArray<uint8>& OutData, FOutputDevice* ErrorHandler = nullptr) const;
 };
 
 #endif

@@ -36,7 +36,7 @@ class FSmallListSet
 {
 protected:
 	/** This value is used to indicate Null in internal pointers */
-	static GEOMETRYCORE_API constexpr int32 NullValue = -1;
+	static constexpr int32 NullValue = -1;
 
 	/** size of initial linear-memory portion of lists */
 	static constexpr int32 BLOCKSIZE = 8;

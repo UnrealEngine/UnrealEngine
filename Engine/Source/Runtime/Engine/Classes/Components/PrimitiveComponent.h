@@ -365,7 +365,7 @@ public:
 	 * @see UpdateOverlaps(), BeginComponentOverlap(), EndComponentOverlap()
 	 */
 	UFUNCTION(BlueprintGetter)
-	ENGINE_API bool GetGenerateOverlapEvents() const;
+	bool GetGenerateOverlapEvents() const;
 
 	/** Modifies value returned by GetGenerateOverlapEvents() */
 	UFUNCTION(BlueprintSetter)
@@ -1323,7 +1323,7 @@ public:
 	ENGINE_API void GetOverlappingComponents(TSet<UPrimitiveComponent*>& OutOverlappingComponents) const;
 
 	/** Returns list of components this component is overlapping. */
-	ENGINE_API const TArray<FOverlapInfo>& GetOverlapInfos() const;
+	const TArray<FOverlapInfo>& GetOverlapInfos() const;
 
 	/** 
 	 * Queries world and updates overlap tracking state for this component.
@@ -1364,8 +1364,8 @@ public:
 	 *  @param	ObjectQueryParams	List of object types it's looking for. When this enters, we do object query with component shape
 	 *  @return true if OutOverlaps contains any blocking results
 	 */
-	ENGINE_API bool ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UWorld* InWorld, const FVector& Pos, const FQuat& Rot, ECollisionChannel TestChannel, const struct FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const struct FCollisionObjectQueryParams& ObjectQueryParams = FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
-	ENGINE_API bool ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UWorld* InWorld, const FVector& Pos, const FRotator& Rot, ECollisionChannel TestChannel, const struct FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const struct FCollisionObjectQueryParams& ObjectQueryParams = FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
+	bool ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UWorld* InWorld, const FVector& Pos, const FQuat& Rot, ECollisionChannel TestChannel, const struct FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const struct FCollisionObjectQueryParams& ObjectQueryParams = FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
+	bool ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UWorld* InWorld, const FVector& Pos, const FRotator& Rot, ECollisionChannel TestChannel, const struct FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const struct FCollisionObjectQueryParams& ObjectQueryParams = FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
 
 	/**
 	 *	Walks up the attachment tree until a primitive component with LightAttachmentsAsGroup enabled is found. This component will effectively act as the root of the attachment group.
@@ -1484,7 +1484,7 @@ public:
 #if WITH_EDITOR
 	/** Returns the material to show in the editor details panel as being used. Skips Nanite Override materials. */
 	UFUNCTION(BlueprintPure, Category = "Rendering|Material")
-	ENGINE_API virtual class UMaterialInterface* GetEditorMaterial(int32 ElementIndex) const
+	virtual class UMaterialInterface* GetEditorMaterial(int32 ElementIndex) const
 	{
 		return GetMaterial(ElementIndex);
 	}
@@ -2312,7 +2312,7 @@ public:
 	 * Creates a HHitProxy to represent the component at SectionIndex / MaterialIndex
 	 * @return The proxy object.
 	 */
-	ENGINE_API virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) const
+	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) const
 	{
 		return nullptr;
 	}
@@ -2525,15 +2525,15 @@ public:
 
 	/** Utility to see if there is any form of collision (query or physics) enabled on this component. */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Is Collision Enabled", ScriptName="IsCollisionEnabled"), Category="Collision")
-	ENGINE_API bool K2_IsCollisionEnabled() const;
+	bool K2_IsCollisionEnabled() const;
 
 	/** Utility to see if there is any query collision enabled on this component. */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Is Query Collision Enabled", ScriptName="IsQueryCollisionEnabled"), Category="Collision")
-	ENGINE_API bool K2_IsQueryCollisionEnabled() const;
+	bool K2_IsQueryCollisionEnabled() const;
 
 	/** Utility to see if there is any physics collision enabled on this component. */
 	UFUNCTION(BlueprintPure, meta=(DisplayName="Is Physics Collision Enabled", ScriptName="IsPhysicsCollisionEnabled"), Category="Collision")
-	ENGINE_API bool K2_IsPhysicsCollisionEnabled() const;
+	bool K2_IsPhysicsCollisionEnabled() const;
 
 	/** Gets the response type given a specific channel */
 	UFUNCTION(BlueprintPure, Category="Collision")
@@ -2892,7 +2892,7 @@ public:
 	ENGINE_API void UnregisterAsFocalPointInPhysicsReplicationLOD() const;
 
 protected:
-	ENGINE_API virtual bool CanBeUsedInPhysicsReplication(const FName BoneName = NAME_None) const { return true; }
+	virtual bool CanBeUsedInPhysicsReplication(const FName BoneName = NAME_None) const { return true; }
 
 public:
 
@@ -3006,8 +3006,8 @@ public:
 	 *  @param  Params          Parameter for trace. TraceTag is only used.
 	 *  @return true if PrimComp overlaps this component at the specified location/rotation
 	 */
-	ENGINE_API bool ComponentOverlapComponent(class UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Rot, const FCollisionQueryParams& Params);
-	ENGINE_API bool ComponentOverlapComponent(class UPrimitiveComponent* PrimComp, const FVector Pos, const FRotator Rot, const FCollisionQueryParams& Params);
+	bool ComponentOverlapComponent(class UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Rot, const FCollisionQueryParams& Params);
+	bool ComponentOverlapComponent(class UPrimitiveComponent* PrimComp, const FVector Pos, const FRotator Rot, const FCollisionQueryParams& Params);
 
 	/**
 	 *  Test the collision of the supplied component at the supplied location/rotation, and determine if it overlaps this component.
@@ -3020,8 +3020,8 @@ public:
 	 *  @param  OutOverlap      Also returns all the sub-overlaps within the component.
 	 *  @return true if PrimComp overlaps this component at the specified location/rotation
 	 */
-	ENGINE_API bool ComponentOverlapComponentWithResult(const class UPrimitiveComponent* const PrimComp, const FVector& Pos, const FQuat& Rot, const FCollisionQueryParams& Params, TArray<FOverlapResult>& OutOverlap) const;
-	ENGINE_API bool ComponentOverlapComponentWithResult(const class UPrimitiveComponent* const PrimComp, const FVector& Pos, const FRotator& Rot, const FCollisionQueryParams& Params, TArray<FOverlapResult>& OutOverlap) const;
+	bool ComponentOverlapComponentWithResult(const class UPrimitiveComponent* const PrimComp, const FVector& Pos, const FQuat& Rot, const FCollisionQueryParams& Params, TArray<FOverlapResult>& OutOverlap) const;
+	bool ComponentOverlapComponentWithResult(const class UPrimitiveComponent* const PrimComp, const FVector& Pos, const FRotator& Rot, const FCollisionQueryParams& Params, TArray<FOverlapResult>& OutOverlap) const;
 protected:
 	/** Override this method for custom behavior for ComponentOverlapComponent() */
 	ENGINE_API virtual bool ComponentOverlapComponentImpl(class UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Rot, const FCollisionQueryParams& Params);
@@ -3106,7 +3106,7 @@ public:
 	//~ End INavRelevantInterface Interface
 
 	// Returns true if we should check the GetGenerateOverlapEvents() flag when gathering overlaps, otherwise we'll always just do it.
-	ENGINE_API FORCEINLINE_DEBUGGABLE bool ShouldCheckOverlapFlagToQueueOverlaps(const UPrimitiveComponent& ThisComponent) const;
+	FORCEINLINE_DEBUGGABLE bool ShouldCheckOverlapFlagToQueueOverlaps(const UPrimitiveComponent& ThisComponent) const;
 
 	/** Set value of HasCustomNavigableGeometry */
 	ENGINE_API void SetCustomNavigableGeometry(const EHasCustomNavigableGeometry::Type InType);

@@ -839,7 +839,7 @@ public:
 	 * @see bAutoManageAttachment, AutoAttachParent, AutoAttachSocketName, AutoAttachLocationType
 	 */
 	UFUNCTION(BlueprintCallable, Category="Effects|Components|ParticleSystem", meta=(DeprecatedFunction, DeprecationMessage="Please use Set Auto Attachment Parameters"))
-	ENGINE_API void SetAutoAttachParams(USceneComponent* Parent, FName SocketName = NAME_None, EAttachLocation::Type LocationType = EAttachLocation::KeepRelativeOffset);
+	void SetAutoAttachParams(USceneComponent* Parent, FName SocketName = NAME_None, EAttachLocation::Type LocationType = EAttachLocation::KeepRelativeOffset);
 
 	/**
 	 * Set AutoAttachParent, AutoAttachSocketName, AutoAttachLocationRule, AutoAttachRotationRule, AutoAttachScaleRule to the specified parameters. Does not change bAutoManageAttachment; that must be set separately.
@@ -1370,8 +1370,8 @@ protected:
 	ENGINE_API virtual void SendRenderDynamicData_Concurrent() override;
 public:
 #if WITH_EDITORONLY_DATA
-	ENGINE_API virtual bool RequiresGameThreadEndOfFrameUpdates() const override { return true; }
-	ENGINE_API virtual bool RequiresGameThreadEndOfFrameRecreate() const override { return true; }
+	virtual bool RequiresGameThreadEndOfFrameUpdates() const override { return true; }
+	virtual bool RequiresGameThreadEndOfFrameRecreate() const override { return true; }
 #endif
 	//~ End UActorComponent Interface.
 

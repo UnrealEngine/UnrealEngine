@@ -12,15 +12,15 @@
 
 struct FARFilter;
 
-class ENGINE_API FExternalObjectAndActorDependencyGatherer : public IAssetDependencyGatherer
+class FExternalObjectAndActorDependencyGatherer : public IAssetDependencyGatherer
 {
 public:	
 	FExternalObjectAndActorDependencyGatherer() = default;
 	virtual ~FExternalObjectAndActorDependencyGatherer() = default;
 
-	static FARFilter GetQueryFilter(FName PackageName, TArray<FString>* OutQueryDirectories = nullptr);
+	static ENGINE_API FARFilter GetQueryFilter(FName PackageName, TArray<FString>* OutQueryDirectories = nullptr);
 
-	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState,
+	ENGINE_API virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState,
 		TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc,
 		TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies,
 		TArray<FString>& OutDependencyDirectories) const override;

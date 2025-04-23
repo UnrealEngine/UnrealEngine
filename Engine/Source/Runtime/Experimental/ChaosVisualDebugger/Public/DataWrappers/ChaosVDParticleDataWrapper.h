@@ -45,7 +45,7 @@ USTRUCT()
 struct FChaosVDWrapperDataBase
 {
 	GENERATED_BODY()
-	CHAOSVDRUNTIME_API virtual ~FChaosVDWrapperDataBase() = default;
+	virtual ~FChaosVDWrapperDataBase() = default;
 
 	virtual bool HasValidData() const { return bHasValidData; }
 
@@ -69,9 +69,9 @@ struct FChaosVDConstraintDataWrapperBase : public FChaosVDWrapperDataBase
 	GENERATED_BODY()
 	virtual ~FChaosVDConstraintDataWrapperBase() override = default;
 
-	CHAOSVDRUNTIME_API virtual int32 GetSolverID() const  { return INDEX_NONE; }
-	CHAOSVDRUNTIME_API virtual int32 GetParticleIDAtSlot (EChaosVDParticlePairIndex IndexSlot) const { return INDEX_NONE;}
-	CHAOSVDRUNTIME_API virtual int32 GetConstraintIndex () const {  return INDEX_NONE; }
+	virtual int32 GetSolverID() const  { return INDEX_NONE; }
+	virtual int32 GetParticleIDAtSlot (EChaosVDParticlePairIndex IndexSlot) const { return INDEX_NONE;}
+	virtual int32 GetConstraintIndex () const {  return INDEX_NONE; }
 };
 
 USTRUCT()
@@ -504,7 +504,7 @@ struct FChaosVDConnectivityEdge
 	UPROPERTY(VisibleAnywhere, Category=ConnectivityEdge)
 	float Strain = 0.0f;
 
-	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar)
+	bool Serialize(FArchive& Ar)
 	{
 		Ar << SiblingParticleID;
 		Ar << Strain;

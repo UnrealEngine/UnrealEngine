@@ -8,13 +8,13 @@
 #include "AssetRegistry/AssetData.h"
 #include "Engine/World.h"
 
-class ENGINE_API FExternalAssetDependencyGatherer : public IAssetDependencyGatherer
+class FExternalAssetDependencyGatherer : public IAssetDependencyGatherer
 {
 public:	
 	FExternalAssetDependencyGatherer() = default;
 	virtual ~FExternalAssetDependencyGatherer() = default;
 
-	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const override;
+	ENGINE_API virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const override;
 };
 
 #endif

@@ -70,7 +70,7 @@ public:
 	*/
 	OPENCOLORIOWRAPPER_API explicit FOpenColorIOWrapperConfig(FStringView InFilePath, EAddWorkingColorSpaceOption InOption = WCS_None);
 
-	OPENCOLORIOWRAPPER_API virtual ~FOpenColorIOWrapperConfig() = default;
+	virtual ~FOpenColorIOWrapperConfig() = default;
 
 	/** Valid when the native config has been successfully created and isn't null. */
 	OPENCOLORIOWRAPPER_API bool IsValid() const;

@@ -14,6 +14,8 @@
 #include "Widgets/SPanel.h"
 #include "Widgets/Layout/Anchors.h"
 
+#define UE_API SLATE_API
+
 class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
@@ -29,7 +31,7 @@ public:
 	/**
 	 * ConstraintCanvas slots allow child widgets to be positioned and sized
 	 */
-	class SLATE_API FSlot : public TSlotBase<FSlot>
+	class FSlot : public TSlotBase<FSlot>
 	{
 	public:
 		/** Default values for a slot. */
@@ -50,7 +52,7 @@ public:
 			SLATE_ARGUMENT(TOptional<float>, ZOrder)
 		SLATE_SLOT_END_ARGS()
 
-		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
+		UE_API void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
 
 		void SetOffset( const TAttribute<FMargin>& InOffset )
 		{
@@ -92,7 +94,7 @@ public:
 			return AutoSizeAttr.Get();
 		}
 
-		void SetZOrder(float InZOrder);
+		UE_API void SetZOrder(float InZOrder);
 
 		float GetZOrder() const
 		{
@@ -173,10 +175,12 @@ private:
 	typedef TArray<bool, TInlineAllocator<16>> FArrangedChildLayers;
 
 	/** Like ArrangeChildren but also generates an array of layering information (see FArrangedChildLayers). */
-	SLATE_API void ArrangeLayeredChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren, FArrangedChildLayers& ArrangedChildLayers) const;
+	void ArrangeLayeredChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren, FArrangedChildLayers& ArrangedChildLayers) const;
 
 protected:
 
 	/** The ConstraintCanvas widget's children. */
 	TPanelChildren< FSlot > Children;
 };
+
+#undef UE_API

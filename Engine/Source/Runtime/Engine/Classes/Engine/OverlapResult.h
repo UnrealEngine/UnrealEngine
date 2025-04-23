@@ -26,10 +26,10 @@ struct FOverlapResult
 	int32 ItemIndex;
 
 	/** Utility to return the Actor that owns the Component that was hit */
-	ENGINE_API AActor* GetActor() const;
+	AActor* GetActor() const;
 
 	/** Utility to return the Component that was hit */
-	ENGINE_API UPrimitiveComponent* GetComponent() const;
+	UPrimitiveComponent* GetComponent() const;
 
 	/** The object that owns the PhysicsObject. This is used to determine if the PhysicsObject is still valid when not owned by an Actor */
 	TWeakObjectPtr<UObject> PhysicsObjectOwner;

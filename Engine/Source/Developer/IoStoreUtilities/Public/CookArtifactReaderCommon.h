@@ -13,7 +13,7 @@ class FCookArtifactReaderCommon
 	: public ICookArtifactReader
 {
 public:
-	IOSTOREUTILITIES_API virtual ~FCookArtifactReaderCommon() = default;
+	virtual ~FCookArtifactReaderCommon() = default;
 
 	// Utilities
 	IOSTOREUTILITIES_API FArchive* CreateFileReader(const TCHAR* Filename) override;

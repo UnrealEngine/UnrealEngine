@@ -6,23 +6,25 @@
 #include "DSP/Dsp.h"
 #include "DSP/MultichannelBuffer.h"
 
+#define UE_API SIGNALPROCESSING_API
+
 namespace Audio
 {
 	/** Linear interpolating resampler which supports any number of channels of audio, interleaved or deinterleaved.
 	 To support different types of input and output objects, add a new "Process..." method which wraps around calls to
 	 ProcessAudioInternal(). */
-	class SIGNALPROCESSING_API FRuntimeResampler
+	class FRuntimeResampler
 	{
 	public:
 
-		static const float MaxFrameRatio;
-		static const float MinFrameRatio;
+		static UE_API const float MaxFrameRatio;
+		static UE_API const float MinFrameRatio;
 
 		/** Construct a linear resampler.
 		 *
 		 * @param InNumChannel - Number of audio channels in input and output buffers.
 		 */
-		FRuntimeResampler(int32 InNumChannels);
+		UE_API FRuntimeResampler(int32 InNumChannels);
 
 		/** Sets the number of input frames to read per an output frame. 0.5 is
 		 * half speed, 1.f is normal speed, 2.0 is double speed.
@@ -31,7 +33,7 @@ namespace Audio
 		 * @param InNumFramesToInterpolate - Number of output frames over which
 		 *                                   to interpolate the frame ratio.
 		 */
-		void SetFrameRatio(float InRatio, int32 InNumFramesToInterpolate = 0);
+		UE_API void SetFrameRatio(float InRatio, int32 InNumFramesToInterpolate = 0);
 
 		/** Returns the minimum number of input frames needed to produce the desired
 		 * number of output frames given the current state of the resampler.
@@ -39,7 +41,7 @@ namespace Audio
 		 * @param InNumOutputFrames - The desired number of output frames.
 		 * @return The minimum number of input frames.
 		 */
-		int32 GetNumInputFramesNeededToProduceOutputFrames(int32 InNumOutputFrames) const;
+		UE_API int32 GetNumInputFramesNeededToProduceOutputFrames(int32 InNumOutputFrames) const;
 
 		/** Returns the maximum number of output frames that can be produced
 		 * from the provided number of input frames given the current state of the resampler.
@@ -47,7 +49,7 @@ namespace Audio
 		 * @param InNumInputFrames - The number of provided input frames.
 		 * @return The maximum number of output frames.
 		 */
-		int32 GetNumOutputFramesProducedByInputFrames(int32 InNumInputFrames) const;
+		UE_API int32 GetNumOutputFramesProducedByInputFrames(int32 InNumInputFrames) const;
 
 		/** Consumes audio from the input buffer and produces audio in the output buffer.
 		 * The desired number of frames to produce is determined by the output audio buffer
@@ -61,7 +63,7 @@ namespace Audio
 		 *
 		 * @return Actual number of frames produced.
 		 */
-		int32 ProcessCircularBuffer(FMultichannelCircularBuffer& InAudio, FMultichannelBuffer& OutAudio);
+		UE_API int32 ProcessCircularBuffer(FMultichannelCircularBuffer& InAudio, FMultichannelBuffer& OutAudio);
 
 		/** Consumes audio from the input buffer and produces audio in the output buffer.
 		 * The desired number of frames to produce is determined by the output audio buffer
@@ -75,7 +77,7 @@ namespace Audio
 		 *
 		 * @return Actual number of frames produced.
 		 */
-		int32 ProcessCircularBuffer(FMultichannelCircularBuffer& InAudio, FMultichannelBufferView& OutAudio);
+		UE_API int32 ProcessCircularBuffer(FMultichannelCircularBuffer& InAudio, FMultichannelBufferView& OutAudio);
 
 		/** Consumes audio in an interleaved channel format from the input buffer and produces audio in the output buffer.
 		 * The desired number of frames to produce is determined by the output audio buffer
@@ -87,12 +89,12 @@ namespace Audio
 		 * @param OutNumInputFramesConsumed - Receives the actual number of frames of input consumed.
 		 * @param OutNumOutputFramesProduced - Receives the actual number of frames of output produced.
 		 */
-		void ProcessInterleaved(TArrayView<const float> Input, TArrayView<float> Output, int32& OutNumInputFramesConsumed, int32& OutNumOutputFramesProduced);
+		UE_API void ProcessInterleaved(TArrayView<const float> Input, TArrayView<float> Output, int32& OutNumInputFramesConsumed, int32& OutNumOutputFramesProduced);
 
 		/** Reset the internal state of the resampler. Call this if the next audio data to be submitted
 		 * is unrelated to the audio that has been submitted previously.
 		*/
-		void Reset(int32 InNumChannels);
+		UE_API void Reset(int32 InNumChannels);
 
 	private:
 		int64 MapOutputFrameToInputFrameFP(int32 InOutputFrameIndex) const;
@@ -139,3 +141,5 @@ namespace Audio
 		TArray<float*, TInlineAllocator<2>> TempOutputPointers;
 	};
 }
+
+#undef UE_API

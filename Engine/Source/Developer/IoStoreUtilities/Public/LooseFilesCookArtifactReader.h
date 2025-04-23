@@ -8,7 +8,7 @@ class FLooseFilesCookArtifactReader
 	: public FCookArtifactReaderCommon
 {
 public:
-	IOSTOREUTILITIES_API FLooseFilesCookArtifactReader() = default;
+	FLooseFilesCookArtifactReader() = default;
 
 	IOSTOREUTILITIES_API bool FileExists(const TCHAR* Filename) override;
 	IOSTOREUTILITIES_API int64 FileSize(const TCHAR* Filename) override;

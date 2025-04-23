@@ -56,5 +56,5 @@ public:
 	/**
 	  * Return whether the mip data provided by this provider is in "offline processed" format (i.e. pre-tiled specifically for the target platform)
 	  */
-	ENGINE_API virtual bool IsDataOfflineProcessed(const UTexture* Owner) { return false; }
+	virtual bool IsDataOfflineProcessed(const UTexture* Owner) { return false; }
 };

@@ -11,6 +11,8 @@
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API SOURCECONTROL_API
+
 class ISourceControlState;
 
 /**
@@ -19,15 +21,15 @@ class ISourceControlState;
  * sensitive FUpdateStatus requests to the source control provider because those requests are expensive and can add an
  * undesired load on the provider server.
  */
-class SOURCECONTROL_API FSourceControlFileStatusMonitor : public TSharedFromThis<FSourceControlFileStatusMonitor>
+class FSourceControlFileStatusMonitor : public TSharedFromThis<FSourceControlFileStatusMonitor>
 {
 public:
 	/** Invoked when the status of a source controlled files is updated. The state can be null when the source control provider is changed. */
 	DECLARE_DELEGATE_TwoParams(FOnSourceControlFileStatus, const FString& /*AbsPathname*/, const ISourceControlState* /*State*/);
 
 public:
-	FSourceControlFileStatusMonitor();
-	virtual ~FSourceControlFileStatusMonitor();
+	UE_API FSourceControlFileStatusMonitor();
+	UE_API virtual ~FSourceControlFileStatusMonitor();
 
 	/**
 	 * Starts monitoring the source control status of the specified file. If the status is already known (the file is already monitored
@@ -47,9 +49,9 @@ public:
 	 * @see SetSuspendMonitoringPolicy()
 	 * @see GetStatusAge()
 	 */
-	void StartMonitoringFile(uintptr_t OwnerId, const FString& AbsPathname, FOnSourceControlFileStatus OnSourceControlledFileStatus);
-	void StartMonitoringFiles(uintptr_t OwnerId, const TArray<FString>& AbsPathnames, FOnSourceControlFileStatus OnSourceControlledFileStatus);
-	void StartMonitoringFiles(uintptr_t OwnerId, const TSet<FString>& AbsPathnames, FOnSourceControlFileStatus OnSourceControlledFileStatus);
+	UE_API void StartMonitoringFile(uintptr_t OwnerId, const FString& AbsPathname, FOnSourceControlFileStatus OnSourceControlledFileStatus);
+	UE_API void StartMonitoringFiles(uintptr_t OwnerId, const TArray<FString>& AbsPathnames, FOnSourceControlFileStatus OnSourceControlledFileStatus);
+	UE_API void StartMonitoringFiles(uintptr_t OwnerId, const TSet<FString>& AbsPathnames, FOnSourceControlFileStatus OnSourceControlledFileStatus);
 
 	/**
 	 * Stops monitoring the source control status of the specified file. If the specified file is not monitored, the function
@@ -60,14 +62,14 @@ public:
 	 *
 	 * @note This can be called fron the FOnSourceControlFileStatus callback passed to StartMonitoringFile().
 	 */
-	void StopMonitoringFile(uintptr_t OwnerId, const FString& AbsPathname);
-	void StopMonitoringFiles(uintptr_t OwnerId, const TArray<FString>& AbsPathnames);
-	void StopMonitoringFiles(uintptr_t OwnerId, const TSet<FString>& AbsPathnames);
+	UE_API void StopMonitoringFile(uintptr_t OwnerId, const FString& AbsPathname);
+	UE_API void StopMonitoringFiles(uintptr_t OwnerId, const TArray<FString>& AbsPathnames);
+	UE_API void StopMonitoringFiles(uintptr_t OwnerId, const TSet<FString>& AbsPathnames);
 
 	/**
 	 * Stops monitoring all the files that were registered by the specified owner Id.
 	 */
-	void StopMonitoringFiles(uintptr_t OwnerId);
+	UE_API void StopMonitoringFiles(uintptr_t OwnerId);
 
 	/**
 	 * Starts monitoring files that weren't monitored yet by the specified owner, stops monitoring those that were monitored by the owner but are not in the
@@ -77,19 +79,19 @@ public:
 	 * @param AbsPathnames The list of absolute file pathnames that must be monitored. (The set is modified during the operation)
 	 * @param OnSourceControlledFileStatus Delegate invoked whe the status of the file is updated.
 	 */
-	void SetMonitoringFiles(uintptr_t OwnerId, TSet<FString>&& AbsPathnames, FOnSourceControlFileStatus OnSourceControlledFileStatus);
+	UE_API void SetMonitoringFiles(uintptr_t OwnerId, TSet<FString>&& AbsPathnames, FOnSourceControlFileStatus OnSourceControlledFileStatus);
 
 	/**
 	 * Returns the set of files being monitored by the specifed owner.
 	 */
-	TSet<FString> GetMonitoredFiles(uintptr_t OwnerId);
+	UE_API TSet<FString> GetMonitoredFiles(uintptr_t OwnerId);
 
 	/**
 	 * Returns the file status age, i.e. (now - last_status_update) if the file is
 	 * monitored. If the initial status request hasn't been received yet, returns
 	 * zero.
 	 */
-	TOptional<FTimespan> GetStatusAge(const FString& AbsPathname) const;
+	UE_API TOptional<FTimespan> GetStatusAge(const FString& AbsPathname) const;
 
 	/**
 	 * Set the times waited before a newly added file status request is sent to the source control provider. This is used batch several
@@ -149,16 +151,16 @@ private:
 
 private:
 	/** Invoked when the source control has updated the status for the requested files. */
-	void OnSourceControlStatusUpdate(const TSharedRef<ISourceControlOperation>& InOperation, ECommandResult::Type InType);
+	UE_API void OnSourceControlStatusUpdate(const TSharedRef<ISourceControlOperation>& InOperation, ECommandResult::Type InType);
 
 	/** Invoked when the source control provider changes. */
-	void OnSourceControlProviderChanged(ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider);
+	UE_API void OnSourceControlProviderChanged(ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider);
 
 	/** Invoked by the main loop ticker to fire source control requests. */
-	bool Tick(float DeltaTime);
+	UE_API bool Tick(float DeltaTime);
 
 	/** Returns the specified files status or null if not found. */
-	TSharedPtr<FSourceControlFileStatus> FindFileStatus(const FString& Pathname) const;
+	UE_API TSharedPtr<FSourceControlFileStatus> FindFileStatus(const FString& Pathname) const;
 
 	/** Whethers the monitor has an in-flight request with the source control provider. */
 	bool HasOngoingRequest() const { return RequestedStatusFiles.Num() > 0; }
@@ -201,3 +203,4 @@ private:
 	FDelegateHandle SourceControlProviderChangedDelegateHandle;
 };
 
+#undef UE_API

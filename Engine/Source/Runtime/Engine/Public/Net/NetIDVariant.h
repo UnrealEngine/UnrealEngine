@@ -31,7 +31,7 @@ public:
 #endif
 
 	/** Constructs a variant holding an FEmptyID */
-	ENGINE_API FNetIDVariant() = default;
+	FNetIDVariant() = default;
 
 	explicit ENGINE_API FNetIDVariant(FNetworkGUID NetGUID);
 #if UE_WITH_IRIS

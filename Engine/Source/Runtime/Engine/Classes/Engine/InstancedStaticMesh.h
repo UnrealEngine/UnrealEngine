@@ -262,7 +262,7 @@ struct FInstancedStaticMeshVertexFactory : public FLocalVertexFactory
 {
 	DECLARE_VERTEX_FACTORY_TYPE_API(FInstancedStaticMeshVertexFactory, ENGINE_API);
 public:
-	ENGINE_API FInstancedStaticMeshVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
+	FInstancedStaticMeshVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
 		: FLocalVertexFactory(InFeatureLevel, "FInstancedStaticMeshVertexFactory")
 	{
 	}

@@ -156,7 +156,7 @@ public:
 		 */
 		AddStableNativeReferencesOnly = 1 << 1,
 	};
-	COREUOBJECT_API explicit FGCObject(EFlags Flags);
+	explicit FGCObject(EFlags Flags);
 
 	virtual ~FGCObject()
 	{

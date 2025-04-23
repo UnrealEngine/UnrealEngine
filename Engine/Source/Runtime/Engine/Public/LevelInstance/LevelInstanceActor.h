@@ -111,7 +111,7 @@ public:
 	ENGINE_API virtual bool EditorCanAttachFrom(const AActor* InChild, FText& OutReason) const override;	
 	ENGINE_API virtual bool IsUserManaged() const override;
 	ENGINE_API virtual bool ShouldExport() override;
-	ENGINE_API virtual bool SupportsSubRootSelection() const override { return true; }
+	virtual bool SupportsSubRootSelection() const override { return true; }
 	ENGINE_API virtual bool IsHLODRelevant() const override;
 	ENGINE_API virtual bool HasHLODRelevantComponents() const override;
 	// End of AActor interface

@@ -149,7 +149,7 @@ public:
 #endif
 
 	UE_DEPRECATED(5.5, "Use overload accepting a FShaderSerializeContext instead")
-	RENDERCORE_API bool Serialize(FArchive& Ar)
+	bool Serialize(FArchive& Ar)
 	{
 		return false;
 	}

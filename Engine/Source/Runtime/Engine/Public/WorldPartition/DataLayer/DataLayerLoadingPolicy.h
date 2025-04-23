@@ -7,17 +7,21 @@
 #include "WorldPartition/WorldPartition.h"
 #include "DataLayerLoadingPolicy.generated.h"
 
+#define UE_API ENGINE_API
+
 class UDataLayerInstance;
 
-UCLASS(Within = DataLayerManager)
-class ENGINE_API UDataLayerLoadingPolicy : public UObject
+UCLASS(MinimalAPI, Within = DataLayerManager)
+class UDataLayerLoadingPolicy : public UObject
 {
 	GENERATED_BODY()
 #if WITH_EDITOR
 public:
-	virtual bool ResolveIsLoadedInEditor(TArray<const UDataLayerInstance*>& InDataLayers) const;
+	UE_API virtual bool ResolveIsLoadedInEditor(TArray<const UDataLayerInstance*>& InDataLayers) const;
 
 protected:
-	EWorldPartitionDataLayersLogicOperator GetDataLayersLogicOperator() const;
+	UE_API EWorldPartitionDataLayersLogicOperator GetDataLayersLogicOperator() const;
 #endif
 };
+
+#undef UE_API

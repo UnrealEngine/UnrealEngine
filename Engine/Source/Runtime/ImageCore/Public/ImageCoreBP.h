@@ -5,11 +5,13 @@
 #include "UObject/Object.h"
 #include "ImageCoreBP.generated.h"
 
+#define UE_API IMAGECORE_API
+
 /**
 *  Exposes a FSharedImage to blueprint in an unalterable way.
 */
 USTRUCT(BlueprintType, meta = (DisplayName = "FSharedImageConst"))
-struct IMAGECORE_API FSharedImageConstRefBlueprint
+struct FSharedImageConstRefBlueprint
 {
 	GENERATED_BODY()
 	FSharedImageConstRef Reference;
@@ -22,26 +24,26 @@ struct IMAGECORE_API FSharedImageConstRefBlueprint
 	FSharedImageConstRefBlueprint& operator=(FSharedImageConstRefBlueprint&&) = default;
 };
 
-UCLASS(BlueprintType)
-class IMAGECORE_API USharedImageConstRefBlueprintFns : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class USharedImageConstRefBlueprintFns : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "SharedImage")
-    static bool IsValid(const FSharedImageConstRefBlueprint& Image);
+    static UE_API bool IsValid(const FSharedImageConstRefBlueprint& Image);
 
 	// Returns (-1, -1) if Image is invalid
 	UFUNCTION(BlueprintCallable, Category = "SharedImage")
-    static FVector2f GetSize(const FSharedImageConstRefBlueprint& Image);
+    static UE_API FVector2f GetSize(const FSharedImageConstRefBlueprint& Image);
 
 	// Returns -1 if Image is invalid
 	UFUNCTION(BlueprintCallable, Category = "SharedImage")
-    static int32 GetWidth(const FSharedImageConstRefBlueprint& Image);
+    static UE_API int32 GetWidth(const FSharedImageConstRefBlueprint& Image);
 
 	// Returns -1 if Image is invalid
 	UFUNCTION(BlueprintCallable, Category = "SharedImage")
-    static int32 GetHeight(const FSharedImageConstRefBlueprint& Image);
+    static UE_API int32 GetHeight(const FSharedImageConstRefBlueprint& Image);
 
 	/**
 	*	Returns the color value for the given pixel. If the input position is invalid, the format is invalid,
@@ -52,7 +54,7 @@ public:
 	*	functionality.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SharedImage")
-    static FLinearColor GetPixelLinearColor(const FSharedImageConstRefBlueprint& Image, int32 X, int32 Y, bool& bValid, FLinearColor FailureColor=FLinearColor::Black);
+    static UE_API FLinearColor GetPixelLinearColor(const FSharedImageConstRefBlueprint& Image, int32 X, int32 Y, bool& bValid, FLinearColor FailureColor=FLinearColor::Black);
 
 
 	/**
@@ -71,5 +73,7 @@ public:
 	*	functionality.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "SharedImage")
-    static FVector4f GetPixelValue(const FSharedImageConstRefBlueprint& Image, int32 X, int32 Y, bool& bValid);
+    static UE_API FVector4f GetPixelValue(const FSharedImageConstRefBlueprint& Image, int32 X, int32 Y, bool& bValid);
 };
+
+#undef UE_API

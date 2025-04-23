@@ -9,6 +9,8 @@
 #include "AnimationRuntime.h"
 #include "BlendProfile.generated.h"
 
+#define UE_API ENGINE_API
+
 struct FAlphaBlend;
 struct FCompactPose;
 struct FBlendedCurve;
@@ -90,20 +92,20 @@ public:
  * Has a custom details panel for switching between blend profile providers.
  */
 USTRUCT()
-struct ENGINE_API FBlendProfileInterfaceWrapper
+struct FBlendProfileInterfaceWrapper
 {
 	GENERATED_BODY()
 
 public:
-	void UpdateCachedBlendProfile();
+	UE_API void UpdateCachedBlendProfile();
 
 	const TObjectPtr<UBlendProfile> GetBlendProfile() const { return BlendProfile; }
 
 	TObjectPtr<UObject> GetCustomProviderObject() const { return BlendProfileProvider.GetObject(); }
 
-	void SetBlendProfileProvider(TObjectPtr<UObject> Provider, IBlendProfileProviderInterface* ProviderInterface, UObject* Outer);
+	UE_API void SetBlendProfileProvider(TObjectPtr<UObject> Provider, IBlendProfileProviderInterface* ProviderInterface, UObject* Outer);
 
-	void SetSkeletonBlendProfile(TObjectPtr<UBlendProfile> InBlendProfile);
+	UE_API void SetSkeletonBlendProfile(TObjectPtr<UBlendProfile> InBlendProfile);
 
 	bool UsesSkeletonBlendProfile() const { return BlendProfileProvider.GetObject() == nullptr; }
 
@@ -169,7 +171,7 @@ public:
 	/** Removes entries with bone references to invalid bones */
 	ENGINE_API void CleanupBoneEntries();
 
-	ENGINE_API TObjectPtr<USkeleton> GetSkeleton() const override { return OwningSkeleton; }
+	TObjectPtr<USkeleton> GetSkeleton() const override { return OwningSkeleton; }
 
 	/**
 	 * Get the bone entry by entry index.
@@ -288,3 +290,5 @@ public:
 	UPROPERTY()
 	EBlendProfileMode Mode;
 };
+
+#undef UE_API

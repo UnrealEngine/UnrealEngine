@@ -4,6 +4,8 @@
 #include "DSP/AlignedBuffer.h"
 #include "DSP/BufferDiagnostics.h"
 
+#define UE_API SIGNALPROCESSING_API
+
 namespace Audio
 {
 	/**
@@ -11,7 +13,7 @@ namespace Audio
 	 ** Will perform different checks on accessing the buffer, which can be enabled by flags.
 	 ** Error states are sticky.
 	 **/
-	class SIGNALPROCESSING_API FCheckedAudioBuffer
+	class FCheckedAudioBuffer
 	{
 	public:
 		using ECheckBehavior = Audio::EBufferCheckBehavior;
@@ -25,29 +27,29 @@ namespace Audio
 		operator TArrayView<float>() { return MakeArrayView(GetBuffer()); };
 		operator TArrayView<const float>() const { return MakeArrayView(GetBuffer()); };
 		operator const FAlignedFloatBuffer&() const { return GetBuffer(); }
-		void operator=(const FAlignedFloatBuffer& InOther);
+		UE_API void operator=(const FAlignedFloatBuffer& InOther);
 		const FAlignedFloatBuffer* operator&() const { return &GetBuffer(); }
 		FAlignedFloatBuffer* operator&() { return &GetBuffer(); }
 				
-		int32 Num() const;
-		void Reserve(const int32 InSize);
-		void Reset(const int32 InSize=0);
-		void AddZeroed(const int32 InSize);
-		void SetNumZeroed(const int32 InSize);
-		void SetNumUninitialized(const int32 InNum);
+		UE_API int32 Num() const;
+		UE_API void Reserve(const int32 InSize);
+		UE_API void Reset(const int32 InSize=0);
+		UE_API void AddZeroed(const int32 InSize);
+		UE_API void SetNumZeroed(const int32 InSize);
+		UE_API void SetNumUninitialized(const int32 InNum);
 
 		// Const.
-		const FAlignedFloatBuffer& GetBuffer() const;
+		UE_API const FAlignedFloatBuffer& GetBuffer() const;
 
 		// Non-const.
-		FAlignedFloatBuffer& GetBuffer();
-		float* GetData();
+		UE_API FAlignedFloatBuffer& GetBuffer();
+		UE_API float* GetData();
 				
-		void Append(const FAlignedFloatBuffer& InBuffer);
-		void Append(TArrayView<const float> InView);
-		void Append(const FCheckedAudioBuffer& InBuffer);
+		UE_API void Append(const FAlignedFloatBuffer& InBuffer);
+		UE_API void Append(TArrayView<const float> InView);
+		UE_API void Append(const FCheckedAudioBuffer& InBuffer);
 	private:
-		void DoCheck(TArrayView<const float> InBuffer) const;
+		UE_API void DoCheck(TArrayView<const float> InBuffer) const;
 		
 		FString DescriptiveName;			// String so this can be procedural.
 		FAlignedFloatBuffer Buffer;			// Wrapped buffer.
@@ -60,3 +62,4 @@ namespace Audio
 }
 
 
+#undef UE_API

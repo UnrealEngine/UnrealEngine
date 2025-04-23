@@ -277,9 +277,9 @@ struct FSkinWeightProfilesData
 	ENGINE_API void InitRHIForStreaming(const TArray<TPair<FSkinWeightProfileStack, FSkinWeightRHIInfo>>& IntermediateBuffers, FRHIResourceReplaceBatcher& Batcher);
 	ENGINE_API void ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher);
 
-	ENGINE_API bool IsDefaultOverridden() const { return bDefaultOverridden; }
-	ENGINE_API bool IsStaticOverridden() const { return bStaticOverridden; }
-	ENGINE_API FSkinWeightProfileStack GetDefaultProfileStack() const { return DefaultProfileStack; }
+	bool IsDefaultOverridden() const { return bDefaultOverridden; }
+	bool IsStaticOverridden() const { return bStaticOverridden; }
+	FSkinWeightProfileStack GetDefaultProfileStack() const { return DefaultProfileStack; }
 	
 private:
 	friend class FSkinWeightProfileManager;

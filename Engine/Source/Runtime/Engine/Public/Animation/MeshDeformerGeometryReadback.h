@@ -1,12 +1,14 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
 
+#define UE_API ENGINE_API
+
 struct FMeshDescription;
 
-struct ENGINE_API FMeshDeformerGeometryReadbackVertexDataArrays
+struct FMeshDeformerGeometryReadbackVertexDataArrays
 {
 	int32 LODIndex = INDEX_NONE;
 	TArray<FVector3f> Positions;
@@ -15,9 +17,9 @@ struct ENGINE_API FMeshDeformerGeometryReadbackVertexDataArrays
 	TArray<FVector4f> Colors;
 };
 
-struct ENGINE_API FMeshDeformerGeometryReadbackRequest
+struct FMeshDeformerGeometryReadbackRequest
 {
-	~FMeshDeformerGeometryReadbackRequest();
+	UE_API ~FMeshDeformerGeometryReadbackRequest();
 
 	TFunction<void(const FMeshDescription&)> MeshDescriptionCallback_AnyThread;
 	bool bMeshDescriptionHandled = false;
@@ -25,3 +27,5 @@ struct ENGINE_API FMeshDeformerGeometryReadbackRequest
 	TFunction<void(const FMeshDeformerGeometryReadbackVertexDataArrays&)> VertexDataArraysCallback_AnyThread;
 	bool bVertexDataArraysHandled = false;
 };
+
+#undef UE_API

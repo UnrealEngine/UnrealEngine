@@ -41,7 +41,7 @@ enum EVerseClassFlags
 };
 
 USTRUCT()
-struct COREUOBJECT_API FVersePersistentVar
+struct FVersePersistentVar
 {
 	GENERATED_BODY()
 
@@ -60,7 +60,7 @@ struct COREUOBJECT_API FVersePersistentVar
 };
 
 USTRUCT()
-struct COREUOBJECT_API FVerseSessionVar
+struct FVerseSessionVar
 {
 	GENERATED_BODY()
 
@@ -76,7 +76,7 @@ struct COREUOBJECT_API FVerseSessionVar
 };
 
 USTRUCT()
-struct COREUOBJECT_API FVerseClassVarAccessor
+struct FVerseClassVarAccessor
 {
 	GENERATED_BODY()
 
@@ -91,7 +91,7 @@ struct COREUOBJECT_API FVerseClassVarAccessor
 };
 
 USTRUCT()
-struct COREUOBJECT_API FVerseClassVarAccessors
+struct FVerseClassVarAccessors
 {
 	GENERATED_BODY()
 
@@ -161,7 +161,7 @@ public:
 
 private:
 	//~ Begin UObject interface
-	COREUOBJECT_API virtual bool IsAsset() const override { return true; }
+	virtual bool IsAsset() const override { return true; }
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
@@ -178,7 +178,7 @@ private:
 	//~ Begin UClass interface
 	COREUOBJECT_API virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
 	COREUOBJECT_API virtual void PostLoadInstance(UObject* InObj) override;
-	COREUOBJECT_API virtual bool CanCreateAssetOfClass() const override
+	virtual bool CanCreateAssetOfClass() const override
 	{
 		return false;
 	}
@@ -287,7 +287,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPropertyRemoved, const UVerseClass* Class, FName PropertyName);
 	COREUOBJECT_API static FOnPropertyRemoved OnPropertyRemoved;
 
-	COREUOBJECT_API void SetNeedsSubobjectInstancingForLoadedInstances(bool bNeedsInstancing)
+	void SetNeedsSubobjectInstancingForLoadedInstances(bool bNeedsInstancing)
 	{
 		bNeedsSubobjectInstancingForLoadedInstances = bNeedsInstancing;
 	}
@@ -296,19 +296,19 @@ public:
 	COREUOBJECT_API void EnableDynamicInstancedReferenceSupport();
 	COREUOBJECT_API void DisableDynamicInstancedReferenceSupport();
 
-	COREUOBJECT_API bool IsUniversallyAccessible() const { return (SolClassFlags & VCLASS_UniversallyAccessible) != VCLASS_None; }
-	COREUOBJECT_API bool IsVerseModule() const { return (SolClassFlags & VCLASS_Module) != VCLASS_None; }
-	COREUOBJECT_API bool IsConcrete() const { return (SolClassFlags & VCLASS_Concrete) != VCLASS_None; }
-	COREUOBJECT_API bool IsEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternal) != VCLASS_None; }
-	COREUOBJECT_API bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
-	COREUOBJECT_API bool IsFinalSuper() const { return (SolClassFlags & VCLASS_FinalSuper) != VCLASS_None; }
-	COREUOBJECT_API bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
-	COREUOBJECT_API bool HasInstancedSemantics() const { return (SolClassFlags & VCLASS_HasInstancedSemantics) != VCLASS_None; }
-	COREUOBJECT_API bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
+	bool IsUniversallyAccessible() const { return (SolClassFlags & VCLASS_UniversallyAccessible) != VCLASS_None; }
+	bool IsVerseModule() const { return (SolClassFlags & VCLASS_Module) != VCLASS_None; }
+	bool IsConcrete() const { return (SolClassFlags & VCLASS_Concrete) != VCLASS_None; }
+	bool IsEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternal) != VCLASS_None; }
+	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
+	bool IsFinalSuper() const { return (SolClassFlags & VCLASS_FinalSuper) != VCLASS_None; }
+	bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
+	bool HasInstancedSemantics() const { return (SolClassFlags & VCLASS_HasInstancedSemantics) != VCLASS_None; }
+	bool IsUHTNative() const { return (SolClassFlags & VCLASS_UHTNative) != VCLASS_None; }
 
 	FORCEINLINE void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }
 
-	COREUOBJECT_API const FVerseClassVarAccessors* FindAccessors(FName VarName) const
+	const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
 		const UVerseClass* VerseClass = this;
 		while (VerseClass)
@@ -323,7 +323,7 @@ public:
 		return nullptr;
 	}
 
-	COREUOBJECT_API bool CanMemberFunctionBeCalledFromPredicts(FName FuncName)
+	bool CanMemberFunctionBeCalledFromPredicts(FName FuncName)
 	{
 		const UVerseClass* VerseClass = this;
 		while (VerseClass)
@@ -346,7 +346,7 @@ public:
 	 */
 	COREUOBJECT_API void ForEachVerseFunction(UObject* Object, TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags = EFieldIterationFlags::None);
 
-	COREUOBJECT_API FName GetFunctionMangledName(FName MangledName)
+	FName GetFunctionMangledName(FName MangledName)
 	{
 		if (FName* NewMangledName = FindFunctionMangledName(MangledName))
 		{
@@ -355,7 +355,7 @@ public:
 		return MangledName;
 	}
 
-	COREUOBJECT_API FName* FindFunctionMangledName(FName MangledName)
+	FName* FindFunctionMangledName(FName MangledName)
 	{
 		if (FName* NewMangledName = FindClassFunctionMangledName(MangledName))
 		{
@@ -368,7 +368,7 @@ public:
 		return nullptr;
 	}
 
-	COREUOBJECT_API FName* FindInterfaceFunctionMangledName(FName MangledName)
+	FName* FindInterfaceFunctionMangledName(FName MangledName)
 	{
 		for (const FImplementedInterface& Interface : Interfaces)
 		{
@@ -386,7 +386,7 @@ public:
 		return nullptr;
 	}
 
-	COREUOBJECT_API FName* FindClassFunctionMangledName(FName MangledName)
+	FName* FindClassFunctionMangledName(FName MangledName)
 	{
 		if (FName* NewMangledName = FunctionMangledNames.Find(MangledName))
 		{
@@ -399,7 +399,7 @@ public:
 		return nullptr;
 	}
 
-	COREUOBJECT_API void AddFunctionMangledNames(FName OldMangledName, FName NewMangledName)
+	void AddFunctionMangledNames(FName OldMangledName, FName NewMangledName)
 	{
 		if (OldMangledName != NewMangledName)
 		{

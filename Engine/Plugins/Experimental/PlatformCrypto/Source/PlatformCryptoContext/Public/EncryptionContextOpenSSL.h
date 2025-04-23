@@ -61,8 +61,8 @@ class FEncryptionContextOpenSSL
 
 public:
 
-	static PLATFORMCRYPTOCONTEXT_API void OnStartup(IPlatformCryptoContext* const Context) {}
-	static PLATFORMCRYPTOCONTEXT_API void OnShutdown(IPlatformCryptoContext* const Context) {}
+	static void OnStartup(IPlatformCryptoContext* const Context) {}
+	static void OnShutdown(IPlatformCryptoContext* const Context) {}
 
 	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Encrypt_AES_256_ECB(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, EPlatformCryptoResult& OutResult);
 	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Encrypt_AES_256_CBC(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector, EPlatformCryptoResult& OutResult);

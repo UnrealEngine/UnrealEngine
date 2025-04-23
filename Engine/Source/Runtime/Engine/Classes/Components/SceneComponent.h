@@ -247,7 +247,7 @@ public:
 
 	/** Gets whether or not the cached PhysicsVolume this component overlaps should be updated when the component is moved.	*/
 	UFUNCTION(BlueprintGetter)
-	ENGINE_API bool GetShouldUpdatePhysicsVolume() const;
+	bool GetShouldUpdatePhysicsVolume() const;
 
 	/** Sets whether or not the cached PhysicsVolume this component overlaps should be updated when the component is moved. */
 	UFUNCTION(BlueprintSetter)
@@ -313,7 +313,7 @@ public:
 	FTransformUpdated TransformUpdated;
 
 	/** Returns the current scoped movement update, or NULL if there is none. @see FScopedMovementUpdate */
-	ENGINE_API FScopedMovementUpdate* GetCurrentScopedMovement() const;
+	FScopedMovementUpdate* GetCurrentScopedMovement() const;
 
 	/**
 	* Process a single instance of a scoped movement. This is called from the world when we are flushing the 
@@ -413,7 +413,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Transformation", meta=(DisplayName="Set Relative Location", ScriptName="SetRelativeLocation"))
 	ENGINE_API void K2_SetRelativeLocation(FVector NewLocation, bool bSweep, FHitResult& SweepHitResult, bool bTeleport);
-	ENGINE_API void SetRelativeLocation(FVector NewLocation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
+	void SetRelativeLocation(FVector NewLocation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
 
 	/**
 	 * Set the rotation of the component relative to its parent
@@ -427,7 +427,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Transformation", meta=(DisplayName="Set Relative Rotation", ScriptName="SetRelativeRotation", AdvancedDisplay="bSweep,SweepHitResult,bTeleport"))
 	ENGINE_API void K2_SetRelativeRotation(FRotator NewRotation, bool bSweep, FHitResult& SweepHitResult, bool bTeleport);
 	ENGINE_API void SetRelativeRotation(FRotator NewRotation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
-	ENGINE_API void SetRelativeRotation(const FQuat& NewRotation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
+	void SetRelativeRotation(const FQuat& NewRotation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
 
 	/**
 	 * Set the transform of the component relative to its parent
@@ -467,7 +467,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Transformation", meta=(DisplayName="Add Relative Location", ScriptName="AddRelativeLocation"))
 	ENGINE_API void K2_AddRelativeLocation(FVector DeltaLocation, bool bSweep, FHitResult& SweepHitResult, bool bTeleport);
-	ENGINE_API void AddRelativeLocation(FVector DeltaLocation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
+	void AddRelativeLocation(FVector DeltaLocation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
 
 	/**
 	 * Adds a delta the rotation of the component relative to its parent
@@ -480,7 +480,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Transformation", meta=(DisplayName="Add Relative Rotation", ScriptName="AddRelativeRotation", AdvancedDisplay="bSweep,SweepHitResult,bTeleport"))
 	ENGINE_API void K2_AddRelativeRotation(FRotator DeltaRotation, bool bSweep, FHitResult& SweepHitResult, bool bTeleport);
-	ENGINE_API void AddRelativeRotation(FRotator DeltaRotation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
+	void AddRelativeRotation(FRotator DeltaRotation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
 	ENGINE_API void AddRelativeRotation(const FQuat& DeltaRotation, bool bSweep=false, FHitResult* OutSweepHitResult=nullptr, ETeleportType Teleport = ETeleportType::None);
 
 	/**
@@ -676,15 +676,15 @@ public:
 	ENGINE_API virtual bool IsAnySimulatingPhysics() const;
 
 	/** Get the SceneComponents that are attached to this component. */
-	ENGINE_API const TArray<TObjectPtr<USceneComponent>>& GetAttachChildren() const;
+	const TArray<TObjectPtr<USceneComponent>>& GetAttachChildren() const;
 
 	/** Get the SceneComponent we are attached to. */
 	UFUNCTION(BlueprintCallable, Category="Transformation")
-	ENGINE_API USceneComponent* GetAttachParent() const;
+	USceneComponent* GetAttachParent() const;
 
 	/** Get the socket we are attached to. */
 	UFUNCTION(BlueprintCallable, Category="Transformation")
-	ENGINE_API FName GetAttachSocketName() const;
+	FName GetAttachSocketName() const;
 
 	/** Gets all attachment parent components up to and including the root component */
 	UFUNCTION(BlueprintCallable, Category="Components")
@@ -1003,7 +1003,7 @@ public:
 	 * @param Teleport      Determines whether to teleport the physics body or not. Teleporting will maintain constant velocity and avoid collisions along the path
 	 * @return				True if some movement occurred, false if no movement occurred.
 	 */
-	ENGINE_API bool MoveComponent( const FVector& Delta, const FQuat& NewRotation,    bool bSweep, FHitResult* Hit=NULL, EMoveComponentFlags MoveFlags = MOVECOMP_NoFlags, ETeleportType Teleport = ETeleportType::None);
+	bool MoveComponent( const FVector& Delta, const FQuat& NewRotation,    bool bSweep, FHitResult* Hit=NULL, EMoveComponentFlags MoveFlags = MOVECOMP_NoFlags, ETeleportType Teleport = ETeleportType::None);
 	ENGINE_API bool MoveComponent( const FVector& Delta, const FRotator& NewRotation, bool bSweep, FHitResult* Hit=NULL, EMoveComponentFlags MoveFlags = MOVECOMP_NoFlags, ETeleportType Teleport = ETeleportType::None);
 
 protected:
@@ -1016,13 +1016,13 @@ protected:
 
 public:
 	/** Call UpdateComponentToWorld if bComponentToWorldUpdated is false. */
-	ENGINE_API void ConditionalUpdateComponentToWorld();
+	void ConditionalUpdateComponentToWorld();
 
 	/** Returns true if movement is currently within the scope of an FScopedMovementUpdate. */
-	ENGINE_API bool IsDeferringMovementUpdates() const;
+	bool IsDeferringMovementUpdates() const;
 
 	/** Returns true if this component is part of a grouped movement update that will apply later */
-	ENGINE_API bool HasGroupedMovementUpdates() const;
+	bool HasGroupedMovementUpdates() const;
 
 	/** Called when AttachParent changes, to allow the scene to update its attachment state. */
 	virtual void OnAttachmentChanged() {}
@@ -1376,7 +1376,7 @@ public:
 	* Can be overridden in derived components to make use of replication data locally.
 	* Note that replication still applies when overriding this, it's not intended to replace replication.
 	*/
-	ENGINE_API virtual void OnReceiveReplicatedState(const FVector X, const FQuat R, const FVector V, const FVector W) {};
+	virtual void OnReceiveReplicatedState(const FVector X, const FQuat R, const FVector V, const FVector W) {};
 
 	/**
 	 * Gets the property name for RelativeLocation.

@@ -745,7 +745,7 @@ public:
 	virtual ~FVisualLogger() {}
 
 	UE_DEPRECATED(5.4, "Following the base class convention and using the name TearDown. Since FVisualLogger::Get() is used internally everywhere, this class isn't designed to be inherited.")
-	ENGINE_API virtual void Shutdown() {}
+	virtual void Shutdown() {}
 
 	// called on engine shutdown to flush all, etc.
 	ENGINE_API virtual void TearDown() override;

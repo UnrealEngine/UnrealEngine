@@ -58,7 +58,7 @@ public:
 		TWeakObjectPtr<UMaterialInterface> OverlayMaterial;
 		int32 LODAtLastCapture;
 
-		RENDERER_API bool operator<(const FPrimitiveInfo& Other) const
+		bool operator<(const FPrimitiveInfo& Other) const
 		{
 			// Sort by name to group similar assets together, then by exact primitives so we can ignore duplicates
 			const int32 NameCompare = Name.Compare(Other.Name);
@@ -70,7 +70,7 @@ public:
 			return PrimitiveSceneInfo < Other.PrimitiveSceneInfo;
 		}
 
-		RENDERER_API bool IsPrimitiveValid() const
+		bool IsPrimitiveValid() const
 		{
 			bool bValid = true;
 			bValid &= Owner.IsValid();
@@ -86,53 +86,53 @@ public:
 			return bValid;
 		}
 
-		RENDERER_API FORCEINLINE bool HasLODs() const
+		FORCEINLINE bool HasLODs() const
 		{
 			return !Stats.LODStats.IsEmpty();
 		}
 
-		RENDERER_API FORCEINLINE bool IsLODIndexValid(int32 LOD) const
+		FORCEINLINE bool IsLODIndexValid(int32 LOD) const
 		{
 			return LOD >= 0 && LOD < Stats.LODStats.Num();
 		}
 
 		RENDERER_API int32 ComputeCurrentLODIndex(int32 PlayerIndex = 0, int32 ViewIndex = 0) const;
 
-		RENDERER_API FORCEINLINE FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0)
+		FORCEINLINE FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0)
 		{
 			int32 LOD = ComputeCurrentLODIndex(PlayerIndex, ViewIndex);
 			if (!IsLODIndexValid(LOD)) LOD = LODAtLastCapture;
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		RENDERER_API FORCEINLINE const FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0) const
+		FORCEINLINE const FPrimitiveLODStats* GetCurrentLOD(int32 PlayerIndex = 0, int32 ViewIndex = 0) const
 		{
 			int32 LOD = ComputeCurrentLODIndex(PlayerIndex, ViewIndex);
 			if (!IsLODIndexValid(LOD)) LOD = LODAtLastCapture;
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		RENDERER_API FORCEINLINE FPrimitiveLODStats* GetLOD(int32 LOD)
+		FORCEINLINE FPrimitiveLODStats* GetLOD(int32 LOD)
 		{
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		RENDERER_API FORCEINLINE const FPrimitiveLODStats* GetLOD(int32 LOD) const
+		FORCEINLINE const FPrimitiveLODStats* GetLOD(int32 LOD) const
 		{
 			return IsLODIndexValid(LOD) ? &Stats.LODStats[LOD] : nullptr;
 		}
 
-		RENDERER_API FORCEINLINE UMaterialInterface* GetMaterial(uint16 Index) const
+		FORCEINLINE UMaterialInterface* GetMaterial(uint16 Index) const
 		{
 			return Index < Materials.Num() ? Materials[Index].Get() : nullptr;
 		}
 
-		RENDERER_API FORCEINLINE int32 GetNumLODs() const
+		FORCEINLINE int32 GetNumLODs() const
 		{
 			return Stats.LODStats.Num();
 		}
 
-		RENDERER_API FORCEINLINE FString GetOwnerName() const
+		FORCEINLINE FString GetOwnerName() const
 		{
 			if (const AActor* Actor = Cast<AActor>(Owner))
 			{
@@ -141,7 +141,7 @@ public:
 			return ComponentInterface->GetOwnerName();
 		}
 
-		RENDERER_API FORCEINLINE FVector GetPrimitiveLocation() const
+		FORCEINLINE FVector GetPrimitiveLocation() const
 		{
 			return ComponentInterface->GetTransform().GetLocation();
 		}
@@ -223,12 +223,12 @@ public:
 		return OnUpdate.AddRaw(UserObject, Func);
 	}
 
-	RENDERER_API FDelegateHandle AddUpdateHandler(void (*Func)())
+	FDelegateHandle AddUpdateHandler(void (*Func)())
 	{
 		return OnUpdate.AddStatic(Func);
 	}
 
-	RENDERER_API void RemoveUpdateHandler(const FDelegateHandle& Handle)
+	void RemoveUpdateHandler(const FDelegateHandle& Handle)
 	{
 		OnUpdate.Remove(Handle);
 	}

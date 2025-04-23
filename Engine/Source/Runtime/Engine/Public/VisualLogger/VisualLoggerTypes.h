@@ -91,8 +91,8 @@ struct FVisualLogEvent
 	FName TagName;
 
 	FVisualLogEvent() = default;
-	ENGINE_API FVisualLogEvent(const FVisualLogEventBase& Event);
-	ENGINE_API FVisualLogEvent& operator=(const FVisualLogEventBase& Event);
+	FVisualLogEvent(const FVisualLogEventBase& Event);
+	FVisualLogEvent& operator=(const FVisualLogEventBase& Event);
 
 	friend inline bool operator==(const FVisualLogEvent& Left, const FVisualLogEvent& Right) 
 	{ 
@@ -111,9 +111,9 @@ struct FVisualLogLine
 	FColor Color = FColor::White;
 	bool bMonospace = false;
 	FVisualLogLine() = default;
-	ENGINE_API FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine);
-	ENGINE_API FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, int64 InUserData);
-	ENGINE_API FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, const FColor& InColor, bool bInMonospace);
+	FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine);
+	FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, int64 InUserData);
+	FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, const FColor& InColor, bool bInMonospace);
 };
 
 struct FVisualLogStatusCategory
@@ -129,9 +129,9 @@ struct FVisualLogStatusCategory
 	{
 	}
 
-	ENGINE_API void Add(const FString& Key, const FString& Value);
+	void Add(const FString& Key, const FString& Value);
 	ENGINE_API bool GetDesc(int32 Index, FString& Key, FString& Value) const;
-	ENGINE_API void AddChild(const FVisualLogStatusCategory& Child);
+	void AddChild(const FVisualLogStatusCategory& Child);
 };
 
 struct FVisualLogShapeElement
@@ -154,11 +154,11 @@ struct FVisualLogShapeElement
 	};
 
 	ENGINE_API explicit FVisualLogShapeElement(EVisualLoggerShapeElement InType = EVisualLoggerShapeElement::Invalid);
-	ENGINE_API FVisualLogShapeElement(const FString& InDescription, const FColor& InColor, uint16 InThickness, const FName& InCategory);
-	ENGINE_API void SetColor(const FColor& InColor);
-	ENGINE_API EVisualLoggerShapeElement GetType() const;
-	ENGINE_API void SetType(EVisualLoggerShapeElement InType);
-	ENGINE_API FColor GetFColor() const;
+	FVisualLogShapeElement(const FString& InDescription, const FColor& InColor, uint16 InThickness, const FName& InCategory);
+	void SetColor(const FColor& InColor);
+	EVisualLoggerShapeElement GetType() const;
+	void SetType(EVisualLoggerShapeElement InType);
+	FColor GetFColor() const;
 };
 
 struct FVisualLogHistogramSample
@@ -264,7 +264,7 @@ struct FVisualLogEntry final
 	// Event
 	ENGINE_API int32 AddEvent(const FVisualLogEventBase& Event);
 	// find index of status category
-	ENGINE_API int32 FindStatusIndex(const FString& CategoryName);
+	int32 FindStatusIndex(const FString& CategoryName);
 
 	// Moves all content to provided entry and reseting our content.
 	ENGINE_API void MoveTo(FVisualLogEntry& Other);

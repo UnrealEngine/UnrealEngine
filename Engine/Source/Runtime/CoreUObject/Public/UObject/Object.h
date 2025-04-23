@@ -932,7 +932,7 @@ public:
 	UE_DEPRECATED(5.5, "This function is no longer called. If you require this functionality, please implement ThreadedPostLoadAssetRegistryTagsOverride. \
 Note that this function MUST be safe to call on a background thread. If you have functionality that doesn't meet that requirement, \
 consider using the AssetRegistry's AssetAddedEvent which fires on the game thread.")
-	COREUOBJECT_API virtual void PostLoadAssetRegistryTags(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& OutTagsAndValuesToUpdate) const final {}
+	virtual void PostLoadAssetRegistryTags(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& OutTagsAndValuesToUpdate) const final {}
 
 	/** Contains an AssetData referencing the asset to be processed and an array of tags and values to be updated on that asset */
 	struct FPostLoadAssetRegistryTagsContext
@@ -961,7 +961,7 @@ protected:
 	 * the asset data is not available.
 	 * @param Context Contains input and receives output from the function. @see FPostloadAssetRegistryTagsContext
 	 */
-	COREUOBJECT_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const {}
+	virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const {}
 
 public:
 

@@ -89,7 +89,7 @@ public:
 		const FUniqueIdx* ExistingIndex = nullptr);
 
 	UE_DEPRECATED(5.4, "Use CreateClusterParticle with FImplicitObjectPtr instead")
-	CHAOS_API Chaos::FPBDRigidClusteredParticleHandle* CreateClusterParticle(
+	Chaos::FPBDRigidClusteredParticleHandle* CreateClusterParticle(
     		const int32 ClusterGroupIndex, 
     		TArray<Chaos::FPBDRigidParticleHandle*>&& Children, 
     		const FClusterCreationParameters& Parameters = FClusterCreationParameters(),

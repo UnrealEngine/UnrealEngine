@@ -47,9 +47,9 @@ public:
 		virtual TOptional<FColor> GetColor() const { return TOptional<FColor>(); }
 
 		UE_DEPRECATED(5.4, "Use OnActorDescContainerInstanceInitialize")
-		ENGINE_API void OnActorDescContainerInitialize(UActorDescContainer* Container) {}
+		void OnActorDescContainerInitialize(UActorDescContainer* Container) {}
 		UE_DEPRECATED(5.4, "Use OnActorDescContainerInstanceUninitialize")
-		ENGINE_API void OnActorDescContainerUninitialize(UActorDescContainer* Container) {}
+		void OnActorDescContainerUninitialize(UActorDescContainer* Container) {}
 
 	protected:
 		void OnActorDescContainerInstanceInitialize(UActorDescContainerInstance* ContainerInstance);

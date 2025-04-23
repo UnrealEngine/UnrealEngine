@@ -136,7 +136,7 @@ public:
 	ENGINE_API const IgnoreComponentsArrayType& GetIgnoredComponents() const;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	ENGINE_API const IgnoreComponentReferencesArrayType& GetIgnoredComponentReferences() const
+	const IgnoreComponentReferencesArrayType& GetIgnoredComponentReferences() const
 	{
 		return IgnoreComponentReferences;
 	}

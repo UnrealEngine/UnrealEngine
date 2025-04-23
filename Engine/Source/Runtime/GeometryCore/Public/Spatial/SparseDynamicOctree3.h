@@ -345,7 +345,7 @@ public:
 	 * @param ObjectOverlapFn Custom function that indicates if the given ObjectID overlaps the query shape
 	 * @return index of overlapping ObjectID or INDEX_NONE if no overlaps are found
 	 */
-	GEOMETRYCORE_API int ParallelOverlapAnyQuery(const FAxisAlignedBox3d& ShapeBounds,
+	int ParallelOverlapAnyQuery(const FAxisAlignedBox3d& ShapeBounds,
 		TFunctionRef<bool(int32)> ObjectOverlapFn) const
 	{
 		return ParallelOverlapAnyQuery(ShapeBounds, ObjectOverlapFn, 

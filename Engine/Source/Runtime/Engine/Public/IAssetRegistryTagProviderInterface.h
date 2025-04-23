@@ -22,5 +22,5 @@ class IAssetRegistryTagProviderInterface
 public:
 
 	/** By default calls 'GetAssetRegistryTags' on the CDO, to add the BP's tags to the BPGC. */
-	ENGINE_API virtual bool ShouldAddCDOTagsToBlueprintClass() const { return false; }
+	virtual bool ShouldAddCDOTagsToBlueprintClass() const { return false; }
 };

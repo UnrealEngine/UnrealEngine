@@ -66,7 +66,7 @@ public:
 	IOSTOREUTILITIES_API ~FZenStoreWriter();
 
 	/** Identify as a implmenter of this class from the IPackageStoreWriter api. */
-	IOSTOREUTILITIES_API virtual FZenStoreWriter* AsZenStoreWriter() override
+	virtual FZenStoreWriter* AsZenStoreWriter() override
 	{
 		return this;
 	};
@@ -128,17 +128,17 @@ public:
 	IOSTOREUTILITIES_API virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>, TArrayView<const FOplogCookInfo>)>&& Callback) override;
 
 	DECLARE_DERIVED_EVENT(FZenStoreWriter, IPackageStoreWriter::FEntryCreatedEvent, FEntryCreatedEvent);
-	IOSTOREUTILITIES_API virtual FEntryCreatedEvent& OnEntryCreated() override
+	virtual FEntryCreatedEvent& OnEntryCreated() override
 	{
 		return EntryCreatedEvent;
 	}
 	DECLARE_DERIVED_EVENT(FZenStoreWriter, IPackageStoreWriter::FCommitEvent, FCommitEvent);
-	IOSTOREUTILITIES_API virtual FCommitEvent& OnCommit() override
+	virtual FCommitEvent& OnCommit() override
 	{
 		return CommitEvent;
 	}
 	DECLARE_DERIVED_EVENT(FZenStoreWriter, IPackageStoreWriter::FMarkUpToDateEvent, FMarkUpToDateEvent);
-	IOSTOREUTILITIES_API virtual FMarkUpToDateEvent& OnMarkUpToDate() override
+	virtual FMarkUpToDateEvent& OnMarkUpToDate() override
 	{
 		return MarkUpToDateEvent;
 	}
@@ -162,7 +162,7 @@ public:
 	IOSTOREUTILITIES_API virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override;
 	IOSTOREUTILITIES_API virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override;
 
-	IOSTOREUTILITIES_API virtual TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override
+	virtual TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override
 	{
 		return AllPackageHashes;
 	}

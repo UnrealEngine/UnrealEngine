@@ -11,6 +11,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "CookerSettings.generated.h"
 
+#define UE_API DEVELOPERTOOLSETTINGS_API
+
 struct FPropertyChangedEvent;
 
 UENUM()
@@ -84,14 +86,14 @@ enum class ETextureFormatASTCCompressor
 /**
  * Various cooker settings.
  */
-UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Cooker"))
-class DEVELOPERTOOLSETTINGS_API UCookerSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig, meta=(DisplayName="Cooker"))
+class UCookerSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	/**
@@ -210,3 +212,5 @@ private:
 	UPROPERTY(GlobalConfig)
 	bool bCookBlueprintComponentTemplateData;
 };
+
+#undef UE_API

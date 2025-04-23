@@ -10,6 +10,8 @@
 #include "Templates/Function.h"
 #include "Interfaces/IShaderFormat.h"
 
+#define UE_API SHADERCOMPILERCOMMON_API
+
 class FShaderParameterParser;
 class FShaderSource;
 
@@ -460,12 +462,12 @@ namespace CrossCompiler
 {
 	extern SHADERCOMPILERCOMMON_API void ParseHlslccError(TArray<FShaderCompilerError>& OutErrors, const FString& InLine, bool bUseAbsolutePaths = false);
 
-	struct SHADERCOMPILERCOMMON_API FHlslccHeader
+	struct FHlslccHeader
 	{
-		FHlslccHeader();
+		UE_API FHlslccHeader();
 		virtual ~FHlslccHeader() { }
 
-		bool Read(const ANSICHAR*& ShaderSource, int32 SourceLen);
+		UE_API bool Read(const ANSICHAR*& ShaderSource, int32 SourceLen);
 
 		// After the standard header, different backends can output their own info
 		virtual bool ParseCustomHeaderEntries(const ANSICHAR*& ShaderSource)
@@ -557,8 +559,8 @@ namespace CrossCompiler
 		TArray<FAccelerationStructure> AccelerationStructures;
 		uint32 NumThreads[3];
 
-		static bool ReadInOut(const ANSICHAR*& ShaderSource, TArray<FInOut>& OutAttributes);
-		static bool ReadCopies(const ANSICHAR*& ShaderSource, bool bGlobals, TArray<FPackedUBCopy>& OutCopies);
+		static UE_API bool ReadInOut(const ANSICHAR*& ShaderSource, TArray<FInOut>& OutAttributes);
+		static UE_API bool ReadCopies(const ANSICHAR*& ShaderSource, bool bGlobals, TArray<FPackedUBCopy>& OutCopies);
 	};
 
 	extern SHADERCOMPILERCOMMON_API const TCHAR* GetFrequencyName(EShaderFrequency Frequency);
@@ -720,3 +722,5 @@ namespace CrossCompiler
 	}
 
 }
+
+#undef UE_API

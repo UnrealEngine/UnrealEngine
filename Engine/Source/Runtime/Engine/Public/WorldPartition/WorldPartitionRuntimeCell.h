@@ -293,9 +293,9 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	UE_DEPRECATED(5.3, "IsLoading is deprecated.")
 	virtual bool IsLoading() const { return false; }
 	UE_DEPRECATED(5.4, "IsAddedToWorld is deprecated.")
-	ENGINE_API virtual bool IsAddedToWorld() const { return false; }
+	virtual bool IsAddedToWorld() const { return false; }
 	UE_DEPRECATED(5.4, "CanAddToWorld is deprecated.")
-	ENGINE_API virtual bool CanAddToWorld() const { return false; }
+	virtual bool CanAddToWorld() const { return false; }
 	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
 	EDataLayerRuntimeState GetCellEffectiveWantedState(int32 InDataLayersStateEpoch) const { return EDataLayerRuntimeState::Unloaded; }
 	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
@@ -329,19 +329,19 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	// Cook methods
 	UE_DEPRECATED(5.5, "Use version with IWorldPartitionCookPackageContext")
 	virtual bool PrepareCellForCook(UPackage* InPackage) { return false; }
-	ENGINE_API virtual bool PrepareCellForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InGeneratedPackage = nullptr) { return true; }
+	virtual bool PrepareCellForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InGeneratedPackage = nullptr) { return true; }
 	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is deprecated, it was replaced by OnPrepareGeneratorPackageForCook")
-	ENGINE_API virtual bool PopulateGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) { return OnPrepareGeneratorPackageForCook(OutModifiedPackages); }
+	virtual bool PopulateGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) { return OnPrepareGeneratorPackageForCook(OutModifiedPackages); }
 	UE_DEPRECATED(5.4, "PopulateGeneratedPackageForCook is deprecated, it was replaced by OnPopulateGeneratedPackageForCook")
-	ENGINE_API virtual bool PopulateGeneratedPackageForCook(UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) { return false; }
+	virtual bool PopulateGeneratedPackageForCook(UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) { return false; }
 
 	//~Begin IWorldPartitionCookPackageObject
-	ENGINE_API virtual bool IsLevelPackage() const override { return true; }
-	ENGINE_API virtual const UExternalDataLayerAsset* GetExternalDataLayerAsset() const override { return ExternalDataLayerAsset; }
-	ENGINE_API virtual FString GetPackageNameToCreate() const { return FString(); }
-	ENGINE_API virtual bool OnPrepareGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) override { return true; }
-	ENGINE_API virtual bool OnPopulateGeneratorPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage) override { return true; }
-	ENGINE_API virtual bool OnPopulateGeneratedPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) override { return true; }
+	virtual bool IsLevelPackage() const override { return true; }
+	virtual const UExternalDataLayerAsset* GetExternalDataLayerAsset() const override { return ExternalDataLayerAsset; }
+	virtual FString GetPackageNameToCreate() const { return FString(); }
+	virtual bool OnPrepareGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) override { return true; }
+	virtual bool OnPopulateGeneratorPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage) override { return true; }
+	virtual bool OnPopulateGeneratedPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) override { return true; }
 	ENGINE_API virtual FWorldPartitionPackageHash GetGenerationHash() const override PURE_VIRTUAL(UWorldPartitionRuntimeCell::GetGenerationHash, return FWorldPartitionPackageHash(););
 	//~End IWorldPartitionCookPackageObject
 
@@ -378,9 +378,9 @@ protected:
 	//          Also, server-only & client-only visible cells should be pre-filtered at 
 	//          world partition initialization to avoid visiting them at runtime.
 	//          The same should be done for injected external streaming objects.
-	ENGINE_API virtual bool ShouldServerWaitForClientLevelVisibility() const { return true; }
+	virtual bool ShouldServerWaitForClientLevelVisibility() const { return true; }
 
-	ENGINE_API EDataLayerRuntimeState GetCellEffectiveWantedStateRaw() const { return !HasDataLayers() ? EDataLayerRuntimeState::Activated : EffectiveWantedState; }
+	EDataLayerRuntimeState GetCellEffectiveWantedStateRaw() const { return !HasDataLayers() ? EDataLayerRuntimeState::Activated : EffectiveWantedState; }
 
 	UPROPERTY()
 	bool bIsAlwaysLoaded;

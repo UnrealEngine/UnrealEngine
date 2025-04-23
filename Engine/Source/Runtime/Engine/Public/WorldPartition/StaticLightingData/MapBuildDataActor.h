@@ -7,41 +7,43 @@
 
 #include "MapBuildDataActor.generated.h"
 
+#define UE_API ENGINE_API
+
 class UMapBuildDataRegistry;
 
-UCLASS(NotPlaceable, HideCategories=(Rendering, Replication, Collision, Physics, Navigation, Networking, Input, Actor, LevelInstance, Cooking))
-class ENGINE_API AMapBuildDataActor : public AActor
+UCLASS(MinimalAPI, NotPlaceable, HideCategories=(Rendering, Replication, Collision, Physics, Navigation, Networking, Input, Actor, LevelInstance, Cooking))
+class AMapBuildDataActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	
 	void SetCellPackage(FName InCellPackage) { CellPackage = InCellPackage; }
-	void SetBounds(FBox& Bounds);
+	UE_API void SetBounds(FBox& Bounds);
 
 #if WITH_EDITOR
 	void SetActorInstances(TArray<FGuid>& InActorInstances) { ActorInstances = InActorInstances; }
 #endif
 
-	UMapBuildDataRegistry* GetBuildData(bool bCreateIfNotFound = false);
-	void SetBuildData(UMapBuildDataRegistry* MapBuildData);
+	UE_API UMapBuildDataRegistry* GetBuildData(bool bCreateIfNotFound = false);
+	UE_API void SetBuildData(UMapBuildDataRegistry* MapBuildData);
 
-	void LinkToActor(AActor* Actor);
+	UE_API void LinkToActor(AActor* Actor);
 
 protected:
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface
 
 	//~ Begin AActor Interface.	
-	virtual void GetActorBounds(bool bOnlyCollidingComponents, FVector& OutOrigin, FVector& OutBoxExtent, bool bIncludeFromChildActors) const override;	
-	virtual void PreRegisterAllComponents() override;
-	virtual void PostUnregisterAllComponents() override;
+	UE_API virtual void GetActorBounds(bool bOnlyCollidingComponents, FVector& OutOrigin, FVector& OutBoxExtent, bool bIncludeFromChildActors) const override;	
+	UE_API virtual void PreRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 #if WITH_EDITOR
-	virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
-	virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
-	virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
+	UE_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
+	UE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
 #endif
 	//~ End AActor Interface.
 
@@ -67,11 +69,11 @@ protected:
 	
 	bool bAddedToWorld;
 
-	void AddToWorldMapBuildData();
-	void RemoveFromWorldMapBuildData();
+	UE_API void AddToWorldMapBuildData();
+	UE_API void RemoveFromWorldMapBuildData();
 
-	void InitializeRenderingResources();
-	void ReleaseRenderingResources();
+	UE_API void InitializeRenderingResources();
+	UE_API void ReleaseRenderingResources();
 
 	friend class FMapBuildDataActorDesc;
 };
@@ -101,3 +103,5 @@ class FMapBuildDataActorDesc : public FWorldPartitionActorDesc
 DEFINE_ACTORDESC_TYPE(AMapBuildDataActor, FMapBuildDataActorDesc );
 
 #endif
+
+#undef UE_API

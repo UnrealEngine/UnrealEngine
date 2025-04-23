@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "VerseVM/VVMNames.h"
 
+#define UE_API COREUOBJECT_API
+
 class UObject;
 
 enum class EVersePackageScope : uint8;
@@ -13,28 +15,28 @@ enum class EVersePackageType : uint8;
 namespace Verse
 {
 
-class COREUOBJECT_API FPackageName
+class FPackageName
 {
 public:
 	// The following methods are being deprecated and should use Verse::Names methods found in VVMNames.h
-	static FString GetVersePackageNameForVni(const TCHAR* MountPointName, const TCHAR* CppModuleName);
-	static FString GetVersePackageNameForContent(const TCHAR* MountPointName);
-	static FString GetVersePackageNameForPublishedContent(const TCHAR* MountPointName);
-	static FString GetVersePackageNameForAssets(const TCHAR* MountPointName);
-	static FString GetVersePackageDirForContent(const TCHAR* MountPointName);
-	static FString GetVersePackageDirForAssets(const TCHAR* MountPointName);
+	static UE_API FString GetVersePackageNameForVni(const TCHAR* MountPointName, const TCHAR* CppModuleName);
+	static UE_API FString GetVersePackageNameForContent(const TCHAR* MountPointName);
+	static UE_API FString GetVersePackageNameForPublishedContent(const TCHAR* MountPointName);
+	static UE_API FString GetVersePackageNameForAssets(const TCHAR* MountPointName);
+	static UE_API FString GetVersePackageDirForContent(const TCHAR* MountPointName);
+	static UE_API FString GetVersePackageDirForAssets(const TCHAR* MountPointName);
 
 	// The following methods don't have a Verse::Names version yet
-	static FName GetVersePackageNameFromUPackagePath(FName UPackagePath, EVersePackageType* OutPackageType = nullptr);
-	static FString GetMountPointName(const TCHAR* VersePackageName);
-	static FName GetCppModuleName(const TCHAR* VersePackageName);
-	static EVersePackageType GetPackageType(const TCHAR* VersePackageName);
-	static EVersePackageType GetPackageType(const UTF8CHAR* VersePackageName);
+	static UE_API FName GetVersePackageNameFromUPackagePath(FName UPackagePath, EVersePackageType* OutPackageType = nullptr);
+	static UE_API FString GetMountPointName(const TCHAR* VersePackageName);
+	static UE_API FName GetCppModuleName(const TCHAR* VersePackageName);
+	static UE_API EVersePackageType GetPackageType(const TCHAR* VersePackageName);
+	static UE_API EVersePackageType GetPackageType(const UTF8CHAR* VersePackageName);
 
-	static FString GetTaskUClassName(const TCHAR* OwnerScopeName, const TCHAR* DecoratedAndMangledFunctionName);
-	static FString GetTaskUClassName(const UObject& OwnerScope, const TCHAR* DecoratedAndMangledFunctionName);
+	static UE_API FString GetTaskUClassName(const TCHAR* OwnerScopeName, const TCHAR* DecoratedAndMangledFunctionName);
+	static UE_API FString GetTaskUClassName(const UObject& OwnerScope, const TCHAR* DecoratedAndMangledFunctionName);
 
-	static bool PackageRequiresInternalAPI(const char* Name, const EVersePackageScope VerseScope);
+	static UE_API bool PackageRequiresInternalAPI(const char* Name, const EVersePackageScope VerseScope);
 
 	// Class name substitute for root module classes of a package
 	static constexpr char const* const RootModuleClassName = "_Root"; // Keep in sync with RootModuleClassName in NativeInterfaceWriter.cpp
@@ -44,3 +46,5 @@ public:
 };
 
 } // namespace Verse
+
+#undef UE_API

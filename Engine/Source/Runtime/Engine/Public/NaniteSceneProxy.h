@@ -61,7 +61,7 @@ struct FMaterialAuditEntry
 	FVector4f LocalUVDensities;
 };
 
-struct ENGINE_API FMaterialAudit
+struct FMaterialAudit
 {
 	FString AssetName;
 	TArray<FMaterialAuditEntry, TInlineAllocator<4>> Entries;
@@ -505,9 +505,9 @@ public:
 
 	ENGINE_API virtual FInstanceDataUpdateTaskInfo *GetInstanceDataUpdateTaskInfo() const override;
 
-	ENGINE_API virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
+	virtual FUintVector2 GetMeshPaintTextureDescriptor() const override { return MeshPaintTextureDescriptor; }
 
-	ENGINE_API virtual FUintVector2 GetMaterialCacheTextureDescriptor() const override { return MaterialCacheTextureDescriptor; }
+	virtual FUintVector2 GetMaterialCacheTextureDescriptor() const override { return MaterialCacheTextureDescriptor; }
 
 	const UStaticMesh* GetStaticMesh() const
 	{

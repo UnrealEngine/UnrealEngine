@@ -83,8 +83,8 @@ public:
 	ENGINE_API virtual int32 ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const;
 	ENGINE_API virtual AActor* FindActor(const FActorInstanceHandle& Handle) override;
 	ENGINE_API virtual AActor* FindOrCreateActor(const FActorInstanceHandle& Handle) override;
-	ENGINE_API virtual UClass* GetRepresentedClass(const int32 InstanceIndex) const override { return GetRepresentedClassInternal(); }
-	ENGINE_API virtual ULevel* GetLevelForInstance(const int32 InstanceIndex) const override { return GetLevel(); }
+	virtual UClass* GetRepresentedClass(const int32 InstanceIndex) const override { return GetRepresentedClassInternal(); }
+	virtual ULevel* GetLevelForInstance(const int32 InstanceIndex) const override { return GetLevel(); }
 	ENGINE_API virtual FTransform GetTransform(const FActorInstanceHandle& Handle) const;
 	// IActorInstanceManagerInterface end
 

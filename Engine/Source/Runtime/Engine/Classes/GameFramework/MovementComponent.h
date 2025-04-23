@@ -222,7 +222,7 @@ public:
 
 	/** Returns maximum speed of component in current movement mode. */
 	UFUNCTION(BlueprintCallable, Category="Components|Movement")
-	ENGINE_API virtual float GetMaxSpeed() const;
+	virtual float GetMaxSpeed() const;
 
 	/**
 	 * Returns true if the current velocity is exceeding the given max speed (usually the result of GetMaxSpeed()), within a small error tolerance.
@@ -234,7 +234,7 @@ public:
 
 	/** Stops movement immediately (zeroes velocity, usually zeros acceleration for components with acceleration). */
 	UFUNCTION(BlueprintCallable, Category="Components|Movement")
-	ENGINE_API virtual void StopMovementImmediately();
+	virtual void StopMovementImmediately();
 
 	/**
 	 * Possibly skip update if moved component is not rendered or can't move.
@@ -287,8 +287,8 @@ public:
 	 * @note The 'Teleport' flag is currently always treated as 'None' (not teleporting) when used in an active FScopedMovementUpdate.
 	 * @return True if some movement occurred, false if no movement occurred. Result of any impact will be stored in OutHit.
 	 */
-	ENGINE_API bool MoveUpdatedComponent(const FVector& Delta, const FQuat& NewRotation,    bool bSweep, FHitResult* OutHit = NULL, ETeleportType Teleport = ETeleportType::None);
-	ENGINE_API bool MoveUpdatedComponent(const FVector& Delta, const FRotator& NewRotation, bool bSweep, FHitResult* OutHit = NULL, ETeleportType Teleport = ETeleportType::None);
+	bool MoveUpdatedComponent(const FVector& Delta, const FQuat& NewRotation,    bool bSweep, FHitResult* OutHit = NULL, ETeleportType Teleport = ETeleportType::None);
+	bool MoveUpdatedComponent(const FVector& Delta, const FRotator& NewRotation, bool bSweep, FHitResult* OutHit = NULL, ETeleportType Teleport = ETeleportType::None);
 
 protected:
 
@@ -312,7 +312,7 @@ public:
 	 * @return result of the final MoveUpdatedComponent() call.
 	 */
 	ENGINE_API bool SafeMoveUpdatedComponent(const FVector& Delta, const FQuat& NewRotation,    bool bSweep, FHitResult& OutHit, ETeleportType Teleport = ETeleportType::None);
-	ENGINE_API bool SafeMoveUpdatedComponent(const FVector& Delta, const FRotator& NewRotation, bool bSweep, FHitResult& OutHit, ETeleportType Teleport = ETeleportType::None);
+	bool SafeMoveUpdatedComponent(const FVector& Delta, const FRotator& NewRotation, bool bSweep, FHitResult& OutHit, ETeleportType Teleport = ETeleportType::None);
 
 	/**
 	 * Calculate a movement adjustment to try to move out of a penetration from a failed move.
@@ -329,8 +329,8 @@ public:
 	 * @param Hit			The result of the failed move
 	 * @return True if the adjustment was successful and the original move should be retried, or false if no repeated attempt should be made.
 	 */
-	ENGINE_API bool ResolvePenetration(const FVector& Adjustment, const FHitResult& Hit, const FQuat& NewRotation);
-	ENGINE_API bool ResolvePenetration(const FVector& Adjustment, const FHitResult& Hit, const FRotator& NewRotation);
+	bool ResolvePenetration(const FVector& Adjustment, const FHitResult& Hit, const FQuat& NewRotation);
+	bool ResolvePenetration(const FVector& Adjustment, const FHitResult& Hit, const FRotator& NewRotation);
 
 protected:
 
@@ -402,7 +402,7 @@ public:
 	 * Get the plane constraint axis setting.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Components|Movement|Planar")
-	ENGINE_API EPlaneConstraintAxisSetting GetPlaneConstraintAxisSetting() const;
+	EPlaneConstraintAxisSetting GetPlaneConstraintAxisSetting() const;
 
 	/**
 	 * Sets the normal of the plane that constrains movement, enforced if the plane constraint is enabled.

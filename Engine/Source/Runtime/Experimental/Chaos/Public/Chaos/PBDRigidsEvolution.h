@@ -737,7 +737,7 @@ public:
 		}
 	}
 
-	CHAOS_API virtual void ApplyKinematicTargets(const FReal Dt, const FReal StepFraction) {}
+	virtual void ApplyKinematicTargets(const FReal Dt, const FReal StepFraction) {}
 
 	/** Make a copy of the acceleration structure to allow for external modification.
 	    This is needed for supporting sync operations on SQ structure from game thread. You probably want to go through solver which maintains PendingExternal */

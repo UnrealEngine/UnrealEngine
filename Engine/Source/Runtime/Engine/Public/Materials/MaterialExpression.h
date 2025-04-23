@@ -285,9 +285,9 @@ class UMaterialExpression : public UObject
 	 *  that use certain material expressions, and can be used to limit shader generation to only materials that have
 	 *  use that material expression
 	 */
-	ENGINE_API virtual void GetShaderTags(TArray<FName>& ShaderTagsOut) {}
+	virtual void GetShaderTags(TArray<FName>& ShaderTagsOut) {}
 
-	ENGINE_API virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() { return nullptr; }
+	virtual TSharedPtr<class SGraphNodeMaterialBase> CreateCustomGraphNodeWidget() { return nullptr; }
 #endif // WITH_EDITOR
 
 	/**
@@ -328,14 +328,14 @@ class UMaterialExpression : public UObject
 	/**
 	 * Returns the output at specified index is valid
 	 */
-	ENGINE_API FExpressionOutput* GetOutput(int32 OutputIndex) { return Outputs.IsValidIndex(OutputIndex) ? &Outputs[OutputIndex] : nullptr; }
+	FExpressionOutput* GetOutput(int32 OutputIndex) { return Outputs.IsValidIndex(OutputIndex) ? &Outputs[OutputIndex] : nullptr; }
 
 	/**
 	 * Returns the input at index InputIndex if valid, nullptr otherwise.
 	 * Note: Implementations are required to return nullptr for invalid input indices.
 	 */
 	ENGINE_API virtual FExpressionInput* GetInput(int32 InputIndex);
-	ENGINE_API const FExpressionInput* GetInput(int32 InputIndex) const { return const_cast<UMaterialExpression*>(this)->GetInput(InputIndex); }
+	const FExpressionInput* GetInput(int32 InputIndex) const { return const_cast<UMaterialExpression*>(this)->GetInput(InputIndex); }
 
 	UE_DEPRECATED(5.5, "Use FExpressionInputIterator instead or GetInput() directly.")
 	ENGINE_API virtual TArrayView<FExpressionInput*> GetInputsView();
@@ -352,14 +352,14 @@ class UMaterialExpression : public UObject
 	UE_DEPRECATED(5.6, "Use EMaterialValueType GetOutputValueType(...) instead")
 	ENGINE_API virtual uint32 GetOutputType(int32 OutputIndex);
 	
-	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex)
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return static_cast<EMaterialValueType>(GetInputType(InputIndex));
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
-	ENGINE_API virtual EMaterialValueType GetOutputValueType(int32 OutputIndex)
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return static_cast<EMaterialValueType>(GetOutputType(OutputIndex));

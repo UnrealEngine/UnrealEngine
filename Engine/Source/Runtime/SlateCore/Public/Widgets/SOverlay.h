@@ -12,6 +12,8 @@
 #include "Layout/Children.h"
 #include "Widgets/SPanel.h"
 
+#define UE_API SLATECORE_API
+
 class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
@@ -37,7 +39,7 @@ class SOverlay : public SPanel
 public:	
 
 	/** A slot that support alignment of content and padding and z-order */
-	class SLATECORE_API FOverlaySlot : public TBasicLayoutWidgetSlot<FOverlaySlot>
+	class FOverlaySlot : public TBasicLayoutWidgetSlot<FOverlaySlot>
 	{
 	public:
 		FOverlaySlot(int32 InZOrder)
@@ -49,14 +51,14 @@ public:
 			SLATE_ARGUMENT(TOptional<int32>, ZOrder)
 		SLATE_SLOT_END_ARGS()
 
-		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
+		UE_API void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
 
 		int32 GetZOrder() const
 		{
 			return ZOrder;
 		}
 
-		void SetZOrder(int32 InOrder);
+		UE_API void SetZOrder(int32 InOrder);
 
 	private:
 		/**
@@ -130,3 +132,5 @@ protected:
 	/** The SOverlay's slots; each slot contains a child widget. */
 	TPanelChildren<FOverlaySlot> Children;
 };
+
+#undef UE_API

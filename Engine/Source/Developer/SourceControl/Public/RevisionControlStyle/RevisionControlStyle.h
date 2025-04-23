@@ -10,24 +10,24 @@
  * The style manager that is used to access the currently active revision control style.
  * Use FRevisionControlStyleManager::Get() to access and use any revision control icons/styles
  */
-class SOURCECONTROL_API FRevisionControlStyleManager
+class FRevisionControlStyleManager
 {
 public:
 
 	/** reloads textures used by slate renderer */
-	static void ReloadTextures();
+	static SOURCECONTROL_API void ReloadTextures();
 
 	/** @return The current revision control style being used */
-	static const ISlateStyle& Get();
+	static SOURCECONTROL_API const ISlateStyle& Get();
 
 	/** @return The name of the current revision control style being used */
-	static FName GetStyleSetName();
+	static SOURCECONTROL_API FName GetStyleSetName();
 
 	/** Set the active revision control style to the input style name */
-	static void SetActiveRevisionControlStyle(FName InNewActiveRevisionControlStyleName);
+	static SOURCECONTROL_API void SetActiveRevisionControlStyle(FName InNewActiveRevisionControlStyleName);
 
 	/** Set the active revision control style to the default style */
-	static void ResetToDefaultRevisionControlStyle();
+	static SOURCECONTROL_API void ResetToDefaultRevisionControlStyle();
 
 private:
 

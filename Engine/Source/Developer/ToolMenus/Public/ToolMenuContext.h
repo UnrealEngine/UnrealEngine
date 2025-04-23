@@ -7,20 +7,22 @@
 
 #include "ToolMenuContext.generated.h"
 
+#define UE_API TOOLMENUS_API
+
 struct FUIAction;
 class FUICommandInfo;
 class FUICommandList;
 class FTabManager;
 class FExtender;
 
-UCLASS(BlueprintType, Abstract)
-class TOOLMENUS_API UToolMenuContextBase : public UObject
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class UToolMenuContextBase : public UObject
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class TOOLMENUS_API USlateTabManagerContext : public UToolMenuContextBase
+UCLASS(MinimalAPI)
+class USlateTabManagerContext : public UToolMenuContextBase
 {
 	GENERATED_BODY()
 public:
@@ -29,7 +31,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct TOOLMENUS_API FToolMenuContext
+struct FToolMenuContext
 {
 	GENERATED_BODY()
 public:
@@ -38,9 +40,9 @@ public:
 	using FContextCleanup = TFunction<void()>;
 
 	FToolMenuContext() = default;
-	FToolMenuContext(UObject* InContext);
-	FToolMenuContext(UObject* InContext, FContextObjectCleanup&& InCleanup);
-	FToolMenuContext(TSharedPtr<FUICommandList> InCommandList, TSharedPtr<FExtender> InExtender = TSharedPtr<FExtender>(), UObject* InContext = nullptr);
+	UE_API FToolMenuContext(UObject* InContext);
+	UE_API FToolMenuContext(UObject* InContext, FContextObjectCleanup&& InCleanup);
+	UE_API FToolMenuContext(TSharedPtr<FUICommandList> InCommandList, TSharedPtr<FExtender> InExtender = TSharedPtr<FExtender>(), UObject* InContext = nullptr);
 
 	template <typename TContextType>
 	TContextType* FindContext() const
@@ -63,24 +65,24 @@ public:
 		return FindContext<TContextType>();
 	}
 
-	UObject* FindByClass(UClass* InClass) const;
+	UE_API UObject* FindByClass(UClass* InClass) const;
 
-	void AppendCommandList(const TSharedRef<FUICommandList>& InCommandList);
-	void AppendCommandList(const TSharedPtr<FUICommandList>& InCommandList);
-	const FUIAction* GetActionForCommand(TSharedPtr<const FUICommandInfo> Command, TSharedPtr<const FUICommandList>& OutCommandList) const;
-	const FUIAction* GetActionForCommand(TSharedPtr<const FUICommandInfo> Command) const;
+	UE_API void AppendCommandList(const TSharedRef<FUICommandList>& InCommandList);
+	UE_API void AppendCommandList(const TSharedPtr<FUICommandList>& InCommandList);
+	UE_API const FUIAction* GetActionForCommand(TSharedPtr<const FUICommandInfo> Command, TSharedPtr<const FUICommandList>& OutCommandList) const;
+	UE_API const FUIAction* GetActionForCommand(TSharedPtr<const FUICommandInfo> Command) const;
 
-	void AddExtender(const TSharedPtr<FExtender>& InExtender);
-	TSharedPtr<FExtender> GetAllExtenders() const;
-	void ResetExtenders();
+	UE_API void AddExtender(const TSharedPtr<FExtender>& InExtender);
+	UE_API TSharedPtr<FExtender> GetAllExtenders() const;
+	UE_API void ResetExtenders();
 
-	void AppendObjects(const TArray<UObject*>& InObjects);
-	void AddObject(UObject* InObject);
-	void AddObject(UObject* InObject, FContextObjectCleanup&& InCleanup);
+	UE_API void AppendObjects(const TArray<UObject*>& InObjects);
+	UE_API void AddObject(UObject* InObject);
+	UE_API void AddObject(UObject* InObject, FContextObjectCleanup&& InCleanup);
 
-	void AddCleanup(FContextCleanup&& InCleanup);
+	UE_API void AddCleanup(FContextCleanup&& InCleanup);
 
-	void CleanupObjects();
+	UE_API void CleanupObjects();
 
 	friend class UToolMenus;
 	friend class UToolMenu;
@@ -92,7 +94,7 @@ public:
 
 private:
 
-	void Empty();
+	UE_API void Empty();
 
 	bool bIsEditing = false;
 
@@ -109,3 +111,5 @@ private:
 
 	TArray<TSharedPtr<FExtender>> Extenders;
 };
+
+#undef UE_API

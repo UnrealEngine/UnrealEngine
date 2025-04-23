@@ -230,7 +230,7 @@ public:
 		/** The view associated with the connection and its sub-connections that objects are filtered for. */
 		UE::Net::FReplicationView View;
 	};
-	IRISCORE_API virtual FString PrintDebugInfoForObject(const FDebugInfoParams& Params, uint32 ObjectIndex) const { return Params.FilterName.ToString(); };
+	virtual FString PrintDebugInfoForObject(const FDebugInfoParams& Params, uint32 ObjectIndex) const { return Params.FilterName.ToString(); };
 
 protected:
 	IRISCORE_API UNetObjectFilter();

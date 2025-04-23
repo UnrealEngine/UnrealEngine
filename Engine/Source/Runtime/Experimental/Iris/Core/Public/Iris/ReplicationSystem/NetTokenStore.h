@@ -170,7 +170,7 @@ protected:
 	IRISCORE_API FNetToken GetNetTokenFromKey(FNetTokenStoreKey) const;
 
 	// Allocate next TokenStoreKey
-	IRISCORE_API FNetTokenDataStore::FNetTokenStoreKey GetNextNetTokenStoreKey();
+	FNetTokenDataStore::FNetTokenStoreKey GetNextNetTokenStoreKey();
 
 protected:
 	// Maps from FNetTokenStoreKey (index) to NetToken, this typically is the locally assigned NetToken, but can be overridden if we receive a token from the authority.

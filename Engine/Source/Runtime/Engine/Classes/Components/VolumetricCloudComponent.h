@@ -185,7 +185,7 @@ class UVolumetricCloudComponent : public USceneComponent
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetMaterial(UMaterialInterface* NewValue);
 
-	ENGINE_API UMaterialInterface* GetMaterial() const { return MaterialLifetimePtr.Get(); }
+	UMaterialInterface* GetMaterial() const { return MaterialLifetimePtr.Get(); }
 
 	// Deprecated functions but still valid because they forward data correctly.
 	UE_DEPRECATED(5.0, "This function has been replaced by SetReflectionViewSampleCountScale.")

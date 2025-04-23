@@ -286,9 +286,9 @@ namespace Chaos::Softs
 		CHAOS_API void ApplyCG(ParticleType& Particles, const T Dt);
 
 		/* Adds external acceleration, e.g. gravity (0,0,-980) cm/s^2 */
-		CHAOS_API void AddExternalAcceleration(const TVec3<T>& Acceleration) { ExternalAcceleration += Acceleration; };
+		void AddExternalAcceleration(const TVec3<T>& Acceleration) { ExternalAcceleration += Acceleration; };
 
-		CHAOS_API void ResetExternalAcceleration() { ExternalAcceleration = TVec3<T>((T)0.); };
+		void ResetExternalAcceleration() { ExternalAcceleration = TVec3<T>((T)0.); };
 
 	private:
 

@@ -902,13 +902,13 @@ protected:
 	ENGINE_API void NotifySubsystemsVirtualizedSoundDeleting(FActiveSound& ActiveSound) const;
 
 	UE_DEPRECATED(5.5, "NotifyAddActiveSound is deprecated. Use NotifySubsystemsActiveSoundCreated instead.")
-	ENGINE_API void NotifyAddActiveSound(FActiveSound& ActiveSound) const
+	void NotifyAddActiveSound(FActiveSound& ActiveSound) const
 	{
 		NotifySubsystemsActiveSoundCreated(ActiveSound);
 	}
 
 	UE_DEPRECATED(5.5, "NotifyPendingDeleteInternal is deprecated. Use NotifySubsystemsActiveSoundDeleting and/or NotifySubsystemsVirtualizedSoundDeleting instead.")
-	ENGINE_API void NotifyPendingDeleteInternal(FActiveSound& ActiveSound) const
+	void NotifyPendingDeleteInternal(FActiveSound& ActiveSound) const
 	{
 		NotifySubsystemsActiveSoundDeleting(ActiveSound);
 	}

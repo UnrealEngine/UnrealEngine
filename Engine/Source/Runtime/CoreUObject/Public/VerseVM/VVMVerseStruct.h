@@ -22,29 +22,29 @@ struct VClass;
 struct VShape;
 } // namespace Verse
 
-UCLASS()
-class COREUOBJECT_API UVerseStruct : public UScriptStruct
+UCLASS(MinimalAPI)
+class UVerseStruct : public UScriptStruct
 {
 	GENERATED_BODY()
 
-	virtual void Serialize(FArchive& Ar) override;
+	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
 
 	/** Creates the field/property links and gets structure ready for use at runtime */
-	virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	COREUOBJECT_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
-	virtual uint32 GetStructTypeHash(const void* Src) const override;
+	COREUOBJECT_API virtual uint32 GetStructTypeHash(const void* Src) const override;
 
 public:
 	UVerseStruct() = default;
-	explicit UVerseStruct(
+	COREUOBJECT_API explicit UVerseStruct(
 		const FObjectInitializer& ObjectInitializer,
 		UScriptStruct* InSuperStruct,
 		ICppStructOps* InCppStructOps = nullptr,
 		EStructFlags InStructFlags = STRUCT_NoFlags,
 		SIZE_T ExplicitSize = 0,
 		SIZE_T ExplicitAlignment = 0);
-	explicit UVerseStruct(const FObjectInitializer& ObjectInitializer);
+	COREUOBJECT_API explicit UVerseStruct(const FObjectInitializer& ObjectInitializer);
 
 	/** EVerseClassFlags */
 	UPROPERTY()
@@ -80,8 +80,8 @@ public:
 	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	void AssembleReferenceTokenStream(bool bForce = false);
+	static COREUOBJECT_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	COREUOBJECT_API void AssembleReferenceTokenStream(bool bForce = false);
 
 	UPROPERTY()
 	Verse::TWriteBarrier<Verse::VClass> Class;
@@ -92,11 +92,11 @@ public:
 	UE::GC::FSchemaOwner ReferenceSchema;
 #endif
 
-	virtual FString GetAuthoredNameForField(const FField* Field) const override;
+	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
 
-	void InvokeDefaultFactoryFunction(uint8* InStructData) const;
+	COREUOBJECT_API void InvokeDefaultFactoryFunction(uint8* InStructData) const;
 
-	void SetNativeBound();
+	COREUOBJECT_API void SetNativeBound();
 
 private:
 #if WITH_EDITORONLY_DATA

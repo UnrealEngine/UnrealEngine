@@ -5,6 +5,8 @@
 #include "Logging/TokenizedMessage.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API COREUOBJECT_API
+
 namespace UE::DataValidation
 {
 
@@ -15,7 +17,7 @@ namespace UE::DataValidation
  * fixes which perform extra actions on top of a base fixer.
  * These layers are provided within the DataValidation plugin. See DataValidationFixers.h.
  */
-struct COREUOBJECT_API IFixer : TSharedFromThis<IFixer>
+struct IFixer : TSharedFromThis<IFixer>
 {
 	virtual ~IFixer() = default;
 
@@ -38,8 +40,9 @@ struct COREUOBJECT_API IFixer : TSharedFromThis<IFixer>
 	 * Creates an FFixToken out of the fix and a given label.
 	 * This should generally be preferred over the lower level FFixToken::Create.
 	 */
-	TSharedRef<FFixToken> CreateToken(const FText& Label);
+	UE_API TSharedRef<FFixToken> CreateToken(const FText& Label);
 };
 
 }
 
+#undef UE_API

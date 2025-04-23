@@ -7,6 +7,8 @@
 #include "UObject/Object.h"
 #include "ProjectPackagingSettings.generated.h"
 
+#define UE_API DEVELOPERTOOLSETTINGS_API
+
 struct FTargetInfo;
 
 /**
@@ -173,8 +175,8 @@ struct FProjectBuildSettings
 /**
  * Implements the Editor's user settings.
  */
-UCLASS(config=Game, defaultconfig)
-class DEVELOPERTOOLSETTINGS_API UProjectPackagingSettings
+UCLASS(MinimalAPI, config=Game, defaultconfig)
+class UProjectPackagingSettings
 	: public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -205,7 +207,7 @@ public:
 	/**
 	 * Static array of information about each configuration
 	 */
-	static const FConfigurationInfo ConfigurationInfo[(int)EProjectPackagingBuildConfigurations::PPBC_MAX];
+	static UE_API const FConfigurationInfo ConfigurationInfo[(int)EProjectPackagingBuildConfigurations::PPBC_MAX];
 
 	/** Specifies whether to build the game executable during packaging. */
 	UPROPERTY(config, EditAnywhere, Category=Project)
@@ -665,10 +667,10 @@ public:
 
 	// UObject Interface
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent ) override;
-	virtual bool CanEditChange( const FProperty* InProperty ) const override;
+	UE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent ) override;
+	UE_API virtual bool CanEditChange( const FProperty* InProperty ) const override;
 
 	/** Adds the given Blueprint asset to the exclusive nativization list. */
 	UE_DEPRECATED(5.0, "Blueprint Nativization has been removed as a supported feature. This API will eventually be removed.")
@@ -684,10 +686,10 @@ public:
 #endif
 
 	/** Gets a list of all valid packaging configurations for the current project */
-	static TArray<EProjectPackagingBuildConfigurations> GetValidPackageConfigurations();
+	static UE_API TArray<EProjectPackagingBuildConfigurations> GetValidPackageConfigurations();
 
 	/** Gets the current build target, checking that it's valid, and the default build target if it is not */
-	const FTargetInfo* GetBuildTargetInfo() const;
+	UE_API const FTargetInfo* GetBuildTargetInfo() const;
 
 	/** For non-default object instances, this will LoadConfig for a specific platform,*/
 	void LoadSettingsForPlatform(FString PlatformName)
@@ -713,5 +715,7 @@ public:
 
 private:
 	/** Fix up cooking paths after they've been edited or laoded */
-	void FixCookingPaths();
+	UE_API void FixCookingPaths();
 };
+
+#undef UE_API

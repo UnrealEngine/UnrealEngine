@@ -6,13 +6,15 @@
 #include "WorldPartition/RuntimeHashSet/RuntimePartition.h"
 #include "RuntimePartitionLHGrid.generated.h"
 
+#define UE_API ENGINE_API
+
 namespace UE::Private::WorldPartition
 {
 	struct FStreamingDescriptor;
 };
 
-UCLASS()
-class ENGINE_API URuntimePartitionLHGrid : public URuntimePartition
+UCLASS(MinimalAPI)
+class URuntimePartitionLHGrid : public URuntimePartition
 {
 	GENERATED_BODY()
 
@@ -23,21 +25,21 @@ class ENGINE_API URuntimePartitionLHGrid : public URuntimePartition
 public:
 #if WITH_EDITOR
 	//~ Begin UObject Interface.
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End UObject Interface.
 
 	//~ Begin URuntimePartition interface
 	virtual bool SupportsHLODs() const override { return true; }
-	virtual void InitHLODRuntimePartitionFrom(const URuntimePartition* InRuntimePartition, int32 InHLODIndex) override;
-	virtual void UpdateHLODRuntimePartitionFrom(const URuntimePartition* InRuntimePartition) override;
-	virtual void SetDefaultValues() override;
+	UE_API virtual void InitHLODRuntimePartitionFrom(const URuntimePartition* InRuntimePartition, int32 InHLODIndex) override;
+	UE_API virtual void UpdateHLODRuntimePartitionFrom(const URuntimePartition* InRuntimePartition) override;
+	UE_API virtual void SetDefaultValues() override;
 #endif
-	virtual bool IsValidPartitionTokens(const TArray<FName>& InPartitionTokens) const override;
+	UE_API virtual bool IsValidPartitionTokens(const TArray<FName>& InPartitionTokens) const override;
 #if WITH_EDITOR
-	virtual bool GenerateStreaming(const FGenerateStreamingParams& InParams, FGenerateStreamingResult& OutResult) override;
-	virtual FArchive& AppendCellGuid(FArchive& InAr) override;
+	UE_API virtual bool GenerateStreaming(const FGenerateStreamingParams& InParams, FGenerateStreamingResult& OutResult) override;
+	UE_API virtual FArchive& AppendCellGuid(FArchive& InAr) override;
 	//~ End URuntimePartition interface
 
 	uint32 GetCellSize() const
@@ -65,3 +67,5 @@ private:
 	TUniquePtr<FWorldGridPreviewer> WorldGridPreviewer;
 #endif
 };
+
+#undef UE_API

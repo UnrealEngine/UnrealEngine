@@ -255,11 +255,11 @@ public:
 
 	/** Returns whether this Controller is a PlayerController.  */
 	UFUNCTION(BlueprintCallable, Category=Pawn)
-	ENGINE_API bool IsPlayerController() const;
+	bool IsPlayerController() const;
 
 	/** Returns whether this Controller is a locally controlled PlayerController.  */
 	UFUNCTION(BlueprintCallable, Category=Pawn)
-	ENGINE_API bool IsLocalPlayerController() const;
+	bool IsLocalPlayerController() const;
 
 	/** Returns whether this Controller is a local controller.	 */
 	UFUNCTION(BlueprintCallable, Category=Pawn)

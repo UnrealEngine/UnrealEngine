@@ -15,6 +15,8 @@
 #include "BodyInstanceCore.h"
 #include "BodyInstance.generated.h"
 
+#define UE_API ENGINE_API
+
 class UBodySetup;
 class UPhysicalMaterial;
 class UPhysicalMaterialMask;
@@ -798,9 +800,9 @@ public:
 	ENGINE_API void TermBody(bool bNeverDeferRelease = false);
 
 	// Contains the payload necessary for FBodyInstance::AsyncTermBody to release the body's resources asynchronously (outside of game thread).
-	struct ENGINE_API FAsyncTermBodyPayload
+	struct FAsyncTermBodyPayload
 	{
-		FAsyncTermBodyPayload();
+		UE_API FAsyncTermBodyPayload();
 		FPhysicsActorHandle GetPhysicsActor() const { return ActorHandle; }
 
 	private:
@@ -941,7 +943,7 @@ public:
 	/** Makes sure the current kinematic state matches the simulate flag */
 	ENGINE_API void UpdateInstanceSimulatePhysics();
 	/** Returns true if this body is simulating, false if it is fixed (kinematic) */
-	ENGINE_API bool IsInstanceSimulatingPhysics() const;
+	bool IsInstanceSimulatingPhysics() const;
 	/** Returns whether this body is awake */
 	ENGINE_API bool IsInstanceAwake() const;
 	/** Wake this body */
@@ -992,7 +994,7 @@ public:
 	ENGINE_API float GetMaxAngularVelocityInRadians() const;
 
 	/** Are we overriding the MaxDepenetrationVelocity. See SetMaxDepenetrationVelocity */
-	ENGINE_API bool GetOverrideMaxDepenetrationVelocity() const { return bOverrideMaxDepenetrationVelocity; }
+	bool GetOverrideMaxDepenetrationVelocity() const { return bOverrideMaxDepenetrationVelocity; }
 
 	/** Enable/Disable override of MaxDepenetrationVelocity */
 	ENGINE_API void SetOverrideMaxDepenetrationVelocity(bool bInEnabled);
@@ -1006,7 +1008,7 @@ public:
 	ENGINE_API void SetMaxDepenetrationVelocity(float MaxVelocity);
 
 	/** The maximum velocity at which initally-overlapping bodies will separate. Does not affect normal contact resolution. */
-	ENGINE_API float GetMaxDepenetrationVelocity() const { return MaxDepenetrationVelocity; }
+	float GetMaxDepenetrationVelocity() const { return MaxDepenetrationVelocity; }
 
 	/** Set whether we should get a notification about physics collisions */
 	ENGINE_API void SetInstanceNotifyRBCollision(bool bNewNotifyCollision);
@@ -1153,7 +1155,7 @@ public:
 	ENGINE_API FVector GetUnrealWorldVelocityAtPoint_AssumesLocked(const FVector& Point) const;
 
 	/** Get physical material override for this body */
-	ENGINE_API UPhysicalMaterial* GetPhysMaterialOverride() const { return PhysMaterialOverride; }
+	UPhysicalMaterial* GetPhysMaterialOverride() const { return PhysMaterialOverride; }
 
 	/** Set physical material override for this body */
 	ENGINE_API void SetPhysMaterialOverride(class UPhysicalMaterial* NewPhysMaterial);
@@ -1329,8 +1331,8 @@ public:
 	 *  @param  TraceComplex    Trace against complex or simple geometry (Defaults simple)
 	 *  @return true if any of the bodies passed in overlap with this
 	 */
-	ENGINE_API bool OverlapTestForBodies(const FVector& Position, const FQuat& Rotation, const TArray<FBodyInstance*>& Bodies, bool bTraceComplex = false) const;
-	ENGINE_API bool OverlapTestForBody(const FVector& Position, const FQuat& Rotation, FBodyInstance* Body, bool bTraceComplex = false) const;
+	bool OverlapTestForBodies(const FVector& Position, const FQuat& Rotation, const TArray<FBodyInstance*>& Bodies, bool bTraceComplex = false) const;
+	bool OverlapTestForBody(const FVector& Position, const FQuat& Rotation, FBodyInstance* Body, bool bTraceComplex = false) const;
 
 	/**
 	 *  Determines the set of components that this body instance would overlap with at the supplied location/rotation
@@ -1537,3 +1539,5 @@ FORCEINLINE_DEBUGGABLE bool FBodyInstance::IsInstanceSimulatingPhysics() const
 {
 	return ShouldInstanceSimulatingPhysics() && IsValidBodyInstance();
 }
+
+#undef UE_API

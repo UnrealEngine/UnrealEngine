@@ -11,11 +11,11 @@ class UExternalDataLayerAsset;
 /**
  * Pushes a copy of the existing context and overrides the current External Data Layer Asset.
  */
-class ENGINE_API FScopedActorEditorContextSetExternalDataLayerAsset
+class FScopedActorEditorContextSetExternalDataLayerAsset
 {
 public:
-	FScopedActorEditorContextSetExternalDataLayerAsset(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	~FScopedActorEditorContextSetExternalDataLayerAsset();
+	ENGINE_API FScopedActorEditorContextSetExternalDataLayerAsset(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	ENGINE_API ~FScopedActorEditorContextSetExternalDataLayerAsset();
 };
 
 #endif

@@ -7,13 +7,15 @@
 
 #include "TrajectoryTypes.generated.h"
 
+#define UE_API ENGINE_API
+
 struct FAnimInstanceProxy;
 
 /**
  * A trajectory sample of conformed of a location, orientation, and time. *Scale is disregarded*.
  */
 USTRUCT(BlueprintType, Category="Trajectory")
-struct ENGINE_API FTransformTrajectorySample
+struct FTransformTrajectorySample
 {
 	GENERATED_BODY()
 
@@ -26,8 +28,8 @@ struct ENGINE_API FTransformTrajectorySample
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trajectory")
 	float TimeInSeconds = 0.f;
 
-	FTransformTrajectorySample Lerp(const FTransformTrajectorySample& Other, float Alpha) const;
-	void SetTransform(const FTransform& Transform);
+	UE_API FTransformTrajectorySample Lerp(const FTransformTrajectorySample& Other, float Alpha) const;
+	UE_API void SetTransform(const FTransform& Transform);
 	FTransform GetTransform() const { return FTransform(Facing, Position); }
 };
 ENGINE_API FArchive& operator<<(FArchive& Ar, FTransformTrajectorySample& Sample);
@@ -41,7 +43,7 @@ ENGINE_API FArchive& operator<<(FArchive& Ar, FTransformTrajectorySample& Sample
  * - Predicted samples have a time of > 0. Zero or more can be present.
  */
 USTRUCT(BlueprintType, Category = "Trajectory")
-struct ENGINE_API FTransformTrajectory
+struct FTransformTrajectory
 {
 	GENERATED_BODY()
 	
@@ -49,7 +51,7 @@ struct ENGINE_API FTransformTrajectory
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trajectory")
 	TArray<FTransformTrajectorySample> Samples;
 
-	FTransformTrajectorySample GetSampleAtTime(float Time, bool bExtrapolate = false) const;
+	UE_API FTransformTrajectorySample GetSampleAtTime(float Time, bool bExtrapolate = false) const;
 };
 ENGINE_API FArchive& operator<<(FArchive& Ar, FTransformTrajectory& Trajectory);
 
@@ -71,3 +73,5 @@ public:
 	ENGINE_API static void DebugDrawTrajectory(const FTransformTrajectory& Trajectory, const UObject* Owner, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const float DebugThickness = 0.f, float HeightOffset = 0.f);
 #endif
 };
+
+#undef UE_API

@@ -48,7 +48,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	ENGINE_API void InitializeFromStaticMeshComponent(const UStaticMeshComponent*);
 
 	UE_DEPRECATED(5.5, "Use InitializeFromStaticMeshComponent instead.")
-	ENGINE_API void InitializeFrom(const UStaticMeshComponent* InComponent) { InitializeFromStaticMeshComponent(InComponent); }
+	void InitializeFrom(const UStaticMeshComponent* InComponent) { InitializeFromStaticMeshComponent(InComponent); }
 
 	FORCEINLINE bool IsReverseCulling() const { return bReverseCulling; }
 	FORCEINLINE bool IsDisallowNanite() const { return bDisallowNanite; }

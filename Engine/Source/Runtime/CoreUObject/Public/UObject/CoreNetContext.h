@@ -4,6 +4,8 @@
 
 #include "Containers/Array.h"
 
+#define UE_API COREUOBJECT_API
+
 class UFunction;
 
 namespace UE::Net::Private
@@ -40,13 +42,15 @@ namespace UE::Net::Private
 
 	// Used internally to indicate whether a ProcessEvent call within the scope is due
 	// to sending or receiving a "Remote"-specified UFUNCTION as an RPC.
-	class COREUOBJECT_API FScopedRemoteRPCMode
+	class FScopedRemoteRPCMode
 	{
 	public:
-		explicit FScopedRemoteRPCMode(const UFunction* Function, ERemoteFunctionMode Mode);
-		~FScopedRemoteRPCMode();
+		UE_API explicit FScopedRemoteRPCMode(const UFunction* Function, ERemoteFunctionMode Mode);
+		UE_API ~FScopedRemoteRPCMode();
 
 	private:
 		bool bAddToStack = false;
 	};
 }
+
+#undef UE_API

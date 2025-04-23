@@ -455,7 +455,7 @@ class TMallocBinnedCommon : public FMallocBinnedCommonBase
 	};
 
 public:
-	CORE_API virtual void GetAllocatorStats(FGenericMemoryStats& OutStats) override
+	virtual void GetAllocatorStats(FGenericMemoryStats& OutStats) override
 	{
 #if UE_MBC_ALLOCATOR_STATS
 		GetAllocatorStatsInternal(OutStats, GetTotalAllocatedSmallPoolMemory());
@@ -741,7 +741,7 @@ protected:
 		return RegisteredFreeBlockLists;
 	}
 
-	CORE_API virtual void SetupTLSCachesOnCurrentThread() override
+	virtual void SetupTLSCachesOnCurrentThread() override
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_SetupTLSCachesOnCurrentThread);
 
@@ -757,7 +757,7 @@ protected:
 		FPerThreadFreeBlockLists::SetTLS();
 	}
 
-	CORE_API virtual void ClearAndDisableTLSCachesOnCurrentThread() override
+	virtual void ClearAndDisableTLSCachesOnCurrentThread() override
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_ClearTLSCachesOnCurrentThread);
 
@@ -770,7 +770,7 @@ protected:
 		FPerThreadFreeBlockLists::ClearTLS();
 	}
 
-	CORE_API virtual void MarkTLSCachesAsUsedOnCurrentThread() override
+	virtual void MarkTLSCachesAsUsedOnCurrentThread() override
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_MarkTLSCachesAsUsedOnCurrentThread);
 
@@ -782,7 +782,7 @@ protected:
 		FPerThreadFreeBlockLists::LockTLS();
 	}
 
-	CORE_API virtual void MarkTLSCachesAsUnusedOnCurrentThread() override
+	virtual void MarkTLSCachesAsUnusedOnCurrentThread() override
 	{
 		//NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned_MarkTLSCachesAsUnusedOnCurrentThread);
 

@@ -8,6 +8,8 @@
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 
+#define UE_API ENGINE_API
+
 // forwards
 class UQuartzSubsystem;
 class UQuartzClockHandle;
@@ -38,7 +40,7 @@ namespace Audio
 using namespace Audio::Quartz;
 
 // TODO: comment up why we listen to these interfaces
-class ENGINE_API FQuartzTickableObject
+class FQuartzTickableObject
 	: public FQuartzSubscriberCommandQueue::TConsumerBase<
 		  IMetronomeEventListener
 		, ICommandListener
@@ -47,28 +49,28 @@ class ENGINE_API FQuartzTickableObject
 {
 public:
 	// ctor
-	FQuartzTickableObject();
+	UE_API FQuartzTickableObject();
 
     FQuartzTickableObject(const FQuartzTickableObject& Other) = default;
     FQuartzTickableObject& operator=(const FQuartzTickableObject&) = default;
 
 	// dtor
-	virtual ~FQuartzTickableObject() override;
+	UE_API virtual ~FQuartzTickableObject() override;
 
-	FQuartzTickableObject* Init(UWorld* InWorldPtr);
+	UE_API FQuartzTickableObject* Init(UWorld* InWorldPtr);
 
 	// called by the associated QuartzSubsystem
-	void QuartzTick(float DeltaTime);
+	UE_API void QuartzTick(float DeltaTime);
 
-	bool QuartzIsTickable() const;
+	UE_API bool QuartzIsTickable() const;
 
-	void AddMetronomeBpDelegate(EQuartzCommandQuantization InQuantizationBoundary, const FOnQuartzMetronomeEventBP& OnQuantizationEvent);
+	UE_API void AddMetronomeBpDelegate(EQuartzCommandQuantization InQuantizationBoundary, const FOnQuartzMetronomeEventBP& OnQuantizationEvent);
 
 	bool IsInitialized() const { return QuartzSubscriptionToken.IsSubscribed(); }
 
-	Audio::FQuartzGameThreadSubscriber GetQuartzSubscriber();
+	UE_API Audio::FQuartzGameThreadSubscriber GetQuartzSubscriber();
 
-	int32 AddCommandDelegate(const FOnQuartzCommandEventBP& InDelegate);
+	UE_API int32 AddCommandDelegate(const FOnQuartzCommandEventBP& InDelegate);
 
 	UE_DEPRECATED(5.5, "This should not be called directly, use the ICommandListener interface instead.")
 	void ExecCommand(const Audio::FQuartzQuantizedCommandDelegateData& Data) { OnCommandEvent(Data); }
@@ -80,9 +82,9 @@ public:
 	void ExecCommand(const Audio::FQuartzQueueCommandData& Data) { OnQueueCommandEvent(Data);}
 
 	// required by TQuartzShareableCommandQueue template
-	virtual void OnCommandEvent(const Audio::FQuartzQuantizedCommandDelegateData& Data) override;
-	virtual void OnMetronomeEvent(const Audio::FQuartzMetronomeDelegateData& Data) override;
-	virtual void OnQueueCommandEvent(const Audio::FQuartzQueueCommandData& Data) override;
+	UE_API virtual void OnCommandEvent(const Audio::FQuartzQuantizedCommandDelegateData& Data) override;
+	UE_API virtual void OnMetronomeEvent(const Audio::FQuartzMetronomeDelegateData& Data) override;
+	UE_API virtual void OnQueueCommandEvent(const Audio::FQuartzQueueCommandData& Data) override;
 
 	// virtual interface (ExecCommand will forward the data to derived classes' ProcessCommand() call)
 	virtual void ProcessCommand(const Audio::FQuartzQuantizedCommandDelegateData& Data) {}
@@ -92,10 +94,10 @@ public:
 	const Audio::FQuartzOffset& GetQuartzOffset() const { return NotificationOffset; }
 
 protected:
-	void SetNotificationAnticipationAmountMilliseconds(const double Milliseconds);
-	void SetNotificationAnticipationAmountMusicalDuration(const EQuartzCommandQuantization Duration,  const double Multiplier);
+	UE_API void SetNotificationAnticipationAmountMilliseconds(const double Milliseconds);
+	UE_API void SetNotificationAnticipationAmountMusicalDuration(const EQuartzCommandQuantization Duration,  const double Multiplier);
 
-	void QuartzUnsubscribe();
+	UE_API void QuartzUnsubscribe();
 
 private:
 	struct FMetronomeDelegateGameThreadData
@@ -121,3 +123,4 @@ private:
 	FQuartzSubscriptionToken QuartzSubscriptionToken;
 }; // class FQuartzTickableObject
 
+#undef UE_API

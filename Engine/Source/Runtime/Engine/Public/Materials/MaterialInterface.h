@@ -1090,7 +1090,7 @@ public:
 
 #if WITH_EDITOR
 	virtual void CacheGivenTypesForCooking(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type QualityLevel, const TArray<const FVertexFactoryType*>& VFTypes, const TArray<const FShaderPipelineType*> PipelineTypes, const TArray<const FShaderType*>& ShaderTypes) {}
-	ENGINE_API virtual void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const {}
+	virtual void AppendCompileStateDebugInfo(FStringBuilderBase& OutDebugInfo) const {}
 #endif
 
 	/** @brief Checks to see if this material has all its shaders cached.
@@ -1106,7 +1106,7 @@ public:
 	virtual bool IsComplete() const { return true; }
 
 #if WITH_EDITOR
-	ENGINE_API virtual bool IsCompiling() const { return false; };
+	virtual bool IsCompiling() const { return false; };
 #else
 	FORCEINLINE bool IsCompiling() const { return false; }
 #endif

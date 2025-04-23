@@ -208,7 +208,7 @@ class UTextureRenderTarget2D : public UTextureRenderTarget
 	ENGINE_API virtual EPixelFormat GetFormat() const override;
 	ENGINE_API virtual bool IsSRGB() const override;
 	ENGINE_API virtual float GetDisplayGamma() const override;
-	ENGINE_API virtual ETextureClass GetRenderTargetTextureClass() const override { return ETextureClass::TwoD; }
+	virtual ETextureClass GetRenderTargetTextureClass() const override { return ETextureClass::TwoD; }
 	//~ End UTextureRenderTarget Interface
 
 	/**

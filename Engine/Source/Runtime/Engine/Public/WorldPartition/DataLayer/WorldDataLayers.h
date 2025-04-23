@@ -144,7 +144,7 @@ public:
 	ENGINE_API bool IsSubWorldDataLayers() const;
 
 	ENGINE_API bool SupportsExternalPackageDataLayerInstances() const;
-	ENGINE_API bool IsUsingExternalPackageDataLayerInstances() const { return bUseExternalPackageDataLayerInstances; }
+	bool IsUsingExternalPackageDataLayerInstances() const { return bUseExternalPackageDataLayerInstances; }
 	ENGINE_API bool SetUseExternalPackageDataLayerInstances(bool bInNewValue, bool bInInteractiveMode = false);
 
 
@@ -163,10 +163,10 @@ public:
 	ENGINE_API const UDataLayerInstance* GetDataLayerInstanceFromAssetName(const FName& InDataLayerAssetPathName) const;
 
 	UE_DEPRECATED(5.4, "Use ForEachDataLayerInstance() instead.")
-	ENGINE_API void ForEachDataLayer(TFunctionRef<bool(UDataLayerInstance*)> Func) { return ForEachDataLayerInstance(Func); }
+	void ForEachDataLayer(TFunctionRef<bool(UDataLayerInstance*)> Func) { return ForEachDataLayerInstance(Func); }
 
 	UE_DEPRECATED(5.4, "Use ForEachDataLayerInstance() instead.")
-	ENGINE_API void ForEachDataLayer(TFunctionRef<bool(UDataLayerInstance*)> Func) const { return ForEachDataLayerInstance(Func); }
+	void ForEachDataLayer(TFunctionRef<bool(UDataLayerInstance*)> Func) const { return ForEachDataLayerInstance(Func); }
 
 	ENGINE_API void ForEachDataLayerInstance(TFunctionRef<bool(UDataLayerInstance*)> Func);
 	ENGINE_API void ForEachDataLayerInstance(TFunctionRef<bool(UDataLayerInstance*)> Func) const;
@@ -183,7 +183,7 @@ public:
 	const TSet<FName>& GetEffectiveLoadedDataLayerNames() const;
 	UFUNCTION(NetMulticast, Reliable)
 	ENGINE_API void OnDataLayerRuntimeStateChanged(const UDataLayerInstance* InDataLayer, EDataLayerRuntimeState InState);
-	ENGINE_API int32 GetDataLayersStateEpoch() const { return DataLayersStateEpoch; }
+	int32 GetDataLayersStateEpoch() const { return DataLayersStateEpoch; }
 
 	//~ Begin Deprecated
 

@@ -56,7 +56,7 @@ struct FMaterialParameterInfo
 	{
 	}
 
-	ENGINE_API explicit FMaterialParameterInfo(const struct FMemoryImageMaterialParameterInfo& Rhs);
+	explicit FMaterialParameterInfo(const struct FMemoryImageMaterialParameterInfo& Rhs);
 
 	ENGINE_API void AppendString(FString& Out) const;
 	ENGINE_API void Append(FShaderKeyGenerator& KeyGen) const;

@@ -8,6 +8,8 @@
 
 #include "VVMProfilingLibrary.generated.h"
 
+#define UE_API COREUOBJECT_API
+
 USTRUCT()
 struct FProfileLocus
 {
@@ -34,12 +36,14 @@ public:
 DECLARE_MULTICAST_DELEGATE(FVerseBeginProfilingEventHandler);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FVerseEndProfilingEventHandler, const char* /*UserTag*/, double /*TimeInMs*/, const FProfileLocus& /*Locus*/);
 
-class COREUOBJECT_API FVerseProfilingDelegates
+class FVerseProfilingDelegates
 {
 public:
-	static FVerseBeginProfilingEventHandler OnBeginProfilingEvent;
-	static FVerseEndProfilingEventHandler OnEndProfilingEvent;
+	static UE_API FVerseBeginProfilingEventHandler OnBeginProfilingEvent;
+	static UE_API FVerseEndProfilingEventHandler OnEndProfilingEvent;
 
-	static void RaiseBeginProfilingEvent();
-	static void RaiseEndProfilingEvent(const char* UserTag, double TimeInMs, const FProfileLocus& /*Locus*/);
+	static UE_API void RaiseBeginProfilingEvent();
+	static UE_API void RaiseEndProfilingEvent(const char* UserTag, double TimeInMs, const FProfileLocus& /*Locus*/);
 };
+
+#undef UE_API

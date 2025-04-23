@@ -16,6 +16,8 @@
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API IOSTOREUTILITIES_API
+
 class FCbPackage;
 class FCbObject;
 
@@ -33,40 +35,40 @@ namespace Zen {
 /**
  * HTTP protocol implementation of Zen Store client interface
  */
-class IOSTOREUTILITIES_API FZenStoreHttpClient
+class FZenStoreHttpClient
 {
 public:
-	FZenStoreHttpClient();
-	FZenStoreHttpClient(FStringView HostName, uint16 Port);
-	FZenStoreHttpClient(UE::Zen::FServiceSettings&& InSettings);
-	~FZenStoreHttpClient();
+	UE_API FZenStoreHttpClient();
+	UE_API FZenStoreHttpClient(FStringView HostName, uint16 Port);
+	UE_API FZenStoreHttpClient(UE::Zen::FServiceSettings&& InSettings);
+	UE_API ~FZenStoreHttpClient();
 
-	bool TryCreateProject(FStringView InProjectId, FStringView InParentProjectId, FStringView InOplogId, FStringView ServerRoot, 
+	UE_API bool TryCreateProject(FStringView InProjectId, FStringView InParentProjectId, FStringView InOplogId, FStringView ServerRoot, 
 					FStringView EngineRoot, FStringView ProjectRoot,
 					FStringView ProjectFilePath);
-	bool TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath);
-	bool TryDeleteOplog(FStringView InProjectId, FStringView InOplogId);
+	UE_API bool TryCreateOplog(FStringView InProjectId, FStringView InOplogId, FStringView InOplogLifetimeMarkerPath);
+	UE_API bool TryDeleteOplog(FStringView InProjectId, FStringView InOplogId);
 
-	void InitializeReadOnly(FStringView InProjectId, FStringView InOplogId);
+	UE_API void InitializeReadOnly(FStringView InProjectId, FStringView InOplogId);
 
-	bool IsConnected() const;
+	UE_API bool IsConnected() const;
 
-	void StartBuildPass();
-	TIoStatusOr<uint64> EndBuildPass(FCbPackage OpEntry);
+	UE_API void StartBuildPass();
+	UE_API TIoStatusOr<uint64> EndBuildPass(FCbPackage OpEntry);
 
-	TIoStatusOr<uint64> AppendOp(FCbPackage OpEntry);
+	UE_API TIoStatusOr<uint64> AppendOp(FCbPackage OpEntry);
 
-	TIoStatusOr<uint64> GetChunkSize(const FIoChunkId& Id);
-	TIoStatusOr<FIoBuffer> ReadChunk(const FIoChunkId& Id, uint64 Offset = 0, uint64 Size = ~0ull);
-	TIoStatusOr<FIoBuffer> ReadChunk(const FIoHash& RawHash, uint64 Offset = 0, uint64 Size = ~0ull);
+	UE_API TIoStatusOr<uint64> GetChunkSize(const FIoChunkId& Id);
+	UE_API TIoStatusOr<FIoBuffer> ReadChunk(const FIoChunkId& Id, uint64 Offset = 0, uint64 Size = ~0ull);
+	UE_API TIoStatusOr<FIoBuffer> ReadChunk(const FIoHash& RawHash, uint64 Offset = 0, uint64 Size = ~0ull);
 	// TODO: Expand API to add partial chunk requests and ModTag field
-	UE_INTERNAL void ReadChunks(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
-	UE_INTERNAL void ReadChunks(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
-	UE_INTERNAL void ReadChunksAsync(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
-	UE_INTERNAL void ReadChunksAsync(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
+	UE_API UE_INTERNAL void ReadChunks(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
+	UE_API UE_INTERNAL void ReadChunks(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
+	UE_API UE_INTERNAL void ReadChunksAsync(TConstArrayView<FIoChunkId> Ids, TUniqueFunction<void(const FIoChunkId& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
+	UE_API UE_INTERNAL void ReadChunksAsync(TConstArrayView<FIoHash> RawHashes, TUniqueFunction<void(const FIoHash& RawHash, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
 
 	UE_DEPRECATED(5.6, "Use ReadChunk(FIoHash) instead")
-	TIoStatusOr<FIoBuffer> ReadOpLogAttachment(FStringView Id);
+	UE_API TIoStatusOr<FIoBuffer> ReadOpLogAttachment(FStringView Id);
 
 #if UE_WITH_ZEN
 	const TCHAR* GetHostName() const { return ZenService.GetInstance().GetHostName(); }
@@ -78,30 +80,30 @@ public:
 	uint16 GetPort() const { return 8558; }
 #endif
 
-	TFuture<TIoStatusOr<FCbObject>> GetProjectInfo();
-	TFuture<TIoStatusOr<FCbObject>> GetOplog(bool bTrimByReferencedset = true);
-	TFuture<TIoStatusOr<FCbObject>> GetFiles();
-	TFuture<TIoStatusOr<FCbObject>> GetChunkInfos();
+	UE_API TFuture<TIoStatusOr<FCbObject>> GetProjectInfo();
+	UE_API TFuture<TIoStatusOr<FCbObject>> GetOplog(bool bTrimByReferencedset = true);
+	UE_API TFuture<TIoStatusOr<FCbObject>> GetFiles();
+	UE_API TFuture<TIoStatusOr<FCbObject>> GetChunkInfos();
 
-	static const UTF8CHAR* FindOrAddAttachmentId(FUtf8StringView AttachmentText);
-	static const UTF8CHAR* FindAttachmentId(FUtf8StringView AttachmentText);
+	static UE_API const UTF8CHAR* FindOrAddAttachmentId(FUtf8StringView AttachmentText);
+	static UE_API const UTF8CHAR* FindAttachmentId(FUtf8StringView AttachmentText);
 
 private:
-	TIoStatusOr<FIoBuffer> ReadOpLogUri(FStringBuilderBase& ChunkUri, uint64 Offset = 0, uint64 Size = ~0ull);
-	bool Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType);
-	bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView Obj);
-	bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FMemoryView Payload);
-	void Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, FCbPackage& OutResponse);
-	void RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObject, TUniqueFunction<void(const FCbPackage& Response)>&& ResponseCallback);
-	bool Delete(Zen::FZenHttpRequest& Request, FStringView Uri);
-	bool ShouldRecoverAndRetry(Zen::FZenHttpRequest& Request);
+	UE_API TIoStatusOr<FIoBuffer> ReadOpLogUri(FStringBuilderBase& ChunkUri, uint64 Offset = 0, uint64 Size = ~0ull);
+	UE_API bool Download(Zen::FZenHttpRequest& Request, FStringView Uri, TArray64<uint8>* Buffer, Zen::EContentType AcceptType);
+	UE_API bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FCbObjectView Obj);
+	UE_API bool Post(Zen::FZenHttpRequest& Request, FStringView Uri, FMemoryView Payload);
+	UE_API void Rpc(FAnsiStringView Uri, FCbObject RpcRequestObject, FCbPackage& OutResponse);
+	UE_API void RpcAsync(FAnsiStringView Uri, FCbObject RpcRequestObject, TUniqueFunction<void(const FCbPackage& Response)>&& ResponseCallback);
+	UE_API bool Delete(Zen::FZenHttpRequest& Request, FStringView Uri);
+	UE_API bool ShouldRecoverAndRetry(Zen::FZenHttpRequest& Request);
 
 	template<bool bAsync, typename T>
 	void ReadChunks_Internal(TConstArrayView<T> Requests, TUniqueFunction<void(const T& Id, TIoStatusOr<FIoBuffer> Result)>&& ChunkCallback);
 
-	void InitCommon();
+	UE_API void InitCommon();
 
-	static const uint32 PoolEntryCount;
+	static UE_API const uint32 PoolEntryCount;
 	struct FSaltGenerator
 	{
 		FSaltGenerator();
@@ -137,3 +139,5 @@ private:
 };
 
 }
+
+#undef UE_API

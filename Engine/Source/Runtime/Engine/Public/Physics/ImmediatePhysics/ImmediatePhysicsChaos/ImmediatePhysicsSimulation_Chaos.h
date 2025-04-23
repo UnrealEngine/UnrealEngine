@@ -101,7 +101,7 @@ namespace ImmediatePhysics_Chaos
 			Chaos::FPBDCollisionSolverSettings* CollisionSolverSettings = nullptr,
 			Chaos::FCollisionDetectorSettings* CollisionDetectorSettings = nullptr);
 
-		ENGINE_API void Simulate_AssumesLocked(FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity,
+		void Simulate_AssumesLocked(FReal DeltaTime, FReal MaxStepTime, int32 MaxSubSteps, const FVector& InGravity,
 			Chaos::FPBDJointSolverSettings* JointSolverSettings = nullptr,
 			Chaos::FPBDCollisionSolverSettings* CollisionSolverSettings = nullptr,
 			Chaos::FCollisionDetectorSettings* CollisionDetectorSettings = nullptr)

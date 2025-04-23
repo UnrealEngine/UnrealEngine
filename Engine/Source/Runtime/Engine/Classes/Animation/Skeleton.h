@@ -358,7 +358,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual void PreEditUndo() override;
 	ENGINE_API virtual void PostEditUndo() override;
-	ENGINE_API EAxis::Type GetPreviewForwardAxis() const { return PreviewForwardAxis; }
+	EAxis::Type GetPreviewForwardAxis() const { return PreviewForwardAxis; }
 #endif
 	ENGINE_API virtual void BeginDestroy() override;
 

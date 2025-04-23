@@ -922,13 +922,13 @@ public:
 	ENGINE_API void AddDataHistory();
 
 	// Get the GameThread state history (not guaranteed to be the exact data used in physics, for that use GetStateHistory_Internal on PhysicsThread)
-	ENGINE_API TSharedPtr<Chaos::FBaseRewindHistory>& GetStateHistory_External() { return StateHistory; }
+	TSharedPtr<Chaos::FBaseRewindHistory>& GetStateHistory_External() { return StateHistory; }
 	
 	// Get the PhysicsThread state history (if there is none it returns the GameThread history)
 	ENGINE_API TSharedPtr<Chaos::FBaseRewindHistory>& GetStateHistory_Internal();
 	
 	// Get the GameThread input history (not guaranteed to be the exact data used in physics, for that use GetInputHistory_Internal on PhysicsThread)
-	ENGINE_API TSharedPtr<Chaos::FBaseRewindHistory>& GetInputHistory_External() { return InputHistory; }
+	TSharedPtr<Chaos::FBaseRewindHistory>& GetInputHistory_External() { return InputHistory; }
 	
 	// Get the PhysicsThread input history (if there is none it returns the GameThread history)
 	ENGINE_API TSharedPtr<Chaos::FBaseRewindHistory>& GetInputHistory_Internal();
@@ -945,7 +945,7 @@ public:
 	/** Mark this as controlled through locally relayed inputs rather than controlled as a pawn through a player controller.
 	* Set if NetworkPhysicsComponent is implemented on an AActor instead of APawn and it's currently being fed inputs, or if this is controlled by the server. 
 	* NOTE: The actor for this NetworkPhysicsComponent also needs to be owned by the local client if this is used client-side. */
-	ENGINE_API void SetIsRelayingLocalInputs(bool bInRelayingLocalInputs)
+	void SetIsRelayingLocalInputs(bool bInRelayingLocalInputs)
 	{
 		bIsRelayingLocalInputs = bInRelayingLocalInputs;
 	}
@@ -953,7 +953,7 @@ public:
 	/** Stop relaying local inputs after next network send.
 	* Deferred version of SetIsRelayingLocalInputs(false) to ensure that the last replicated data gets sent.
 	* This does not work on locally controlled APawns, see SetIsRelayingLocalInputs() for description. */
-	ENGINE_API void StopRelayingLocalInputsDeferred()
+	void StopRelayingLocalInputsDeferred()
 	{
 		if (bIsRelayingLocalInputs)
 		{
@@ -962,7 +962,7 @@ public:
 	}
 
 	/** Check if this is controlled locally through relayed inputs from autonomous proxy. It's recommended to use IsLocallyControlled() when checking if this is locally controlled. */
-	ENGINE_API const bool GetIsRelayingLocalInputs() const { return bIsRelayingLocalInputs; }
+	const bool GetIsRelayingLocalInputs() const { return bIsRelayingLocalInputs; }
 
 	/** Override the initial value set by CVar np2.Resim.CompareStateToTriggerRewind on initialize -- When true, cache the clients FNetworkPhysicsData state in rewind history for autonomous proxies and compare the predicted state with incoming server state to trigger resimulations if they differ, comparison done through FNetworkPhysicsData::CompareData. 
 	* @param bInIncludeSimProxies overrides value set by CVar np2.Resim.CompareStateToTriggerRewind.IncludeSimProxies on initialize -- When true CompareStateToTriggerRewind is also done for simulated proxies. */
@@ -1216,15 +1216,15 @@ private:
 public:
 	// Replicate input data 
 	UE_DEPRECATED(5.5, "Deprecated, inputs are sent from PT marshaled data and can't be manually triggered on GT.")
-		ENGINE_API void SendInputData() {}
+		void SendInputData() {}
 
 	// Replicate state data
 	UE_DEPRECATED(5.5, "Deprecated, states are sent from PT marshaled data and can't be manually triggered on GT.")
-		ENGINE_API void SendStateData() {}
+		void SendStateData() {}
 
 	// Enable RewindData history caching and return the history size
 	UE_DEPRECATED(5.5, "Deprecated, don't setup rewind data from GameThread")
-		ENGINE_API int32 SetupRewindData() { return 0; }
+		int32 SetupRewindData() { return 0; }
 
 	UE_DEPRECATED(5.5, "Deprecated, use GetStateHistory_Internal() or GetStateHistory_External() instead")
 		TSharedPtr<Chaos::FBaseRewindHistory>& GetStateHistory() { return GetStateHistory_Internal(); }

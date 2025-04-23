@@ -13,25 +13,25 @@ class UUserDefinedStructEditorDataBase : public UObject
 
 #if WITH_EDITOR
 public:
-	COREUOBJECT_API virtual void RecreateDefaultInstance(FString* OutLog = nullptr)
+	virtual void RecreateDefaultInstance(FString* OutLog = nullptr)
 	{		
 	}
 	
-	COREUOBJECT_API virtual void ReinitializeDefaultInstance(FString* OutLog = nullptr)
+	virtual void ReinitializeDefaultInstance(FString* OutLog = nullptr)
 	{		
 	}
 	
-	COREUOBJECT_API virtual FProperty* FindProperty(const UUserDefinedStruct* Struct, FName Name) const
+	virtual FProperty* FindProperty(const UUserDefinedStruct* Struct, FName Name) const
 	{
 		return nullptr;
 	}
 
-	COREUOBJECT_API virtual FString GetFriendlyNameForProperty(const UUserDefinedStruct* Struct, const FProperty* Property) const
+	virtual FString GetFriendlyNameForProperty(const UUserDefinedStruct* Struct, const FProperty* Property) const
 	{
 		return {};
 	}
 
-	COREUOBJECT_API virtual FString GetTooltip() const
+	virtual FString GetTooltip() const
 	{
 		return {};
 	}

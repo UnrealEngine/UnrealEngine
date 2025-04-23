@@ -46,7 +46,7 @@ public:
 public:
 	// UObject interface
 	COREUOBJECT_API virtual void Serialize(FArchive& Ar) override;
-	COREUOBJECT_API virtual bool NeedsLoadForEditorGame() const override { return true; }
+	virtual bool NeedsLoadForEditorGame() const override { return true; }
 	virtual bool IsAsset() const override { return false; }
 	// End of UObject interface
 

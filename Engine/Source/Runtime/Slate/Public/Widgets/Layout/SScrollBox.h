@@ -287,7 +287,7 @@ public:
 	/** Enables/disables being able to scroll using touch input. */
 	SLATE_API void SetIsTouchScrollingEnabled(const bool bInEnableTouchScrolling);
 	
-	SLATE_API void SetConsumePointerInput(bool bInConsumePointerInput) { bConsumePointerInput = bInConsumePointerInput; }
+	void SetConsumePointerInput(bool bInConsumePointerInput) { bConsumePointerInput = bInConsumePointerInput; }
 	
 	SLATE_API void SetScrollWhenFocusChanges(EScrollWhenFocusChanges NewScrollWhenFocusChanges);
 
@@ -304,7 +304,7 @@ public:
 	/** Gets the scroll offset of the bottom of the ScrollBox in Slate Units. */
 	SLATE_API float GetScrollOffsetOfEnd() const;
 
-	SLATE_API bool GetIsScrolling() const { return bIsScrolling; }
+	bool GetIsScrolling() const { return bIsScrolling; }
 
 	SLATE_API void SetScrollOffset( float NewScrollOffset );
 
@@ -378,7 +378,7 @@ public:
 	SLATE_API virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
 	SLATE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	SLATE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
-	SLATE_API virtual bool SupportsKeyboardFocus() const override { return bIsFocusable; }
+	virtual bool SupportsKeyboardFocus() const override { return bIsFocusable; }
 	// End of SWidget interface
 
 protected:

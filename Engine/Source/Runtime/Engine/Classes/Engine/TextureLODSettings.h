@@ -237,7 +237,7 @@ public:
 public:
 	ENGINE_API void SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect);
 
-	ENGINE_API UTextureLODSettings* GetPreviewTextureGroupRedirect() const
+	UTextureLODSettings* GetPreviewTextureGroupRedirect() const
 	{
 		return PreviewTextureGroupRedirect;
 	}

@@ -92,7 +92,7 @@ public:
 
 	void PAKFILEUTILITIES_API WriteOpenOrder(FArchive* Ar);
 
-	uint64 PAKFILEUTILITIES_API GetMaxIndex() { return MaxIndex; }
+	uint64 GetMaxIndex() { return MaxIndex; }
 
 private:
 	FString RemapLocalizationPathIfNeeded(const FString& PathLower, FString& OutRegion) const;

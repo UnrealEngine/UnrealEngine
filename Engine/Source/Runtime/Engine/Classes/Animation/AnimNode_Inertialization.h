@@ -351,12 +351,12 @@ public: // FAnimNode_Inertialization
 
 	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ENGINE_API FAnimNode_Inertialization() = default;
-	ENGINE_API ~FAnimNode_Inertialization() = default;
-	ENGINE_API FAnimNode_Inertialization(const FAnimNode_Inertialization&) = default;
-	ENGINE_API FAnimNode_Inertialization(FAnimNode_Inertialization&&) = default;
-	ENGINE_API FAnimNode_Inertialization& operator=(const FAnimNode_Inertialization&) = default;
-	ENGINE_API FAnimNode_Inertialization& operator=(FAnimNode_Inertialization&&) = default;
+	FAnimNode_Inertialization() = default;
+	~FAnimNode_Inertialization() = default;
+	FAnimNode_Inertialization(const FAnimNode_Inertialization&) = default;
+	FAnimNode_Inertialization(FAnimNode_Inertialization&&) = default;
+	FAnimNode_Inertialization& operator=(const FAnimNode_Inertialization&) = default;
+	FAnimNode_Inertialization& operator=(FAnimNode_Inertialization&&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	// Request to activate inertialization for a duration.

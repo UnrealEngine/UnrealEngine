@@ -15,6 +15,8 @@ SkeletalMeshUpdate.h: Helpers to stream in and out skeletal mesh LODs.
 #include "Serialization/BulkData.h"
 #include "RayTracingGeometry.h"
 
+#define UE_API ENGINE_API
+
 
 struct FSkinWeightProfileStack;
 
@@ -23,13 +25,13 @@ struct FSkinWeightProfileStack;
 * The mesh and render data references could be stored in the update object
 * but are currently kept outside to avoid lifetime management within the object.
 */
-struct ENGINE_API FSkelMeshUpdateContext
+struct FSkelMeshUpdateContext
 {
 	typedef int32 EThreadType;
 
-	FSkelMeshUpdateContext(const USkeletalMesh* InMesh, EThreadType InCurrentThread);
+	UE_API FSkelMeshUpdateContext(const USkeletalMesh* InMesh, EThreadType InCurrentThread);
 
-	FSkelMeshUpdateContext(const UStreamableRenderAsset* InMesh, EThreadType InCurrentThread);
+	UE_API FSkelMeshUpdateContext(const UStreamableRenderAsset* InMesh, EThreadType InCurrentThread);
 
 	EThreadType GetCurrentThread() const
 	{
@@ -69,12 +71,12 @@ public:
 	}
 };
 
-class ENGINE_API FSkeletalMeshStreamIn : public FSkeletalMeshUpdate
+class FSkeletalMeshStreamIn : public FSkeletalMeshUpdate
 {
 public:
-	FSkeletalMeshStreamIn(const USkeletalMesh* InMesh, EThreadType CreateResourcesThread);
+	UE_API FSkeletalMeshStreamIn(const USkeletalMesh* InMesh, EThreadType CreateResourcesThread);
 
-	virtual ~FSkeletalMeshStreamIn();
+	UE_API virtual ~FSkeletalMeshStreamIn();
 
 protected:
 	/** Correspond to the buffers in FSkeletalMeshLODRenderData */
@@ -114,16 +116,16 @@ protected:
 #endif
 
 	/** Create buffers with new LOD data */
-	void CreateBuffers(const FContext& Context);
+	UE_API void CreateBuffers(const FContext& Context);
 
 	/** Discard newly streamed-in CPU data */
-	void DiscardNewLODs(const FContext& Context);
+	UE_API void DiscardNewLODs(const FContext& Context);
 
 	/** Apply the new buffers (if not cancelled) and finish the update process. When cancelled, the intermediate buffers simply gets discarded. */
-	void DoFinishUpdate(const FContext& Context);
+	UE_API void DoFinishUpdate(const FContext& Context);
 
 	/** Discard streamed-in CPU data and intermediate RHI buffers */
-	void DoCancel(const FContext& Context);
+	UE_API void DoCancel(const FContext& Context);
 
 	/** The intermediate buffers created in the update process. */
 	FIntermediateBuffers IntermediateBuffersArray[MAX_MESH_LOD_COUNT];
@@ -253,3 +255,5 @@ private:
 	void DoCreateBuffers(const FContext& Context);
 };
 #endif
+
+#undef UE_API

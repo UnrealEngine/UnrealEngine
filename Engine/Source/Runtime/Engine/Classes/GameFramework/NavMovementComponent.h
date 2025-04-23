@@ -72,10 +72,10 @@ private:
 
 public:
 	/** Get the owner of the object consuming nav movement */
-	ENGINE_API virtual UObject* GetOwnerAsObject() const override { return GetOwner(); }
+	virtual UObject* GetOwnerAsObject() const override { return GetOwner(); }
 	
 	/** Get the component this movement component is updating */
-	ENGINE_API virtual TObjectPtr<UObject> GetUpdatedObject() const override { return UpdatedComponent; }
+	virtual TObjectPtr<UObject> GetUpdatedObject() const override { return UpdatedComponent; }
 
 	/** Get axis-aligned cylinder around this actor, used for simple collision checks in nav movement */
 	ENGINE_API virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
@@ -88,12 +88,12 @@ public:
 	
 	/** Get the current velocity of the movement component */
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	ENGINE_API virtual FVector GetVelocityForNavMovement() const override { return Velocity; }
+	virtual FVector GetVelocityForNavMovement() const override { return Velocity; }
 
-	ENGINE_API virtual float GetMaxSpeedForNavMovement() const override { return GetMaxSpeed(); }
+	virtual float GetMaxSpeedForNavMovement() const override { return GetMaxSpeed(); }
 
 	// Overridden to also call StopActiveMovement().
-	ENGINE_API virtual void StopMovementImmediately() override;
+	virtual void StopMovementImmediately() override;
 
 	ENGINE_API void SetUpdateNavAgentWithOwnersCollisions(bool bUpdateWithOwner);
 	FORCEINLINE bool ShouldUpdateNavAgentWithOwnersCollision() const { return NavMovementProperties.bUpdateNavAgentWithOwnersCollision != 0; }
@@ -114,7 +114,7 @@ public:
 	/** Returns location of controlled actor's "feet" meaning center of bottom of collision bounding box */
 	virtual FVector GetFeetLocation() const override { return GetActorFeetLocation(); }
 	/** Returns based location of controlled actor */
-	ENGINE_API virtual FBasedPosition GetFeetLocationBased() const override { return GetActorFeetLocationBased(); };
+	virtual FBasedPosition GetFeetLocationBased() const override { return GetActorFeetLocationBased(); };
 	
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 
@@ -132,9 +132,9 @@ public:
 	ENGINE_API virtual bool CanStopPathFollowing() const override;
 
 	/** Get Nav movement props struct this component uses */
-	ENGINE_API virtual FNavMovementProperties* GetNavMovementProperties() override { return &NavMovementProperties; }
+	virtual FNavMovementProperties* GetNavMovementProperties() override { return &NavMovementProperties; }
 	/** Returns the NavMovementProps(const) */
-	ENGINE_API virtual const FNavMovementProperties& GetNavMovementProperties() const override{ return NavMovementProperties; } 
+	virtual const FNavMovementProperties& GetNavMovementProperties() const override{ return NavMovementProperties; } 
 
 	/** clears fixed braking distance */
 	ENGINE_API void ClearFixedBrakingDistance();
@@ -162,23 +162,23 @@ public:
 
 	/** Returns true if currently crouching */ 
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	ENGINE_API virtual bool IsCrouching() const override;
+	virtual bool IsCrouching() const override;
 
 	/** Returns true if currently falling (not flying, in a non-fluid volume, and not on the ground) */ 
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	ENGINE_API virtual bool IsFalling() const override;
+	virtual bool IsFalling() const override;
 
 	/** Returns true if currently moving on the ground (e.g. walking or driving) */ 
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	ENGINE_API virtual bool IsMovingOnGround() const override;
+	virtual bool IsMovingOnGround() const override;
 	
 	/** Returns true if currently swimming (moving through a fluid volume) */
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	ENGINE_API virtual bool IsSwimming() const override;
+	virtual bool IsSwimming() const override;
 
 	/** Returns true if currently flying (moving through a non-fluid volume without resting on the ground) */
 	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
-	ENGINE_API virtual bool IsFlying() const override;
+	virtual bool IsFlying() const override;
 };
 
 

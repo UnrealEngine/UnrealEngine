@@ -33,6 +33,8 @@
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API AUDIOMIXERCORE_API
+
 class FEvent;
 class FRunnableThread;
 class FThreadSafeCounter;
@@ -795,27 +797,27 @@ namespace Audio
 	};
 
 	/** Audio mixer platform objects can subclass this in order to add device swap capabilities. */
-	class AUDIOMIXERCORE_API FAudioMixerPlatformSwappable : public IAudioMixerPlatformInterface
+	class FAudioMixerPlatformSwappable : public IAudioMixerPlatformInterface
 	{
 	public:
-		FAudioMixerPlatformSwappable();
+		UE_API FAudioMixerPlatformSwappable();
 		virtual ~FAudioMixerPlatformSwappable() override = default;
 
 		//~ Begin IAudioMixerPlatformInterface
-		virtual bool RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason) override;
-		virtual bool CheckAudioDeviceChange() override;
-		virtual bool MoveAudioStreamToNewAudioDevice() override;
-		virtual void ResumePlaybackOnNewDevice() override;
+		UE_API virtual bool RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason) override;
+		UE_API virtual bool CheckAudioDeviceChange() override;
+		UE_API virtual bool MoveAudioStreamToNewAudioDevice() override;
+		UE_API virtual void ResumePlaybackOnNewDevice() override;
 		//~ End IAudioMixerPlatformInterface
 
 		/** Called to determine if the current device swap request should be allowed to proceed. */
-		virtual bool AllowDeviceSwap(const bool bInForceSwap);
+		UE_API virtual bool AllowDeviceSwap(const bool bInForceSwap);
 
 		/** Initializes a new device swap context with the given parameters */
 		virtual bool InitializeDeviceSwapContext(const FString& InRequestedDeviceID, const TCHAR* InReason) = 0;
 
 		/** Called repeatedly to update an active, async device swap */
-		virtual bool CheckThreadedDeviceSwap();
+		UE_API virtual bool CheckThreadedDeviceSwap();
 
 		/** Called at the beginning of a device swap to perform any needed initialization */
 		virtual bool PreDeviceSwap() { return true; }
@@ -875,3 +877,5 @@ public:
 	virtual FAudioDevice* CreateAudioDevice() { return nullptr; }
 	virtual Audio::IAudioMixerPlatformInterface* CreateAudioMixerPlatformInterface() { return nullptr; }
 };
+
+#undef UE_API

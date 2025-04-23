@@ -34,19 +34,19 @@ class FRDGScopeState;
 /** Stores a GPU event name for the render graph. Draw events can be compiled out entirely from
  *  a release build for performance.
  */
-class RENDERCORE_API FRDGEventName final
+class FRDGEventName final
 {
 public:
 	FRDGEventName() = default;
 
 	// Constructors require a string that matches the RDG builder lifetime, as copies are not made in all configurations.
-	explicit FRDGEventName(const TCHAR* EventFormat, ...);
-	FRDGEventName(int32 NonVariadic, const TCHAR* EventName);
+	RENDERCORE_API explicit FRDGEventName(const TCHAR* EventFormat, ...);
+	RENDERCORE_API FRDGEventName(int32 NonVariadic, const TCHAR* EventName);
 
 	FRDGEventName(const FRDGEventName& Other) = default;
 	FRDGEventName& operator=(const FRDGEventName& Other) = default;
 
-	const TCHAR* GetTCHAR() const;
+	RENDERCORE_API const TCHAR* GetTCHAR() const;
 
 	bool HasFormattedString() const
 	{

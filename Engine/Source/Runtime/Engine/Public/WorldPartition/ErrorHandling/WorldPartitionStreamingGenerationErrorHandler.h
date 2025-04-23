@@ -181,10 +181,10 @@ public:
 	void OnInvalidReferenceLevelScriptDataLayers(const IWorldPartitionActorDescInstanceView& ActorDescView) { OnInvalidWorldReference(ActorDescView, EWorldReferenceInvalidReason::ReferencedActorHasDataLayers); }
 
 	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	static ENGINE_API FString GetActorName(const FWorldPartitionActorDescView& ActorDescView) { return FString(); }
+	static FString GetActorName(const FWorldPartitionActorDescView& ActorDescView) { return FString(); }
 
 	UE_DEPRECATED(5.4, "Use IWorldPartitionActorDescInstanceView version instead")
-	static ENGINE_API FString GetFullActorName(const FWorldPartitionActorDescView& ActorDescView) { return FString(); }
+	static FString GetFullActorName(const FWorldPartitionActorDescView& ActorDescView) { return FString(); }
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

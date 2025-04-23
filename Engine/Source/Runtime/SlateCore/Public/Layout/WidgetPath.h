@@ -47,21 +47,21 @@ struct FWidgetMatcher
  * The window is needed for its ability to determine its own geometry, from which the geometries of the rest
  * of the widget can be determined.
  */
-class SLATECORE_API FWidgetPath
+class FWidgetPath
 {
 public:
-	FWidgetPath();
+	SLATECORE_API FWidgetPath();
 
-	FWidgetPath( TSharedPtr<SWindow> InTopLevelWindow, const FArrangedChildren& InWidgetPath );
+	SLATECORE_API FWidgetPath( TSharedPtr<SWindow> InTopLevelWindow, const FArrangedChildren& InWidgetPath );
 
-	FWidgetPath( TArrayView<FWidgetAndPointer> InWidgetsAndPointers );
+	SLATECORE_API FWidgetPath( TArrayView<FWidgetAndPointer> InWidgetsAndPointers );
 
 	/**
 	 * @param MarkerWidget Copy the path up to and including this widget 
 	 *
 	 * @return a copy of the widget path down to and including the MarkerWidget. If the MarkerWidget is not found in the path, return an invalid path.
 	 */
-	FWidgetPath GetPathDownTo( TSharedRef<const SWidget> MarkerWidget ) const;
+	SLATECORE_API FWidgetPath GetPathDownTo( TSharedRef<const SWidget> MarkerWidget ) const;
 
 	/** Get the virtual representation of the mouse at each level in the widget path. */
 	TOptional<FVirtualPointerPosition> GetVirtualPointerPosition(int32 Index) const
@@ -70,33 +70,33 @@ public:
 	}
 	
 	/** @return true if the WidgetToFind is in this WidgetPath, false otherwise. */
-	bool ContainsWidget( const SWidget* WidgetToFind ) const;
+	SLATECORE_API bool ContainsWidget( const SWidget* WidgetToFind ) const;
 
-	TOptional<FArrangedWidget> FindArrangedWidget( TSharedRef<const SWidget> WidgetToFind ) const;
+	SLATECORE_API TOptional<FArrangedWidget> FindArrangedWidget( TSharedRef<const SWidget> WidgetToFind ) const;
 
-	TOptional<FWidgetAndPointer> FindArrangedWidgetAndCursor( TSharedRef<const SWidget> WidgetToFind ) const;
+	SLATECORE_API TOptional<FWidgetAndPointer> FindArrangedWidgetAndCursor( TSharedRef<const SWidget> WidgetToFind ) const;
 
 	/**
 	 * Get the first (top-most) widget in this path, which is always a window; assumes path is valid.
 	 *
 	 * @return Window at the top of this path.
 	 */
-	TSharedRef<SWindow> GetWindow() const;
+	SLATECORE_API TSharedRef<SWindow> GetWindow() const;
 
 	/**
 	 * Get the deepest (bottom-most) window in this path; assumes path is valid.
 	 *
 	 * @return Window at the bottom of this path.
 	 */
-	TSharedRef<SWindow> GetDeepestWindow() const;
+	SLATECORE_API TSharedRef<SWindow> GetDeepestWindow() const;
 
 	/** A valid path has at least one widget in it */
-	bool IsValid() const;
+	SLATECORE_API bool IsValid() const;
 	
 	/**
 	 * Builds a string representation of the widget path.
 	 */
-	FString ToString() const;
+	SLATECORE_API FString ToString() const;
 
 	/**
 	 * Extend the current path such that it reaches some widget that qualifies as a Match
@@ -164,7 +164,7 @@ public:
 	 *
 	 * @return true if the focus moved successfully, false if we were unable to move focus
 	 */
-	bool MoveFocus(int32 PathLevel, EUINavigation NavigationType, bool bSearchFromPathWidget = true);
+	SLATECORE_API bool MoveFocus(int32 PathLevel, EUINavigation NavigationType, bool bSearchFromPathWidget = true);
 
 	/** Get the last (leaf-most) widget in this path; assumes path is valid */
 	TSharedRef< SWidget > GetLastWidget() const
@@ -209,11 +209,11 @@ private:
 /**
  * Just like a WidgetPath, but uses weak pointers and does not store geometry.
  */
-class SLATECORE_API FWeakWidgetPath
+class FWeakWidgetPath
 {
 public:
 	/** Construct a weak widget path from a widget path. Defaults to an invalid path. */
-	FWeakWidgetPath( const FWidgetPath& InWidgetPath = FWidgetPath() );
+	SLATECORE_API FWeakWidgetPath( const FWidgetPath& InWidgetPath = FWidgetPath() );
 
 	/** Should interrupted paths truncate or return an invalid path? */
 	struct EInterruptedPathHandling
@@ -230,14 +230,14 @@ public:
 	 *
 	 * @param InterruptedPathHandling  Should interrupted paths result in a truncated path or an invalid path
 	 */
-	FWidgetPath ToWidgetPath( EInterruptedPathHandling::Type InterruptedPathHandling = EInterruptedPathHandling::Truncate, const FPointerEvent* PointerEvent = nullptr, const EVisibility VisibilityFilter = EVisibility::Visible) const;
+	SLATECORE_API FWidgetPath ToWidgetPath( EInterruptedPathHandling::Type InterruptedPathHandling = EInterruptedPathHandling::Truncate, const FPointerEvent* PointerEvent = nullptr, const EVisibility VisibilityFilter = EVisibility::Visible) const;
 
 	/**
 	 * Make a non-weak WidgetPath out of this WeakWidgetPath. Do this by computing all the relevant geometries and converting the weak pointers to TSharedPtr.
 	 *
 	 * @param InterruptedPathHandling  Should interrupted paths result in a truncated path or an invalid path
 	 */
-	TSharedRef<FWidgetPath> ToWidgetPathRef( EInterruptedPathHandling::Type InterruptedPathHandling = EInterruptedPathHandling::Truncate, const FPointerEvent* PointerEvent = nullptr, const EVisibility VisibilityFilter = EVisibility::Visible) const;
+	SLATECORE_API TSharedRef<FWidgetPath> ToWidgetPathRef( EInterruptedPathHandling::Type InterruptedPathHandling = EInterruptedPathHandling::Truncate, const FPointerEvent* PointerEvent = nullptr, const EVisibility VisibilityFilter = EVisibility::Visible) const;
 
 	struct EPathResolutionResult
 	{
@@ -249,7 +249,7 @@ public:
 	};
 
 	/** @return true if the WidgetToFind is in this WidgetPath, false otherwise. */
-	bool ContainsWidget(const SWidget* WidgetToFind) const;
+	SLATECORE_API bool ContainsWidget(const SWidget* WidgetToFind) const;
 
 	/**
 	 * Make a non-weak WidgetPath out of this WeakWidgetPath. Do this by computing all the relevant geometries and converting the weak pointers to TSharedPtr.
@@ -258,14 +258,14 @@ public:
 	 * @param InterruptedPathHandling	Should interrupted paths result in a truncated path or an invalid path.
 	 * @return Whether the path is truncated or live - a live path refers to a widget that is currently active and visible, a widget with a truncated path is not.
 	 */
-	EPathResolutionResult::Result ToWidgetPath( FWidgetPath& WidgetPath, EInterruptedPathHandling::Type InterruptedPathHandling = EInterruptedPathHandling::Truncate, const FPointerEvent* PointerEvent = nullptr, const EVisibility VisibilityFilter = EVisibility::Visible) const;
+	SLATECORE_API EPathResolutionResult::Result ToWidgetPath( FWidgetPath& WidgetPath, EInterruptedPathHandling::Type InterruptedPathHandling = EInterruptedPathHandling::Truncate, const FPointerEvent* PointerEvent = nullptr, const EVisibility VisibilityFilter = EVisibility::Visible) const;
 
 	/**
 	 * @param NavigationType      Direction in which to move the focus (only for use with EUINavigation::Next and EUINavigation::Previous).
 	 * 
 	 * @return The widget path to the resulting widget
 	 */
-	FWidgetPath ToNextFocusedPath(EUINavigation NavigationType) const;
+	SLATECORE_API FWidgetPath ToNextFocusedPath(EUINavigation NavigationType) const;
 
 	/**
 	 * @param NavigationType      Direction in which to move the focus (only for use with EUINavigation::Next and EUINavigation::Previous).
@@ -274,7 +274,7 @@ public:
 	 * 
 	 * @return The widget path to the resulting widget
 	 */
-	FWidgetPath ToNextFocusedPath(EUINavigation NavigationType, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget) const;
+	SLATECORE_API FWidgetPath ToNextFocusedPath(EUINavigation NavigationType, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget) const;
 	
 	/** Get the last (leaf-most) widget in this path; assumes path is valid */
 	TWeakPtr< SWidget > GetLastWidget() const

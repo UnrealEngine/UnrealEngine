@@ -19,7 +19,7 @@ namespace ChaosDD::Private
 	// 
 	// @todo(chaos): Add per-thread buffers to avoid locks
 	//
-	class CHAOS_API FChaosDDTimeline : public TSharedFromThis<FChaosDDTimeline>
+	class FChaosDDTimeline : public TSharedFromThis<FChaosDDTimeline>
 	{
 	public:
 		FChaosDDTimeline(const FString& InName, int32 InCommandBudget)

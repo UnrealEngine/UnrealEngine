@@ -29,6 +29,8 @@
 
 #include "SkeletalMesh.generated.h"
 
+#define UE_API ENGINE_API
+
 class UAnimInstance;
 class UAnimSequence;
 class UAssetUserData;
@@ -408,16 +410,16 @@ namespace NSSkeletalMeshSourceFileLabels
 /* Scoped SkeletalMeshRenderData
  * All to get access to SkeletalMeshRenderData for a given platform an ensuring the data are thread-safe during the entire scope
  */
-struct ENGINE_API FScopedSkeletalMeshRenderData
+struct FScopedSkeletalMeshRenderData
 {
 public:
 	UE_DEPRECATED(5.4, "This class is deprecated, there is no replacement because this is not a safe async design.")
-	FScopedSkeletalMeshRenderData(USkeletalMesh* Mesh);
+	UE_API FScopedSkeletalMeshRenderData(USkeletalMesh* Mesh);
 	
-	~FScopedSkeletalMeshRenderData();
+	UE_API ~FScopedSkeletalMeshRenderData();
 
 	UE_DEPRECATED(5.4, "This class is deprecated, there is no replacement because this is not a safe async design.")
-	const FSkeletalMeshRenderData* GetData() const;
+	UE_API const FSkeletalMeshRenderData* GetData() const;
 private:
 	FEvent* Lock = nullptr;
 	USkeletalMesh* Mesh = nullptr;
@@ -2138,11 +2140,11 @@ private:
 
 public:
 	UE_DEPRECATED(5.6, "Use GetPostProcessAnimGraphLODThreshold() instead.")
-	ENGINE_API int32 GetPostProcessAnimBPLODThreshold() const { return GetPostProcessAnimGraphLODThreshold(); }
+	int32 GetPostProcessAnimBPLODThreshold() const { return GetPostProcessAnimGraphLODThreshold(); }
 	UE_DEPRECATED(5.6, "Use SetPostProcessAnimGraphLODThreshold() instead.")
-	ENGINE_API void SetPostProcessAnimBPLODThreshold(int32 InPostProcessAnimBPLODThreshold) { SetPostProcessAnimGraphLODThreshold(InPostProcessAnimBPLODThreshold); }
+	void SetPostProcessAnimBPLODThreshold(int32 InPostProcessAnimBPLODThreshold) { SetPostProcessAnimGraphLODThreshold(InPostProcessAnimBPLODThreshold); }
 	UE_DEPRECATED(5.6, "Use ShouldEvaluatePostProcessAnimGraph() instead.")
-	ENGINE_API bool ShouldEvaluatePostProcessAnimBP(int32 LODLevel) const { return ShouldEvaluatePostProcessAnimGraph(LODLevel); }
+	bool ShouldEvaluatePostProcessAnimBP(int32 LODLevel) const { return ShouldEvaluatePostProcessAnimGraph(LODLevel); }
 
 	ENGINE_API int32 GetPostProcessAnimGraphLODThreshold() const;
 	ENGINE_API void SetPostProcessAnimGraphLODThreshold(int32 LODThreshold);
@@ -3129,3 +3131,5 @@ ENGINE_API void RefreshSkelMeshOnPhysicsAssetChange(const USkeletalMesh* InSkele
 
 ENGINE_API FVector GetSkeletalMeshRefVertLocation(const USkeletalMesh* Mesh, const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const int32 VertIndex);
 ENGINE_API void GetSkeletalMeshRefTangentBasis(const USkeletalMesh* Mesh, const FSkeletalMeshLODRenderData& LODData, const FSkinWeightVertexBuffer& SkinWeightVertexBuffer, const int32 VertIndex, FVector3f& OutTangentX, FVector3f& OutTangentY, FVector3f& OutTangentZ);
+
+#undef UE_API

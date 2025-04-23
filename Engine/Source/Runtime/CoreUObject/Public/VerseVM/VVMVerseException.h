@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 
+#define UE_API COREUOBJECT_API
+
 namespace Verse
 {
 // NOTE: (yiliang.siew) Right now, these are all errors, but in the future there could be warnings potentially.
@@ -58,8 +60,10 @@ COREUOBJECT_API FString AsFormattedString(const ERuntimeDiagnostic& Diagnostic, 
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FVerseRuntimeErrorReportHandler, const Verse::ERuntimeDiagnostic, const FText&);
 
-class COREUOBJECT_API FVerseExceptionReporter
+class FVerseExceptionReporter
 {
 public:
-	static FVerseRuntimeErrorReportHandler OnVerseRuntimeError;
+	static UE_API FVerseRuntimeErrorReportHandler OnVerseRuntimeError;
 };
+
+#undef UE_API

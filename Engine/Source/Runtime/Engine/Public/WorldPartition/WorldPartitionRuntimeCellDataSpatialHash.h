@@ -32,7 +32,7 @@ class UWorldPartitionRuntimeCellDataSpatialHash : public UWorldPartitionRuntimeC
 	float Extent;
 
 private:
-	ENGINE_API float ComputeSourceToCellAngleFactor(const FSphericalSector& SourceShape) const;
+	float ComputeSourceToCellAngleFactor(const FSphericalSector& SourceShape) const;
 
 	// Modulated distance to the different streaming sources used to sort relative priority amongst streaming cells
 	// The value is affected by :

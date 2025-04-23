@@ -19,6 +19,8 @@
 
 #include "SourceControlHelpers.generated.h"
 
+#define UE_API SOURCECONTROL_API
+
 class FAnnotationLine;
 class FName;
 class ISourceControlProvider;
@@ -220,8 +222,8 @@ typedef class USourceControlHelpers SourceControlHelpers;
  *	 - /Game/Mannequin/Animations/ThirdPersonIdle.ThirdPersonIdle
  *	 - AnimSequence'/Game/Mannequin/Animations/ThirdPersonIdle.ThirdPersonIdle'
  */
-UCLASS(Abstract, Transient, meta = (ScriptName = "SourceControl"))
-class SOURCECONTROL_API USourceControlHelpers : public UObject
+UCLASS(MinimalAPI, Abstract, Transient, meta = (ScriptName = "SourceControl"))
+class USourceControlHelpers : public UObject
 {	// Note - would use UBlueprintFunctionLibrary however it requires Engine module which breaks some
 	// other modules that depend on the SourceControl module and expect to be Engine independent.
 
@@ -233,14 +235,14 @@ public:
 	 * @return	the name of the current source control provider. If one is not set then "None" is returned.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static FString CurrentProvider();
+	static UE_API FString CurrentProvider();
 
 	/**
 	 * Determine if there is a source control system enabled
 	 * @return	true if enabled, false if not
 	 */
 	UFUNCTION(BlueprintPure, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool IsEnabled();
+	static UE_API bool IsEnabled();
 
 	/**
 	 * Quick check if currently set source control provider is enabled and available for use
@@ -249,14 +251,14 @@ public:
 	 * @return	true if source control is available, false if it is not
 	 */
 	UFUNCTION(BlueprintPure, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool IsAvailable();
+	static UE_API bool IsAvailable();
 
 	/**
 	* Get status text set by SourceControl system if an error occurs regardless whether bSilent is set or not.
 	* Only set if there was an error.
 	*/
 	UFUNCTION(BlueprintPure, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static FText LastErrorMsg();
+	static UE_API FText LastErrorMsg();
 
 	/**
 	 * Use currently set source control provider to sync a file or directory to the head revision.
@@ -267,7 +269,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool SyncFile(const FString& InFile, bool bSilent = false);
+	static UE_API bool SyncFile(const FString& InFile, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to sync files or directories to the head revision.
@@ -278,7 +280,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool SyncFiles(const TArray<FString>& InFiles, bool bSilent = false);
+	static UE_API bool SyncFiles(const TArray<FString>& InFiles, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to check out a file.
@@ -289,7 +291,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool CheckOutFile(const FString& InFile, bool bSilent = false);
+	static UE_API bool CheckOutFile(const FString& InFile, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to check out specified files.
@@ -300,7 +302,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool CheckOutFiles(const TArray<FString>& InFiles, bool bSilent = false);
+	static UE_API bool CheckOutFiles(const TArray<FString>& InFiles, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to check out file or mark it for add.
@@ -311,7 +313,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool CheckOutOrAddFile(const FString& InFile, bool bSilent = false);
+	static UE_API bool CheckOutOrAddFile(const FString& InFile, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to check out files or mark them for add.
@@ -322,7 +324,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool CheckOutOrAddFiles(const TArray<FString>& InFiles, bool bSilent = false);
+	static UE_API bool CheckOutOrAddFiles(const TArray<FString>& InFiles, bool bSilent = false);
 
 	/**
 	 * Helper function perform an operation on files in our 'source controlled' directories, handling checkout/add etc.
@@ -335,7 +337,7 @@ public:
 	 * @return	Success or failure of the operation
 	 * @see     CheckOutOrAddFile()
 	 */
-	static bool CheckoutOrMarkForAdd(const FString& InDestFile, const FText& InFileDescription, const FOnPostCheckOut& OnPostCheckOut, FText& OutFailReason);
+	static UE_API bool CheckoutOrMarkForAdd(const FString& InDestFile, const FText& InFileDescription, const FOnPostCheckOut& OnPostCheckOut, FText& OutFailReason);
 
 	/**
 	 * Use currently set source control provider to mark a file for add. Does nothing (and returns true) if the file is already under SC
@@ -346,7 +348,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool MarkFileForAdd(const FString& InFile, bool bSilent = false);
+	static UE_API bool MarkFileForAdd(const FString& InFile, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to mark files for add. Does nothing (and returns true) for any file that is already under SC
@@ -357,7 +359,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool MarkFilesForAdd(const TArray<FString>& InFiles, bool bSilent = false);
+	static UE_API bool MarkFilesForAdd(const TArray<FString>& InFiles, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to remove file from source control and
@@ -369,7 +371,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool MarkFileForDelete(const FString& InFile, bool bSilent = false);
+	static UE_API bool MarkFileForDelete(const FString& InFile, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to remove files from source control and delete the files.
@@ -380,7 +382,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool MarkFilesForDelete(const TArray<FString>& InFiles, bool bSilent = false);
+	static UE_API bool MarkFilesForDelete(const TArray<FString>& InFiles, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to revert a file regardless whether any changes will be lost or not.
@@ -391,7 +393,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool RevertFile(const FString& InFile, bool bSilent = false);
+	static UE_API bool RevertFile(const FString& InFile, bool bSilent = false);
 
 #if WITH_EDITOR
 
@@ -403,7 +405,7 @@ public:
 	 * @param	bInteractive						Whether to prompt user when discarding changes
 	 * @return true if succeeded.
 	 */
-	static bool ApplyOperationAndReloadPackages(const TArray<FString>& InPackagesToApplyOperation, 
+	static UE_API bool ApplyOperationAndReloadPackages(const TArray<FString>& InPackagesToApplyOperation, 
 		const TFunctionRef<bool(const TArray<FString>&)>& InOperation, bool bReloadWorld = false, bool bInteractive = true);
 
 	/**
@@ -414,13 +416,13 @@ public:
      * @return true if succeeded.
      */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool RevertAndReloadPackages(const TArray<FString>& InPackagesToRevert, bool bRevertAll = false, bool bReloadWorld = false);
+	static UE_API bool RevertAndReloadPackages(const TArray<FString>& InPackagesToRevert, bool bRevertAll = false, bool bReloadWorld = false);
 
 	/**
 	 * Reverts all changes and then reloads the world.
 	 * @return true if succeeded.
 	 */
-	static bool RevertAllChangesAndReloadWorld();
+	static UE_API bool RevertAllChangesAndReloadWorld();
 
 #endif // !WITH_EDITOR
 
@@ -433,7 +435,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool RevertFiles(const TArray<FString>& InFiles, bool bSilent = false);
+	static UE_API bool RevertFiles(const TArray<FString>& InFiles, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to revert a file provided no changes have been made.
@@ -444,7 +446,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool RevertUnchangedFile(const FString& InFile, bool bSilent = false);
+	static UE_API bool RevertUnchangedFile(const FString& InFile, bool bSilent = false);
 
 	/**
 	 * Use currently set source control provider to revert files provided no changes have been made.
@@ -455,7 +457,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool RevertUnchangedFiles(const TArray<FString>& InFiles, bool bSilent = false);
+	static UE_API bool RevertUnchangedFiles(const TArray<FString>& InFiles, bool bSilent = false);
 
 	/**
 	 * Helper function to get a list of files that are unchanged & revert them. This runs synchronous commands.
@@ -465,7 +467,7 @@ public:
 	 * @param	InProvider	The provider to use
 	 * @param	InFiles		The files to operate on
 	 */
-	static void RevertUnchangedFiles(ISourceControlProvider& InProvider, const TArray<FString>& InFiles);
+	static UE_API void RevertUnchangedFiles(ISourceControlProvider& InProvider, const TArray<FString>& InFiles);
 
 	/**
 	 * Use currently set source control provider to check in a file.
@@ -478,7 +480,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool CheckInFile(const FString& InFile, const FString& InDescription, bool bSilent = false, bool bKeepCheckedOut = false);
+	static UE_API bool CheckInFile(const FString& InFile, const FString& InDescription, bool bSilent = false, bool bKeepCheckedOut = false);
 
 	/**
 	 * Use currently set source control provider to check in specified files.
@@ -491,7 +493,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool CheckInFiles(const TArray<FString>& InFiles, const FString& InDescription, bool bSilent = false, bool bKeepCheckedOut = false);
+	static UE_API bool CheckInFiles(const TArray<FString>& InFiles, const FString& InDescription, bool bSilent = false, bool bKeepCheckedOut = false);
 
 	/**
 	 * Use currently set source control provider to copy a file.
@@ -503,7 +505,7 @@ public:
 	 * @return	true if succeeded, false if failed and can call LastErrorMsg() for more info.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static bool CopyFile(const FString& InSourceFile, const FString& InDestFile, bool bSilent = false);
+	static UE_API bool CopyFile(const FString& InSourceFile, const FString& InDestFile, bool bSilent = false);
 
 	/**
 	 * Helper function to copy a file into our 'source controlled' directories, handling checkout/add etc.
@@ -515,7 +517,7 @@ public:
 	 * @param	OutFailReason		Text describing why the operation failed
 	 * @return	Success or failure of the operation
 	 */
-	static bool CopyFileUnderSourceControl(const FString& InDestFile, const FString& InSourceFile, const FText& InFileDescription, FText& OutFailReason);
+	static UE_API bool CopyFileUnderSourceControl(const FString& InDestFile, const FString& InSourceFile, const FText& InFileDescription, FText& OutFailReason);
 
 	/**
 	 * Use currently set source control provider to query a file's source control state.
@@ -527,10 +529,10 @@ public:
 	 *			it could not have its values set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static FSourceControlState QueryFileState(const FString& InFile, bool bSilent = false);
+	static UE_API FSourceControlState QueryFileState(const FString& InFile, bool bSilent = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static TArray<FSourceControlState> QueryFileStates(TArray<FString> InFiles, bool bSilent = false);
+	static UE_API TArray<FSourceControlState> QueryFileStates(TArray<FString> InFiles, bool bSilent = false);
 
 	//Delegate to broadcast FileState upon AsyncQueryFileState completion
 	DECLARE_DYNAMIC_DELEGATE_OneParam(FQueryFileStateDelegate, FSourceControlState, FileStateOut);
@@ -542,9 +544,9 @@ public:
 	* @param	bSilent			  if false (default) then write out any error info to the Log. Any error text can be retrieved by LastErrorMsg() regardless.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static void AsyncQueryFileState(FQueryFileStateDelegate FileStateCallback, const FString& InFile, bool bSilent = false);
+	static UE_API void AsyncQueryFileState(FQueryFileStateDelegate FileStateCallback, const FString& InFile, bool bSilent = false);
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Revision Control Helpers", meta = (Keywords = "Source Control"))
-	static void AsyncQueryFileStates(FQueryFileStateDelegate FileStateCallback, TArray<FString> InFiles, bool bSilent = false);
+	static UE_API void AsyncQueryFileStates(FQueryFileStateDelegate FileStateCallback, TArray<FString> InFiles, bool bSilent = false);
 	
 	/**
 	 * Use currently set source control provider to query the list of files in the depot under a certain path.
@@ -557,7 +559,7 @@ public:
 	 * @param	bIsFileRegexSearch	If false, it is a folder search. If true, it is a file regex search
 	 * @return	Success or failure of the operation
 	 */
-	static bool GetFilesInDepotAtPath(const FString& Path, TArray<FString>& OutFilesList, bool bIncludeDeleted = false, bool bSilent = false, bool bIsFileRegexSearch = false);
+	static UE_API bool GetFilesInDepotAtPath(const FString& Path, TArray<FString>& OutFilesList, bool bIncludeDeleted = false, bool bSilent = false, bool bIsFileRegexSearch = false);
 
 	/**
 	 * Use currently set source control provider to query the list of files in the depot under a list of paths.
@@ -570,42 +572,42 @@ public:
 	 * @param	bIsFileRegexSearch	If false, it is a folder search. If true, it is a file regex search
 	 * @return	Success or failure of the operation
 	 */
-	static bool GetFilesInDepotAtPaths(const TArray<FString>& Paths, TArray<FString>& OutFilesList, bool bIncludeDeleted = false, bool bSilent = false, bool bIsFileRegexSearch = false);
+	static UE_API bool GetFilesInDepotAtPaths(const TArray<FString>& Paths, TArray<FString>& OutFilesList, bool bIncludeDeleted = false, bool bSilent = false, bool bIsFileRegexSearch = false);
 
 	/**
 	 * Helper function to get a filename for a package name.
 	 * @param	InPackageName	The package name to get the filename for
 	 * @return the filename
 	 */
-	static FString PackageFilename(const FString& InPackageName);
+	static UE_API FString PackageFilename(const FString& InPackageName);
 
 	/**
 	 * Helper function to get a filename for a package.
 	 * @param	InPackage	The package to get the filename for
 	 * @return the filename
 	 */
-	static FString PackageFilename(const UPackage* InPackage);
+	static UE_API FString PackageFilename(const UPackage* InPackage);
 
 	/**
 	 * Helper function to convert package name array into a filename array.
 	 * @param	InPackageNames	The package name array
 	 * @return an array of filenames
 	 */
-	static TArray<FString> PackageFilenames(const TArray<FString>& InPackageNames);
+	static UE_API TArray<FString> PackageFilenames(const TArray<FString>& InPackageNames);
 
 	/**
 	 * Helper function to convert package array into filename array.
 	 * @param	InPackages	The package array
 	 * @return an array of filenames
 	 */
-	static TArray<FString> PackageFilenames(const TArray<UPackage*>& InPackages);
+	static UE_API TArray<FString> PackageFilenames(const TArray<UPackage*>& InPackages);
 
 	/**
 	 * Helper function to convert a filename array to absolute paths.
 	 * @param	InFileNames	The filename array
 	 * @return an array of filenames, transformed into absolute paths
 	 */
-	static TArray<FString> AbsoluteFilenames(const TArray<FString>& InFileNames);
+	static UE_API TArray<FString> AbsoluteFilenames(const TArray<FString>& InFileNames);
 
 	/**
 	 * Helper function to annotate a file using a label
@@ -615,7 +617,7 @@ public:
 	 * @param	OutLines	Output array of annotated lines
 	 * @returns true if successful
 	 */
-	static bool AnnotateFile(ISourceControlProvider& InProvider, const FString& InLabel, const FString& InFile, TArray<FAnnotationLine>& OutLines);
+	static UE_API bool AnnotateFile(ISourceControlProvider& InProvider, const FString& InLabel, const FString& InFile, TArray<FAnnotationLine>& OutLines);
 
 	/**
 	 * Helper function to annotate a file using a changelist/checkin identifier
@@ -625,7 +627,7 @@ public:
 	 * @param	OutLines				Output array of annotated lines
 	 * @returns true if successful
 	 */
-	static bool AnnotateFile(ISourceControlProvider& InProvider, int32 InCheckInIdentifier, const FString& InFile, TArray<FAnnotationLine>& OutLines);
+	static UE_API bool AnnotateFile(ISourceControlProvider& InProvider, int32 InCheckInIdentifier, const FString& InFile, TArray<FAnnotationLine>& OutLines);
 
 	/**
 	 * Helper function to branch/integrate packages from one location to another maintaining
@@ -635,7 +637,7 @@ public:
 	 * @Param	StateCacheUsage		Whether to use the source control state cache
 	 * @return true if the file packages were successfully branched.
 	 */
-	static bool BranchPackage(UPackage* DestPackage, UPackage* SourcePackage, EStateCacheUsage::Type StateCacheUsage = EStateCacheUsage::ForceUpdate);
+	static UE_API bool BranchPackage(UPackage* DestPackage, UPackage* SourcePackage, EStateCacheUsage::Type StateCacheUsage = EStateCacheUsage::ForceUpdate);
 
 	/**
 	 * Helper function to copy a package from one location to another
@@ -644,61 +646,61 @@ public:
 	 * @Param	StateCacheUsage         Whether to use the source control state cache
 	 * @return true if the file packages were successfully branched.
 	 */
-	static bool CopyPackage(UPackage* DestPackage, UPackage* SourcePackage, EStateCacheUsage::Type StateCacheUsage = EStateCacheUsage::ForceUpdate);
+	static UE_API bool CopyPackage(UPackage* DestPackage, UPackage* SourcePackage, EStateCacheUsage::Type StateCacheUsage = EStateCacheUsage::ForceUpdate);
 
 	/**
 	 * Helper function to get the ini filename for storing source control settings
 	 * @return the filename
 	 */
-	static const FString& GetSettingsIni();
+	static UE_API const FString& GetSettingsIni();
 
 	/**
 	 * Helper function to get the ini filename for storing global source control settings
 	 * @return the filename
 	 */
-	static const FString& GetGlobalSettingsIni();
+	static UE_API const FString& GetGlobalSettingsIni();
 
 	/**
 	* Helper function to retrieve the FAssetData associated with a given file
 	* @return Whether the asset data could be retrieved or not
 	*/
-	static bool GetAssetData(const FString& InFileName, const FString& InPackageName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr);
+	static UE_API bool GetAssetData(const FString& InFileName, const FString& InPackageName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr);
 
 	/**
 	 * Helper function to retrieve the FAssetData associated with a given file
 	 * @return Whether the asset data could be retrieved or not
 	 */
-	static bool GetAssetData(const FString& InFileName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr);
+	static UE_API bool GetAssetData(const FString& InFileName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr);
 
 	/**
 	* Helper function to retrieve the FAssetData associated with a given package name
 	* @return Whether the asset data could be retrieved or not
 	*/
-	static bool GetAssetDataFromPackage(const FString& InPackageName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr);
+	static UE_API bool GetAssetDataFromPackage(const FString& InPackageName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr);
 
 	/**
 	 * Helper function to get the asset data from a file's history
 	 * Note: will not query history to prevent recursion
 	 */
-	static bool GetAssetDataFromFileHistory(const FString& InFileName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr, int64 MaxFetchSize = -1);
+	static UE_API bool GetAssetDataFromFileHistory(const FString& InFileName, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr, int64 MaxFetchSize = -1);
 
 	/**
 	 * Helper function to get the asset data from a file's history
 	 * Note: will not query history to prevent recursion
 	 */
-	static bool GetAssetDataFromFileHistory(FSourceControlStatePtr InSourceControlState, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr, int64 MaxFetchSize = -1);
+	static UE_API bool GetAssetDataFromFileHistory(FSourceControlStatePtr InSourceControlState, TArray<FAssetData>& OutAssets, TArray<FName>* OutDependencies = nullptr, int64 MaxFetchSize = -1);
 
 	/**
 	 * Find packages that can be reverted in Source Control locations
 	 */
-	static bool ListRevertablePackages(TArray<FString>& OutRevertablePackageNames);
+	static UE_API bool ListRevertablePackages(TArray<FString>& OutRevertablePackageNames);
 
 	/**
 	 * Get the list of files and directories that source control should check when looking for changes.
 	 *
 	 * @param	bContentOnly	True to only include content directories.
 	 */
-	static TArray<FString> GetSourceControlLocations(const bool bContentOnly = false);
+	static UE_API TArray<FString> GetSourceControlLocations(const bool bContentOnly = false);
 
 };  // USourceControlHelpers
 
@@ -707,18 +709,20 @@ public:
  * Helper class that ensures FSourceControl is properly initialized and shutdown by calling Init/Close in
  * its constructor/destructor respectively.
  */
-class SOURCECONTROL_API FScopedSourceControl
+class FScopedSourceControl
 {
 public:
 	/** Constructor; Initializes Source Control Provider */
-	FScopedSourceControl();
+	UE_API FScopedSourceControl();
 
 	/** Destructor; Closes Source Control Provider */
-	~FScopedSourceControl();
+	UE_API ~FScopedSourceControl();
 
 	/** Get the provider we are using */
-	ISourceControlProvider& GetProvider();
+	UE_API ISourceControlProvider& GetProvider();
 
 private:
 	bool bInitSourceControl = false;
 };
+
+#undef UE_API

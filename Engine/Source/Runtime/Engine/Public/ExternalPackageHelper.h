@@ -24,15 +24,15 @@
 class FExternalPackageHelper
 {
 public:
-	class ENGINE_API FRenameExternalObjectsHelperContext
+	class FRenameExternalObjectsHelperContext
 	{
 	public:
 		FRenameExternalObjectsHelperContext() = delete;
 		FRenameExternalObjectsHelperContext(FRenameExternalObjectsHelperContext&) = delete;
 		FRenameExternalObjectsHelperContext& operator=(FRenameExternalObjectsHelperContext&) = delete;
 		
-		explicit FRenameExternalObjectsHelperContext(const UObject* SourceObject, ERenameFlags Flags);
-		~FRenameExternalObjectsHelperContext();
+		ENGINE_API explicit FRenameExternalObjectsHelperContext(const UObject* SourceObject, ERenameFlags Flags);
+		ENGINE_API ~FRenameExternalObjectsHelperContext();
 	private:		
 		const UObject* OldObject = nullptr;
 		const UPackage* SourcePackage = nullptr;

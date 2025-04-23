@@ -73,7 +73,7 @@ public:
 	};
 
 	/** The number of components this vector type has. */
-	CORE_API static constexpr int32 NumComponents = 3;
+	static constexpr int32 NumComponents = 3;
 
 	/** A zero vector (0,0,0) */
 	CORE_API static const TVector<T> ZeroVector;

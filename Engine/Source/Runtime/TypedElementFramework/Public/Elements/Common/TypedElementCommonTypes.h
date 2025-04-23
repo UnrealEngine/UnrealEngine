@@ -59,7 +59,7 @@ namespace UE
 			TYPEDELEMENTFRAMEWORK_API explicit FValueTag(const FName& InName);
 			
 			TYPEDELEMENTFRAMEWORK_API const FName& GetName() const;
-			TYPEDELEMENTFRAMEWORK_API bool operator==(const FValueTag& Other) const = default;
+			bool operator==(const FValueTag& Other) const = default;
 		private:
 			TYPEDELEMENTFRAMEWORK_API friend uint32 GetTypeHash(const FValueTag& InName);
 			FName Name;
@@ -74,7 +74,7 @@ namespace UE
 			FName Identifier;
 
 			TYPEDELEMENTFRAMEWORK_API friend uint32 GetTypeHash(const FDynamicColumnDescription& Descriptor);
-			TYPEDELEMENTFRAMEWORK_API bool operator==(const FDynamicColumnDescription&) const = default;
+			bool operator==(const FDynamicColumnDescription&) const = default;
 		};
 		// Standard callbacks.
 

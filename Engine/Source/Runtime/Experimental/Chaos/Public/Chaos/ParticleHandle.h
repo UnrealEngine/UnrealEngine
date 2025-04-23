@@ -2803,7 +2803,7 @@ public:
     void SetGeometry(TSerializablePtr<FImplicitObject> RawGeometry) { check(false); }
 
 	UE_DEPRECATED(5.4, "Use MergeGeometry with an array of Chaos::FImplicitObjectPtr instead")
-	CHAOS_API void MergeGeometry(TArray<TUniquePtr<FImplicitObject>>&& Objects) { check(false); }
+	void MergeGeometry(TArray<TUniquePtr<FImplicitObject>>&& Objects) { check(false); }
 
 	UE_DEPRECATED(5.4, "Use GetGeometry instead")
 	TSharedPtr<const FImplicitObject,ESPMode::ThreadSafe> SharedGeometryLowLevel() const { check(false); return nullptr; }

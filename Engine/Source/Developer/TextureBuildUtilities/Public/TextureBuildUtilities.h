@@ -7,6 +7,8 @@
 #include "Interfaces/ITextureFormat.h"
 #include "Engine/TextureDefines.h"
 
+#define UE_API TEXTUREBUILDUTILITIES_API
+
 struct FTextureBuildSettings;
 
 /***
@@ -49,14 +51,14 @@ namespace TextureEngineParameters
 }
 
 // Carries information out of the build that we don't want to cook or save off in the runtime
-struct TEXTUREBUILDUTILITIES_API FTextureBuildMetadata
+struct FTextureBuildMetadata
 {
 	// Digests of the data at various processing stages so we can track down determinism issues
 	// that arise. Currently just the hash from before we pass to the encoders.
 	uint64 PreEncodeMipsHash = 0;
 
-	FCbObject ToCompactBinaryWithDefaults() const;
-	FTextureBuildMetadata(FCbObject InCbObject);
+	UE_API FCbObject ToCompactBinaryWithDefaults() const;
+	UE_API FTextureBuildMetadata(FCbObject InCbObject);
 	FTextureBuildMetadata() = default;
 };
 
@@ -102,7 +104,7 @@ TEXTUREBUILDUTILITIES_API int64 GetPhysicalTextureBuildMemoryEstimate(const FTex
 //
 // This provides the layout representation of a block of source pixels for a virtual texture. The format is separate
 // as VTs can have multiple layers, each with the same source pixel layout but with a different format (and thus byte size).
-struct TEXTUREBUILDUTILITIES_API FVirtualTextureSourceBlockInfo
+struct FVirtualTextureSourceBlockInfo
 {
 	// @@ I don't actually know what coordinate space blocks are in and none of the code I'm looking at seems very clear on it.
 	// afaict it's just the index of the source image and where it exists. I don't know what happens if you have a hole in your source blocks.
@@ -129,3 +131,5 @@ TEXTUREBUILDUTILITIES_API uint32 ComputeLongLatCubemapExtents(int32 SrcImageSize
 
 } // namespace TextureBuildUtilities
 } // namespace UE
+
+#undef UE_API

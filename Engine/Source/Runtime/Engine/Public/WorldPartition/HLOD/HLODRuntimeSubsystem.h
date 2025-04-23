@@ -74,12 +74,12 @@ public:
 #endif
 
 	UE_DEPRECATED(5.6, "Use RegisterHLODObject instead")
-	ENGINE_API void RegisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD) {}
+	void RegisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD) {}
 	UE_DEPRECATED(5.6, "Use UnregisterHLODObject instead")
-	ENGINE_API void UnregisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD) {}
+	void UnregisterHLODActor(AWorldPartitionHLOD* InWorldPartitionHLOD) {}
 
 	UE_DEPRECATED(5.6, "Use GetHLODObjectsForCell instead")
-	ENGINE_API const TArray<AWorldPartitionHLOD*>& GetHLODActorsForCell(const UWorldPartitionRuntimeCell* InCell) const
+	const TArray<AWorldPartitionHLOD*>& GetHLODActorsForCell(const UWorldPartitionRuntimeCell* InCell) const
 	{
 		static TArray<AWorldPartitionHLOD*> Empty;
 		return Empty;
@@ -99,11 +99,11 @@ public:
 
 #if WITH_EDITOR
 	UE_DEPRECATED(5.5, "Use UWorldPartitionHLODEditorSubsystem::WriteHLODStatsCSV()")
-	static ENGINE_API bool WriteHLODStatsCSV(UWorld* InWorld, const FString& InFilename) { return false; }
+	static bool WriteHLODStatsCSV(UWorld* InWorld, const FString& InFilename) { return false; }
 #endif
 
 	UE_DEPRECATED(5.4, "You should perform this logic on the game side.")
-	ENGINE_API void SetHLODAlwaysLoadedCullDistance(int32 InCullDistance) {}
+	void SetHLODAlwaysLoadedCullDistance(int32 InCullDistance) {}
 	
 private:
 	void ForEachHLODObjectInCell(const UWorldPartitionRuntimeCell* InCell, TFunction<void(IWorldPartitionHLODObject*)> InFunc);

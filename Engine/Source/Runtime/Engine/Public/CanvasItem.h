@@ -455,7 +455,7 @@ public:
 		BlendMode = SE_BLEND_TranslucentAlphaOnly;
 	}
 
-	ENGINE_API virtual ~FCanvasSimpleTextItem() override = default;
+	virtual ~FCanvasSimpleTextItem() override = default;
 
 	/* Font to draw text with. */
 	const UFont* Font;
@@ -468,7 +468,7 @@ protected:
 	ENGINE_API EFontCacheType GetFontCacheType() const;
 
 	//~ Begin FCanvasTextItemBase interface
-	ENGINE_API virtual bool HasValidText() const override = 0;
+	virtual bool HasValidText() const override = 0;
 	ENGINE_API virtual ESimpleElementBlendMode GetTextBlendMode(const bool bHasShadow) const override;
 	virtual FVector2D GetTextSize(float DPIScale) const override = 0;
 	virtual void DrawStringInternal(FCanvas* InCanvas, const FVector2D& DrawPos, const FLinearColor& DrawColor, TArrayView<FTextEffect> Offsets) override = 0;
@@ -575,7 +575,7 @@ public:
 	{
 	}
 
-	ENGINE_API virtual ~FCanvasTextStringViewItem() override = default;
+	virtual ~FCanvasTextStringViewItem() override = default;
 
 	/* The text to draw. */
 	FStringView Text;

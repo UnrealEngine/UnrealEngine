@@ -139,18 +139,18 @@ public:
 
 	CHAOS_API const TManagedArrayAccessor<int32> GetInitialLevels() const;
 
-	CHAOS_API const TManagedArray<uint8>& GetInternalClusterParentTypeAttribute() const { return InternalClusterParentType; }
-	CHAOS_API TManagedArray<uint8>& GetInternalClusterParentTypeAttribute() { return InternalClusterParentType; }
+	const TManagedArray<uint8>& GetInternalClusterParentTypeAttribute() const { return InternalClusterParentType; }
+	TManagedArray<uint8>& GetInternalClusterParentTypeAttribute() { return InternalClusterParentType; }
 
 	CHAOS_API void AddVelocitiesAttributes();
-	CHAOS_API const TManagedArray<FVector3f>* GetLinearVelocitiesAttribute() const { return OptionalLinearVelocityAttribute; }
-	CHAOS_API const TManagedArray<FVector3f>* GetAngularVelocitiesAttribute() const { return OptionalAngularVelocityAttribute; };
-	CHAOS_API TManagedArray<FVector3f>* GetLinearVelocitiesAttribute() { return OptionalLinearVelocityAttribute; }
-	CHAOS_API TManagedArray<FVector3f>* GetAngularVelocitiesAttribute() { return OptionalAngularVelocityAttribute; };
+	const TManagedArray<FVector3f>* GetLinearVelocitiesAttribute() const { return OptionalLinearVelocityAttribute; }
+	const TManagedArray<FVector3f>* GetAngularVelocitiesAttribute() const { return OptionalAngularVelocityAttribute; };
+	TManagedArray<FVector3f>* GetLinearVelocitiesAttribute() { return OptionalLinearVelocityAttribute; }
+	TManagedArray<FVector3f>* GetAngularVelocitiesAttribute() { return OptionalAngularVelocityAttribute; };
 
 	CHAOS_API void AddAnimateTransformAttribute();
-	CHAOS_API const TManagedArray<bool>* GetAnimateTransformAttribute() const { return OptionalAnimateTransformAttribute; }
-	CHAOS_API TManagedArray<bool>* GetAnimateTransformAttribute() { return OptionalAnimateTransformAttribute; }
+	const TManagedArray<bool>* GetAnimateTransformAttribute() const { return OptionalAnimateTransformAttribute; }
+	TManagedArray<bool>* GetAnimateTransformAttribute() { return OptionalAnimateTransformAttribute; }
 
 	struct FInitialVelocityFacade
 	{

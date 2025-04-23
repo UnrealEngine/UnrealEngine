@@ -242,7 +242,7 @@ public:
 	ENGINE_API bool IsCompatibleByAssetString(const FString& InSkeletonAsset, bool bInIsTemplate, bool bInIsInterface) const;
 	
 	// Get the default binding type that any new nodes will use when created
-	ENGINE_API UClass* GetDefaultBindingClass() const { return DefaultBindingClass; }
+	UClass* GetDefaultBindingClass() const { return DefaultBindingClass; }
 
 	virtual void NotifyGraphRenamed(class UEdGraph* Graph, FName OldName, FName NewName) override;
 

@@ -623,7 +623,7 @@ public:
 
 
 	UE_DEPRECATED(5.4, "This function has been added only for the purposes of moving LWI code outside of the engine. Don't use it, it will be removed soon.")
-	ENGINE_API void OnPostPopulatePerInstanceData() { OnPostLoadPerInstanceData(); }
+	void OnPostPopulatePerInstanceData() { OnPostLoadPerInstanceData(); }
 	/** Request to navigation system to update only part of navmesh occupied by specified instance. */
 	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx);
 

@@ -24,19 +24,19 @@ struct FWorldPartitionUtils
 		TArray<TSubclassOf<AActor>> FilteredClasses;
 	};
 
-	class ENGINE_API FSimulateCookedSession
+	class FSimulateCookedSession
 	{
 	public:
 
-		FSimulateCookedSession(UWorld* InWorld, const FSimulateCookSessionParams& Params = FSimulateCookSessionParams());
-		~FSimulateCookedSession();
+		ENGINE_API FSimulateCookedSession(UWorld* InWorld, const FSimulateCookSessionParams& Params = FSimulateCookSessionParams());
+		ENGINE_API ~FSimulateCookedSession();
 
 		bool IsValid() const { return !!CookContext; }
-		bool ForEachStreamingCells(TFunctionRef<void(const IWorldPartitionCell*)> Func);
-		bool GetIntersectingCells(const TArray<FWorldPartitionStreamingQuerySource>& InSources, TArray<const IWorldPartitionCell*>& OutCells);
+		ENGINE_API bool ForEachStreamingCells(TFunctionRef<void(const IWorldPartitionCell*)> Func);
+		ENGINE_API bool GetIntersectingCells(const TArray<FWorldPartitionStreamingQuerySource>& InSources, TArray<const IWorldPartitionCell*>& OutCells);
 
 	private:
-		bool SimulateCook(const FSimulateCookSessionParams& Params);
+		ENGINE_API bool SimulateCook(const FSimulateCookSessionParams& Params);
 
 		FWorldPartitionCookPackageContext* CookContext;
 		TWeakObjectPtr<UWorldPartition> WorldPartition;

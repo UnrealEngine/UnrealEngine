@@ -217,8 +217,8 @@ public:
 
 	CHAOS_API virtual Chaos::FImplicitObjectPtr CopyGeometry() const;
 	CHAOS_API virtual Chaos::FImplicitObjectPtr CopyGeometryWithScale(const FVec3& Scale) const;
-	CHAOS_API virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const { return CopyGeometry(); } 
-	CHAOS_API virtual Chaos::FImplicitObjectPtr DeepCopyGeometryWithScale(const FVec3& Scale) const { return CopyGeometryWithScale(Scale); }
+	virtual Chaos::FImplicitObjectPtr DeepCopyGeometry() const { return CopyGeometry(); } 
+	virtual Chaos::FImplicitObjectPtr DeepCopyGeometryWithScale(const FVec3& Scale) const { return CopyGeometryWithScale(Scale); }
 
 	UE_DEPRECATED(5.4, "Please use DeepCopyGeometry instead")
 	virtual FImplicitObject* Duplicate() const { check(false); return nullptr; }

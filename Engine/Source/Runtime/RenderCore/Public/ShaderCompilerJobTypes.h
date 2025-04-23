@@ -345,7 +345,7 @@ public:
 	virtual RENDERCORE_API FShaderCompilerInputHash GetInputHash() override;
 
 	UE_DEPRECATED(5.5, "Use overload accepting an FShaderCacheSerializeContext")
-	virtual RENDERCORE_API void SerializeOutput(FArchive& Ar) override
+	virtual void SerializeOutput(FArchive& Ar) override
 	{
 	}
 
@@ -418,7 +418,7 @@ public:
 	virtual RENDERCORE_API FShaderCompilerInputHash GetInputHash() override;
 
 	UE_DEPRECATED(5.5, "Use overload accepting an FShaderCommonCompileJob::FSerializationContext")
-	virtual RENDERCORE_API void SerializeOutput(FArchive& Ar) override
+	virtual void SerializeOutput(FArchive& Ar) override
 	{
 	}
 

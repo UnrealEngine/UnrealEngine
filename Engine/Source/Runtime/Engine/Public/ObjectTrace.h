@@ -169,7 +169,7 @@ struct FObjectTrace
 struct FObjectTrace
 {
 	/** Helper function to get the UObject from an ObjectId, if the UObject still exists */
-	ENGINE_API static UObject* GetObjectFromId(uint64 id) { return nullptr; }
+	static UObject* GetObjectFromId(uint64 id) { return nullptr; }
 };
 
 #define TRACE_CLASS(Class)

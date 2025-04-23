@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "NetworkMetricsDatabase.generated.h"
 
+#define UE_API ENGINE_API
+
 namespace UE::Net
 {
 
@@ -29,40 +31,40 @@ struct FNetworkMetricSnapshot
 
 } // namespace UE::Net
 
-UCLASS()
-class ENGINE_API UNetworkMetricsDatabase : public UObject
+UCLASS(MinimalAPI)
+class UNetworkMetricsDatabase : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/* Add a floating point metric. */
-	void CreateFloat(const FName MetricName, float DefaultValue);
+	UE_API void CreateFloat(const FName MetricName, float DefaultValue);
 	/* Add an integer metric. */
-	void CreateInt(const FName MetricName, int64 DefaultValue);
+	UE_API void CreateInt(const FName MetricName, int64 DefaultValue);
 	/* Set the value of an existing floating point metric. */
-	bool SetFloat(const FName MetricName, float Value);
+	UE_API bool SetFloat(const FName MetricName, float Value);
 	/* Set the value of a floating point metric if it's smaller than the existing value. */
-	bool SetMinFloat(const FName MetricName, float Value);
+	UE_API bool SetMinFloat(const FName MetricName, float Value);
 	/* Set the value of a floating point metric if it's bigger than the existing value. */
-	bool SetMaxFloat(const FName MetricName, float Value);
+	UE_API bool SetMaxFloat(const FName MetricName, float Value);
 	/* Set the value of an existing integer metric. */
-	bool SetInt(const FName MetricName, int64 Value);
+	UE_API bool SetInt(const FName MetricName, int64 Value);
 	/* Set the value of an integer metric if it's smaller than the existing value. */
-	bool SetMinInt(const FName MetricName, int64 Value);
+	UE_API bool SetMinInt(const FName MetricName, int64 Value);
 	/* Set the value of an integer metric if it's bigger than the existing value. */
-	bool SetMaxInt(const FName MetricName, int64 Value);
+	UE_API bool SetMaxInt(const FName MetricName, int64 Value);
 	/* Increment the value of an existing integer metric. */
-	bool IncrementInt(const FName MetricName, int64 Value);
+	UE_API bool IncrementInt(const FName MetricName, int64 Value);
 	/* Returns true if a metric has been created in the database. */
-	bool Contains(const FName MetricName) const;
+	UE_API bool Contains(const FName MetricName) const;
 
 	/* Call all registered listeners.*/
-	void ProcessListeners();
+	UE_API void ProcessListeners();
 	/* Remove all registered metrics and listeners. */
-	void Reset();
+	UE_API void Reset();
 
 	/* Register a listener to be called for a given metric. */
-	void Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter);
+	UE_API void Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter);
 
 private:
 	/* Return true if the report interval time for a listener has elapsed. */
@@ -132,13 +134,13 @@ private:
  * [/Script/Engine.NetworkMetricsMyListener]
  * IntervalSeconds=1
  */
-UCLASS(abstract, Config=Engine)
-class ENGINE_API UNetworkMetricsBaseListener : public UObject
+UCLASS(MinimalAPI, abstract, Config=Engine)
+class UNetworkMetricsBaseListener : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UNetworkMetricsBaseListener();
+	UE_API UNetworkMetricsBaseListener();
 	virtual ~UNetworkMetricsBaseListener() = default;
 
 	/* Set the interval, in seconds, between calling Report(). */
@@ -193,19 +195,19 @@ private:
  * 
  * If the base UNetworkMetricsCSV class is used in the configuration file, CSV stats will be recorded to the default 'Networking' category.
  */
-UCLASS()
-class ENGINE_API UNetworkMetricsCSV : public UNetworkMetricsBaseListener
+UCLASS(MinimalAPI)
+class UNetworkMetricsCSV : public UNetworkMetricsBaseListener
 {
 	GENERATED_BODY()
 
 public:
-	UNetworkMetricsCSV();
+	UE_API UNetworkMetricsCSV();
 	virtual ~UNetworkMetricsCSV() = default;
 
 	/* Set the CSV category. */
-	void SetCategory(const FString& CategoryName);
+	UE_API void SetCategory(const FString& CategoryName);
 
-	virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
 
 private:
 	int32 CategoryIndex;
@@ -219,15 +221,15 @@ private:
  *	[/Script/Engine.NetworkMetricsConfig]
  *	+Listeners=(MetricName=ExampleMetric, ClassName=/Script/Engine.NetworkMetricsPerfCounters)
  */
-UCLASS()
-class ENGINE_API UNetworkMetricsPerfCounters : public UNetworkMetricsBaseListener
+UCLASS(MinimalAPI)
+class UNetworkMetricsPerfCounters : public UNetworkMetricsBaseListener
 {
 	GENERATED_BODY()
 
 public:
 	virtual ~UNetworkMetricsPerfCounters() = default;
 
-	virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
 };
 
 /**
@@ -242,13 +244,13 @@ public:
  * 
  * UNetworkMetricsStats is not intended to be used from configuration files!
  */
-UCLASS()
-class ENGINE_API UNetworkMetricsStats : public UNetworkMetricsBaseListener
+UCLASS(MinimalAPI)
+class UNetworkMetricsStats : public UNetworkMetricsBaseListener
 {
 	GENERATED_BODY()
 
 public:
-	UNetworkMetricsStats();
+	UE_API UNetworkMetricsStats();
 	virtual ~UNetworkMetricsStats() = default;
 
 	/** Set the name of the pre-defined Stat (normally defined with DEFINE_STAT()). */
@@ -257,8 +259,10 @@ public:
 		StatName = Name;
 	}
 
-	virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
+	UE_API virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot);
 
 private:
 	FName StatName;
 };
+
+#undef UE_API

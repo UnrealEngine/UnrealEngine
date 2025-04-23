@@ -12,6 +12,8 @@
 
 #include "ExternalDataLayerManager.generated.h"
 
+#define UE_API ENGINE_API
+
 class UActorDescContainerInstance;
 class UDataLayerManager;
 class UExternalDataLayerAsset;
@@ -20,8 +22,8 @@ class UWorldPartitionRuntimeCell;
 class URuntimeHashExternalStreamingObjectBase;
 class AWorldDataLayers;
 
-UCLASS(Within = WorldPartition)
-class ENGINE_API UExternalDataLayerManager : public UObject
+UCLASS(MinimalAPI, Within = WorldPartition)
+class UExternalDataLayerManager : public UObject
 {
 	GENERATED_BODY()
 
@@ -35,64 +37,64 @@ public:
 
 private:
 	//~ Begin Initialization/Deinitialization
-	UExternalDataLayerManager();
-	void Initialize();
+	UE_API UExternalDataLayerManager();
+	UE_API void Initialize();
 	bool IsInitialized() const { return bIsInitialized; }
-	void DeInitialize();
+	UE_API void DeInitialize();
 	//~ End Initialization/Deinitialization
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	//~ Begin Injection/Removal
-	void UpdateExternalDataLayerInjectionState(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool CanInjectExternalDataLayerAsset(const UExternalDataLayerAsset* InExternalDataLayerAsset, FText* OutReason = nullptr) const;
-	bool IsExternalDataLayerInjected(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
-	bool InjectExternalDataLayer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool RemoveExternalDataLayer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool InjectIntoGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool RemoveFromGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool RegisterExternalStreamingObjectForGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool UnregisterExternalStreamingObjectForGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API void UpdateExternalDataLayerInjectionState(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool CanInjectExternalDataLayerAsset(const UExternalDataLayerAsset* InExternalDataLayerAsset, FText* OutReason = nullptr) const;
+	UE_API bool IsExternalDataLayerInjected(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
+	UE_API bool InjectExternalDataLayer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool RemoveExternalDataLayer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool InjectIntoGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool RemoveFromGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool RegisterExternalStreamingObjectForGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool UnregisterExternalStreamingObjectForGameWorld(const UExternalDataLayerAsset* InExternalDataLayerAsset);
 	//~ End Injection/Removal
 
 	// Monitor when EDL state changes
-	void OnExternalDataLayerAssetRegistrationStateChanged(const UExternalDataLayerAsset* InExternalDataLayerAsset, EExternalDataLayerRegistrationState InOldState, EExternalDataLayerRegistrationState InNewState);
+	UE_API void OnExternalDataLayerAssetRegistrationStateChanged(const UExternalDataLayerAsset* InExternalDataLayerAsset, EExternalDataLayerRegistrationState InOldState, EExternalDataLayerRegistrationState InNewState);
 
-	FString GetExternalDataLayerLevelRootPath(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
-	FString GetExternalStreamingObjectPackagePath(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
-	const UExternalDataLayerInstance* GetExternalDataLayerInstance(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
-	UExternalDataLayerInstance* GetExternalDataLayerInstance(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	UDataLayerManager& GetDataLayerManager() const;
+	UE_API FString GetExternalDataLayerLevelRootPath(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
+	UE_API FString GetExternalStreamingObjectPackagePath(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
+	UE_API const UExternalDataLayerInstance* GetExternalDataLayerInstance(const UExternalDataLayerAsset* InExternalDataLayerAsset) const;
+	UE_API UExternalDataLayerInstance* GetExternalDataLayerInstance(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API UDataLayerManager& GetDataLayerManager() const;
 
 #if WITH_EDITOR
 	//~ Begin UObject Interface
-	virtual void PreEditUndo() override;
-	virtual void PostEditUndo() override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	//~ End UObject Interface
 
 	// Used in editor
-	UActorDescContainerInstance* RegisterExternalDataLayerActorDescContainer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool UnregisterExternalDataLayerActorDescContainer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
-	bool ValidateOnActorExternalDataLayerAssetChanged(AActor* InActor);
-	bool RegisterExternalDataLayerInstance(UExternalDataLayerInstance* InExternalDataLayerInstance);
-	bool UnregisterExternalDataLayerInstance(UExternalDataLayerInstance* InExternalDataLayerInstance);
-	const UExternalDataLayerAsset* GetMatchingExternalDataLayerAssetForObjectPath(const FSoftObjectPath& InObjectPath) const;
-	const UExternalDataLayerAsset* GetActorEditorContextCurrentExternalDataLayer() const;
-	AWorldDataLayers* GetWorldDataLayers(const UExternalDataLayerAsset* InExternalDataLayerAsset, bool bInAllowCreate = false) const;
-	FString GetActorPackageName(const UExternalDataLayerAsset* InExternalDataLayerAsset, const ULevel* InDestinationLevel, const FString& InActorPath) const;
-	URuntimeHashExternalStreamingObjectBase* CreateExternalStreamingObjectUsingStreamingGeneration(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API UActorDescContainerInstance* RegisterExternalDataLayerActorDescContainer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool UnregisterExternalDataLayerActorDescContainer(const UExternalDataLayerAsset* InExternalDataLayerAsset);
+	UE_API bool ValidateOnActorExternalDataLayerAssetChanged(AActor* InActor);
+	UE_API bool RegisterExternalDataLayerInstance(UExternalDataLayerInstance* InExternalDataLayerInstance);
+	UE_API bool UnregisterExternalDataLayerInstance(UExternalDataLayerInstance* InExternalDataLayerInstance);
+	UE_API const UExternalDataLayerAsset* GetMatchingExternalDataLayerAssetForObjectPath(const FSoftObjectPath& InObjectPath) const;
+	UE_API const UExternalDataLayerAsset* GetActorEditorContextCurrentExternalDataLayer() const;
+	UE_API AWorldDataLayers* GetWorldDataLayers(const UExternalDataLayerAsset* InExternalDataLayerAsset, bool bInAllowCreate = false) const;
+	UE_API FString GetActorPackageName(const UExternalDataLayerAsset* InExternalDataLayerAsset, const ULevel* InDestinationLevel, const FString& InActorPath) const;
+	UE_API URuntimeHashExternalStreamingObjectBase* CreateExternalStreamingObjectUsingStreamingGeneration(const UExternalDataLayerAsset* InExternalDataLayerAsset);
 	bool HasInjectedExternalDataLayerAssets() const { return InjectedExternalDataLayerAssets.Num() > 0; }
 
 	// Used for PIE/-game
-	void PrepareEditorGameWorld();
-	void ShutdownEditorGameWorld();
+	UE_API void PrepareEditorGameWorld();
+	UE_API void ShutdownEditorGameWorld();
 
 	//~ Begin Cooking
-	UWorldPartitionRuntimeCell* GetCellForCookPackage(const FString& InCookPackageName) const;
-	URuntimeHashExternalStreamingObjectBase* GetExternalStreamingObjectForCookPackage(const FString& InCookPackageName) const;
-	void ForEachExternalStreamingObjects(TFunctionRef<bool(URuntimeHashExternalStreamingObjectBase*)> Func) const;
+	UE_API UWorldPartitionRuntimeCell* GetCellForCookPackage(const FString& InCookPackageName) const;
+	UE_API URuntimeHashExternalStreamingObjectBase* GetExternalStreamingObjectForCookPackage(const FString& InCookPackageName) const;
+	UE_API void ForEachExternalStreamingObjects(TFunctionRef<bool(URuntimeHashExternalStreamingObjectBase*)> Func) const;
 	//~ End Cooking
 #endif
 
@@ -129,3 +131,5 @@ private:
 	friend class UWorldPartitionRuntimeLevelStreamingCell;
 	friend class UGameFeatureActionConvertContentBundleWorldPartitionBuilder;
 };
+
+#undef UE_API

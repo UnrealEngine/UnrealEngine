@@ -69,7 +69,7 @@ public:
 	}
 
 protected:
-	TARGETPLATFORM_API FTargetPlatformSettingsBase() {};
+	FTargetPlatformSettingsBase() {};
 };
 
 template<typename TPlatformProperties>

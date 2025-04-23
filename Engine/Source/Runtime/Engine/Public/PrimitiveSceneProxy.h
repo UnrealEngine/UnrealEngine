@@ -1205,7 +1205,7 @@ protected:
 		}
 	}
 
-	ENGINE_API virtual void OnForceHiddenChanged() {}
+	virtual void OnForceHiddenChanged() {}
 
 	/** 
 	 * Call during setup to set flags to indicate GPU-Scene support for the proxy if GPU-Scene is enabled & supported for the current feature level.

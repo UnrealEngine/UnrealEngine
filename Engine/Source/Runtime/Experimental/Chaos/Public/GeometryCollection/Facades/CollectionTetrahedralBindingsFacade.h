@@ -150,7 +150,7 @@ namespace GeometryCollection::Facades
 		*    full deformation.
 		*/
 		CHAOS_API void SetBindingsData(const TArray<FIntVector4>& ParentsIn, const TArray<FVector4f>& WeightsIn, const TArray<FVector3f>& OffsetsIn, const TArray<float>& MaskIn);
-		CHAOS_API void SetBindingsData(const TArray<FIntVector4>& ParentsIn, const TArray<FVector4f>& WeightsIn, const TArray<FVector3f>& OffsetsIn)
+		void SetBindingsData(const TArray<FIntVector4>& ParentsIn, const TArray<FVector4f>& WeightsIn, const TArray<FVector3f>& OffsetsIn)
 		{
 			TArray<float> MaskTmp; MaskTmp.SetNum(ParentsIn.Num());
 			for (int32 i = 0; i < ParentsIn.Num(); i++)
@@ -203,14 +203,14 @@ namespace GeometryCollection::Facades
 				, RestVerticesArray(RestVertices)
 			{}
 
-			CHAOS_API bool IsValid() const
+			bool IsValid() const
 			{ 
 				return ParentsArray && WeightsArray && OffsetsArray && 
 					(ParentsArray->Get().Num()==WeightsArray->Get().Num() && ParentsArray->Get().Num()==OffsetsArray->Get().Num()) &&
 					(RestVerticesArray->IsValidIndex(MinIndex()) && RestVerticesArray->IsValidIndex(MaxIndex())); 
 			}
-			CHAOS_API int32 NumVertices() const { return ParentsArray->Num(); }
-			CHAOS_API int32 MinIndex() const
+			int32 NumVertices() const { return ParentsArray->Num(); }
+			int32 MinIndex() const
 			{
 				if (MinIndexValue == TNumericLimits<int32>::Max())
 				{
@@ -225,7 +225,7 @@ namespace GeometryCollection::Facades
 				}
 				return MinIndexValue;
 			}
-			CHAOS_API int32 MinIndexPosition() const
+			int32 MinIndexPosition() const
 			{
 				MinIndexValue = TNumericLimits<int32>::Max();
 				int32 OutMinIndexPosition = INDEX_NONE;
@@ -244,7 +244,7 @@ namespace GeometryCollection::Facades
 				}
 				return OutMinIndexPosition;
 			}
-			CHAOS_API int32 MaxIndex() const
+			int32 MaxIndex() const
 			{
 				if (MaxIndexValue == INDEX_NONE)
 				{
@@ -259,7 +259,7 @@ namespace GeometryCollection::Facades
 				}
 				return MaxIndexValue;
 			}
-			CHAOS_API FVector3f GetEmbeddedPosition(const int32 Index, const TArray<Chaos::TVector<Chaos::FRealSingle, 3>>& CurrVertices) const
+			FVector3f GetEmbeddedPosition(const int32 Index, const TArray<Chaos::TVector<Chaos::FRealSingle, 3>>& CurrVertices) const
 			{
 				return FleshDeformerImpl::GetEmbeddedPosition(Index, ParentsArray, WeightsArray, OffsetsArray, *RestVerticesArray, CurrVertices);
 			}
@@ -293,11 +293,11 @@ namespace GeometryCollection::Facades
 				, MasksArray(Masks)
 			{}
 
-			CHAOS_API bool IsValid() const { return UnmaskedEval.IsValid() && (ParentsArray->Get().Num() == MasksArray->Get().Num()); }
-			CHAOS_API int32 NumVertices() const { return UnmaskedEval.NumVertices(); }
-			CHAOS_API int32 MinIndex() const { return UnmaskedEval.MinIndex(); }
-			CHAOS_API int32 MaxIndex() const { return UnmaskedEval.MaxIndex(); }
-			CHAOS_API FVector3f GetEmbeddedPosition(const int32 Index, const FVector3f& RigPosition, const TArray<Chaos::TVector<Chaos::FRealSingle, 3>>& CurrVertices) const
+			bool IsValid() const { return UnmaskedEval.IsValid() && (ParentsArray->Get().Num() == MasksArray->Get().Num()); }
+			int32 NumVertices() const { return UnmaskedEval.NumVertices(); }
+			int32 MinIndex() const { return UnmaskedEval.MinIndex(); }
+			int32 MaxIndex() const { return UnmaskedEval.MaxIndex(); }
+			FVector3f GetEmbeddedPosition(const int32 Index, const FVector3f& RigPosition, const TArray<Chaos::TVector<Chaos::FRealSingle, 3>>& CurrVertices) const
 			{
 				const float Mask = MasksArray->Get()[Index];
 				if (Mask < 1.0e-6)
@@ -323,7 +323,7 @@ namespace GeometryCollection::Facades
 		/**
 		* Initialize an \c Evaluator that samples bindings and computes resulting positions.
 		*/
-		CHAOS_API TUniquePtr<Evaluator> InitEvaluator(const TManagedArray<FVector3f>* RestVertices) const
+		TUniquePtr<Evaluator> InitEvaluator(const TManagedArray<FVector3f>* RestVertices) const
 		{
 			return TUniquePtr<Evaluator>(new Evaluator(Parents.Get(), Weights.Get(), Offsets.Get(), RestVertices));
 		}
@@ -332,7 +332,7 @@ namespace GeometryCollection::Facades
 		* Initialize a \c MaskedEvaluator that samples bindings and computes resulting positions,
 		* masked and blended by a rig evaluated position.
 		*/
-		CHAOS_API TUniquePtr<MaskedEvaluator> InitMaskedEvaluator(const TManagedArray<FVector3f>* RestVertices) const
+		TUniquePtr<MaskedEvaluator> InitMaskedEvaluator(const TManagedArray<FVector3f>* RestVertices) const
 		{ return TUniquePtr<MaskedEvaluator>(new MaskedEvaluator(Parents.Get(), Weights.Get(), Offsets.Get(), Masks.Get(), RestVertices)); }
 
 	private:

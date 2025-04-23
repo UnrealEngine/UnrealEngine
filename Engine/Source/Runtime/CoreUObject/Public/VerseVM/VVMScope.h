@@ -19,7 +19,7 @@ struct VScope : VCell
 	// This is just a `VClass` because you can only refer to classes using `(super:)` currently.
 	TWriteBarrier<VClass> SuperClass;
 
-	COREUOBJECT_API static VScope& New(FAllocationContext Context, VClass* InSuperClass);
+	static VScope& New(FAllocationContext Context, VClass* InSuperClass);
 
 	static void SerializeLayout(FAllocationContext Context, VScope*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);

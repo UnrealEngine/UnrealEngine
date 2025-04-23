@@ -5735,7 +5735,7 @@ public:
 	//
 	// Blocks the calling thread until all dispatch prerequisites of enqueued parallel command lists are completed.
 	//
-	RHI_API void WaitForTasks()
+	void WaitForTasks()
 	{
 		WaitForTasks(WaitOutstandingTasks);
 	}

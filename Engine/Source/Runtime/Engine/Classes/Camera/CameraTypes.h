@@ -223,7 +223,7 @@ public:
 	ENGINE_API bool AutoCalculateOrthoPlanes(FSceneViewProjectionData& InOutProjectionData);
 
 	/** Sets the camera distance from view target for AutoCalculateOrthoPlanes */
-	ENGINE_API inline void SetCameraToViewTarget(const FVector ActorLocation)
+	inline void SetCameraToViewTarget(const FVector ActorLocation)
 	{
 		CameraToViewTarget = ActorLocation - Location;
 	}
@@ -265,7 +265,7 @@ public:
 	ENGINE_API void ApplyAsymmetricOverscan(const FVector4f& InAsymmetricOverscan, bool bScaleResolutionWithOverscan = false, bool bCropOverscan = false);
 	
 	/** Gets the total amount of overscan that has been applied to the view's frustum, with 0.0 meaning no overscan and 1.0 meaning 100% overscan */
-	ENGINE_API float GetOverscan() const { return Overscan; }
+	float GetOverscan() const { return Overscan; }
 	
 	/**
 	 * Removes all overscan (uniform and asymmetric) from the view info.

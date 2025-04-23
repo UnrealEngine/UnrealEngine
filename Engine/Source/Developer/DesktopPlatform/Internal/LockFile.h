@@ -5,7 +5,11 @@
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 
-struct DESKTOPPLATFORM_API FLockFile
+#define UE_API DESKTOPPLATFORM_API
+
+struct FLockFile
 {
-	static bool TryReadAndClear(const TCHAR* FileName, FString& OutContents);
+	static UE_API bool TryReadAndClear(const TCHAR* FileName, FString& OutContents);
 };
+
+#undef UE_API

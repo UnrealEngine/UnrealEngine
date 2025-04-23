@@ -6,11 +6,13 @@
 #include "Containers/List.h"
 #include "Logging/TokenizedMessage.h"
 
+#define UE_API MESSAGELOG_API
+
 /** Define the container type for all the messages */
 typedef TArray< TSharedRef<FTokenizedMessage> > MessageContainer;
 
 /** This class represents a set of rich tokenized messages for a particular system */
-class MESSAGELOG_API FMessageLogListingModel : public TSharedFromThis< FMessageLogListingModel >
+class FMessageLogListingModel : public TSharedFromThis< FMessageLogListingModel >
 {
 protected:
 	struct FPage
@@ -52,25 +54,25 @@ public:
 	const FName& GetName() const { return LogName; }
 
 	/** Returns the message at the specified index */
-	const TSharedPtr<FTokenizedMessage> GetMessageAtIndex( const uint32 PageIndex, const int32 MessageIndex ) const;
+	UE_API const TSharedPtr<FTokenizedMessage> GetMessageAtIndex( const uint32 PageIndex, const int32 MessageIndex ) const;
 
 	/** Gets all messages as a string */
-	FString GetAllMessagesAsString(const uint32 PageIndex) const;
+	UE_API FString GetAllMessagesAsString(const uint32 PageIndex) const;
 
 	/** Obtains a const iterator to the message data structure */
-	MessageContainer::TConstIterator GetMessageIterator(uint32 PageIndex) const;
+	UE_API MessageContainer::TConstIterator GetMessageIterator(uint32 PageIndex) const;
 
 	/** Replaces the message at the given index */
-	int32 ReplaceMessage( const TSharedRef< FTokenizedMessage >& NewMessage, const uint32 PageIndex, const int32 MessageIndex );
+	UE_API int32 ReplaceMessage( const TSharedRef< FTokenizedMessage >& NewMessage, const uint32 PageIndex, const int32 MessageIndex );
 
 	/** Appends a message */
-	void AddMessage( const TSharedRef< FTokenizedMessage >& NewMessage, bool bMirrorToOutputLog = true, bool bDiscardDuplicates = false );
+	UE_API void AddMessage( const TSharedRef< FTokenizedMessage >& NewMessage, bool bMirrorToOutputLog = true, bool bDiscardDuplicates = false );
 
 	/** Appends multiple messages */
-	void AddMessages( const TArray< TSharedRef< FTokenizedMessage > >& NewMessages, bool bMirrorToOutputLog = true, bool bDiscardDuplicates = false );
+	UE_API void AddMessages( const TArray< TSharedRef< FTokenizedMessage > >& NewMessages, bool bMirrorToOutputLog = true, bool bDiscardDuplicates = false );
 
 	/** Clears all messages */
-	void ClearMessages();
+	UE_API void ClearMessages();
 
 	/**
 	 * Add a new page. Old pages are only kept around if they contain messages, so if the current
@@ -79,7 +81,7 @@ public:
 	 * @param	InMaxPages	The maximum number of pages we keep around. If the count is exceeded, 
 	 *						we discard the oldest page.
 	 */
-	void NewPage( const FText& InTitle, uint32 InMaxPages );
+	UE_API void NewPage( const FText& InTitle, uint32 InMaxPages );
 
 	/**
 	* Sets the current page to the one specified by the title. If the page does not exist, creates a new page.
@@ -88,7 +90,7 @@ public:
 	*						we discard the oldest page.
 	* @returns true if the page has changed (either switched or created a new one).
 	*/
-	bool SetCurrentPage( const FText& InTitle, uint32 InMaxPages  );
+	UE_API bool SetCurrentPage( const FText& InTitle, uint32 InMaxPages  );
 
 	/**
 	* Sets the current page to the one specified by the index. If the page does not exist, creates a new page.
@@ -98,25 +100,25 @@ public:
 	*						we discard the oldest page.
 	* @returns true if the page has changed (either switched or created a new one).
 	*/
-	bool SetCurrentPage( const uint32 InOldPageIndex  );
+	UE_API bool SetCurrentPage( const uint32 InOldPageIndex  );
 
 	/** Get the number of pages contained in this log */
-	uint32 NumPages() const;
+	UE_API uint32 NumPages() const;
 
 	/** Get the number of messages on the passed-in page */
-	uint32 NumMessages( uint32 PageIndex ) const;
+	UE_API uint32 NumMessages( uint32 PageIndex ) const;
 
 	/**
 	 * Get the title of the page at the specified index
 	 * @param	PageIndex	The index of the page
 	 */
-	const FText& GetPageTitle( const uint32 PageIndex ) const;
+	UE_API const FText& GetPageTitle( const uint32 PageIndex ) const;
 
 	/** Helper function for RemoveDuplicates(), exposed so the ViewModel can use it too */
-	static bool AreMessagesEqual(const TSharedRef< FTokenizedMessage >& Message0, const TSharedRef< FTokenizedMessage >& Message1);
+	static UE_API bool AreMessagesEqual(const TSharedRef< FTokenizedMessage >& Message0, const TSharedRef< FTokenizedMessage >& Message1);
 
 	/** Remove any messages that are duplicates of one another - O(n) */
-	void RemoveDuplicates(uint32 PageIndex);
+	UE_API void RemoveDuplicates(uint32 PageIndex);
 
 protected:
 
@@ -124,13 +126,13 @@ protected:
 	virtual void Notify() { ChangedEvent.Broadcast(); }
 
 	/** Access the current page (we only add messages to this page */
-	FPage& CurrentPage() const;
+	UE_API FPage& CurrentPage() const;
 
 	/** Get a page by index - uses cache to speed up linked list access */
-	FPage* PageAtIndex(const uint32 PageIndex) const;
+	UE_API FPage* PageAtIndex(const uint32 PageIndex) const;
 
 	/** Create a new page if we have one pending */
-	void CreateNewPageIfRequired();
+	UE_API void CreateNewPageIfRequired();
 
 private:
 	/**
@@ -151,7 +153,7 @@ private:
 	}
 
 	/** Helper function for AddMessage and AddMessages */
-	void AddMessageInternal( const TSharedRef<FTokenizedMessage>& NewMessage, bool bMirrorToOutputLog, bool bDiscardDuplicates );
+	UE_API void AddMessageInternal( const TSharedRef<FTokenizedMessage>& NewMessage, bool bMirrorToOutputLog, bool bDiscardDuplicates );
 	
 private:
 	/** The name of a pending page */
@@ -178,3 +180,5 @@ private:
 	/** Cached page */
 	mutable FPage* CachedPage;
 };
+
+#undef UE_API

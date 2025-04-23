@@ -31,7 +31,7 @@ public:
 	ENGINE_API virtual const UExternalDataLayerInstance* GetRootExternalDataLayerInstance() const override;
 	//~ End UDataLayerInstance interface
 
-	ENGINE_API static const UDataLayerAsset* GetDataLayerAsset(const UDataLayerAsset* Asset) { return Asset; } // Used when creating a DataLayerInstance
+	static const UDataLayerAsset* GetDataLayerAsset(const UDataLayerAsset* Asset) { return Asset; } // Used when creating a DataLayerInstance
 	ENGINE_API static FName MakeName(const UDataLayerAsset* InDataLayerAsset);
 	ENGINE_API static TSubclassOf<UDataLayerInstanceWithAsset> GetDataLayerInstanceClass();
 	ENGINE_API virtual void OnCreated(const UDataLayerAsset* Asset);

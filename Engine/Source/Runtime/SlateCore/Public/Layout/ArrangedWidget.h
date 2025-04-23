@@ -6,6 +6,8 @@
 #include "Layout/Geometry.h"
 #include "Input/Events.h"
 
+#define UE_API SLATECORE_API
+
 class SWidget;
 
 /**
@@ -60,12 +62,12 @@ public:
 	TSharedRef<SWidget> Widget;
 };
 
-struct SLATECORE_API FWidgetAndPointer : public FArrangedWidget
+struct FWidgetAndPointer : public FArrangedWidget
 {
 public:
-	FWidgetAndPointer();
-	FWidgetAndPointer(const FArrangedWidget& InWidget);
-	FWidgetAndPointer(const FArrangedWidget& InWidget, TOptional<FVirtualPointerPosition> InPosition);
+	UE_API FWidgetAndPointer();
+	UE_API FWidgetAndPointer(const FArrangedWidget& InWidget);
+	UE_API FWidgetAndPointer(const FArrangedWidget& InWidget, TOptional<FVirtualPointerPosition> InPosition);
 
 	TOptional<FVirtualPointerPosition> GetPointerPosition() const
 	{
@@ -80,3 +82,5 @@ public:
 private:
 	TOptional<FVirtualPointerPosition> OptionalPointerPosition;
 };
+
+#undef UE_API

@@ -7,13 +7,15 @@
 #include "Math/Transform.h"
 #include "Math/BoxSphereBounds.h"
 
+#define UE_API ENGINE_API
+
 class UDecalComponent;
 class UMaterialInterface;
 
-struct ENGINE_API FDeferredDecalSceneProxyDesc
+struct FDeferredDecalSceneProxyDesc
 {
 	FDeferredDecalSceneProxyDesc() = default;
-	FDeferredDecalSceneProxyDesc(const UDecalComponent* Decal);
+	UE_API FDeferredDecalSceneProxyDesc(const UDecalComponent* Decal);
 
 	UMaterialInterface* DecalMaterial = nullptr;
 	const UDecalComponent* Component = nullptr;
@@ -35,3 +37,5 @@ struct ENGINE_API FDeferredDecalSceneProxyDesc
 	uint8 bDrawInEditor : 1 = false;
 	uint8 bShouldFade : 1 = true;
 };
+
+#undef UE_API

@@ -1591,7 +1591,7 @@ public:
 	inline FMeshBatch& AllocateMesh() = delete;
 	void RegisterOneFrameMaterialProxy(FMaterialRenderProxy* Proxy) = delete;
 
-	ENGINE_API const FSceneView* GetReferenceView() const { return ReferenceView; }
+	const FSceneView* GetReferenceView() const { return ReferenceView; }
 
 	ENGINE_API void AddRayTracingInstance(struct FRayTracingInstance Instance);
 

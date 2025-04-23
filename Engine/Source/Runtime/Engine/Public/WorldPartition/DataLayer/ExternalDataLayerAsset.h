@@ -7,10 +7,12 @@
 
 #include "ExternalDataLayerAsset.generated.h"
 
+#define UE_API ENGINE_API
+
 struct FAssetData;
 
-UCLASS(BlueprintType, editinlinenew)
-class ENGINE_API UExternalDataLayerAsset : public UDataLayerAsset
+UCLASS(MinimalAPI, BlueprintType, editinlinenew)
+class UExternalDataLayerAsset : public UDataLayerAsset
 {
 	GENERATED_UCLASS_BODY()
 
@@ -21,16 +23,16 @@ public:
 
 #if WITH_EDITOR
 	//~ Begin UObject Interface
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	//~ End UObject Interface
 
-	static bool GetAssetRegistryInfoFromPackage(const FAssetData& InAsset, FExternalDataLayerUID& OutExternalDataLayerUID);
+	static UE_API bool GetAssetRegistryInfoFromPackage(const FAssetData& InAsset, FExternalDataLayerUID& OutExternalDataLayerUID);
 #endif
 
 	//~ Begin UDataLayerAsset Interface
 #if WITH_EDITOR
-	virtual void OnCreated() override;
+	UE_API virtual void OnCreated() override;
 	virtual bool CanEditDataLayerType() const override { return false; }
 #endif
 	virtual EDataLayerType GetType() const override { return EDataLayerType::Runtime; }
@@ -42,3 +44,5 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Data Layer", AdvancedDisplay, DuplicateTransient, meta = (DisplayName = "External Data Layer UID"))
 	FExternalDataLayerUID UID;
 };
+
+#undef UE_API

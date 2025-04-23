@@ -1928,7 +1928,7 @@ public:
 	 * @param AbsoluteFileName File to put the collection into
 	 * @return true if everything was successful
 	 */
-	static CORE_API bool StartNewPGOCollection(const FString& AbsoluteFileName) { return false; }
+	static bool StartNewPGOCollection(const FString& AbsoluteFileName) { return false; }
 
 	/**
 	 * Returns true if PGI (profile-guided instrumentation, needed for PGO) is currently ongoing.
@@ -1945,7 +1945,7 @@ public:
 	 *
 	 * @return true if everything was successful
 	 */
-	static CORE_API bool StopPGOCollectionAndCloseFile() { return false; }
+	static bool StopPGOCollectionAndCloseFile() { return false; }
 
 	static CORE_API void ShowConsoleWindow();
 

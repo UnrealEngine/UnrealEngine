@@ -7,6 +7,8 @@
 #include "WorldPartition/ActorDescContainer.h"
 #include "ActorDescContainerSubsystem.generated.h"
 
+#define UE_API ENGINE_API
+
 UCLASS(MinimalAPI)
 class UActorDescContainerSubsystem : public UEngineSubsystem
 {
@@ -50,10 +52,10 @@ public:
 	ContainerType* RegisterContainer(const typename UActorDescContainer::FInitializeParams& InitParams) { return ContainerManager.RegisterContainer<ContainerType>(InitParams); }
 	UActorDescContainer* GetActorDescContainer(const FString& InContainerName) { return ContainerManager.GetActorDescContainer(InContainerName); }
 	const UActorDescContainer* GetActorDescContainer(const FString& InContainerName) const { return ContainerManager.GetActorDescContainer(InContainerName); }
-	ENGINE_API void RegisterContainer(UActorDescContainer* Container) { ContainerManager.RegisterContainer(Container); }
-	ENGINE_API void UnregisterContainer(UActorDescContainer* Container) { ContainerManager.UnregisterContainer(Container); }
+	void RegisterContainer(UActorDescContainer* Container) { ContainerManager.RegisterContainer(Container); }
+	void UnregisterContainer(UActorDescContainer* Container) { ContainerManager.UnregisterContainer(Container); }
 	FBox GetContainerBounds(const FString& ContainerName, bool bIsEditorBounds = false) const { return ContainerManager.GetContainerBounds(ContainerName, bIsEditorBounds); }
-	ENGINE_API void UpdateContainerBounds(const FString& ContainerName) { ContainerManager.UpdateContainerBounds(ContainerName); }
+	void UpdateContainerBounds(const FString& ContainerName) { ContainerManager.UpdateContainerBounds(ContainerName); }
 	void SetContainerPackage(UActorDescContainer* Container, FName ContainerPackageName) { ContainerManager.SetContainerPackage(Container, ContainerPackageName); }
 	void NotifyContainerUpdated(FName ContainerPackage)
 	{
@@ -77,7 +79,7 @@ private:
 	FContainerUpdatedEvent OnContainerUpdated;
 	FContainerReplacedEvent OnContainerReplaced;
 
-	class ENGINE_API FContainerManager
+	class FContainerManager
 	{
 		FContainerManager(UActorDescContainerSubsystem* InOwner)
 			: Owner(InOwner)
@@ -89,7 +91,7 @@ private:
 
 		friend class UActorDescContainerSubsystem;
 
-		struct ENGINE_API FRegisteredContainer
+		struct FRegisteredContainer
 		{
 			FRegisteredContainer()
 				: Container(nullptr)
@@ -98,8 +100,8 @@ private:
 				, EditorBounds(ForceInit)
 			{}
 
-			void AddReferencedObjects(FReferenceCollector& Collector);
-			void UpdateBounds();
+			UE_API void AddReferencedObjects(FReferenceCollector& Collector);
+			UE_API void UpdateBounds();
 
 			TObjectPtr<UActorDescContainer> Container;
 			uint32 RefCount;
@@ -107,7 +109,7 @@ private:
 			FBox EditorBounds;
 		};
 
-		void AddReferencedObjects(FReferenceCollector& Collector);
+		UE_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 	public:
 		template <class ContainerType>
@@ -151,13 +153,13 @@ private:
 			return const_cast<FContainerManager*>(this)->GetActorDescContainer(InContainerName);
 		}
 				
-		void UnregisterContainer(UActorDescContainer* Container);
+		UE_API void UnregisterContainer(UActorDescContainer* Container);
 
-		FBox GetContainerBounds(const FString& ContainerName, bool bIsEditorBounds = false) const;
-		void UpdateContainerBounds(const FString& ContainerName);
-		void UpdateContainerBoundsFromPackage(FName ContainerPackage);
+		UE_API FBox GetContainerBounds(const FString& ContainerName, bool bIsEditorBounds = false) const;
+		UE_API void UpdateContainerBounds(const FString& ContainerName);
+		UE_API void UpdateContainerBoundsFromPackage(FName ContainerPackage);
 
-		void SetContainerPackage(UActorDescContainer* Container, FName PackageName);
+		UE_API void SetContainerPackage(UActorDescContainer* Container, FName PackageName);
 
 	private:
 		TMap<FString, FRegisteredContainer> RegisteredContainers;
@@ -169,3 +171,5 @@ private:
 	TMap<FName, TSet<FAssetData>> InvalidMapAssets;
 #endif
 };
+
+#undef UE_API

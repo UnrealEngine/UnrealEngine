@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -22,5 +22,5 @@ class IViewportSelectableObject
 	GENERATED_BODY()
 
 public:
-	ENGINE_API virtual bool IsSelectable() const { return true; }
+	virtual bool IsSelectable() const { return true; }
 };

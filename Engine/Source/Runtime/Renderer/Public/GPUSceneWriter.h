@@ -90,9 +90,9 @@ DECLARE_DELEGATE_TwoParams(FGPUSceneWriteDelegateImpl, FRDGBuilder&, const FGPUS
 class FGPUSceneWriteDelegate : public FOneFrameResource
 {
 public:
-	RENDERER_API FGPUSceneWriteDelegate() = default;
-	RENDERER_API FGPUSceneWriteDelegate(FGPUSceneWriteDelegate&&) = default;
-	RENDERER_API FGPUSceneWriteDelegate &operator=(FGPUSceneWriteDelegate&&) = default;
+	FGPUSceneWriteDelegate() = default;
+	FGPUSceneWriteDelegate(FGPUSceneWriteDelegate&&) = default;
+	FGPUSceneWriteDelegate &operator=(FGPUSceneWriteDelegate&&) = default;
 	RENDERER_API FGPUSceneWriteDelegate(FGPUSceneWriteDelegateImpl&& GPUSceneWriteDelegateImpl);
 
 	/**

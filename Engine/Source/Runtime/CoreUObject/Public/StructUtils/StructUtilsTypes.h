@@ -5,6 +5,8 @@
 #include <type_traits>
 #include "UObject/Class.h"
 
+#define UE_API COREUOBJECT_API
+
 #ifndef WITH_STRUCTUTILS_DEBUG
 #define WITH_STRUCTUTILS_DEBUG (!(UE_BUILD_SHIPPING || UE_BUILD_SHIPPING_WITH_EDITOR || UE_BUILD_TEST) && 1)
 #endif // WITH_STRUCTUTILS_DEBUG
@@ -110,18 +112,18 @@ struct FStructTypeSortOperator
 namespace UE::StructUtils::Private
 {
 	// Private structs used during user defined struct reinstancing.
-	struct COREUOBJECT_API FStructureToReinstantiateScope
+	struct FStructureToReinstantiateScope
 	{
-		explicit FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate);
-		~FStructureToReinstantiateScope();
+		UE_API explicit FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate);
+		UE_API ~FStructureToReinstantiateScope();
 	private:
 		const UUserDefinedStruct* OldStructureToReinstantiate = nullptr;
 	};
 
-	struct COREUOBJECT_API FCurrentReinstantiationOuterObjectScope
+	struct FCurrentReinstantiationOuterObjectScope
 	{
-		explicit FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject);
-		~FCurrentReinstantiationOuterObjectScope();
+		UE_API explicit FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject);
+		UE_API ~FCurrentReinstantiationOuterObjectScope();
 	private:
 		UObject* OldCurrentReinstantiateOuterObject = nullptr;
 	};
@@ -130,3 +132,5 @@ namespace UE::StructUtils::Private
 	extern COREUOBJECT_API UObject* GetCurrentReinstantiationOuterObject();
 };
 #endif // WITH_EDITOR
+
+#undef UE_API

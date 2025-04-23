@@ -4,8 +4,10 @@
 
 #include "Misc/Guid.h"
 
+#define UE_API ENGINE_API
+
 // Custom serialization version for SoundSubmixes.
-struct ENGINE_API FSoundSubmixCustomVersion
+struct FSoundSubmixCustomVersion
 {
 	enum Type
 	{
@@ -24,8 +26,10 @@ struct ENGINE_API FSoundSubmixCustomVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FSoundSubmixCustomVersion() {}
 };
+
+#undef UE_API

@@ -38,7 +38,7 @@ template<typename KeyType, typename ValueType, typename SetAllocator, typename K
 /**
  * FAndroidTargetPlatformControls, abstraction for cooking Android platforms
  */
-class ANDROIDTARGETPLATFORMCONTROLS_API FAndroidTargetPlatformControls
+class FAndroidTargetPlatformControls
 	: public TNonDesktopTargetPlatformControlsBase<FAndroidPlatformProperties>
 {
 public:
@@ -46,12 +46,12 @@ public:
 	/**
 	 * Default constructor.
 	 */
-	FAndroidTargetPlatformControls(bool bInIsClient, ITargetPlatformSettings* TargetPlatformSettings, const TCHAR* FlavorName, const TCHAR* OverrideIniPlatformName = nullptr);
+	ANDROIDTARGETPLATFORMCONTROLS_API FAndroidTargetPlatformControls(bool bInIsClient, ITargetPlatformSettings* TargetPlatformSettings, const TCHAR* FlavorName, const TCHAR* OverrideIniPlatformName = nullptr);
 
 	/**
 	 * Destructor
 	 */
-	virtual ~FAndroidTargetPlatformControls();
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual ~FAndroidTargetPlatformControls();
 
 public:
 
@@ -76,22 +76,22 @@ public:
 		return false;
 	}
 
-	virtual void GetAllDevices(TArray<ITargetDevicePtr>& OutDevices) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetAllDevices(TArray<ITargetDevicePtr>& OutDevices) const override;
 
 	virtual bool GenerateStreamingInstallManifest(const TMultiMap<FString, int32>& PakchunkMap, const TSet<int32>& PakchunkIndicesInUse) const override
 	{
 		return true;
 	}
 
-	virtual ITargetDevicePtr GetDefaultDevice() const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual ITargetDevicePtr GetDefaultDevice() const override;
 
-	virtual ITargetDevicePtr GetDevice(const FTargetDeviceId& DeviceId) override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual ITargetDevicePtr GetDevice(const FTargetDeviceId& DeviceId) override;
 
-	virtual bool IsSdkInstalled(bool bProjectHasCode, FString& OutDocumentationPath) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual bool IsSdkInstalled(bool bProjectHasCode, FString& OutDocumentationPath) const override;
 
-	virtual int32 CheckRequirements(bool bProjectHasCode, EBuildConfiguration Configuration, bool bRequiresAssetNativization, FString& OutTutorialPath, FString& OutDocumentationPath, FText& CustomizedLogMessage) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual int32 CheckRequirements(bool bProjectHasCode, EBuildConfiguration Configuration, bool bRequiresAssetNativization, FString& OutTutorialPath, FString& OutDocumentationPath, FText& CustomizedLogMessage) const override;
 
-	virtual void GetPlatformSpecificProjectAnalytics(TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetPlatformSpecificProjectAnalytics(TArray<struct FAnalyticsEventAttribute>& AnalyticsParamArray) const override;
 
 	virtual bool SupportsCompressedNonPOT() const
 	{
@@ -100,12 +100,12 @@ public:
 	}
 
 #if WITH_ENGINE
-	virtual void GetTextureFormats(const UTexture* InTexture, TArray< TArray<FName> >& OutFormats) const override;
-	virtual FName FinalizeVirtualTextureLayerFormat(FName Format) const override;
-	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetTextureFormats(const UTexture* InTexture, TArray< TArray<FName> >& OutFormats) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual FName FinalizeVirtualTextureLayerFormat(FName Format) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const override;
 #endif //WITH_ENGINE
 
-	virtual bool SupportsVariants() const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual bool SupportsVariants() const override;
 
 	virtual void GetBuildProjectSettingKeys(FString& OutSection, TArray<FString>& InBoolKeys, TArray<FString>& InIntKeys, TArray<FString>& InStringKeys) const override
 	{
@@ -115,14 +115,14 @@ public:
 		InBoolKeys.Add(TEXT("bSaveSymbols")); InStringKeys.Add(TEXT("NDKAPILevel"));
 	}
 
-	virtual bool ShouldExpandTo32Bit(const uint16* Indices, const int32 NumIndices) const override;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual bool ShouldExpandTo32Bit(const uint16* Indices, const int32 NumIndices) const override;
 	//~ End ITargetPlatform Interface
 
-	virtual void InitializeDeviceDetection();
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual void InitializeDeviceDetection();
 
 protected:
 
-	virtual FAndroidTargetDevicePtr CreateTargetDevice(const ITargetPlatformControls& InTargetPlatform, const FString& InDeviceId, const FString& InAndroidVariant) const;
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual FAndroidTargetDevicePtr CreateTargetDevice(const ITargetPlatformControls& InTargetPlatform, const FString& InDeviceId, const FString& InAndroidVariant) const;
 
 protected:
 	/**
@@ -137,9 +137,9 @@ protected:
 	}
 
 	// Handles when the ticker fires.
-	bool HandleTicker(float DeltaTime);
+	ANDROIDTARGETPLATFORMCONTROLS_API bool HandleTicker(float DeltaTime);
 
-	virtual FAndroidTargetDeviceRef CreateNewDevice(const FAndroidDeviceInfo& DeviceInfo);
+	ANDROIDTARGETPLATFORMCONTROLS_API virtual FAndroidTargetDeviceRef CreateNewDevice(const FAndroidDeviceInfo& DeviceInfo);
 
 	// Holds a map of valid devices.
 	TMap<FString, FAndroidTargetDevicePtr> Devices;

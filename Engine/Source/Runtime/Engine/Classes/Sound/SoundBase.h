@@ -301,7 +301,7 @@ public:
 	ENGINE_API virtual bool IsOneShot() const;
 
 	/** Query if it's a procedurally generated sound. */
-	ENGINE_API virtual bool IsProcedurallyGenerated() const { return false; }
+	virtual bool IsProcedurallyGenerated() const { return false; }
 
 	/** Parses the Sound to generate the WaveInstances to play. */
 	virtual void Parse( class FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances ) { }

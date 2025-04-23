@@ -101,7 +101,7 @@ namespace Chaos
 		CHAOS_API void RemoveShapes_External(const TArray<FPBDRigidParticle*>& ShapeParticles);
 		
 		UE_DEPRECATED(5.4, "Please use SetGeometry_External instead")
-		CHAOS_API void SetSharedGeometry_External(const TSharedPtr<Chaos::FImplicitObject, ESPMode::ThreadSafe>& Geometry, const TArray<FPBDRigidParticle*>& ShapeParticles)
+		void SetSharedGeometry_External(const TSharedPtr<Chaos::FImplicitObject, ESPMode::ThreadSafe>& Geometry, const TArray<FPBDRigidParticle*>& ShapeParticles)
 		{
 			check(false);
 		}
@@ -153,7 +153,7 @@ namespace Chaos
 		void ForceSetGeometryChildParticles_External(TArray<FExternalParticle*>&& InParticles) { GeometryChildParticles_External = InParticles; }
 
 		CHAOS_API void SetEnableStrainOnCollision_External(bool bEnable);
-		CHAOS_API bool GetEnableStrainOnCollision_Internal() const { return bEnableStrainOnCollision_Internal; }
+		bool GetEnableStrainOnCollision_Internal() const { return bEnableStrainOnCollision_Internal; }
 
 	private:
 		bool bIsInitializedOnPhysicsThread: 1 = false;

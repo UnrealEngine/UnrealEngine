@@ -16,6 +16,8 @@
 
 #include <atomic>
 
+#define UE_API DESKTOPPLATFORM_API
+
 class FTargetReceiptBuildWorkerFactory;
 struct FIoHash;
 struct FTargetReceipt;
@@ -24,11 +26,11 @@ struct FTargetReceipt;
  * Globally registers a UE::DerivedData::IBuildWorkerFactory instance that runs an executable built by UnrealBuildTool.
  * UnrealBuildTool provides the executable information through a TargetReceipt file.
 */
-class DESKTOPPLATFORM_API FTargetReceiptBuildWorker
+class FTargetReceiptBuildWorker
 {
 public:
-	FTargetReceiptBuildWorker(const TCHAR* TargetReceiptFilePath);
-	virtual ~FTargetReceiptBuildWorker();
+	UE_API FTargetReceiptBuildWorker(const TCHAR* TargetReceiptFilePath);
+	UE_API virtual ~FTargetReceiptBuildWorker();
 
 private:
 	/**
@@ -49,9 +51,9 @@ private:
 	friend class FPopulateWorkerFromTargetReceiptTask;
 	friend class FTargetReceiptBuildWorkerFactory;
 
-	FTargetReceiptBuildWorkerFactory* GetWorkerFactory();
-	bool TryAddExecutablePath(FStringView Path);
-	void PopulateWorkerFromReceipt(const FString& TargetReceiptFilePath);
+	UE_API FTargetReceiptBuildWorkerFactory* GetWorkerFactory();
+	UE_API bool TryAddExecutablePath(FStringView Path);
+	UE_API void PopulateWorkerFromReceipt(const FString& TargetReceiptFilePath);
 
 	/**
 	 * Dummy type used to indicate the size of an empty class (no members) with virtual functions (contains a virtual function table).
@@ -64,7 +66,7 @@ private:
 		virtual void Dummy();
 	};
 
-	static const FGuid WorkerReceiptVersion;
+	static UE_API const FGuid WorkerReceiptVersion;
 	TTypeCompatibleBytes<IPureVirtual> InternalFactory;
 	FGraphEventRef PopulateTaskRef;
 	FString Name;
@@ -78,3 +80,5 @@ private:
 	std::atomic<bool> bAbortRequested;
 	bool bEnabled;
 };
+
+#undef UE_API

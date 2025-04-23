@@ -30,7 +30,7 @@ namespace Audio
 	}; // struct FQuartzMetronomeDelegateData
 
 	// Struct used to queue events to be sent to the Audio Render thread closer to their start time
-	struct ENGINE_API FQuartzQueueCommandData : public FQuartzCrossThreadMessage
+	struct FQuartzQueueCommandData : public FQuartzCrossThreadMessage
 	{
 		FAudioComponentCommandInfo AudioComponentCommandInfo;
 		FName ClockName;
@@ -44,28 +44,28 @@ namespace Audio
 
 namespace Audio::Quartz
 {
-	class ENGINE_API IMetronomeEventListener
+	class IMetronomeEventListener
 	{
 	public:
 		virtual ~IMetronomeEventListener() = default;
 		virtual void OnMetronomeEvent(const FQuartzMetronomeDelegateData&) = 0;
 	}; // class IMetronomeEventListener
 
-	class ENGINE_API ICommandListener
+	class ICommandListener
 	{
 	public:
 		virtual ~ICommandListener() = default;
 		virtual void OnCommandEvent(const FQuartzQuantizedCommandDelegateData&) = 0;
 	}; // class ICommandListener
 
-	class ENGINE_API IQueueCommandListener
+	class IQueueCommandListener
 	{
 	public:
 		virtual ~IQueueCommandListener() = default;
 		virtual void OnQueueCommandEvent(const FQuartzQueueCommandData&) = 0;
 	};
 
-	class ENGINE_API IQuartzClock
+	class IQuartzClock
 	{
 	public:
 		virtual ~IQuartzClock() = default;

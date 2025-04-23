@@ -11,7 +11,7 @@
 #include "IInputDevice.h"
 
 /** Input parameters to device creation. */
-struct INPUTDEVICE_API FInputDeviceCreationParameters
+struct FInputDeviceCreationParameters
 {
 	/** Indicates if this device is operating as a primary device and thus a part of game input system. */
 	bool bInitAsPrimaryDevice = true;

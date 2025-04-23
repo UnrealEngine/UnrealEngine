@@ -51,7 +51,7 @@ struct VRestValue
 		return Value.Get().IsRoot();
 	}
 
-	COREUOBJECT_API VValue Get(FAllocationContext Context);
+	VValue Get(FAllocationContext Context);
 	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
 	inline bool IsUninitialized() const
 	{

@@ -449,7 +449,7 @@ public:
 
 protected:
 	/** Whether this Character should include acceleration data in its replicated movement */
-	ENGINE_API virtual bool ShouldReplicateAcceleration() const { return CharacterCVars::EnableCharacterAccelerationReplication != 0; }
+	virtual bool ShouldReplicateAcceleration() const { return CharacterCVars::EnableCharacterAccelerationReplication != 0; }
 
 	/** CharacterMovement ServerLastTransformUpdateTimeStamp value, replicated to simulated proxies. */
 	UPROPERTY(Replicated)

@@ -45,8 +45,8 @@ namespace Queries
 	class IQueryConditionCompileContext 
 	{
 	public:
-		TYPEDELEMENTFRAMEWORK_API virtual ~IQueryConditionCompileContext() = default;
-		TYPEDELEMENTFRAMEWORK_API virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription&) const = 0;
+		virtual ~IQueryConditionCompileContext() = default;
+		virtual const UScriptStruct* GenerateDynamicColumn(const FDynamicColumnDescription&) const = 0;
 	};
 
 	/*

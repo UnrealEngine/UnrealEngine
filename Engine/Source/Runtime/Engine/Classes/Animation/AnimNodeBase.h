@@ -506,7 +506,7 @@ public:
 	}
 
 	// This constructor allocates a new uninitialized pose, using the provided BoneContainer (when there is no AnimInstanceProxy available)
-	ENGINE_API FPoseContext(const FBoneContainer& InRequiredBones, bool bInExpectsAdditivePose = false)
+	FPoseContext(const FBoneContainer& InRequiredBones, bool bInExpectsAdditivePose = false)
 		: FAnimationBaseContext()
 		, bExpectsAdditivePose(bInExpectsAdditivePose)
 	{

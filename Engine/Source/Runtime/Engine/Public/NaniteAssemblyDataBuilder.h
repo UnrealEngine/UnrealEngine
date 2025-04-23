@@ -12,7 +12,7 @@
 struct FStaticMaterial;
 
 /** Helper class for building a Nanite assembly */
-class ENGINE_API FNaniteAssemblyDataBuilder
+class FNaniteAssemblyDataBuilder
 {
 public:
 	friend FArchive& operator<<(FArchive& Ar, FNaniteAssemblyDataBuilder& Builder);
@@ -21,11 +21,11 @@ public:
 	
 	const FNaniteAssemblyData& GetData() const { return AssemblyData; }
 
-	int32 AddPart(const FSoftObjectPath& StaticMeshPath);
-	int32 FindPart(const FSoftObjectPath& StaticMeshPath);
-	int32 FindOrAddPart(const FSoftObjectPath& StaticMeshPath);
+	ENGINE_API int32 AddPart(const FSoftObjectPath& StaticMeshPath);
+	ENGINE_API int32 FindPart(const FSoftObjectPath& StaticMeshPath);
+	ENGINE_API int32 FindOrAddPart(const FSoftObjectPath& StaticMeshPath);
 	
-	int32 AddNode(
+	ENGINE_API int32 AddNode(
 		int32 PartIndex,
 		const FMatrix44f& LocalTransform = FMatrix44f::Identity,
 		int32 ParentNodeIndex = INDEX_NONE
@@ -33,13 +33,13 @@ public:
 
 	const TArray<FStaticMaterial>& GetMaterials() const { return Materials; };
 	int32 AddMaterial(const FStaticMaterial& StaticMaterial) { return Materials.Add(StaticMaterial); }
-	void SetNumMaterials(int32 NumMaterials);
-	void SetMaterial(int32 MaterialIndex, const FStaticMaterial& StaticMaterial);
+	ENGINE_API void SetNumMaterials(int32 NumMaterials);
+	ENGINE_API void SetMaterial(int32 MaterialIndex, const FStaticMaterial& StaticMaterial);
 		
-	void RemapPartMaterial(int32 PartIndex, int32 LocalMaterialIndex, int32 MaterialIndex);
-	void RemapBaseMeshMaterial(int32 LocalMaterialIndex, int32 MaterialIndex);
+	ENGINE_API void RemapPartMaterial(int32 PartIndex, int32 LocalMaterialIndex, int32 MaterialIndex);
+	ENGINE_API void RemapBaseMeshMaterial(int32 LocalMaterialIndex, int32 MaterialIndex);
 
-	void ApplyToStaticMesh(UStaticMesh& TargetMesh, bool bFinalizeMesh = true);
+	ENGINE_API void ApplyToStaticMesh(UStaticMesh& TargetMesh, bool bFinalizeMesh = true);
 
 private:
 	FNaniteAssemblyData AssemblyData;

@@ -124,7 +124,7 @@ private:
 class FSceneExtensionRegistry
 {
 public:
-	RENDERER_API static FSceneExtensionRegistry& Get()
+	static FSceneExtensionRegistry& Get()
 	{
 		InitRegistry();
 		return *GlobalRegistry;

@@ -108,7 +108,7 @@ public:
 	FActorReplacedEvent OnActorReplacedEvent;
 
 	ENGINE_API virtual void Initialize(const FInitializeParams& InParams);
-	ENGINE_API bool IsInitialized() const { return bIsInitialized; }
+	bool IsInitialized() const { return bIsInitialized; }
 	ENGINE_API virtual void Uninitialize();
 
 	ENGINE_API UWorldPartition* GetTopWorldPartition() const;
@@ -126,7 +126,7 @@ public:
 	ENGINE_API FString GetExternalActorPath() const;
 	ENGINE_API FString GetExternalObjectPath() const;
 		
-	ENGINE_API virtual void GetPropertyOverridesForActor(const FActorContainerID& InContainerID, const FGuid& InActorGuid, TArray<FWorldPartitionRuntimeCellPropertyOverride>& OutPropertyOverrides) const {}
+	virtual void GetPropertyOverridesForActor(const FActorContainerID& InContainerID, const FGuid& InActorGuid, TArray<FWorldPartitionRuntimeCellPropertyOverride>& OutPropertyOverrides) const {}
 
 	ENGINE_API TUniquePtr<FWorldPartitionActorDescInstance>* GetActorDescInstancePtr(const FGuid& InActorGuid) const;
 	ENGINE_API FWorldPartitionActorDescInstance* GetActorDescInstance(const FGuid& InActorGuid) const;
@@ -138,14 +138,14 @@ public:
 		
 	ENGINE_API bool IsActorDescHandled(const AActor* Actor) const;
 
-	ENGINE_API const UActorDescContainer* GetContainer() const { return Container; }
-	ENGINE_API UActorDescContainer* GetContainer() { return Container; }
-	ENGINE_API uint32 GetActorDescInstanceCount() const { return ActorDescList.Num(); }
-	ENGINE_API bool IsEmpty() const { return ActorDescList.IsEmpty(); }
+	const UActorDescContainer* GetContainer() const { return Container; }
+	UActorDescContainer* GetContainer() { return Container; }
+	uint32 GetActorDescInstanceCount() const { return ActorDescList.Num(); }
+	bool IsEmpty() const { return ActorDescList.IsEmpty(); }
 		
 	ENGINE_API void LoadAllActors(TArray<FWorldPartitionReference>& OutReferences);
 
-	ENGINE_API const TMap<FGuid, TObjectPtr<UActorDescContainerInstance>>& GetChildContainerInstances() const { return ChildContainerInstances; }
+	const TMap<FGuid, TObjectPtr<UActorDescContainerInstance>>& GetChildContainerInstances() const { return ChildContainerInstances; }
 		
 	const UActorDescContainerInstance* GetParentContainerInstance() const { return ParentContainerInstance.Get(); }
 protected:

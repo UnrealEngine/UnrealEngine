@@ -12,10 +12,12 @@
 #include "Widgets/Views/STreeView.h"
 #include "VisualizerEvents.h"
 
+#define UE_API PROFILEVISUALIZER_API
+
 /**
  * Item used in task graph events list
  */
-class PROFILEVISUALIZER_API SEventItem : public SMultiColumnTableRow< TSharedPtr< FVisualizerEvent > >
+class SEventItem : public SMultiColumnTableRow< TSharedPtr< FVisualizerEvent > >
 {
 public:
 	
@@ -36,7 +38,7 @@ public:
 	 *
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	virtual TSharedRef< SWidget > GenerateWidgetForColumn( const FName& ColumnName ) override;
+	UE_API virtual TSharedRef< SWidget > GenerateWidgetForColumn( const FName& ColumnName ) override;
 
 
 	/**
@@ -44,7 +46,7 @@ public:
 	 *
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct( const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView );
+	UE_API void Construct( const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView );
 
 private:
 
@@ -64,7 +66,7 @@ private:
 /**
  * Profiler events tree. Contains a tree of profiler event for the selected graph bar.
  */
-class PROFILEVISUALIZER_API SEventsTree : public SCompoundWidget
+class SEventsTree : public SCompoundWidget
 {
 public:
 
@@ -89,37 +91,37 @@ public:
 	 * 
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/**
 	 * Function called when the currently selected bar graph changes
 	 *
 	 * @param Selection Currently selected bar graph
 	 */
-	void HandleBarGraphSelectionChanged( TSharedPtr< FVisualizerEvent > Selection );
+	UE_API void HandleBarGraphSelectionChanged( TSharedPtr< FVisualizerEvent > Selection );
 
 	/**
 	 * Function called when the currently expanded bar graph changes
 	 *
 	 * @param Selection Currently expanded bar graph
 	 */
-	void HandleBarGraphExpansionChanged( TSharedPtr< FVisualizerEvent > Selection );
+	UE_API void HandleBarGraphExpansionChanged( TSharedPtr< FVisualizerEvent > Selection );
 
 	/**
 	 * Function called when the user selects an event bar in the graph
 	 *
 	 * @param Selection Currently selected event
 	 */
-	void HandleBarEventSelectionChanged( int32 Thread, TSharedPtr< FVisualizerEvent > Selection );
+	UE_API void HandleBarEventSelectionChanged( int32 Thread, TSharedPtr< FVisualizerEvent > Selection );
 
 	/** Gets a label for this events tree tab */
-	FString GetTabTitle() const;
+	UE_API FString GetTabTitle() const;
 
 	/** Name of 'Name' column */
-	static FName NAME_NameColumn;
+	static UE_API FName NAME_NameColumn;
 
 	/** Name of 'Duration' column */
-	static FName NAME_DurationColumn;
+	static UE_API FName NAME_DurationColumn;
 
 protected:
 
@@ -129,7 +131,7 @@ protected:
 	 * @param Selection Currently selected event
 	 * @param SelectInfo Provides context on how the selection changed
 	 */
-	void OnEventSelectionChanged( TSharedPtr< FVisualizerEvent > Selection, ESelectInfo::Type SelectInfo );
+	UE_API void OnEventSelectionChanged( TSharedPtr< FVisualizerEvent > Selection, ESelectInfo::Type SelectInfo );
 
 	/** 
 	 * Generates SEventItem widgets for the events tree
@@ -137,7 +139,7 @@ protected:
 	 * @param InItem Event to generate SEventItem for
 	 * @param OwnerTable Owner Table
 	 */
-	TSharedRef< ITableRow > OnGenerateWidgetForEventsList( TSharedPtr< FVisualizerEvent > InItem, const TSharedRef< STableViewBase >& OwnerTable );
+	UE_API TSharedRef< ITableRow > OnGenerateWidgetForEventsList( TSharedPtr< FVisualizerEvent > InItem, const TSharedRef< STableViewBase >& OwnerTable );
 
 	/** 
 	 * Given a profiler event, generates children for it
@@ -145,53 +147,53 @@ protected:
 	 * @param InItem Event to generate children for
 	 * @param OutChildren Generated children
 	 */
-	void OnGetChildrenForEventsList( TSharedPtr<FVisualizerEvent> InItem, TArray<TSharedPtr<FVisualizerEvent> >& OutChildren );
+	UE_API void OnGetChildrenForEventsList( TSharedPtr<FVisualizerEvent> InItem, TArray<TSharedPtr<FVisualizerEvent> >& OutChildren );
 
 	/** 
 	 * Handles column sorting mode change
 	 *
 	 * @param InSortMode New sorting mode
 	 */
-	void OnColumnSortModeChanged( const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode );
+	UE_API void OnColumnSortModeChanged( const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode );
 
 	/**
 	 * @return Returns the current sort mode of the specified column
 	 */
-	EColumnSortMode::Type GetColumnSortMode( const FName ColumnId );
+	UE_API EColumnSortMode::Type GetColumnSortMode( const FName ColumnId );
 
 	/** Sorts the selected events tree */
-	void SortEventsList( void );
+	UE_API void SortEventsList( void );
 
 	/** Recursively sorts the selected events tree */
-	void SortEventsList( TArray< TSharedPtr< FVisualizerEvent > >& Events );
+	UE_API void SortEventsList( TArray< TSharedPtr< FVisualizerEvent > >& Events );
 
 	/** Restores event selection after changes to the tree */
-	bool RestoreEventSelection( TArray< TSharedPtr< FVisualizerEvent > >& Events );
+	UE_API bool RestoreEventSelection( TArray< TSharedPtr< FVisualizerEvent > >& Events );
 
 	/** 
 	 * Sets 'Duration' column time units
 	 *
 	 * @param InUnits New units
 	 */
-	void SetDurationUnits( EVisualizerTimeUnits::Type InUnits );
+	UE_API void SetDurationUnits( EVisualizerTimeUnits::Type InUnits );
 
 	/** Recursively counts all events in the tree */
-	int32 CountEvents( TArray< TSharedPtr< FVisualizerEvent > >& Events );
+	UE_API int32 CountEvents( TArray< TSharedPtr< FVisualizerEvent > >& Events );
 
 	/** Given the selected events from the bar graph creates a copy of the selection applying the current view and sorting mode */
-	void CreateSelectedEventsView();
+	UE_API void CreateSelectedEventsView();
 
 	/** Helper function for creating a copy of the selected events in a hierarchy */
-	TSharedPtr< FVisualizerEvent > CreateSelectedEventsViewRecursively( TSharedPtr< FVisualizerEvent > SourceEvent );
+	UE_API TSharedPtr< FVisualizerEvent > CreateSelectedEventsViewRecursively( TSharedPtr< FVisualizerEvent > SourceEvent );
 
 	/** Helper function for creating a copy of the selected events and flattening the hierarchy */
-	void CreateSelectedEventsViewRecursivelyAndFlatten( TSharedPtr< FVisualizerEvent > SourceEvent );
+	UE_API void CreateSelectedEventsViewRecursivelyAndFlatten( TSharedPtr< FVisualizerEvent > SourceEvent );
 
 	/** Helper function for creating a copy of the selected events combining leaves with the same name */
-	void CreateSelectedEventsViewRecursivelyCoalesced( TArray< TSharedPtr< FVisualizerEvent > >& SourceEvents, TArray< TSharedPtr< FVisualizerEvent > >& CopiedEvents, TSharedPtr< FVisualizerEvent > InParent );
+	UE_API void CreateSelectedEventsViewRecursivelyCoalesced( TArray< TSharedPtr< FVisualizerEvent > >& SourceEvents, TArray< TSharedPtr< FVisualizerEvent > >& CopiedEvents, TSharedPtr< FVisualizerEvent > InParent );
 	
 	/** Helper function for creating a copy of the selected events combining leaves with the same name and flattening the hierarchy */
-	void CreateSelectedEventsViewRecursivelyFlatCoalesced( TArray< TSharedPtr< FVisualizerEvent > >& SourceEvents );
+	UE_API void CreateSelectedEventsViewRecursivelyFlatCoalesced( TArray< TSharedPtr< FVisualizerEvent > >& SourceEvents );
 
 	/** Gets the currently selected time units */
 	bool CheckDurationUnits( EVisualizerTimeUnits::Type InUnits ) const
@@ -204,7 +206,7 @@ protected:
 	 *
 	 * @param InMode New view mode
 	 */
-	void SetViewMode( EVisualizerViewMode::Type InMode );
+	UE_API void SetViewMode( EVisualizerViewMode::Type InMode );
 
 	/** 
 	 * Given a view mode checks if it's the currently selected one 
@@ -221,17 +223,17 @@ protected:
 	 *
 	 * @param InDurationMs duration time in ms.
 	 */
-	double GetEventDuration( double InDurationMs ) const;
+	UE_API double GetEventDuration( double InDurationMs ) const;
 
 	/**
 		* Called by the editable text control when the filter text is changed by the user
 		*
 		* @param	InFilterText	The new text
 		*/
-	void OnFilterTextChanged( const FText& InFilterText );
+	UE_API void OnFilterTextChanged( const FText& InFilterText );
 
 	/** Called by the editable text control when a user presses enter or commits their text change */
-	void OnFilterTextCommitted( const FText& InFilterText, ETextCommit::Type CommitInfo );
+	UE_API void OnFilterTextCommitted( const FText& InFilterText, ETextCommit::Type CommitInfo );
 
 	/** Checks if event name passes current filter */
 	bool FilterEvent( TSharedPtr< FVisualizerEvent > InEvent ) const
@@ -241,7 +243,7 @@ protected:
 	}
 
 	/** Gets the currently selected time units text */
-	FText GetDurationColumnTitle() const;
+	UE_API FText GetDurationColumnTitle() const;
 
 	/** A pointer to the ListView of profiler events */
 	TSharedPtr< STreeView< TSharedPtr< FVisualizerEvent > > > EventsListView;
@@ -282,3 +284,5 @@ protected:
 	/** Suppresses SelectionChanged delegate to avoid event loops between graph visualizer and events tree */
 	bool bSuppressSelectionChangedEvent;
 };
+
+#undef UE_API

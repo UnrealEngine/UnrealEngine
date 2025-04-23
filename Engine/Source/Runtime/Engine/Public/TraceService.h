@@ -13,7 +13,7 @@ class FTraceService
 public:
 	ENGINE_API FTraceService();
 	ENGINE_API FTraceService(const TSharedPtr<IMessageBus>&);
-	ENGINE_API virtual ~FTraceService() {};
+	virtual ~FTraceService() {};
 	
 private:
 	void OnStatusPing(const FTraceControlStatusPing& Message, const TSharedRef<IMessageContext>& Context);

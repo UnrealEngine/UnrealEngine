@@ -144,7 +144,7 @@ struct FGameplayTag
 	 *
 	 * @return True if this tag matches ANY of the tags of in ContainerToCheck exactly
 	 */
-	GAMEPLAYTAGS_API bool MatchesAnyExact(const FGameplayTagContainer& ContainerToCheck) const;
+	bool MatchesAnyExact(const FGameplayTagContainer& ContainerToCheck) const;
 
 	/** Returns whether the tag is valid or not; Invalid tags are set to NAME_None and do not exist in the game-specific global dictionary */
 	FORCEINLINE bool IsValid() const

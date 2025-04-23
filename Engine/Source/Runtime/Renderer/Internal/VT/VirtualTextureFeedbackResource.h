@@ -12,7 +12,7 @@ class FViewUniformShaderParameters;
 namespace VirtualTexture
 {
 	/** Shader parameters needed when writing virtual texture feedback from GPU. */
-	struct RENDERER_API FFeedbackShaderParams
+	struct FFeedbackShaderParams
 	{
 		FRHIUnorderedAccessView* BufferUAV = nullptr;
 		uint32 BufferSize = 0;

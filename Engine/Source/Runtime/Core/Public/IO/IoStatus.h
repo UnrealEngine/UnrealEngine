@@ -70,7 +70,7 @@ public:
 	static constexpr int32 MaxErrorMessageLength = 128;
 	using FErrorMessage = TCHAR[MaxErrorMessageLength];
 
-	CORE_API const FErrorMessage& GetErrorMessage() const { return ErrorMessage; }
+	const FErrorMessage& GetErrorMessage() const { return ErrorMessage; }
 private:
 	EIoErrorCode	ErrorCode = EIoErrorCode::Ok;
 	FErrorMessage	ErrorMessage;

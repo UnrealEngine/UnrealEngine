@@ -6,6 +6,8 @@
 #include "UObject/RemoteExecutor.h"
 #include "UObject/RemoteObjectTypes.h"
 
+#define UE_API COREUOBJECT_API
+
 enum class EObjectMigrationSide : uint8
 {
 	/** We are receiving (migrating-in) an object */
@@ -52,7 +54,7 @@ enum class EObjectMigrationSendType : uint8
 COREUOBJECT_API const TCHAR* ToString(EObjectMigrationSendType Value);
 
 /** Structure that holds context for what we're intending to do during migration */
-struct COREUOBJECT_API FUObjectMigrationContext final
+struct FUObjectMigrationContext final
 {
 	/** The Object that is being migrated, it may not be the top-level UObject */
 	FRemoteObjectId ObjectId;
@@ -73,19 +75,19 @@ struct COREUOBJECT_API FUObjectMigrationContext final
 	FRemoteTransactionId MultiServerCommitRequestId;
 
 	/** Are the values of this context valid? */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	* During migration, figure out the role of the object being received
 	*/
-	EObjectMigrationRecvType GetObjectMigrationRecvType(const UObjectBase* Object) const;
-	EObjectMigrationRecvType GetObjectMigrationRecvType(FRemoteObjectId ObjectId) const;
+	UE_API EObjectMigrationRecvType GetObjectMigrationRecvType(const UObjectBase* Object) const;
+	UE_API EObjectMigrationRecvType GetObjectMigrationRecvType(FRemoteObjectId ObjectId) const;
 
 	/**
 	* During migration, figure out the role of the object being sent
 	*/
-	EObjectMigrationSendType GetObjectMigrationSendType(const UObjectBase* Object) const;
-	EObjectMigrationSendType GetObjectMigrationSendType(FRemoteObjectId ObjectId) const;
+	UE_API EObjectMigrationSendType GetObjectMigrationSendType(const UObjectBase* Object) const;
+	UE_API EObjectMigrationSendType GetObjectMigrationSendType(FRemoteObjectId ObjectId) const;
 
 	/** Gets the current Migration Context if it exists (only exists during actual object migrations) */
 	static const FUObjectMigrationContext* const GetCurrentMigrationContext()
@@ -128,3 +130,5 @@ struct FScopedObjectMigrationContext
 private:
 	const FUObjectMigrationContext* PreviousMigrationContext;
 };
+
+#undef UE_API

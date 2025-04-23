@@ -14,6 +14,8 @@
 #include "UObject/TextProperty.h"
 #include "ToolMenuEntry.generated.h"
 
+#define UE_API TOOLMENUS_API
+
 class UToolMenuEntryScript;
 struct FKeyEvent;
 
@@ -133,22 +135,22 @@ struct FToolMenuCustomWidgetContext
  * Use by setting directly to TAttribute<EVisibility>, TAttribute<bool>, or FIsActionButtonVisible.
  * Can also assign directly to a lambda, e.g `Choice = []{ return TrueOrFalse(); };`
  */
-struct TOOLMENUS_API FToolMenuVisibilityChoice
+struct FToolMenuVisibilityChoice
 {
-	FToolMenuVisibilityChoice();
-	FToolMenuVisibilityChoice(const FToolMenuVisibilityChoice& Other);
-	FToolMenuVisibilityChoice(const TAttribute<EVisibility>& InVisibility);
-	FToolMenuVisibilityChoice(const TAttribute<bool>& InIsVisible);
-	FToolMenuVisibilityChoice(const FIsActionButtonVisible& InIsActionButtonVisible);
+	UE_API FToolMenuVisibilityChoice();
+	UE_API FToolMenuVisibilityChoice(const FToolMenuVisibilityChoice& Other);
+	UE_API FToolMenuVisibilityChoice(const TAttribute<EVisibility>& InVisibility);
+	UE_API FToolMenuVisibilityChoice(const TAttribute<bool>& InIsVisible);
+	UE_API FToolMenuVisibilityChoice(const FIsActionButtonVisible& InIsActionButtonVisible);
 	
-	TAttribute<EVisibility> ToVisibilityAttribute() const;
+	UE_API TAttribute<EVisibility> ToVisibilityAttribute() const;
 	operator TAttribute<EVisibility>() const { return ToVisibilityAttribute(); }
 	
-	FToolMenuVisibilityChoice& operator=(TFunction<EVisibility()> VisibilityFunc);
-	FToolMenuVisibilityChoice& operator=(TFunction<bool()> IsVisibleFunc);
+	UE_API FToolMenuVisibilityChoice& operator=(TFunction<EVisibility()> VisibilityFunc);
+	UE_API FToolMenuVisibilityChoice& operator=(TFunction<bool()> IsVisibleFunc);
 	
-	bool IsSet() const;
-	EVisibility Get() const;
+	UE_API bool IsSet() const;
+	UE_API EVisibility Get() const;
 	
 private:
 	TVariant<TAttribute<EVisibility>, TAttribute<bool>, FIsActionButtonVisible> Value;
@@ -160,37 +162,37 @@ private:
  * Many entries are created for you via the methods of FToolMenuSection, such as FToolMenuSection::AddMenuEntry.
  */
 USTRUCT(BlueprintType)
-struct TOOLMENUS_API FToolMenuEntry
+struct FToolMenuEntry
 {
 	GENERATED_BODY()
 
-	FToolMenuEntry();
-	FToolMenuEntry(const FToolMenuOwner InOwner, const FName InName, EMultiBlockType InType);
+	UE_API FToolMenuEntry();
+	UE_API FToolMenuEntry(const FToolMenuOwner InOwner, const FName InName, EMultiBlockType InType);
 
-	FToolMenuEntry(const FToolMenuEntry&);
-	FToolMenuEntry(FToolMenuEntry&&);
+	UE_API FToolMenuEntry(const FToolMenuEntry&);
+	UE_API FToolMenuEntry(FToolMenuEntry&&);
 
-	FToolMenuEntry& operator=(const FToolMenuEntry&);
-	FToolMenuEntry& operator=(FToolMenuEntry&&);
+	UE_API FToolMenuEntry& operator=(const FToolMenuEntry&);
+	UE_API FToolMenuEntry& operator=(FToolMenuEntry&&);
 
-	static FToolMenuEntry InitMenuEntry(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon, const FToolUIActionChoice& InAction, const EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button, const FName InTutorialHighlightName = NAME_None);
-	static FToolMenuEntry InitMenuEntry(const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
-	static FToolMenuEntry InitMenuEntry(const FName InNameOverride, const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None);
-	static FToolMenuEntry InitMenuEntryWithCommandList(const TSharedPtr<const FUICommandInfo>& InCommand, const TSharedPtr<const FUICommandList>& InCommandList, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
-	static FToolMenuEntry InitMenuEntry(const FName InName, const FToolUIActionChoice& InAction, const TSharedRef<SWidget>& Widget);
-	static FToolMenuEntry InitDynamicEntry(const FName InName, const FNewToolMenuSectionDelegate& InConstruct);
+	static UE_API FToolMenuEntry InitMenuEntry(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon, const FToolUIActionChoice& InAction, const EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button, const FName InTutorialHighlightName = NAME_None);
+	static UE_API FToolMenuEntry InitMenuEntry(const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
+	static UE_API FToolMenuEntry InitMenuEntry(const FName InNameOverride, const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None);
+	static UE_API FToolMenuEntry InitMenuEntryWithCommandList(const TSharedPtr<const FUICommandInfo>& InCommand, const TSharedPtr<const FUICommandList>& InCommandList, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), const FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
+	static UE_API FToolMenuEntry InitMenuEntry(const FName InName, const FToolUIActionChoice& InAction, const TSharedRef<SWidget>& Widget);
+	static UE_API FToolMenuEntry InitDynamicEntry(const FName InName, const FNewToolMenuSectionDelegate& InConstruct);
 
-	static FToolMenuEntry InitSubMenu(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewToolMenuChoice& InMakeMenu, const FToolUIActionChoice& InAction, const EUserInterfaceActionType InUserInterfaceActionType, bool bInOpenSubMenuOnClick = false, const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const bool bShouldCloseWindowAfterMenuSelection = true);
-	static FToolMenuEntry InitSubMenu(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewToolMenuChoice& InMakeMenu, bool bInOpenSubMenuOnClick = false, const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const bool bShouldCloseWindowAfterMenuSelection = true, const FName InTutorialHighlightName = NAME_None);
-	static FToolMenuEntry InitSubMenu(const FName InName, const FToolUIActionChoice& InAction, const TSharedRef<SWidget>& InWidget, const FNewToolMenuChoice& InMakeMenu, bool bShouldCloseWindowAfterMenuSelection = true);
+	static UE_API FToolMenuEntry InitSubMenu(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewToolMenuChoice& InMakeMenu, const FToolUIActionChoice& InAction, const EUserInterfaceActionType InUserInterfaceActionType, bool bInOpenSubMenuOnClick = false, const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const bool bShouldCloseWindowAfterMenuSelection = true);
+	static UE_API FToolMenuEntry InitSubMenu(const FName InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const FNewToolMenuChoice& InMakeMenu, bool bInOpenSubMenuOnClick = false, const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const bool bShouldCloseWindowAfterMenuSelection = true, const FName InTutorialHighlightName = NAME_None);
+	static UE_API FToolMenuEntry InitSubMenu(const FName InName, const FToolUIActionChoice& InAction, const TSharedRef<SWidget>& InWidget, const FNewToolMenuChoice& InMakeMenu, bool bShouldCloseWindowAfterMenuSelection = true);
 
-	static FToolMenuEntry InitToolBarButton(const FName InName, const FToolUIActionChoice& InAction, const TAttribute<FText>& InLabel = TAttribute<FText>(), const TAttribute<FText>& InToolTip = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button, FName InTutorialHighlightName = NAME_None);
-	static FToolMenuEntry InitToolBarButton(const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
-	static FToolMenuEntry InitComboButton(const FName InName, const FToolUIActionChoice& InAction, const FNewToolMenuChoice& InMenuContentGenerator, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), bool bInSimpleComboBox = false, FName InTutorialHighlightName = NAME_None);
+	static UE_API FToolMenuEntry InitToolBarButton(const FName InName, const FToolUIActionChoice& InAction, const TAttribute<FText>& InLabel = TAttribute<FText>(), const TAttribute<FText>& InToolTip = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(), const EUserInterfaceActionType UserInterfaceActionType = EUserInterfaceActionType::Button, FName InTutorialHighlightName = NAME_None);
+	static UE_API FToolMenuEntry InitToolBarButton(const TSharedPtr< const FUICommandInfo >& InCommand, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), FName InTutorialHighlightName = NAME_None, const TOptional<FName> InNameOverride = TOptional<FName>());
+	static UE_API FToolMenuEntry InitComboButton(const FName InName, const FToolUIActionChoice& InAction, const FNewToolMenuChoice& InMenuContentGenerator, const TAttribute<FText>& InLabelOverride = TAttribute<FText>(), const TAttribute<FText>& InToolTipOverride = TAttribute<FText>(), const TAttribute<FSlateIcon>& InIconOverride = TAttribute<FSlateIcon>(), bool bInSimpleComboBox = false, FName InTutorialHighlightName = NAME_None);
 
-	static FToolMenuEntry InitSeparator(const FName InName);
+	static UE_API FToolMenuEntry InitSeparator(const FName InName);
 
-	static FToolMenuEntry InitWidget(const FName InName, const TSharedRef<SWidget>& InWidget, const FText& Label, bool bNoIndent = false, bool bSearchable = true, bool bNoPadding = false, const FText& InToolTipText = FText());
+	static UE_API FToolMenuEntry InitWidget(const FName InName, const TSharedRef<SWidget>& InWidget, const FText& Label, bool bNoIndent = false, bool bSearchable = true, bool bNoPadding = false, const FText& InToolTipText = FText());
 
 	bool IsSubMenu() const { return SubMenuData.bIsSubMenu; }
 
@@ -200,20 +202,20 @@ struct TOOLMENUS_API FToolMenuEntry
 	 * Get the checked state of this entry by calling underlying commands and delegates.
 	 *
 	 * @return: the checked state of this entry. */
-	ECheckBoxState GetCheckState(const FToolMenuContext& InContext) const;
+	UE_API ECheckBoxState GetCheckState(const FToolMenuContext& InContext) const;
 
-	const FUIAction* GetActionForCommand(const FToolMenuContext& InContext, TSharedPtr<const FUICommandList>& OutCommandList) const;
+	UE_API const FUIAction* GetActionForCommand(const FToolMenuContext& InContext, TSharedPtr<const FUICommandList>& OutCommandList) const;
 
-	void SetCommandList(const TSharedPtr<const FUICommandList>& InCommandList);
+	UE_API void SetCommandList(const TSharedPtr<const FUICommandList>& InCommandList);
 
 	UE_DEPRECATED(5.1, "AddOptionsDropdown is deprecated. Use InitComboButton with bSimpleComboBox=true")
-	void AddOptionsDropdown(FUIAction InAction, const FOnGetContent InMenuContentGenerator, const TAttribute<FText>& InToolTip = TAttribute<FText>());
+	UE_API void AddOptionsDropdown(FUIAction InAction, const FOnGetContent InMenuContentGenerator, const TAttribute<FText>& InToolTip = TAttribute<FText>());
 
-	void AddKeybindFromCommand(const TSharedPtr< const FUICommandInfo >& InCommand);
+	UE_API void AddKeybindFromCommand(const TSharedPtr< const FUICommandInfo >& InCommand);
 
-	bool IsCommandKeybindOnly() const;
-	bool CommandAcceptsInput(const FKeyEvent& InKeyEvent) const;
-	bool TryExecuteToolUIAction(const FToolMenuContext& InContext);
+	UE_API bool IsCommandKeybindOnly() const;
+	UE_API bool CommandAcceptsInput(const FKeyEvent& InKeyEvent) const;
+	UE_API bool TryExecuteToolUIAction(const FToolMenuContext& InContext);
 	friend struct FToolMenuSection;
 	friend class UToolMenuEntryScript;
 
@@ -231,17 +233,17 @@ struct TOOLMENUS_API FToolMenuEntry
 	 * @param InTopLevel True shows the entry in the top-level next to its submenu, false (default) only displays it in
 	 * the submenu itself. Pass a delegate to drive the top-level state from code.
 	 */
-	void SetShowInToolbarTopLevel(TAttribute<bool> InTopLevel);
+	UE_API void SetShowInToolbarTopLevel(TAttribute<bool> InTopLevel);
 
 private:
 
-	void SetCommand(const TSharedPtr< const FUICommandInfo >& InCommand, TOptional<FName> InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon);
+	UE_API void SetCommand(const TSharedPtr< const FUICommandInfo >& InCommand, TOptional<FName> InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon);
 
-	void ResetActions();
+	UE_API void ResetActions();
 
-	bool IsScriptObjectDynamicConstruct() const;
+	UE_API bool IsScriptObjectDynamicConstruct() const;
 
-	bool IsNonLegacyDynamicConstruct() const;
+	UE_API bool IsNonLegacyDynamicConstruct() const;
 
 public:
 
@@ -314,3 +316,5 @@ private:
 
 	TAttribute<bool> ShowInToolbarTopLevel;
 };
+
+#undef UE_API

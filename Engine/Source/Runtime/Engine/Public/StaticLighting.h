@@ -426,7 +426,7 @@ public:
 	 * This function is responsible for deleting ShadowMapData and QuantizedData.
 	 * @param LightMapData - The light-map data which has been computed for the mapping.
 	 */
-	ENGINE_API virtual void Apply(struct FQuantizedLightmapData* QuantizedData, const TMap<ULightComponent*,class FShadowMapData2D*>& ShadowMapData, const FStaticLightingBuildContext* LightingContext) = 0;
+	virtual void Apply(struct FQuantizedLightmapData* QuantizedData, const TMap<ULightComponent*,class FShadowMapData2D*>& ShadowMapData, const FStaticLightingBuildContext* LightingContext) = 0;
 
 	// FStaticLightingMapping interface.
 	virtual FStaticLightingTextureMapping* GetTextureMapping()

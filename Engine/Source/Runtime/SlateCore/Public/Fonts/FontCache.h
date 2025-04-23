@@ -614,7 +614,7 @@ private:
 };
 
 /** Information for rendering one non-shaped character */
-struct SLATECORE_API FCharacterEntry
+struct FCharacterEntry
 {
 	/** The character this entry is for */
 	TCHAR Character = 0;

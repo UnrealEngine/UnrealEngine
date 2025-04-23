@@ -53,7 +53,7 @@ public:
 	ENGINE_API virtual ECustomTimeStepSynchronizationState GetSynchronizationState() const PURE_VIRTUAL(UEngineCustomTimeStep::GetSynchronizationState, return ECustomTimeStepSynchronizationState::Closed;);
 
 	/** Get the display name of the custom time step. Allows child classes to provide more context to users. */
-	ENGINE_API virtual FString GetDisplayName() const { return GetName(); };
+	virtual FString GetDisplayName() const { return GetName(); };
 
 public:
 	/** Default behaviour of the engine. Update FApp::LastTime */

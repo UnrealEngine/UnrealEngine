@@ -173,7 +173,7 @@ namespace Chaos
 		virtual void SetWasAwakened(const bool bInWasAwakened) {}
 
 		// Implemented in ConstraintContainer.h
-		CHAOS_API int32 GetContainerId() const;
+		int32 GetContainerId() const;
 
 		// Implemented in ConstraintContainer.h
 		template<typename T>  T* As();
@@ -183,7 +183,7 @@ namespace Chaos
 		template<typename T>  T* AsUnsafe() { check(As<T>() != nullptr); return static_cast<T*>(this); }
 		template<typename T>  const T* AsUnsafe() const { check(As<T>() != nullptr); return static_cast<const T*>(this); }
 
-		CHAOS_API const FConstraintHandleTypeID& GetType() const;
+		const FConstraintHandleTypeID& GetType() const;
 
 		static const FConstraintHandleTypeID& StaticType()
 		{

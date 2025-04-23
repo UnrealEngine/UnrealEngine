@@ -22,7 +22,7 @@ class FViewport;
  *
  * This data can represent gamepad, keyboard, mouse, or touch data. 
  */
-struct ENGINE_API FInputKeyEventArgs
+struct FInputKeyEventArgs
 {
 public:
 
@@ -41,7 +41,7 @@ public:
 	 * @param bInIsTouchEvent	True if this event represents a touch input
 	 * @param InEventTimestamp	The timestamp of when this input event was originally polled in the form of CPU cycles.
 	 */
-	FInputKeyEventArgs(
+	ENGINE_API FInputKeyEventArgs(
 		FViewport* InViewport,
 		const FInputDeviceId InInputDevice,
 		const FKey& InKey,
@@ -140,7 +140,7 @@ public:
 		NumSamples = InNumSamples;
 	}
 	
-	static FInputKeyEventArgs CreateSimulated(
+	static ENGINE_API FInputKeyEventArgs CreateSimulated(
 		const FKey& InKey,
 		const EInputEvent InEvent,
 		const float AmountDepressed,
@@ -186,7 +186,7 @@ public:
 	/**
 	 * @return The platform user which this input event originated from based on its input device.
 	 */
-	FPlatformUserId GetPlatformUser() const;
+	ENGINE_API FPlatformUserId GetPlatformUser() const;
 
 public:
 	

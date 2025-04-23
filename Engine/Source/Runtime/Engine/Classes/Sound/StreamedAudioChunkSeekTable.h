@@ -82,7 +82,7 @@ public:
 	 * @param InTimeInAudioFrames Time of this entry in audio frames
 	 * @param InOffset Offset in the file of where this time happens
 	 */
-	ENGINE_API void Add(uint32 InTimeInAudioFrames, uint32 InOffset)
+	void Add(uint32 InTimeInAudioFrames, uint32 InOffset)
 	{
 		Impl->Add(InTimeInAudioFrames,InOffset);
 	}
@@ -139,7 +139,7 @@ public:
 	 * @param OutTime The found time (if successful)
 	 * @return True on Success, False otherwise.
 	 */
-	ENGINE_API bool GetAt(const uint32 InIndex, uint32& OutOffset, uint32& OutTime) const
+	bool GetAt(const uint32 InIndex, uint32& OutOffset, uint32& OutTime) const
 	{
 		return Impl->GetAt(InIndex, OutOffset, OutTime);
 	}

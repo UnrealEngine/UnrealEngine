@@ -4,6 +4,8 @@
 
 #include "CoreTypes.h"
 
+#define UE_API ENGINE_API
+
 struct FPostProcessSettings;
 
 /**
@@ -11,7 +13,7 @@ struct FPostProcessSettings;
  * instance. This is useful for building up post-process settings in a modular way before handing it
  * off to the player camera manager, or other engine class that takes an FPostProcessSettings.
  */
-struct ENGINE_API FPostProcessUtils
+struct FPostProcessUtils
 {
 	/**
 	 * Overwrites post-process settings with another set of post-process settings. Only settings that are 
@@ -22,7 +24,7 @@ struct ENGINE_API FPostProcessUtils
 	 * @param OtherTo   The settings to overlay on top.
 	 * @return          Whether any setting was overwritten.
 	 */
-	static bool OverridePostProcessSettings(FPostProcessSettings& ThisFrom, const FPostProcessSettings& OtherTo);
+	static UE_API bool OverridePostProcessSettings(FPostProcessSettings& ThisFrom, const FPostProcessSettings& OtherTo);
 
 	/**
 	 * Blends values from one set of post-process settings to another, storing the result in place of 
@@ -39,6 +41,7 @@ struct ENGINE_API FPostProcessUtils
 	 * @param BlendFactor  The blend factor.
 	 * @return          Whether any setting was blended.
 	 */
-	static bool BlendPostProcessSettings(FPostProcessSettings& ThisFrom, const FPostProcessSettings& OtherTo, float BlendFactor);
+	static UE_API bool BlendPostProcessSettings(FPostProcessSettings& ThisFrom, const FPostProcessSettings& OtherTo, float BlendFactor);
 };
 
+#undef UE_API

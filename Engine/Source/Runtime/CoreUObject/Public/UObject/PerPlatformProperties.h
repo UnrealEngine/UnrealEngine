@@ -229,7 +229,7 @@ struct FPerPlatformInt
 
 	COREUOBJECT_API FString ToString() const;
 
-	COREUOBJECT_API FPerPlatformInt(const FFreezablePerPlatformInt& Other);
+	FPerPlatformInt(const FFreezablePerPlatformInt& Other);
 };
 
 USTRUCT()
@@ -320,7 +320,7 @@ struct FPerPlatformFloat
 	{
 	}
 
-	COREUOBJECT_API FPerPlatformFloat(const FFreezablePerPlatformFloat& Other);
+	FPerPlatformFloat(const FFreezablePerPlatformFloat& Other);
 };
 extern template COREUOBJECT_API FArchive& operator<<(FArchive&, TPerPlatformProperty<FPerPlatformFloat, float, NAME_FloatProperty>&);
 

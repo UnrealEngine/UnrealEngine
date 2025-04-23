@@ -7,13 +7,15 @@
 #include "ChaosDebugDraw/ChaosDDTypes.h"
 #include "Math/MathFwd.h"
 
+#define UE_API CHAOS_API
+
 #if CHAOS_DEBUG_DRAW
 
 namespace Chaos
 {
-	struct CHAOS_API FChaosDDImplicitObject
+	struct FChaosDDImplicitObject
 	{
-		static void Draw(
+		static UE_API void Draw(
 			const FConstImplicitObjectPtr& Implicit,
 			const FRigidTransform3& Transform, 
 			const FColor& Color, 
@@ -34,3 +36,5 @@ namespace Chaos::Private
 }
 
 #endif
+
+#undef UE_API

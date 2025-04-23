@@ -6,6 +6,8 @@
 #include "CoreMinimal.h"
 #include "Features/IModularFeature.h"
 
+#define UE_API ENGINE_API
+
 struct FAnimationBaseContext;
 class UAnimationAsset;
 
@@ -13,14 +15,14 @@ namespace UE::Anim
 {
 
 /** Modular feature interface for PoseSearch */
-class ENGINE_API IPoseSearchProvider : public IModularFeature
+class IPoseSearchProvider : public IModularFeature
 {
 public:
 	virtual ~IPoseSearchProvider() {}
 
-	static FName GetModularFeatureName();
-	static bool IsAvailable();
-	static IPoseSearchProvider* Get();
+	static UE_API FName GetModularFeatureName();
+	static UE_API bool IsAvailable();
+	static UE_API IPoseSearchProvider* Get();
 	
 	struct FSearchResult
 	{
@@ -63,3 +65,5 @@ public:
 };
 
 } // namespace UE::Anim
+
+#undef UE_API

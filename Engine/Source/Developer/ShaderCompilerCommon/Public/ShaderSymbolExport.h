@@ -18,12 +18,12 @@
 
 class FZipArchiveWriter;
 
-class SHADERCOMPILERCOMMON_API FShaderSymbolExport
+class FShaderSymbolExport
 {
 public:
 	FShaderSymbolExport() = delete;
-	FShaderSymbolExport(FName InShaderFormat);
-	~FShaderSymbolExport();
+	SHADERCOMPILERCOMMON_API FShaderSymbolExport(FName InShaderFormat);
+	SHADERCOMPILERCOMMON_API ~FShaderSymbolExport();
 
 	/** Should be called from IShaderFormat::NotifyShaderCompiled implementation.
 	*   Template type is the platform specific symbol data structure.
@@ -36,11 +36,11 @@ public:
 	void NotifyShaderCompiled(const FCompressedBuffer& PlatformSymbolDataCompressed, const FString& DebugInfo = FString());
 
 	/** Called at the end of a cook to free resources and finalize artifacts created during the cook. */
-	void NotifyShaderCompilersShutdown();
+	SHADERCOMPILERCOMMON_API void NotifyShaderCompilersShutdown();
 
 private:
-	void Initialize();
-	void WriteSymbolData(const FString& Filename, const FString& DebugInfo, TConstArrayView<uint8> Contents);
+	SHADERCOMPILERCOMMON_API void Initialize();
+	SHADERCOMPILERCOMMON_API void WriteSymbolData(const FString& Filename, const FString& DebugInfo, TConstArrayView<uint8> Contents);
 
 	const FName ShaderFormat;
 

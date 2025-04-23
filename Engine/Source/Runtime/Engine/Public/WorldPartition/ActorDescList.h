@@ -43,7 +43,7 @@ public:
 	TActorDescList& operator=(const TActorDescList&) = delete;
 		
 	bool IsEmpty() const { return GetActorsByGuid().Num() == 0; }
-	ENGINE_API void Empty()
+	void Empty()
 	{
 		check(!bIsProxy || ActorsByGuid.IsEmpty());
 		ActorsByGuid.Empty();

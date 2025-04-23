@@ -599,9 +599,9 @@ protected:
 
 protected:
 	UE_DEPRECATED(5.6, "ClearCompressedBoneData will be removed")
-    ENGINE_API void ClearCompressedBoneData() {}
+    void ClearCompressedBoneData() {}
 	UE_DEPRECATED(5.6, "ClearCompressedCurveData will be removed")
-    ENGINE_API void ClearCompressedCurveData() {}
+    void ClearCompressedCurveData() {}
     // Write the compressed data to the supplied FArchive
     ENGINE_API void SerializeCompressedData(FArchive& Ar, bool bDDCData);
 	ENGINE_API void SerializeCompressedData(FArchive& Ar, FCompressedAnimSequence& CompressedData);
@@ -620,7 +620,7 @@ public:
 	ENGINE_API void AddKeyToSequence(float Time, const FName& BoneName, const FTransform& AdditiveTransform);
 
 	UE_DEPRECATED(5.6, "DoesNeedRecompress has been renamed to IsCompressedDataOutOfDate")
-	ENGINE_API bool DoesNeedRecompress() const { return IsCompressedDataOutOfDate(); }
+	bool DoesNeedRecompress() const { return IsCompressedDataOutOfDate(); }
 
 	/**
 	* Return true if compressed data is invalid or if it is not in sync with the skeleton
@@ -891,7 +891,7 @@ public:
 
 public:
 	// Provides access to an instance of compressed animation data within the lifetime of FScopedCompressedAnimSequence, should _only_ be used on the stack due to risk of deadlocking
-	struct ENGINE_API FScopedCompressedAnimSequence
+	struct FScopedCompressedAnimSequence
 	{
 		FScopedCompressedAnimSequence() = delete;
 		FScopedCompressedAnimSequence(const FScopedCompressedAnimSequence&) = delete;

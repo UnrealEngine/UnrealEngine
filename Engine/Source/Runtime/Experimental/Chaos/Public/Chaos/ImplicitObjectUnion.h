@@ -201,10 +201,10 @@ class FImplicitObjectUnion : public FImplicitObject
 	}
 
 	// Return the list of objects that will be part of the union
-	CHAOS_API const TArray<Chaos::FImplicitObjectPtr>& GetObjects() const { return MObjects; }
+	const TArray<Chaos::FImplicitObjectPtr>& GetObjects() const { return MObjects; }
 
 	// Return the const list of objects that will be part of the union
-	CHAOS_API TArray<Chaos::FImplicitObjectPtr>& GetObjects() { return MObjects; }
+	TArray<Chaos::FImplicitObjectPtr>& GetObjects() { return MObjects; }
 	
 	// The lambda returns TRUE if an object was found and iteration should stop.
 	CHAOS_API void ForEachObject(TFunctionRef<bool(const FImplicitObject&, const FRigidTransform3&)> Lambda) const;

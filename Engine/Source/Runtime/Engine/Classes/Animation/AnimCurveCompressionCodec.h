@@ -48,7 +48,7 @@ class UAnimCurveCompressionCodec : public UObject
 	 * 
 	 * Returns true when the data is valid, false otherwise.
 	 */
-	ENGINE_API virtual bool ValidateCompressedData(UObject* DataOwner, const FCompressedAnimSequence& AnimSeq) const { return true; }
+	virtual bool ValidateCompressedData(UObject* DataOwner, const FCompressedAnimSequence& AnimSeq) const { return true; }
 
 #if WITH_EDITORONLY_DATA
 	/** Returns whether or not we can use this codec to compress. */

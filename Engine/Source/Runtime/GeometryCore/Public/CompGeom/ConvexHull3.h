@@ -98,7 +98,7 @@ public:
 	 * @return true if hull was generated, false if points span < 2 dimensions
 	 */
 	GEOMETRYCORE_API bool Solve(int32 NumPoints, TFunctionRef<TVector<RealType>(int32)> GetPointFunc, TFunctionRef<bool(int32)> FilterFunc);
-	GEOMETRYCORE_API bool Solve(int32 NumPoints, TFunctionRef<TVector<RealType>(int32)> GetPointFunc)
+	bool Solve(int32 NumPoints, TFunctionRef<TVector<RealType>(int32)> GetPointFunc)
 	{
 		return Solve(NumPoints, GetPointFunc, [](int32 Idx) {return true;});
 	}

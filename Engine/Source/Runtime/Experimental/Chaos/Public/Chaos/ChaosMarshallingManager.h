@@ -475,7 +475,7 @@ public:
 	int32 GetNumHistory_Internal() const {return HistoryQueue_Internal.Num();}
 
 	/** Used for multithreaded access */
-	CHAOS_API FRWLock& GetMarshallingManagerLock() { return MarshallingManagerLock; }
+	FRWLock& GetMarshallingManagerLock() { return MarshallingManagerLock; }
 
 private:
 	std::atomic<FReal> ExternalTime_External;	//the global time external thread is currently at

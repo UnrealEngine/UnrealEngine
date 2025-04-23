@@ -481,7 +481,7 @@ struct FCompositeFont
 #endif	// WITH_EDITORONLY_DATA
 
 	/** Returns the enabled state of ascent and descent override. */
-	SLATECORE_API bool IsAscentDescentOverrideEnabled() const
+	bool IsAscentDescentOverrideEnabled() const
 	{
 		return bEnableAscentDescentOverride;
 	}

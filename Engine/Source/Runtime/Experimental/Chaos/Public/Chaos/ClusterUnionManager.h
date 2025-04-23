@@ -277,7 +277,7 @@ namespace Chaos
 		CHAOS_API FImplicitObjectPtr ForceRecreateClusterUnionGeometry(const FClusterUnion& Union);
 
 		UE_DEPRECATED(5.4, "Please use ForceRecreateClusterUnionGeometry instead")
-		CHAOS_API TSharedPtr<FImplicitObject, ESPMode::ThreadSafe> ForceRecreateClusterUnionSharedGeometry(const FClusterUnion& Union)
+		TSharedPtr<FImplicitObject, ESPMode::ThreadSafe> ForceRecreateClusterUnionSharedGeometry(const FClusterUnion& Union)
 		{
 			check(false);
 			return nullptr;

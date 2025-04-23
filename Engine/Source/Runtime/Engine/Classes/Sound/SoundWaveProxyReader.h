@@ -158,7 +158,7 @@ public:
 	 *
 	 * @return true if there is a failure, false if no failure.
 	 */
-	ENGINE_API bool HasFailed() const
+	bool HasFailed() const
 	{ 
 		return DecodeResult == EDecodeResult::Fail; 
 	}

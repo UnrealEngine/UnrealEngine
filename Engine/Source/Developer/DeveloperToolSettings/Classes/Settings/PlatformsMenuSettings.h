@@ -8,10 +8,12 @@
 #include "ProjectPackagingSettings.h"
 #include "PlatformsMenuSettings.generated.h"
 
+#define UE_API DEVELOPERTOOLSETTINGS_API
 
 
-UCLASS(config=Game)
-class DEVELOPERTOOLSETTINGS_API UPlatformsMenuSettings
+
+UCLASS(MinimalAPI, config=Game)
+class UPlatformsMenuSettings
 	: public UObject
 {
 	GENERATED_UCLASS_BODY()
@@ -25,24 +27,24 @@ class DEVELOPERTOOLSETTINGS_API UPlatformsMenuSettings
 	FString LaunchOnTarget;
 
 	/** Gets the current launch on target, checking that it's valid, and the default build target if it is not */
-	const FTargetInfo* GetLaunchOnTargetInfo() const;
+	UE_API const FTargetInfo* GetLaunchOnTargetInfo() const;
 	
 	/**
 	 * Get and set the per-platform build config and targetplatform settings for the Turnkey/Launch on menu
 	 */
-	EProjectPackagingBuildConfigurations GetBuildConfigurationForPlatform(FName PlatformName) const;
-	void SetBuildConfigurationForPlatform(FName PlatformName, EProjectPackagingBuildConfigurations Configuration);
+	UE_API EProjectPackagingBuildConfigurations GetBuildConfigurationForPlatform(FName PlatformName) const;
+	UE_API void SetBuildConfigurationForPlatform(FName PlatformName, EProjectPackagingBuildConfigurations Configuration);
 
-	FName GetTargetFlavorForPlatform(FName PlatformName) const;
-	void SetTargetFlavorForPlatform(FName PlatformName, FName TargetFlavorName);
+	UE_API FName GetTargetFlavorForPlatform(FName PlatformName) const;
+	UE_API void SetTargetFlavorForPlatform(FName PlatformName, FName TargetFlavorName);
 
-	FString GetArchitectureForPlatform(FName PlatformName) const;
-	void SetArchitectureForPlatform(FName PlatformName, FString ArchitectureName);
+	UE_API FString GetArchitectureForPlatform(FName PlatformName) const;
+	UE_API void SetArchitectureForPlatform(FName PlatformName, FString ArchitectureName);
 
-	FString GetBuildTargetForPlatform(FName PlatformName) const;
-	void SetBuildTargetForPlatform(FName PlatformName, FString BuildTargetName);
+	UE_API FString GetBuildTargetForPlatform(FName PlatformName) const;
+	UE_API void SetBuildTargetForPlatform(FName PlatformName, FString BuildTargetName);
 
-	const FTargetInfo* GetBuildTargetInfoForPlatform(FName PlatformName, bool& bOutIsProjectTarget) const;
+	UE_API const FTargetInfo* GetBuildTargetInfoForPlatform(FName PlatformName, bool& bOutIsProjectTarget) const;
 
 private:
 	/** Per platform build configuration */
@@ -65,3 +67,4 @@ private:
 	
 };
 
+#undef UE_API

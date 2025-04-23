@@ -319,7 +319,7 @@ struct FTextureSource
 
 	/** Return true if the source XY size is power-of-2.  Does not check Z size for volumes.  */
 	UE_DEPRECATED(5.5,"Prefer AreAllBlocksPowerOfTwo, or IsBlockPowerOfTwo if you really only want one block")
-	ENGINE_API bool IsPowerOfTwo(int32 BlockIndex = 0) const { return IsBlockPowerOfTwo(BlockIndex); }
+	bool IsPowerOfTwo(int32 BlockIndex = 0) const { return IsBlockPowerOfTwo(BlockIndex); }
 	
 	/** Return true if the source XY size is power-of-2.  Does not check Z size for volumes.  */
 	ENGINE_API bool IsBlockPowerOfTwo(int32 BlockIndex) const;
@@ -436,8 +436,8 @@ struct FTextureSource
 		// we need to support the old bulkdata code path (although previously storing these allocations as
 		// raw pointers would allow it to be assigned, this would most likely cause a mismatch in lock counts,
 		// either in FTextureSource or the underlying bulkdata and was never actually safe)
-		ENGINE_API FMipAllocation(const FMipAllocation&) {}
-		ENGINE_API FMipAllocation& operator =(const FMipAllocation&) { return *this; }
+		FMipAllocation(const FMipAllocation&) {}
+		FMipAllocation& operator =(const FMipAllocation&) { return *this; }
 
 		// We do allow rvalue assignment
 		ENGINE_API FMipAllocation(FMipAllocation&&);
@@ -1671,7 +1671,7 @@ public:
 	* function is intended to be a convenience function to access the ::None version of UpdateResourceWithParams and 
 	* only retains virtual to avoid breaking existing code.
 	*/
-	ENGINE_API virtual void UpdateResource() { UpdateResourceWithParams(EUpdateResourceFlags::None); }
+	virtual void UpdateResource() { UpdateResourceWithParams(EUpdateResourceFlags::None); }
 
 	enum class EUpdateResourceFlags : uint32
 	{
@@ -1761,12 +1761,12 @@ public:
 	ENGINE_API void GetBuiltTextureSize( const ITargetPlatform* TargetPlatform , int32 & OutSizeX, int32 & OutSizeY, int32 & OutSizeZ ) const;
 	ENGINE_API void GetBuiltTextureSize( const class ITargetPlatformSettings* TargetPlatformSettings, const class ITargetPlatformControls* TargetPlatformControls, int32 & OutSizeX, int32 & OutSizeY, int32 & OutSizeZ ) const;
 	
-	ENGINE_API void GetBuiltTextureSize( const ITargetPlatform* TargetPlatform , int32 & OutSizeX, int32 & OutSizeY) const
+	void GetBuiltTextureSize( const ITargetPlatform* TargetPlatform , int32 & OutSizeX, int32 & OutSizeY) const
 	{
 		int32 IgnoredSizeZ;
 		GetBuiltTextureSize(TargetPlatform,OutSizeX,OutSizeY,IgnoredSizeZ);
 	}
-	ENGINE_API void GetBuiltTextureSize( const class ITargetPlatformSettings* TargetPlatformSettings, const class ITargetPlatformControls* TargetPlatformControls, int32 & OutSizeX, int32 & OutSizeY) const
+	void GetBuiltTextureSize( const class ITargetPlatformSettings* TargetPlatformSettings, const class ITargetPlatformControls* TargetPlatformControls, int32 & OutSizeX, int32 & OutSizeY) const
 	{
 		int32 IgnoredSizeZ;
 		GetBuiltTextureSize(TargetPlatformSettings,TargetPlatformControls,OutSizeX,OutSizeY,IgnoredSizeZ);

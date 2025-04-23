@@ -6,9 +6,11 @@
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 
+#define UE_API SOURCECONTROL_API
+
 class FString;
 
-class SOURCECONTROL_API FSourceControlInitSettings
+class FSourceControlInitSettings
 {
 public:
 	enum class EBehavior
@@ -37,23 +39,23 @@ public:
 		None
 	};
 
-	FSourceControlInitSettings(EBehavior Behavior);
-	FSourceControlInitSettings(EBehavior Behavior, ECmdLineFlags CmdLineFlags);
+	UE_API FSourceControlInitSettings(EBehavior Behavior);
+	UE_API FSourceControlInitSettings(EBehavior Behavior, ECmdLineFlags CmdLineFlags);
 	~FSourceControlInitSettings() = default;
 
-	void SetConfigBehavior(EConfigBehavior Behavior);
+	UE_API void SetConfigBehavior(EConfigBehavior Behavior);
 
-	bool CanWriteToConfigFile() const;
-	bool CanReadFromConfigFile() const;
+	UE_API bool CanWriteToConfigFile() const;
+	UE_API bool CanReadFromConfigFile() const;
 		
-	void AddSetting(FStringView SettingName, FStringView SettingValue);
-	void OverrideSetting(FStringView SettingName, FString& InOutSettingValue);
+	UE_API void AddSetting(FStringView SettingName, FStringView SettingValue);
+	UE_API void OverrideSetting(FStringView SettingName, FString& InOutSettingValue);
 
-	bool HasOverrides() const;
-	bool IsOverridden(FStringView SettingName) const;
+	UE_API bool HasOverrides() const;
+	UE_API bool IsOverridden(FStringView SettingName) const;
 
-	void SetCmdLineFlags(ECmdLineFlags Flags);
-	bool ShouldReadFromCmdLine() const;
+	UE_API void SetCmdLineFlags(ECmdLineFlags Flags);
+	UE_API bool ShouldReadFromCmdLine() const;
 
 private:
 
@@ -63,3 +65,5 @@ private:
 
 	TMap<FString, FString> Settings;
 };
+
+#undef UE_API

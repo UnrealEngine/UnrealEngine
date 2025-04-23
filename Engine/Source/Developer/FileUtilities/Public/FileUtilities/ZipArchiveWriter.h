@@ -11,6 +11,8 @@
 #include "HAL/UnrealMemory.h"
 #include "Misc/DateTime.h"
  #include "Misc/EnumClassFlags.h"
+
+#define UE_API FILEUTILITIES_API
  
 #if WITH_ENGINE
 
@@ -25,7 +27,7 @@ enum class EZipArchiveOptions : uint8
 ENUM_CLASS_FLAGS(EZipArchiveOptions);
 
 /** Helper class for generating an uncompressed zip archive file. */
-class FILEUTILITIES_API FZipArchiveWriter
+class FZipArchiveWriter
 {
 	struct FFileEntry
 	{
@@ -70,11 +72,13 @@ class FILEUTILITIES_API FZipArchiveWriter
 	void Flush();
 
 public:
-	FZipArchiveWriter(IFileHandle* InFile, EZipArchiveOptions InZipOptions = EZipArchiveOptions::None);
-	~FZipArchiveWriter();
+	UE_API FZipArchiveWriter(IFileHandle* InFile, EZipArchiveOptions InZipOptions = EZipArchiveOptions::None);
+	UE_API ~FZipArchiveWriter();
 
-	void AddFile(const FString& Filename, TConstArrayView<uint8> Data, const FDateTime& Timestamp);
-	void AddFile(const FString& Filename, const TArray<uint8>& Data, const FDateTime& Timestamp);
+	UE_API void AddFile(const FString& Filename, TConstArrayView<uint8> Data, const FDateTime& Timestamp);
+	UE_API void AddFile(const FString& Filename, const TArray<uint8>& Data, const FDateTime& Timestamp);
 };
 
 #endif
+
+#undef UE_API

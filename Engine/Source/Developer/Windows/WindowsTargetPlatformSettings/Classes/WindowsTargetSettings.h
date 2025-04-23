@@ -11,6 +11,8 @@
 #include "AudioCompressionSettings.h"
 #include "WindowsTargetSettings.generated.h"
 
+#define UE_API WINDOWSTARGETPLATFORMSETTINGS_API
+
 UENUM()
 enum class ECompilerVersion : uint8
 {
@@ -35,14 +37,14 @@ enum class EDefaultGraphicsRHI : uint8
  * WindowsTargetPlatform, really early during the startup sequence before the CDO has been constructed, so its config 
  * settings are read manually from there.
  */
-UCLASS(config=Engine, defaultconfig)
-class WINDOWSTARGETPLATFORMSETTINGS_API UWindowsTargetSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UWindowsTargetSettings
 	: public UObject
 {
 public:
 	GENERATED_UCLASS_BODY()
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	/** Select which RHI to use. Make sure its also selected as a Targeted RHI. Requires Editor restart. */
 	UPROPERTY(EditAnywhere, config, Category="Targeted RHIs", Meta = (DisplayName = "Default RHI", ConfigRestartRequired = true))
@@ -156,3 +158,5 @@ public:
 	}
 
 };
+
+#undef UE_API

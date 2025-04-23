@@ -724,7 +724,7 @@ public:
 
 	/** Returns how much control the remote machine has over this actor. */
 	UFUNCTION(BlueprintCallable, Category=Networking)
-	ENGINE_API ENetRole GetRemoteRole() const;
+	ENetRole GetRemoteRole() const;
 
 	/**
 	 * Allows this actor to be net-addressable by full path name, even if the actor was spawned after map load.
@@ -1169,10 +1169,10 @@ public:
 	static ENGINE_API TUniquePtr<class FWorldPartitionActorDesc> StaticCreateClassActorDesc(const TSubclassOf<AActor>& ActorClass);
 
 	/** Called when this actor gets added to the level in the editor by world partition loading. */
-	ENGINE_API virtual void OnLoadedActorAddedToLevel() {}
+	virtual void OnLoadedActorAddedToLevel() {}
 
 	/** Called when this actor gets removed from the level in the editor by world partition unloading. */
-	ENGINE_API virtual void OnLoadedActorRemovedFromLevel() {}
+	virtual void OnLoadedActorRemovedFromLevel() {}
 #endif // WITH_EDITOR
 
 private:
@@ -1511,13 +1511,13 @@ private:
 	ENGINE_API const IWorldPartitionCell* GetWorldPartitionRuntimeCell() const;
 
 	/** Whether actor supports incremental pre-register of components. */
-	ENGINE_API virtual bool SupportsIncrementalPreRegisterComponents() const
+	virtual bool SupportsIncrementalPreRegisterComponents() const
 	{
 		return true;
 	}
 
 	/** Whether actor supports incremental pre-unregister of components. */
-	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const
+	virtual bool SupportsIncrementalPreUnregisterComponents() const
 	{
 		return true;
 	}
@@ -1526,7 +1526,7 @@ private:
 	ENGINE_API void IncrementalPreRegisterComponents();
 
 	/** Returns bHasPreRegisteredAllComponents which indicates whether this actor has pre-registered all its components. */
-	ENGINE_API bool HasPreRegisteredAllComponents() const { return bHasPreRegisteredAllComponents; }
+	bool HasPreRegisteredAllComponents() const { return bHasPreRegisteredAllComponents; }
 
 	/** Incrementally pre-unregisters components associated with this actor (used during level streaming). */
 	ENGINE_API void IncrementalPreUnregisterComponents();
@@ -1552,7 +1552,7 @@ public:
 
 	/** Returns the location of the RootComponent of this Actor */
 	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Actor Location", ScriptName = "GetActorLocation", Keywords="position"), Category="Transformation")
-	ENGINE_API FVector K2_GetActorLocation() const;
+	FVector K2_GetActorLocation() const;
 
 	/** 
 	 * Move the Actor to the specified location.
@@ -1573,19 +1573,19 @@ public:
 
 	/** Returns rotation of the RootComponent of this Actor. */
 	UFUNCTION(BlueprintCallable, meta=(DisplayName = "Get Actor Rotation", ScriptName = "GetActorRotation"), Category="Transformation")
-	ENGINE_API FRotator K2_GetActorRotation() const;
+	FRotator K2_GetActorRotation() const;
 
 	/** Get the forward (X) vector (length 1.0) from this Actor, in world space.  */
 	UFUNCTION(BlueprintCallable, Category = "Transformation")
-	ENGINE_API FVector GetActorForwardVector() const;
+	FVector GetActorForwardVector() const;
 
 	/** Get the up (Z) vector (length 1.0) from this Actor, in world space.  */
 	UFUNCTION(BlueprintCallable, Category = "Transformation")
-	ENGINE_API FVector GetActorUpVector() const;
+	FVector GetActorUpVector() const;
 
 	/** Get the right (Y) vector (length 1.0) from this Actor, in world space.  */
 	UFUNCTION(BlueprintCallable, Category = "Transformation")
-	ENGINE_API FVector GetActorRightVector() const;
+	FVector GetActorRightVector() const;
 
 	/**
 	 * Returns the bounding box of all components that make up this Actor (excluding ChildActorComponents).
@@ -1599,7 +1599,7 @@ public:
 
 	/** Returns the RootComponent of this Actor */
 	UFUNCTION(BlueprintGetter)
-	ENGINE_API USceneComponent* K2_GetRootComponent() const;
+	USceneComponent* K2_GetRootComponent() const;
 
 	/** Returns velocity (in cm/s (Unreal Units/second) of the rootcomponent if it is either using physics or has an associated MovementComponent */
 	UFUNCTION(BlueprintCallable, Category="Transformation")
@@ -1914,7 +1914,7 @@ public:
 
 	/** Get current state of collision for the whole actor */
 	UFUNCTION(BlueprintPure, Category="Collision")
-	ENGINE_API bool GetActorEnableCollision() const;
+	bool GetActorEnableCollision() const;
 
 	/** Destroy the actor */
 	UFUNCTION(BlueprintCallable, Category="Actor", meta=(Keywords = "Delete", DisplayName = "Destroy Actor", ScriptName = "DestroyActor"))
@@ -1922,7 +1922,7 @@ public:
 
 	/** Returns whether this actor has network authority */
 	UFUNCTION(BlueprintCallable, Category="Networking")
-	ENGINE_API bool HasAuthority() const;
+	bool HasAuthority() const;
 
 	/** 
 	 * Creates a new component and assigns ownership to the Actor this is 
@@ -2347,8 +2347,8 @@ public:
 	ENGINE_API virtual bool CanBeInCluster() const override;
 	static ENGINE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	ENGINE_API virtual bool IsEditorOnly() const override;
-	ENGINE_API virtual bool IsEditorOnlyLoadedInPIE() const { return false; }
-	ENGINE_API virtual bool IsRuntimeOnly() const { return false; }
+	virtual bool IsEditorOnlyLoadedInPIE() const { return false; }
+	virtual bool IsRuntimeOnly() const { return false; }
 	ENGINE_API virtual bool IsAsset() const override;
 
 	ENGINE_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
@@ -2426,10 +2426,10 @@ public:
 	//~ End UObject Interface
 
 #if WITH_EDITOR
-	ENGINE_API virtual void PreRenameFromRoot(const FWorldRenameFromRootContext& RenameContext) {}
-	ENGINE_API virtual void PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext) {}
+	virtual void PreRenameFromRoot(const FWorldRenameFromRootContext& RenameContext) {}
+	virtual void PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext) {}
 #endif
-	ENGINE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) {}
+	virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) {}
 	ENGINE_API virtual void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
 	ENGINE_API virtual void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);
 
@@ -2664,7 +2664,7 @@ public:
 	ENGINE_API virtual bool EditorCanAttachFrom(const AActor* InChild, FText& OutReason) const;
 
 	/** Returns true if this actor is allowed to be detached from the given actor */
-	ENGINE_API virtual bool EditorCanDetachFrom(const AActor* InParent, FText& OutReason) const { return true; }
+	virtual bool EditorCanDetachFrom(const AActor* InParent, FText& OutReason) const { return true; }
 
 	/** Returns the actor attachement parent that should be used in the scene outliner */
 	ENGINE_API virtual AActor* GetSceneOutlinerParent() const;
@@ -2973,7 +2973,7 @@ public:
 
 	/** Get the owner of this Actor, used primarily for network replication. */
 	UFUNCTION(BlueprintCallable, Category=Actor)
-	ENGINE_API AActor* GetOwner() const;
+	AActor* GetOwner() const;
 
 	/** Templated version of GetOwner(), will return nullptr if cast fails */
 	template< class T >
@@ -3115,7 +3115,7 @@ public:
 	ENGINE_API virtual void DispatchPhysicsCollisionHit(const struct FRigidBodyCollisionInfo& MyInfo, const struct FRigidBodyCollisionInfo& OtherInfo, const FCollisionImpactData& RigidCollisionData);
 	
 	/** Return the actor responsible for replication, if any. Typically the player controller */
-	ENGINE_API virtual const AActor* GetNetOwner() const;
+	virtual const AActor* GetNetOwner() const;
 
 	/** Return the owning UPlayer (if any) of this actor if it's role is ROLE_Authority. This will be a local player, a net connection, or nullptr. */
 	ENGINE_API virtual class UPlayer* GetNetOwningPlayer();
@@ -3141,14 +3141,14 @@ public:
 	 * Get the network mode (dedicated server, client, standalone, etc) for this actor.
 	 * @see IsNetMode()
 	 */
-	ENGINE_API ENetMode GetNetMode() const;
+	ENetMode GetNetMode() const;
 
 	/**
 	 * Test whether net mode is the given mode.
 	 * In optimized non-editor builds this can be more efficient than GetNetMode()
 	 * because it can check the static build flags without considering PIE.
 	 */
-	ENGINE_API bool IsNetMode(ENetMode Mode) const;
+	bool IsNetMode(ENetMode Mode) const;
 
 	/** Returns the net driver that this actor is bound to, may be null */
 	ENGINE_API class UNetDriver* GetNetDriver() const;
@@ -3558,13 +3558,13 @@ public:
 	ENGINE_API virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const;
 
 	/** Returns the radius of the collision cylinder from GetSimpleCollisionCylinder(). */
-	ENGINE_API float GetSimpleCollisionRadius() const;
+	float GetSimpleCollisionRadius() const;
 
 	/** Returns the half height of the collision cylinder from GetSimpleCollisionCylinder(). */
-	ENGINE_API float GetSimpleCollisionHalfHeight() const;
+	float GetSimpleCollisionHalfHeight() const;
 
 	/** Returns collision extents vector for this Actor, based on GetSimpleCollisionCylinder(). */
-	ENGINE_API FVector GetSimpleCollisionCylinderExtent() const;
+	FVector GetSimpleCollisionCylinderExtent() const;
 
 	/** Returns true if the root component is registered and has collision enabled.  */
 	ENGINE_API virtual bool IsRootComponentCollisionRegistered() const;
@@ -4657,17 +4657,17 @@ inline FActorLastRenderTime* FActorLastRenderTime::GetPtr(AActor* InActor)
 struct FActorPreRegistrationAccessor
 {
 private:
-	ENGINE_API static void IncrementalPreRegisterComponents(AActor* InActor)
+	static void IncrementalPreRegisterComponents(AActor* InActor)
 	{
 		InActor->IncrementalPreRegisterComponents();
 	}
 
-	ENGINE_API static bool HasPreRegisteredAllComponents(const AActor* InActor)
+	static bool HasPreRegisteredAllComponents(const AActor* InActor)
 	{
 		return InActor->HasPreRegisteredAllComponents();
 	}
 
-	ENGINE_API static void IncrementalPreUnregisterComponents(AActor* InActor)
+	static void IncrementalPreUnregisterComponents(AActor* InActor)
 	{
 		InActor->IncrementalPreUnregisterComponents();
 	}

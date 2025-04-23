@@ -121,8 +121,8 @@ namespace Private
 		UE_DEPRECATED(5.2, "No longer used")
 		CHAOS_API int32 GetConstraintColor() const;
 
-		CHAOS_API void SetConstraintContainer(FPBDConstraintContainer* NewConstraintContainer) { ConstraintContainer = NewConstraintContainer;  }
-		CHAOS_API bool IsInContainer(FPBDConstraintContainer* TestContainer) { return TestContainer == ConstraintContainer;  }
+		void SetConstraintContainer(FPBDConstraintContainer* NewConstraintContainer) { ConstraintContainer = NewConstraintContainer;  }
+		bool IsInContainer(FPBDConstraintContainer* TestContainer) { return TestContainer == ConstraintContainer;  }
 
 	protected:
 		using Base::ConstraintIndex;
@@ -438,9 +438,9 @@ namespace Private
 		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
 		void ScatterOutput(const int32 ConstraintIndex, const FReal Dt) {}
 
-		CHAOS_API bool GetUseLinearSolver() { return bUseLinearSolver; }
+		bool GetUseLinearSolver() { return bUseLinearSolver; }
 
-		CHAOS_API void SetUseLinearSolver(const bool bUseLinearSolverIn) { bUseLinearSolver = bUseLinearSolverIn; }
+		void SetUseLinearSolver(const bool bUseLinearSolverIn) { bUseLinearSolver = bUseLinearSolverIn; }
 
 	private:
 		friend class FPBDJointConstraintHandle;

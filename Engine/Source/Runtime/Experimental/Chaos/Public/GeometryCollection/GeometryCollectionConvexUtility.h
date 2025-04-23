@@ -260,7 +260,7 @@ public:
 	static CHAOS_API Chaos::FConvexPtr GetConvexHull(const FGeometryCollection* GeometryCollection, int32 GeometryIndex);
 
 	UE_DEPRECATED(5.4, "Please Use GetConvexHull instead.")
-	static CHAOS_API TUniquePtr<Chaos::FConvex> FindConvexHull(const FGeometryCollection* GeometryCollection, int32 GeometryIndex)
+	static TUniquePtr<Chaos::FConvex> FindConvexHull(const FGeometryCollection* GeometryCollection, int32 GeometryIndex)
 	{
 		check(false);
 		return nullptr;

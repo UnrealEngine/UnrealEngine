@@ -16,7 +16,7 @@ struct FAssetLocatorFragment
 {
 	GENERATED_BODY()
 
-	ENGINE_API FAssetLocatorFragment() = default;
+	FAssetLocatorFragment() = default;
 
 	ENGINE_API explicit FAssetLocatorFragment(const FAssetData& InAssetData);
 

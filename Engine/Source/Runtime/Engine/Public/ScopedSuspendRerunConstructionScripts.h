@@ -5,13 +5,15 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 
+#define UE_API ENGINE_API
+
 #if WITH_EDITOR
 
-class ENGINE_API FScopedSuspendRerunConstructionScripts
+class FScopedSuspendRerunConstructionScripts
 {
 public:
-    FScopedSuspendRerunConstructionScripts();
-    ~FScopedSuspendRerunConstructionScripts();
+    UE_API FScopedSuspendRerunConstructionScripts();
+    UE_API ~FScopedSuspendRerunConstructionScripts();
 
     // Called by AActor::RerunConstructionScripts() to see if it's suspended
     static bool IsSuspended()
@@ -20,14 +22,16 @@ public:
     }
 
     // Queues an actor for a deferred rerun
-    static void DeferRerun(AActor* Actor);
+    static UE_API void DeferRerun(AActor* Actor);
 
 private:
     // How many nested scopes are active
-    static int32 SuspensionCount;
+    static UE_API int32 SuspensionCount;
 
     // All actors that attempted to rerun while suspended
-    static TSet<TWeakObjectPtr<AActor>> PendingActors;
+    static UE_API TSet<TWeakObjectPtr<AActor>> PendingActors;
 };
 
 #endif
+
+#undef UE_API

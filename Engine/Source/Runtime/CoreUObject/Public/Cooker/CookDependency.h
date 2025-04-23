@@ -94,7 +94,7 @@ public:
 	/**
 	 * Get the name of the package being considered
 	 */
-	COREUOBJECT_API FName GetPackageName() const { return PackageName; }
+	FName GetPackageName() const { return PackageName; }
 
 	/** Set a new hasher and return the old one. */
 	void* SetHasher(void* NewHasher);

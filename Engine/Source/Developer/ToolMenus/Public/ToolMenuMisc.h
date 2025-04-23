@@ -7,6 +7,8 @@
 
 #include "ToolMenuMisc.generated.h"
 
+#define UE_API TOOLMENUS_API
+
 struct FToolMenuContext;
 
 UENUM(BlueprintType)
@@ -18,7 +20,7 @@ enum class EToolMenuStringCommandType : uint8
 };
 
 USTRUCT(BlueprintType, meta=(HasNativeBreak="/Script/ToolMenus.ToolMenuEntryExtensions.BreakStringCommand", HasNativeMake="/Script/ToolMenus.ToolMenuEntryExtensions.MakeStringCommand"))
-struct TOOLMENUS_API FToolMenuStringCommand
+struct FToolMenuStringCommand
 {
 	GENERATED_BODY()
 
@@ -49,9 +51,9 @@ private:
 
 	bool IsBound() const { return String.Len() > 0; }
 
-	FExecuteAction ToExecuteAction(FName MenuName, const FToolMenuContext& Context) const;
+	UE_API FExecuteAction ToExecuteAction(FName MenuName, const FToolMenuContext& Context) const;
 
-	FName GetTypeName() const;
+	UE_API FName GetTypeName() const;
 };
 
 UENUM(BlueprintType)
@@ -101,3 +103,4 @@ struct FToolMenuInsert
 	}
 };
 
+#undef UE_API

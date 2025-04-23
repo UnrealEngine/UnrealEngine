@@ -68,10 +68,10 @@ namespace GeometryCollection::Facades
 		CHAOS_API int32 AddMuscleActivationData(const FMuscleActivationData& InputData);
 		CHAOS_API bool UpdateMuscleActivationData(const int32 DataIndex, const FMuscleActivationData& InputData);
 		CHAOS_API FMuscleActivationData GetMuscleActivationData(const int32 DataIndex) const;
-		CHAOS_API bool IsValidGeometryIndex(const int32 Index) const { return 0 <= Index && Index < ConstCollection.NumElements(FGeometryCollection::GeometryGroup); };
-		CHAOS_API bool IsValidElementIndex(const int32 Index) const { return 0 <= Index && Index < ConstCollection.NumElements("Tetrahedral"); };
-		CHAOS_API int32 NumMuscles() const { return MuscleActivationElementAttribute.Num(); }
-		CHAOS_API bool IsValidMuscleIndex(const int32 Index) const { return 0 <= Index && Index < NumMuscles(); };
+		bool IsValidGeometryIndex(const int32 Index) const { return 0 <= Index && Index < ConstCollection.NumElements(FGeometryCollection::GeometryGroup); };
+		bool IsValidElementIndex(const int32 Index) const { return 0 <= Index && Index < ConstCollection.NumElements("Tetrahedral"); };
+		int32 NumMuscles() const { return MuscleActivationElementAttribute.Num(); }
+		bool IsValidMuscleIndex(const int32 Index) const { return 0 <= Index && Index < NumMuscles(); };
 		CHAOS_API int32 MuscleVertexOffset(const int32 MuscleIndex) const;
 		CHAOS_API int32 NumMuscleVertices(const int32 MuscleIndex) const;
 		CHAOS_API FString FindMuscleName(const int32 MuscleIndex) const;

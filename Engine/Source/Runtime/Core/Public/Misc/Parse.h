@@ -108,12 +108,12 @@ struct FParse
 	static CORE_API bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, ELineExtendedFlags Flags = ELineExtendedFlags::Standard);
 	static CORE_API bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, ELineExtendedFlags Flags = ELineExtendedFlags::Standard);
 	UE_DEPRECATED(5.6, "Use the version that takes ELineExtendedFlags")
-	static CORE_API bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, bool bExact)
+	static bool LineExtended(const TCHAR** Stream, FString& Result, int32& LinesConsumed, bool bExact)
 	{
 		return LineExtended(Stream, Result, LinesConsumed, (bExact ? ELineExtendedFlags::OldExactMode : ELineExtendedFlags::OldDefaultMode));
 	}
 	UE_DEPRECATED(5.6, "Use the version that takes ELineExtendedFlags")
-	static CORE_API bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, bool bExact)
+	static bool LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int32& LinesConsumed, bool bExact)
 	{
 		return LineExtended(Stream, Result, LinesConsumed, (bExact ? ELineExtendedFlags::OldExactMode : ELineExtendedFlags::OldDefaultMode));
 	}

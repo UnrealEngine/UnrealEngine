@@ -31,7 +31,7 @@ public:
 	ENGINE_API virtual bool IsUserManaged() const override;
 	//~ End AActor Interface
 
-	ENGINE_API virtual bool IsPartitionActorNameAffectedByDataLayers() const { return true; }
+	virtual bool IsPartitionActorNameAffectedByDataLayers() const { return true; }
 #endif
 
 #if WITH_EDITORONLY_DATA

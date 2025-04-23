@@ -12,6 +12,8 @@ RenderAssetUpdate.h: Base class of helpers to stream in and out texture/mesh LOD
 #include "RenderingThread.h"
 #include "Streaming/StreamableRenderResourceState.h"
 
+#define UE_API ENGINE_API
+
 class UStreamableRenderAsset;
 
 /** SRA stands for StreamableRenderAsset */
@@ -24,7 +26,7 @@ ENGINE_API bool IsAssetStreamingSuspended();
 * Each thread essentially calls Tick() until the job is done.
 * The object can be safely deleted when IsCompleted() returns true.
 */
-class ENGINE_API FRenderAssetUpdate : public IRefCountedObject
+class FRenderAssetUpdate : public IRefCountedObject
 {
 public:
 
@@ -48,7 +50,7 @@ public:
 		TS_Init			// The object is in initialization
 	};
 
-	FRenderAssetUpdate(const UStreamableRenderAsset* InAsset);
+	UE_API FRenderAssetUpdate(const UStreamableRenderAsset* InAsset);
 
 	/**
 	* Do or schedule any pending work for a given texture.
@@ -56,7 +58,7 @@ public:
 	* @param InAsset - the texture/mesh being updated, this must be the same texture/mesh as the texture/mesh used to create this object.
 	* @param InCurrentThread - the thread from which the tick is being called. Using TT_None ensures that no work will be immediately performed.
 	*/
-	void Tick(EThreadType InCurrentThread);
+	UE_API void Tick(EThreadType InCurrentThread);
 
 	/** Returns whether the task has finished executing and there is no other thread possibly accessing it. */
 	bool IsCompleted() const
@@ -86,10 +88,10 @@ public:
 	}
 
 	/** Perform a lock on the object, preventing any other thread from processing a pending task in Tick(). */
-	ETaskState DoLock();
+	UE_API ETaskState DoLock();
 
 	/** Release any lock on the object, allowing other thread to modify it. */
-	void DoUnlock(ETaskState PreviousTaskState);
+	UE_API void DoUnlock(ETaskState PreviousTaskState);
 
 	bool IsLocked() const
 	{
@@ -106,7 +108,7 @@ public:
 		return FReturnedRefCountValue{(uint32)NumRefs.Increment()};
 	}
 
-	uint32 Release() const final override;
+	UE_API uint32 Release() const final override;
 
 	uint32 GetRefCount() const final override
 	{
@@ -115,7 +117,7 @@ public:
 
 protected:
 
-	virtual ~FRenderAssetUpdate();
+	UE_API virtual ~FRenderAssetUpdate();
 
 	virtual ETaskState TickInternal(EThreadType InCurrentThread, bool bCheckForSuspension) = 0;
 
@@ -135,9 +137,9 @@ protected:
 		bSuccess = true;
 	}
 
-	void ScheduleGTTask();
-	void ScheduleRenderTask();
-	void ScheduleAsyncTask();
+	UE_API void ScheduleGTTask();
+	UE_API void ScheduleRenderTask();
+	UE_API void ScheduleAsyncTask();
 
 	friend class FRenderAssetUpdateTickGTTask;
 
@@ -261,3 +263,5 @@ protected:
 
 void SuspendRenderAssetStreaming();
 void ResumeRenderAssetStreaming();
+
+#undef UE_API

@@ -31,6 +31,8 @@
 #include "OpenGLShaderResources.h"
 #include "PsoLruCache.h"
 
+#define UE_API OPENGLDRV_API
+
 class FOpenGLDynamicRHI;
 class FOpenGLLinkedProgram;
 class FOpenGLTexture;
@@ -935,7 +937,7 @@ public:
 	}
 };
 
-class OPENGLDRV_API FOpenGLTexture : public FRHITexture, public FOpenGLViewableResource
+class FOpenGLTexture : public FRHITexture, public FOpenGLViewableResource
 {
 	// Prevent copying
 	FOpenGLTexture(FOpenGLTexture const&) = delete;
@@ -943,22 +945,22 @@ class OPENGLDRV_API FOpenGLTexture : public FRHITexture, public FOpenGLViewableR
 
 public:
 	// Standard constructor.
-	explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc);
+	UE_API explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc);
 #if PLATFORM_ANDROID
 	// Constructor for external hardware buffer.
-	explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, 
+	UE_API explicit FOpenGLTexture(FRHICommandListBase& RHICmdList, FOpenGLTextureCreateDesc const& CreateDesc, 
 		const AHardwareBuffer_Desc& HardwareBufferDesc, AHardwareBuffer* HardwareBuffer);
 #endif //PLATFORM_ANDROID
 
 	// Constructor for external resources (RHICreateTexture2DFromResource etc).
-	explicit FOpenGLTexture(FOpenGLTextureCreateDesc const& CreateDesc, GLuint Resource);
+	UE_API explicit FOpenGLTexture(FOpenGLTextureCreateDesc const& CreateDesc, GLuint Resource);
 
 	// Constructor for RHICreateAliasedTexture
 	enum EAliasConstructorParam { AliasResource };
-	explicit FOpenGLTexture(FOpenGLTexture& Texture, const FString& Name, EAliasConstructorParam);
-	void AliasResources(FOpenGLTexture& Texture);
+	UE_API explicit FOpenGLTexture(FOpenGLTexture& Texture, const FString& Name, EAliasConstructorParam);
+	UE_API void AliasResources(FOpenGLTexture& Texture);
 
-	virtual ~FOpenGLTexture();
+	UE_API virtual ~FOpenGLTexture();
 
 	GLuint GetResource()
 	{
@@ -1004,15 +1006,15 @@ public:
 	 * Locks one of the texture's mip-maps.
 	 * @return A pointer to the specified texture data.
 	 */
-	void* Lock(uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride);
+	UE_API void* Lock(uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride);
 
 	/**
 	* Returns the size of the memory block that is returned from Lock, threadsafe
 	*/
-	uint32 GetLockSize(uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride);
+	UE_API uint32 GetLockSize(uint32 MipIndex, uint32 ArrayIndex, EResourceLockMode LockMode, uint32& DestStride);
 
 	/** Unlocks a previously locked mip-map. */
-	void Unlock(uint32 MipIndex, uint32 ArrayIndex);
+	UE_API void Unlock(uint32 MipIndex, uint32 ArrayIndex);
 
 	/** FRHITexture override.  See FRHITexture::GetNativeResource() */
 	virtual void* GetNativeResource() const override
@@ -1043,21 +1045,21 @@ public:
 	/**
 	 * Clone texture from a source using CopyImageSubData
 	 */
-	void CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, int32 SrcOffset, int32 DstOffset);
+	UE_API void CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, int32 SrcOffset, int32 DstOffset);
 
 	/**
 	 * Resolved the specified face for a read Lock, for non-renderable, CPU readable surfaces this eliminates the readback inside Lock itself.
 	 */
-	void Resolve(uint32 MipIndex, uint32 ArrayIndex);
+	UE_API void Resolve(uint32 MipIndex, uint32 ArrayIndex);
 
 	// Texture eviction
-	void RestoreEvictedGLResource(bool bAttemptToRetainMips);
-	bool CanBeEvicted();
-	void TryEvictGLResource();
-	void RemoveEvictionData();
+	UE_API void RestoreEvictedGLResource(bool bAttemptToRetainMips);
+	UE_API bool CanBeEvicted();
+	UE_API void TryEvictGLResource();
+	UE_API void RemoveEvictionData();
 
 private:
-	static void UpdateTextureStats(FOpenGLTexture* Texture, bool bAllocating);
+	static UE_API void UpdateTextureStats(FOpenGLTexture* Texture, bool bAllocating);
 
 	void TryRestoreGLResource()
 	{
@@ -1078,9 +1080,9 @@ private:
 		}
 	}
 
-	void DeleteGLResource();
+	UE_API void DeleteGLResource();
 
-	void Fill2DGLTextureImage(const FOpenGLTextureFormat& GLFormat, const bool bSRGB, uint32 MipIndex, const void* LockedBuffer, uint32 LockedSize, uint32 ArrayIndex);
+	UE_API void Fill2DGLTextureImage(const FOpenGLTextureFormat& GLFormat, const bool bSRGB, uint32 MipIndex, const void* LockedBuffer, uint32 LockedSize, uint32 ArrayIndex);
 
 public:
 	uint32 GetEffectiveSizeZ() const
@@ -1561,3 +1563,5 @@ struct TOpenGLResourceTraits<FRHIViewport>
 {
 	typedef FOpenGLViewport TConcreteType;
 };
+
+#undef UE_API

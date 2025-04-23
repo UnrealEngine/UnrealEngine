@@ -17,7 +17,7 @@ DECLARE_DELEGATE_RetVal(bool, FIsVisible);
 DECLARE_DELEGATE_RetVal(bool, FIsEnabled);
 
 /** Widget for displaying Source Control Check in Changes and Sync Latest buttons */
-class SOURCECONTROL_API SSourceControlControls : public SCompoundWidget
+class SSourceControlControls : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSourceControlControls) {}
@@ -28,44 +28,44 @@ public:
 
 public:
 	/** Construct this widget */
-	void Construct(const FArguments& InArgs);
+	SOURCECONTROL_API void Construct(const FArguments& InArgs);
 
 public:
 	/** Separators */
-	EVisibility GetSourceControlMiddleSeparatorVisibility() const;
-	EVisibility GetSourceControlRightSeparatorVisibility() const;
+	SOURCECONTROL_API EVisibility GetSourceControlMiddleSeparatorVisibility() const;
+	SOURCECONTROL_API EVisibility GetSourceControlRightSeparatorVisibility() const;
 
 	/** Sync button */
-	static bool IsAtLatestRevision();
-	static bool IsSourceControlSyncEnabled();
-	static bool HasSourceControlChangesToSync();
-	static EVisibility GetSourceControlSyncStatusVisibility();
-	static FText GetSourceControlSyncStatusText();
-	static FText GetSourceControlSyncStatusToolTipText();
-	static const FSlateBrush* GetSourceControlSyncStatusIcon();
-	static FReply OnSourceControlSyncClicked();
+	static SOURCECONTROL_API bool IsAtLatestRevision();
+	static SOURCECONTROL_API bool IsSourceControlSyncEnabled();
+	static SOURCECONTROL_API bool HasSourceControlChangesToSync();
+	static SOURCECONTROL_API EVisibility GetSourceControlSyncStatusVisibility();
+	static SOURCECONTROL_API FText GetSourceControlSyncStatusText();
+	static SOURCECONTROL_API FText GetSourceControlSyncStatusToolTipText();
+	static SOURCECONTROL_API const FSlateBrush* GetSourceControlSyncStatusIcon();
+	static SOURCECONTROL_API FReply OnSourceControlSyncClicked();
 
 	/** Check-in button */
-	static int GetNumLocalChanges();
-	static bool IsSourceControlCheckInEnabled();
-	static bool HasSourceControlChangesToCheckIn();
-	static EVisibility GetSourceControlCheckInStatusVisibility();
-	static FText GetSourceControlCheckInStatusText();
-	static FText GetSourceControlCheckInStatusToolTipText();
-	static const FSlateBrush* GetSourceControlCheckInStatusIcon();
-	static FReply OnSourceControlCheckInChangesClicked();
+	static SOURCECONTROL_API int GetNumLocalChanges();
+	static SOURCECONTROL_API bool IsSourceControlCheckInEnabled();
+	static SOURCECONTROL_API bool HasSourceControlChangesToCheckIn();
+	static SOURCECONTROL_API EVisibility GetSourceControlCheckInStatusVisibility();
+	static SOURCECONTROL_API FText GetSourceControlCheckInStatusText();
+	static SOURCECONTROL_API FText GetSourceControlCheckInStatusToolTipText();
+	static SOURCECONTROL_API const FSlateBrush* GetSourceControlCheckInStatusIcon();
+	static SOURCECONTROL_API FReply OnSourceControlCheckInChangesClicked();
 
 	/** Restore as latest button */
-	static bool IsSourceControlRestoreAsLatestEnabled();
-	static EVisibility GetSourceControlRestoreAsLatestVisibility();
-	static FText GetSourceControlRestoreAsLatestText();
-	static FText GetSourceControlRestoreAsLatestToolTipText();
-	static const FSlateBrush* GetSourceControlRestoreAsLatestStatusIcon();
-	static FReply OnSourceControlRestoreAsLatestClicked();
+	static SOURCECONTROL_API bool IsSourceControlRestoreAsLatestEnabled();
+	static SOURCECONTROL_API EVisibility GetSourceControlRestoreAsLatestVisibility();
+	static SOURCECONTROL_API FText GetSourceControlRestoreAsLatestText();
+	static SOURCECONTROL_API FText GetSourceControlRestoreAsLatestToolTipText();
+	static SOURCECONTROL_API const FSlateBrush* GetSourceControlRestoreAsLatestStatusIcon();
+	static SOURCECONTROL_API FReply OnSourceControlRestoreAsLatestClicked();
 
 public:
-	static int32 GetNumConflictsRemaining();
-	static int32 GetNumConflictsUpcoming();
+	static SOURCECONTROL_API int32 GetNumConflictsRemaining();
+	static SOURCECONTROL_API int32 GetNumConflictsUpcoming();
 
 public:
 	static void SetNumConflictsRemaining(const FNumConflicts& InNumConflictsRemaining) { NumConflictsRemaining = InNumConflictsRemaining; }
@@ -88,20 +88,20 @@ private:
 	TAttribute<bool> IsMiddleSeparatorEnabled;
 	TAttribute<bool> IsRightSeparatorEnabled;
 
-	static FNumConflicts NumConflictsRemaining;
-	static FNumConflicts NumConflictsUpcoming;
+	static SOURCECONTROL_API FNumConflicts NumConflictsRemaining;
+	static SOURCECONTROL_API FNumConflicts NumConflictsUpcoming;
 
-	static FIsEnabled IsSyncLatestEnabled;
-	static FIsEnabled IsCheckInChangesEnabled;
-	static FIsEnabled IsRestoreAsLatestEnabled;
+	static SOURCECONTROL_API FIsEnabled IsSyncLatestEnabled;
+	static SOURCECONTROL_API FIsEnabled IsCheckInChangesEnabled;
+	static SOURCECONTROL_API FIsEnabled IsRestoreAsLatestEnabled;
 
-	static FIsVisible IsSyncLatestVisible;
-	static FIsVisible IsCheckInChangesVisible;
-	static FIsVisible IsRestoreAsLatestVisible;
+	static SOURCECONTROL_API FIsVisible IsSyncLatestVisible;
+	static SOURCECONTROL_API FIsVisible IsCheckInChangesVisible;
+	static SOURCECONTROL_API FIsVisible IsRestoreAsLatestVisible;
 
-	static FOnClicked OnSyncLatestClicked;
-	static FOnClicked OnCheckInChangesClicked;
-	static FOnClicked OnRestoreAsLatestClicked;
+	static SOURCECONTROL_API FOnClicked OnSyncLatestClicked;
+	static SOURCECONTROL_API FOnClicked OnCheckInChangesClicked;
+	static SOURCECONTROL_API FOnClicked OnRestoreAsLatestClicked;
 };
 
 #endif // SOURCE_CONTROL_WITH_SLATE

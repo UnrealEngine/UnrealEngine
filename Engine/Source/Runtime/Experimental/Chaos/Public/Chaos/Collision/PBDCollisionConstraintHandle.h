@@ -84,7 +84,7 @@ namespace Chaos
 		FVec3 GetAccumulatedImpulse() const;
 
 		// Declared final so that TPBDConstraintGraphRuleImpl::AddToGraph() does not need to hit vtable
-		CHAOS_API virtual FParticlePair GetConstrainedParticles() const override final;
+		virtual FParticlePair GetConstrainedParticles() const override final;
 
 		const FPBDCollisionConstraints* ConcreteContainer() const;
 		FPBDCollisionConstraints* ConcreteContainer();

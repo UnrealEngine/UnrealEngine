@@ -10,13 +10,15 @@
 #include "NetworkDelegates.h"
 #include "PendingNetGame.generated.h"
 
+#define UE_API ENGINE_API
+
 class UEngine;
 class UNetConnection;
 class UNetDriver;
 struct FWorldContext;
 
-UCLASS(customConstructor, transient)
-class ENGINE_API UPendingNetGame :
+UCLASS(MinimalAPI, customConstructor, transient)
+class UPendingNetGame :
 	public UObject,
 	public FNetworkNotify
 {
@@ -53,7 +55,7 @@ public:
 	 * @param Response response from the game containing its encryption key or an error message
 	 * @param WeakConnection the connection related to the encryption request
 	 */
-	void FinalizeEncryptedConnection(const FEncryptionKeyResponse& Response, TWeakObjectPtr<UNetConnection> WeakConnection);
+	UE_API void FinalizeEncryptedConnection(const FEncryptionKeyResponse& Response, TWeakObjectPtr<UNetConnection> WeakConnection);
 
 	/**
 	 * Set the encryption key for the connection. This doesn't cause outgoing packets to be encrypted,
@@ -61,7 +63,7 @@ public:
 	 *
 	 * @param Response response from the game containing its encryption key or an error message
 	 */
-	void SetEncryptionKey(const FEncryptionKeyResponse& Response);
+	UE_API void SetEncryptionKey(const FEncryptionKeyResponse& Response);
 
 	bool HasFailedTravel() const {return bFailedTravel; }
 	void SetFailedTravel(bool bInFailedTravel) { bFailedTravel = bInFailedTravel; }
@@ -86,10 +88,10 @@ public:
 	FString					ConnectionError;
 
 	// Constructor.
-	void Initialize(const FURL& InURL);
+	UE_API void Initialize(const FURL& InURL);
 
 	// Constructor.
-	UPendingNetGame(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UPendingNetGame(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** 
 	 * Inititalize the NetDriver to be used for the server connection handshake.
@@ -101,56 +103,58 @@ public:
 	 * been created and has not begun listening for connections or connecting to a remote
 	 * server.
 	 */
-	void	InitNetDriver(UNetDriver* InNetDriver = nullptr);
+	UE_API void	InitNetDriver(UNetDriver* InNetDriver = nullptr);
 
 	/**
 	 * Begin initial handshake if needed, or call SendInitialJoin.
 	 */
-	void BeginHandshake();
+	UE_API void BeginHandshake();
 
 	/**
 	 * Send the packet for triggering the initial join
 	 */
-	void SendInitialJoin();
+	UE_API void SendInitialJoin();
 
 	//~ Begin FNetworkNotify Interface.
-	virtual EAcceptConnection::Type NotifyAcceptingConnection() override;
-	virtual void NotifyAcceptedConnection( class UNetConnection* Connection ) override;
-	virtual bool NotifyAcceptingChannel( class UChannel* Channel ) override;
-	virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, class FInBunch& Bunch) override;
+	UE_API virtual EAcceptConnection::Type NotifyAcceptingConnection() override;
+	UE_API virtual void NotifyAcceptedConnection( class UNetConnection* Connection ) override;
+	UE_API virtual bool NotifyAcceptingChannel( class UChannel* Channel ) override;
+	UE_API virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, class FInBunch& Bunch) override;
 	//~ End FNetworkNotify Interface.
 
 	/**  Update the pending level's status. */
-	virtual void Tick( float DeltaTime );
+	UE_API virtual void Tick( float DeltaTime );
 
 	/** @todo document */
 	virtual UNetDriver* GetNetDriver() { return NetDriver; }
 
 	/** Send JOIN to other end */
-	virtual void SendJoin();
+	UE_API virtual void SendJoin();
 
 	/** Send Join to the server with optional flags */
-	virtual void SendJoinWithFlags(UE::Net::EJoinFlags Flags);
+	UE_API virtual void SendJoinWithFlags(UE::Net::EJoinFlags Flags);
 
 	//~ Begin UObject Interface.
-	virtual void Serialize( FArchive& Ar ) override;
+	UE_API virtual void Serialize( FArchive& Ar ) override;
 
-	virtual void FinishDestroy() override;
+	UE_API virtual void FinishDestroy() override;
 	
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	//~ End UObject Interface.
 	
 
 	/** Create the peer net driver and a socket to listen for new client peer connections. */
-	void InitPeerListen();
+	UE_API void InitPeerListen();
 
 	/** Called by the engine after it calls LoadMap for this PendingNetGame. */
-	virtual bool LoadMapCompleted(UEngine* Engine, FWorldContext& Context, bool bLoadedMapSuccessfully, const FString& LoadMapError);
+	UE_API virtual bool LoadMapCompleted(UEngine* Engine, FWorldContext& Context, bool bLoadedMapSuccessfully, const FString& LoadMapError);
 
 	/** Called by the engine after loadmapCompleted and the GameInstance has finished delaying */
-	virtual void TravelCompleted(UEngine* Engine, FWorldContext& Context);
+	UE_API virtual void TravelCompleted(UEngine* Engine, FWorldContext& Context);
 
 protected:
 
-	virtual class ULocalPlayer* GetFirstGamePlayer();
+	UE_API virtual class ULocalPlayer* GetFirstGamePlayer();
 };
+
+#undef UE_API

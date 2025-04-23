@@ -8,6 +8,8 @@
 #include "RedirectionSummary.h"
 #include "UObject/CoreRedirects.h"
 
+#define UE_API COREUOBJECT_API
+
 /**
 * Stores state required for FCoreRedirects API. The context encapsulates the necessary state for 
 * the FCoreRedirects API to function. Changine the context can be used to change the set of
@@ -15,7 +17,7 @@
 * contexts are shared or not between threads. By default a single global context is shared amoung all
 * threads until a thread local context is set.
 */
-struct COREUOBJECT_API FCoreRedirectsContext
+struct FCoreRedirectsContext
 {
 	enum class EFlags : uint32
 	{
@@ -30,33 +32,33 @@ struct COREUOBJECT_API FCoreRedirectsContext
 	/*
 	* Returns the global context used by FCoreRedirects when no new context has been provided as an override.
 	*/
-	static FCoreRedirectsContext& GetGlobalContext();
+	static UE_API FCoreRedirectsContext& GetGlobalContext();
 
 	/*
 	* Returns the current context used by FCoreRedirects for the current thread. If no new context has been applied,
 	* a global context is used for all threads.
 	*/
-	static FCoreRedirectsContext& GetThreadContext();
+	static UE_API FCoreRedirectsContext& GetThreadContext();
 
 	/*
 	* Changes the context for FCoreRedirects calls to use for the current thread. The passed in context must remain
 	* valid until PopThreadContext is called.
 	*/
-	static void SetThreadContext(FCoreRedirectsContext& NewContext);
+	static UE_API void SetThreadContext(FCoreRedirectsContext& NewContext);
 
 	/**
 	 * Run initialization steps that are needed before any data can be stored from FCoreRedirects calls.
 	 */
-	void InitializeContext();
+	UE_API void InitializeContext();
 
 	/** Creates a context with a debug context name */
-	FCoreRedirectsContext();
+	UE_API FCoreRedirectsContext();
 
 	/**
 	* Creates a  context with a debug context name, and inherits the state from OtherContext.
 	* The state from OtherContext is copied into the new context
 	*/
-	FCoreRedirectsContext(const FCoreRedirectsContext& OtherContext);
+	UE_API FCoreRedirectsContext(const FCoreRedirectsContext& OtherContext);
 
 	/** Get whether this has been initialized */
 	const bool IsInitialized() const;
@@ -68,7 +70,7 @@ struct COREUOBJECT_API FCoreRedirectsContext
 	EFlags GetFlags() const;
 
 	/** Sets the flags for the context */
-	void SetFlags(EFlags Flags);
+	UE_API void SetFlags(EFlags Flags);
 
 	/** True if we have done our initial validation. After initial validation, each change to redirects will validate independently */
 	const bool HasValidated() const;
@@ -83,7 +85,7 @@ struct COREUOBJECT_API FCoreRedirectsContext
 	FRedirectionSummary& GetRedirectionSummary();
 #endif
 
-	FCoreRedirectsContext& operator=(const FCoreRedirectsContext& Other);
+	UE_API FCoreRedirectsContext& operator=(const FCoreRedirectsContext& Other);
 
 private:
 	friend void FCoreRedirects::ValidateAllRedirects();
@@ -136,11 +138,11 @@ ENUM_CLASS_FLAGS(FCoreRedirectsContext::EFlags);
 * RAII type for swapping the current thread's FCoreRedirects context to a new context. Can optionally
 * copy the existing state from another context when created.
 */
-struct COREUOBJECT_API FScopeCoreRedirectsContext
+struct FScopeCoreRedirectsContext
 {
-	FScopeCoreRedirectsContext();
-	FScopeCoreRedirectsContext(FCoreRedirectsContext& ContextToCopyFrom);
-	~FScopeCoreRedirectsContext();
+	UE_API FScopeCoreRedirectsContext();
+	UE_API FScopeCoreRedirectsContext(FCoreRedirectsContext& ContextToCopyFrom);
+	UE_API ~FScopeCoreRedirectsContext();
 
 	FCoreRedirectsContext ScopeContext;
 	FCoreRedirectsContext& ContextToRestore;
@@ -263,3 +265,5 @@ inline FRedirectionSummary& FCoreRedirectsContext::GetRedirectionSummary()
 	return RedirectionSummary;
 }
 #endif
+
+#undef UE_API

@@ -63,7 +63,7 @@ namespace Private
 			const EObjectStateType ObjectState, const TBitArray<>& bOptimizeConvexes);
 
 		// Check if the manager is valid or not
-		CHAOS_API bool IsValid() const {return !SimplifiedConvexes.IsEmpty();}
+		bool IsValid() const {return !SimplifiedConvexes.IsEmpty();}
 
 		// Visit all the collision objects if they exist / otherwise forward it to the RootHierarchy
 		CHAOS_API void VisitCollisionObjects(const FImplicitHierarchyVisitor& VisitorFunc) const;
@@ -72,7 +72,7 @@ namespace Private
 		CHAOS_API void VisitOverlappingObjects(const FAABB3& LocalBounds, const FImplicitHierarchyVisitor& VisitorFunc) const;
 
 		// Get the shapes array 
-		CHAOS_API const FShapeInstanceArray& GetShapeInstances() const { return ShapesArray;}
+		const FShapeInstanceArray& GetShapeInstances() const { return ShapesArray;}
 		
 		// Get the number of collision objects
 		CHAOS_API int32 NumCollisionObjects() const; 

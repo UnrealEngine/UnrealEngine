@@ -121,11 +121,11 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 
 	// Return true if the object is usable : non-null and not pending kill
 	UFUNCTION(BlueprintPure, Category = "Utilities")
-	static ENGINE_API bool IsValid(const UObject* Object);
+	static bool IsValid(const UObject* Object);
 
 	// Return true if the class is usable : non-null and not pending kill
 	UFUNCTION(BlueprintPure, Category = "Utilities")
-	static ENGINE_API bool IsValidClass(UClass* Class);
+	static bool IsValidClass(UClass* Class);
 
 	// Returns the actual object name.
 	UFUNCTION(BlueprintPure, Category = "Utilities")
@@ -455,7 +455,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal integer
 	 */
 	UFUNCTION(BlueprintPure, Category="Math|Integer", meta=(BlueprintThreadSafe))
-	static ENGINE_API int32 MakeLiteralInt(int32 Value);
+	static int32 MakeLiteralInt(int32 Value);
 
 	/**
 	 * Creates a literal 64-bit integer
@@ -463,7 +463,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal 64-bit integer
 	 */
 	UFUNCTION(BlueprintPure, Category = "Math|Integer", meta = (BlueprintThreadSafe))
-	static ENGINE_API int64 MakeLiteralInt64(int64 Value);
+	static int64 MakeLiteralInt64(int64 Value);
 
 	/**
 	 * Creates a literal float
@@ -471,7 +471,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal float
 	 */
 	UE_DEPRECATED(5.1, "This method has been deprecated and will be removed.")
-	static ENGINE_API float MakeLiteralFloat(float Value);
+	static float MakeLiteralFloat(float Value);
 
 	/**
 	 * Creates a literal float (double-precision)
@@ -479,7 +479,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal float (double-precision)
 	 */
 	UFUNCTION(BlueprintPure, Category = "Math|Float", meta = (BlueprintThreadSafe, DisplayName = "Make Literal Float"))
-	static ENGINE_API double MakeLiteralDouble(double Value);
+	static double MakeLiteralDouble(double Value);
 
 	/**
 	 * Creates a literal bool
@@ -487,7 +487,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal bool
 	 */
 	UFUNCTION(BlueprintPure, Category="Math|Boolean", meta=(BlueprintThreadSafe))
-	static ENGINE_API bool MakeLiteralBool(bool Value);
+	static bool MakeLiteralBool(bool Value);
 
 	/**
 	 * Creates a literal name
@@ -495,7 +495,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal name
 	 */
 	UFUNCTION(BlueprintPure, Category="Utilities|Name", meta=(BlueprintThreadSafe))
-	static ENGINE_API FName MakeLiteralName(FName Value);
+	static FName MakeLiteralName(FName Value);
 
 	/**
 	 * Creates a literal byte
@@ -503,7 +503,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal byte
 	 */
 	UFUNCTION(BlueprintPure, Category="Math|Byte", meta=(BlueprintThreadSafe))
-	static ENGINE_API uint8 MakeLiteralByte(uint8 Value);
+	static uint8 MakeLiteralByte(uint8 Value);
 
 	/**
 	 * Creates a literal string
@@ -511,7 +511,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal string
 	 */
 	UFUNCTION(BlueprintPure, Category="Utilities|String", meta=(BlueprintThreadSafe))
-	static ENGINE_API FString MakeLiteralString(FString Value);
+	static FString MakeLiteralString(FString Value);
 
 	/**
 	 * Creates a literal FText
@@ -519,7 +519,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @return	The literal FText
 	 */
 	UFUNCTION(BlueprintPure, Category="Utilities|Text", meta=(BlueprintThreadSafe))
-	static ENGINE_API FText MakeLiteralText(FText Value);
+	static FText MakeLiteralText(FText Value);
 
 	/**
 	 * Prints a string to the log

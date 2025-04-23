@@ -86,7 +86,7 @@ namespace Chaos
 		 * @return The number of collisions constraints that were activated
 		*/
 		UE_DEPRECATED(5.4, "Use single precision version")
-		CHAOS_API int32 GenerateCollision(const FReal CullDistance, const FReal Dt, const FCollisionContext& Context) { return GenerateCollision(FRealSingle(Dt), FRealSingle(CullDistance), FVec3f(0), Context); }
+		int32 GenerateCollision(const FReal CullDistance, const FReal Dt, const FCollisionContext& Context) { return GenerateCollision(FRealSingle(Dt), FRealSingle(CullDistance), FVec3f(0), Context); }
 
 		CHAOS_API int32 GenerateCollision(
 			const FRealSingle Dt,
@@ -99,7 +99,7 @@ namespace Chaos
 		 * @return The number of collisions constraints that were activated
 		*/
 		UE_DEPRECATED(5.4, "Use single precision version")
-		CHAOS_API int32 GenerateCollisionCCD( const bool bEnableCCDSweep, const FReal CullDistance, const FReal Dt, const FCollisionContext& Context) { return GenerateCollisionCCD(FRealSingle(Dt), FRealSingle(CullDistance), FVec3f(0), bEnableCCDSweep, Context); }
+		int32 GenerateCollisionCCD( const bool bEnableCCDSweep, const FReal CullDistance, const FReal Dt, const FCollisionContext& Context) { return GenerateCollisionCCD(FRealSingle(Dt), FRealSingle(CullDistance), FVec3f(0), bEnableCCDSweep, Context); }
 
 		CHAOS_API int32 GenerateCollisionCCD(
 			const FRealSingle Dt,

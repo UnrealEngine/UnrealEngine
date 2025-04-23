@@ -384,5 +384,5 @@ private:
 	FAssignmentInfo InclusionByLevel[(int32)EPrimaryAssetProductionLevel::Count];
 	FAssignmentInfo ExclusionByLevel[(int32)EPrimaryAssetProductionLevel::Count];
 
-	ENGINE_API friend void SerializeForLog(FCbWriter& Writer, const FPrimaryAssetRules& Value);
+	friend void SerializeForLog(FCbWriter& Writer, const FPrimaryAssetRules& Value);
 };

@@ -139,7 +139,7 @@ public:
 	COREUOBJECT_API void OnStartupPackageLoadComplete();
 
 	/** Access to the collected list of redirects when already holding the lock. */
-	COREUOBJECT_API const TMap<FSoftObjectPath, FSoftObjectPath>& GetObjectPathRedirectionMapUnderLock(const UE::TDynamicUniqueLock<FCriticalSection>& Lock) const
+	const TMap<FSoftObjectPath, FSoftObjectPath>& GetObjectPathRedirectionMapUnderLock(const UE::TDynamicUniqueLock<FCriticalSection>& Lock) const
 	{
 		ensure(Lock.OwnsLock());
 		return ObjectPathRedirectionMap;
@@ -152,7 +152,7 @@ public:
 	 *  UE::TDynamicUniqueLock<FCriticalSection> ScopeLock(GRedirectCollector.AcquireLock());
 	 *  GRedirectCollector.GetObjectPathRedirectionMapUnderLock(ScopeLock);
 	 */
-	COREUOBJECT_API UE::TDynamicUniqueLock<FCriticalSection> AcquireLock() const
+	UE::TDynamicUniqueLock<FCriticalSection> AcquireLock() const
 	{
 		return UE::TDynamicUniqueLock<FCriticalSection>(CriticalSection);
 	}

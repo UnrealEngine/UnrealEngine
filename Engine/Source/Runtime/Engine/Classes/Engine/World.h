@@ -36,6 +36,8 @@
 
 #include "World.generated.h"
 
+#define UE_API ENGINE_API
+
 class ABrush;
 class ACameraActor;
 class AController;
@@ -171,20 +173,20 @@ private:
 };
 
 // List of delegates for the world being registered to an audio device.
-class ENGINE_API FAudioDeviceWorldDelegates
+class FAudioDeviceWorldDelegates
 {
 public:
 	// Called whenever a world is registered to an audio device. UWorlds are not guaranteed to be registered to the same
 	// audio device throughout their lifecycle, and there is no guarantee on the lifespan of both the UWorld and the Audio
 	// Device registered in this callback.
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWorldRegisteredToAudioDevice, const UWorld* /*InWorld */, Audio::FDeviceId /* AudioDeviceId*/);
-	static FOnWorldRegisteredToAudioDevice OnWorldRegisteredToAudioDevice;
+	static UE_API FOnWorldRegisteredToAudioDevice OnWorldRegisteredToAudioDevice;
 
 	// Called whenever a world is unregistered from an audio device. UWorlds are not guaranteed to be registered to the same
 	// audio device throughout their lifecycle, and there is no guarantee on the lifespan of both the UWorld and the Audio
 	// Device registered in this callback.
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWorldUnregisteredWithAudioDevice, const UWorld* /*InWorld */, Audio::FDeviceId /* AudioDeviceId*/);
-	static FOnWorldUnregisteredWithAudioDevice OnWorldUnregisteredWithAudioDevice;
+	static UE_API FOnWorldUnregisteredWithAudioDevice OnWorldUnregisteredWithAudioDevice;
 };
 
 /** class that encapsulates seamless world traveling */
@@ -287,7 +289,7 @@ public:
 
 /** Saved editor viewport state information */
 USTRUCT()
-struct ENGINE_API FLevelViewportInfo
+struct FLevelViewportInfo
 {
 	GENERATED_BODY()
 
@@ -413,9 +415,9 @@ struct TStructOpsTypeTraits<FEndPhysicsTickFunction> : public TStructOpsTypeTrai
 };
 
 /* Struct of optional parameters passed to SpawnActor function(s). */
-struct ENGINE_API FActorSpawnParameters
+struct FActorSpawnParameters
 {
-	FActorSpawnParameters();
+	UE_API FActorSpawnParameters();
 
 	/* A name to assign as the Name of the Actor being spawned. If no value is specified, the name of the spawned Actor will be automatically generated using the form [Class]_[Number]. */
 	FName Name;
@@ -517,7 +519,7 @@ public:
 };
 
 /* World actors spawmning helper functions */
-struct ENGINE_API FActorSpawnUtils
+struct FActorSpawnUtils
 {
 	/**
 	 * Function to generate a locally or globally unique actor name. To generate a globally unique name, we store an epoch number
@@ -530,7 +532,7 @@ struct ENGINE_API FActorSpawnUtils
 	 * @param	bGloballyUnique	whether to create a globally unique name
 	 * @return	generated actor name
 	**/
-	static FName MakeUniqueActorName(ULevel* Level, const UClass* Class, FName BaseName, bool bGloballyUnique);
+	static UE_API FName MakeUniqueActorName(ULevel* Level, const UClass* Class, FName BaseName, bool bGloballyUnique);
 
 	/**
 	 * Determine if an actor name is globally unique or not.
@@ -538,12 +540,12 @@ struct ENGINE_API FActorSpawnUtils
 	 * @param	Name			the name to check
 	 * @return true if the provided name is globally unique
 	**/
-	static bool IsGloballyUniqueName(FName Name);
+	static UE_API bool IsGloballyUniqueName(FName Name);
 
 	/**
 	 * Return the base ename (without any number of globally unique identifier).
 	**/
-	static FName GetBaseName(FName Name);
+	static UE_API FName GetBaseName(FName Name);
 };
 
 struct FActorsInitializedParams
@@ -562,9 +564,9 @@ struct FActorsInitializedParams
  *	However, if you do not get the result by next frame, the result will be discarded. 
  *	Use Delegate if you would like to get the result right away when available. 
  */
-struct ENGINE_API FWorldAsyncTraceState
+struct FWorldAsyncTraceState
 {
-	FWorldAsyncTraceState();
+	UE_API FWorldAsyncTraceState();
 
 	/** Get the Buffer for input Frame */
 	FORCEINLINE AsyncTraceData& GetBufferForFrame        (int32 Frame) { return DataBuffer[ Frame             % 2]; }
@@ -581,7 +583,7 @@ struct ENGINE_API FWorldAsyncTraceState
 };
 
 #if WITH_EDITOR
-struct ENGINE_API FWorldRenameFromRootContext
+struct FWorldRenameFromRootContext
 {
 	/** New name for PreRenameFromRoot, old name for PostRenameFromRoot. */
 	FName Name;
@@ -594,7 +596,7 @@ struct ENGINE_API FWorldRenameFromRootContext
 };
 
 /* FAsyncPreRegisterDDCRequest - info about an async DDC request that we're going to wait on before registering components */
-class ENGINE_API FAsyncPreRegisterDDCRequest
+class FAsyncPreRegisterDDCRequest
 {
 	/* DDC Key used for the request */
 	FString DDCKey;
@@ -609,16 +611,16 @@ public:
 	{}
 
 	/** destructor */
-	~FAsyncPreRegisterDDCRequest();
+	UE_API ~FAsyncPreRegisterDDCRequest();
 
 	/** returns true if the request is complete */
-	bool PollAsynchronousCompletion();
+	UE_API bool PollAsynchronousCompletion();
 
 	/** waits until the request is complete */
-	void WaitAsynchronousCompletion();
+	UE_API void WaitAsynchronousCompletion();
 
 	/** returns true if the DDC returned the results requested. Must only be called once. */
-	bool GetAsynchronousResults(TArray<uint8>& OutData);
+	UE_API bool GetAsynchronousResults(TArray<uint8>& OutData);
 
 	/** get the DDC key associated with this request */
 	const FString& GetKey() const { return DDCKey; }
@@ -630,20 +632,20 @@ public:
  * and the context required to properly tick/update those levels. This object is move-only.
  */
 USTRUCT()
-struct ENGINE_API FLevelCollection
+struct FLevelCollection
 {
 	GENERATED_BODY()
 
-	FLevelCollection();
+	UE_API FLevelCollection();
 
 	FLevelCollection(const FLevelCollection&) = delete;
 	FLevelCollection& operator=(const FLevelCollection&) = delete;
 
-	FLevelCollection(FLevelCollection&& Other);
-	FLevelCollection& operator=(FLevelCollection&& Other);
+	UE_API FLevelCollection(FLevelCollection&& Other);
+	UE_API FLevelCollection& operator=(FLevelCollection&& Other);
 
 	/** The destructor will clear the cached collection pointers in this collection's levels. */
-	~FLevelCollection();
+	UE_API ~FLevelCollection();
 
 	/** Gets the type of this collection. */
 	ELevelCollectionType GetType() const { return CollectionType; }
@@ -673,13 +675,13 @@ struct ENGINE_API FLevelCollection
 	const TSet<TObjectPtr<ULevel>>& GetLevels() const { return Levels; }
 
 	/** Adds a level to this collection and caches the collection pointer on the level for fast access. */
-	void AddLevel(ULevel* const Level);
+	UE_API void AddLevel(ULevel* const Level);
 
 	/** Removes a level from this collection and clears the cached collection pointer on the level. */
-	void RemoveLevel(ULevel* const Level);
+	UE_API void RemoveLevel(ULevel* const Level);
 
 	/** Sets this collection's PersistentLevel and adds it to the Levels set. */
-	void SetPersistentLevel(ULevel* const Level);
+	UE_API void SetPersistentLevel(ULevel* const Level);
 
 	/** Returns this collection's PersistentLevel. */
 	ULevel* GetPersistentLevel() const { return PersistentLevel; }
@@ -747,7 +749,7 @@ struct TStructOpsTypeTraits<FLevelCollection> : public TStructOpsTypeTraitsBase2
  * The constructor will set the PersistentLevel, GameState, NetDriver, and DemoNetDriver on the world and
  * the destructor will restore the original values.
  */
-class ENGINE_API FScopedLevelCollectionContextSwitch
+class FScopedLevelCollectionContextSwitch
 {
 public:
 	/**
@@ -759,7 +761,7 @@ public:
 	 * @param InLevelCollection The collection's context to use
 	 * @param InWorld The world on which to set the context.
 	 */
-	FScopedLevelCollectionContextSwitch(const FLevelCollection* const InLevelCollection, UWorld* const InWorld);
+	UE_API FScopedLevelCollectionContextSwitch(const FLevelCollection* const InLevelCollection, UWorld* const InWorld);
 
 	/**
 	 * Constructor that will save the current relevant values of InWorld
@@ -768,10 +770,10 @@ public:
 	 * @param InLevelCollectionIndex The index of the collection to use
 	 * @param InWorld The world on which to set the context.
 	 */
-	FScopedLevelCollectionContextSwitch(int32 InLevelCollectionIndex, UWorld* const InWorld);
+	UE_API FScopedLevelCollectionContextSwitch(int32 InLevelCollectionIndex, UWorld* const InWorld);
 
 	/** The destructor restores the context on the world that was saved in the constructor. */
-	~FScopedLevelCollectionContextSwitch();
+	UE_API ~FScopedLevelCollectionContextSwitch();
 
 private:
 	class UWorld* World;
@@ -779,7 +781,7 @@ private:
 };
 
 USTRUCT()
-struct ENGINE_API FStreamingLevelsToConsider
+struct FStreamingLevelsToConsider
 {
 	GENERATED_BODY()
 
@@ -809,35 +811,35 @@ private:
 	 * Add an element to the container. 
 	 * If bGuaranteedRemoved is true, Contains check to avoid duplicates will not be used. This should only be used immediately after calling Remove.
 	*/
-	void Add_Internal(ULevelStreaming* StreamingLevel, bool bGuaranteedNotInContainer);
+	UE_API void Add_Internal(ULevelStreaming* StreamingLevel, bool bGuaranteedNotInContainer);
 
 public:
 
 	const TArray<TObjectPtr<ULevelStreaming>>& GetStreamingLevels() const { return StreamingLevels; }
 
-	void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-	void BeginConsideration();
-	void EndConsideration();
+	UE_API void BeginConsideration();
+	UE_API void EndConsideration();
 	bool AreStreamingLevelsBeingConsidered() { return StreamingLevelsBeingConsidered > 0; }
 
 	/** Add an element to the container if not already in the container. */
 	void Add(ULevelStreaming* StreamingLevel) { Add_Internal(StreamingLevel, false); }
 
 	/* Remove an element from the container. */
-	bool Remove(ULevelStreaming* StreamingLevel);
+	UE_API bool Remove(ULevelStreaming* StreamingLevel);
 
 	/* Remove the element at a given index from the container. */
-	void RemoveAt(int32 Index);
+	UE_API void RemoveAt(int32 Index);
 
 	/* Returns if an element is in the container. */
-	bool Contains(ULevelStreaming* StreamingLevel) const;
+	UE_API bool Contains(ULevelStreaming* StreamingLevel) const;
 
 	/* Resets the container to an empty state without freeing array memory. */
-	void Reset();
+	UE_API void Reset();
 
 	/* Instructs the container that state changed such that the position in the priority sorted array the level may no longer be correct. */
-	void Reevaluate(ULevelStreaming* StreamingLevel);
+	UE_API void Reevaluate(ULevelStreaming* StreamingLevel);
 };
 
 struct FWorldCachedViewInfo
@@ -913,12 +915,12 @@ struct FDeferredComponentMoveData
  *
  */
 
-UCLASS(customConstructor, config=Engine)
-class ENGINE_API UWorld final : public UObject, public FNetworkNotify
+UCLASS(MinimalAPI, customConstructor, config=Engine)
+class UWorld final : public UObject, public FNetworkNotify
 {
 	GENERATED_UCLASS_BODY()
 
-	~UWorld();
+	UE_API ~UWorld();
 
 #if WITH_EDITORONLY_DATA
 	/** List of all the layers referenced by the world's actors */
@@ -1006,19 +1008,19 @@ public:
 	};
 
 	/** Returns a pointer to the specified line batcher type */
-	ULineBatchComponent* GetLineBatcher(ELineBatcherType Type) const;
+	UE_API ULineBatchComponent* GetLineBatcher(ELineBatcherType Type) const;
 	
 	/** Flush the specified Line Batcher types */
-	void FlushLineBatchers(const TArrayView<const UWorld::ELineBatcherType>& TypesToFlush);
+	UE_API void FlushLineBatchers(const TArrayView<const UWorld::ELineBatcherType>& TypesToFlush);
 
 	/** Returns whether the world supports for a client to use "making visible" transaction requests to the server. */
-	bool SupportsMakingVisibleTransactionRequests() const;
+	UE_API bool SupportsMakingVisibleTransactionRequests() const;
 
 	/** Returns whether the world supports for a client to use "making invisible" transaction requests to the server. */
-	bool SupportsMakingInvisibleTransactionRequests() const;
+	UE_API bool SupportsMakingInvisibleTransactionRequests() const;
 
 	/** Returns the object used to query server streaming level visibility. */
-	const AServerStreamingLevelsVisibility* GetServerStreamingLevelsVisibility() const;
+	UE_API const AServerStreamingLevelsVisibility* GetServerStreamingLevelsVisibility() const;
 
 	/** Return a const version of the streaming levels array */
 	const TArray<ULevelStreaming*>& GetStreamingLevels() const { return StreamingLevels; }
@@ -1036,65 +1038,65 @@ public:
 	ULevel* GetCurrentLevelPendingVisibility() const { return nullptr; }
 
 	/** Returns true if the level is in the process of being made visible */
-	bool IsLevelMakingVisible(const ULevel* InLevel) const;
+	UE_API bool IsLevelMakingVisible(const ULevel* InLevel) const;
 
 	/** Returns true if any level is in the process of being made visible */
-	bool HasAnyLevelMakingVisible() const;
+	UE_API bool HasAnyLevelMakingVisible() const;
 
 	/** Returns the level, if any, in the process of being made invisible */
 	UE_DEPRECATED(5.6, "Use IsLevelMakingInvisible instead.")
 	ULevel* GetCurrentLevelPendingInvisibility() const { return nullptr; }
 
 	/** Returns true if the level is in the process of being made invisible */
-	bool IsLevelMakingInvisible(const ULevel* InLevel) const;
+	UE_API bool IsLevelMakingInvisible(const ULevel* InLevel) const;
 
 	/** Returns true if any level is in the process of being made invisible */
-	bool HasAnyLevelMakingInvisible() const;
+	UE_API bool HasAnyLevelMakingInvisible() const;
 
 	/** Add a streaming level to the list of streamed levels to consider. */
-	void AddStreamingLevel(ULevelStreaming* StreamingLevelToAdd);
+	UE_API void AddStreamingLevel(ULevelStreaming* StreamingLevelToAdd);
 
 	/** Add multiple streaming levels to the list of streamed levels to consider.  */
-	void AddStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevelsToAdd);	
+	UE_API void AddStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevelsToAdd);	
 
 	/** Add a streaming level to the list of streamed levels to consider. If this streaming level is in the array already then it won't be added again. */
-	void AddUniqueStreamingLevel(ULevelStreaming* StreamingLevelToAdd);
+	UE_API void AddUniqueStreamingLevel(ULevelStreaming* StreamingLevelToAdd);
 
 	/** Add multiple streaming levels to the list of streamed levels to consider.  If any of these streaming levels are in the array already then they won't be added again.  */
-	void AddUniqueStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevelsToAdd);
+	UE_API void AddUniqueStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevelsToAdd);
 
 	/** Replace the streaming levels array */
-	void SetStreamingLevels(TArray<ULevelStreaming*>&& StreamingLevels);
+	UE_API void SetStreamingLevels(TArray<ULevelStreaming*>&& StreamingLevels);
 
 	/** Replace the streaming levels array */
-	void SetStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevels);
+	UE_API void SetStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevels);
 
 	/** Remove a streaming level to the list of streamed levels to consider.
 	 *  Returns true if the specified level was in the streaming levels list.
 	 */
-	bool RemoveStreamingLevel(ULevelStreaming* StreamingLevelToRemove);
+	UE_API bool RemoveStreamingLevel(ULevelStreaming* StreamingLevelToRemove);
 
 	/** Remove a streaming level to the list of streamed levels to consider.
 	*  Returns true if the specified index was a valid index for removal.
 	*/
-	bool RemoveStreamingLevelAt(int32 IndexToRemove);
+	UE_API bool RemoveStreamingLevelAt(int32 IndexToRemove);
 
 	/** Remove multiple streaming levels to the list of streamed levels to consider. 
 	 * Returns a count of how many of the specified levels were in the streaming levels list
 	 */
-	int32 RemoveStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevelsToRemove);
+	UE_API int32 RemoveStreamingLevels(TArrayView<ULevelStreaming* const> StreamingLevelsToRemove);
 
 	/** Reset the streaming levels array */
-	void ClearStreamingLevels();
+	UE_API void ClearStreamingLevels();
 
 	/** Inform the world that a streaming level has had a potentially state changing modification made to it so that it needs to be in the StreamingLevelsToConsider list. */
-	void UpdateStreamingLevelShouldBeConsidered(ULevelStreaming* StreamingLevelToConsider);
+	UE_API void UpdateStreamingLevelShouldBeConsidered(ULevelStreaming* StreamingLevelToConsider);
 
 	/** Inform the world that the streaming level has had its priority change and may need to be resorted if under consideration. */
-	void UpdateStreamingLevelPriority(ULevelStreaming* StreamingLevel);
+	UE_API void UpdateStreamingLevelPriority(ULevelStreaming* StreamingLevel);
 
 	/** Examine all streaming levels and determine which ones should be considered. */
-	void PopulateStreamingLevelsToConsider();
+	UE_API void PopulateStreamingLevelsToConsider();
 
 	/** Whether the world is currently in a BlockTillLevelStreamingCompleted() call */
 	bool GetIsInBlockTillLevelStreamingCompleted() const { return IsInBlockTillLevelStreamingCompleted > 0; }
@@ -1117,7 +1119,7 @@ public:
 	 *		EndComponentOverlap()
 	 * 		Actor::Destroyed() and related ones found in the flow of UWorld::DestroyActor().
 	 */
-	void EnableActorTickAndUserCallbacks(bool bEnable);
+	UE_API void EnableActorTickAndUserCallbacks(bool bEnable);
 	bool IsActorTickAndUserCallbacksEnabled() const { return bEnableActorTickAndUserCallbacks; };
 #endif
 
@@ -1129,7 +1131,7 @@ public:
 	 * @param SceneComp The Scene component to move later 
 	 * @param Scope The scoped movement update which represents the movement state to be applied later.
 	 */
-	void PushComponentGroupMove(const FScopedMovementUpdate* Scope);
+	UE_API void PushComponentGroupMove(const FScopedMovementUpdate* Scope);
 
 	/**
 	 * Experimental.
@@ -1138,7 +1140,7 @@ public:
 	 * 
 	 * @param bProcessAllMoves if true, always process all pending moves. False for incremental partial updates
 	 */
-	void ProcessPendingGroupMoves(bool bProcessAllMoves = true);
+	UE_API void ProcessPendingGroupMoves(bool bProcessAllMoves = true);
 
 private:
 	/**
@@ -1153,10 +1155,10 @@ private:
 	TObjectPtr<class ULineBatchComponent> LineBatchers[(int32)ELineBatcherType::NUM];
 
 	/** Sets level's PendingVisibilityState */
-	void SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState);
+	UE_API void SetLevelPendingVisibilityState(ULevel* InLevel, ELevelPendingVisibilityState InState);
 
 	/** Returns wether AddToWorld should be skipped on a given level */
-	bool CanAddLoadedLevelToWorld(ULevel* Level) const;
+	UE_API bool CanAddLoadedLevelToWorld(ULevel* Level) const;
 
 	/** Stores whether the game world supports for a client to use "making visible" transaction requests to the server. */
 	mutable TOptional<bool> bSupportsMakingVisibleTransactionRequests;
@@ -1306,10 +1308,10 @@ public:
 	uint8 bBegunPlay:1;
 
 	/** Sets whether BeginPlay has been called for actors in the world. Use BeginPlay and EndPlay below to start the process of changing this. */
-	void SetBegunPlay(bool bHasBegunPlay);
+	UE_API void SetBegunPlay(bool bHasBegunPlay);
 
 	/** Returns true if BeginPlay has been called on actors in the world (and EndPlay has not) */
-	bool GetBegunPlay() const;
+	UE_API bool GetBegunPlay() const;
 
 	DECLARE_EVENT_OneParam(UWorld, FOnBeginPlay, bool);
 	/** Return the event that is broadcast when bBegunPlay is changed */
@@ -1426,7 +1428,7 @@ private:
 	int32										ActiveLevelCollectionIndex;
 
 	/** Creates the dynamic source and static level collections if they don't already exist. */
-	void ConditionallyCreateDefaultLevelCollections();
+	UE_API void ConditionallyCreateDefaultLevelCollections();
 	
 	FOnBeginPlay OnBeginPlay;
 public:
@@ -1444,7 +1446,7 @@ public:
 
 	/** Called from DemoNetDriver when playing back a replay and the timeline is successfully scrubbed */
 	UFUNCTION()
-	void HandleTimelineScrubbed();
+	UE_API void HandleTimelineScrubbed();
 
 private:
 
@@ -1476,7 +1478,7 @@ private:
 
 public:
 	/** Set the pointer to the Navigation System instance. */
-	void SetNavigationSystem(UNavigationSystemBase* InNavigationSystem);
+	UE_API void SetNavigationSystem(UNavigationSystemBase* InNavigationSystem);
 
 	/** The interface to the scene manager for this world. */
 	class FSceneInterface*						Scene;
@@ -1492,14 +1494,14 @@ public:
 	 * Set the CurrentLevel for this world. 
 	 * @return true if the current level changed.
 	 */
-	bool SetCurrentLevel( class ULevel* InLevel );
+	UE_API bool SetCurrentLevel( class ULevel* InLevel );
 #endif
 
 	/** Get the CurrentLevel for this world. **/
-	class ULevel* GetCurrentLevel() const;
+	UE_API class ULevel* GetCurrentLevel() const;
 
 	/** A static map that is populated before loading a world from a package. This is so UWorld can look up its WorldType in ::PostLoad */
-	static TMap<FName, EWorldType::Type> WorldTypePreLoadMap;
+	static UE_API TMap<FName, EWorldType::Type> WorldTypePreLoadMap;
 
 #if WITH_EDITOR
 	/** Map of blueprints that are being debugged and the object instance they are debugging. */
@@ -1510,30 +1512,30 @@ public:
 #endif
 
 	/** Creates a new FX system for this world */
-	void CreateFXSystem();
+	UE_API void CreateFXSystem();
 
 	/** Initialize all world subsystems */
-	void InitializeSubsystems();
+	UE_API void InitializeSubsystems();
 
 	/** Finalize initialization of all world subsystems */
-	void PostInitializeSubsystems();
+	UE_API void PostInitializeSubsystems();
 
 #if WITH_EDITOR
 
 	/** Change the feature level that this world is current rendering with */
-	void ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog = true, bool bForceUpdate = false);
+	UE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog = true, bool bForceUpdate = false);
 
-	void ShaderPlatformChanged();
+	UE_API void ShaderPlatformChanged();
 
-	void RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange = true);
+	UE_API void RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange = true);
 
 	/** Recreate the editor world's FScene with a null scene interface to drop extra GPU memory during PIE */
-	void PurgeScene();
+	UE_API void PurgeScene();
 
 	/** Restore the purged editor world FScene back to the proper GPU representation */
-	void RestoreScene();
+	UE_API void RestoreScene();
 
-	static void OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects);
+	static UE_API void OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects);
 
 #endif // WITH_EDITOR
 
@@ -1579,7 +1581,7 @@ public:
 	TSharedPtr<FPhysScene_Chaos> DefaultPhysicsScene_Chaos;
 
 	/** Access to the ChaosEventRelay to access all registered events. */
-	UChaosEventRelay* GetChaosEventRelay();
+	UE_API UChaosEventRelay* GetChaosEventRelay();
 
 	/** Physics Field component. */
 	UPROPERTY(Transient)
@@ -1658,33 +1660,33 @@ private:
 	mutable FOnActorRemovedFromWorld OnActorRemovedFromWorld;
 
 	/** Reset Async Trace Buffer **/
-	void ResetAsyncTrace();
+	UE_API void ResetAsyncTrace();
 
 	/** Wait for all Async Trace Buffer to be done **/
-	void WaitForAllAsyncTraceTasks();
+	UE_API void WaitForAllAsyncTraceTasks();
 
 	/** Finish Async Trace Buffer **/
-	void FinishAsyncTrace();
+	UE_API void FinishAsyncTrace();
 
 	/** Utility function that is used to ensure that a World has the correct singleton actor of the provided class */
-	void RepairSingletonActorOfClass(TSubclassOf<AActor> ActorClass);	
+	UE_API void RepairSingletonActorOfClass(TSubclassOf<AActor> ActorClass);	
 	template <class T> void RepairSingletonActorOfClass() { RepairSingletonActorOfClass(T::StaticClass()); }
 
 	/** Utility function that is used to ensure that a World has the correct WorldSettings */
-	void RepairWorldSettings();
+	UE_API void RepairWorldSettings();
 
 	/** Utility function that is used to ensure that a World has the correct singleton actors*/
-	void RepairSingletonActors();
+	UE_API void RepairSingletonActors();
 
 	/** Utility function to cleanup streaming levels that point to invalid level packages */
-	void RepairStreamingLevels();
+	UE_API void RepairStreamingLevels();
 
 	/** Utility function that is used to ensure that a World has the correct ChaosActor */
-	void RepairChaosActors();
+	UE_API void RepairChaosActors();
 
 #if WITH_EDITOR
 	/** Utility function to make sure there is a valid default builder brush */
-	void RepairDefaultBrush();
+	UE_API void RepairDefaultBrush();
 #endif
 
 	/** Gameplay timers. */
@@ -1720,19 +1722,19 @@ private:
 	TMulticastDelegate<void()> PostTickFlushEvent;
 
 	/** All registered net drivers TickDispatch() */
-	void BroadcastTickDispatch(float DeltaTime);
+	UE_API void BroadcastTickDispatch(float DeltaTime);
 
 	/** All registered net drivers PostTickDispatch() */
-	void BroadcastPostTickDispatch();
+	UE_API void BroadcastPostTickDispatch();
 
 	/** PreTickFlush */
-	void BroadcastPreTickFlush(float DeltaTime);
+	UE_API void BroadcastPreTickFlush(float DeltaTime);
 
 	/** All registered net drivers TickFlush() */
-	void BroadcastTickFlush(float DeltaTime);
+	UE_API void BroadcastTickFlush(float DeltaTime);
 
 	/** All registered net drivers PostTickFlush() */
-	void BroadcastPostTickFlush(float DeltaTime);
+	UE_API void BroadcastPostTickFlush(float DeltaTime);
 
 	/** Called when the number of levels changes. */
 	DECLARE_EVENT(UWorld, FOnLevelsChangedEvent);
@@ -1783,7 +1785,7 @@ private:
 #if WITH_EDITOR
 
 	/** Broadcasts that selected levels have changed. */
-	void BroadcastSelectedLevelsChanged();
+	UE_API void BroadcastSelectedLevelsChanged();
 
 #endif // WITH_EDITOR
 
@@ -1826,10 +1828,10 @@ public:
 	int32										StreamingVolumeUpdateDelay;
 
 	bool GetShouldForceUnloadStreamingLevels() const { return bShouldForceUnloadStreamingLevels; }
-	void SetShouldForceUnloadStreamingLevels(bool bInShouldForceUnloadStreamingLevels);
+	UE_API void SetShouldForceUnloadStreamingLevels(bool bInShouldForceUnloadStreamingLevels);
 
 	bool GetShouldForceVisibleStreamingLevels() const { return bShouldForceVisibleStreamingLevels; }
-	void SetShouldForceVisibleStreamingLevels(bool bInShouldForceVisibleStreamingLevels);
+	UE_API void SetShouldForceVisibleStreamingLevels(bool bInShouldForceVisibleStreamingLevels);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	/** When non-'None', all line traces where the TraceTag match this will be drawn */
@@ -1849,13 +1851,13 @@ public:
 	FOnBeginPostProcessSettings OnBeginPostProcessSettings;
 
 	/** Inserts a post process volume into the world in priority order */
-	void InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume);
+	UE_API void InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
 	/** Removes a post process volume from the world */
-	void RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
+	UE_API void RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
 	/** Called when a scene view for this world needs the worlds post process settings computed */
-	void AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView);
+	UE_API void AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView);
 
 	/** An array of post processing volumes, sorted in ascending order of priority.					*/
 	TArray< IInterface_PostProcessVolume * > PostProcessVolumes;
@@ -1956,7 +1958,7 @@ private:
 #endif
 
 	uint32 CleanupWorldTag;
-	static uint32 CleanupWorldGlobalTag;
+	static UE_API uint32 CleanupWorldGlobalTag;
 
 public:
 #if WITH_EDITOR
@@ -1973,7 +1975,7 @@ public:
 	/**
 	 * UWorld default constructor
 	 */
-	UWorld(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API UWorld(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	
 	// LINE TRACE
 
@@ -1986,7 +1988,7 @@ public:
 	 * 	@param 	ResponseParam	ResponseContainer to be used for this trace
 	 *  @return TRUE if a blocking hit is found
 	 */
-	bool LineTraceTestByChannel(const FVector& Start,const FVector& End,ECollisionChannel TraceChannel, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool LineTraceTestByChannel(const FVector& Start,const FVector& End,ECollisionChannel TraceChannel, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 	
 
 	/**
@@ -1997,7 +1999,7 @@ public:
 	 *  @param  Params          	Additional parameters used for the trace
 	 *  @return TRUE if any hit is found
 	 */
-	bool LineTraceTestByObjectType(const FVector& Start,const FVector& End,const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool LineTraceTestByObjectType(const FVector& Start,const FVector& End,const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Trace a ray against the world using a specific profile and return if a blocking hit is found.
@@ -2007,7 +2009,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if a blocking hit is found
 	 */
-	bool LineTraceTestByProfile(const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool LineTraceTestByProfile(const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Trace a ray against the world using a specific channel and return the first blocking hit
@@ -2019,7 +2021,7 @@ public:
 	 * 	@param 	ResponseParam	ResponseContainer to be used for this trace	 
 	 *  @return TRUE if a blocking hit is found
 	 */
-	bool LineTraceSingleByChannel(struct FHitResult& OutHit,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool LineTraceSingleByChannel(struct FHitResult& OutHit,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 	/**
 	 *  Trace a ray against the world using object types and return the first blocking hit
@@ -2030,7 +2032,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if any hit is found
 	 */
-	bool LineTraceSingleByObjectType(struct FHitResult& OutHit,const FVector& Start,const FVector& End,const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool LineTraceSingleByObjectType(struct FHitResult& OutHit,const FVector& Start,const FVector& End,const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Trace a ray against the world using a specific profile and return the first blocking hit
@@ -2041,7 +2043,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if a blocking hit is found
 	 */
-	bool LineTraceSingleByProfile(struct FHitResult& OutHit, const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool LineTraceSingleByProfile(struct FHitResult& OutHit, const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Trace a ray against the world using a specific channel and return overlapping hits and then first blocking hit
@@ -2055,7 +2057,7 @@ public:
 	 * 	@param 	ResponseParam	ResponseContainer to be used for this trace	 
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool LineTraceMultiByChannel(TArray<struct FHitResult>& OutHits,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool LineTraceMultiByChannel(TArray<struct FHitResult>& OutHits,const FVector& Start,const FVector& End,ECollisionChannel TraceChannel,const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 
 	/**
@@ -2069,7 +2071,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if any hit is found
 	 */
-	bool LineTraceMultiByObjectType(TArray<struct FHitResult>& OutHits,const FVector& Start,const FVector& End,const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool LineTraceMultiByObjectType(TArray<struct FHitResult>& OutHits,const FVector& Start,const FVector& End,const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 
 	/**
@@ -2083,7 +2085,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool LineTraceMultiByProfile(TArray<struct FHitResult>& OutHits, const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool LineTraceMultiByProfile(TArray<struct FHitResult>& OutHits, const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Sweep a shape against the world using a specific channel and return if a blocking hit is found.
@@ -2095,7 +2097,7 @@ public:
 	 * 	@param 	ResponseParam	ResponseContainer to be used for this trace	 	 
 	 *  @return TRUE if a blocking hit is found
 	 */
-	bool SweepTestByChannel(const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool SweepTestByChannel(const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 	/**
 	 *  Sweep a shape against the world using object types and return if a blocking hit is found.
@@ -2106,7 +2108,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if any hit is found
 	 */
-	bool SweepTestByObjectType(const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool SweepTestByObjectType(const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 
 	/**
@@ -2118,7 +2120,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if a blocking hit is found
 	 */
-	bool SweepTestByProfile(const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params) const;
+	UE_API bool SweepTestByProfile(const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params) const;
 
 	/**
 	 *  Sweep a shape against the world and return the first blocking hit using a specific channel
@@ -2131,7 +2133,7 @@ public:
 	 * 	@param 	ResponseParam	ResponseContainer to be used for this trace	 
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool SweepSingleByChannel(struct FHitResult& OutHit, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool SweepSingleByChannel(struct FHitResult& OutHit, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 	/**
 	 *  Sweep a shape against the world and return the first blocking hit using object types
@@ -2143,7 +2145,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if any hit is found
 	 */
-	bool SweepSingleByObjectType(struct FHitResult& OutHit, const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool SweepSingleByObjectType(struct FHitResult& OutHit, const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Sweep a shape against the world and return the first blocking hit using a specific profile
@@ -2155,7 +2157,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool SweepSingleByProfile(struct FHitResult& OutHit, const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool SweepSingleByProfile(struct FHitResult& OutHit, const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Sweep a shape against the world and return all initial overlaps using a specific channel (including blocking) if requested, then overlapping hits and then first blocking hit
@@ -2170,7 +2172,7 @@ public:
 	 * 	@param 	ResponseParam	ResponseContainer to be used for this trace	 
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool SweepMultiByChannel(TArray<struct FHitResult>& OutHits, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool SweepMultiByChannel(TArray<struct FHitResult>& OutHits, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 	/**
 	 *  Sweep a shape against the world and return all initial overlaps using object types (including blocking) if requested, then overlapping hits and then first blocking hit
@@ -2184,7 +2186,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if any hit is found
 	 */
-	bool SweepMultiByObjectType(TArray<struct FHitResult>& OutHits, const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool SweepMultiByObjectType(TArray<struct FHitResult>& OutHits, const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Sweep a shape against the world and return all initial overlaps using a specific profile, then overlapping hits and then first blocking hit
@@ -2198,7 +2200,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool SweepMultiByProfile(TArray<FHitResult>& OutHits, const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool SweepMultiByProfile(TArray<FHitResult>& OutHits, const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	*  Test the collision of a shape at the supplied location using a specific channel, and return if any blocking overlap is found
@@ -2209,7 +2211,7 @@ public:
 	*  @param  ResponseParam	ResponseContainer to be used for this trace
 	*  @return TRUE if any blocking results are found
 	*/
-	bool OverlapBlockingTestByChannel(const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool OverlapBlockingTestByChannel(const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 	/**
 	*  Test the collision of a shape at the supplied location using a specific channel, and return if any blocking or overlapping shape is found
@@ -2220,7 +2222,7 @@ public:
 	*  @param  ResponseParam	ResponseContainer to be used for this trace
 	*  @return TRUE if any blocking or overlapping results are found
 	*/
-	bool OverlapAnyTestByChannel(const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool OverlapAnyTestByChannel(const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 	/**
 	*  Test the collision of a shape at the supplied location using object types, and return if any overlap is found
@@ -2230,7 +2232,7 @@ public:
 	*  @param  Params          Additional parameters used for the trace
 	*  @return TRUE if any blocking results are found
 	*/
-	bool OverlapAnyTestByObjectType(const FVector& Pos, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool OverlapAnyTestByObjectType(const FVector& Pos, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	*  Test the collision of a shape at the supplied location using a specific profile, and return if any blocking overlap is found
@@ -2240,7 +2242,7 @@ public:
 	*  @param  Params          Additional parameters used for the trace
 	*  @return TRUE if any blocking results are found
 	*/
-	bool OverlapBlockingTestByProfile(const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool OverlapBlockingTestByProfile(const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	*  Test the collision of a shape at the supplied location using a specific profile, and return if any blocking or overlap is found
@@ -2250,7 +2252,7 @@ public:
 	*  @param  Params          Additional parameters used for the trace
 	*  @return TRUE if any blocking or overlapping results are found
 	*/
-	bool OverlapAnyTestByProfile(const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool OverlapAnyTestByProfile(const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	
 	/**
@@ -2263,7 +2265,7 @@ public:
 	 * 	@param 	ResponseParam	ResponseContainer to be used for this trace
 	 *  @return TRUE if OutOverlaps contains any blocking results
 	 */
-	bool OverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
+	UE_API bool OverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam) const;
 
 
 	/**
@@ -2275,7 +2277,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if any overlap is found
 	 */
-	bool OverlapMultiByObjectType(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool OverlapMultiByObjectType(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	/**
 	 *  Test the collision of a shape at the supplied location using a specific profile, and determine the set of components that it overlaps
@@ -2286,7 +2288,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if OutOverlaps contains any blocking results
 	 */
-	bool OverlapMultiByProfile(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
+	UE_API bool OverlapMultiByProfile(TArray<struct FOverlapResult>& OutOverlaps, const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam) const;
 
 	// COMPONENT SWEEP
 
@@ -2301,7 +2303,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool ComponentSweepMulti(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FQuat& Rot,    const FComponentQueryParams& Params) const;
+	UE_API bool ComponentSweepMulti(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FQuat& Rot,    const FComponentQueryParams& Params) const;
 	bool ComponentSweepMulti(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FRotator& Rot, const FComponentQueryParams& Params) const;
 
 	/**
@@ -2315,7 +2317,7 @@ public:
 	 *  @param  Params          Additional parameters used for the trace
 	 *  @return TRUE if OutHits contains any blocking hit entries
 	 */
-	bool ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params) const;
+	UE_API bool ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params) const;
 	bool ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, class UPrimitiveComponent* PrimComp, const FVector& Start, const FVector& End, const FRotator& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params) const;
 
 	// COMPONENT OVERLAP
@@ -2330,7 +2332,7 @@ public:
 	 *	@param	ObjectQueryParams	List of object types it's looking for. When this enters, we do object query with component shape
 	 *  @return TRUE if any hit is found
 	 */
-	bool ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FQuat& Rot,    const FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const FCollisionObjectQueryParams& ObjectQueryParams=FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
+	UE_API bool ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FQuat& Rot,    const FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const FCollisionObjectQueryParams& ObjectQueryParams=FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
 	bool ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FRotator& Rot, const FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const FCollisionObjectQueryParams& ObjectQueryParams=FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
 
 	/**
@@ -2343,7 +2345,7 @@ public:
 	 *  @param  TraceChannel	The 'channel' that this query is in, used to determine which components to hit
 	 *  @return TRUE if OutOverlaps contains any blocking results
 	 */
-	bool ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FQuat& Rot,    ECollisionChannel TraceChannel, const FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const FCollisionObjectQueryParams& ObjectQueryParams=FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
+	UE_API bool ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FQuat& Rot,    ECollisionChannel TraceChannel, const FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const FCollisionObjectQueryParams& ObjectQueryParams=FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
 	bool ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOverlaps, const class UPrimitiveComponent* PrimComp, const FVector& Pos, const FRotator& Rot, ECollisionChannel TraceChannel, const FComponentQueryParams& Params = FComponentQueryParams::DefaultComponentQueryParams, const FCollisionObjectQueryParams& ObjectQueryParams=FCollisionObjectQueryParams::DefaultObjectQueryParam) const;
 
 
@@ -2367,7 +2369,7 @@ public:
 	 * 
 	 *	@param	UserData		UserData
 	 */ 
-	FTraceHandle	AsyncLineTraceByChannel(EAsyncTraceType InTraceType, const FVector& Start,const FVector& End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0 );
+	UE_API FTraceHandle	AsyncLineTraceByChannel(EAsyncTraceType InTraceType, const FVector& Start,const FVector& End, ECollisionChannel TraceChannel, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0 );
 
 	/**
 	 * Interface for Async. Pretty much same parameter set except you can optional set delegate to be called when execution is completed and you can set UserData if you'd like
@@ -2388,7 +2390,7 @@ public:
 	 * 
 	 *	@param	UserData		UserData
 	 */ 
-	FTraceHandle	AsyncLineTraceByObjectType(EAsyncTraceType InTraceType, const FVector& Start,const FVector& End, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0 );
+	UE_API FTraceHandle	AsyncLineTraceByObjectType(EAsyncTraceType InTraceType, const FVector& Start,const FVector& End, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0 );
 
 	/**
 	 * Interface for Async. Pretty much same parameter set except you can optional set delegate to be called when execution is completed and you can set UserData if you'd like
@@ -2409,7 +2411,7 @@ public:
 	 *
 	 *	@param	UserData		UserData
 	 */
-	FTraceHandle	AsyncLineTraceByProfile(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
+	UE_API FTraceHandle	AsyncLineTraceByProfile(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, FName ProfileName, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
 
 	/**
 	 * Interface for Async trace
@@ -2433,7 +2435,7 @@ public:
 	 * 
 	 *	@param	UserData		UserData
 	 */ 
-	FTraceHandle	AsyncSweepByChannel(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
+	UE_API FTraceHandle	AsyncSweepByChannel(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
 
 	/**
 	 * Interface for Async trace
@@ -2456,7 +2458,7 @@ public:
 	 * 
 	 *	@param	UserData		UserData
 	 */ 
-	FTraceHandle	AsyncSweepByObjectType(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
+	UE_API FTraceHandle	AsyncSweepByObjectType(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
 
 	/**
 	 * Interface for Async trace
@@ -2479,7 +2481,7 @@ public:
 	 *
 	 *	@param	UserData		UserData
 	 */
-	FTraceHandle	AsyncSweepByProfile(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
+	UE_API FTraceHandle	AsyncSweepByProfile(EAsyncTraceType InTraceType, const FVector& Start, const FVector& End, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FTraceDelegate* InDelegate = nullptr, uint32 UserData = 0);
 
 	// overlap functions
 
@@ -2503,7 +2505,7 @@ public:
 	 * 
 	 *	@param UserData			UserData
 	 */ 
-	FTraceHandle	AsyncOverlapByChannel(const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam, const FOverlapDelegate* InDelegate = nullptr, uint32 UserData = 0);
+	UE_API FTraceHandle	AsyncOverlapByChannel(const FVector& Pos, const FQuat& Rot, ECollisionChannel TraceChannel, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam, const FOverlapDelegate* InDelegate = nullptr, uint32 UserData = 0);
 
 	/**
 	 * Interface for Async trace
@@ -2524,7 +2526,7 @@ public:
 	 * 
 	 *	@param UserData			UserData
 	 */ 
-	FTraceHandle	AsyncOverlapByObjectType(const FVector& Pos, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FOverlapDelegate* InDelegate = nullptr, uint32 UserData = 0);
+	UE_API FTraceHandle	AsyncOverlapByObjectType(const FVector& Pos, const FQuat& Rot, const FCollisionObjectQueryParams& ObjectQueryParams, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FOverlapDelegate* InDelegate = nullptr, uint32 UserData = 0);
 
 	/**
 	 * Interface for Async trace
@@ -2545,7 +2547,7 @@ public:
 	 *
 	 *	@param UserData			UserData
 	 */
-	FTraceHandle	AsyncOverlapByProfile(const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FOverlapDelegate* InDelegate = nullptr, uint32 UserData = 0);
+	UE_API FTraceHandle	AsyncOverlapByProfile(const FVector& Pos, const FQuat& Rot, FName ProfileName, const FCollisionShape& CollisionShape, const FCollisionQueryParams& Params = FCollisionQueryParams::DefaultQueryParam, const FOverlapDelegate* InDelegate = nullptr, uint32 UserData = 0);
 
 	/**
 	 * Query function 
@@ -2553,7 +2555,7 @@ public:
 	 * return false if either expired or not yet evaluated or invalid
 	 * Use IsTraceHandleValid to find out if valid and to be evaluated
 	 */
-	bool QueryTraceData(const FTraceHandle& Handle, FTraceDatum& OutData);
+	UE_API bool QueryTraceData(const FTraceHandle& Handle, FTraceDatum& OutData);
 
 	/**
 	 * Query function 
@@ -2561,7 +2563,7 @@ public:
 	 * return false if either expired or not yet evaluated or invalid
 	 * Use IsTraceHandleValid to find out if valid and to be evaluated
 	 */
-	bool QueryOverlapData(const FTraceHandle& Handle, FOverlapDatum& OutData);
+	UE_API bool QueryOverlapData(const FTraceHandle& Handle, FOverlapDatum& OutData);
 	/** 
 	 * See if TraceHandle is still valid or not
 	 *
@@ -2571,14 +2573,14 @@ public:
 	 * return true if it will be evaluated OR it has valid result 
 	 * return false if it already has expired Or not valid 
 	 */
-	bool IsTraceHandleValid(const FTraceHandle& Handle, bool bOverlapTrace);
+	UE_API bool IsTraceHandleValid(const FTraceHandle& Handle, bool bOverlapTrace);
 
 private:
 	friend class FPhysicsAsyncQueryReporter;
-	void AddTraceData(const FTraceHandle& Handle, const TArray<FHitResult>& Results);
-	void AddOverlapData(const FTraceHandle& Handle, const TArray<FOverlapResult>& Results);
+	UE_API void AddTraceData(const FTraceHandle& Handle, const TArray<FHitResult>& Results);
+	UE_API void AddOverlapData(const FTraceHandle& Handle, const TArray<FOverlapResult>& Results);
 	
-	static void GetCollisionProfileChannelAndResponseParams(FName ProfileName, ECollisionChannel& CollisionChannel, FCollisionResponseParams& ResponseParams);
+	static UE_API void GetCollisionProfileChannelAndResponseParams(FName ProfileName, ECollisionChannel& CollisionChannel, FCollisionResponseParams& ResponseParams);
 
 public:
 
@@ -2590,7 +2592,7 @@ public:
 	/** AISystem getter. if AISystem is missing it tries to create one and returns the result.
 	 *	@NOTE the result can be NULL, for example on client games or if no AI module or AISystem class have not been specified
 	 *	@see UAISystemBase::AISystemClassName and UAISystemBase::AISystemModuleName*/
-	UAISystemBase* CreateAISystem();
+	UE_API UAISystemBase* CreateAISystem();
 
 	/** AISystem getter */
 	FORCEINLINE UAISystemBase* GetAISystem() { return AISystem; }
@@ -2603,16 +2605,16 @@ public:
 	FORCEINLINE const class UAvoidanceManager* GetAvoidanceManager() const { return AvoidanceManager; }
 
 	/** Returns an iterator for the controller list. */
-	FConstControllerIterator GetControllerIterator() const;
+	UE_API FConstControllerIterator GetControllerIterator() const;
 
 	/** @return Returns the number of Controllers. */
-	int32 GetNumControllers() const;
+	UE_API int32 GetNumControllers() const;
 	
 	/** @return Returns an iterator for the player controller list. */
-	FConstPlayerControllerIterator GetPlayerControllerIterator() const;
+	UE_API FConstPlayerControllerIterator GetPlayerControllerIterator() const;
 
 	/** @return Returns the number of Player Controllers. */
-	int32 GetNumPlayerControllers() const;
+	UE_API int32 GetNumPlayerControllers() const;
 	
 	/** 
 	 * @return Returns the first player controller cast to the template type, or NULL if there is not one.
@@ -2626,7 +2628,7 @@ public:
 	}
 	
 	/** @return Returns the first player controller, or NULL if there is not one. */	
-	APlayerController* GetFirstPlayerController() const;
+	UE_API APlayerController* GetFirstPlayerController() const;
 	
 	/*
 	 *	Get the first valid local player via the first player controller.
@@ -2646,16 +2648,16 @@ public:
 	 *
 	 *  @return Pointer to the first valid ULocalPlayer, or NULL if there is not one.
 	 */	
-	ULocalPlayer* GetFirstLocalPlayerFromController() const;
+	UE_API ULocalPlayer* GetFirstLocalPlayerFromController() const;
 
 	/** Register a CameraActor that auto-activates for a PlayerController. */
-	void RegisterAutoActivateCamera(ACameraActor* CameraActor, int32 PlayerIndex);
+	UE_API void RegisterAutoActivateCamera(ACameraActor* CameraActor, int32 PlayerIndex);
 
 	/** Get an iterator for the list of CameraActors that auto-activate for PlayerControllers. */
-	FConstCameraActorIterator GetAutoActivateCameraIterator() const;
+	UE_API FConstCameraActorIterator GetAutoActivateCameraIterator() const;
 	
 	/** Returns a reference to the game viewport displaying this world if one exists. */
-	UGameViewportClient* GetGameViewport() const;
+	UE_API UGameViewportClient* GetGameViewport() const;
 
 public:
 
@@ -2663,10 +2665,10 @@ public:
 	 * Returns the default brush for the persistent level.
 	 * This is usually the 'builder brush' for editor builds, undefined for non editor instances and may be NULL.
 	 */
-	ABrush* GetDefaultBrush() const;
+	UE_API ABrush* GetDefaultBrush() const;
 
 	/** Returns true if the actors have been initialized and are ready to start play */
-	bool AreActorsInitialized() const;
+	UE_API bool AreActorsInitialized() const;
 
 	/** For backwards compatibility */
 	using FActorsInitializedParams = ::FActorsInitializedParams;
@@ -2685,7 +2687,7 @@ public:
 	FOnWorldPreBeginPlay OnWorldPreBeginPlay;
 
 	/** Returns true if gameplay has already started, false otherwise. */
-	bool HasBegunPlay() const;
+	UE_API bool HasBegunPlay() const;
 
 	/**
 	 * Returns time in seconds since world was brought up for play, IS stopped when game pauses, IS dilated/clamped
@@ -2733,13 +2735,13 @@ public:
 	double TimeSince(double Time) const;
 
 	/** Creates a new physics scene for this world. */
-	void CreatePhysicsScene(const AWorldSettings* Settings = nullptr);
+	UE_API void CreatePhysicsScene(const AWorldSettings* Settings = nullptr);
 
 	/** Returns a pointer to the physics scene for this world. */
 	FPhysScene* GetPhysicsScene() const { return PhysicsScene; }
 
 	/** Set the physics scene to use by this world */
-	void SetPhysicsScene(FPhysScene* InScene);
+	UE_API void SetPhysicsScene(FPhysScene* InScene);
 
 	/**
 	 * Returns the default physics volume and creates it if necessary.
@@ -2752,10 +2754,10 @@ public:
 	bool HasDefaultPhysicsVolume() const { return DefaultPhysicsVolume != nullptr; }
 
 	/** Add a physics volume to the list of those in the world. DefaultPhysicsVolume is not tracked. Used internally by APhysicsVolume. */
-	void AddPhysicsVolume(APhysicsVolume* Volume);
+	UE_API void AddPhysicsVolume(APhysicsVolume* Volume);
 
 	/** Removes a physics volume from the list of those in the world. */
-	void RemovePhysicsVolume(APhysicsVolume* Volume);
+	UE_API void RemovePhysicsVolume(APhysicsVolume* Volume);
 
 	/** Get an iterator for all PhysicsVolumes in the world that are not a DefaultPhysicsVolume. */
 	FConstPhysicsVolumeIterator GetNonDefaultPhysicsVolumeIterator() const;
@@ -2763,8 +2765,8 @@ public:
 	/** Get the count of all PhysicsVolumes in the world that are not a DefaultPhysicsVolume. */
 	int32 GetNonDefaultPhysicsVolumeCount() const;
 
-	void SetAllowDeferredPhysicsStateCreation(bool bAllow);
-	bool GetAllowDeferredPhysicsStateCreation() const;
+	UE_API void SetAllowDeferredPhysicsStateCreation(bool bAllow);
+	UE_API bool GetAllowDeferredPhysicsStateCreation() const;
 
 	/**
 	 * Returns the current (or specified) level's level scripting actor
@@ -2774,7 +2776,7 @@ public:
 	 *
 	 * @return	A pointer to the level scripting actor, if any, for the specified level, or NULL if no level scripting actor is available
 	 */
-	class ALevelScriptActor* GetLevelScriptActor( class ULevel* OwnerLevel=NULL ) const;
+	UE_API class ALevelScriptActor* GetLevelScriptActor( class ULevel* OwnerLevel=NULL ) const;
 
 	/**
 	 * Returns the AWorldSettings actor associated with this world.
@@ -2782,25 +2784,25 @@ public:
 	 * @return AWorldSettings actor associated with this world
 	 */
 	UFUNCTION(BlueprintCallable, Category="Utilities|World", meta=(DisplayName="GetWorldSettings", ScriptName="GetWorldSettings"))
-	AWorldSettings* K2_GetWorldSettings();
-	AWorldSettings* GetWorldSettings( bool bCheckStreamingPersistent = false, bool bChecked = true ) const;
+	UE_API AWorldSettings* K2_GetWorldSettings();
+	UE_API AWorldSettings* GetWorldSettings( bool bCheckStreamingPersistent = false, bool bChecked = true ) const;
 
 	/**
 	 * Returns the AWorldDataLayers actor associated with this world.
 	 *
 	 * @return AWorldDataLayers actor associated with this world
 	 */
-	AWorldDataLayers* GetWorldDataLayers() const;
-	void SetWorldDataLayers(AWorldDataLayers* NewWorldDataLayers);
+	UE_API AWorldDataLayers* GetWorldDataLayers() const;
+	UE_API void SetWorldDataLayers(AWorldDataLayers* NewWorldDataLayers);
 
 	/** Returns a human friendly display string for the current world (showing the kind of world when in multiplayer PIE) */
-	FString GetDebugDisplayName() const;
+	UE_API FString GetDebugDisplayName() const;
 	/**
 	 * Returns the UWorldPartition associated with this world.
 	 *
 	 * @return UWorldPartition object associated with this world
 	 */
-	UWorldPartition* GetWorldPartition() const;
+	UE_API UWorldPartition* GetWorldPartition() const;
 
 	/**
 	 * Returns the UDataLayerManager associated with this world.
@@ -2808,7 +2810,7 @@ public:
 	 * @return UDataLayerManager object associated with this world
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Utilities|WorldPartition")
-	UDataLayerManager* GetDataLayerManager() const;
+	UE_API UDataLayerManager* GetDataLayerManager() const;
 
 	/**
 	* Returns true if world contains an associated UWorldPartition object.
@@ -2836,21 +2838,21 @@ public:
 	 *
 	 * @return BSP UModel
 	 */
-	UModel* GetModel() const;
+	UE_API UModel* GetModel() const;
 
 	/**
 	 * Returns the Z component of the current world gravity.
 	 *
 	 * @return Z component of current world gravity.
 	 */
-	float GetGravityZ() const;
+	UE_API float GetGravityZ() const;
 
 	/**
 	 * Returns the Z component of the default world gravity.
 	 *
 	 * @return Z component of the default world gravity.
 	 */
-	float GetDefaultGravityZ() const;
+	UE_API float GetDefaultGravityZ() const;
 
 	/**
 	 * Returns the name of the current map, taking into account using a dummy persistent world
@@ -2858,7 +2860,7 @@ public:
 	 *
 	 * @return	name of the current map
 	 */
-	const FString GetMapName() const;
+	UE_API const FString GetMapName() const;
 	
 	/** Accessor for bRequiresHitProxies. */
 	bool RequiresHitProxies() const 
@@ -2871,81 +2873,81 @@ public:
 	 *
 	 * @param	Controller	Controller to insert, use NULL to clear list
 	 */
-	void AddController( AController* Controller );
+	UE_API void AddController( AController* Controller );
 	
 	/**
 	 * Removes the passed in controller from the linked list of controllers.
 	 *
 	 * @param	Controller	Controller to remove
 	 */
-	void RemoveController( AController* Controller );
+	UE_API void RemoveController( AController* Controller );
 	
 	/**
 	 * Adds the passed in actor to the special network actor list
 	 * This list is used to specifically single out actors that are relevant for networking without having to scan the much large list
 	 * @param	Actor	Actor to add
 	 */
-	void AddNetworkActor( AActor* Actor );
+	UE_API void AddNetworkActor( AActor* Actor );
 	
 	/**
 	 * Removes the passed in actor to from special network actor list
 	 * @param	Actor	Actor to remove
 	 */
-	void RemoveNetworkActor( AActor* Actor ) const;
+	UE_API void RemoveNetworkActor( AActor* Actor ) const;
 
 	/** Add a listener for OnActorSpawned events */
-	FDelegateHandle AddOnActorSpawnedHandler( const FOnActorSpawned::FDelegate& InHandler ) const;
+	UE_API FDelegateHandle AddOnActorSpawnedHandler( const FOnActorSpawned::FDelegate& InHandler ) const;
 
 	/** Remove a listener for OnActorSpawned events */
-	void RemoveOnActorSpawnedHandler( FDelegateHandle InHandle ) const;
+	UE_API void RemoveOnActorSpawnedHandler( FDelegateHandle InHandle ) const;
 
 	/** Notify the World that an Actor has finished spawning (all OnActorSpawnedHandlers will run) */
-	void OnActorFinishedSpawning(AActor* Actor);
+	UE_API void OnActorFinishedSpawning(AActor* Actor);
 
 	/** Add a listener for OnActorPreSpawnInitialization events */
-	FDelegateHandle AddOnActorPreSpawnInitialization(const FOnActorSpawned::FDelegate& InHandler) const;
+	UE_API FDelegateHandle AddOnActorPreSpawnInitialization(const FOnActorSpawned::FDelegate& InHandler) const;
 
 	/** Remove a listener for OnActorPreSpawnInitialization events */
-	void RemoveOnActorPreSpawnInitialization(FDelegateHandle InHandle) const;
+	UE_API void RemoveOnActorPreSpawnInitialization(FDelegateHandle InHandle) const;
 
 	/** Add a listener for OnActorDestroyed events */
-	FDelegateHandle AddOnActorDestroyedHandler(const FOnActorDestroyed::FDelegate& InHandler) const;
+	UE_API FDelegateHandle AddOnActorDestroyedHandler(const FOnActorDestroyed::FDelegate& InHandler) const;
 
 	/** Remove a listener for OnActorDestroyed events */
 	UE_DEPRECATED(5.5, "Use the typo corrected version RemoveOnActorDestroyedHandler")
-	void RemoveOnActorDestroyededHandler(FDelegateHandle InHandle) const;
-	void RemoveOnActorDestroyedHandler(FDelegateHandle InHandle) const;
+	UE_API void RemoveOnActorDestroyededHandler(FDelegateHandle InHandle) const;
+	UE_API void RemoveOnActorDestroyedHandler(FDelegateHandle InHandle) const;
 
 	/** Add a listener for OnPostRegisterAllActorComponents events */
-	FDelegateHandle AddOnPostRegisterAllActorComponentsHandler(const FOnPostRegisterAllActorComponents::FDelegate& InHandler) const;
+	UE_API FDelegateHandle AddOnPostRegisterAllActorComponentsHandler(const FOnPostRegisterAllActorComponents::FDelegate& InHandler) const;
 
 	/** Remove a listener for OnPostRegisterAllActorComponents events */
-	void RemoveOnPostRegisterAllActorComponentsHandler(FDelegateHandle InHandle) const;
+	UE_API void RemoveOnPostRegisterAllActorComponentsHandler(FDelegateHandle InHandle) const;
 
 	/**
 	 * Broadcast an OnPostRegisterAllActorComponents event.
 	 * This method should only be called from internal actor and level code and never on inactive worlds.
 	 */
-	void NotifyPostRegisterAllActorComponents(AActor* Actor);
+	UE_API void NotifyPostRegisterAllActorComponents(AActor* Actor);
 
 	/** Add a listener for OnPreUnregisterAllActorComponents events */
-	FDelegateHandle AddOnPreUnregisterAllActorComponentsHandler(const FOnPreUnregisterAllActorComponents::FDelegate& InHandler) const;
+	UE_API FDelegateHandle AddOnPreUnregisterAllActorComponentsHandler(const FOnPreUnregisterAllActorComponents::FDelegate& InHandler) const;
 
 	/** Remove a listener for OnPreUnregisterAllActorComponents events */
-	void RemoveOnPreUnregisterAllActorComponentsHandler(FDelegateHandle InHandle) const;
+	UE_API void RemoveOnPreUnregisterAllActorComponentsHandler(FDelegateHandle InHandle) const;
 
 	/**
 	 * Broadcast an OnPreUnregisterAllActorComponents event.
 	 * This method should only be called from internal actor and level code. Calls on inactive or GCing worlds are
 	 * ignored.
 	 */
-	void NotifyPreUnregisterAllActorComponents(AActor* Actor);
+	UE_API void NotifyPreUnregisterAllActorComponents(AActor* Actor);
 
 	/** Add a listener for OnActorRemovedFromWorld events */
-	FDelegateHandle AddOnActorRemovedFromWorldHandler(const FOnActorRemovedFromWorld::FDelegate& InHandler) const;
+	UE_API FDelegateHandle AddOnActorRemovedFromWorldHandler(const FOnActorRemovedFromWorld::FDelegate& InHandler) const;
 
 	/** Remove a listener for OnActorRemovedFromWorld events */
-	void RemoveOnActorRemovedFromWorldHandler(FDelegateHandle InHandle) const;
+	UE_API void RemoveOnActorRemovedFromWorldHandler(FDelegateHandle InHandle) const;
 
 	/**
 	 * Returns whether the passed in actor is part of any of the loaded levels actors array.
@@ -2955,58 +2957,58 @@ public:
 	 *	
 	 * @return	true if actor is contained by any of the loaded levels, false otherwise
 	 */
-	bool ContainsActor( AActor* Actor ) const;
+	UE_API bool ContainsActor( AActor* Actor ) const;
 
 	/**
 	 * Returns whether audio playback is allowed for this scene.
 	 *
 	 * @return true if current world is GWorld, false otherwise
 	 */
-	bool AllowAudioPlayback() const;
+	UE_API bool AllowAudioPlayback() const;
 
 	/** Adds a tick handler for sequences. These handlers get ticked before pre-physics */
-	FDelegateHandle AddMovieSceneSequenceTickHandler(const FOnMovieSceneSequenceTick::FDelegate& InHandler);
+	UE_API FDelegateHandle AddMovieSceneSequenceTickHandler(const FOnMovieSceneSequenceTick::FDelegate& InHandler);
 	/** Removes a tick handler for sequences */
-	void RemoveMovieSceneSequenceTickHandler(FDelegateHandle InHandle);
+	UE_API void RemoveMovieSceneSequenceTickHandler(FDelegateHandle InHandle);
 	/** Check if movie sequences tick handler is bound at all */
-	bool IsMovieSceneSequenceTickHandlerBound() const;
+	UE_API bool IsMovieSceneSequenceTickHandlerBound() const;
 
 	//~ Begin UObject Interface
-	virtual void Serialize( FArchive& Ar ) override;
-	virtual void BeginDestroy() override;
-	virtual void FinishDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize( FArchive& Ar ) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
-	virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
-	virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
-	virtual UWorld* GetWorld() const override;
-	virtual FPrimaryAssetId GetPrimaryAssetId() const override;
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext) override;
+	UE_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+	UE_API virtual UWorld* GetWorld() const override;
+	UE_API virtual FPrimaryAssetId GetPrimaryAssetId() const override;
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
-	virtual bool Rename(const TCHAR* NewName = NULL, UObject* NewOuter = NULL, ERenameFlags Flags = REN_None) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	UE_API virtual bool Rename(const TCHAR* NewName = NULL, UObject* NewOuter = NULL, ERenameFlags Flags = REN_None) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
-	virtual void GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+	UE_API virtual void GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const override;
 protected:
-	virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const;
+	UE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const;
 public:
-	virtual bool IsNameStableForNetworking() const override;
+	UE_API virtual bool IsNameStableForNetworking() const override;
 #endif
-	virtual bool ResolveSubobject(const TCHAR* SubObjectPath, UObject*& OutObject, bool bLoadIfExists) override;
-	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual bool ResolveSubobject(const TCHAR* SubObjectPath, UObject*& OutObject, bool bLoadIfExists) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	//~ End UObject Interface
 	
 	/**
 	 * Clears all level components and world components like e.g. line batcher.
 	 */
-	void ClearWorldComponents();
+	UE_API void ClearWorldComponents();
 
 	/**
 	 * Updates world components like e.g. line batcher and all level components.
@@ -3014,7 +3016,7 @@ public:
 	 * @param	bRerunConstructionScripts	If we should rerun construction scripts on actors
 	 * @param	bCurrentLevelOnly			If true, affect only the current level.
 	 */
-	void UpdateWorldComponents(bool bRerunConstructionScripts, bool bCurrentLevelOnly, FRegisterComponentContext* Context = nullptr);
+	UE_API void UpdateWorldComponents(bool bRerunConstructionScripts, bool bCurrentLevelOnly, FRegisterComponentContext* Context = nullptr);
 
 	/**
 	 * Updates cull distance volumes for a specified component or a specified actor or all actors
@@ -3022,21 +3024,21 @@ public:
 	 * @param ActorToUpdate If specified (and ComponentToUpdate is not specified), all Components owned by this Actor will be updated
 	 * @return True if the passed in actors or components were within a volume
 	 */
-	bool UpdateCullDistanceVolumes(AActor* ActorToUpdate = nullptr, UPrimitiveComponent* ComponentToUpdate = nullptr);
+	UE_API bool UpdateCullDistanceVolumes(AActor* ActorToUpdate = nullptr, UPrimitiveComponent* ComponentToUpdate = nullptr);
 
 	/**
 	 * Cleans up components, streaming data and assorted other intermediate data.
 	 * @param bSessionEnded whether to notify the viewport that the game session has ended.
 	 * @param NewWorld Optional new world that will be loaded after this world is cleaned up. Specify a new world to prevent it and it's sublevels from being GCed during map transitions.
 	 */
-	void CleanupWorld(bool bSessionEnded = true, bool bCleanupResources = true, UWorld* NewWorld = nullptr);
+	UE_API void CleanupWorld(bool bSessionEnded = true, bool bCleanupResources = true, UWorld* NewWorld = nullptr);
 	
 	/**
 	 * Invalidates the cached data used to render the levels' UModel.
 	 *
 	 * @param	InLevel		Level to invalidate. If this is NULL it will affect ALL levels
 	 */
-	void InvalidateModelGeometry( ULevel* InLevel );
+	UE_API void InvalidateModelGeometry( ULevel* InLevel );
 
 	/**
 	 * Discards the cached data used to render the levels' UModel.  Assumes that the
@@ -3044,24 +3046,24 @@ public:
 	 *
 	 * @param	bCurrentLevelOnly		If true, affect only the current level.
 	 */
-	void InvalidateModelSurface(bool bCurrentLevelOnly);
+	UE_API void InvalidateModelSurface(bool bCurrentLevelOnly);
 
 	/**
 	 * Commits changes made to the surfaces of the UModels of all levels.
 	 */
-	void CommitModelSurfaces();
+	UE_API void CommitModelSurfaces();
 
 	/** Purges all sky capture cached derived data. */
-	void InvalidateAllSkyCaptures();
+	UE_API void InvalidateAllSkyCaptures();
 
 	/** Purges all sky capture cached derived data and forces a re-render of captured scene data. */
-	void UpdateAllSkyCaptures();
+	UE_API void UpdateAllSkyCaptures();
 
 	/** Returns the active lighting scenario for this world or NULL if none. */
-	ULevel* GetActiveLightingScenario() const;
+	UE_API ULevel* GetActiveLightingScenario() const;
 
 	/** Propagates a change to the active lighting scenario. */
-	void PropagateLightingScenarioChange();
+	UE_API void PropagateLightingScenarioChange();
 
 	/**
 	 * Associates the passed in level with the world. If using a time limit the work to make the level visible can be spread across several frames
@@ -3074,7 +3076,7 @@ public:
 	 * @param TransactionId optional parameter that carries the current transaction id associated with calls updating LevelVisibility used when communicating level visibility with server
 	 * @param OwningLevelStreaming optional parameter, the ULevelStreaming object driving this level's presence in the world
 	 */
-	void AddToWorld(ULevel* Level, const FTransform& LevelTransform = FTransform::Identity, bool bConsiderTimeLimit = false, const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>(), FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
+	UE_API void AddToWorld(ULevel* Level, const FTransform& LevelTransform = FTransform::Identity, bool bConsiderTimeLimit = false, const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>(), FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
 
 	UE_DEPRECATED(5.6, "Use version that requires passing the ExternalTimout, bConsiderTimeLimit now defaults to false to match common usage")
 	void AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bConsiderTimeLimit, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* OwningLevelStreaming = nullptr)
@@ -3091,7 +3093,7 @@ public:
 	 * @param TransactionId optional parameter that carries the current transaction id associated with calls updating LevelVisibility used when communicating level visibility with server
 	 * @param OwningLevelStreaming optional parameter, the ULevelStreaming object driving this level's presence in the world
 	 */
-	void RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval = false, const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>(), FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
+	UE_API void RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval = false, const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>(), FNetLevelVisibilityTransactionId TransactionId = FNetLevelVisibilityTransactionId(), ULevelStreaming* OwningLevelStreaming = nullptr);
 
 	UE_DEPRECATED(5.6, "Use version that requires passing the optional ExternalTimout")
 	void RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, FNetLevelVisibilityTransactionId TransactionId, ULevelStreaming* OwningLevelStreaming = nullptr)
@@ -3103,10 +3105,10 @@ public:
 	 *
 	 * @param ExternalTimeout Optional soft limit to the time this function is allowed to take [time-slicing].
 	 */
-	void UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>());
+	UE_API void UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalTimeout = TOptional<const UE::FTimeout>());
 
 	/** Releases PhysicsScene manually */
-	void ReleasePhysicsScene();
+	UE_API void ReleasePhysicsScene();
 public:
 	/**
 	 * Flushes level streaming in blocking fashion and returns when all levels are loaded/ visible/ hidden
@@ -3115,63 +3117,63 @@ public:
 	 *
 	 * @param FlushType					Whether to only flush level visibility operations (optional)
 	 */
-	void FlushLevelStreaming(EFlushLevelStreamingType FlushType = EFlushLevelStreamingType::Full);
+	UE_API void FlushLevelStreaming(EFlushLevelStreamingType FlushType = EFlushLevelStreamingType::Full);
 
 	/**
 	 * Triggers a call to ULevel::BuildStreamingData(this,NULL,NULL) within a few seconds.
 	 */
-	void TriggerStreamingDataRebuild();
+	UE_API void TriggerStreamingDataRebuild();
 
 	/**
 	 * Calls ULevel::BuildStreamingData(this,NULL,NULL) if it has been triggered within the last few seconds.
 	 */
-	void ConditionallyBuildStreamingData();
+	UE_API void ConditionallyBuildStreamingData();
 
 	/** @return whether there is at least one level with a pending visibility request */
-	bool IsVisibilityRequestPending() const;
+	UE_API bool IsVisibilityRequestPending() const;
 
 	/** Returns whether all the 'always loaded' levels are loaded. */
-	bool AreAlwaysLoadedLevelsLoaded() const;
+	UE_API bool AreAlwaysLoadedLevelsLoaded() const;
 
 	/** Requests async loading of any 'always loaded' level. Used in seamless travel to prevent blocking in the first UpdateLevelStreaming.  */
-	void AsyncLoadAlwaysLoadedLevelsForSeamlessTravel();
+	UE_API void AsyncLoadAlwaysLoadedLevelsForSeamlessTravel();
 
 	/**
 	 * Returns whether the level streaming code is allowed to issue load requests.
 	 *
 	 * @return true if level load requests are allowed, false otherwise.
 	 */
-	bool AllowLevelLoadRequests() const;
+	UE_API bool AllowLevelLoadRequests() const;
 
 	/** Creates instances for each parameter collection in memory.  Called when a world is created. */
-	void SetupParameterCollectionInstances();
+	UE_API void SetupParameterCollectionInstances();
 
 	/** Adds a new instance of the given collection, or overwrites an existing instance if there is one. */
-	void AddParameterCollectionInstance(class UMaterialParameterCollection* Collection, bool bUpdateScene);
+	UE_API void AddParameterCollectionInstance(class UMaterialParameterCollection* Collection, bool bUpdateScene);
 
 	/** Gets this world's instance for a given collection. */
-	UMaterialParameterCollectionInstance* GetParameterCollectionInstance(const UMaterialParameterCollection* Collection) const;
+	UE_API UMaterialParameterCollectionInstance* GetParameterCollectionInstance(const UMaterialParameterCollection* Collection) const;
 
 	/** Updates this world's scene with the list of instances, and optionally updates each instance's uniform buffer. */
-	void UpdateParameterCollectionInstances(bool bUpdateInstanceUniformBuffers, bool bRecreateUniformBuffer);
+	UE_API void UpdateParameterCollectionInstances(bool bUpdateInstanceUniformBuffers, bool bRecreateUniformBuffer);
 
 	/* clean up any material parameter collection instances which have had their collections destroyed */
-	void OnPostGC(); 
+	UE_API void OnPostGC(); 
 
 private:
-	UMaterialParameterCollectionInstance* CreateParameterCollectionInstance(int32 ExistingIndex, UMaterialParameterCollection* Collection, bool bUpdateScene);
+	UE_API UMaterialParameterCollectionInstance* CreateParameterCollectionInstance(int32 ExistingIndex, UMaterialParameterCollection* Collection, bool bUpdateScene);
 
 	/** Returns true if streaming levels have not loaded and are waiting on outstanding async load requests */
-	bool HasAsyncLevelRequests();
+	UE_API bool HasAsyncLevelRequests();
 
 	/** Waits for all streaming levels with outstanding async load requests */
-	void FlushAsyncLevelRequests();
+	UE_API void FlushAsyncLevelRequests();
 
 public:
 
 	/** Gets the canvas object for rendering to a render target.  Will allocate one if needed. */
-	UCanvas* GetCanvasForRenderingToTarget();
-	UCanvas* GetCanvasForDrawMaterialToRenderTarget();
+	UE_API UCanvas* GetCanvasForRenderingToTarget();
+	UE_API UCanvas* GetCanvasForDrawMaterialToRenderTarget();
 
 	// Legacy for backwards compatibility
 	using InitializationValues = FWorldInitializationValues;
@@ -3179,13 +3181,13 @@ public:
 	/**
 	 * Initializes the world, associates the persistent level and sets the proper zones.
 	 */
-	void InitWorld(const FWorldInitializationValues IVS = FWorldInitializationValues());
+	UE_API void InitWorld(const FWorldInitializationValues IVS = FWorldInitializationValues());
 #if WITH_EDITOR
 	/**
 	 * InitWorld usually has to be balanced with CleanupWorld. If the KeepInitializedDuringLoadTag LinkerInstancingContext tag is present,
 	 * operations that need to call InitWorld during the Load of the World's package should break that rule and not call CleanupWorld.
 	 */
-	static const FName KeepInitializedDuringLoadTag;
+	static UE_API const FName KeepInitializedDuringLoadTag;
 	UE_DEPRECATED(5.2, "Call IsInitialized instead.")
 	bool IsInitializedAndNeedsCleanup() const { return bIsWorldInitialized; }
 	/** Returns whether InitWorld has ever been called since this World was created.  */
@@ -3195,7 +3197,7 @@ public:
 	 * Calls CleanupWorld and InitWorld, while handling preservation of StreamingLevels and WorldInitialization values
 	 * Gives a warning and does nothing if IsInitialized is not currently true.
 	 */
-	void ReInitWorld();
+	UE_API void ReInitWorld();
 #endif
 
 	/** Returns whether InitWorld has been called without yet calling CleanupWorld.  */
@@ -3204,17 +3206,17 @@ public:
 	/**
 	 * Initializes a newly created world.
 	 */
-	void InitializeNewWorld(const InitializationValues IVS = InitializationValues(), bool bInSkipInitWorld = false);
+	UE_API void InitializeNewWorld(const InitializationValues IVS = InitializationValues(), bool bInSkipInitWorld = false);
 	
 	/**
 	 * Static function that creates a new UWorld and returns a pointer to it
 	 */
-	static UWorld* CreateWorld( const EWorldType::Type InWorldType, bool bInformEngineOfWorld, FName WorldName = NAME_None, UPackage* InWorldPackage = NULL, bool bAddToRoot = true, ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num, const InitializationValues* InIVS = nullptr, bool bInSkipInitWorld = false);
+	static UE_API UWorld* CreateWorld( const EWorldType::Type InWorldType, bool bInformEngineOfWorld, FName WorldName = NAME_None, UPackage* InWorldPackage = NULL, bool bAddToRoot = true, ERHIFeatureLevel::Type InFeatureLevel = ERHIFeatureLevel::Num, const InitializationValues* InIVS = nullptr, bool bInSkipInitWorld = false);
 
 	/** 
 	 * Destroy this World instance. If destroying the world to load a different world, supply it here to prevent GC of the new world or it's sublevels.
 	 */
-	void DestroyWorld( bool bInformEngineOfWorld, UWorld* NewWorld = nullptr );
+	UE_API void DestroyWorld( bool bInformEngineOfWorld, UWorld* NewWorld = nullptr );
 
 	/** Returns true if the world is in the process of being cleaned up. */
 	bool IsBeingCleanedUp() const { return bIsBeingCleanedUp; }
@@ -3231,53 +3233,53 @@ public:
 	/** 
 	 * Marks this world and all objects within as pending kill
 	 */
-	void MarkObjectsPendingKill();
+	UE_API void MarkObjectsPendingKill();
 
 	/**
 	 *	Remove NULL entries from actor list. Only does so for dynamic actors to avoid resorting. 
 	 *	In theory static actors shouldn't be deleted during gameplay.
 	 */
-	void CleanupActors();	
+	UE_API void CleanupActors();	
 
 public:
 
 	/** Network Tick events */
-	TMulticastDelegateRegistration<void(float)>& OnTickDispatch();
-	TMulticastDelegateRegistration<void()>& OnPostTickDispatch();
-	TMulticastDelegateRegistration<void(float)>& OnPreTickFlush();
-	TMulticastDelegateRegistration<void(float)>& OnTickFlush();
-	TMulticastDelegateRegistration<void()>& OnPostTickFlush();
+	UE_API TMulticastDelegateRegistration<void(float)>& OnTickDispatch();
+	UE_API TMulticastDelegateRegistration<void()>& OnPostTickDispatch();
+	UE_API TMulticastDelegateRegistration<void(float)>& OnPreTickFlush();
+	UE_API TMulticastDelegateRegistration<void(float)>& OnTickFlush();
+	UE_API TMulticastDelegateRegistration<void()>& OnPostTickFlush();
 
 	/**
 	 * Update the level after a variable amount of time, DeltaSeconds, has passed.
 	 * All child actors are ticked after their owners have been ticked.
 	 */
-	void Tick( ELevelTick TickType, float DeltaSeconds );
+	UE_API void Tick( ELevelTick TickType, float DeltaSeconds );
 
 	/**
 	 * Set up the physics tick function if they aren't already
 	 */
-	void SetupPhysicsTickFunctions(float DeltaSeconds);
+	UE_API void SetupPhysicsTickFunctions(float DeltaSeconds);
 
 	/**
 	 * Run a tick group, ticking all actors and components
 	 * @param Group - Ticking group to run
 	 * @param bBlockTillComplete - if true, do not return until all ticks are complete
 	 */
-	void RunTickGroup(ETickingGroup Group, bool bBlockTillComplete);
+	UE_API void RunTickGroup(ETickingGroup Group, bool bBlockTillComplete);
 
 	/**
 	 * Mark a component as needing an end of frame update
 	 * @param Component - Component to update at the end of the frame
 	 * @param bForceGameThread - if true, force this to happen on the game thread
 	 */
-	void MarkActorComponentForNeededEndOfFrameUpdate(UActorComponent* Component, bool bForceGameThread);
+	UE_API void MarkActorComponentForNeededEndOfFrameUpdate(UActorComponent* Component, bool bForceGameThread);
 
 	/**
 	* Clears the need for a component to have an end of frame update
 	* @param Component - Component to update at the end of the frame
 	*/
-	void ClearActorComponentEndOfFrameUpdate(UActorComponent* Component);
+	UE_API void ClearActorComponentEndOfFrameUpdate(UActorComponent* Component);
 
 #if WITH_EDITOR
 	/**
@@ -3285,31 +3287,31 @@ public:
 	 * state of the World's NeedsEndOfFrameUpdate arrays
 	 * @param Component - Component to update the cached state of
 	 */
-	void UpdateActorComponentEndOfFrameUpdateState(UActorComponent* Component) const;
+	UE_API void UpdateActorComponentEndOfFrameUpdateState(UActorComponent* Component) const;
 #endif
 
 	/** 
 	 * Used to indicate a UMaterialParameterCollectionInstance needs a deferred update 
 	 */
-	void SetMaterialParameterCollectionInstanceNeedsUpdate();
+	UE_API void SetMaterialParameterCollectionInstanceNeedsUpdate();
 
 	/** 
 	 * Returns true if we have any updates that have been deferred to the end of the current frame.
 	 */
-	bool HasEndOfFrameUpdates() const;
+	UE_API bool HasEndOfFrameUpdates() const;
 
 	/**
 	 * Send all render updates to the rendering thread.
 	 */
-	void SendAllEndOfFrameUpdates();
+	UE_API void SendAllEndOfFrameUpdates();
 
 	/**
 	 * Flush any pending parameter collection updates to the render thrad.
 	 */
-	void FlushDeferredParameterCollectionInstanceUpdates();
+	UE_API void FlushDeferredParameterCollectionInstanceUpdates();
 
 	/** Do per frame tick behaviors related to the network driver */
-	void TickNetClient( float DeltaSeconds );
+	UE_API void TickNetClient( float DeltaSeconds );
 
 	/**
 	 * Issues level streaming load/unload requests based on whether
@@ -3317,25 +3319,25 @@ public:
 	 *
 	 * @param OverrideViewLocation Optional position used to override the location used to calculate current streaming volumes
 	 */
-	void ProcessLevelStreamingVolumes(FVector* OverrideViewLocation=NULL);
+	UE_API void ProcessLevelStreamingVolumes(FVector* OverrideViewLocation=NULL);
 
 	/*
 	 * Updates world's level streaming state using active game players view and blocks until all sub - levels are loaded / visible / hidden
 	 * so further calls to UpdateLevelStreaming won't do any work unless state changes.
 	 */
-	void BlockTillLevelStreamingCompleted();
+	UE_API void BlockTillLevelStreamingCompleted();
 
 	/**
 	 * Transacts the specified level -- the correct way to modify a level
 	 * as opposed to calling Level->Modify.
 	 */
-	void ModifyLevel(ULevel* Level) const;
+	UE_API void ModifyLevel(ULevel* Level) const;
 
 	/**
 	 * Ensures that the collision detection tree is fully built. This should be called after the full level reload to make sure
 	 * the first traces are not abysmally slow.
 	 */
-	void EnsureCollisionTreeIsBuilt();
+	UE_API void EnsureCollisionTreeIsBuilt();
 
 	/** Sent when Level is being added to the world (used to add custom logic). */
 	FAddLevelToWorldExtensionEvent& OnAddLevelToWorldExtension()
@@ -3356,106 +3358,106 @@ public:
 	/**
 	 * Flag a level as selected.
 	 */
-	void SelectLevel( ULevel* InLevel );
+	UE_API void SelectLevel( ULevel* InLevel );
 	
 	/**
 	 * Flag a level as not selected.
 	 */
-	void DeSelectLevel( ULevel* InLevel );
+	UE_API void DeSelectLevel( ULevel* InLevel );
 
 	/**
 	 * Query whether or not a level is selected.
 	 */
-	bool IsLevelSelected( ULevel* InLevel ) const;
+	UE_API bool IsLevelSelected( ULevel* InLevel ) const;
 
 	/**
 	 * Set the selected levels from the given array (Clears existing selections)
 	 */
-	void SetSelectedLevels( const TArray<class ULevel*>& InLevels );
+	UE_API void SetSelectedLevels( const TArray<class ULevel*>& InLevels );
 
 	/**
 	 * Return the number of levels in this world.
 	 */
-	int32 GetNumSelectedLevels() const;
+	UE_API int32 GetNumSelectedLevels() const;
 	
 	/**
 	 * Return the selected level with the given index.
 	 */
-	ULevel* GetSelectedLevel( int32 InLevelIndex ) const;
+	UE_API ULevel* GetSelectedLevel( int32 InLevelIndex ) const;
 
 	/**
 	 * Return the list of selected levels in this world.
 	 */
-	TArray<TObjectPtr<class ULevel>>& GetSelectedLevels();
+	UE_API TArray<TObjectPtr<class ULevel>>& GetSelectedLevels();
 
 	/** Shrink level elements to their minimum size. */
-	void ShrinkLevel();
+	UE_API void ShrinkLevel();
 
 	/** Add a listener for OnFeatureLevelChanged events */
-	FDelegateHandle AddOnFeatureLevelChangedHandler(const FOnFeatureLevelChanged::FDelegate& InHandler);
+	UE_API FDelegateHandle AddOnFeatureLevelChangedHandler(const FOnFeatureLevelChanged::FDelegate& InHandler);
 
 	/** Remove a listener for OnFeatureLevelChanged events */
-	void RemoveOnFeatureLevelChangedHandler(FDelegateHandle InHandle);
+	UE_API void RemoveOnFeatureLevelChangedHandler(FDelegateHandle InHandle);
 #endif // WITH_EDITOR
 	
 	/**
 	 * Returns an iterator for the level list.
 	 */
-	FConstLevelIterator		GetLevelIterator() const;
+	UE_API FConstLevelIterator		GetLevelIterator() const;
 
 	/**
 	 * Return the level with the given index.
 	 */
-	ULevel* GetLevel( int32 InLevelIndex ) const;
+	UE_API ULevel* GetLevel( int32 InLevelIndex ) const;
 
 	/**
 	 * Does the level list contain the given level.
 	 */
-	bool ContainsLevel( ULevel* InLevel ) const;
+	UE_API bool ContainsLevel( ULevel* InLevel ) const;
 
 	/**
 	 * Return the number of levels in this world.
 	 */
-	int32 GetNumLevels() const;
+	UE_API int32 GetNumLevels() const;
 
 	/**
 	 * Return the list of levels in this world.
 	 */
-	const TArray<class ULevel*>& GetLevels() const;
+	UE_API const TArray<class ULevel*>& GetLevels() const;
 
 	/**
 	 * Add a level to the level list.
 	 */
-	bool AddLevel( ULevel* InLevel );
+	UE_API bool AddLevel( ULevel* InLevel );
 	
 	/**
 	 * Remove a level from the level list.
 	 */
-	bool RemoveLevel( ULevel* InLevel );
+	UE_API bool RemoveLevel( ULevel* InLevel );
 
 	/** Returns the FLevelCollection for the passed in streaming level, which could depend on configuration */
-	FLevelCollection& FindOrAddCollectionForLevelStreaming(const ULevelStreaming* Level);
+	UE_API FLevelCollection& FindOrAddCollectionForLevelStreaming(const ULevelStreaming* Level);
 
 	/** Returns the FLevelCollection for the given InType. If one does not exist, it is created. */
-	FLevelCollection& FindOrAddCollectionByType(const ELevelCollectionType InType);
+	UE_API FLevelCollection& FindOrAddCollectionByType(const ELevelCollectionType InType);
 
 	/** Returns the index of the first FLevelCollection of the given InType. If one does not exist, it is created and its index returned. */
-	int32 FindOrAddCollectionByType_Index(const ELevelCollectionType InType);
+	UE_API int32 FindOrAddCollectionByType_Index(const ELevelCollectionType InType);
 
 	/** Returns the FLevelCollection for the given InType, or null if a collection of that type hasn't been created yet. */
-	FLevelCollection* FindCollectionByType(const ELevelCollectionType InType);
+	UE_API FLevelCollection* FindCollectionByType(const ELevelCollectionType InType);
 
 	/** Returns the FLevelCollection for the given InType, or null if a collection of that type hasn't been created yet. */
-	const FLevelCollection* FindCollectionByType(const ELevelCollectionType InType) const;
+	UE_API const FLevelCollection* FindCollectionByType(const ELevelCollectionType InType) const;
 
 	/** Returns the index of the FLevelCollection with the given InType, or INDEX_NONE if a collection of that type hasn't been created yet. */
-	int32 FindCollectionIndexByType(const ELevelCollectionType InType) const;
+	UE_API int32 FindCollectionIndexByType(const ELevelCollectionType InType) const;
 	
 	/**
 	 * Returns the level collection which currently has its context set on this world. May be null.
 	 * If non-null, this implies that execution is currently within the scope of an FScopedLevelCollectionContextSwitch for this world.
 	 */
-	const FLevelCollection* GetActiveLevelCollection() const;
+	UE_API const FLevelCollection* GetActiveLevelCollection() const;
 
 	/**
 	 * Returns the index of the level collection which currently has its context set on this world. May be INDEX_NONE.
@@ -3464,7 +3466,7 @@ public:
 	int32 GetActiveLevelCollectionIndex() const { return ActiveLevelCollectionIndex; }
 
 	/** Sets the level collection and its context on this world. Should only be called by FScopedLevelCollectionContextSwitch. */
-	void SetActiveLevelCollection(int32 LevelCollectionIndex);
+	UE_API void SetActiveLevelCollection(int32 LevelCollectionIndex);
 
 	/** Returns a read-only reference to the list of level collections in this world. */
 	const TArray<FLevelCollection>& GetLevelCollections() const { return LevelCollections; }
@@ -3475,77 +3477,77 @@ public:
 	 *
 	 * @param MapName The name of the soure map, used as a parameter to UEngine::Experimental_ShouldPreDuplicateMap
 	 */
-	void DuplicateRequestedLevels(const FName MapName);
+	UE_API void DuplicateRequestedLevels(const FName MapName);
 
 	/** Handle Exec/Console Commands related to the World */
-	bool Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar=*GLog );
+	UE_API bool Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar=*GLog );
 
 private:
 	/** Internal version of CleanupWorld. */
-	void CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bool bWorldChanged);
+	UE_API void CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bool bWorldChanged);
 
 	/** Utility function to handle Exec/Console Commands related to the Trace Tags */
-	bool HandleTraceTagCommand( const TCHAR* Cmd, FOutputDevice& Ar );
+	UE_API bool HandleTraceTagCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 
 	/** Utility function to handle Exec/Console Commands related to persistent debug lines */
-	bool HandleFlushPersistentDebugLinesCommand( const TCHAR* Cmd, FOutputDevice& Ar );
+	UE_API bool HandleFlushPersistentDebugLinesCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 
 	/** Utility function to handle Exec/Console Commands related to logging actor counts */
-	bool HandleLogActorCountsCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
+	UE_API bool HandleLogActorCountsCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 
 	/** Utility function to handle Exec/Console Commands related to demo recording */
-	bool HandleDemoRecordCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
+	UE_API bool HandleDemoRecordCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 
 	/** Utility function to handle Exec/Console Commands related to playing a demo recording*/
-	bool HandleDemoPlayCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
+	UE_API bool HandleDemoPlayCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 
 	/** Utility function to handle Exec/Console Commands related to stopping demo playback */
-	bool HandleDemoStopCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
+	UE_API bool HandleDemoStopCommand( const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld );
 
 	/** Utility function to handle Exec/Console Command for scrubbing to a specific time */
-	bool HandleDemoScrubCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
+	UE_API bool HandleDemoScrubCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
 
 	/** Utility function to handle Exec/Console Command for pausing and unpausing a replay */
-	bool HandleDemoPauseCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
+	UE_API bool HandleDemoPauseCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
 
 	/** Utility function to handle Exec/Console Command for setting the speed of a replay */
-	bool HandleDemoSpeedCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
+	UE_API bool HandleDemoSpeedCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
 
 	/** Utility function to handle Exec/Console Command for requesting a replay checkpoint */
-	bool HandleDemoCheckpointCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
+	UE_API bool HandleDemoCheckpointCommand(const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld);
 
 public:
 
 	// Destroys the current demo net driver
-	void DestroyDemoNetDriver();
+	UE_API void DestroyDemoNetDriver();
 
 	// Remove internal references to pending demo net driver when starting a replay, but do not destroy it
-	void ClearDemoNetDriver();
+	UE_API void ClearDemoNetDriver();
 
 	// Remove all internal references to this net driver, but do not destroy it. Called by the engine when destroying the driver.
-	void ClearNetDriver(UNetDriver* Driver);
+	UE_API void ClearNetDriver(UNetDriver* Driver);
 
 	/** Returns true if we are currently playing a replay */
-	bool IsPlayingReplay() const;
+	UE_API bool IsPlayingReplay() const;
 
 	/** Returns true if we are currently recording a replay */
-	bool IsRecordingReplay() const;
+	UE_API bool IsRecordingReplay() const;
 
 	// Start listening for connections.
-	bool Listen( FURL& InURL );
+	UE_API bool Listen( FURL& InURL );
 
 	/** @return true if the world is in the paused state */
-	bool IsPaused() const;
+	UE_API bool IsPaused() const;
 
 	/** @return true if the camera is in a moveable state (taking pausedness into account) */
-	bool IsCameraMoveable() const;
+	UE_API bool IsCameraMoveable() const;
 
 	/**
 	 * Wrapper for DestroyActor() that should be called in the editor.
 	 *
 	 * @param	bShouldModifyLevel		If true, Modify() the level before removing the actor.
 	 */
-	bool EditorDestroyActor( AActor* Actor, bool bShouldModifyLevel );
+	UE_API bool EditorDestroyActor( AActor* Actor, bool bShouldModifyLevel );
 
 	/**
 	 * Removes the actor from its level's actor list and generally cleans up the engine's internal state.
@@ -3558,7 +3560,7 @@ public:
 	 * @param	bShouldModifyLevel		[opt] If true, Modify() the level before removing the actor.  Default is true.
 	 * @return							true if destroyed or already marked for destruction, false if actor couldn't be destroyed.
 	 */
-	bool DestroyActor( AActor* Actor, bool bNetForce=false, bool bShouldModifyLevel=true );
+	UE_API bool DestroyActor( AActor* Actor, bool bNetForce=false, bool bShouldModifyLevel=true );
 
 	/**
 	 * Removes the passed in actor from the actor lists. Please note that the code actually doesn't physically remove the
@@ -3567,7 +3569,7 @@ public:
 	 * @param	Actor					Actor to remove.
 	 * @param	bShouldModifyLevel		If true, Modify() the level before removing the actor if in the editor.
 	 */
-	void RemoveActor( AActor* Actor, bool bShouldModifyLevel ) const;
+	UE_API void RemoveActor( AActor* Actor, bool bShouldModifyLevel ) const;
 
 	/**
 	 * Spawn Actors with given transform and SpawnParameters
@@ -3579,7 +3581,7 @@ public:
 	 *
 	 * @return	Actor that just spawned
 	 */
-	AActor* SpawnActor( UClass* InClass, FVector const* Location=NULL, FRotator const* Rotation=NULL, const FActorSpawnParameters& SpawnParameters = FActorSpawnParameters() );
+	UE_API AActor* SpawnActor( UClass* InClass, FVector const* Location=NULL, FRotator const* Rotation=NULL, const FActorSpawnParameters& SpawnParameters = FActorSpawnParameters() );
 	/**
 	 * Spawn Actors with given transform and SpawnParameters
 	 * 
@@ -3589,7 +3591,7 @@ public:
 	 *
 	 * @return	Actor that just spawned
 	 */
-	AActor* SpawnActor( UClass* Class, FTransform const* Transform, const FActorSpawnParameters& SpawnParameters = FActorSpawnParameters());
+	UE_API AActor* SpawnActor( UClass* Class, FTransform const* Transform, const FActorSpawnParameters& SpawnParameters = FActorSpawnParameters());
 
 	/**
 	 * Spawn Actors with given absolute transform (override root component transform) and SpawnParameters
@@ -3600,7 +3602,7 @@ public:
 	 *
 	 * @return	Actor that just spawned
 	 */
-	AActor* SpawnActorAbsolute( UClass* Class, FTransform const& AbsoluteTransform, const FActorSpawnParameters& SpawnParameters = FActorSpawnParameters());
+	UE_API AActor* SpawnActorAbsolute( UClass* Class, FTransform const& AbsoluteTransform, const FActorSpawnParameters& SpawnParameters = FActorSpawnParameters());
 
 	/** Templated version of SpawnActor that allows you to specify a class type via the template type */
 	template< class T >
@@ -3721,10 +3723,10 @@ public:
 	AGameStateBase* GetGameState() const { return GameState; }
 
 	/** Sets the current GameState instance on this world and the game state's level collection. */
-	void SetGameState(AGameStateBase* NewGameState);
+	UE_API void SetGameState(AGameStateBase* NewGameState);
 
 	/** Copies GameState properties from the GameMode. */
-	void CopyGameState(AGameModeBase* FromGameMode, AGameStateBase* FromGameState);
+	UE_API void CopyGameState(AGameModeBase* FromGameMode, AGameStateBase* FromGameState);
 
 	DECLARE_EVENT_OneParam(UWorld, FOnGameStateSetEvent, AGameStateBase*);
 	/** Called whenever the gamestate is set on the world. */
@@ -3732,7 +3734,7 @@ public:
 
 
 	/** Spawns a Brush Actor in the World */
-	ABrush*	SpawnBrush();
+	UE_API ABrush*	SpawnBrush();
 
 	/** 
 	 * Spawns a PlayerController and binds it to the passed in Player with the specified RemoteRole and options
@@ -3745,46 +3747,46 @@ public:
 	 * @param InNetPlayerIndex (optional) - the NetPlayerIndex to set on the PlayerController
 	 * @return the PlayerController that was spawned (may fail and return NULL)
 	 */
-	APlayerController* SpawnPlayActor(class UPlayer* Player, ENetRole RemoteRole, const FURL& InURL, const FUniqueNetIdRepl& UniqueId, FString& Error, uint8 InNetPlayerIndex = 0);
+	UE_API APlayerController* SpawnPlayActor(class UPlayer* Player, ENetRole RemoteRole, const FURL& InURL, const FUniqueNetIdRepl& UniqueId, FString& Error, uint8 InNetPlayerIndex = 0);
 	
 	/**
 	 * Try to find an acceptable non-colliding location to place TestActor as close to possible to PlaceLocation. Expects PlaceLocation to be a valid location inside the level.
 	 * Returns true if a location without blocking collision is found, in which case PlaceLocation is overwritten with the new clear location.
 	 * Returns false if no suitable location could be found, in which case PlaceLocation is unmodified.
 	 */
-	bool FindTeleportSpot( const AActor* TestActor, FVector& PlaceLocation, FRotator PlaceRotation );
+	UE_API bool FindTeleportSpot( const AActor* TestActor, FVector& PlaceLocation, FRotator PlaceRotation );
 
 	/** @Return true if Actor would encroach at TestLocation on something that blocks it.  Returns a ProposedAdjustment that might result in an unblocked TestLocation. */
-	bool EncroachingBlockingGeometry( const AActor* TestActor, FVector TestLocation, FRotator TestRotation, FVector* ProposedAdjustment = NULL );
+	UE_API bool EncroachingBlockingGeometry( const AActor* TestActor, FVector TestLocation, FRotator TestRotation, FVector* ProposedAdjustment = NULL );
 
 	/** Begin physics simulation */ 
-	void StartPhysicsSim();
+	UE_API void StartPhysicsSim();
 
 	/** Waits for the physics scene to be done processing */
-	void FinishPhysicsSim();
+	UE_API void FinishPhysicsSim();
 
 	/** Spawns GameMode for the level. */
-	bool SetGameMode(const FURL& InURL);
+	UE_API bool SetGameMode(const FURL& InURL);
 
 	/** 
 	 * Initializes all actors and prepares them to start gameplay
 	 * @param InURL commandline URL
 	 * @param bResetTime (optional) whether the WorldSettings's TimeSeconds should be reset to zero
 	 */
-	void InitializeActorsForPlay(const FURL& InURL, bool bResetTime = true, FRegisterComponentContext* Context = nullptr);
+	UE_API void InitializeActorsForPlay(const FURL& InURL, bool bResetTime = true, FRegisterComponentContext* Context = nullptr);
 
 	/** 
 	 * Mark a world that was initialized for play as starting to tear down in preparation for cleanup.
 	 * This will block the creation of new gameplay objects.
 	 */
-	void BeginTearingDown();
+	UE_API void BeginTearingDown();
 
 	/**
 	 * Start gameplay. This will cause the game mode to transition to the correct state and call BeginPlay on all actors.
 	 * If this is called on a world with no game mode, it will execute world callbacks but will not set BegunPlay to true.
 	 * On networked clients, actor BeginPlay and SetBegunPlay are called from the game state replication.
 	 */
-	void BeginPlay();
+	UE_API void BeginPlay();
 
 	/**
 	 * Tries to stop gameplay by sending EndPlay to all actors in the world.
@@ -3792,7 +3794,7 @@ public:
 	 * @param EndPlayReason The reason that play is ending
 	 * @return true if this actually stopped play (BegunPlay will return false)
 	 */
-	bool EndPlay(EEndPlayReason::Type EndPlayReason);
+	UE_API bool EndPlay(EEndPlayReason::Type EndPlayReason);
 
 	/** 
 	 * Looks for a PlayerController that was being swapped by the given NetConnection and, if found, destroys it
@@ -3800,32 +3802,32 @@ public:
 	 * @param Connection - the connection that performed the swap
 	 * @return whether a PC waiting for a swap was found
 	 */
-	bool DestroySwappedPC(UNetConnection* Connection);
+	UE_API bool DestroySwappedPC(UNetConnection* Connection);
 
 	//~ Begin FNetworkNotify Interface
-	virtual EAcceptConnection::Type NotifyAcceptingConnection() override;
-	virtual void NotifyAcceptedConnection( class UNetConnection* Connection ) override;
-	virtual bool NotifyAcceptingChannel( class UChannel* Channel ) override;
-	virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, class FInBunch& Bunch) override;
+	UE_API virtual EAcceptConnection::Type NotifyAcceptingConnection() override;
+	UE_API virtual void NotifyAcceptedConnection( class UNetConnection* Connection ) override;
+	UE_API virtual bool NotifyAcceptingChannel( class UChannel* Channel ) override;
+	UE_API virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, class FInBunch& Bunch) override;
 	//~ End FNetworkNotify Interface
 
 	/**
 	 * Log error and close connection for prelogin failures.
 	 */
-	bool PreLoginCheckError(UNetConnection* Connection, const FString& ErrorMsg);
+	UE_API bool PreLoginCheckError(UNetConnection* Connection, const FString& ErrorMsg);
 
 	/**
 	 * Check GameMode PreLogin results and welcome player if needed.
 	 */
-	void PreLoginComplete(const FString& ErrorMsg, TWeakObjectPtr<UNetConnection> WeakConnection);
+	UE_API void PreLoginComplete(const FString& ErrorMsg, TWeakObjectPtr<UNetConnection> WeakConnection);
 
 	/**
 	 * Check GameMode PreLogin results for split screen player joins.
 	 */
-	void PreLoginCompleteSplit(const FString& ErrorMsg, TWeakObjectPtr<UNetConnection> WeakConnection, FUniqueNetIdRepl SplitRequestUniqueIdRepl, FString SplitRequestURL);
+	UE_API void PreLoginCompleteSplit(const FString& ErrorMsg, TWeakObjectPtr<UNetConnection> WeakConnection, FUniqueNetIdRepl SplitRequestUniqueIdRepl, FString SplitRequestURL);
 
 	/** Welcome a new player joining this server. */
-	void WelcomePlayer(UNetConnection* Connection);
+	UE_API void WelcomePlayer(UNetConnection* Connection);
 
 	/**
 	 * Used to get a net driver object.
@@ -3852,19 +3854,19 @@ public:
 private:
 
 	/** Private version without inlining that does *not* check Dedicated server build flags (which should already have been done). */
-	ENetMode InternalGetNetMode() const;
+	UE_API ENetMode InternalGetNetMode() const;
 
 	/** Attempts to derive the net mode from URL */
-	ENetMode AttemptDeriveFromURL() const;
+	UE_API ENetMode AttemptDeriveFromURL() const;
 
-	APhysicsVolume* InternalGetDefaultPhysicsVolume() const;
+	UE_API APhysicsVolume* InternalGetDefaultPhysicsVolume() const;
 
 	/** Updates world's required streaming levels */
-	void InternalUpdateStreamingState();
+	UE_API void InternalUpdateStreamingState();
 
 #if WITH_STATE_STREAM
 	/** Returns state stream based on Id */
-	void* InternalGetStateStream(uint32 Id);
+	UE_API void* InternalGetStateStream(uint32 Id);
 #endif
 
 #if WITH_EDITOR
@@ -3896,12 +3898,12 @@ public:
 	/**
 	 * Returns true if the game net driver exists and is a client and the demo net driver exists and is a server.
 	 */
-	bool IsRecordingClientReplay() const;
+	UE_API bool IsRecordingClientReplay() const;
 
 	/**
 	* Returns true if the demo net driver exists and is playing a client recorded replay.
 	*/
-	bool IsPlayingClientReplay() const;
+	UE_API bool IsPlayingClientReplay() const;
 
 	/**
 	 * Sets the number of frames to delay Streaming Volume updating, 
@@ -3916,17 +3918,17 @@ public:
 	 * Transfers the set of Kismet / Blueprint objects being debugged to the new world that are not already present, and updates blueprints accordingly
 	 * @param	NewWorld	The new world to find equivalent objects in
 	 */
-	void TransferBlueprintDebugReferences(UWorld* NewWorld);
+	UE_API void TransferBlueprintDebugReferences(UWorld* NewWorld);
 
 	/**
 	 * Notifies the world of a blueprint debugging reference
 	 * @param	Blueprint	The blueprint the reference is for
 	 * @param	DebugObject The associated debugging object (may be NULL)
 	 */
-	void NotifyOfBlueprintDebuggingAssociation(class UBlueprint* Blueprint, UObject* DebugObject);
+	UE_API void NotifyOfBlueprintDebuggingAssociation(class UBlueprint* Blueprint, UObject* DebugObject);
 
 	/** Broadcasts that the number of levels has changed. */
-	void BroadcastLevelsChanged();
+	UE_API void BroadcastLevelsChanged();
 
 	/** Returns the LevelsChangedEvent member. */
 	FOnLevelsChangedEvent& OnLevelsChanged() { return LevelsChangedEvent; }
@@ -3935,10 +3937,10 @@ public:
 	FOnAllLevelsChangedEvent& OnAllLevelsChanged() { return AllLevelsChangedEvent; }
 
 	/** Returns the actor count. */
-	int32 GetProgressDenominator() const;
+	UE_API int32 GetProgressDenominator() const;
 	
 	/** Returns the actor count. */
-	int32 GetActorCount() const;
+	UE_API int32 GetActorCount() const;
 	
 public:
 
@@ -3951,14 +3953,14 @@ public:
 	 * @param	OutInteriorSettings		[out] Upon return, the interior settings for a camera at ViewLocation.
 	 * @return							If the settings came from an audio volume, the audio volume object is returned.
 	 */
-	class AAudioVolume* GetAudioSettings( const FVector& ViewLocation, struct FReverbSettings* OutReverbSettings, struct FInteriorSettings* OutInteriorSettings ) const;
+	UE_API class AAudioVolume* GetAudioSettings( const FVector& ViewLocation, struct FReverbSettings* OutReverbSettings, struct FInteriorSettings* OutInteriorSettings ) const;
 
-	void SetAudioDevice(const FAudioDeviceHandle& InHandle);
+	UE_API void SetAudioDevice(const FAudioDeviceHandle& InHandle);
 
 	/**
 	 * Get the audio device used by this world.
 	 */
-	FAudioDeviceHandle GetAudioDevice() const;
+	UE_API FAudioDeviceHandle GetAudioDevice() const;
 
 	/**
 	* Returns the audio device associated with this world.
@@ -3966,38 +3968,38 @@ public:
 	*
 	* @return Audio device to use with this world.
 	*/
-	class FAudioDevice* GetAudioDeviceRaw() const;
+	UE_API class FAudioDevice* GetAudioDeviceRaw() const;
 
 	/** Return the URL of this level on the local machine. */
-	FString GetLocalURL() const;
+	UE_API FString GetLocalURL() const;
 
 	/** Returns whether script is executing within the editor. */
-	bool IsPlayInEditor() const;
+	UE_API bool IsPlayInEditor() const;
 
 	/** Returns whether script is executing within a preview window */
-	bool IsPlayInPreview() const;
+	UE_API bool IsPlayInPreview() const;
 
 	/** Returns whether script is executing within a mobile preview window */
-	bool IsPlayInMobilePreview() const;
+	UE_API bool IsPlayInMobilePreview() const;
 
 	/** Returns whether script is executing within a vulkan preview window */
-	bool IsPlayInVulkanPreview() const;
+	UE_API bool IsPlayInVulkanPreview() const;
 
 	/** Returns true if this world is any kind of game world (including PIE worlds) */
-	bool IsGameWorld() const;
+	UE_API bool IsGameWorld() const;
 
 	/** Returns true if this world is any kind of editor world (including editor preview worlds) */
-	bool IsEditorWorld() const;
+	UE_API bool IsEditorWorld() const;
 
 	/** Returns true if this world is a preview game world (editor or game) */
-	bool IsPreviewWorld() const;
+	UE_API bool IsPreviewWorld() const;
 
 	/** Returns true if this world should look at game hidden flags instead of editor hidden flags for the purposes of rendering */
-	bool UsesGameHiddenFlags() const;
+	UE_API bool UsesGameHiddenFlags() const;
 
 	// Return the URL of this level, which may possibly
 	// exist on a remote machine.
-	FString GetAddressURL() const;
+	UE_API FString GetAddressURL() const;
 
 	/**
 	 * Called after GWorld has been set. Used to load, but not associate, all
@@ -4006,23 +4008,23 @@ public:
 	 *
 	 * @param bForce	If true, load the levels even is a commandlet
 	 */
-	void LoadSecondaryLevels(bool bForce = false, TSet<FName>* PackageNamesToSkip = nullptr);
+	UE_API void LoadSecondaryLevels(bool bForce = false, TSet<FName>* PackageNamesToSkip = nullptr);
 
 	/** Utility for returning the ULevelStreaming object for a particular sub-level, specified by package name */
-	ULevelStreaming* GetLevelStreamingForPackageName(FName PackageName);
+	UE_API ULevelStreaming* GetLevelStreamingForPackageName(FName PackageName);
 
 #if WITH_EDITOR
 	/** 
 	 * Called when level property has changed
 	 * It refreshes any streaming stuff
 	 */
-	void RefreshStreamingLevels();
+	UE_API void RefreshStreamingLevels();
 
 	/**
 	 * Called when a specific set of streaming levels need to be refreshed
 	 * @param LevelsToRefresh A TArray<ULevelStreaming*> containing pointers to the levels to refresh
 	 */
-	void RefreshStreamingLevels( const TArray<class ULevelStreaming*>& InLevelsToRefresh );
+	UE_API void RefreshStreamingLevels( const TArray<class ULevelStreaming*>& InLevelsToRefresh );
 		
 private:
 	bool bIsRefreshingStreamingLevels;
@@ -4031,7 +4033,7 @@ public:
 
 	bool IsRefreshingStreamingLevels() const { return bIsRefreshingStreamingLevels; }
 
-	void IssueEditorLoadWarnings();
+	UE_API void IssueEditorLoadWarnings();
 
 #endif
 
@@ -4043,7 +4045,7 @@ public:
 	 * @param bAbsolute whether we are using relative or absolute travel
 	 * @param bShouldSkipGameNotify whether to notify the clients/game or not
 	 */
-	bool ServerTravel(const FString& InURL, bool bAbsolute = false, bool bShouldSkipGameNotify = false);
+	UE_API bool ServerTravel(const FString& InURL, bool bAbsolute = false, bool bShouldSkipGameNotify = false);
 
 	/** seamlessly travels to the given URL by first loading the entry level in the background,
 	 * switching to it, and then loading the specified level. Does not disrupt network communication or disconnect clients.
@@ -4055,10 +4057,10 @@ public:
 	 * @param URL - the URL to travel to; must be on the same server as the current URL
 	 * @param bAbsolute (opt) - if true, URL is absolute, otherwise relative
 	 */
-	void SeamlessTravel(const FString& InURL, bool bAbsolute = false);
+	UE_API void SeamlessTravel(const FString& InURL, bool bAbsolute = false);
 
 	/** @return whether we're currently in a seamless transition */
-	bool IsInSeamlessTravel() const;
+	UE_API bool IsInSeamlessTravel() const;
 
 	/** this function allows pausing the seamless travel in the middle,
 	 * right before it starts loading the destination (i.e. while in the transition level)
@@ -4066,42 +4068,42 @@ public:
 	 * this function has no effect if we have already started loading the destination (you will get a log warning if this is the case)
 	 * @param bNowPaused - whether the transition should now be paused
 	 */
-	void SetSeamlessTravelMidpointPause(bool bNowPaused);
+	UE_API void SetSeamlessTravelMidpointPause(bool bNowPaused);
 
 	/** @return the current detail mode, like EDetailMode but can be outside of the range */
-	int32 GetDetailMode() const;
+	UE_API int32 GetDetailMode() const;
 
 	/** asynchronously loads the given levels in preparation for a streaming map transition.
 	 * This codepath is designed for worlds that heavily use level streaming and GameModes where the game state should
 	 * be preserved through a transition.
 	 * @param LevelNames the names of the level packages to load. LevelNames[0] will be the new persistent (primary) level
 	 */
-	void PrepareMapChange(const TArray<FName>& LevelNames);
+	UE_API void PrepareMapChange(const TArray<FName>& LevelNames);
 
 	/** @return true if there's a map change currently in progress */
-	bool IsPreparingMapChange() const;
+	UE_API bool IsPreparingMapChange() const;
 
 	/** @return true if there is a map change being prepared, returns whether that change is ready to be committed, otherwise false */
-	bool IsMapChangeReady() const;
+	UE_API bool IsMapChangeReady() const;
 
 	/** cancels pending map change (@note: we can't cancel pending async loads, so this won't immediately free the memory) */
-	void CancelPendingMapChange();
+	UE_API void CancelPendingMapChange();
 
 	/** actually performs the map transition prepared by PrepareMapChange()
 	 * it happens in the next tick to avoid GC issues
 	 * if a map change is being prepared but isn't ready yet, the transition code will block until it is
 	 * wait until IsMapChangeReady() returns true if this is undesired behavior
 	 */
-	void CommitMapChange();
+	UE_API void CommitMapChange();
 
 	/**
 	 * Sets NumLightingUnbuiltObjects to the specified value.  Marks the worldsettings package dirty if the value changed.
 	 * @param	InNumLightingUnbuiltObjects			The new value.
 	 */
-	void SetMapNeedsLightingFullyRebuilt(int32 InNumLightingUnbuiltObjects, int32 InNumUnbuiltReflectionCaptures);
+	UE_API void SetMapNeedsLightingFullyRebuilt(int32 InNumLightingUnbuiltObjects, int32 InNumUnbuiltReflectionCaptures);
 
 	/** Returns TimerManager instance for this world. */
-	FTimerManager& GetTimerManager() const;
+	UE_API FTimerManager& GetTimerManager() const;
 
 	/**
 	 * Returns LatentActionManager instance, preferring the one allocated by the game instance if a game instance is associated with this.
@@ -4110,7 +4112,7 @@ public:
  	 * to not worry about replacing features from GameInstance. Alternatively we could mandate that they implement a game instance
 	 * for their scene.
 	 */
-	FLatentActionManager& GetLatentActionManager();
+	UE_API FLatentActionManager& GetLatentActionManager();
 
 	/**
 	 * Get a Subsystem of specified type
@@ -4223,66 +4225,66 @@ public:
 	}
 
 	/** Retrieves information whether all navigation with this world has been rebuilt */
-	bool IsNavigationRebuilt() const;
+	UE_API bool IsNavigationRebuilt() const;
 
 	/** Request to translate world origin to specified position on next tick */
-	void RequestNewWorldOrigin(FIntVector InNewOriginLocation);
+	UE_API void RequestNewWorldOrigin(FIntVector InNewOriginLocation);
 	
 	/** Translate world origin to specified position  */
-	bool SetNewWorldOrigin(FIntVector InNewOriginLocation);
+	UE_API bool SetNewWorldOrigin(FIntVector InNewOriginLocation);
 
 	/** Sets world origin at specified position and stream-in all relevant levels */
-	void NavigateTo(FIntVector InLocation);
+	UE_API void NavigateTo(FIntVector InLocation);
 
 	/** Updates all physics constraint actor joint locations.  */
-	void UpdateConstraintActors();
+	UE_API void UpdateConstraintActors();
 
 	/** Gets all LightMaps and ShadowMaps associated with this world. Specify the level or leave null for persistent */
-	void GetLightMapsAndShadowMaps(ULevel* Level, TArray<UTexture2D*>& OutLightMapsAndShadowMaps, bool bForceLazyLoad = true);
+	UE_API void GetLightMapsAndShadowMaps(ULevel* Level, TArray<UTexture2D*>& OutLightMapsAndShadowMaps, bool bForceLazyLoad = true);
 
 public:
 	/** Rename this world such that it has the prefix on names for the given PIE Instance ID */
-	void RenameToPIEWorld(int32 PIEInstanceID);
+	UE_API void RenameToPIEWorld(int32 PIEInstanceID);
 
 	/** Given a level script actor, modify the string such that it points to the correct instance of the object. For replays. */
-	bool RemapCompiledScriptActor(FString& Str) const;
+	UE_API bool RemapCompiledScriptActor(FString& Str) const;
 
 	/** Returns true if world package is instanced. */
-	bool IsInstanced() const;
+	UE_API bool IsInstanced() const;
 
 	/** 
 	 * If World Package is instanced return a mapping that can be used to fixup SoftObjectPaths for this world 
 	 *
 	 * returns true if world package is instanced and needs remapping.
 	 */
-	bool GetSoftObjectPathMapping(FString& OutSourceWorldPath, FString& OutRemappedWorldPath) const;
+	UE_API bool GetSoftObjectPathMapping(FString& OutSourceWorldPath, FString& OutRemappedWorldPath) const;
 
 	/** Given a PackageName and a PIE Instance ID return the name of that Package when being run as a PIE world */
-	static FString ConvertToPIEPackageName(const FString& PackageName, int32 PIEInstanceID);
+	static UE_API FString ConvertToPIEPackageName(const FString& PackageName, int32 PIEInstanceID);
 
 	/** Given a PackageName and a prefix type, get back to the original package name (i.e. the saved map name) */
-	static FString StripPIEPrefixFromPackageName(const FString& PackageName, const FString& Prefix);
+	static UE_API FString StripPIEPrefixFromPackageName(const FString& PackageName, const FString& Prefix);
 
 	/** Return the prefix for PIE packages given a PIE Instance ID */
-	static FString BuildPIEPackagePrefix(int32 PIEInstanceID);
+	static UE_API FString BuildPIEPackagePrefix(int32 PIEInstanceID);
 
 	/** Duplicate the editor world to create the PIE world. */
-	static UWorld* GetDuplicatedWorldForPIE(UWorld* InWorld, UPackage* InPIEackage, int32 PIEInstanceID);
+	static UE_API UWorld* GetDuplicatedWorldForPIE(UWorld* InWorld, UPackage* InPIEackage, int32 PIEInstanceID);
 
 	/** Given a loaded editor UWorld, duplicate it for play in editor purposes with OwningWorld as the world with the persistent level. */
-	static UWorld* DuplicateWorldForPIE(const FString& PackageName, UWorld* OwningWorld);
+	static UE_API UWorld* DuplicateWorldForPIE(const FString& PackageName, UWorld* OwningWorld);
 
 	/** Given a string, return that string with any PIE prefix removed. Optionally returns the PIE Instance ID. */
-	static FString RemovePIEPrefix(const FString &Source, int32* OutPIEInstanceID = nullptr);
+	static UE_API FString RemovePIEPrefix(const FString &Source, int32* OutPIEInstanceID = nullptr);
 
 	/** Given a package, locate the UWorld contained within if one exists */
-	static UWorld* FindWorldInPackage(UPackage* Package);
+	static UE_API UWorld* FindWorldInPackage(UPackage* Package);
 
 	/** Given a package, return if package contains a UWorld or an external world object */
-	static bool IsWorldOrWorldExternalPackage(UPackage* Package);
+	static UE_API bool IsWorldOrWorldExternalPackage(UPackage* Package);
 
 	/** If the specified package contains a redirector to a UWorld, that UWorld is returned. Otherwise, nullptr is returned. */
-	static UWorld* FollowWorldRedirectorInPackage(UPackage* Package, UObjectRedirector** OptionalOutRedirector = nullptr);
+	static UE_API UWorld* FollowWorldRedirectorInPackage(UPackage* Package, UObjectRedirector** OptionalOutRedirector = nullptr);
 
 	FORCEINLINE FWorldPSCPool& GetPSCPool() { return PSCPool; }
 
@@ -4299,7 +4301,7 @@ public:
 extern ENGINE_API class UWorldProxy GWorld;
 
 /** World delegates */
-class ENGINE_API FWorldDelegates
+class FWorldDelegates
 {
 public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldInitializationEvent, UWorld* /*World*/, const UWorld::InitializationValues /*IVS*/);
@@ -4331,138 +4333,138 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldGetAssetTags, const UWorld*, TArray<UObject::FAssetRegistryTag>&);
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnWorldTickStart, UWorld*, ELevelTick, float);
-	static FOnWorldTickStart OnWorldTickStart;
+	static UE_API FOnWorldTickStart OnWorldTickStart;
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnWorldTickEnd, UWorld*, ELevelTick, float);
-	static FOnWorldTickEnd OnWorldTickEnd;
+	static UE_API FOnWorldTickEnd OnWorldTickEnd;
 
 	// Delegate called before actors are ticked for each world. Delta seconds is already dilated and clamped.
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnWorldPreActorTick, UWorld* /*World*/, ELevelTick/**Tick Type*/, float/**Delta Seconds*/);
-	static FOnWorldPreActorTick OnWorldPreActorTick;
+	static UE_API FOnWorldPreActorTick OnWorldPreActorTick;
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnWorldPostActorTick, UWorld* /*World*/, ELevelTick/**Tick Type*/, float/**Delta Seconds*/);
-	static FOnWorldPostActorTick OnWorldPostActorTick;
+	static UE_API FOnWorldPostActorTick OnWorldPostActorTick;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldPreSendAllEndOfFrameUpdates, UWorld* /*World*/);
-	static FOnWorldPreSendAllEndOfFrameUpdates OnWorldPreSendAllEndOfFrameUpdates;
+	static UE_API FOnWorldPreSendAllEndOfFrameUpdates OnWorldPreSendAllEndOfFrameUpdates;
 
 	// Callback for world creation
-	static FWorldEvent OnPostWorldCreation;
+	static UE_API FWorldEvent OnPostWorldCreation;
 	
 	// Callback for world initialization (pre)
-	static FWorldInitializationEvent OnPreWorldInitialization;
+	static UE_API FWorldInitializationEvent OnPreWorldInitialization;
 	
 	// Callback for world initialization (post)
-	static FWorldInitializationEvent OnPostWorldInitialization;
+	static UE_API FWorldInitializationEvent OnPostWorldInitialization;
 
 #if WITH_EDITOR
 	// Callback for world rename event (pre)
-	static FWorldPreRenameEvent OnPreWorldRename;
+	static UE_API FWorldPreRenameEvent OnPreWorldRename;
 
 	// Callback for world rename event (post)
-	static FWorldPostRenameEvent OnPostWorldRename;
+	static UE_API FWorldPostRenameEvent OnPostWorldRename;
 
-	static FWorldCurrentLevelChangedEvent OnCurrentLevelChanged;
+	static UE_API FWorldCurrentLevelChangedEvent OnCurrentLevelChanged;
 
 	// PIE has started
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldPIEStarted, UGameInstance*);
-	static FOnWorldPIEStarted OnPIEStarted;
+	static UE_API FOnWorldPIEStarted OnPIEStarted;
 
 	// PIE is ready
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldPIEReady, UGameInstance*);
-	static FOnWorldPIEStarted OnPIEReady;
+	static UE_API FOnWorldPIEStarted OnPIEReady;
 
 	// PIE map is created
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldPIEMapCreated, UGameInstance*);
-	static FOnWorldPIEMapCreated OnPIEMapCreated;
+	static UE_API FOnWorldPIEMapCreated OnPIEMapCreated;
 
 	// PIE map is created
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldPIEMapReady, UGameInstance*);
-	static FOnWorldPIEMapReady OnPIEMapReady;
+	static UE_API FOnWorldPIEMapReady OnPIEMapReady;
 
 	// PIE has ended
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWorldPIEEnded, UGameInstance*);
-	static FOnWorldPIEEnded OnPIEEnded;
+	static UE_API FOnWorldPIEEnded OnPIEEnded;
 
 	// Callback to add references when Serialize is called during SavePackage
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldCollectSaveReferencesEvent, UWorld*, FArchive&);
-	static FWorldCollectSaveReferencesEvent OnCollectSaveReferences;
+	static UE_API FWorldCollectSaveReferencesEvent OnCollectSaveReferences;
 #endif // WITH_EDITOR
 
 	// Post duplication event.
-	static FWorldPostDuplicateEvent OnPostDuplicate;
+	static UE_API FWorldPostDuplicateEvent OnPostDuplicate;
 
 	// Callback for world cleanup start
-	static FWorldCleanupEvent OnWorldCleanup;
+	static UE_API FWorldCleanupEvent OnWorldCleanup;
 
 	// Callback for world cleanup end
-	static FWorldCleanupEvent OnPostWorldCleanup;
+	static UE_API FWorldCleanupEvent OnPostWorldCleanup;
 
 	// Callback for world destruction (only called for initialized worlds)
-	static FWorldEvent OnPreWorldFinishDestroy;
+	static UE_API FWorldEvent OnPreWorldFinishDestroy;
 
 	// Sent when a ULevel is added to the world via UWorld::AddToWorld
-	static FOnLevelChanged			LevelAddedToWorld;
+	static UE_API FOnLevelChanged			LevelAddedToWorld;
 
 	// Sent before a ULevel is removed from the world via UWorld::RemoveFromWorld or 
 	// LoadMap (a NULL object means the LoadMap case, because all levels will be 
 	// removed from the world without a RemoveFromWorld call for each)
-	static FOnLevelChanged			PreLevelRemovedFromWorld;
+	static UE_API FOnLevelChanged			PreLevelRemovedFromWorld;
 
 	// Sent when a ULevel is removed from the world via UWorld::RemoveFromWorld or 
 	// LoadMap (a NULL object means the LoadMap case, because all levels will be 
 	// removed from the world without a RemoveFromWorld call for each)
-	static FOnLevelChanged			LevelRemovedFromWorld;
+	static UE_API FOnLevelChanged			LevelRemovedFromWorld;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FLevelComponentsEvent, UWorld*, ULevel*);
 
 	/** Sent when level components are all unregistered (ULevel::ClearLevelComponents). */
-	static FLevelComponentsEvent	LevelComponentsCleared;
+	static UE_API FLevelComponentsEvent	LevelComponentsCleared;
 
 	/** Sent when level components are all updated (ULevel::UpdateLevelComponents). */
-	static FLevelComponentsEvent	LevelComponentsUpdated;
+	static UE_API FLevelComponentsEvent	LevelComponentsUpdated;
 
 	// Called after offset was applied to a level
 	DECLARE_MULTICAST_DELEGATE_FourParams(FLevelOffsetEvent, ULevel*,  UWorld*, const FVector&, bool);
-	static FLevelOffsetEvent		PostApplyLevelOffset;
+	static UE_API FLevelOffsetEvent		PostApplyLevelOffset;
 
 	// Called after transform is applied to level
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FLevelTransformEvent, ULevel*, const FTransform&);
-	static FLevelTransformEvent		PostApplyLevelTransform;
+	static UE_API FLevelTransformEvent		PostApplyLevelTransform;
 
 	// called by UWorld::GetAssetRegistryTags()
-	static FWorldGetAssetTagsWithContext GetAssetTagsWithContext;
+	static UE_API FWorldGetAssetTagsWithContext GetAssetTagsWithContext;
 	UE_DEPRECATED(5.4, "Subscribe to GetAssetTagsWithContext instead")
-	static FWorldGetAssetTags GetAssetTags;
+	static UE_API FWorldGetAssetTags GetAssetTags;
 
 #if WITH_EDITOR
 	// Delegate called when levelscript actions need refreshing
 	DECLARE_MULTICAST_DELEGATE_OneParam(FRefreshLevelScriptActionsEvent, UWorld*);
 
 	// Called when changes in the levels require blueprint actions to be refreshed.
-	static FRefreshLevelScriptActionsEvent RefreshLevelScriptActions;
+	static UE_API FRefreshLevelScriptActionsEvent RefreshLevelScriptActions;
 #endif
 	
 	// Global Callback after actors have been initialized (on any world)
-	static UWorld::FOnWorldInitializedActors OnWorldInitializedActors;
+	static UE_API UWorld::FOnWorldInitializedActors OnWorldInitializedActors;
 
 	// Global Callback when an initialized world begins to tear down before cleanup
-	static FWorldEvent OnWorldBeginTearDown;
+	static UE_API FWorldEvent OnWorldBeginTearDown;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSeamlessTravelStart, UWorld*, const FString&);
-	static FOnSeamlessTravelStart OnSeamlessTravelStart;
+	static UE_API FOnSeamlessTravelStart OnSeamlessTravelStart;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSeamlessTravelTransition, UWorld*);
-	static FOnSeamlessTravelTransition OnSeamlessTravelTransition;
+	static UE_API FOnSeamlessTravelTransition OnSeamlessTravelTransition;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNetDriverCreated, UWorld*, UNetDriver*);
-	static FOnNetDriverCreated OnNetDriverCreated;
+	static UE_API FOnNetDriverCreated OnNetDriverCreated;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCopyWorldData, UWorld*, UWorld*);
-	static FOnCopyWorldData OnCopyWorldData;
+	static UE_API FOnCopyWorldData OnCopyWorldData;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FGameInstanceEvent, UGameInstance* /*GameInstance*/);
-	static FGameInstanceEvent OnStartGameInstance;
+	static UE_API FGameInstanceEvent OnStartGameInstance;
 
 private:
 	FWorldDelegates() {}
@@ -4596,3 +4598,5 @@ FORCEINLINE_DEBUGGABLE bool UWorld::IsNetMode(ENetMode Mode) const
 UE_DEPRECATED(5.0, "Please use LexToString(EWorldType::Type Type) instead")
 FString ENGINE_API ToString(EWorldType::Type Type);
 FString ENGINE_API ToString(ENetMode NetMode);
+
+#undef UE_API

@@ -13,35 +13,37 @@
 
 #include "SoundWaveScrubber.generated.h"
 
+#define UE_API AUDIOMIXER_API
+
 namespace Audio
 {
 
 // Class manages the runtime generation of scrubbed audio from a reference sound wave
 // It does this using a simple granulation technique of overlapping grains using a Hanning window.
-class AUDIOMIXER_API FSoundWaveScrubber
+class FSoundWaveScrubber
 {
 public:
-	FSoundWaveScrubber();
-	~FSoundWaveScrubber();
+	UE_API FSoundWaveScrubber();
+	UE_API ~FSoundWaveScrubber();
 
 	// Initialize the sound wave scrubber
-	void Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
+	UE_API void Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
 
 	// Sets whether or not to scrub the audio file. If false, then the output of the scrubber will be silence.
-	void SetIsScrubbing(bool bInIsScrubbing);
+	UE_API void SetIsScrubbing(bool bInIsScrubbing);
 
 	// Sets if the scrubber should scrub while playhead is stationary (after it hits it's target playhead)
-	void SetIsScrubbingWhileStationary(bool bInIsScrubWhileStationary);
+	UE_API void SetIsScrubbingWhileStationary(bool bInIsScrubWhileStationary);
 
 	// Sets the scrubbing location in seconds
-	void SetPlayheadTime(float InPlayheadTimeSeconds);
+	UE_API void SetPlayheadTime(float InPlayheadTimeSeconds);
 
 	// Sets the grain duration range in seconds (clamped in range of of 0.01 to 0.5 seconds)
 	// The grain duration used during grain spawn is based the scrubbing speed. Sloweer the speed, the longer the grain.
-	void SetGrainDurationRange(const FVector2D& InGrainDurationRange);
+	UE_API void SetGrainDurationRange(const FVector2D& InGrainDurationRange);
 
 	// Renders the audio from the sound wave scrubber into the output audio buffer.
-	int32 RenderAudio(TArrayView<float>& OutAudio);
+	UE_API int32 RenderAudio(TArrayView<float>& OutAudio);
 
 private:
 
@@ -165,29 +167,29 @@ private:
 };
 
 
-class AUDIOMIXER_API FSoundWaveScrubberGenerator : public ISoundGenerator
+class FSoundWaveScrubberGenerator : public ISoundGenerator
 {
 public:
-	void Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
+	UE_API void Init(FSoundWaveProxyPtr InSoundWaveProxyPtr, float InSampleRate, int32 InNumChannels, float InPlayheadTimeSeconds = 0.0f);
 
 	// ~ISoundGenerator Begin
-	virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
-	virtual int32 GetDesiredNumSamplesToRenderPerCallback() const override;
-	virtual bool IsFinished() const override;
+	UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+	UE_API virtual int32 GetDesiredNumSamplesToRenderPerCallback() const override;
+	UE_API virtual bool IsFinished() const override;
 	// ~ISoundGenerator End
 
 	// Sets whether or not to scrub the audio file. If false, then the output of the scrubber will be silence.
-	void SetIsScrubbing(bool bInIsScrubbing);
+	UE_API void SetIsScrubbing(bool bInIsScrubbing);
 
 	// Sets if the scrubber should scrub while playhead is stationary (after it hits it's target playhead)
-	void SetIsScrubbingWhileStationary(bool bInScrubWhileStationary);
+	UE_API void SetIsScrubbingWhileStationary(bool bInScrubWhileStationary);
 
 	// Sets the scrubbing location in seconds
-	void SetPlayheadTime(float InPlayheadTimeSeconds);
+	UE_API void SetPlayheadTime(float InPlayheadTimeSeconds);
 
 	// Sets the grain duration range in seconds (clamped in range of of 0.01 to 0.5 seconds)
 	// The grain duration used during grain spawn is based the scrubbing speed. Sloweer the speed, the longer the grain.
-	void SetGrainDurationRange(const FVector2D& InGrainDurationRange);
+	UE_API void SetGrainDurationRange(const FVector2D& InGrainDurationRange);
 
 private:
 	int32 NumChannels = 0;
@@ -220,7 +222,7 @@ public:
 
 	// Returns the current playhead time
 	UFUNCTION(BlueprintCallable, Category = "Scrubbing")
-	AUDIOMIXER_API float GetPlayheadTime() const { return PlayheadTimeSeconds; }
+	float GetPlayheadTime() const { return PlayheadTimeSeconds; }
 
 	// Sets the scrub grain duration range.
 	UFUNCTION(BlueprintCallable, Category = "Scrubbing")
@@ -248,3 +250,5 @@ private:
 	TObjectPtr<USoundWave> SoundWaveToScrub;
 	
 };
+
+#undef UE_API

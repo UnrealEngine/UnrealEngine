@@ -849,13 +849,13 @@ public:
 		return SubImages.Num();
 	}
 
-	IMAGECORE_API FImageView GetMipImage(int32 MipLevel)
+	FImageView GetMipImage(int32 MipLevel)
 	{
 		check(SubImages.IsValidIndex(MipLevel));
 		return FImageView(static_cast<void*>(RawData.GetData() + SubImages[MipLevel].Offset), SubImages[MipLevel].Width, SubImages[MipLevel].Height, 1, Format, GammaSpace);
 	}
 
-	IMAGECORE_API void AddMipImage(TArray64<uint8>&& Buffer, int32 Width, int32 Height)
+	void AddMipImage(TArray64<uint8>&& Buffer, int32 Width, int32 Height)
 	{
 		FMipInfo MipInfo;
 		{

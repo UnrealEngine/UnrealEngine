@@ -17,12 +17,12 @@ public:
     FTelemetryUtils();
     virtual ~FTelemetryUtils();
 
-    TELEMETRYUTILS_API static inline FTelemetryUtils& Get()
+    static inline FTelemetryUtils& Get()
     {
         return FModuleManager::LoadModuleChecked<FTelemetryUtils>("TelemetryUtils");
     }
     
-    TELEMETRYUTILS_API static inline bool IsAvailable()
+    static inline bool IsAvailable()
     {
         return FModuleManager::Get().IsModuleLoaded("TelemetryUtils");
     }
@@ -30,7 +30,7 @@ public:
     /** 
      * Returns an object used for routing structured telemetry data between producers and consumers.
      */
-    TELEMETRYUTILS_API static FTelemetryRouter& GetRouter()
+    static FTelemetryRouter& GetRouter()
     {
         return *FTelemetryUtils::Get().Router.Get();
     }

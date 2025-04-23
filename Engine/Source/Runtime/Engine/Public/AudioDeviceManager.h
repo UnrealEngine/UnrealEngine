@@ -357,7 +357,7 @@ private:
 	 * Queries if the device manager is initalized.
 	 * @return true if initialized, false otherwise.
 	 */
-	ENGINE_API bool IsInitialized() const { return InitPhase == EInitPhase::Initialized; }	
+	bool IsInitialized() const { return InitPhase == EInitPhase::Initialized; }	
 
 	/**
 	 * Pre-initializes the Manager

@@ -86,7 +86,7 @@ struct FJsonSerializable
 	 * @param Serializer the object that will perform serialization in/out of JSON
 	 * @param bFlatObject if true then no object wrapper is used
 	 */
-	JSON_API virtual void Serialize(FJsonSerializerBase& Serializer, bool bFlatObject) = 0;
+	virtual void Serialize(FJsonSerializerBase& Serializer, bool bFlatObject) = 0;
 };
 
 template<class CharType, class PrintPolicy, ESPMode SPMode>

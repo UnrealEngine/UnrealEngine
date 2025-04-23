@@ -33,7 +33,7 @@ public:
 	UE_DEPRECATED(5.6, "Replaced with a version that doesn't have a saturate option.")
 	ENGINE_API virtual int32 IsNetReady( bool Saturate ) override;
 	
-	ENGINE_API virtual bool IsNetReady() const override
+	virtual bool IsNetReady() const override
 	{
 		return true;
 	}

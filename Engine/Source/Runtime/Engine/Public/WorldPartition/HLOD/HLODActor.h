@@ -38,10 +38,10 @@ public:
 	// ~End AActor interface
 
 	// ~Begin IWorldPartitionHLODObject interface
-	ENGINE_API virtual UObject* GetUObject() const override { return const_cast<AWorldPartitionHLOD*>(this); }
+	virtual UObject* GetUObject() const override { return const_cast<AWorldPartitionHLOD*>(this); }
 	ENGINE_API virtual ULevel* GetHLODLevel() const override;
 	ENGINE_API virtual FString GetHLODNameOrLabel() const override;
-	ENGINE_API virtual bool DoesRequireWarmup() const override { return bRequireWarmup; }
+	virtual bool DoesRequireWarmup() const override { return bRequireWarmup; }
 	ENGINE_API virtual TSet<UObject*> GetAssetsToWarmup() const override;
 	ENGINE_API virtual void SetVisibility(bool bIsVisible) override;
 	ENGINE_API virtual const FGuid& GetSourceCellGuid() const override;
@@ -98,15 +98,15 @@ protected:
 	ENGINE_API virtual void PreRegisterAllComponents() override;
 	ENGINE_API virtual void BeginPlay() override;
 	ENGINE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	ENGINE_API virtual bool SupportsIncrementalPreRegisterComponents() const override
+	virtual bool SupportsIncrementalPreRegisterComponents() const override
 	{
 		return false;
 	}
-	ENGINE_API virtual bool SupportsIncrementalPreUnregisterComponents() const override
+	virtual bool SupportsIncrementalPreUnregisterComponents() const override
 	{
 		return false;
 	}
-	ENGINE_API virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const override
+	virtual bool IsComponentRelevantForNavigation(UActorComponent* Component) const override
 	{
 		return false;
 	}

@@ -182,7 +182,7 @@ public:
 
 	ENGINE_API EVTProducerPriority GetPriority() const;
 	ENGINE_API EVTProducerPriority GetDefaultPriority() const;
-	ENGINE_API bool GetUseCustomPriority() const
+	bool GetUseCustomPriority() const
 	{
 		return bUseCustomPriority;
 	}

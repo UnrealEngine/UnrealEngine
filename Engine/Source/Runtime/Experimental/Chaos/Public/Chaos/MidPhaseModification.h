@@ -35,7 +35,7 @@ namespace Chaos
 
 		// Since a modifier can be invalid (ie, null midphase and/or accessor), make it
 		// castable to bool so that users can check validity.
-		CHAOS_API bool IsValid() const
+		bool IsValid() const
 		{
 			return
 				MidPhase != nullptr &&
@@ -74,7 +74,7 @@ namespace Chaos
 	/*
 	 * Class for iterating over midphases involving a specific particle
 	 */
-	class CHAOS_API FMidPhaseModifierParticleIterator
+	class FMidPhaseModifierParticleIterator
 	{
 	public:
 		FMidPhaseModifierParticleIterator(

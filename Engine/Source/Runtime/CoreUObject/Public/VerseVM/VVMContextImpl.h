@@ -100,7 +100,7 @@ struct FNativeFrame
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
 	template <typename FrameCallback>
-	COREUOBJECT_API void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
+	void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
 	{
 		for (const FNativeFrame* I = this; I && I->Task == InTask; I = I->PreviousNativeFrame)
 		{

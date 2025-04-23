@@ -117,7 +117,7 @@ namespace UE::UnifiedError
 	class IErrorDetails : public IRefCountedObject
 	{
 	public:
-		CORE_API virtual ~IErrorDetails() = default;
+		virtual ~IErrorDetails() = default;
 
 		/// <summary>
 		/// GetErrorFormatString; specifies the default error format string to be used when generating FError::GetErrorMessage.
@@ -126,7 +126,7 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <param name="Error"></param>
 		/// <returns></returns>
-		CORE_API virtual const FText GetErrorFormatString(const FError& Error) const = 0;
+		virtual const FText GetErrorFormatString(const FError& Error) const = 0;
 
 		/// <summary>
 		/// GetErrorProperties; used to expose error properties in name:value format, Error properties can be used for string formating functions, searching, exposing context to higher level stacks
@@ -134,7 +134,7 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <param name="Error"></param>
 		/// <param name="OutProperties"></param>
-		CORE_API virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const = 0;
+		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const = 0;
 
 		/// <summary>
 		/// GetInnerErrorDetails; Exposes inner error details to FError, if this ErrorDetails allows inner details
@@ -156,7 +156,7 @@ namespace UE::UnifiedError
 		virtual uint32 GetErrorDetailsTypeId() const = 0;
 
 
-		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
+		virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
 		virtual void SerializeForLog(FCbWriter& Writer) const {}
 
 	};
@@ -250,7 +250,7 @@ namespace UE::UnifiedError
 		// TODO: convert AnsiStringView to UTF8StringView when c++ 20 is supported
 		CORE_API FStaticErrorDetails(const FAnsiStringView& InErrorName, const FAnsiStringView& InModuleName, const FText& InErrorFormatString);
 
-		CORE_API virtual ~FStaticErrorDetails() = default;
+		virtual ~FStaticErrorDetails() = default;
 
 		/// <summary>
 		/// GetErrorCodeString; Accessor for ErrorName.  

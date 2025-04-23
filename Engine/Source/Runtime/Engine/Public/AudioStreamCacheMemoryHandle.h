@@ -5,6 +5,8 @@
 #include "UObject/NameTypes.h"
 #include "HAL/Platform.h"
 
+#define UE_API ENGINE_API
+
 /**
  * Class for utilizing memory in the stream cache budget for an unrelated, temporary audio-based feature.
  * Allows us to borrow from budgeted memory for audio features that would otherwise not fit in the overall memory budget.
@@ -15,19 +17,21 @@
  * - Update memory usage via this class as necessary.
  * - Deleting the instance will automatically reset the memory usage to 0
 */
-class ENGINE_API FAudioStreamCacheMemoryHandle : public FNoncopyable
+class FAudioStreamCacheMemoryHandle : public FNoncopyable
 {
 public:
-	FAudioStreamCacheMemoryHandle(FName InFeatureName, uint64 InMemoryUseInBytes);
+	UE_API FAudioStreamCacheMemoryHandle(FName InFeatureName, uint64 InMemoryUseInBytes);
 	
-	~FAudioStreamCacheMemoryHandle();
+	UE_API ~FAudioStreamCacheMemoryHandle();
 	
 	FORCEINLINE uint64 GetMemoryUseInBytes() const { return MemoryUseInBytes; } 
 	FORCEINLINE FName GetFeatureName() const { return FeatureName; }
 
-	void ResetMemoryUseInBytes(uint64 InMemoryUseInBytes);
+	UE_API void ResetMemoryUseInBytes(uint64 InMemoryUseInBytes);
 	
 private:
 	const FName FeatureName;
 	uint64 MemoryUseInBytes;
 };
+
+#undef UE_API

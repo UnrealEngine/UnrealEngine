@@ -865,8 +865,8 @@ public:
 	ENGINE_API bool IsCloudStreamingEnabled() const;
 	ENGINE_API void TriggerRecookForCloudStreaming();
 	static FName GetCloudStreamingPlatformSettingsPropertyName() { return GET_MEMBER_NAME_CHECKED(USoundWave, PlatformSettings); }
-	ENGINE_API TMap<FGuid, FSoundWaveCloudStreamingPlatformSettings>& GetCloudStreamingPlatformSettings() { return PlatformSettings; }
-	ENGINE_API const TMap<FGuid, FSoundWaveCloudStreamingPlatformSettings>& GetCloudStreamingPlatformSettings() const { return PlatformSettings; }
+	TMap<FGuid, FSoundWaveCloudStreamingPlatformSettings>& GetCloudStreamingPlatformSettings() { return PlatformSettings; }
+	const TMap<FGuid, FSoundWaveCloudStreamingPlatformSettings>& GetCloudStreamingPlatformSettings() const { return PlatformSettings; }
 #endif // WITH_EDITORONLY_DATA
 
 public:
@@ -1159,7 +1159,7 @@ public:
 	ENGINE_API virtual bool GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoundWaves) override;
 	ENGINE_API virtual bool HasCookedFFTData() const override;
 	ENGINE_API virtual bool HasCookedAmplitudeEnvelopeData() const override;
-	ENGINE_API virtual bool IsProcedurallyGenerated() const override { return bProcedural; }
+	virtual bool IsProcedurallyGenerated() const override { return bProcedural; }
 	//~ End USoundBase Interface.
 
 	ENGINE_API FSoundWaveProxyPtr CreateSoundWaveProxy();
@@ -1627,7 +1627,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
  	ENGINE_API FString GetDerivedDataKey() const;
-	ENGINE_API FPerPlatformFloat GetSizeOfFirstAudioChunkInSeconds() const { return SizeOfFirstAudioChunkInSeconds; }
+	FPerPlatformFloat GetSizeOfFirstAudioChunkInSeconds() const { return SizeOfFirstAudioChunkInSeconds; }
 #endif // #if WITH_EDITORONLY_DATA
 
 	int32 GetResourceSize() { return ResourceSize; }

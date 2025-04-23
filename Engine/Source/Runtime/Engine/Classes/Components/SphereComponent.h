@@ -34,11 +34,11 @@ public:
 
 	// @return the radius of the sphere, with component scale applied.
 	UFUNCTION(BlueprintCallable, Category="Components|Sphere")
-	ENGINE_API float GetScaledSphereRadius() const;
+	float GetScaledSphereRadius() const;
 
 	// @return the radius of the sphere, ignoring component scale.
 	UFUNCTION(BlueprintCallable, Category="Components|Sphere")
-	ENGINE_API float GetUnscaledSphereRadius() const;
+	float GetUnscaledSphereRadius() const;
 
 	//~ Begin UPrimitiveComponent Interface.
 	ENGINE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
@@ -59,7 +59,7 @@ public:
 	// Get the scale used by this shape. This is a uniform scale that is the minimum of any non-uniform scaling.
 	// @return the scale used by this shape.
 	UFUNCTION(BlueprintCallable, Category="Components|Sphere")
-	ENGINE_API float GetShapeScale() const;
+	float GetShapeScale() const;
 
 	// Sets the sphere radius without triggering a render or physics update.
 	FORCEINLINE void InitSphereRadius(float InSphereRadius) { SphereRadius = InSphereRadius; }

@@ -46,16 +46,16 @@ public:
 
 #else // PLATFORM_SUPPORTS_PLATFORM_EVENTS
 
-	CORE_API static void Init(uint32 SamplingIntervalUsec) {}
-	CORE_API static void PostInit() {}
-	CORE_API static void Enable(EEventType Event) {}
-	CORE_API static void Disable(EEventType Event) {}
-	CORE_API static void Stop() {}
-	CORE_API static void OnTraceChannelUpdated(const FString& ChannelName, bool bIsEnabled) {}
+	static void Init(uint32 SamplingIntervalUsec) {}
+	static void PostInit() {}
+	static void Enable(EEventType Event) {}
+	static void Disable(EEventType Event) {}
+	static void Stop() {}
+	static void OnTraceChannelUpdated(const FString& ChannelName, bool bIsEnabled) {}
 
-	CORE_API static void OutputContextSwitch(uint64 StartTime, uint64 EndTime, uint32 ThreadId, uint8 CoreNumber) {}
-	CORE_API static void OutputStackSample(uint64 Time, uint32 ThreadId, const uint64* Addresses, uint32 AddressCount) {}
-	CORE_API static void OutputThreadName(uint32 ThreadId, uint32 ProcessId, const TCHAR* Name, uint32 NameLen) {}
+	static void OutputContextSwitch(uint64 StartTime, uint64 EndTime, uint32 ThreadId, uint8 CoreNumber) {}
+	static void OutputStackSample(uint64 Time, uint32 ThreadId, const uint64* Addresses, uint32 AddressCount) {}
+	static void OutputThreadName(uint32 ThreadId, uint32 ProcessId, const TCHAR* Name, uint32 NameLen) {}
 
 #endif // PLATFORM_SUPPORTS_PLATFORM_EVENTS
 };

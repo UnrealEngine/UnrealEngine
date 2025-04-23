@@ -18,18 +18,20 @@
 
 #include "ToolMenuEntryScript.generated.h"
 
+#define UE_API TOOLMENUS_API
+
 struct FToolMenuEntry;
 struct FToolMenuSection;
 
 USTRUCT(BlueprintType, meta=(HasNativeBreak="/Script/ToolMenus.ToolMenuEntryExtensions.BreakScriptSlateIcon", HasNativeMake="/Script/ToolMenus.ToolMenuEntryExtensions.MakeScriptSlateIcon"))
-struct TOOLMENUS_API FScriptSlateIcon
+struct FScriptSlateIcon
 {
 	GENERATED_BODY()
 
 public:
-	FScriptSlateIcon();
-	FScriptSlateIcon(const FName InStyleSetName, const FName InStyleName);
-	FScriptSlateIcon(const FName InStyleSetName, const FName InStyleName, const FName InSmallStyleName);
+	UE_API FScriptSlateIcon();
+	UE_API FScriptSlateIcon(const FName InStyleSetName, const FName InStyleName);
+	UE_API FScriptSlateIcon(const FName InStyleSetName, const FName InStyleName, const FName InSmallStyleName);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tool Menus")
 	FName StyleSetName;
@@ -42,17 +44,17 @@ public:
 
 	operator FSlateIcon() const { return GetSlateIcon(); }
 
-	FSlateIcon GetSlateIcon() const;
+	UE_API FSlateIcon GetSlateIcon() const;
 };
 
 USTRUCT(BlueprintType)
-struct TOOLMENUS_API FToolMenuEntryScriptDataAdvanced
+struct FToolMenuEntryScriptDataAdvanced
 {
 	GENERATED_BODY()
 
 public:
 
-	FToolMenuEntryScriptDataAdvanced();
+	UE_API FToolMenuEntryScriptDataAdvanced();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced")
 	FName TutorialHighlight;
@@ -80,7 +82,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct TOOLMENUS_API FToolMenuEntryScriptData
+struct FToolMenuEntryScriptData
 {
 	GENERATED_BODY()
 
@@ -115,54 +117,54 @@ public:
 	FToolMenuEntryScriptDataAdvanced Advanced;
 };
 
-UCLASS(Blueprintable, abstract)
-class TOOLMENUS_API UToolMenuEntryScript : public UObject
+UCLASS(MinimalAPI, Blueprintable, abstract)
+class UToolMenuEntryScript : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Action")
-	void Execute(const FToolMenuContext& Context);
+	UE_API void Execute(const FToolMenuContext& Context);
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
-	bool CanExecute(const FToolMenuContext& Context) const;
+	UE_API bool CanExecute(const FToolMenuContext& Context) const;
 	virtual bool CanExecute_Implementation(const FToolMenuContext& Context) const { return true; }
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
-	ECheckBoxState GetCheckState(const FToolMenuContext& Context) const;
+	UE_API ECheckBoxState GetCheckState(const FToolMenuContext& Context) const;
 	virtual ECheckBoxState GetCheckState_Implementation(const FToolMenuContext& Context) const { return ECheckBoxState::Undetermined; }
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
-	bool IsVisible(const FToolMenuContext& Context) const;
+	UE_API bool IsVisible(const FToolMenuContext& Context) const;
 	virtual bool IsVisible_Implementation(const FToolMenuContext& Context) const { return true; }
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
-	FText GetLabel(const FToolMenuContext& Context) const;
+	UE_API FText GetLabel(const FToolMenuContext& Context) const;
 	virtual FText GetLabel_Implementation(const FToolMenuContext& Context) const { return Data.Label; }
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
-	FText GetToolTip(const FToolMenuContext& Context) const;
+	UE_API FText GetToolTip(const FToolMenuContext& Context) const;
 	virtual FText GetToolTip_Implementation(const FToolMenuContext& Context) const { return Data.ToolTip; }
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
-	FScriptSlateIcon GetIcon(const FToolMenuContext& Context) const;
+	UE_API FScriptSlateIcon GetIcon(const FToolMenuContext& Context) const;
 	virtual FScriptSlateIcon GetIcon_Implementation(const FToolMenuContext& Context) const { return Data.Icon; }
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Advanced")
-	void ConstructMenuEntry(UToolMenu* Menu, const FName SectionName, const FToolMenuContext& Context);
+	UE_API void ConstructMenuEntry(UToolMenu* Menu, const FName SectionName, const FToolMenuContext& Context);
 
 	UFUNCTION(BlueprintCallable, Category = "Advanced")
-	void RegisterMenuEntry();
+	UE_API void RegisterMenuEntry();
 
 	UFUNCTION(BlueprintCallable, Category = "Advanced")
-	void UnregisterMenuEntry();
+	UE_API void UnregisterMenuEntry();
 
 	UFUNCTION(BlueprintCallable, Category = "Advanced")
-	void InitEntry(const FName OwnerName, const FName Menu, const FName Section, const FName Name, const FText& Label = FText(), const FText& ToolTip = FText());
+	UE_API void InitEntry(const FName OwnerName, const FName Menu, const FName Section, const FName Name, const FText& Label = FText(), const FText& ToolTip = FText());
 
 	UFUNCTION(BlueprintNativeEvent, Category = "Advanced")
-	bool ShowInToolbarTopLevel(const FToolMenuContext& Context) const;
+	UE_API bool ShowInToolbarTopLevel(const FToolMenuContext& Context) const;
 	virtual bool ShowInToolbarTopLevel_Implementation(const FToolMenuContext& Context) const
 	{
 		return false;
@@ -170,7 +172,7 @@ public:
 
 	FORCEINLINE bool CanSafelyRouteCall() { return !(GIntraFrameDebuggingGameThread || IsUnreachable() || FUObjectThreadContext::Get().IsRoutingPostLoad); }
 
-	static UToolMenuEntryScript* GetIfCanSafelyRouteCall(const TWeakObjectPtr<UToolMenuEntryScript>& InWeak);
+	static UE_API UToolMenuEntryScript* GetIfCanSafelyRouteCall(const TWeakObjectPtr<UToolMenuEntryScript>& InWeak);
 
 private:
 
@@ -178,19 +180,19 @@ private:
 	friend class UToolMenus;
 	friend class FPopulateMenuBuilderWithToolMenuEntry;
 
-	TAttribute<FText> CreateLabelAttribute(FToolMenuContext& Context);
+	UE_API TAttribute<FText> CreateLabelAttribute(FToolMenuContext& Context);
 
-	TAttribute<FText> CreateToolTipAttribute(FToolMenuContext& Context);
+	UE_API TAttribute<FText> CreateToolTipAttribute(FToolMenuContext& Context);
 
-	TAttribute<FSlateIcon> CreateIconAttribute(FToolMenuContext& Context);
+	UE_API TAttribute<FSlateIcon> CreateIconAttribute(FToolMenuContext& Context);
 
-	TAttribute<bool> CreateShowInToolbarTopLevelAttribute(FToolMenuContext& Context);
+	UE_API TAttribute<bool> CreateShowInToolbarTopLevelAttribute(FToolMenuContext& Context);
 
-	void ToMenuEntry(FToolMenuEntry& Output);
+	UE_API void ToMenuEntry(FToolMenuEntry& Output);
 
-	bool IsDynamicConstruct() const;
+	UE_API bool IsDynamicConstruct() const;
 
-	FSlateIcon GetSlateIcon(const FToolMenuContext& Context) const;
+	UE_API FSlateIcon GetSlateIcon(const FToolMenuContext& Context) const;
 
 public:
 
@@ -200,3 +202,5 @@ public:
 	UPROPERTY(Transient)
 	bool bHasRegisteredMenuEntry = false;
 };
+
+#undef UE_API

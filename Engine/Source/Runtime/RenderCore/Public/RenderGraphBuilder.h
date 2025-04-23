@@ -250,7 +250,7 @@ public:
 	inline void SetCommandListStat(TStatId StatId) {}
 
 	/** A hint to the builder to flush work to the RHI thread after the last queued pass on the execution timeline. */
-	RENDERCORE_API void AddDispatchHint();
+	void AddDispatchHint();
 
 	/** Launches a task that is synced prior to graph execution. If parallel execution is not enabled, the lambda is run immediately. */
 	template <typename TaskLambda>

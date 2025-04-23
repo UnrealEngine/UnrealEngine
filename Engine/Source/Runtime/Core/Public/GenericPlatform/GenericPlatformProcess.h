@@ -279,7 +279,7 @@ struct FGenericPlatformProcess
 	 *
 	 * @return the current hardware core.
 	 */
-	static CORE_API bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction) {return false;}
+	static bool GetPerFrameProcessorUsage(uint32 ProcessId, float& ProcessUsageFraction, float& IdleUsageFraction) {return false;}
 
 	/**	 
 	 * Change the thread processor affinity
@@ -836,7 +836,7 @@ struct FGenericPlatformProcess
 	/**
 	 * Queries the memory usage of the process. Returns whether the operation is supported and succeeded.
 	 */
-	static CORE_API bool TryGetMemoryUsage(FProcHandle& ProcessHandle, FPlatformProcessMemoryStats& OutStats) { return false; }
+	static bool TryGetMemoryUsage(FProcHandle& ProcessHandle, FPlatformProcessMemoryStats& OutStats) { return false; }
 
 	/**
 	 * specifies the thread to use for UObject reference collection

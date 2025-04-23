@@ -134,7 +134,7 @@ struct FSpline
 	/** Reset the spline to the default spline (2 points). */
 	ENGINE_API void ResetToDefault();
 
-	struct ENGINE_API FUpdateSplineParams
+	struct FUpdateSplineParams
 	{
 		bool bClosedLoop = false;
 		bool bStationaryEndpoints = false;

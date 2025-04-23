@@ -43,7 +43,7 @@ public:
 	 * @param	EventArgs - The Input event args.
 	 * @return	True to consume the key event, false to pass it on.
 	 */
-	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& EventArgs) { return false; }
+	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) { return false; }
 
 	/**
 	 * Check an axis movement received by the viewport.

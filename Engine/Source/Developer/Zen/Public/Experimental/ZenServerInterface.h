@@ -213,8 +213,8 @@ public:
 	UE_API ~FScopeZenService();
 
 
-	UE_API const FZenServiceInstance& GetInstance() const { return *ServiceInstance; }
-	UE_API FZenServiceInstance& GetInstance() { return *ServiceInstance; }
+	const FZenServiceInstance& GetInstance() const { return *ServiceInstance; }
+	FZenServiceInstance& GetInstance() { return *ServiceInstance; }
 
 private:
 	FZenServiceInstance* ServiceInstance;
@@ -257,7 +257,7 @@ public:
 	inline const FServiceSettings& GetServiceSettings() const { return Settings; }
 	UE_API bool IsServiceRunning();
 	UE_API bool IsServiceReady();
-	UE_API bool IsServiceRunningLocally() const { return bIsRunningLocally; }
+	bool IsServiceRunningLocally() const { return bIsRunningLocally; }
 
 	UE_API bool TryRecovery();
 

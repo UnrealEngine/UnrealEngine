@@ -13,7 +13,7 @@
  * See UToolMenus::UnregisterOwnerByName and FToolMenuOwnerScoped which relate to this.
  */
 USTRUCT(BlueprintType, meta=(HasNativeBreak="/Script/ToolMenus.ToolMenuEntryExtensions.BreakToolMenuOwner", HasNativeMake="/Script/ToolMenus.ToolMenuEntryExtensions.MakeToolMenuOwner"))
-struct TOOLMENUS_API FToolMenuOwner
+struct FToolMenuOwner
 {
 	GENERATED_BODY()
 

@@ -993,7 +993,7 @@ public:
 	/**
 	 * Returns true if the property or any of the child properties should be cleared on FinishDestroy.
 	 */
-	COREUOBJECT_API bool ContainsFinishDestroy(TArray<const FStructProperty*>& EncounteredStructProps) const
+	bool ContainsFinishDestroy(TArray<const FStructProperty*>& EncounteredStructProps) const
 	{
 		// Skip if the property does not need any destroying. 
 		if (PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor))
@@ -1010,7 +1010,7 @@ public:
 	 *
 	 * @param	Data		the address of the value for this property that should be handled for finish destroy.
 	 */
-	COREUOBJECT_API void FinishDestroy( void* Data ) const
+	void FinishDestroy( void* Data ) const
 	{
 		// Skip if the property does not need any destroying. 
 		if (PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor))
@@ -1027,7 +1027,7 @@ public:
 	 *
 	 * @param	Data		the address of the container containing the value that should be handled for finish destroy.
 	 */
-	COREUOBJECT_API void FinishDestroy_InContainer( void* Data ) const
+	void FinishDestroy_InContainer( void* Data ) const
 	{
 		// Skip if the property does not need any destroying. 
 		if (PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor))
@@ -2549,7 +2549,7 @@ public:
 	// FProperty interface
 	UE_API virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
 	UE_API virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
-	UE_API virtual bool SupportsNetSharedSerialization() const override { return false; }
+	virtual bool SupportsNetSharedSerialization() const override { return false; }
 protected:
 	UE_API virtual void ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const override;
 	UE_API virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;

@@ -14,13 +14,15 @@
 #include "Presentation/MessageLogListingViewModel.h"
 #include "Framework/Commands/UICommandList.h"
 
+#define UE_API MESSAGELOG_API
+
 class FMessageFilter;
 
 /**
  * A message log listing, such as the Compiler Log, or the Map Check Log.
  * Holds the log lines, and any extra widgets necessary.
  */
-class MESSAGELOG_API SMessageLogListing : public SCompoundWidget
+class SMessageLogListing : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMessageLogListing)
@@ -28,43 +30,43 @@ public:
 
 	SLATE_END_ARGS()
 
-	SMessageLogListing();
+	UE_API SMessageLogListing();
 
-	~SMessageLogListing();
+	UE_API ~SMessageLogListing();
 
-	void Construct( const FArguments& InArgs, const TSharedRef< class IMessageLogListing >& InModelView );
+	UE_API void Construct( const FArguments& InArgs, const TSharedRef< class IMessageLogListing >& InModelView );
 
 	/** Refreshes the log messages, reapplying any filtering */
-	void RefreshVisibility();
+	UE_API void RefreshVisibility();
 
 	/** Used to execute the 'on clicked token' delegate */
-	void BroadcastMessageTokenClicked( TSharedPtr< class FTokenizedMessage > Message, const TSharedRef<class IMessageToken>& Token );
+	UE_API void BroadcastMessageTokenClicked( TSharedPtr< class FTokenizedMessage > Message, const TSharedRef<class IMessageToken>& Token );
 	/** Used to execute a message's featured action (a token associated with the entire message) */
-	void BroadcastMessageDoubleClicked(TSharedPtr< class FTokenizedMessage > Message);
+	UE_API void BroadcastMessageDoubleClicked(TSharedPtr< class FTokenizedMessage > Message);
 
 	/** Gets a list of the selected messages */
-	const TArray< TSharedRef< class FTokenizedMessage > > GetSelectedMessages() const;
+	UE_API const TArray< TSharedRef< class FTokenizedMessage > > GetSelectedMessages() const;
 
 	/** Set the message selection state */
-	void SelectMessage( const TSharedRef< class FTokenizedMessage >& Message, bool bSelected ) const;
+	UE_API void SelectMessage( const TSharedRef< class FTokenizedMessage >& Message, bool bSelected ) const;
 
 	/** Get the message selection state */
-	bool IsMessageSelected( const TSharedRef< class FTokenizedMessage >& Message ) const;
+	UE_API bool IsMessageSelected( const TSharedRef< class FTokenizedMessage >& Message ) const;
 
 	/** Scrolls the message into view */
-	void ScrollToMessage( const TSharedRef< class FTokenizedMessage >& Message ) const;
+	UE_API void ScrollToMessage( const TSharedRef< class FTokenizedMessage >& Message ) const;
 
 	/** Clears the message selection */
-	void ClearSelectedMessages() const;
+	UE_API void ClearSelectedMessages() const;
 
 	/** Inverts the message selection */
-	void InvertSelectedMessages() const;
+	UE_API void InvertSelectedMessages() const;
 
 	/** Compiles the selected messages into a single string. */
-	FString GetSelectedMessagesAsString() const;
+	UE_API FString GetSelectedMessagesAsString() const;
 
 	/** Compiles all the messages into a single string. */
-	FString GetAllMessagesAsString() const;
+	UE_API FString GetAllMessagesAsString() const;
 
 	/** Gets the message log listing unique name */
 	const FName& GetName() const { return MessageLogListingViewModel->GetName(); }
@@ -76,23 +78,23 @@ public:
 	const TArray< TSharedRef< class FMessageFilter > >& GetMessageFilters() const { return MessageLogListingViewModel->GetMessageFilters(); }
 
 	/** Called when data is changed changed/updated in the model */
-	void OnChanged();
+	UE_API void OnChanged();
 
 	/** Called whenever the viewmodel selection changes */
-	void OnSelectionChanged();
+	UE_API void OnSelectionChanged();
 
 	/**
 	 * Copies the selected messages to the clipboard
 	 */
-	void CopySelectedToClipboard() const;
+	UE_API void CopySelectedToClipboard() const;
 
 	/**
 	 * Copies log output (selected/all), optionally to the clipboard
 	 */
-	FString CopyLogOutput( bool bSelected, bool bClipboard ) const;
+	UE_API FString CopyLogOutput( bool bSelected, bool bClipboard ) const;
 
 	/** @return	The UICommandList supported by the MessageLogView */
-	const TSharedRef< const FUICommandList > GetCommandList() const;
+	UE_API const TSharedRef< const FUICommandList > GetCommandList() const;
 
 	/**
 	 * Called after a key is pressed when this widget has focus
@@ -101,56 +103,56 @@ public:
 	 *
 	 * @return  Returns whether the event was handled, along with other possible actions
 	 */
-	FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	UE_API FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
 	/** Delegate supplying a label for the page-flipper widget */
-	FString GetPageText() const;
+	UE_API FString GetPageText() const;
 
 	/** Delegate to display the previous page */
-	FReply OnClickedPrevPage();
+	UE_API FReply OnClickedPrevPage();
 
 	/** Delegate to display the next page */
-	FReply OnClickedNextPage();
+	UE_API FReply OnClickedNextPage();
 
 	/** Delegate to get the display visibility of the show filter combobox */
-	EVisibility GetFilterMenuVisibility();
+	UE_API EVisibility GetFilterMenuVisibility();
 
 	/** Generates the widgets for show filtering */
-	TSharedRef<ITableRow> MakeShowWidget(TSharedRef<FMessageFilter> Selection, const TSharedRef<STableViewBase>& OwnerTable);
+	UE_API TSharedRef<ITableRow> MakeShowWidget(TSharedRef<FMessageFilter> Selection, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Generates the menu content for filtering log content */
-	TSharedRef<SWidget> OnGetFilterMenuContent();
+	UE_API TSharedRef<SWidget> OnGetFilterMenuContent();
 
 	/** Delegate for enabling & disabling the page widget depending on the number of pages */
-	bool IsPageWidgetEnabled() const;
+	UE_API bool IsPageWidgetEnabled() const;
 
 	/** Delegate for showing & hiding the page widget depending on whether this log uses pages or not */
-	EVisibility GetPageWidgetVisibility() const;
+	UE_API EVisibility GetPageWidgetVisibility() const;
 
 	/** Delegate for enabling & disabling the clear button depending on the number of messages */
-	bool IsClearWidgetEnabled() const;
+	UE_API bool IsClearWidgetEnabled() const;
 
 	/** Delegate for showing & hiding the clear button depending on whether this log uses pages or not */
-	EVisibility GetClearWidgetVisibility() const;
+	UE_API EVisibility GetClearWidgetVisibility() const;
 
 	/** Delegate to generate the label for the page combobox */
-	FText OnGetPageMenuLabel() const;
+	UE_API FText OnGetPageMenuLabel() const;
 
 	/** Delegate to generate the menu content for the page combobox */
-	TSharedRef<SWidget> OnGetPageMenuContent() const;
+	UE_API TSharedRef<SWidget> OnGetPageMenuContent() const;
 
 	/** Delegate called when a page is selected from the page menu */
-	void OnPageSelected(uint32 PageIndex);
+	UE_API void OnPageSelected(uint32 PageIndex);
 
 	/** Delegate for Clear button */
-	FReply OnClear();
+	UE_API FReply OnClear();
 
 private:
 	/** Makes the message log line widgets for populating the listing */
-	TSharedRef<ITableRow> MakeMessageLogListItemWidget( TSharedRef< class FTokenizedMessage > Message, const TSharedRef< STableViewBase >& OwnerTable );
+	UE_API TSharedRef<ITableRow> MakeMessageLogListItemWidget( TSharedRef< class FTokenizedMessage > Message, const TSharedRef< STableViewBase >& OwnerTable );
 	
 	/** Called when map check message line selection has changed */
-	void OnLineSelectionChanged( TSharedPtr< class FTokenizedMessage > Selection, ESelectInfo::Type SelectInfo );
+	UE_API void OnLineSelectionChanged( TSharedPtr< class FTokenizedMessage > Selection, ESelectInfo::Type SelectInfo );
 
 private:
 	/** The list of commands with bound delegates for the message log */
@@ -165,3 +167,5 @@ private:
 	/** The list view for showing all the message log lines */
 	TSharedPtr< SListView< TSharedRef< class FTokenizedMessage > > > MessageListView;
 };
+
+#undef UE_API

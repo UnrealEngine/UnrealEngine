@@ -8,6 +8,8 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API CHAOS_API
+
 namespace Chaos::VisualDebugger
 {
 	class FChaosVDMemoryReader;
@@ -16,9 +18,9 @@ namespace Chaos::VisualDebugger
 namespace Chaos::VisualDebugger
 {
 	/** Serialized Name entry that can be loaded by its recorded ID */
-	struct CHAOS_API FChaosVDSerializedNameEntry
+	struct FChaosVDSerializedNameEntry
 	{
-		static FStringView WrapperTypeName;
+		static UE_API FStringView WrapperTypeName;
 
 		uint64 NameID = 0;
 		int32 NameNumber = NAME_NO_NUMBER;
@@ -26,20 +28,20 @@ namespace Chaos::VisualDebugger
 	};
 
 	/** Simple Name table that keeps track of FNames by their current ID, which can be rebuilt later on with these IDs*/
-	class CHAOS_API FChaosVDSerializableNameTable : public TSharedFromThis<FChaosVDSerializableNameTable>
+	class FChaosVDSerializableNameTable : public TSharedFromThis<FChaosVDSerializableNameTable>
 	{
 	public:
 		/** Adds a FName to the name table */
-		uint64 AddNameToTable(FName Name);
+		UE_API uint64 AddNameToTable(FName Name);
 
 		/** Adds a Serialized Name entry to the name table. Used by the CVD Data processor to rebuild the name table on load */
-		uint64 AddNameToTable(const FChaosVDSerializedNameEntry& InNameEntry);
+		UE_API uint64 AddNameToTable(const FChaosVDSerializedNameEntry& InNameEntry);
 
 		/** Returns the FName associated with the provided ID in this table */
-		FName GetNameFromTable(uint64 NameID);
+		UE_API FName GetNameFromTable(uint64 NameID);
 
 		/** Clears all the FNames tracked by this table */
-		void ResetTable();
+		UE_API void ResetTable();
 
 	private:
 			
@@ -57,3 +59,5 @@ namespace Chaos::VisualDebugger
 		return Ar;
 	}
 }
+
+#undef UE_API

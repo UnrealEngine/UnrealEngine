@@ -17,6 +17,8 @@
 #include "Widgets/SPanel.h"
 #include "Styling/SlateTypes.h"
 
+#define UE_API SLATE_API
+
 class FArrangedChildren;
 class FPaintArgs;
 class FSlateWindowElementList;
@@ -60,7 +62,7 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(FVector2D, FOnGetMaxSlotSize, int32);
 
 public:
-	class SLATE_API FSlot : public TSlotBase<FSlot>
+	class FSlot : public TSlotBase<FSlot>
 	{
 	public:		
 		FSlot()
@@ -84,7 +86,7 @@ public:
 			SLATE_EVENT(FOnSlotResized, OnSlotResized)
 		SLATE_SLOT_END_ARGS()
 
-		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
+		UE_API void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs);
 
 		/** When the RuleSize is set to FractionOfParent, the size of the slot is the Value percentage of its parent size. */
 		void SetSizeValue( TAttribute<float> InValue )
@@ -144,7 +146,7 @@ public:
 
 	public:
 		/** A slot can be resize if bIsResizable and the SizeRule is a FractionOfParent or the OnSlotResized delegate is set. */
-		bool CanBeResized() const;
+		UE_API bool CanBeResized() const;
 
 	private:
 		TAttribute<ESizeRule> SizingRule;
@@ -613,3 +615,5 @@ private:
 
 	float MinSplitterChildLength;
 };
+
+#undef UE_API

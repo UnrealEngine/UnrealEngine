@@ -5,6 +5,8 @@
 
 #include "SubtitlesAndClosedCaptionsDelegates.generated.h"
 
+#define UE_API ENGINE_API
+
 class FCanvas;
 class UAssetUserData;
 
@@ -18,22 +20,24 @@ enum class ESubtitleTiming : uint8
 };
 
 
-struct ENGINE_API FQueueSubtitleParameters
+struct FQueueSubtitleParameters
 {
 	const UAssetUserData& Subtitle;
 	TOptional<float> Duration;
 };
 
-class ENGINE_API FSubtitlesAndClosedCaptionsDelegates
+class FSubtitlesAndClosedCaptionsDelegates
 {
 public:
 
 	// Have the subtitle subsystem to queue a subtitle to be displayed
-	static TDelegate<void(const FQueueSubtitleParameters&, const ESubtitleTiming)> QueueSubtitle;
+	static UE_API TDelegate<void(const FQueueSubtitleParameters&, const ESubtitleTiming)> QueueSubtitle;
 
-	static TDelegate<bool(const UAssetUserData&)> IsSubtitleActive;
+	static UE_API TDelegate<bool(const UAssetUserData&)> IsSubtitleActive;
 
-	static TDelegate<void(const UAssetUserData&)> StopSubtitle;
+	static UE_API TDelegate<void(const UAssetUserData&)> StopSubtitle;
 
-	static TDelegate<void()> StopAllSubtitles;
+	static UE_API TDelegate<void()> StopAllSubtitles;
 };
+
+#undef UE_API

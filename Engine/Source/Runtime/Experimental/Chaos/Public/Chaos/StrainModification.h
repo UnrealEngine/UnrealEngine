@@ -72,7 +72,7 @@ namespace Chaos
 
 		// Get the physics handle for the strained parent cluster
 		UE_DEPRECATED(5.4, "This has been replaced by GetParticleHandle and GetOriginalRootHandle for finer grain access to the underlying handles")
-		CHAOS_API const Chaos::FPBDRigidParticleHandle* GetRootHandle() const { return GetParticleHandle(); }
+		const Chaos::FPBDRigidParticleHandle* GetRootHandle() const { return GetParticleHandle(); }
 
 		// Get the number of level-1 strainable entities (number of rest-children in the per-particle
 		// strain model, or number of rest-connections in the edge/area model).

@@ -9,6 +9,8 @@
 
 #include "NavMovementInterface.generated.h"
 
+#define UE_API ENGINE_API
+
 class IPathFollowingAgentInterface;
 
 /**
@@ -20,7 +22,7 @@ class UNavMovementInterface : public UInterface
 	GENERATED_BODY()
 };
 
-class ENGINE_API INavMovementInterface
+class INavMovementInterface
 {
 	GENERATED_BODY()
 
@@ -125,23 +127,23 @@ public:
 	// Begin: Functions to be implemented here for shared functionality
 	/** Stops applying further movement (usually zeros acceleration). */
 	UFUNCTION(BlueprintCallable, Category="AI|Movement")
-	virtual void StopActiveMovement();
+	UE_API virtual void StopActiveMovement();
 
 	/** Stops movement immediately (reset velocity) but keeps following current path */
 	UFUNCTION(BlueprintCallable, Category="AI|Movement")
-	virtual void StopMovementKeepPathing();
+	UE_API virtual void StopMovementKeepPathing();
 	
 	/** Returns navigation location of controlled agent */
-	FVector GetNavLocation() const;
+	UE_API FVector GetNavLocation() const;
 
 	/** Returns braking distance for acceleration driven path following */
-	virtual float GetPathFollowingBrakingDistance(float MaxSpeed) const;
+	UE_API virtual float GetPathFollowingBrakingDistance(float MaxSpeed) const;
 
 	/** Set fixed braking distance */
-	void SetFixedBrakingDistance(float DistanceToEndOfPath);
+	UE_API void SetFixedBrakingDistance(float DistanceToEndOfPath);
 
 	/** Returns true if acceleration should be used for path following */
-	bool UseAccelerationForPathFollowing() const;
+	UE_API bool UseAccelerationForPathFollowing() const;
 
 	/** Returns true if agent can crouch */
 	FORCEINLINE virtual bool CanEverCrouch() const { return GetNavAgentPropertiesRef().bCanCrouch; }
@@ -159,3 +161,5 @@ public:
 	FORCEINLINE virtual bool CanEverFly() const { return GetNavAgentPropertiesRef().bCanFly; }
 	// End: Functions to be implemented here for shared functionality
 };
+
+#undef UE_API

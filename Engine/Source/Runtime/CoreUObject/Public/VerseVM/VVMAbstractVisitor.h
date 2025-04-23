@@ -18,7 +18,7 @@ namespace Verse
 
 struct VNativeStruct;
 
-struct COREUOBJECT_API FAbstractVisitor
+struct FAbstractVisitor
 {
 	UE_NONCOPYABLE(FAbstractVisitor);
 
@@ -49,17 +49,17 @@ struct COREUOBJECT_API FAbstractVisitor
 
 	// Canonical visit methods. Visitors should override these for the types they care about.
 
-	virtual void VisitNonNull(VCell* InCell, const TCHAR* ElementName);
-	virtual void VisitNonNull(UObject* InObject, const TCHAR* ElementName);
-	virtual void VisitAuxNonNull(void* InAux, const TCHAR* ElementName);
+	COREUOBJECT_API virtual void VisitNonNull(VCell* InCell, const TCHAR* ElementName);
+	COREUOBJECT_API virtual void VisitNonNull(UObject* InObject, const TCHAR* ElementName);
+	COREUOBJECT_API virtual void VisitAuxNonNull(void* InAux, const TCHAR* ElementName);
 
 	// Convenience methods. These forward to the canonical methods above.
 
-	void Visit(VCell* InCell, const TCHAR* ElementName);
-	void Visit(UObject* InObject, const TCHAR* ElementName);
-	void VisitAux(void* InAux, const TCHAR* ElementName);
+	COREUOBJECT_API void Visit(VCell* InCell, const TCHAR* ElementName);
+	COREUOBJECT_API void Visit(UObject* InObject, const TCHAR* ElementName);
+	COREUOBJECT_API void VisitAux(void* InAux, const TCHAR* ElementName);
 
-	void Visit(VValue Value, const TCHAR* ElementName);
+	COREUOBJECT_API void Visit(VValue Value, const TCHAR* ElementName);
 
 	template <typename T>
 	void Visit(TWriteBarrier<T>& Value, const TCHAR* ElementName)

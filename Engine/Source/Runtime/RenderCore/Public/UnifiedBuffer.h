@@ -380,7 +380,7 @@ class FRDGScatterUploadBuilder
 public:
 	using FPassFunction = TFunction<void(FRDGScatterUploader&)>;
 
-	static RENDERCORE_API UE::Tasks::FTask Process(
+	static UE::Tasks::FTask Process(
 		FRDGBuilder& GraphBuilder,
 		FRDGAsyncScatterUploadBuffer& UploadBuffer,
 		FRDGViewableResource* DstResource,
@@ -394,7 +394,7 @@ public:
 		return Builder->Execute(GraphBuilder);
 	}
 
-	static RENDERCORE_API UE::Tasks::FTask Process_PreSized(
+	static UE::Tasks::FTask Process_PreSized(
 		FRDGBuilder& GraphBuilder,
 		FRDGAsyncScatterUploadBuffer& UploadBuffer,
 		FRDGViewableResource* DstResource,

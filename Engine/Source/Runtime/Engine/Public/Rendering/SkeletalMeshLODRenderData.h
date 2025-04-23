@@ -241,7 +241,7 @@ public:
 
 #if WITH_EDITOR
 
-	struct ENGINE_API FBuildSettings
+	struct FBuildSettings
 	{
 		ESkeletalMeshVertexFlags BuildFlags = ESkeletalMeshVertexFlags::None;
 		bool bBuildHalfEdgeBuffers = false;

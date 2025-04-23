@@ -7,6 +7,8 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 
+#define UE_API TOOLMENUS_API
+
 namespace UE::ToolMenus
 {
 	enum class EExpectedOccurrence : uint8
@@ -43,7 +45,7 @@ namespace UE::ToolMenus
 		bool bMatchChildrenIfAnyExpected = true;
 	};
 
-	struct TOOLMENUS_API FMenuEntryBase
+	struct FMenuEntryBase
 	{
 		explicit FMenuEntryBase(const FName InName, const EExpectedOccurrence InOccurrence = EExpectedOccurrence::ExactlyOne)
 			: Name(InName)
@@ -60,7 +62,7 @@ namespace UE::ToolMenus
 	};
 
 	/** Represents a Named ToolMenuEntry, optionally checking the type. */
-	struct TOOLMENUS_API FMenuEntry
+	struct FMenuEntry
 		: FMenuEntryBase
 		, public TSharedFromThis<FMenuEntry>
 	{
@@ -87,7 +89,7 @@ namespace UE::ToolMenus
 				&& (!Type.IsSet() || Type.GetValue() == InToolMenuEntry.Type);
 		}
 
-		static FName TypeName;
+		static UE_API FName TypeName;
 
 		virtual FName GetTypeName() override
 		{
@@ -96,7 +98,7 @@ namespace UE::ToolMenus
 	};
 
 	/** Represents the presence of any MenuEntry, used when the test is agnostic to what's placed/inserted into an extension point. */
-	struct TOOLMENUS_API FMenuWildcardEntry : FMenuEntryBase
+	struct FMenuWildcardEntry : FMenuEntryBase
 	{
 		FMenuWildcardEntry()
 			: FMenuEntryBase(NAME_None, EExpectedOccurrence::Any)
@@ -111,7 +113,7 @@ namespace UE::ToolMenus
 			return true;
 		}
 
-		static FName TypeName;
+		static UE_API FName TypeName;
 
 		virtual FName GetTypeName() override
 		{
@@ -120,7 +122,7 @@ namespace UE::ToolMenus
 	};
 
 	/** Represents a Named ToolMenuSection with zero or more (sorted) Menu Entries. */
-	struct TOOLMENUS_API FMenuSection
+	struct FMenuSection
 		: public TSharedFromThis<FMenuSection>
 	{
 		explicit FMenuSection(const FName InName, const TArray<TSharedRef<FMenuEntryBase>>& InEntries = {})
@@ -153,7 +155,7 @@ namespace UE::ToolMenus
 		}
 	};
 
-	struct TOOLMENUS_API FMenu
+	struct FMenu
 		: FMenuEntryBase
 		, public TSharedFromThis<FMenu>
 	{
@@ -179,7 +181,7 @@ namespace UE::ToolMenus
         	return Name == InToolMenu.MenuName;
 		}
 
-		static FName TypeName;
+		static UE_API FName TypeName;
 
 		virtual FName GetTypeName() override
 		{
@@ -302,3 +304,5 @@ namespace UE::ToolMenus
 		FToolMenuAutomationTestAdapterParameters Parameters;
 	};
 }
+
+#undef UE_API

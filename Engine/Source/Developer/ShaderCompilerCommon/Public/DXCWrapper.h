@@ -6,6 +6,8 @@
 #include "HAL/Platform.h"
 #include "Templates/RefCounting.h"
 
+#define UE_API SHADERCOMPILERCOMMON_API
+
 struct FDllHandle : public FRefCountedObject
 {
 private:
@@ -16,7 +18,7 @@ public:
 	virtual ~FDllHandle();
 };
 
-class SHADERCOMPILERCOMMON_API FDxcModuleWrapper
+class FDxcModuleWrapper
 {
 private:
 	uint32 ModuleVersionHash = 0;
@@ -26,11 +28,11 @@ protected:
 		return ModuleVersionHash;
 	}
 public:
-	FDxcModuleWrapper();
-	virtual ~FDxcModuleWrapper();
+	UE_API FDxcModuleWrapper();
+	UE_API virtual ~FDxcModuleWrapper();
 };
 
-class SHADERCOMPILERCOMMON_API FShaderConductorModuleWrapper : private FDxcModuleWrapper
+class FShaderConductorModuleWrapper : private FDxcModuleWrapper
 {
 private:
 	uint32 ModuleVersionHash = 0;
@@ -40,6 +42,8 @@ protected:
 		return ModuleVersionHash;
 	}
 public:
-	FShaderConductorModuleWrapper();
-	virtual ~FShaderConductorModuleWrapper();
+	UE_API FShaderConductorModuleWrapper();
+	UE_API virtual ~FShaderConductorModuleWrapper();
 };
+
+#undef UE_API

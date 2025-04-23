@@ -23,8 +23,8 @@ enum class EPIEPreviewDeviceType : uint8
 	MAX,
 };
 
-UCLASS()
-class PIEPREVIEWDEVICESPECIFICATION_API UPIEPreviewDeviceSpecification : public UObject
+UCLASS(MinimalAPI)
+class UPIEPreviewDeviceSpecification : public UObject
 {
 	GENERATED_UCLASS_BODY()
 public:

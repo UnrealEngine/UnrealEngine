@@ -201,7 +201,7 @@ public:
 	* @param	InParent	Parent Submix to connect to
 	**/
 	UFUNCTION(BlueprintCallable, Category = "Submix", meta = (WorldContext = "WorldContextObject", DisplayName = "Connect"))	
-	ENGINE_API virtual bool DynamicConnect(
+	virtual bool DynamicConnect(
 		const UObject* WorldContextObject, 
 		UPARAM(DisplayName="Parent") USoundSubmixBase* InParent) 
 	{ 
@@ -212,7 +212,7 @@ public:
 	* @param	WorldContextObject	UObject that's used to GetWorld
 	**/
 	UFUNCTION(BlueprintCallable, Category = "Submix", meta = (WorldContext = "WorldContextObject", DisplayName = "Disconnect"))
-	ENGINE_API virtual bool DynamicDisconnect(const UObject* WorldContextObject) 
+	virtual bool DynamicDisconnect(const UObject* WorldContextObject) 
 	{ 
 		return false; 
 	}
@@ -221,7 +221,7 @@ public:
 	 *  If this Submix is Dynamic this will be returned.
 	**/
 	UFUNCTION(BlueprintCallable, Category = "Submix", meta = (WorldContext = "WorldContextObject"))
-	ENGINE_API virtual USoundSubmixBase* FindDynamicAncestor() 
+	virtual USoundSubmixBase* FindDynamicAncestor() 
 	{ 
 		return nullptr; 
 	}

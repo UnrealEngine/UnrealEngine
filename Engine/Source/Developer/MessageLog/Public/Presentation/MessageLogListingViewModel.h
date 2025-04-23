@@ -8,12 +8,14 @@
 #include "IMessageLogListing.h"
 #include "Model/MessageLogListingModel.h"
 
+#define UE_API MESSAGELOG_API
+
 class FMessageFilter;
 
 /**
  * The non-UI solution specific presentation logic for a collection of messages for a particular system.
  */
-class MESSAGELOG_API FMessageLogListingViewModel
+class FMessageLogListingViewModel
 	: public TSharedFromThis<FMessageLogListingViewModel>
 	, public IMessageLogListing
 {
@@ -35,33 +37,33 @@ public:
 	}
 
 public:
-	FMessageLogListingViewModel();
-	~FMessageLogListingViewModel();
+	UE_API FMessageLogListingViewModel();
+	UE_API ~FMessageLogListingViewModel();
 
 	/** Begin IMessageLogListing interface */
-	virtual void AddMessage( const TSharedRef< class FTokenizedMessage >& NewMessage, bool bMirrorToOutputLog ) override;
-	virtual void AddMessages( const TArray< TSharedRef< class FTokenizedMessage > >& NewMessages, bool bMirrorToOutputLog ) override;
-	virtual void ClearMessages() override;
-	virtual const TArray< TSharedRef<class FTokenizedMessage> >& GetSelectedMessages() const override;
-	virtual void SelectMessages( const TArray< TSharedRef<class FTokenizedMessage> >& InSelectedMessages ) override;
-	virtual const TArray< TSharedRef<class FTokenizedMessage> >& GetFilteredMessages() const override;
-	virtual void SelectMessage(const TSharedRef<class FTokenizedMessage>& Message, bool bSelected) override;
-	virtual bool IsMessageSelected(const TSharedRef<class FTokenizedMessage>& Message) const override;
-	virtual void ClearSelectedMessages() override;
-	virtual void InvertSelectedMessages() override;
-	virtual FString GetSelectedMessagesAsString() const override;
-	virtual FString GetAllMessagesAsString() const override;
-	virtual const FName& GetName() const override;
-	virtual void SetLabel( const FText& InLogLabel ) override;
-	virtual const FText& GetLabel() const override;
-	virtual const TArray< TSharedRef<FMessageFilter> >& GetMessageFilters() const override;
-	virtual void ExecuteToken( const TSharedRef<class IMessageToken>& Token ) const override;
-	virtual void NewPage( const FText& Title ) override;
-	virtual void SetCurrentPage( const FText& Title ) override;
-	virtual void SetCurrentPage( const uint32 InOldPageIndex ) override;
-	virtual void NotifyIfAnyMessages( const FText& Message, EMessageSeverity::Type SeverityFilter = EMessageSeverity::Info, bool bForce = false ) override;
-	virtual void Open() override;
-	virtual int32 NumMessages( EMessageSeverity::Type SeverityFilter ) override;
+	UE_API virtual void AddMessage( const TSharedRef< class FTokenizedMessage >& NewMessage, bool bMirrorToOutputLog ) override;
+	UE_API virtual void AddMessages( const TArray< TSharedRef< class FTokenizedMessage > >& NewMessages, bool bMirrorToOutputLog ) override;
+	UE_API virtual void ClearMessages() override;
+	UE_API virtual const TArray< TSharedRef<class FTokenizedMessage> >& GetSelectedMessages() const override;
+	UE_API virtual void SelectMessages( const TArray< TSharedRef<class FTokenizedMessage> >& InSelectedMessages ) override;
+	UE_API virtual const TArray< TSharedRef<class FTokenizedMessage> >& GetFilteredMessages() const override;
+	UE_API virtual void SelectMessage(const TSharedRef<class FTokenizedMessage>& Message, bool bSelected) override;
+	UE_API virtual bool IsMessageSelected(const TSharedRef<class FTokenizedMessage>& Message) const override;
+	UE_API virtual void ClearSelectedMessages() override;
+	UE_API virtual void InvertSelectedMessages() override;
+	UE_API virtual FString GetSelectedMessagesAsString() const override;
+	UE_API virtual FString GetAllMessagesAsString() const override;
+	UE_API virtual const FName& GetName() const override;
+	UE_API virtual void SetLabel( const FText& InLogLabel ) override;
+	UE_API virtual const FText& GetLabel() const override;
+	UE_API virtual const TArray< TSharedRef<FMessageFilter> >& GetMessageFilters() const override;
+	UE_API virtual void ExecuteToken( const TSharedRef<class IMessageToken>& Token ) const override;
+	UE_API virtual void NewPage( const FText& Title ) override;
+	UE_API virtual void SetCurrentPage( const FText& Title ) override;
+	UE_API virtual void SetCurrentPage( const uint32 InOldPageIndex ) override;
+	UE_API virtual void NotifyIfAnyMessages( const FText& Message, EMessageSeverity::Type SeverityFilter = EMessageSeverity::Info, bool bForce = false ) override;
+	UE_API virtual void Open() override;
+	UE_API virtual int32 NumMessages( EMessageSeverity::Type SeverityFilter ) override;
 
 	DECLARE_DERIVED_EVENT(FMessageLogListingViewModel, IMessageLogListing::IMessageTokenClickedEvent, IMessageTokenClickedEvent)
 	virtual IMessageLogListing::IMessageTokenClickedEvent& OnMessageTokenClicked() override { return TokenClickedEvent; }
@@ -77,85 +79,85 @@ public:
 	/** End IMessageLogListing interface */
 
 	/** Initializes the FMessageLogListingViewModel for use */
-	virtual void Initialize();
+	UE_API virtual void Initialize();
 
 	/** Handles updating the viewmodel when one of its filters changes */
-	void OnFilterChanged();
+	UE_API void OnFilterChanged();
 
 	/** Called when data is changed changed/updated in the model */
-	virtual void OnChanged();
+	UE_API virtual void OnChanged();
 
 	/** Returns the filtered message list */
 	const TArray< TSharedRef< FTokenizedMessage > >& GetFilteredMessages() { return FilteredMessages; }
 
 	/** Obtains a const iterator to the filtered messages */
-	MessageContainer::TConstIterator GetFilteredMessageIterator() const;
+	UE_API MessageContainer::TConstIterator GetFilteredMessageIterator() const;
 
 	/** Obtains a const iterator to the selected filtered messages list */
-	MessageContainer::TConstIterator GetSelectedMessageIterator() const;
+	UE_API MessageContainer::TConstIterator GetSelectedMessageIterator() const;
 
 	/** Returns the message at the specified index in the filtered list */
-	const TSharedPtr<FTokenizedMessage> GetMessageAtIndex( const int32 MessageIndex ) const;
+	UE_API const TSharedPtr<FTokenizedMessage> GetMessageAtIndex( const int32 MessageIndex ) const;
 
 	/** Set whether we should show filters or not */
-	void SetShowFilters(bool bInShowFilters);
+	UE_API void SetShowFilters(bool bInShowFilters);
 
 	/** Get whether we should show filters or not */
-	bool GetShowFilters() const;
+	UE_API bool GetShowFilters() const;
 
 	/** Set whether we should show pages or not */
-	void SetShowPages(bool bInShowPages);
+	UE_API void SetShowPages(bool bInShowPages);
 
 	/** Get whether we should show pages or not */
-	bool GetShowPages() const;
+	UE_API bool GetShowPages() const;
 
 	/** Set whether we should scroll to the bottom when messages are added */
-	void SetScrollToBottom(bool bInScrollToBottom);
+	UE_API void SetScrollToBottom(bool bInScrollToBottom);
 
 	/** Get whether we should scroll to the bottom when messages are added */
-	bool GetScrollToBottom() const;
+	UE_API bool GetScrollToBottom() const;
 
 	/** Set whether we should show allow the user to clear the log. */
-	void SetAllowClear(bool bInAllowClear);
+	UE_API void SetAllowClear(bool bInAllowClear);
 
 	/** Get whether we should show allow the user to clear the log. */
-	bool GetAllowClear() const;
+	UE_API bool GetAllowClear() const;
 
 	/** Set whether we should discard duplicates or not */
-	void SetDiscardDuplicates(bool bInDiscardDuplicates);
+	UE_API void SetDiscardDuplicates(bool bInDiscardDuplicates);
 
 	/** Get whether we should discard duplicates or not */
-	bool GetDiscardDuplicates() const;
+	UE_API bool GetDiscardDuplicates() const;
 
 	/** Set the maximum page count this log can hold */
-	void SetMaxPageCount(uint32 InMaxPageCount);
+	UE_API void SetMaxPageCount(uint32 InMaxPageCount);
 
 	/** Get the maximum page count this log can hold */
-	uint32 GetMaxPageCount() const;
+	UE_API uint32 GetMaxPageCount() const;
 	
 	/** Get the number of pages we can view */
-	uint32 GetPageCount() const;
+	UE_API uint32 GetPageCount() const;
 
 	/** Get the current page index we are viewing */
-	uint32 GetCurrentPageIndex() const;
+	UE_API uint32 GetCurrentPageIndex() const;
 
 	/** Set the current page index we are viewing */
-	void SetCurrentPageIndex( uint32 InCurrentPageIndex );
+	UE_API void SetCurrentPageIndex( uint32 InCurrentPageIndex );
 
 	/** Go to the page at the index after the current */
-	void NextPage();
+	UE_API void NextPage();
 
 	/** Go to the page at the index before the current */
-	void PrevPage();
+	UE_API void PrevPage();
 
 	/**
 	 * Get the title of the page at the specified index
 	 * @param	PageIndex	The index of the page
 	 */
-	const FText& GetPageTitle( const uint32 PageIndex ) const;
+	UE_API const FText& GetPageTitle( const uint32 PageIndex ) const;
 
 	/** Gets the number of messages in the current log page */
-	uint32 NumMessages() const;
+	UE_API uint32 NumMessages() const;
 
 	/** Get whether to show this log in the main log window */
 	bool ShouldShowInLogWindow() const { return bShowInLogWindow; }
@@ -176,22 +178,22 @@ private:
 	{}
 
 	/** Rebuilds the list of filtered messages */
-	void RefreshFilteredMessages();
+	UE_API void RefreshFilteredMessages();
 
 	/** Dismisses a notification that was previously shown. */
-	void DismissNotification(int32 NotificationId);
+	UE_API void DismissNotification(int32 NotificationId);
 
 	/** Opens the message log from a notification that was previously shown. */
-	void OpenMessageLogFromNotification(int32 NotificationId);
+	UE_API void OpenMessageLogFromNotification(int32 NotificationId);
 
 	/** Helper function for opening this message log from a notification */
-	void OpenMessageLog();
+	UE_API void OpenMessageLog();
 
 	/** Helper function to check if this log contains messages above a certain severity */
-	int32 NumMessagesPresent( uint32 PageIndex, EMessageSeverity::Type InSeverity ) const;
+	UE_API int32 NumMessagesPresent( uint32 PageIndex, EMessageSeverity::Type InSeverity ) const;
 
 	/** Helper function to check the worst severity contained in this log page */
-	EMessageSeverity::Type HighestSeverityPresent( uint32 PageIndex ) const;
+	UE_API EMessageSeverity::Type HighestSeverityPresent( uint32 PageIndex ) const;
 
 private:
 
@@ -267,5 +269,7 @@ private:
 		FOpenNotification() : NotificationId(INDEX_NONE) {}
 	};
 	TArray<FOpenNotification> OpenNotifications;
-	static int32 NextNotificationId;
+	static UE_API int32 NextNotificationId;
 };
+
+#undef UE_API
