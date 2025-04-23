@@ -9,6 +9,9 @@
 #include "Sound/DialogueSoundWaveProxy.h"
 #include "Sound/DialogueVoice.h"
 #include "SubtitleManager.h"
+#include "Subtitles/ISubtitlesAndClosedCaptionsModule.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
+
 #include "UObject/AssetRegistryTagsContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DialogueWave)
@@ -29,6 +32,15 @@ const FString FDialogueConstants::PropertyName_TargetGrammaticalNumber	= TEXT("T
 const FString FDialogueConstants::PropertyName_DialogueContext			= TEXT("Context");
 const FString FDialogueConstants::PropertyName_IsMature					= FString(FLocMetadataObject::COMPARISON_MODIFIER_PREFIX) + TEXT("IsMature");
 #endif //WITH_EDITORONLY_DATA
+
+static TAutoConsoleVariable<int32> CVarUseNewSubtitles(
+	TEXT("au.UseNewSubtitles"),
+	0,
+	TEXT("Defines whether to force DialogueWaves to use the new subtitles plugin.\n")
+	TEXT("0: Use old subtitles\n")
+	TEXT("1: Use new subtitles\n"),
+	ECVF_Default
+);
 
 #if WITH_EDITORONLY_DATA
 namespace
@@ -450,8 +462,10 @@ float UDialogueSoundWaveProxy::GetPitchMultiplier()
 
 void UDialogueSoundWaveProxy::Parse(class FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstanceHash, FActiveSound& ActiveSound, const FSoundParseParameters& ParseParams, TArray<FWaveInstance*>& WaveInstances)
 {
+	const bool UseNewSubtitles = (CVarUseNewSubtitles.GetValueOnGameThread() == 1);
+
 	int OldWaveInstanceCount = WaveInstances.Num();
-	bool bHasSubtitles = (Subtitles.Num() > 0);
+	const bool bHasSubtitles = UseNewSubtitles ? (!SubtitleText.IsEmpty()) : (Subtitles.Num() > 0);
 
 	// Check if the wave instance exists before we try to add it...
 	const bool bWaveInstanceAlreadyExisted = ActiveSound.FindWaveInstance(NodeWaveInstanceHash) != nullptr;
@@ -472,19 +486,41 @@ void UDialogueSoundWaveProxy::Parse(class FAudioDevice* AudioDevice, const UPTRI
 		// Add in the subtitle if they exist
 		if (ActiveSound.bHandleSubtitles && bHasSubtitles)
 		{
-			FQueueSubtitleParams QueueSubtitleParams(Subtitles);
+			if (UseNewSubtitles)
 			{
-				QueueSubtitleParams.AudioComponentID = ActiveSound.GetAudioComponentID();
-				QueueSubtitleParams.WorldPtr = ActiveSound.GetWeakWorld();
-				QueueSubtitleParams.WaveInstance = (PTRINT)NewWaveInstance;
-				QueueSubtitleParams.SubtitlePriority = ActiveSound.SubtitlePriority;
-				QueueSubtitleParams.Duration = GetDuration();
-				QueueSubtitleParams.bManualWordWrap = false;
-				QueueSubtitleParams.bSingleLine = false;
-				QueueSubtitleParams.RequestedStartTime = ActiveSound.RequestedStartTime;
-			}
+				IModularFeatures& ModularFeatures = IModularFeatures::Get();
+				if (ModularFeatures.IsModularFeatureAvailable(ISubtitlesAndClosedCaptionsModule::GetModularFeatureName()))
+				{
+					USubtitleAssetUserData* SubtitleCue = NewObject<USubtitleAssetUserData>(GetTransientPackage(), NAME_None, RF_Transient);
+					SubtitleCue->Text = SubtitleText;
+					SubtitleCue->Priority = ActiveSound.SubtitlePriority;
+					SubtitleCue->Duration = GetDuration();
+					SubtitleCue->StartOffset = ActiveSound.RequestedStartTime;
 
-			FSubtitleManager::QueueSubtitles(QueueSubtitleParams);
+					const ISubtitlesAndClosedCaptionsModule& SubtitlesModule = ModularFeatures.GetModularFeature<ISubtitlesAndClosedCaptionsModule>(ISubtitlesAndClosedCaptionsModule::GetModularFeatureName());
+					FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ *SubtitleCue }, ESubtitleTiming::InternallyTimed);
+				}
+				else
+				{
+					UE_LOG(LogAudio, Warning, TEXT("The SubtitlesAndClosedCaptions plugin needs to be enabled for subtitles to be displayed."), *GetPathName());
+				}
+			}
+			else
+			{
+				FQueueSubtitleParams QueueSubtitleParams(Subtitles);
+				{
+					QueueSubtitleParams.AudioComponentID = ActiveSound.GetAudioComponentID();
+					QueueSubtitleParams.WorldPtr = ActiveSound.GetWeakWorld();
+					QueueSubtitleParams.WaveInstance = (PTRINT)NewWaveInstance;
+					QueueSubtitleParams.SubtitlePriority = ActiveSound.SubtitlePriority;
+					QueueSubtitleParams.Duration = GetDuration();
+					QueueSubtitleParams.bManualWordWrap = false;
+					QueueSubtitleParams.bSingleLine = false;
+					QueueSubtitleParams.RequestedStartTime = ActiveSound.RequestedStartTime;
+				}
+
+				FSubtitleManager::QueueSubtitles(QueueSubtitleParams);
+			}
 		}
 	}
 }
@@ -816,12 +852,20 @@ void UDialogueWave::UpdateMappingProxy(FDialogueContextMapping& ContextMapping)
 		ContextMapping.Proxy->SoundWave = ContextMapping.SoundWave;
 		CopySoundBasePropertiesToProxy(ContextMapping.SoundWave, ContextMapping.Proxy);
 
-		FSubtitleCue NewSubtitleCue;
-		NewSubtitleCue.Text = GetLocalizedSubtitle(ContextMapping);
-		NewSubtitleCue.Time = 0.0f;
+		const bool UseNewSubtitles = (CVarUseNewSubtitles.GetValueOnGameThread() == 1);
+		if (UseNewSubtitles)
+		{
+			ContextMapping.Proxy->SubtitleText = GetLocalizedSubtitle(ContextMapping);
+		}
+		else
+		{
+			FSubtitleCue NewSubtitleCue;
+			NewSubtitleCue.Text = GetLocalizedSubtitle(ContextMapping);
+			NewSubtitleCue.Time = 0.0f;
 
-		ContextMapping.Proxy->Subtitles.Empty();
-		ContextMapping.Proxy->Subtitles.Add(NewSubtitleCue);
+			ContextMapping.Proxy->Subtitles.Empty();
+			ContextMapping.Proxy->Subtitles.Add(NewSubtitleCue);
+		}
 	}
 }
 
