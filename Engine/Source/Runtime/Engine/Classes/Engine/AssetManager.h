@@ -49,6 +49,8 @@ struct FAssetManagerDownloadParams
 	FStreamableDownloadPriority Priority = UE::StreamableManager::Private::DownloadDefaultPriority;
 	/** If set, any soft references will also be installed */
 	bool bInstallSoftReferences = false;
+
+	bool operator==(const FAssetManagerDownloadParams& Right) const = default;
 };
 
 struct FAssetManagerLoadParams
