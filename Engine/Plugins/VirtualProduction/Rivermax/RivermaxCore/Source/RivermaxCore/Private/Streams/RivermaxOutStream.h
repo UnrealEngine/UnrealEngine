@@ -127,6 +127,10 @@ namespace UE::RivermaxCore::Private
 		* NextScheduleTimeNanosec is the time when the first packet of the frame is supposed to be on the wire.
 		* DeltaTimePerChunk is predicted inter-chunk completion time based on frame rate and number of chunks (FrameRate/NumberOfChunks). In Nanosecs
 		* ChunkNumber is the sequential number of the chunk in the frame.
+		* 
+		* Notes: If you mark chunk for tracking keep in mind that last chunk is completed at TRoffset from the next alignment point due to how it is setup in Rivermax. 
+		* In ideal case scenario the last chunk will complete when the next alignment point starts, so if CVarRivermaxOutputCommitChunksOffsetPercent is used 
+		* the chunk completion polling will eliminate the commit offset by waiting until the next alignment point.
 		*/
 		void MarkChunkForTracking(const FString& ChunkId, const rmx_output_media_chunk_handle& ChunkMarkedForCompletion, uint64 NextScheduleTimeNanosec, uint64 DeltaTimePerChunkNs, uint32 ChunkNumber);
 		

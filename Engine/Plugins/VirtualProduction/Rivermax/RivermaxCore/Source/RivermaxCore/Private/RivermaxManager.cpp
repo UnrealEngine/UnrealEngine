@@ -53,8 +53,9 @@ namespace UE::RivermaxCore::Private
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarRivermaxEnableGPUDirectInputCapability(
-		TEXT("Rivermax.GPUDirectInput"), 1,
-		TEXT("Whether GPUDirect capability is enabled for input purposes."),
+		TEXT("Rivermax.GPUDirectInput"), 0,
+		TEXT("Whether GPUDirect capability is enabled for input purposes. When enabled users need to make sure that GPU and DPU are on the same root complex.\n\
+			When streaming multiple Rivermax Inputs using GPU Direct while GPU and DPU are on different root complexes, 2110 packets can be lost. "),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarRivermaxEnableGPUDirectOutputCapability(

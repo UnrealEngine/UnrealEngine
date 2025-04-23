@@ -477,9 +477,17 @@ namespace UE::RivermaxCore::Private
 			Stats.ChunkCompletionTracker->MarkChunkForTracking("First Chunk", StreamData.ChunkHandle, StreamData.NextScheduleTimeNanosec, StreamData.DeltaTimePerChunkNs, CurrentFrame->ChunkNumber);
 		}
 
-		if (CurrentFrame->ChunkNumber == StreamMemory.ChunksPerFrameField - 1)
+		// This is actually tracking second to last chunk. Rivermax API internally doesn't mark the last chunk as completed until after the TRoffset gap, because it is doing some other processing. 
+		if (CurrentFrame->ChunkNumber == StreamMemory.ChunksPerFrameField - 2)
 		{
-			Stats.ChunkCompletionTracker->MarkChunkForTracking("Last Chunk", StreamData.ChunkHandle, StreamData.NextScheduleTimeNanosec, StreamData.DeltaTimePerChunkNs, CurrentFrame->ChunkNumber);
+			// CVarRivermaxOutputCommitChunksOffsetPercent allows the early start of chunk commits. The last chunk will not be completed until the next alignment point. Polling for chunk completion starts right
+			// before the next frame is put on the wire which is at CVarRivermaxOutputCommitChunksOffsetPercent. Polling doesn't exit until it gets chunk completion data, which for the last chunk is right before the next
+			// alignment point. Therefore, this negates the intended effect of CVarRivermaxOutputCommitChunksOffsetPercent, because the commit of the first chunk of the next frame is delayed until 
+			// the last chunk of the current frame is fully completed.
+			if (CVarRivermaxOutputCommitChunksOffsetPercent.GetValueOnAnyThread() < KINDA_SMALL_NUMBER)
+			{
+				Stats.ChunkCompletionTracker->MarkChunkForTracking("Last Chunk", StreamData.ChunkHandle, StreamData.NextScheduleTimeNanosec, StreamData.DeltaTimePerChunkNs, CurrentFrame->ChunkNumber);
+			}
 		}
 
 		do
@@ -1303,6 +1311,8 @@ namespace UE::RivermaxCore::Private
 			return;
 		}
 
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxChunkCompletionTracker::MarkChunkForTracking);
+
 		// ExpectedChunkCompletionTime is more of a prediction and isn't precise. For that reason adding a margin.
 		constexpr double ChunkCompletionMargin = 1.1; // 10% Margin;
 		const uint64 ExpectedChunkCompletionTime = FrameScheduledTimeNanosec + ((ChunkNumber + 1) * DeltaTimePerChunkNs) + static_cast<uint64>(static_cast<double>(DeltaTimePerChunkNs) * ChunkCompletionMargin);
@@ -1347,6 +1357,7 @@ namespace UE::RivermaxCore::Private
 			do
 			{
 				Status = CachedAPI->rmx_output_media_poll_for_completion(&ChunkHandle);
+				FPlatformProcess::SleepNoStats(0.f);
 			} while (Status != RMX_OK);
 
 			const rmx_output_chunk_completion* ChunkCompletion = CachedAPI->rmx_output_media_get_last_completion(&ChunkHandle);
