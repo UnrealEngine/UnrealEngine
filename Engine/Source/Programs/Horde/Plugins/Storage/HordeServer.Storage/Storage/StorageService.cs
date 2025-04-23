@@ -864,7 +864,20 @@ namespace HordeServer.Storage
 
 						writes.Add(new UpdateOneModel<BlobInfo>(filter, update) { IsUpsert = true });
 					}
-					await _blobCollection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, cancellationToken);
+					try
+					{
+						await _blobCollection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, cancellationToken);
+					}
+					catch (MongoBulkWriteException ex)
+					{
+						foreach (WriteError writeError in ex.WriteErrors)
+						{
+							if (writeError.Category != ServerErrorCategory.DuplicateKey)
+							{
+								throw;
+							}
+						}
+					}
 				}
 
 				// Find all the matching import ids in order
