@@ -110,6 +110,7 @@ private:
 
 	void UpdateCategory(const TraceServices::FLogCategoryInfo*& InOutCategory, const TCHAR* CategoryName);
 
+	const TSharedPtr<const ITimingEvent> TryGetHoveredEvent();
 	bool TryGetHoveredEventScreenshotId(uint32& OutScreenshotId);
 
 private:
@@ -130,7 +131,10 @@ private:
 	// Slate resources
 	const FSlateBrush* WhiteBrush;
 	const FSlateFontInfo Font;
+
 	uint32 LastScreenshotId;
+	mutable FString HoveredCategory;
+	mutable FString HoveredMessage;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
