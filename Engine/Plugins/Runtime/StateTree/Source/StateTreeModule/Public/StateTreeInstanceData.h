@@ -334,7 +334,7 @@ protected:
 	 * The instance data supports multiple reader threads or a single writer thread.
 	 * The detector supports recursive access.
 	 */
-	UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(AccessDetector)
+	UE_MT_DECLARE_MRSW_RECURSIVE_ACCESS_DETECTOR(AccessDetector);
 
 	/* True if the storage owns the event queue. */
 	bool bIsOwningEventQueue = true;

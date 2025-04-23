@@ -373,7 +373,7 @@ void FStateTreeInstanceStorage::AcquireReadAccess()
 {
 	if (UE::StateTree::Debug::Private::RuntimeValidationThreadingAccessDetector)
 	{
-		UE_MT_ACQUIRE_READ_ACCESS(AccessDetector)
+		UE_MT_ACQUIRE_READ_ACCESS(AccessDetector);
 	}
 }
 
@@ -381,7 +381,7 @@ void FStateTreeInstanceStorage::ReleaseReadAccess()
 {
 	if (UE::StateTree::Debug::Private::RuntimeValidationThreadingAccessDetector)
 	{
-		UE_MT_RELEASE_READ_ACCESS(AccessDetector)
+		UE_MT_RELEASE_READ_ACCESS(AccessDetector);
 	}
 }
 
@@ -389,7 +389,7 @@ void FStateTreeInstanceStorage::AcquireWriteAccess()
 {
 	if (UE::StateTree::Debug::Private::RuntimeValidationThreadingAccessDetector)
 	{
-		UE_MT_ACQUIRE_WRITE_ACCESS(AccessDetector)
+		UE_MT_ACQUIRE_WRITE_ACCESS(AccessDetector);
 	}
 }
 
@@ -397,7 +397,7 @@ void FStateTreeInstanceStorage::ReleaseWriteAccess()
 {
 	if (UE::StateTree::Debug::Private::RuntimeValidationThreadingAccessDetector)
 	{
-		UE_MT_RELEASE_WRITE_ACCESS(AccessDetector)
+		UE_MT_RELEASE_WRITE_ACCESS(AccessDetector);
 	}
 }
 
