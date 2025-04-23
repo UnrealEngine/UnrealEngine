@@ -658,14 +658,14 @@ namespace Math
 		if (SingularityTest < -SINGULARITY_THRESHOLD)
 		{
 			Pitch = -90.f;
-			Yaw = (FMath::Atan2(YawY, YawX) * RAD_TO_DEG);
-			Roll = FRotator3f::NormalizeAxis(-Yaw - (2.f * FMath::Atan2(X, W) * RAD_TO_DEG));
+			Yaw = FRotator3f::NormalizeAxis(-2.0f * FMath::Atan2(X, W) * RAD_TO_DEG);
+			Roll = 0.f;
 		}
 		else if (SingularityTest > SINGULARITY_THRESHOLD)
 		{
 			Pitch = 90.f;
-			Yaw = (FMath::Atan2(YawY, YawX) * RAD_TO_DEG);
-			Roll = FRotator3f::NormalizeAxis(Yaw - (2.f * FMath::Atan2(X, W) * RAD_TO_DEG));
+			Yaw = FRotator3f::NormalizeAxis(2.0f * FMath::Atan2(X, W) * RAD_TO_DEG);
+			Roll = 0.f;
 		}
 		else
 		{
@@ -702,14 +702,14 @@ namespace Math
 		if (SingularityTest < -SINGULARITY_THRESHOLD)
 		{
 			Pitch = -90.0;
-			Yaw = (FMath::Atan2(YawY, YawX) * RAD_TO_DEG);
-			Roll = FRotator3d::NormalizeAxis(-Yaw - (2.0 * FMath::Atan2(X, W) * RAD_TO_DEG));
+			Yaw = FRotator3d::NormalizeAxis(-2.0 * FMath::Atan2(X, W) * RAD_TO_DEG);
+			Roll = 0.0;
 		}
 		else if (SingularityTest > SINGULARITY_THRESHOLD)
 		{
 			Pitch = 90.0;
-			Yaw = (FMath::Atan2(YawY, YawX) * RAD_TO_DEG);
-			Roll = FRotator3d::NormalizeAxis(Yaw - (2.0 * FMath::Atan2(X, W) * RAD_TO_DEG));
+			Yaw = FRotator3d::NormalizeAxis(2.0 * FMath::Atan2(X, W) * RAD_TO_DEG);
+			Roll = 0.0;
 		}
 		else
 		{

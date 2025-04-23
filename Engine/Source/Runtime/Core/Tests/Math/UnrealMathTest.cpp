@@ -689,15 +689,15 @@ FORCENOINLINE FRotator3f TestQuaternionToRotator(const FQuat4f& Quat)
 	// and we don't want fast approximations to be used here.
 	if (SingularityTest < -SINGULARITY_THRESHOLD)
 	{
-		RotatorFromQuat.Pitch = 270.f;
-		RotatorFromQuat.Yaw = atan2f(YawY, YawX) * RAD_TO_DEG;
-		RotatorFromQuat.Roll = -RotatorFromQuat.Yaw - (2.f * atan2f(X, W) * RAD_TO_DEG);
+		RotatorFromQuat.Pitch = -90.f;
+		RotatorFromQuat.Yaw = (-2.0f * atan2f(X, W) * RAD_TO_DEG);
+		RotatorFromQuat.Roll = 0.f;
 	}
 	else if (SingularityTest > SINGULARITY_THRESHOLD)
 	{
 		RotatorFromQuat.Pitch = 90.f;
-		RotatorFromQuat.Yaw = atan2f(YawY, YawX) * RAD_TO_DEG;
-		RotatorFromQuat.Roll = RotatorFromQuat.Yaw - (2.f * atan2f(X, W) * RAD_TO_DEG);
+		RotatorFromQuat.Yaw = (2.0f * atan2f(X, W) * RAD_TO_DEG);
+		RotatorFromQuat.Roll = 0.f;
 	}
 	else
 	{
