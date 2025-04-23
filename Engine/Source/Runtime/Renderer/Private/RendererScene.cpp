@@ -5116,7 +5116,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		GPUSkinUpdateTask = GPUSkinTasks.SkinCache;
 	}
 
-	if (GPUSkinCache)
+	// Check if the skin cache is available here, because we might be midway through a feature level change
+	if (GPUSkinCache && IsGPUSkinCacheAvailable(GetFeatureLevelShaderPlatform(GetFeatureLevel())))
 	{
 		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, GPUSkinTasks.SkinCache, GPUSkinCachePipeline);
 	}
