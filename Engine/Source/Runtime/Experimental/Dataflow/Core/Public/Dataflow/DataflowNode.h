@@ -117,6 +117,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.4, "FDataflowNode::IsExperimental is deprecated.")
 	virtual bool IsExperimental() { return false; }
 
+	/** Override if the node could generate primitives .*/
+	DATAFLOWCORE_API virtual bool HasPrimitives() const
+	{
+		return false;
+	}
+
 #if WITH_EDITOR
 	struct FDebugDrawParameters
 	{

@@ -162,24 +162,13 @@ void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 						{
 							if (SelectedComponents && SelectedComponents->Num() == 1)
 							{
-								if (UDataflowEditorCollectionComponent* CollectionComponent =
-									Cast< UDataflowEditorCollectionComponent>(SelectedComponents->GetSelectedObject(0)))
-								{
-									if (CollectionComponent->Node == SelectedNode)
-									{
-										// Start the corresponding tool
-										DataflowMode->StartToolForSelectedNode(SelectedNode);
-
-										return CollectionComponent;
-									}
-								}
+								DataflowMode->StartToolForSelectedNode(SelectedNode);
 							}
 						}
 					}
 				}
 			}
 		}
-		return (UDataflowEditorCollectionComponent*)nullptr;
 	};
 
 	auto UpdateSelectedComponentInViewport = [&](USelection* SelectedComponents)
@@ -233,15 +222,6 @@ void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 			}
 		}
 		return false;
-	};
-
-	auto IsolateComponent = [&](UDataflowEditorCollectionComponent* SelectedComponent)
-	{
-		if( FDataflowConstructionScene* Scene = static_cast<FDataflowConstructionScene*>(PreviewScene) )
-		{ 
-			Scene->SetVisibility(false);
-			Scene->SetVisibility(true,SelectedComponent);
-		}
 	};
 
 	TArray<UPrimitiveComponent*> CurrentlySelectedComponents;

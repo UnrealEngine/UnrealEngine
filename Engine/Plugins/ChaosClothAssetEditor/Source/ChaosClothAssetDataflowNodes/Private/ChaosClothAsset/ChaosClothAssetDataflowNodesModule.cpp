@@ -84,6 +84,7 @@
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "Modules/ModuleManager.h"
+#include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 
 namespace UE::Chaos::ClothAsset
 {
@@ -194,7 +195,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FName& ViewModeName = ViewMode.GetName();
 				return (ViewModeName == FCloth2DSimViewMode::Name ||
 						ViewModeName == FCloth3DSimViewMode::Name ||
-						ViewModeName == FClothRenderViewMode::Name);
+						ViewModeName == FClothRenderViewMode::Name ||
+						ViewModeName == Dataflow::FDataflowConstruction3DViewMode::Name ||
+						ViewModeName == Dataflow::FDataflowConstruction2DViewMode::Name);
 			}
 
 			virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const UE::Dataflow::FGraphRenderingState& State) override
@@ -220,13 +223,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					TArray<TArray<FVector2f>> UVs;
 					TArray<int32> RenderMaterialIDs;
 
-					if (State.GetViewMode().GetName() == FCloth3DSimViewMode::Name)
+					if (State.GetViewMode().GetName() == FCloth3DSimViewMode::Name || State.GetViewMode().GetName() == Dataflow::FDataflowConstruction3DViewMode::Name)
 					{
 						Vertices = ClothFacade.GetSimPosition3D();
 						Indices = ClothFacade.GetSimIndices3D();
 						Normals = ClothFacade.GetSimNormal();
 					}
-					else if (State.GetViewMode().GetName() == FCloth2DSimViewMode::Name)
+					else if (State.GetViewMode().GetName() == FCloth2DSimViewMode::Name || State.GetViewMode().GetName() == Dataflow::FDataflowConstruction2DViewMode::Name)
 					{
 						//
 						// Flip the Y coordinate to get the desired visualization with our LVT_OrthoXY viewport

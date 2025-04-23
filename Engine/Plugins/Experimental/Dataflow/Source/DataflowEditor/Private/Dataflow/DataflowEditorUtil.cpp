@@ -14,6 +14,7 @@
 #include "DynamicMesh/MeshNormals.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
+#include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 #include "Materials/Material.h"
 
 
@@ -141,12 +142,13 @@ namespace UE::Dataflow
 		return false;
 	}
 
-	void RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& Facade, const UDataflowEdNode& Node, const UDataflowBaseContent& EditorContent)
+	bool RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const UDataflowEdNode& Node, const UDataflowBaseContent& EditorContent)
 	{
 		const TObjectPtr<UDataflow>& DataflowAsset = EditorContent.GetDataflowAsset();
 		const IDataflowConstructionViewMode* ConstructionViewMode = EditorContent.GetConstructionViewMode();
 		const TSharedPtr<FEngineContext>& DataflowContext = EditorContent.GetDataflowContext();
 
+		bool bHasPrimitives = false;
 		if (DataflowAsset && DataflowContext && ConstructionViewMode)
 		{
 			if (FRenderingFactory* const Factory = FRenderingFactory::GetInstance())
@@ -157,12 +159,14 @@ namespace UE::Dataflow
 					{
 						if (TSharedPtr<const FDataflowNode> NodeTarget = Graph->FindBaseNode(FName(Node.GetName())))
 						{
-							Factory->RenderNodeOutput(Facade, FGraphRenderingState{ Node.GetDataflowNodeGuid(), NodeTarget.Get(), Parameter, *DataflowContext, *ConstructionViewMode });
+							Factory->RenderNodeOutput(RenderingFacade, FGraphRenderingState{ Node.GetDataflowNodeGuid(), NodeTarget.Get(), Parameter, *DataflowContext, *ConstructionViewMode });
+							bHasPrimitives = bHasPrimitives || NodeTarget->HasPrimitives();
 						}
 					}
 				}
 			}
 		}
+		return bHasPrimitives;
 	}
 
 

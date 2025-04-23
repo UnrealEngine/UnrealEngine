@@ -66,7 +66,10 @@ FDataflowPreviewSceneBase::FDataflowPreviewSceneBase(FPreviewScene::Construction
 }
 
 FDataflowPreviewSceneBase::~FDataflowPreviewSceneBase()
-{}
+{
+	UnregisterSceneElements();
+	ModifySceneElements().Reset();
+}
 
 TObjectPtr<UDataflowBaseContent>& FDataflowPreviewSceneBase::GetEditorContent() 
 { 

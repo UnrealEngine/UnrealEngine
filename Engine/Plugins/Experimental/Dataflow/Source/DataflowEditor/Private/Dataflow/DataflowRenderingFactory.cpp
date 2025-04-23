@@ -5,16 +5,17 @@
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Misc/MessageDialog.h"
+#include "GeometryCollection/Facades/CollectionRenderingFacade.h"
 
 namespace UE::Dataflow
 {
 	FRenderingFactory* FRenderingFactory::Instance = nullptr;
 
-	void FRenderingFactory::RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderData, const FGraphRenderingState& State)
+	void FRenderingFactory::RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const FGraphRenderingState& State)
 	{
 		if (CallbackMap.Contains(State.GetRenderKey()))
 		{
-			CallbackMap[State.GetRenderKey()]->Render(RenderData, State);
+			CallbackMap[State.GetRenderKey()]->Render(RenderingFacade, State);
 		}
 		else
 		{
