@@ -151,6 +151,9 @@ public:
 	UE_API void SetStyle(TSubclassOf<UCommonTextStyle> InStyle);
 
 	UFUNCTION(BlueprintCallable, Category = "Common Text")
+	UE_API void SetScrollOrientation(TEnumAsByte<EOrientation> InScrollOrientation);
+
+	UFUNCTION(BlueprintCallable, Category = "Common Text")
 	UE_API const FMargin& GetMargin();
 
 	UFUNCTION(BlueprintCallable, Category = "Common Text")

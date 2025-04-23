@@ -374,6 +374,12 @@ void UCommonTextBlock::SetStyle(TSubclassOf<UCommonTextStyle> InStyle)
 	SynchronizeProperties();
 }
 
+void UCommonTextBlock::SetScrollOrientation(TEnumAsByte<EOrientation> InScrollOrientation)
+{
+	ScrollOrientation = InScrollOrientation;
+	SynchronizeProperties();
+}
+
 const FMargin& UCommonTextBlock::GetMargin()
 {
 	return Margin;
