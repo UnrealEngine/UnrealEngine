@@ -15,6 +15,8 @@ struct FMediaViewerLibraryItem;
 namespace UE::MediaViewer::Private
 {
 
+constexpr int32 MaxHistoryEntries = 20;
+
 /**
  * Implementation of @see IMediaViewerLibrary.
  */
