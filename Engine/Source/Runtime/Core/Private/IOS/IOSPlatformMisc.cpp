@@ -1289,6 +1289,11 @@ bool FIOSPlatformMisc::IsVoiceChatEnabled()
 	return [[IOSAppDelegate GetDelegate] IsVoiceChatEnabled];
 }
 
+bool FIOSPlatformMisc::HasRecordPermission()
+{
+	return [[IOSAppDelegate GetDelegate] HasRecordPermission];
+}
+
 void FIOSPlatformMisc::RegisterForRemoteNotifications()
 {
 	if (FApp::IsUnattended())

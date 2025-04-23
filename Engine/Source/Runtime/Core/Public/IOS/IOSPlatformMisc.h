@@ -104,6 +104,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 
 	static void EnableVoiceChat(bool bEnable);
 	static bool IsVoiceChatEnabled();
+	static bool HasRecordPermission();
 
 	//////// Platform specific
 	static int GetDefaultStackSize();
