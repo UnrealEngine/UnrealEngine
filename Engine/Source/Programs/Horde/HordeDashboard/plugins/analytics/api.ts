@@ -47,7 +47,7 @@ export type GetTelemetryMetricResponse = {
 	groupValues?: Record<string, string>;
 }
 
-export type TelemetryUnitType = "Ratio" | "Value" | "Bytes" | "BytesPerSecond" | "Seconds" | "Percentage";
+export type TelemetryDisplayType = "Time" | "Ratio" | "Value";
 export type TelemetryGraphType = "Line" | "Indicator";
 
 /// Metric attached to a telemetry chart	
@@ -70,8 +70,8 @@ export type GetTelemetryChartResponse = {
 	/// The name of the chart, will be displayed on the dashboard	
 	name: string;
 
-	/// The unit of the data to display
-	unit?: TelemetryUnitType;
+	/// The unit to display	
+	display: TelemetryDisplayType;
 
 	/// The graph type 	
 	graph: TelemetryGraphType;

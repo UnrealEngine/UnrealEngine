@@ -16,7 +16,7 @@ type DataPoint = [number, number, string, number, number];
 
 export class TelemetryLineRenderer {
 
-   render(chart: GetTelemetryChartResponse, metrics: GetTelemetryMetricsResponse[], legend: string[], minTime: Date, maxTime: Date, dataSize: string, container: HTMLDivElement, onZoom: (name: string, event: any) => void, onTimeSelect: (name: string, minTime: Date, maxTime: Date) => void, onDataHover: (key: string, x: number, y: number, time: Date, value: number, color: string) => void, scale = 1.0): any {
+   render(chart: GetTelemetryChartResponse, metrics: GetTelemetryMetricsResponse[], legend: string[], minTime: Date, maxTime: Date, container: HTMLDivElement, onZoom: (name: string, event: any) => void, onTimeSelect: (name: string, minTime: Date, maxTime: Date) => void, onDataHover: (key: string, x: number, y: number, time: Date, value: number, color: string) => void, scale = 1.0): any {
 
       let minValue = Number.MAX_SAFE_INTEGER
       let maxValue = Number.MIN_SAFE_INTEGER
@@ -31,10 +31,9 @@ export class TelemetryLineRenderer {
          })
       })
 
-      const ratio = chart.unit === "Ratio" || chart.unit === "Percentage"
+      const ratio = chart.display === "Ratio"
 
       minValue = chart.min ?? 0;
-      maxValue = Math.ceil(maxValue / 10) * 10;
 
       if (ratio) {
          maxValue = 1.0
@@ -143,33 +142,20 @@ export class TelemetryLineRenderer {
                .ticks(10)
                .tickFormat((d) => {
 
-                  if (ratio) {
-                     
-                     if (chart.unit === "Percentage") {
-                        return (d as number * 100).toString() + "%";
-                     }
 
-                     return d.toString();
+                  if (ratio) {
+                     return (d as number * 100).toString() + "%"
                   }
 
                   if (!d) {
                      return "";
                   }
 
-                  if (chart.unit === "Bytes") {
-                     return (d as number).toString() + ` ${dataSize}`;            
+                  if (chart.display === "Value") {
+                     return d.toString();
                   }
 
-                  if (chart.unit === "BytesPerSecond") {
-                     return (d as number).toString() + ` ${dataSize}/s`;
-                  }
-
-                  if (chart.unit === "Seconds") {
-                     return msecToElapsed((d as number) * 1000, true, true);
-                  }
-
-                  // fall back to general Value unit type
-                  return d.toString();
+                  return msecToElapsed((d as number) * 1000, true, true);
 
                }))
       }
