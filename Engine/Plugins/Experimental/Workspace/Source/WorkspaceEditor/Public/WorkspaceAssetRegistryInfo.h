@@ -146,6 +146,30 @@ public:
 		return nullptr;
 	}
 
+	template<typename AssetClass>
+	AssetClass* GetFirstObjectOfType() const
+	{
+		if(Path.PathSegments.Num() > 0)
+		{
+			for (int32 SegmentIndex = Path.PathSegments.Num() - 1; SegmentIndex >= 0; SegmentIndex--)
+			{
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid())
+				{
+					if (UObject* Object = ObjectPath.TryLoad())
+					{
+						if (AssetClass* TypedObject = Cast<AssetClass>(Object))
+						{
+							return TypedObject;
+						}
+					}
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
 	// Returns the first FSoftObjectPath found in segments, starting from the end. e.g. "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return SoftObjectPathTwo
 	FSoftObjectPath GetFirstAssetPath() const
 	{

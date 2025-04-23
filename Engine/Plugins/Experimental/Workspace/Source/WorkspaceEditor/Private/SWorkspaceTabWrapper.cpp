@@ -243,7 +243,7 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 
 		for (const FWorkspaceOutlinerItemExport& DocumentExport : Exports)
 		{
-			UObject* DocumentID = DocumentExport.GetFirstAssetOfType<UObject>();
+			UObject* DocumentID = DocumentExport.GetFirstObjectOfType<UObject>();
 			check(DocumentID);
 			if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 			{
