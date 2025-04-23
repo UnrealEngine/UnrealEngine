@@ -2616,15 +2616,6 @@ void FOpenGLDynamicRHI::RHIBlockUntilGPUIdle()
 	// @todo dev-pr use a render query to determine when the GPU is done
 }
 
-/**
- * Returns the total GPU time taken to render the last frame. Same metric as FPlatformTime::Cycles().
- */
-uint32 FOpenGLDynamicRHI::RHIGetGPUFrameCycles(uint32 GPUIndex)
-{
-	check(GPUIndex == 0);
-	return GGPUFrameTime;
-}
-
 template <typename TRHIShader>
 void FOpenGLDynamicRHI::ApplyStaticUniformBuffers(TRHIShader* Shader)
 {

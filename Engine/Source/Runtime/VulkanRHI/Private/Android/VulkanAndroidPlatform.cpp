@@ -36,7 +36,9 @@ namespace AndroidVulkan
 	{
 		const double GPUTimeInSeconds = (double)gpu_time_ns / 1000000000.0;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GGPUFrameTime = GPUTimeInSeconds / FPlatformTime::GetSecondsPerCycle64();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void SetSwappyPostWaitCallback()

@@ -13885,14 +13885,6 @@ void UEngine::EmitDynamicResolutionEvent(EDynamicResolutionStateEvent Event)
 	{
 		EDynamicResolutionStateEvent ExpectedPreviousEvent = EDynamicResolutionStateEvent(int32(Event) - 1);
 
-		// When doing a window resize, the game viewport client end up being drawn twice between BeginFrame and EndFrame.
-		// In this case we ignore duplicated Begin and End rendering events.
-		if (Event == EDynamicResolutionStateEvent::BeginDynamicResolutionRendering &&
-			LastDynamicResolutionEvent == EDynamicResolutionStateEvent::EndDynamicResolutionRendering)
-		{
-			return;
-		}
-
 		// If the previous event is going missing, automatically fire it.
 		if (LastDynamicResolutionEvent != ExpectedPreviousEvent)
 		{

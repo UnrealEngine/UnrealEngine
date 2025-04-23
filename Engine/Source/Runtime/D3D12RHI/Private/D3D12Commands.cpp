@@ -2086,15 +2086,6 @@ void FD3D12DynamicRHI::RHIBlockUntilGPUIdle()
 	}
 }
 
-/*
-* Returns the total GPU time taken to render the last frame. Same metric as FPlatformTime::Cycles().
-*/
-uint32 FD3D12DynamicRHI::RHIGetGPUFrameCycles(uint32 GPUIndex)
-{
-	return GGPUFrameTime;
-}
-
-
 void FD3D12CommandContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 {
 	StateCache.SetDepthBounds(MinDepth, MaxDepth);

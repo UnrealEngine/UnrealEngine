@@ -805,15 +805,6 @@ public:
 		RHI->RHIFlushResources();
 	}
 
-	/*
-	* Returns the total GPU time taken to render the last frame. Same metric as FPlatformTime::Cycles().
-	*/
-	// FlushType: Thread safe
-	virtual uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0) override final
-	{
-		return RHI->RHIGetGPUFrameCycles(GPUIndex);
-	}
-
 	//  must be called from the main thread.
 	// FlushType: Thread safe
 	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override final

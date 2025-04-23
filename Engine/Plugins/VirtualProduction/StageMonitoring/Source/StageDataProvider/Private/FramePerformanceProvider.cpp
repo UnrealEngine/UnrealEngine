@@ -47,7 +47,7 @@ static float GAverageGPU = 0;
 
 void UpdateAverageGPUUsage()
 {
-	const float GPUTime = FPlatformTime::ToMilliseconds(GGPUFrameTime);
+	const float GPUTime = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
 	GAverageGPU = 0.75*GAverageGPU + 0.25*GPUTime;
 }
 
@@ -310,7 +310,7 @@ void FFramePerformanceProvider::CheckHitches(int64 Frame)
 	{
 		const float GameThreadTime = FPlatformTime::ToMilliseconds(GGameThreadTime);
 		const float RenderThreadTime = FPlatformTime::ToMilliseconds(GRenderThreadTime);
-		const float GPUTime = FPlatformTime::ToMilliseconds(GGPUFrameTime);
+		const float GPUTime = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
 		float HitchedFPS = CachedHitchSettings.MinimumFrameRate.AsDecimal();
 		if (!FMath::IsNearlyZero(FullFrameTime))
 		{

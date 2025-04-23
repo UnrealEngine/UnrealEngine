@@ -387,8 +387,7 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{
 		/** Number of milliseconds the GPU was busy last frame. */
-		const uint32 GPUCycles = RHIGetGPUFrameCycles(GPUIndex);
-		RawGPUFrameTime[GPUIndex] = FPlatformTime::ToMilliseconds(GPUCycles);
+		RawGPUFrameTime[GPUIndex] = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(GPUIndex));
 		GPUFrameTime[GPUIndex] = 0.9 * GPUFrameTime[GPUIndex] + 0.1 * RawGPUFrameTime[GPUIndex];
 
 		if (GRHISupportsGPUUsage)

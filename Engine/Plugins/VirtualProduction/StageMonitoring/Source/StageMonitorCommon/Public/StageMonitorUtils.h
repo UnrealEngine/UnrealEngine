@@ -79,7 +79,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Performance", meta = (Unit = "ms"))
 	float RenderThreadWaitMS = 0.f;
 
-	/** Current GPU time read from GGPUFrameTime in milliseconds */
+	/** Current GPU time read from RHIGetGPUFrameCycles() in milliseconds */
 	UPROPERTY(VisibleAnywhere, Category = "Performance", meta = (Unit = "ms"))
 	float GPU_MS = 0.f;
 

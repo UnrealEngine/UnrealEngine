@@ -1233,7 +1233,7 @@ IPerformanceDataConsumer::FFrameData FPerformanceTrackingSystem::AnalyzeFrame(fl
 	// Copy these locally since the RT may update it between reads otherwise
 	const uint32 LocalRenderThreadTime = GRenderThreadTime;
 	const uint32 LocalRHIThreadTime = GRHIThreadTime;
-	const uint32 LocalGPUFrameTime = GGPUFrameTime;
+	const uint32 LocalGPUFrameTime = RHIGetGPUFrameCycles();
 
 	const double CurrentTime = FPlatformTime::Seconds();
 	if (LastTimeChartCreationTicked > 0)
@@ -1419,8 +1419,6 @@ void FPerformanceTrackingSystem::StartCharting()
 		FramerateString.TrimStartAndEndInline();
 		GTargetFrameRatesForSummary.Add(FCString::Atoi(*FramerateString));
 	}
-
-	GGPUFrameTime = 0;
 
 	UE_LOG(LogChartCreation, Log, TEXT("Started creating FPS charts at %f seconds"), FPSChartStartTime);
 }

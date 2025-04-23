@@ -1513,7 +1513,7 @@ void FPerfStatsRecord::Sample(UWorld* World, float DeltaSeconds, bool bBaseline)
 		Baseline.FrameTimeTracker.AddSample(StatUnitData->RawFrameTime);
 		Baseline.GameThreadTimeTracker.AddSample(FPlatformTime::ToMilliseconds(GGameThreadTime));
 		Baseline.RenderThreadTimeTracker.AddSample(FPlatformTime::ToMilliseconds(GRenderThreadTime));
-		Baseline.GPUTimeTracker.AddSample(FPlatformTime::ToMilliseconds(GGPUFrameTime));
+		Baseline.GPUTimeTracker.AddSample(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 		Baseline.NumFrames++;
 		Baseline.SumTimeSeconds += DeltaSeconds;
 	}
@@ -1522,7 +1522,7 @@ void FPerfStatsRecord::Sample(UWorld* World, float DeltaSeconds, bool bBaseline)
 		Record.FrameTimeTracker.AddSample(StatUnitData->RawFrameTime);
 		Record.GameThreadTimeTracker.AddSample(FPlatformTime::ToMilliseconds(GGameThreadTime));
 		Record.RenderThreadTimeTracker.AddSample(FPlatformTime::ToMilliseconds(GRenderThreadTime));
-		Record.GPUTimeTracker.AddSample(FPlatformTime::ToMilliseconds(GGPUFrameTime));
+		Record.GPUTimeTracker.AddSample(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 		Record.NumFrames++;
 		Record.SumTimeSeconds += DeltaSeconds;
 	}

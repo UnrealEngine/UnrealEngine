@@ -366,7 +366,7 @@ void FPerformanceMonitorModule::RecordFrame()
 			ArrayForStatName.Add(FGenericPlatformTime::ToMilliseconds(GGameThreadTime));
 			GeneratedStats.Emplace(TEXT("GlobalGameThreadTime"), ArrayForStatName);
 			ArrayForStatName = GeneratedStats.FindOrAdd(TEXT("GlobalGPUFrameTime"));
-			ArrayForStatName.Add(FGenericPlatformTime::ToMilliseconds(GGPUFrameTime));
+			ArrayForStatName.Add(FGenericPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 			GeneratedStats.Emplace(TEXT("GlobalGPUFrameTime"), ArrayForStatName);
 
 			break;

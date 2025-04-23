@@ -869,12 +869,6 @@ bool FVulkanDynamicRHI::RHIIsRenderingSuspended()
 	return false;
 }
 
-uint32 FVulkanDynamicRHI::RHIGetGPUFrameCycles(uint32 GPUIndex)
-{
-	check(GPUIndex == 0);
-	return GGPUFrameTime;
-}
-
 void FVulkanCommandListContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 {
 	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();

@@ -1445,12 +1445,16 @@ void FD3D12DynamicRHI::ProcessTimestamps(FD3D12TimingArray const& TimingPerQueue
 	if (GetHardwareGPUFrameTime(HardwareGPUTime) && CVarGPUTimeFromTimestamps.GetValueOnAnyThread() == 0)
 	{
 		SET_CYCLE_COUNTER(STAT_RHI_GPUTotalTimeHW, HardwareGPUTime);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GGPUFrameTime = HardwareGPUTime;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
 		SET_CYCLE_COUNTER(STAT_RHI_GPUTotalTimeHW, 0);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		GGPUFrameTime = FPlatformMath::TruncToInt(double(UnionBusyCycles) * Scale32);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	for (auto const& Current : TimingPerQueue)

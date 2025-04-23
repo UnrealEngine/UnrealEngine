@@ -141,7 +141,9 @@ void FMetalCommandBufferTimer::RecordFrame()
 	FrameEndGPUCycles = LastBufferTiming.EndTime * CyclesPerSecond;
 	
 	uint64 FrameGPUTimeCycles = uint64(CyclesPerSecond * RunningFrameTimeSeconds);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPlatformAtomics::AtomicStore_Relaxed((int32*)&GGPUFrameTime, int32(FrameGPUTimeCycles));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 #if STATS
 	FPlatformAtomics::AtomicStore_Relaxed(&GMetalGPUWorkTime, FrameGPUTimeCycles);

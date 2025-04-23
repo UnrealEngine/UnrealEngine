@@ -2404,7 +2404,9 @@ namespace UE::RHI::GPUProfiler
 			if (MaxQueueBusyCycles.IsSet())
 			{
 				// Set the total GPU time stat according to the value directly provided by the platform RHI
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(*MaxQueueBusyCycles) / FPlatformTime::GetSecondsPerCycle());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
@@ -2417,7 +2419,9 @@ namespace UE::RHI::GPUProfiler
 				uint64 WholeFrameUnion = FTimestampStream::ComputeUnion(StreamPointers);
 
 				// Update the global GPU frame time stats - need to convert to Cycles32 rather than Cycles64.
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				GGPUFrameTime = FPlatformMath::TruncToInt(FPlatformTime::ToSeconds64(WholeFrameUnion) / FPlatformTime::GetSecondsPerCycle());
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			// @todo set global csv GPU time

@@ -1321,15 +1321,6 @@ void FD3D11DynamicRHI::RHIBlockUntilGPUIdle()
 	}
 }
 
-/**
- * Returns the total GPU time taken to render the last frame. Same metric as FPlatformTime::Cycles().
- */
-uint32 FD3D11DynamicRHI::RHIGetGPUFrameCycles(uint32 GPUIndex)
-{
-	check(GPUIndex == 0);
-	return GGPUFrameTime;
-}
-
 // NVIDIA Depth Bounds Test interface
 void FD3D11DynamicRHI::EnableDepthBoundsTest(bool bEnable,float MinDepth,float MaxDepth)
 {

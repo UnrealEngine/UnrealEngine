@@ -402,11 +402,6 @@ public:
 
 	}
 
-	virtual uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0) final override
-	{ 
-		return 0; 
-	}
-
 	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) final override
 	{ 
 		return new FRHIViewport(); 

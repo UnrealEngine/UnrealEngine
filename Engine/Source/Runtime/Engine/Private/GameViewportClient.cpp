@@ -1233,7 +1233,7 @@ void UGameViewportClient::SetDropDetail(float DeltaSeconds)
 		float FrameTime = 0.0f;
 		if (FPlatformProperties::SupportsWindowedMode() == false)
 		{
-			FrameTime	= FPlatformTime::ToSeconds(FMath::Max3<uint32>( GRenderThreadTime, GGameThreadTime, GGPUFrameTime ));
+			FrameTime = FPlatformTime::ToSeconds(FMath::Max3<uint32>(GRenderThreadTime, GGameThreadTime, RHIGetGPUFrameCycles()));
 			// If DeltaSeconds is bigger than 34 ms we can take it into account as we're not VSYNCing in that case.
 			if( DeltaSeconds > 0.034 )
 			{
@@ -1578,14 +1578,12 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 			// game play experience on platforms that does not support it, but have it enabled by mistake.
 			if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::Enabled)
 			{
-				GEngine->EmitDynamicResolutionEvent(EDynamicResolutionStateEvent::BeginDynamicResolutionRendering);
 				GEngine->GetDynamicResolutionState()->SetupMainViewFamily(ViewFamily);
 
 				bUsesDynamicResolution = ViewFamily.GetScreenPercentageInterface() != nullptr;
 			}
 			else if (DynamicResolutionStateInfos.Status == EDynamicResolutionStatus::DebugForceEnabled)
 			{
-				GEngine->EmitDynamicResolutionEvent(EDynamicResolutionStateEvent::BeginDynamicResolutionRendering);
 				ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(
 					ViewFamily,
 					DynamicResolutionStateInfos.ResolutionFractionApproximations[GDynamicPrimaryResolutionFraction],
@@ -1908,9 +1906,6 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	{
 		GetRendererModule().PerFrameCleanupIfSkipRenderer();
 	}
-
-	// Beyond this point, only UI rendering independent from dynamc resolution.
-	GEngine->EmitDynamicResolutionEvent(EDynamicResolutionStateEvent::EndDynamicResolutionRendering);
 
 	// Clear areas of the rendertarget (backbuffer) that aren't drawn over by the views.
 	if (!bBufferCleared)

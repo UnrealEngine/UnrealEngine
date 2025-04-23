@@ -122,13 +122,6 @@ static TAutoConsoleVariable<int32> CVarMaxConsecutiveOverBudgetGPUFrameCount(
 	TEXT("Maximum number of consecutive frames tolerated over GPU budget."),
 	ECVF_RenderThreadSafe | ECVF_Default);
 
-static TAutoConsoleVariable<int32> CVarTimingMeasureModel(
-	TEXT("r.DynamicRes.GPUTimingMeasureMethod"),
-	0,
-	TEXT("Selects the method to use to measure GPU timings.\n")
-	TEXT(" 0: Same as stat unit (default);\n 1: Timestamp queries."),
-	ECVF_RenderThreadSafe | ECVF_Default);
-
 static TAutoConsoleVariable<int32> CVarUpperBoundQuantization(
 	TEXT("r.DynamicRes.UpperBoundQuantization"),
 	DynamicRenderScaling::FHeuristicSettings::kDefaultUpperBoundQuantization,
@@ -157,7 +150,7 @@ DynamicRenderScaling::FHeuristicSettings GetPrimaryDynamicResolutionSettings()
 DynamicRenderScaling::FBudget GDynamicPrimaryResolutionFraction(TEXT("DynamicPrimaryResolution"), &GetPrimaryDynamicResolutionSettings);
 
 
-static float TimeStampQueryResultToMiliSeconds(uint64 TimestampResult)
+static float TimeStampQueryResultToMilliSeconds(uint64 TimestampResult)
 {
 	return float(TimestampResult) / 1000.0f;
 }
@@ -243,11 +236,9 @@ uint64 FDynamicResolutionHeuristicProxy::CreateNewPreviousFrameTimings_RenderThr
 void FDynamicResolutionHeuristicProxy::CommitPreviousFrameGPUTimings_RenderThread(
 	uint64 HistoryFrameId,
 	float TotalFrameGPUBusyTimeMs,
-	float DynamicResolutionGPUBusyTimeMs,
 	const DynamicRenderScaling::TMap<float>& BudgetTimingMs)
 {
 	check(TotalFrameGPUBusyTimeMs >= 0.0f);
-	check(DynamicResolutionGPUBusyTimeMs >= 0.0f);
 
 	// Conveniently early return if invalid history frame id.
 	if (HistoryFrameId == FDynamicResolutionHeuristicProxy::kInvalidEntryId ||
@@ -262,7 +253,6 @@ void FDynamicResolutionHeuristicProxy::CommitPreviousFrameGPUTimings_RenderThrea
 	check(History[EntryId].TotalFrameGPUBusyTimeMs == -1.0f);
 
 	History[EntryId].TotalFrameGPUBusyTimeMs = TotalFrameGPUBusyTimeMs;
-	History[EntryId].GlobalDynamicResolutionTimeMs = DynamicResolutionGPUBusyTimeMs;
 	History[EntryId].BudgetTimingMs = BudgetTimingMs;
 }
 
@@ -708,15 +698,11 @@ public:
 	FDefaultDynamicResolutionStateProxy()
 	{
 		check(IsInGameThread());
-		InFlightFrames.SetNum(4);
-		CurrentFrameInFlightIndex = -1;
-		bUseTimeQueriesThisFrame = false;
 	}
 
 	~FDefaultDynamicResolutionStateProxy()
 	{
 		check(IsInRenderingThread());
-		checkf(InFlightFrames.Num()==0, TEXT("Ensure the object is properly deinitialized by Finalize call"));
 	}
 
 	void Reset()
@@ -725,17 +711,12 @@ public:
 
 		// Reset heuristic.
 		Heuristic.Reset_RenderThread();
-
-		// Set invalid heuristic's entry id on all inflight frames.
-		for (auto& InFlightFrame : InFlightFrames)
-		{
-			InFlightFrame.HeuristicHistoryEntry = FDynamicResolutionHeuristicProxy::kInvalidEntryId;
-		}
 	}
 
 	void BeginFrame(FRHICommandList& RHICmdList, float PrevFrameTimeMs, float PrevGameThreadTimeMs)
 	{
 		check(IsInRenderingThread());
+		ensure(GRHISupportsFrameCyclesBubblesRemoval);
 
 		if (DynamicRenderScaling::IsSupported())
 		{
@@ -755,95 +736,39 @@ public:
 
 		// Query render thread time Ms.
 		float PrevRenderThreadTimeMs = FPlatformTime::ToMilliseconds(GRenderThreadTime);
-		float PrevRHIThreadTimeMs = FPlatformTime::ToMilliseconds(GRHIThreadTime);
+		float PrevRHIThreadTimeMs    = FPlatformTime::ToMilliseconds(GRHIThreadTime);
+		float PrevFrameGPUTimeMs     = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
 
-		bUseTimeQueriesThisFrame = GSupportsTimestampRenderQueries && CVarTimingMeasureModel.GetValueOnRenderThread() == 1;
+		uint64 HistoryEntryId = Heuristic.CreateNewPreviousFrameTimings_RenderThread(
+			PrevFrameTimeMs,
+			PrevGameThreadTimeMs,
+			PrevRenderThreadTimeMs,
+			PrevRHIThreadTimeMs
+		);
 
-		if (bUseTimeQueriesThisFrame)
+		const DynamicRenderScaling::TMap<uint64>& LatestTimings = DynamicRenderScaling::GetLatestTimings();
+
+		DynamicRenderScaling::TMap<float> BudgetTimingMs;
+		for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
 		{
-			// Create the query pool
-			if (!QueryPool.IsValid())
-				QueryPool = RHICreateRenderQueryPool(RQT_AbsoluteTime);
-
-			// Process to the in-flight frames that had their queries fully landed.
-			HandLandedQueriesToHeuristic(/* bWait = */ false);
-
-			// Finds a new CurrentFrameInFlightIndex that does not have any pending queries.
-			FindNewInFlightIndex();
-
-			InFlightFrameQueries& InFlightFrame = InFlightFrames[CurrentFrameInFlightIndex];
-
-			// Feed the thread timings to the heuristic.
-			InFlightFrame.HeuristicHistoryEntry = Heuristic.CreateNewPreviousFrameTimings_RenderThread(
-				PrevFrameTimeMs, PrevGameThreadTimeMs, PrevRenderThreadTimeMs, PrevRHIThreadTimeMs);
-
-			check(QueryPool.IsValid());
-			InFlightFrame.BeginFrameQuery = QueryPool->AllocateQuery();
-			RHICmdList.EndRenderQuery(InFlightFrame.BeginFrameQuery.GetQuery());
+			const DynamicRenderScaling::FBudget& Budget = **BudgetIt;
+			BudgetTimingMs[Budget] = TimeStampQueryResultToMilliSeconds(LatestTimings[Budget]);
 		}
-		else
-		{
-			// If RHI does not support GPU busy time queries, fall back to what stat unit does.
-			ensure(GRHISupportsFrameCyclesBubblesRemoval);
-			float PrevFrameGPUTimeMs = FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
+		BudgetTimingMs[GDynamicPrimaryResolutionFraction] = PrevFrameGPUTimeMs;
 
-			uint64 HistoryEntryId = Heuristic.CreateNewPreviousFrameTimings_RenderThread(
-				PrevFrameTimeMs, PrevGameThreadTimeMs, PrevRenderThreadTimeMs, PrevRHIThreadTimeMs);
+		Heuristic.CommitPreviousFrameGPUTimings_RenderThread(HistoryEntryId,
+			/* TotalFrameGPUBusyTimeMs = */ PrevFrameGPUTimeMs,
+			/* BudgetTimingMs = */ BudgetTimingMs);
 
-			const DynamicRenderScaling::TMap<uint64>& LatestTimings = DynamicRenderScaling::GetLatestTimings();
-			DynamicRenderScaling::TMap<float> BudgetTimingMs;
-			for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
-			{
-				const DynamicRenderScaling::FBudget& Budget = **BudgetIt;
-				BudgetTimingMs[Budget] = TimeStampQueryResultToMiliSeconds(LatestTimings[Budget]);
-			}
-			BudgetTimingMs[GDynamicPrimaryResolutionFraction] = PrevFrameGPUTimeMs;
-
-
-			Heuristic.CommitPreviousFrameGPUTimings_RenderThread(HistoryEntryId,
-				/* TotalFrameGPUBusyTimeMs = */ PrevFrameGPUTimeMs,
-				/* DynamicResolutionGPUBusyTimeMs = */ PrevFrameGPUTimeMs,
-				/* BudgetTimingMs = */ BudgetTimingMs);
-
-			Heuristic.RefreshCurrentFrameResolutionFraction_RenderThread();
-
-			// Set a non insane value for internal checks to pass as if GRHISupportsGPUBusyTimeQueries == true.
-			CurrentFrameInFlightIndex = 0;
-		}
+		Heuristic.RefreshCurrentFrameResolutionFraction_RenderThread();
 	}
 
 	void ProcessEvent(FRHICommandList& RHICmdList, EDynamicResolutionStateEvent Event)
 	{
 		check(IsInRenderingThread());
 
-		if (bUseTimeQueriesThisFrame)
-		{
-			InFlightFrameQueries& InFlightFrame = InFlightFrames[CurrentFrameInFlightIndex];
-
-			FRHIPooledRenderQuery* QueryPtr = nullptr;
-			switch (Event)
-			{
-			case EDynamicResolutionStateEvent::BeginDynamicResolutionRendering:
-				QueryPtr = &InFlightFrame.BeginDynamicResolutionQuery; break;
-			case EDynamicResolutionStateEvent::EndDynamicResolutionRendering:
-				QueryPtr = &InFlightFrame.EndDynamicResolutionQuery; break;
-			case EDynamicResolutionStateEvent::EndFrame:
-				QueryPtr = &InFlightFrame.EndFrameQuery; break;
-			default: check(0);
-			}
-
-			check(QueryPtr != nullptr);
-			check(QueryPool.IsValid());
-			*QueryPtr = QueryPool->AllocateQuery();
-			RHICmdList.EndRenderQuery(QueryPtr->GetQuery());
-		}
-
-		// Clobber CurrentFrameInFlightIndex for internal checks.
 		if (Event == EDynamicResolutionStateEvent::EndFrame)
 		{
-			CurrentFrameInFlightIndex = -1;
-			bUseTimeQueriesThisFrame = false;
-
 			DynamicRenderScaling::EndFrame();
 		}
 	}
@@ -852,160 +777,10 @@ public:
 	void Finalize()
 	{
 		check(IsInRenderingThread());
-
-		// Wait for all queries to land.
-		HandLandedQueriesToHeuristic(/* bWait = */ true);
-
-		// Reset the frame properties
-		InFlightFrames.Empty();
-		QueryPool = nullptr;
 	}
-
 
 	// Heuristic's proxy.
 	FDynamicResolutionHeuristicProxy Heuristic;
-
-
-private:
-	struct InFlightFrameQueries
-	{
-		// GPU queries.
-		FRHIPooledRenderQuery BeginFrameQuery;
-		FRHIPooledRenderQuery BeginDynamicResolutionQuery;
-		FRHIPooledRenderQuery EndDynamicResolutionQuery;
-		FRHIPooledRenderQuery EndFrameQuery;
-
-		// Heuristic's history 
-		uint64 HeuristicHistoryEntry;
-
-		InFlightFrameQueries()
-		{ 
-			ResetValues();
-		}
-
-		/// Reset values
-		void ResetValues()
-		{
-			HeuristicHistoryEntry = FDynamicResolutionHeuristicProxy::kInvalidEntryId;
-			BeginFrameQuery.ReleaseQuery();
-			BeginDynamicResolutionQuery.ReleaseQuery();
-			EndDynamicResolutionQuery.ReleaseQuery();
-			EndFrameQuery.ReleaseQuery();
-		}
-	};
-
-	// Shared query pool for the frames in flight
-	FRenderQueryPoolRHIRef QueryPool;
-
-	// List of frame queries in flight.
-	TArray<InFlightFrameQueries> InFlightFrames;
-
-	// Current frame's in flight index.
-	int32 CurrentFrameInFlightIndex;
-
-	// Uses GPU busy time queries.
-	bool bUseTimeQueriesThisFrame;
-
-
-	void HandLandedQueriesToHeuristic(bool bWait)
-	{
-		check(IsInRenderingThread());
-		check(GRHISupportsGPUTimestampBubblesRemoval || bWait);
-
-		bool ShouldRefreshHeuristic = false;
-
-		for (int32 i = 0; i < InFlightFrames.Num(); i++)
-		{
-			// If current in flight frame queries, ignore them since have not called EndRenderQuery().
-			if (i == CurrentFrameInFlightIndex)
-			{
-				continue;
-			}
-
-			InFlightFrameQueries& InFlightFrame = InFlightFrames[i];
-
-			// Results in microseconds.
-			uint64 BeginFrameResult = 0;
-			uint64 BeginDynamicResolutionResult = 0;
-			uint64 EndDynamicResolutionResult = 0;
-			uint64 EndFrameResult = 0;
-
-			int32 LandingCount = 0;
-			int32 QueryCount = 0;
-			if (InFlightFrame.BeginFrameQuery.IsValid())
-			{
-				LandingCount += RHIGetRenderQueryResult(
-					InFlightFrame.BeginFrameQuery.GetQuery(), BeginFrameResult, bWait) ? 1 : 0;
-				QueryCount += 1;
-			}
-
-			if (InFlightFrame.BeginDynamicResolutionQuery.IsValid())
-			{
-				LandingCount += RHIGetRenderQueryResult(
-					InFlightFrame.BeginDynamicResolutionQuery.GetQuery(), BeginDynamicResolutionResult, bWait) ? 1 : 0;
-				QueryCount += 1;
-			}
-
-			if (InFlightFrame.EndDynamicResolutionQuery.IsValid())
-			{
-				LandingCount += RHIGetRenderQueryResult(
-					InFlightFrame.EndDynamicResolutionQuery.GetQuery(), EndDynamicResolutionResult, bWait) ? 1 : 0;
-				QueryCount += 1;
-			}
-
-			if (InFlightFrame.EndFrameQuery.IsValid())
-			{
-				LandingCount += RHIGetRenderQueryResult(
-					InFlightFrame.EndFrameQuery.GetQuery(), EndFrameResult, bWait) ? 1 : 0;
-				QueryCount += 1;
-			}
-
-			check(QueryCount == 0 || QueryCount == 4);
-
-			// If all queries have landed, then hand the results to the heuristic.
-			if (LandingCount == 4)
-			{
-				Heuristic.CommitPreviousFrameGPUTimings_RenderThread(
-					InFlightFrame.HeuristicHistoryEntry,
-					/* TotalFrameGPUBusyTimeMs = */ TimeStampQueryResultToMiliSeconds(EndFrameResult - BeginFrameResult),
-					/* DynamicResolutionGPUBusyTimeMs = */ TimeStampQueryResultToMiliSeconds(EndDynamicResolutionResult - BeginDynamicResolutionResult),
-					/* bGPUTimingsHaveCPUBubbles = */ !GRHISupportsGPUTimestampBubblesRemoval);
-
-				// Reset this in-flight frame queries to be reused.
-				InFlightFrame.ResetValues();
-
-				ShouldRefreshHeuristic = true;
-			}
-		}
-
-		// Refresh the heuristic.
-		if (ShouldRefreshHeuristic)
-		{
-			Heuristic.RefreshCurrentFrameResolutionFraction_RenderThread();
-		}
-	}
-
-	void FindNewInFlightIndex()
-	{
-		check(IsInRenderingThread());
-		check(CurrentFrameInFlightIndex == -1);
-
-		for (int32 i = 0; i < InFlightFrames.Num(); i++)
-		{
-			auto& InFlightFrame = InFlightFrames[i];
-			if (!InFlightFrame.BeginFrameQuery.IsValid())
-			{
-				CurrentFrameInFlightIndex = i;
-				break;
-			}
-		}
-
-		// Allocate a new in-flight frame in the unlikely event.
-		if (CurrentFrameInFlightIndex == -1)
-		{
-			CurrentFrameInFlightIndex = InFlightFrames.Add(InFlightFrameQueries());
-		}
-	}
 };
 
 

@@ -30,7 +30,6 @@ public:
 	ENGINE_API void CommitPreviousFrameGPUTimings_RenderThread(
 		uint64 HistoryFrameId,
 		float TotalFrameGPUBusyTimeMs,
-		float DynamicResolutionGPUBusyTimeMs,
 		const DynamicRenderScaling::TMap<float>& BudgetTimingMs);
 
 	/** Refresh resolution fraction's from history. */
@@ -70,9 +69,6 @@ private:
 
 		// Total GPU busy time for the entire frame in milliseconds.
 		float TotalFrameGPUBusyTimeMs = -1.0f;
-
-		// Total GPU busy time for the render thread commands that perform dynamic resolutions.
-		float GlobalDynamicResolutionTimeMs = -1.0f;
 
 		// Time for each individual timings
 		DynamicRenderScaling::TMap<float> BudgetTimingMs;

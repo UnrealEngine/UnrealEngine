@@ -22,12 +22,6 @@ enum class EDynamicResolutionStateEvent : uint8
 	// Fired at the very begining of the frame.
 	BeginFrame,
 
-	// Fired when starting to render with dynamic resolution for the frame.
-	BeginDynamicResolutionRendering,
-
-	// Fired when finished to render with dynamic resolution for the frame.
-	EndDynamicResolutionRendering,
-
 	// Fired at the very end of the frame.
 	EndFrame
 };

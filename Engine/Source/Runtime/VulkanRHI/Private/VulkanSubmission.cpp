@@ -664,7 +664,9 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 		{
 			const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle();
 			const double Frequency = double((uint64)((1000.0 * 1000.0 * 1000.0) / Device->GetLimits().timestampPeriod));
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			GGPUFrameTime = FMath::TruncToInt(double(BusyCycles) / Frequency / SecondsPerCycle);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BusyCycles = 0;
 		}
 	}

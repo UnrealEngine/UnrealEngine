@@ -291,9 +291,6 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 		GetRendererModule().PerFrameCleanupIfSkipRenderer();
 	}
 
-	// Beyond this point, only UI rendering independent from dynamic resolution.
-	GEngine->EmitDynamicResolutionEvent(EDynamicResolutionStateEvent::EndDynamicResolutionRendering);
-
 	// Remove temporary debug lines.
 	constexpr const UWorld::ELineBatcherType LineBatchersToFlush[] = { UWorld::ELineBatcherType::World, UWorld::ELineBatcherType::Foreground };
 	World->FlushLineBatchers(LineBatchersToFlush);

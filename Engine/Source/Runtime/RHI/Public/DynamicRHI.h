@@ -728,12 +728,6 @@ public:
 	// FlushType: Flush RHI Thread
 	virtual void RHIFlushResources() = 0;
 
-	/*
-	* Returns the total GPU time taken to render the last frame. Same metric as FPlatformTime::Cycles().
-	*/
-	// FlushType: Thread safe
-	virtual uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0) = 0;
-
 	//  must be called from the main thread.
 	// FlushType: Thread safe
 	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) = 0;
@@ -1418,7 +1412,9 @@ FORCEINLINE void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport)
 
 FORCEINLINE uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0)
 {
-	return GDynamicRHI->RHIGetGPUFrameCycles(GPUIndex);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GGPUFrameTime;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FORCEINLINE FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat)
