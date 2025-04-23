@@ -95,6 +95,7 @@ extern int32 GRDGTransientIndirectArgBuffers;
 
 extern int32 GRDGParallelDestruction;
 extern int32 GRDGParallelSetup;
+extern int32 GRDGParallelSetupTaskPriorityBias;
 extern int32 GRDGParallelExecute;
 extern int32 GRDGParallelExecutePassMin;
 extern int32 GRDGParallelExecutePassMax;

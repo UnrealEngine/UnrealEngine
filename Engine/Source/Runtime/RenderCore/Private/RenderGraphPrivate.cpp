@@ -307,6 +307,12 @@ FAutoConsoleVariableRef CVarRDGParallelSetup(
 	TEXT(" 1: pass setup is done asynchronously (default);"),
 	ECVF_RenderThreadSafe);
 
+int32 GRDGParallelSetupTaskPriorityBias = 1;
+FAutoConsoleVariableRef CVarRDGParallelSetupTaskPriorityBias(
+	TEXT("r.RDG.ParallelSetup.TaskPriorityBias"), GRDGParallelSetupTaskPriorityBias,
+	TEXT("Biases the task priority of all setup tasks. Useful as a tweak when contention from game thread tasks is high."),
+	ECVF_RenderThreadSafe);
+
 int32 GRDGParallelExecute = 2;
 FAutoConsoleVariableRef CVarRDGParallelExecute(
 	TEXT("r.RDG.ParallelExecute"), GRDGParallelExecute,
