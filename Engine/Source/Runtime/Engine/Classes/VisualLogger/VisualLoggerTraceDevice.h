@@ -12,11 +12,7 @@ DECLARE_DELEGATE_TwoParams(FImmediateRenderDelegate, const UObject*, const FVisu
 class FVisualLoggerTraceDevice : public FVisualLogDevice
 {
 public:
-	static FVisualLoggerTraceDevice& Get()
-	{
-		static FVisualLoggerTraceDevice GDevice;
-		return GDevice;
-	}
+	static ENGINE_API FVisualLoggerTraceDevice& Get();
 
 	ENGINE_API FVisualLoggerTraceDevice();
 	virtual void Cleanup(bool bReleaseMemory = false) override;

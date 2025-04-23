@@ -18,6 +18,12 @@ UE_TRACE_EVENT_BEGIN(VisualLogger, VisualLogEntry)
 	UE_TRACE_EVENT_FIELD(uint8[], LogEntry)
 UE_TRACE_EVENT_END()
 
+FVisualLoggerTraceDevice& FVisualLoggerTraceDevice::Get()
+{
+	static FVisualLoggerTraceDevice GDevice;
+	return GDevice;
+}
+
 FVisualLoggerTraceDevice::FVisualLoggerTraceDevice()
 {
 
