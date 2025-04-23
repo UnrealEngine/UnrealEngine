@@ -107,25 +107,6 @@ void FRewindDebuggerVLog::Initialize()
 	MonospaceFont = LoadObject<UFont>(nullptr, *MonospaceFontPath.ToString(), nullptr, LOAD_None, nullptr);
 }
 
-bool ContainsObject(TArray<TSharedPtr<FDebugObjectInfo>>& Components, uint64 ObjectId)
-{
-	for(TSharedPtr<FDebugObjectInfo>& Component : Components)
-	{
-		if (Component->ObjectId == ObjectId)
-		{
-			return true;
-		}
-		if (!Component->Children.IsEmpty())
-		{
-			if (ContainsObject(Component->Children, ObjectId))
-			{
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
 bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity)
 {
 	URewindDebuggerVLogSettings& Settings = URewindDebuggerVLogSettings::Get();
@@ -156,7 +137,7 @@ void FRewindDebuggerVLog::ImmediateRender(const UObject* Object, const FVisualLo
 	if (IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
 		uint64 ObjectId = FObjectTrace::GetObjectId(Object);
-		if (ContainsObject(RewindDebugger->GetDebugComponents(), ObjectId))
+		if (RewindDebugger->IsContainedByDebugComponent(ObjectId))
 		{
 			ImmediateRenderQueue.Add(Entry);
 		}

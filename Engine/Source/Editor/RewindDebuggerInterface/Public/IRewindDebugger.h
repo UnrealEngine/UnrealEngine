@@ -74,6 +74,9 @@ public:
 
 	// get a list of all components of the selected target actor (with the actor as the first element in the list)
 	virtual TArray<TSharedPtr<FDebugObjectInfo>>& GetDebugComponents() = 0;
+
+	// check if the given object id is a debug component, or a child or a debug component
+	virtual bool IsContainedByDebugComponent(uint64 ObjectId) const = 0;
 	
 	// returns the currently selected debug component
 	virtual TSharedPtr<FDebugObjectInfo> GetSelectedComponent() const = 0;

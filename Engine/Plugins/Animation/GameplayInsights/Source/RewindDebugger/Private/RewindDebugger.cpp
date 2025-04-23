@@ -1714,7 +1714,7 @@ TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FRewindDebugger::GetSelectedTra
 // build a component tree that's compatible with the public api from 5.0 for GetDebugComponents.
 void FRewindDebugger::RefreshDebugComponents(TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>& InTracks, TArray<TSharedPtr<FDebugObjectInfo>>& OutComponents)
 {
-	OutComponents.SetNum(0);
+	OutComponents.SetNum(0, EAllowShrinking::No);
 	for(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track : InTracks)
 	{
 		int Index = OutComponents.Num();
@@ -1729,6 +1729,33 @@ TArray<TSharedPtr<FDebugObjectInfo>>& FRewindDebugger::GetDebugComponents()
 {
 	RefreshDebugComponents(DebugTracks, DebugComponents);
 	return DebugComponents;
+}
+
+bool FRewindDebugger::IsContainedByDebugComponent(uint64 ObjectId) const
+{
+	for(auto Track : DebugTracks)
+	{
+		if (Track->GetObjectId() == ObjectId)
+		{
+			return true;
+		}
+
+		bool Found = false;
+		Track->IterateSubTracks( [ObjectId, &Found] (TSharedPtr<RewindDebugger::FRewindDebuggerTrack> Child)
+		{
+			if (Child->GetObjectId() == ObjectId)
+			{
+				Found = true;
+				// Todo: want to stop iteration here
+			}
+		});
+
+		if (Found)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
