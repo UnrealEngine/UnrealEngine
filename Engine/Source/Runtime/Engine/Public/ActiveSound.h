@@ -842,11 +842,11 @@ private:
 	/** Updates ramping concurrency volume scalars */
 	ENGINE_API void UpdateConcurrencyVolumeScalars(const float DeltaTime);
 
-	/** if OcclusionCheckInterval > 0.0, checks if the sound has become (un)occluded during playback
-	 * and calls eventOcclusionChanged() if so
-	 * primarily used for gameplay-relevant ambient sounds
-	 * CurrentLocation is the location of this component that will be used for playback
-	 * @param ListenerLocation location of the closest listener to the sound
+	/** if OcclusionCheckInterval >= 0.0, periodically checks if the sound has become (un)occluded during playback
+	 * When the interval is < 0.0, perform the initial occlusion check, but do not retest occlusion.
+	 * @param ListenerLocation - location of the closest listener to the sound
+	 * @param SoundLocation - location of the sound
+	 * @param AttenuationSettingsPtr - Attenuation settings used (subject to various overrides)
 	 */
 	ENGINE_API void CheckOcclusion(const FVector ListenerLocation, const FVector SoundLocation, const FSoundAttenuationSettings* AttenuationSettingsPtr);
 

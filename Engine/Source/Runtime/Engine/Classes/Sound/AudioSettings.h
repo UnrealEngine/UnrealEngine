@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/PerPlatformProperties.h"
 #include "UObject/SoftObjectPath.h"
 #include "Engine/DeveloperSettings.h"
 #include "AudioMixerTypes.h"
@@ -175,6 +176,13 @@ class UAudioSettings : public UDeveloperSettings
 	/** Default audio compression type to use for audio assets. */
 	UPROPERTY(config, EditAnywhere, Category = "Audio")
 	EDefaultAudioCompressionType DefaultAudioCompressionType;
+
+	/**
+	 * The default interval at which to re-test occlusion (in seconds).  Values < 0.f will only check occlusion once.
+	 *   NOTE! Will be overridden by sounds coming from an audio component!
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Occlusion)
+	FPerPlatformFloat DefaultOcclusionCheckInterval = .1f;
 
 	/** The default compression quality (e.g. for new SoundWaves) */
 	UPROPERTY(config)

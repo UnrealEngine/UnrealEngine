@@ -392,7 +392,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Concurrency)
 	TSet<TObjectPtr<USoundConcurrency>> ConcurrencySet;
 
-	/** While playing, this component will check for occlusion from its closest listener every this many seconds */
+	/** The interval at which to re-test occlusion (in seconds).  Values < 0.f will only check occlusion once when we start playback */
+	UPROPERTY(EditAnywhere, config, Category = Occlusion)
 	float OcclusionCheckInterval;
 
 	/** What time the audio component was told to play. Used to compute audio component state. */

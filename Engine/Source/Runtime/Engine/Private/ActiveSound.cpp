@@ -21,13 +21,6 @@ FAutoConsoleVariableRef CVarAudioOcclusionEnabled(
 	TEXT("Disables (1) or enables (0) audio occlusion.\n"),
 	ECVF_Default);
 
-static float AudioOcclusionCheckIntervalCvar = 0.f;
-FAutoConsoleVariableRef CVarAudioOcclusionCheckInterval(
-	TEXT("au.OcclusionCheckInterval"),
-	AudioOcclusionCheckIntervalCvar,
-	TEXT("Time interval to recheck occlusion from the closest listener (in seconds).\n"),
-	ECVF_Default);
-
 static bool bUseAsyncOcclusionTracesCVar = false;
 FAutoConsoleVariableRef CVarUseAsyncOcclusionTraces(
 	TEXT("au.UseAsyncOcclusionTraces"),
@@ -159,7 +152,6 @@ FActiveSound::FActiveSound()
 	, Priority(1.0f)
 	, VolumeConcurrency(0.0f)
 	, MaxSourceModulationValue(-1.0f)
-	, OcclusionCheckInterval(0.0f)
 	, LastOcclusionCheckTime(TNumericLimits<float>::Lowest())
 	, MaxDistance(FAudioDevice::GetMaxWorldDistance())
 	, LastLocation(FVector::ZeroVector)
@@ -184,7 +176,9 @@ FActiveSound::FActiveSound()
 		ActiveSoundTraceDelegate.BindStatic(&OcclusionTraceDone);
 	}
 
-	OcclusionCheckInterval = AudioOcclusionCheckIntervalCvar;
+	const UAudioSettings* AudioSettings = GetDefault<UAudioSettings>();
+	check(AudioSettings);
+	OcclusionCheckInterval = AudioSettings->DefaultOcclusionCheckInterval.GetValue();
 }
 
 FActiveSound::FActiveSound(const FActiveSound&) = default;
@@ -1455,7 +1449,11 @@ void FActiveSound::CheckOcclusion(const FVector ListenerLocation, const FVector 
 	}
 	else
 	{
-		if (!bAsyncOcclusionPending && (PlaybackTime - LastOcclusionCheckTime) > OcclusionCheckInterval)
+		// If our occlusion check interval is less than 0, we only want to check occlusion once.  Otherwise, retest when the interval passes.
+		const bool bOcclusionCheckDue = OcclusionCheckInterval >= 0.f && (PlaybackTime - LastOcclusionCheckTime) > OcclusionCheckInterval;
+		const bool bNeedsInitialOcclusionCheck = LastOcclusionCheckTime < 0.f;
+
+		if (!bAsyncOcclusionPending && (bNeedsInitialOcclusionCheck || bOcclusionCheckDue))
 		{
 			LastOcclusionCheckTime = PlaybackTime;
 

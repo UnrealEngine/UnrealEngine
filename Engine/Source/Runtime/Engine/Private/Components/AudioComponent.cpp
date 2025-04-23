@@ -755,6 +755,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	NewActiveSound.LowPassFilterFrequency = LowPassFilterFrequency;
 	NewActiveSound.bEnableHighPassFilter = bEnableHighPassFilter;
 	NewActiveSound.HighPassFilterFrequency = HighPassFilterFrequency;
+	NewActiveSound.OcclusionCheckInterval = OcclusionCheckInterval;
 	NewActiveSound.RequestedStartTime = FMath::Max(0.f, InPlayRequestData.StartTime);
 
 	if (bOverrideSubtitlePriority)
