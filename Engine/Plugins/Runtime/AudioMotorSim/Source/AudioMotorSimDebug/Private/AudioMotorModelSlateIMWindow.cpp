@@ -3,16 +3,13 @@
 #include "AudioMotorModelSlateIMWindow.h"
 
 #include "AudioMotorModelComponent.h"
-#include "GameFramework/Actor.h"
-#include "SlateIM.h"
-
-#if WITH_EDITOR
-#include "SLevelViewport.h"
-#endif
-#if WITH_ENGINE
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
-#endif
+#include "GameFramework/Actor.h"
+#include "SlateCore.h"
+#include "SlateIM.h"
+
+
 
 namespace AudioMotorModelDebugWidgetPrivate
 {
