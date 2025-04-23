@@ -3,7 +3,9 @@
 
 #include "Misc/Guid.h"
 
-struct PHYSICSCONTROL_API FPhysicsControlObjectVersion
+#define UE_API PHYSICSCONTROL_API
+
+struct FPhysicsControlObjectVersion
 {
 	enum Type
 	{
@@ -56,8 +58,10 @@ struct PHYSICSCONTROL_API FPhysicsControlObjectVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FPhysicsControlObjectVersion() {}
 };
+
+#undef UE_API

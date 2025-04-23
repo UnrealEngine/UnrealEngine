@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 
+#define UE_API ANIMGRAPHRUNTIME_API
+
 // Custom serialization version for assets/classes in the AnimGraphRuntime and AnimGraph modules
-struct ANIMGRAPHRUNTIME_API FAnimationCustomVersion
+struct FAnimationCustomVersion
 {
 	enum Type
 	{
@@ -35,8 +37,10 @@ struct ANIMGRAPHRUNTIME_API FAnimationCustomVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FAnimationCustomVersion() {}
 };
+
+#undef UE_API

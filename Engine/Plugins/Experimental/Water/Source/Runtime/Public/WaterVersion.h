@@ -4,9 +4,11 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API WATER_API
+
 
 // Custom serialization version for Water plugin
-struct WATER_API FWaterCustomVersion
+struct FWaterCustomVersion
 {
 	enum Type
 	{
@@ -35,8 +37,10 @@ struct WATER_API FWaterCustomVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FWaterCustomVersion() {}
 };
+
+#undef UE_API

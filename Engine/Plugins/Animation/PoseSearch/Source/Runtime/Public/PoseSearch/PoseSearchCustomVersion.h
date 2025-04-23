@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 
+#define UE_API POSESEARCH_API
+
 // Custom serialization version for all packages containing PoseSearch dependent asset types
-struct POSESEARCH_API FPoseSearchCustomVersion
+struct FPoseSearchCustomVersion
 {
 	enum Type
 	{
@@ -25,9 +27,11 @@ struct POSESEARCH_API FPoseSearchCustomVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FPoseSearchCustomVersion() {}
 };
  
+
+#undef UE_API

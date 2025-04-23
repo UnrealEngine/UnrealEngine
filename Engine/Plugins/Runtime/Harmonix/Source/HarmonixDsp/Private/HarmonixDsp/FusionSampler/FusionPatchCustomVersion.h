@@ -3,7 +3,9 @@
 
 #include "Misc/Guid.h"
 
-struct HARMONIXDSP_API FFusionPatchCustomVersion
+#define UE_API HARMONIXDSP_API
+
+struct FFusionPatchCustomVersion
 {
 	enum Type
 	{
@@ -26,9 +28,11 @@ struct HARMONIXDSP_API FFusionPatchCustomVersion
 		LatestVersion = VersionPlusOne - 1
 	};
 
-	static const FGuid GUID;
+	static UE_API const FGuid GUID;
 
 private:
 
 	FFusionPatchCustomVersion() {}
 };
+
+#undef UE_API

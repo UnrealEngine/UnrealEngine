@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
 
+#define UE_API LIVELINKINTERFACE_API
+
 // Custom serialization version for all packages containing LiveLink dependent asset types
-struct LIVELINKINTERFACE_API FLiveLinkCustomVersion
+struct FLiveLinkCustomVersion
 {
 	enum Type
 	{
@@ -21,8 +23,10 @@ struct LIVELINKINTERFACE_API FLiveLinkCustomVersion
 	};
 
 	// The GUID for this custom version number
-	static const FGuid GUID;
+	static UE_API const FGuid GUID;
 
 private:
 	FLiveLinkCustomVersion() {}
 };
+
+#undef UE_API

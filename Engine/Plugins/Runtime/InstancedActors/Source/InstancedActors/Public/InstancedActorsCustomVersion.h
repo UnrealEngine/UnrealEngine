@@ -4,7 +4,9 @@
 
 #include "Misc/Guid.h"
 
-struct INSTANCEDACTORS_API FInstancedActorsCustomVersion
+#define UE_API INSTANCEDACTORS_API
+
+struct FInstancedActorsCustomVersion
 {
 	enum Type
 	{
@@ -17,8 +19,10 @@ struct INSTANCEDACTORS_API FInstancedActorsCustomVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FInstancedActorsCustomVersion() {}
 };
+
+#undef UE_API

@@ -4,10 +4,12 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API CUSTOMIZABLEOBJECT_API
+
 struct FGuid;
 
 // Custom serialization version for assets/classes in the CustomizableObject and CustomizableObjectEditor modules
-struct CUSTOMIZABLEOBJECT_API FCustomizableObjectCustomVersion
+struct FCustomizableObjectCustomVersion
 {
 	enum Type
 	{
@@ -192,8 +194,10 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectCustomVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 	private:
 		FCustomizableObjectCustomVersion() {}
 };
+
+#undef UE_API
