@@ -35,10 +35,12 @@ namespace LevelViewportConfigurationNames
 	static FName OnePane("OnePane");
 }
 
+UE_DECLARE_COMMANDS_TLS(class FLevelViewportCommands, LEVELEDITOR_API)
+
 /**
  * Class containing commands for level viewport actions
  */
-class LEVELEDITOR_API FLevelViewportCommands : public TCommands<FLevelViewportCommands>
+class FLevelViewportCommands : public TCommands<FLevelViewportCommands>
 {
 public:
 

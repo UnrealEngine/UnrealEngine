@@ -22,6 +22,7 @@ public class MainFrame : ModuleRules
 				"Engine",
 				"EngineSettings",
 				"InputCore",
+				"LevelEditor",
 				"RHI",
 				"RenderCore",
 				"Slate",
@@ -53,7 +54,6 @@ public class MainFrame : ModuleRules
 				"LauncherPlatform",
 				"GameProjectGeneration",
 				"ProjectTargetPlatformEditor",
-				"LevelEditor",
 				"Settings",
 				"SourceCodeAccess",
 				"HotReload",
@@ -65,7 +65,6 @@ public class MainFrame : ModuleRules
 				"AssetTools",
 				"GameProjectGeneration",
 				"ProjectTargetPlatformEditor",
-				"LevelEditor",
 				"SourceCodeAccess",
 				"HotReload",
 				"LocalizationDashboard", // not required but causes circular depends issues on Linux/Mac
