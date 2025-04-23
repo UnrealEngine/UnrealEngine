@@ -57,6 +57,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"DesktopWidgets",
 			"KismetWidgets",
 			"ClassViewer",
+			"SkeletalMeshDescription",
 			"SkeletalMeshUtilitiesCommon",
 			"DNACalibModule",
 			"PerformanceCaptureCore",
