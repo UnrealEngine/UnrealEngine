@@ -13,7 +13,7 @@ public class ColorCorrectRegions : ModuleRules
 				"DisplayClusterLightCardExtender"
 			}
 		);
-			
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -31,6 +31,8 @@ public class ColorCorrectRegions : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
 			PrivateDependencyModuleNames.Add("EditorWidgets");
+			PrivateDependencyModuleNames.Add("Slate");
+			PrivateDependencyModuleNames.Add("SlateCore");
 		}
 	}
 }
