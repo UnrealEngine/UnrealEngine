@@ -8,8 +8,8 @@
 #include "IPropertyUtilities.h"
 #include "PropertyBagDragDropHandler.h"
 #include "ScopedTransaction.h"
-#include "SPinTypeSelector.h"
 #include "StructUtilsMetadata.h"
+#include "STypeSelector.h" // Custom widget for pill type selector
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/ValueOrError.h"
@@ -353,29 +353,6 @@ void SetPropertyDescs(const TSharedPtr<IPropertyHandle>& StructProperty, const T
 	}
 }
 
-/** @return sanitized property name based on the input string. */
-FName GetValidPropertyName(const FString& Name)
-{
-	FName Result;
-	if (!Name.IsEmpty())
-	{
-		if (!FName::IsValidXName(Name, INVALID_OBJECTNAME_CHARACTERS))
-		{
-			Result = MakeObjectNameFromDisplayLabel(Name, NAME_None);
-		}
-		else
-		{
-			Result = FName(Name);
-		}
-	}
-	else
-	{
-		Result = FName(TEXT("Property"));
-	}
-
-	return Result;
-}
-
 FName GetPropertyNameSafe(const TSharedPtr<IPropertyHandle>& PropertyHandle)
 {
 	const FProperty* Property = PropertyHandle ? PropertyHandle->GetProperty() : nullptr;
@@ -512,6 +489,19 @@ bool FindUserFunction(TSharedPtr<IPropertyHandle> InStructProperty, FName InFunc
 	}
 
 	return OutTarget != nullptr && OutFunc != nullptr;
+}
+
+FText GetAccessSpecifierNameFromFlags(const EPropertyFlags Flags)
+{
+	// TODO: Support 'protected'. For now treat protected and private the same.
+	if (!!(Flags & (CPF_NativeAccessSpecifierPrivate | CPF_NativeAccessSpecifierProtected)))
+	{
+		return LOCTEXT("AccessSpecifierPrivate", "Private");
+	}
+	else // Public flag or not, should be treated as public.
+	{
+		return LOCTEXT("AccessSpecifierPublic", "Public");
+	}
 }
 
 // UFunction calling helpers. 
@@ -775,8 +765,207 @@ void CopyPropertyValue(const FPropertyBagPropertyDesc* InSourcePropertyDesc, con
 	InSourcePropertyDesc->CachedProperty->CopyCompleteValue(TargetValueAddress, SourceValueAddress);
 }
 
+void GetFilteredVariableTypeTree(const TSharedPtr<IPropertyHandle>& BagStructProperty, TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, const ETypeTreeFilter TypeTreeFilter)
+{
+	// The type selector popup might outlive this details view, so bag struct property can be invalid here.
+	if (!BagStructProperty || !BagStructProperty->IsValidHandle())
+	{
+		return;
+	}
+
+	UFunction* IsPinTypeAcceptedFunc = nullptr;
+	UObject* IsPinTypeAcceptedTarget = nullptr;
+	if (FindUserFunction(BagStructProperty, Metadata::IsPinTypeAcceptedName, IsPinTypeAcceptedFunc, IsPinTypeAcceptedTarget))
+	{
+		check(IsPinTypeAcceptedFunc && IsPinTypeAcceptedTarget);
+
+		// We need to make sure the signature matches perfectly: bool(FEdGraphPinType, bool)
+		bool bFuncIsValid = ValidateFunctionSignature<bool, FEdGraphPinType, bool>(IsPinTypeAcceptedFunc);
+		if (!ensureMsgf(bFuncIsValid, TEXT("[%s] Function %s does not have the right signature."), *Metadata::IsPinTypeAcceptedName.ToString(), *IsPinTypeAcceptedFunc->GetName()))
+		{
+			return;
+		}
+	}
+
+	auto IsPinTypeAccepted = [IsPinTypeAcceptedFunc, IsPinTypeAcceptedTarget](const FEdGraphPinType& InPinType, bool bInIsChild) -> bool
+	{
+		if (IsPinTypeAcceptedFunc && IsPinTypeAcceptedTarget)
+		{
+			const TValueOrError<bool, void> bIsValid = CallFunc<bool>(IsPinTypeAcceptedTarget, IsPinTypeAcceptedFunc, InPinType, bInIsChild);
+			return bIsValid.HasValue() && bIsValid.GetValue();
+		}
+		else
+		{
+			return true;
+		}
+	};
+
+	check(GetDefault<UEdGraphSchema_K2>());
+	TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>> TempTypeTree;
+	GetDefault<UPropertyBagSchema>()->GetVariableTypeTree(TempTypeTree, TypeTreeFilter);
+
+	// Filter
+	for (TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& PinType : TempTypeTree)
+	{
+		if (!PinType.IsValid() || !IsPinTypeAccepted(PinType->GetPinType(/*bForceLoadSubCategoryObject*/false), /*bInIsChild=*/ false))
+		{
+			continue;
+		}
+
+		for (int32 ChildIndex = 0; ChildIndex < PinType->Children.Num();)
+		{
+			TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo> Child = PinType->Children[ChildIndex];
+			if (Child.IsValid())
+			{
+				const FEdGraphPinType& ChildPinType = Child->GetPinType(/*bForceLoadSubCategoryObject*/false);
+
+				if (!CanHaveMemberVariableOfType(ChildPinType) || !IsPinTypeAccepted(ChildPinType, /*bInIsChild=*/ true))
+				{
+					PinType->Children.RemoveAt(ChildIndex);
+					continue;
+				}
+			}
+			++ChildIndex;
+		}
+
+		TypeTree.Add(PinType);
+	}
+}
+
+bool CanDeleteProperty(const TSharedPtr<IPropertyHandle>& InStructProperty, const TSharedPtr<IPropertyHandle>& ChildPropertyHandle)
+{
+	if (!InStructProperty || !InStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
+	{
+		return false;
+	}
+
+	// Extra check provided by the user to cancel a remove action. Useful to provide the user a possibility to cancel the action if
+	// the given property is in use elsewhere.
+	UFunction* CanRemovePropertyFunc = nullptr;
+	UObject* CanRemovePropertyTarget = nullptr;
+	if (FindUserFunction(InStructProperty, Metadata::CanRemovePropertyName, CanRemovePropertyFunc, CanRemovePropertyTarget))
+	{
+		check(CanRemovePropertyFunc && CanRemovePropertyTarget);
+
+		FName PropertyName = ChildPropertyHandle->GetProperty()->GetFName();
+		const UPropertyBag* PropertyBag = GetCommonBagStruct(InStructProperty);
+		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag ? PropertyBag->FindPropertyDescByName(PropertyName) : nullptr;
+
+		if (!PropertyDesc)
+		{
+			return false;
+		}
+
+		// We need to make sure the signature matches perfectly: bool(FGuid, FName)s
+		bool bFuncIsValid = UE::StructUtils::Private::ValidateFunctionSignature<bool, FGuid, FName>(CanRemovePropertyFunc);
+		if (!ensureMsgf(bFuncIsValid, TEXT("[%s] Function %s does not have the right signature."), *UE::StructUtils::Metadata::CanRemovePropertyName.ToString(), *CanRemovePropertyFunc->GetName()))
+		{
+			return false;
+		}
+
+		const TValueOrError<bool, void> bCanRemove = UE::StructUtils::Private::CallFunc<bool>(CanRemovePropertyTarget, CanRemovePropertyFunc, PropertyDesc->ID, PropertyDesc->Name);
+
+		if (bCanRemove.HasError() || !bCanRemove.GetValue())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void DeleteProperty(TSharedPtr<IPropertyHandle> InStructProperty, TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyUtilities>& PropUtils)
+{
+	if (!InStructProperty || !InStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	if (!CanDeleteProperty(InStructProperty, ChildPropertyHandle))
+	{
+		return;
+	}
+
+	ApplyChangesToPropertyDescs(
+		FText::Format(LOCTEXT("OnPropertyDeleted", "Deleted property: {0}"), ChildPropertyHandle->GetPropertyDisplayName()),
+		InStructProperty,
+		PropUtils,
+		[&ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+		{
+			const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
+			PropertyDescs.RemoveAll([Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; });
+		});
+}
+
+FEdGraphPinType GetPinInfo(const TSharedPtr<IPropertyHandle>& ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty)
+{
+	// The SPinTypeSelector popup might outlive this details view, so bag struct property can be invalid here.
+	if (!InBagStructProperty || !InBagStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
+	{
+		return FEdGraphPinType();
+	}
+
+	TArray<FPropertyBagPropertyDesc> PropertyDescs = Private::GetCommonPropertyDescs(InBagStructProperty);
+
+	const FProperty* Property = ChildPropertyHandle->GetProperty();
+	if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; }))
+	{
+		return GetPropertyDescAsPin(*Desc);
+	}
+
+	return FEdGraphPinType();
+}
+
+void PinInfoChanged(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, const FEdGraphPinType& PinType)
+{
+	// The SPinTypeSelector popup might outlive this details view, so bag struct property can be invalid here.
+	if (!InBagStructProperty || !InBagStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	Private::ApplyChangesToPropertyDescs(
+		FText::Format(LOCTEXT("OnPropertyTypeChanged", "Changed property type: {0}"), ChildPropertyHandle->GetPropertyDisplayName()),
+		InBagStructProperty,
+		InPropUtils,
+		[&PinType, &ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+		{
+			// Find and change struct type
+			const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
+			if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; }))
+			{
+				SetPropertyDescFromPin(*Desc, PinType);
+			}
+		});
+}
 } // UE::StructUtils::Private
 
+TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, SPinTypeSelector::ESelectorType SelectorType, const bool bAllowContainers)
+{
+	return SNew(SBox)
+		.HAlign(HAlign_Right)
+		.Padding(FMargin(4, 0))
+		[
+			SNew(STypeSelector, FGetPinTypeTree::CreateLambda(
+				[BagStructProperty = InBagStructProperty](TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, const ETypeTreeFilter TypeTreeFilter)
+				{
+				UE::StructUtils::Private::GetFilteredVariableTypeTree(BagStructProperty, TypeTree, TypeTreeFilter);
+				}))
+			.TargetPinType_Lambda([ChildPropertyHandle = ChildPropertyHandle, BagStructProperty = InBagStructProperty]()
+			{
+				return Private::GetPinInfo(ChildPropertyHandle, BagStructProperty);
+			})
+			.OnPinTypeChanged_Lambda([ChildPropertyHandle = ChildPropertyHandle, BagStructProperty = InBagStructProperty, PropUtils = InPropUtils](const FEdGraphPinType& PinType)
+			{
+				return Private::PinInfoChanged(ChildPropertyHandle, BagStructProperty, PropUtils, PinType);
+			})
+			.Schema(GetDefault<UPropertyBagSchema>())
+			.bAllowContainers(bAllowContainers)
+			.SelectorType(SelectorType)
+			.TypeTreeFilter(ETypeTreeFilter::None)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		];
+}
 } // UE::StructUtils
 
 //----------------------------------------------------------------//
@@ -785,12 +974,28 @@ void CopyPropertyValue(const FPropertyBagPropertyDesc* InSourcePropertyDesc, con
 //  - ChildPropertyHandle a child property of the FInstancedPropertyBag::Value (FInstancedStruct)  
 //----------------------------------------------------------------//
 
-FPropertyBagInstanceDataDetails::FPropertyBagInstanceDataDetails(TSharedPtr<IPropertyHandle> InStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, const bool bInFixedLayout, const bool bInAllowArrays)
+/** Primary constructor. Values passed by parameter struct. */
+FPropertyBagInstanceDataDetails::FPropertyBagInstanceDataDetails(const FPropertyBagInstanceDataDetails::FConstructParams& ConstructParams)
+	: FInstancedStructDataDetails(ConstructParams.BagStructProperty.IsValid() ? ConstructParams.BagStructProperty->GetChildHandle(TEXT("Value")) : nullptr)
+	, BagStructProperty(ConstructParams.BagStructProperty)
+	, PropUtils(ConstructParams.PropUtils)
+	, bAllowContainers(ConstructParams.bAllowContainers)
+	, ChildRowFeatures(ConstructParams.ChildRowFeatures)
+{
+	ensure(UE::StructUtils::Private::IsScriptStruct<FInstancedPropertyBag>(BagStructProperty));
+	ensure(PropUtils != nullptr);
+}
+
+/** For backwards compatibility. */
+FPropertyBagInstanceDataDetails::FPropertyBagInstanceDataDetails(TSharedPtr<IPropertyHandle> InStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, const bool bInFixedLayout, const bool bInAllowContainers)
 	: FInstancedStructDataDetails(InStructProperty.IsValid() ? InStructProperty->GetChildHandle(TEXT("Value")) : nullptr)
 	, BagStructProperty(InStructProperty)
 	, PropUtils(InPropUtils)
-	, bFixedLayout(bInFixedLayout)
-	, bAllowArrays(bInAllowArrays)
+	, bAllowContainers(bInAllowContainers)
+	, ChildRowFeatures(bInFixedLayout ? EPropertyBagChildRowFeatures::Fixed : EPropertyBagChildRowFeatures::Default)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	, bAllowArrays(bInAllowContainers) // For backwards compatibility
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	ensure(UE::StructUtils::Private::IsScriptStruct<FInstancedPropertyBag>(BagStructProperty));
 	ensure(PropUtils != nullptr);
@@ -799,188 +1004,55 @@ FPropertyBagInstanceDataDetails::FPropertyBagInstanceDataDetails(TSharedPtr<IPro
 void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildRow)
 {
 	TSharedPtr<SWidget> NameWidget;
-	TSharedPtr<SWidget> ValueWidget;
-	FDetailWidgetRow Row;
-	ChildRow.GetDefaultWidgets(NameWidget, ValueWidget, Row);
+	TSharedPtr<SWidget> PropertyValueWidget;
+	FDetailWidgetRow DetailWidgetRow;
+	ChildRow.GetDefaultWidgets(NameWidget, PropertyValueWidget, DetailWidgetRow);
 
 	TSharedPtr<IPropertyHandle> ChildPropertyHandle = ChildRow.GetPropertyHandle();
 	check(ChildPropertyHandle);
 
-	bool bSupportedType = true;
-	bool bEditable = true;
+	TWeakPtr<FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this);
+
+	bool bSupportedType = false;
+	bool bEditable = false;
 
 	FText UnsupportedTypeWarning;
 
 	const UPropertyBag* BagStruct = BagStructProperty ? UE::StructUtils::Private::GetCommonBagStruct(BagStructProperty) : nullptr;
-	const FProperty* Property = ChildPropertyHandle->GetProperty();
-	const FPropertyBagPropertyDesc* PropertyDesc = BagStruct ? BagStruct->FindPropertyDescByProperty(Property) : nullptr;
-	if (PropertyDesc)
+	const FProperty* ChildProperty = ChildPropertyHandle->GetProperty();
+	const FPropertyBagPropertyDesc* PropertyDesc = BagStruct ? BagStruct->FindPropertyDescByProperty(ChildProperty) : nullptr;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bIsFixed = bFixedLayout || ChildRowFeatures == EPropertyBagChildRowFeatures::Fixed;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Validate data and check if it's editable
+	if (ChildProperty->HasMetaData(UE::StructUtils::Metadata::HideInDetailPanelsName))
 	{
-		static const FName HideInDetailPanelsName(TEXT("HideInDetailPanel"));
+		ChildRow.Visibility(EVisibility::Collapsed);
+		return;
+	}
+	else if (!ensure(PropertyDesc) || PropertyDesc->ContainerTypes.Num() > 1)
+	{
+		static const FText UnsupportedTypeWarningNestedContainer = LOCTEXT("NestedContainersWarning", "This property type is not supported in the property bag UI.");
 
-		if (PropertyDesc->ContainerTypes.Num() > 1)
-		{
-			static const FText UnsupportedTypeWarningNestedContainer = LOCTEXT("NestedContainersWarning", "This property type is not supported in the property bag UI.");
+		// The property editing for nested containers is not supported.
+		UnsupportedTypeWarning = UnsupportedTypeWarningNestedContainer;
+	}
+	else if ((PropertyDesc->ValueType == EPropertyBagPropertyType::UInt32 || PropertyDesc->ValueType == EPropertyBagPropertyType::UInt64) && !bIsFixed)
+	{
+		static const FText UnsupportedTypeWarningUnsigned = LOCTEXT("UnsignedTypesWarning", "Unsigned types are not supported through the property type selection. If you change the type, you will not be able to change it back.");
 
-			// The property editing for nested containers is not supported.
-			UnsupportedTypeWarning = UnsupportedTypeWarningNestedContainer;
-			bSupportedType = false;
-			// Do not allow to edit the data.
-			bEditable = false;
-		}
-		else
-		{
-			bEditable = BagStructProperty->IsEditable();
-
-			if ((PropertyDesc->ValueType == EPropertyBagPropertyType::UInt32 || PropertyDesc->ValueType == EPropertyBagPropertyType::UInt64)
-				&& !bFixedLayout)
-			{
-				static const FText UnsupportedTypeWarningUnsigned = LOCTEXT("UnsignedTypesWarning", "Unsigned types are not supported throught the property type selection. If you change the type, you will not be able to change it back.");
-
-				// Warn that the unsigned types cannot be set via the type selection.
-				UnsupportedTypeWarning = UnsupportedTypeWarningUnsigned;
-				bSupportedType = false;
-			}
-			else if (Property->HasMetaData(HideInDetailPanelsName))
-			{
-				ChildRow.Visibility(EVisibility::Hidden);
-				return;
-			}
-		}
+		// Warn that the unsigned types cannot be set via the type selection.
+		UnsupportedTypeWarning = UnsupportedTypeWarningUnsigned;
+	}
+	else // The property is valid - continue.
+	{
+		bEditable = BagStructProperty->IsEditable();
+		bSupportedType = true;
 	}
 
-	ChildRow.IsEnabled(bEditable);
-
-	if (!bFixedLayout)
-	{
-		// Inline editable name
-		TSharedPtr<SInlineEditableTextBlock> InlineWidget = SNew(SInlineEditableTextBlock)
-			.Font(IDetailLayoutBuilder::GetDetailFont())
-			.MultiLine(false)
-			.Text_Lambda([ChildPropertyHandle]()
-			{
-				return FText::FromName(UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle));
-			})
-			.OnVerifyTextChanged_Lambda([BagStructProperty = BagStructProperty, ChildPropertyHandle](const FText& InText, FText& OutErrorMessage)
-			{
-				const FName NewName = UE::StructUtils::Private::GetValidPropertyName(InText.ToString());
-				const FName OldName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
-				bool bResult = UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty);
-				if (!bResult)
-				{
-					OutErrorMessage = LOCTEXT("MustBeUniqueName", "Property must have unique name");
-				}
-				return bResult;
-			})
-			.OnTextCommitted_Lambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const FText& InNewText, ETextCommit::Type InCommitType)
-			{
-				if (InCommitType == ETextCommit::OnCleared)
-				{
-					return;
-				}
-
-				const FName NewName = UE::StructUtils::Private::GetValidPropertyName(InNewText.ToString());
-				const FName OldName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
-				if (!UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty))
-				{
-					return;
-				}
-
-				UE::StructUtils::Private::ApplyChangesToPropertyDescs(
-					LOCTEXT("OnPropertyNameChanged", "Change Property Name"), BagStructProperty, PropUtils,
-					[&NewName, &ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
-					{
-						const FProperty* Property = ChildPropertyHandle->GetProperty();
-						if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; }))
-						{
-							Desc->Name = NewName;
-						}
-					});
-			});
-
-		NameWidget = SNew(SComboButton)
-			.OnGetMenuContent(this, &FPropertyBagInstanceDataDetails::OnPropertyNameContent, ChildRow.GetPropertyHandle(), InlineWidget)
-			.ContentPadding(2)
-			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-			.ButtonContent()
-			[
-				InlineWidget.ToSharedRef()
-			];
-	}
-
-	ChildRow
-		.CustomWidget(/*bShowChildren*/true)
-		.NameContent()
-		[
-			SNew(SHorizontalBox)
-			// Error icon
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
-			.VAlign(VAlign_Center)
-			.Padding(0,0,2,0)
-			[
-				SNew(SBox)
-				.WidthOverride(12)
-				.HeightOverride(12)
-				[
-					SNew(SImage)
-					.ToolTipText_Lambda([UnsupportedTypeWarning, bSupportedType]()
-					{
-						return !bSupportedType
-							? UnsupportedTypeWarning
-							: LOCTEXT("MissingType", "The property is missing type. The Struct, Enum, or Object may have been removed.");
-					})
-					.Visibility_Lambda([ChildPropertyHandle, bSupportedType]()
-					{
-						return UE::StructUtils::Private::HasMissingType(ChildPropertyHandle) || !bSupportedType ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-					.Image(FAppStyle::GetBrush("Icons.Error"))
-				]
-			]
-			// Name
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				NameWidget.ToSharedRef()
-			]
-		]
-		.ValueContent()
-		[
-			ValueWidget.ToSharedRef()
-		];
-
-	TWeakPtr<FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this);
-
-	if (PropertyDesc)
-	{
-		ChildRow.DragDropHandler(MakeShared<FPropertyBagDetailsDragDropHandler>(*PropertyDesc, FOnPropertyBagDetailsRowDropOp::CreateLambda(
-			[WeakSelf, PropertyDesc = *PropertyDesc](const FPropertyBagPropertyDesc& DroppedPropertyDesc, EItemDropZone DropZone) -> FReply
-			{
-				const TSharedPtr<FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
-				const UPropertyBag* ChildBagStruct = DetailsSP ? UE::StructUtils::Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
-				// Validate these properties are still part of the bag.
-				if (!ChildBagStruct || !ChildBagStruct->FindPropertyDescByProperty(PropertyDesc.CachedProperty) || !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
-				{
-					return FReply::Unhandled();
-				}
-
-				EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::InternalError;
-
-				DetailsSP->BagStructProperty->EnumerateRawData([DropZone, &PropertyDesc, &DroppedPropertyDesc, &Result](void* RawData, const int32 /*DataIndex*/, const int32 /*NumData*/)
-				{
-					if (FInstancedPropertyBag* PropertyBag = RawData ? static_cast<FInstancedPropertyBag*>(RawData) : nullptr)
-					{
-						Result = PropertyBag->ReorderProperty(DroppedPropertyDesc.Name, PropertyDesc.Name, DropZone == EItemDropZone::AboveItem);
-					}
-
-					return true;
-				});
-
-				return Result == EPropertyBagAlterationResult::Success ? FReply::Handled() : FReply::Unhandled();
-			})));
-	}
-
+	/*** OVERRIDE RESET TO DEFAULT ACTION FOR BAG OVERRIDES ***/
 	if (HasPropertyOverrides())
 	{
 		TAttribute<bool> EditConditionValue = TAttribute<bool>::CreateLambda(
@@ -1022,6 +1094,329 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 
 		ChildRow.OverrideResetToDefault(ResetOverride);
 	}
+
+	if (!bIsFixed)
+	{
+		/*** BUILD PROPERTY NAME WIDGET ***/
+		TSharedRef<SHorizontalBox> PropertyDetailsWidget = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.Padding(3, 0)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.ToolTipText_Lambda([UnsupportedTypeWarning, bSupportedType]()
+					{
+						return !bSupportedType ? UnsupportedTypeWarning : LOCTEXT("MissingType", "The property is missing type. The Struct, Enum, or Object may have been removed.");
+					})
+					.Visibility_Lambda([ChildPropertyHandle, bSupportedType]()
+					{
+						return UE::StructUtils::Private::HasMissingType(ChildPropertyHandle) || !bSupportedType ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+					.DesiredSizeOverride(FVector2D(12))
+					.ColorAndOpacity(FLinearColor(1.f, 0.8f, 0.f, 1.f))
+					.Image(FAppStyle::GetBrush("Icons.Error"))
+				]
+			];
+
+		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::CompactTypeSelector))
+		{
+			PropertyDetailsWidget->AddSlot()
+				.HAlign(HAlign_Left)
+				.Padding(1, 0)
+				.AutoWidth()
+				[
+					UE::StructUtils::CreateTypeSelectionWidget(ChildPropertyHandle, BagStructProperty, PropUtils, SPinTypeSelector::ESelectorType::Compact, bAllowContainers)
+				];
+		}
+
+		// Choose the name text box, editable inline or not.
+		TSharedPtr<SInlineEditableTextBlock> EditableInlineNameWidget = SNew(SInlineEditableTextBlock)
+			.IsReadOnly(!EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Renaming))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.MultiLine(false)
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			.Text_Lambda([ChildPropertyHandle]()
+			{
+				return FText::FromName(UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle));
+			})
+			.OnVerifyTextChanged_Lambda([BagStructProperty = BagStructProperty, ChildPropertyHandle](const FText& InText, FText& OutErrorMessage)
+			{
+				if (InText.IsEmpty())
+				{
+					OutErrorMessage = LOCTEXT("EmptyName", "Name is empty");
+					return false;
+				}
+
+				const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InText.ToString());
+				const FName OldName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
+				const bool bResult = UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty);
+				if (!bResult)
+				{
+					OutErrorMessage = LOCTEXT("MustBeUniqueName", "Property must have unique name");
+				}
+				return bResult;
+			})
+			.OnTextCommitted_Lambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const FText& InNewText, ETextCommit::Type InCommitType)
+			{
+				if (InCommitType == ETextCommit::OnCleared)
+				{
+					return;
+				}
+
+				const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InNewText.ToString());
+				const FName OldName = UE::StructUtils::Private::GetPropertyNameSafe(ChildPropertyHandle);
+				if (!UE::StructUtils::Private::IsUniqueName(NewName, OldName, BagStructProperty))
+				{
+					return;
+				}
+
+				UE::StructUtils::Private::ApplyChangesToPropertyDescs(
+					FText::Format(LOCTEXT("OnPropertyNameChanged", "Change property name: {0} -> {1}"),
+						FText::FromName(OldName),
+						FText::FromName(NewName)),
+					BagStructProperty,
+					PropUtils,
+					[&NewName, &ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+					{
+						const FProperty* Property = ChildPropertyHandle->GetProperty();
+						if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; }))
+						{
+							Desc->Name = NewName;
+						}
+					});
+			});
+
+		// Deprecated in 5.6 - the combo button on the name widget will be removed in favor of the new drop-down menu.
+		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Deprecated))
+		{
+			// Add the widget to the property bar.
+			PropertyDetailsWidget->AddSlot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				.Padding(0, 0, 3, 0)
+				[
+					SNew(SBox)
+					.Content()
+					[
+						SNew(SComboButton)
+						.MenuContent()
+						[
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							OnPropertyNameContent(ChildPropertyHandle, EditableInlineNameWidget)
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						]
+						.ContentPadding(FMargin(0, 0, 2, 0))
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ButtonContent()
+						[
+							EditableInlineNameWidget.ToSharedRef()
+						]
+					]
+				];
+		}
+		else // No deprecated combo box. Just add the name.
+		{
+			PropertyDetailsWidget->AddSlot()
+				.HAlign(HAlign_Left)
+				.AutoWidth()
+				.Padding(0, 0, 3, 0)
+				[
+					EditableInlineNameWidget.ToSharedRef()
+				];
+		}
+
+		// Extendable spacer between the name and the drop-down
+		PropertyDetailsWidget->AddSlot()
+			.FillWidth(1)
+			[
+				SNew(SSpacer)
+				.Size(1)
+			];
+
+		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::AccessSpecifierButton))
+		{
+			using namespace UE::StructUtils::Metadata;
+			PropertyDetailsWidget->AddSlot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(1, 0)
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText(LOCTEXT("SetAccessSpecifier", "Set the access specifier on the property to Public or Private."))
+					.OnClicked_Lambda([ChildPropertyHandle, BagStructProperty = BagStructProperty, PropUtils = PropUtils]()
+					{
+						FProperty* Property = ChildPropertyHandle->GetProperty();
+						UE::StructUtils::Private::ApplyChangesToPropertyDescs(
+							LOCTEXT("OnPropertyAccessSpecifierChanged", "Set access specifier."),
+							BagStructProperty,
+							PropUtils,
+							[Property](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
+							{
+								if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; }))
+								{
+									const bool bIsPrivate = Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate | CPF_NativeAccessSpecifierProtected);
+									Desc->PropertyFlags &= ~CPF_NativeAccessSpecifiers;
+									if (bIsPrivate)
+									{
+										Desc->PropertyFlags |= CPF_NativeAccessSpecifierPublic;
+									}
+									else
+									{
+										Desc->PropertyFlags |= CPF_NativeAccessSpecifierPrivate;
+									}
+								}
+							});
+
+						return FReply::Handled();
+					})
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					[
+						SNew(SImage)
+						.DesiredSizeOverride(FVector2D(16))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image_Lambda([ChildPropertyHandle]()
+						{
+							check(ChildPropertyHandle);
+							if (const FProperty* Property = ChildPropertyHandle->GetProperty())
+							{
+								// For now, treat protected as private. TODO: Add toggle for protected.
+								if (Property->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPrivate | CPF_NativeAccessSpecifierProtected))
+								{
+									return FAppStyle::Get().GetBrush("Icons.Visible");
+								}
+							}
+
+							return FAppStyle::Get().GetBrush("Icons.Hidden");
+						})
+					]
+				];
+		}
+
+		// Check drop-down is enabled and at least one option as well.
+		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::DropDownMenuButton)
+			&& EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::AllMenuOptions))
+		{
+			static constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
+			FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
+
+			if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Menu_TypeSelector))
+			{
+				MenuBuilder.AddWidget(UE::StructUtils::CreateTypeSelectionWidget(ChildPropertyHandle,
+						BagStructProperty, PropUtils,
+						SPinTypeSelector::ESelectorType::Full,
+						bAllowContainers),
+					/*InLabel=*/FText::GetEmpty());
+				MenuBuilder.AddMenuSeparator();
+			}
+
+			// Must have property renaming enabled or the editable inline widget will be invalid.
+			if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Renaming | EPropertyBagChildRowFeatures::Menu_Rename))
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("Rename", "Rename"),
+					LOCTEXT("Rename_ToolTip", "Rename property"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+					FUIAction(FExecuteAction::CreateLambda([NameWidget = EditableInlineNameWidget]()
+					{
+						if (NameWidget)
+						{
+							NameWidget->EnterEditingMode();
+						}
+					})));
+			}
+
+			if (EnumHasAllFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::Deletion | EPropertyBagChildRowFeatures::Menu_Delete))
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("Remove", "Remove"),
+					LOCTEXT("Remove_ToolTip", "Remove property"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+					FUIAction(FExecuteAction::CreateLambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]()
+					{
+						UE::StructUtils::Private::DeleteProperty(BagStructProperty, ChildPropertyHandle, PropUtils);
+					}))
+				);
+			}
+
+					/*** Drop-down arrow menu. ***/
+			PropertyDetailsWidget->AddSlot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				.Padding(0, 0, 5, 0)
+				[
+					SNew(SBox)
+					.Content()
+					[
+						SNew(SComboButton)
+						.MenuContent()
+						[
+							MenuBuilder.MakeWidget()
+						]
+						.HasDownArrow(true)
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+						.ButtonContent()
+						[
+							SNullWidget::NullWidget
+						]
+					]
+				];
+		}
+
+		/*** DRAG AND DROP HANDLER ***/
+		if (EnumHasAnyFlags(ChildRowFeatures, EPropertyBagChildRowFeatures::DragAndDrop) && PropertyDesc != nullptr)
+		{
+			ChildRow.DragDropHandler(MakeShared<FPropertyBagDetailsDragDropHandler>(*PropertyDesc, FOnPropertyBagDetailsRowDropOp::CreateLambda(
+				[WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this).ToWeakPtr(), PropertyDesc = *PropertyDesc](const FPropertyBagPropertyDesc& DroppedPropertyDesc, EItemDropZone DropZone) -> FReply
+				{
+					const TSharedPtr<FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
+					const UPropertyBag* ChildBagStruct = DetailsSP ? UE::StructUtils::Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
+					// Validate these properties are still part of the bag.
+					if (!ChildBagStruct || !ChildBagStruct->FindPropertyDescByProperty(PropertyDesc.CachedProperty) || !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
+					{
+						return FReply::Unhandled();
+					}
+
+					EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::InternalError;
+
+					DetailsSP->BagStructProperty->EnumerateRawData([DropZone, &PropertyDesc, &DroppedPropertyDesc, &Result](void* RawData, const int32 /*DataIndex*/, const int32 /*NumData*/)
+					{
+						if (FInstancedPropertyBag* PropertyBag = RawData ? static_cast<FInstancedPropertyBag*>(RawData) : nullptr)
+						{
+							Result = PropertyBag->ReorderProperty(DroppedPropertyDesc.Name, PropertyDesc.Name, DropZone == EItemDropZone::AboveItem);
+						}
+
+						return true;
+					});
+
+					return Result == EPropertyBagAlterationResult::Success ? FReply::Handled() : FReply::Unhandled();
+				})));
+		}
+
+		// Update the name widget with our new property details composition.
+		NameWidget = PropertyDetailsWidget;
+	} // Fixed layouts will pass through and use the default widgets.
+
+	ChildRow
+		.IsEnabled(bEditable)
+		.CustomWidget(/*bShowChildren*/true)
+		.NameContent()
+		.HAlign(HAlign_Fill)
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			PropertyValueWidget.ToSharedRef()
+		];
 }
 
 FPropertyBagInstanceDataDetails::EPropertyOverrideState FPropertyBagInstanceDataDetails::IsPropertyOverridden(TSharedPtr<IPropertyHandle> ChildPropertyHandle) const
@@ -1190,161 +1585,6 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
 
-	auto GetFilteredVariableTypeTree = [BagStructProperty = BagStructProperty](TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, ETypeTreeFilter TypeTreeFilter)
-	{
-		// The SPinTypeSelector popup might outlive this details view, so bag struct property can be invalid here.
-    	if (!BagStructProperty || !BagStructProperty->IsValidHandle())
-    	{
-    		return;
-    	}
-
-		UFunction* IsPinTypeAcceptedFunc = nullptr;
-		UObject* IsPinTypeAcceptedTarget = nullptr;
-		if (UE::StructUtils::Private::FindUserFunction(BagStructProperty, UE::StructUtils::Metadata::IsPinTypeAcceptedName, IsPinTypeAcceptedFunc, IsPinTypeAcceptedTarget))
-		{
-			check(IsPinTypeAcceptedFunc && IsPinTypeAcceptedTarget);
-
-			// We need to make sure the signature matches perfectly: bool(FEdGraphPinType, bool)
-			bool bFuncIsValid = UE::StructUtils::Private::ValidateFunctionSignature<bool, FEdGraphPinType, bool>(IsPinTypeAcceptedFunc);
-			if (!ensureMsgf(bFuncIsValid, TEXT("[%s] Function %s does not have the right signature."), *UE::StructUtils::Metadata::IsPinTypeAcceptedName.ToString(), *IsPinTypeAcceptedFunc->GetName()))
-			{
-				return;
-			}
-		}
-
-		auto IsPinTypeAccepted = [IsPinTypeAcceptedFunc, IsPinTypeAcceptedTarget](const FEdGraphPinType& InPinType, bool bInIsChild) -> bool
-		{
-			if (IsPinTypeAcceptedFunc && IsPinTypeAcceptedTarget)
-			{
-				const TValueOrError<bool, void> bIsValid = UE::StructUtils::Private::CallFunc<bool>(IsPinTypeAcceptedTarget, IsPinTypeAcceptedFunc, InPinType, bInIsChild);
-				return bIsValid.HasValue() && bIsValid.GetValue();
-			}
-			else
-			{
-				return true;
-			}
-		};
-
-		check(GetDefault<UEdGraphSchema_K2>());
-		TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>> TempTypeTree;
-		GetDefault<UPropertyBagSchema>()->GetVariableTypeTree(TempTypeTree, TypeTreeFilter);
-
-		// Filter
-		for (TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>& PinType : TempTypeTree)
-		{
-			if (!PinType.IsValid() || !IsPinTypeAccepted(PinType->GetPinType(/*bForceLoadSubCategoryObject*/false), /*bInIsChild=*/ false))
-			{
-				continue;
-			}
-
-			for (int32 ChildIndex = 0; ChildIndex < PinType->Children.Num(); )
-			{
-				TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo> Child = PinType->Children[ChildIndex];
-				if (Child.IsValid())
-				{
-					const FEdGraphPinType& ChildPinType = Child->GetPinType(/*bForceLoadSubCategoryObject*/false);
-
-					if (!UE::StructUtils::Private::CanHaveMemberVariableOfType(ChildPinType) || !IsPinTypeAccepted(ChildPinType, /*bInIsChild=*/ true))
-					{
-						PinType->Children.RemoveAt(ChildIndex);
-						continue;
-					}
-				}
-				++ChildIndex;
-			}
-
-			TypeTree.Add(PinType);
-		}
-	};
-
-	auto GetPinInfo = [BagStructProperty = BagStructProperty, ChildPropertyHandle]()
-	{
-		// The SPinTypeSelector popup might outlive this details view, so bag struct property can be invalid here.
-		if (!BagStructProperty || !BagStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
-		{
-			return FEdGraphPinType();
-		}
-		
-		TArray<FPropertyBagPropertyDesc> PropertyDescs = UE::StructUtils::Private::GetCommonPropertyDescs(BagStructProperty);
-
-		const FProperty* Property = ChildPropertyHandle->GetProperty();
-		if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; }))
-		{
-			return UE::StructUtils::GetPropertyDescAsPin(*Desc);
-		}
-	
-		return FEdGraphPinType();
-	};
-
-	auto PinInfoChanged = [BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const FEdGraphPinType& PinType)
-	{
-		// The SPinTypeSelector popup might outlive this details view, so bag struct property can be invalid here.
-		if (!BagStructProperty || !BagStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
-		{
-			return;
-		}
-		
-		UE::StructUtils::Private::ApplyChangesToPropertyDescs(
-			LOCTEXT("OnPropertyTypeChanged", "Change Property Type"), BagStructProperty, PropUtils,
-			[&PinType, &ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
-			{
-				// Find and change struct type
-				const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
-				if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; }))
-				{
-					UE::StructUtils::SetPropertyDescFromPin(*Desc, PinType);
-				}
-			});
-	};
-
-	auto RemoveProperty = [BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]()
-	{
-		if (!BagStructProperty || !BagStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
-		{
-			return;
-		}
-
-		// Extra check provided by the user to cancel a remove action. Useful to provide the user a possibility to cancel the action if
-		// the given property is in use elsewhere.
-		UFunction* CanRemovePropertyFunc = nullptr;
-		UObject* CanRemovePropertyTarget = nullptr;
-		if (UE::StructUtils::Private::FindUserFunction(BagStructProperty, UE::StructUtils::Metadata::CanRemovePropertyName, CanRemovePropertyFunc, CanRemovePropertyTarget))
-		{
-			check(CanRemovePropertyFunc && CanRemovePropertyTarget);
-
-			FName PropertyName = ChildPropertyHandle->GetProperty()->GetFName();
-			const UPropertyBag* PropertyBag = UE::StructUtils::Private::GetCommonBagStruct(BagStructProperty);
-			const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag ? PropertyBag->FindPropertyDescByName(PropertyName) : nullptr;
-
-			if (!PropertyDesc)
-			{
-				return;
-			}
-
-			// We need to make sure the signature matches perfectly: bool(FGuid, FName)s
-			bool bFuncIsValid = UE::StructUtils::Private::ValidateFunctionSignature<bool, FGuid, FName>(CanRemovePropertyFunc);
-			if(!ensureMsgf(bFuncIsValid, TEXT("[%s] Function %s does not have the right signature."), *UE::StructUtils::Metadata::CanRemovePropertyName.ToString(), *CanRemovePropertyFunc->GetName()))
-			{
-				return;
-			}
-
-			const TValueOrError<bool, void> bCanRemove = UE::StructUtils::Private::CallFunc<bool>(CanRemovePropertyTarget, CanRemovePropertyFunc, PropertyDesc->ID, PropertyDesc->Name);
-
-			if (bCanRemove.HasError() || !bCanRemove.GetValue())
-			{
-				return;
-			}
-		}
-
-		UE::StructUtils::Private::ApplyChangesToPropertyDescs(
-			LOCTEXT("OnPropertyRemoved", "Remove Property"), BagStructProperty, PropUtils,
-			[&ChildPropertyHandle](TArray<FPropertyBagPropertyDesc>& PropertyDescs)
-			{
-				const FProperty* Property = ChildPropertyHandle ? ChildPropertyHandle->GetProperty() : nullptr;
-				PropertyDescs.RemoveAll([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; });
-			});
-	};
-
 	auto MoveProperty = [BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle](const int32 Delta)
 	{
 		if (!BagStructProperty || !BagStructProperty->IsValidHandle() || !ChildPropertyHandle || !ChildPropertyHandle->IsValidHandle())
@@ -1370,19 +1610,16 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 		});
 	};
 
-
 	MenuBuilder.AddWidget(
 		SNew(SBox)
 		.HAlign(HAlign_Right)
 		.Padding(FMargin(12, 0, 12, 0))
 		[
-			SNew(SPinTypeSelector, FGetPinTypeTree::CreateLambda(GetFilteredVariableTypeTree))
-				.TargetPinType_Lambda(GetPinInfo)
-				.OnPinTypeChanged_Lambda(PinInfoChanged)
-				.Schema(GetDefault<UPropertyBagSchema>())
-				.bAllowArrays(bAllowArrays)
-				.TypeTreeFilter(ETypeTreeFilter::None)
-				.Font( IDetailLayoutBuilder::GetDetailFont() )
+			UE::StructUtils::CreateTypeSelectionWidget(ChildPropertyHandle,
+				BagStructProperty,
+				PropUtils,
+				SPinTypeSelector::ESelectorType::Full,
+				bAllowContainers)
 		],
 		FText::GetEmpty());
 	
@@ -1399,7 +1636,10 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 		LOCTEXT("Remove", "Remove"),
 		LOCTEXT("Remove_ToolTip", "Remove property"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
-		FUIAction(FExecuteAction::CreateLambda(RemoveProperty))
+		FUIAction(FExecuteAction::CreateLambda([BagStructProperty = BagStructProperty, PropUtils = PropUtils, ChildPropertyHandle]()
+		{
+			UE::StructUtils::Private::DeleteProperty(BagStructProperty, ChildPropertyHandle, PropUtils);
+		}))
 	);
 	
 	MenuBuilder.AddSeparator();
@@ -1421,7 +1661,6 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 	return MenuBuilder.MakeWidget();
 }
 
-
 ////////////////////////////////////
 
 TSharedRef<IPropertyTypeCustomization> FPropertyBagDetails::MakeInstance()
@@ -1435,19 +1674,17 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 	
 	StructProperty = StructPropertyHandle;
 	check(StructProperty);
-	
-	static const FName NAME_ShowOnlyInnerProperties = "ShowOnlyInnerProperties";
-	
+
 	if (const FProperty* MetaDataProperty = StructProperty->GetMetaDataProperty())
 	{
 		bFixedLayout = MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::FixedLayoutName);
 
-		bAllowArrays = MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::AllowArraysName)
-			? MetaDataProperty->GetBoolMetaData(UE::StructUtils::Metadata::AllowArraysName)
+		bAllowContainers = MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::AllowContainersName)
+			? MetaDataProperty->GetBoolMetaData(UE::StructUtils::Metadata::AllowContainersName)
 			: true;
 
 		// Don't show the header if ShowOnlyInnerProperties is set
-		if (MetaDataProperty->HasMetaData(NAME_ShowOnlyInnerProperties))
+		if (MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::ShowOnlyInnerPropertiesName))
 		{
 			return;
 		}
@@ -1460,6 +1697,20 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 				if (EnumIndex != INDEX_NONE)
 				{
 					DefaultType = EPropertyBagPropertyType(Enum->GetValueByIndex(EnumIndex));
+				}
+			}
+		}
+
+		// Load the feature set by the metadata set on the FPropertyBag. Can only accept explicit enum values currently.
+		// TODO: Enable the option to parse a bitflag expression from string. I.E. 'Renaming | DropDownMenuButton | AllMenuOptions'
+		if (MetaDataProperty->HasMetaData(UE::StructUtils::Metadata::ChildRowFeaturesName))
+		{
+			if (const UEnum* Enum = StaticEnum<EPropertyBagChildRowFeatures>())
+			{
+				const int32 EnumIndex = Enum->GetIndexByNameString(MetaDataProperty->GetMetaData(UE::StructUtils::Metadata::ChildRowFeaturesName));
+				if (EnumIndex != INDEX_NONE)
+				{
+					ChildRowFeatures = static_cast<EPropertyBagChildRowFeatures>(Enum->GetValueByIndex(EnumIndex));
 				}
 			}
 		}
@@ -1486,8 +1737,16 @@ void FPropertyBagDetails::CustomizeHeader(TSharedRef<IPropertyHandle> StructProp
 
 void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
+	FPropertyBagInstanceDataDetails::FConstructParams Params
+	{
+		.BagStructProperty = StructProperty,
+		.PropUtils = PropUtils,
+		.bAllowContainers = bAllowContainers,
+		.ChildRowFeatures = ChildRowFeatures,
+	};
+
 	// Show the Value (FInstancedStruct) as child rows.
-	const TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShareable(new FPropertyBagInstanceDataDetails(StructProperty, PropUtils, bFixedLayout, bAllowArrays));
+	const TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShared<FPropertyBagInstanceDataDetails>(Params);
 	StructBuilder.AddCustomBuilder(InstanceDetails);
 }
 

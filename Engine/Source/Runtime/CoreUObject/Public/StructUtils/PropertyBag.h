@@ -303,7 +303,7 @@ struct FPropertyBagPropertyDesc
 	 * Serializes a PropertyBagPropertyDesc from or into an archive.
 	 *
 	 * @param Ar The archive to serialize from or into.
-	 * @param FPropertyBagPropertyDesc The PropertyBagPropertyDesc to serialize.
+	 * @param Desc The PropertyBagPropertyDesc to serialize.
 	 */
 	 UE_API friend FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Desc);
 
@@ -885,14 +885,14 @@ struct FInstancedPropertyBag
 	 * @param Name The name to sanitize.
 	 * @return Sanitized property name based on the input string.
 	 */
-	static FName SanitizePropertyName(const FString& Name);
+	UE_API static FName SanitizePropertyName(const FString& Name);
 
 	/**
 	 * Returns a sanitized version of the provided name without invalid characters.
 	 * @param Name The name to sanitize.
 	 * @return Sanitized property name based on the input name.
 	 */
-	static FName SanitizePropertyName(FName Name);
+	UE_API static FName SanitizePropertyName(FName Name);
 
 protected:
 	UE_API const void* GetValueAddress(const FPropertyBagPropertyDesc* Desc) const;
