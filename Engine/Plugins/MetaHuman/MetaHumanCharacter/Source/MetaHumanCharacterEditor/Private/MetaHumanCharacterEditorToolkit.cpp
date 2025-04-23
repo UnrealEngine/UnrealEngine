@@ -743,7 +743,7 @@ bool FMetaHumanCharacterEditorToolkit::CanAutoRigFace() const
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	check(MetaHumanCharacterSubsystem);
 
-	return MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) == EMetaHumanCharacterRigState::Unrigged;
+	return MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) != EMetaHumanCharacterRigState::RigPending; // it is OK to re-autorig even if we are already rigged
 }
 
 

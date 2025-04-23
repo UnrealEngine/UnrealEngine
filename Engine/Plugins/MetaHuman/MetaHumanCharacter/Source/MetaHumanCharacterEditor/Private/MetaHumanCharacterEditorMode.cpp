@@ -94,11 +94,15 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 			// deactivate any tools which allow editting of the mesh in rigged state
 			if (GetInteractiveToolsContext()->HasActiveTool())
 			{
-				const TArray<FString> ToolsToDeactivate = { "BeginConformTools", "BeginConformImportDNATool", "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyFitTool", "BeginBodyBlendTool", "BeginLegacyBodyTool", "BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "ResetFaceTool"};
+				const TArray<FString> ToolsToDeactivate = { "BeginConformTools",  "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyBlendTool", 
+					"BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "ResetFaceTool", "BeginBodyModelTool" };
+
+
 				if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
 				{
 					GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
 				}
+
 			}
 		}
 
@@ -108,7 +112,7 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 			MetaHumanCharacterSubsystem->EnableSkeletalPostProcessing(Character);
 			MetaHumanCharacterSubsystem->EnableAnimation(Character);
 		}
-		else if (State == EMetaHumanCharacterRigState::Unrigged)
+		else if (State != EMetaHumanCharacterRigState::Rigged)
 		{
 			// Disable animation
 			MetaHumanCharacterSubsystem->DisableAnimation(Character);
