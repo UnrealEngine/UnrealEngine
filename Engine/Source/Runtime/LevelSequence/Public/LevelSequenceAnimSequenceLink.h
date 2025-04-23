@@ -82,7 +82,7 @@ public:
 	LEVELSEQUENCE_API void SetAnimSequence(UAnimSequence* InAnimSequence);
 	LEVELSEQUENCE_API UAnimSequence* ResolveAnimSequence();
 
-	LEVELSEQUENCE_API bool IsEqual(FGuid InSkelTrackGuid, bool bInUseCustomTimeRange = false,
+	bool IsEqual(FGuid InSkelTrackGuid, bool bInUseCustomTimeRange = false,
 		FFrameNumber InCustomStartFrame = 0, FFrameNumber InCustomEndFrame = 120, FFrameRate InCustomDisplayRate = FFrameRate(30,1),
 		bool bInUseCustomFrameRate = false, FFrameRate InCustomFrameRate = FFrameRate(30, 1)
 		)

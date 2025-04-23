@@ -7,10 +7,12 @@
 #include "StateTreeAnyEnum.h"
 #include "StateTreeCommonConditions.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeDataView;
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeCompareIntConditionInstanceData
+struct FStateTreeCompareIntConditionInstanceData
 {
 	GENERATED_BODY()
 	
@@ -26,7 +28,7 @@ STATETREE_POD_INSTANCEDATA(FStateTreeCompareIntConditionInstanceData);
  * Condition comparing two integers.
  */
 USTRUCT(DisplayName = "Integer Compare")
-struct STATETREEMODULE_API FStateTreeCompareIntCondition : public FStateTreeConditionCommonBase
+struct FStateTreeCompareIntCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -39,9 +41,9 @@ struct STATETREEMODULE_API FStateTreeCompareIntCondition : public FStateTreeCond
 	{}
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 #endif
 	
 	UPROPERTY(EditAnywhere, Category = "Parameter")
@@ -53,7 +55,7 @@ struct STATETREEMODULE_API FStateTreeCompareIntCondition : public FStateTreeCond
 
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeCompareFloatConditionInstanceData
+struct FStateTreeCompareFloatConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -69,7 +71,7 @@ STATETREE_POD_INSTANCEDATA(FStateTreeCompareFloatConditionInstanceData);
  * Condition comparing two floats.
  */
 USTRUCT(DisplayName = "Float Compare")
-struct STATETREEMODULE_API FStateTreeCompareFloatCondition : public FStateTreeConditionCommonBase
+struct FStateTreeCompareFloatCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -82,9 +84,9 @@ struct STATETREEMODULE_API FStateTreeCompareFloatCondition : public FStateTreeCo
 	{}
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
@@ -96,7 +98,7 @@ struct STATETREEMODULE_API FStateTreeCompareFloatCondition : public FStateTreeCo
 
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeCompareBoolConditionInstanceData
+struct FStateTreeCompareBoolConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -112,7 +114,7 @@ STATETREE_POD_INSTANCEDATA(FStateTreeCompareBoolConditionInstanceData);
  * Condition comparing two booleans.
  */
 USTRUCT(DisplayName = "Bool Compare")
-struct STATETREEMODULE_API FStateTreeCompareBoolCondition : public FStateTreeConditionCommonBase
+struct FStateTreeCompareBoolCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -128,9 +130,9 @@ struct STATETREEMODULE_API FStateTreeCompareBoolCondition : public FStateTreeCon
 	{}
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
@@ -139,7 +141,7 @@ struct STATETREEMODULE_API FStateTreeCompareBoolCondition : public FStateTreeCon
 
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeCompareEnumConditionInstanceData
+struct FStateTreeCompareEnumConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -155,7 +157,7 @@ STATETREE_POD_INSTANCEDATA(FStateTreeCompareEnumConditionInstanceData);
  * Condition comparing two enums.
  */
 USTRUCT(DisplayName = "Enum Compare")
-struct STATETREEMODULE_API FStateTreeCompareEnumCondition : public FStateTreeConditionCommonBase
+struct FStateTreeCompareEnumCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -171,10 +173,10 @@ struct STATETREEMODULE_API FStateTreeCompareEnumCondition : public FStateTreeCon
 	{}
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
-	virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) override;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
@@ -183,7 +185,7 @@ struct STATETREEMODULE_API FStateTreeCompareEnumCondition : public FStateTreeCon
 
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeCompareDistanceConditionInstanceData
+struct FStateTreeCompareDistanceConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -202,7 +204,7 @@ STATETREE_POD_INSTANCEDATA(FStateTreeCompareDistanceConditionInstanceData);
  * Condition comparing distance between two vectors.
  */
 USTRUCT(DisplayName = "Distance Compare")
-struct STATETREEMODULE_API FStateTreeCompareDistanceCondition : public FStateTreeConditionCommonBase
+struct FStateTreeCompareDistanceCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -215,9 +217,9 @@ struct STATETREEMODULE_API FStateTreeCompareDistanceCondition : public FStateTre
 	{}
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 #endif
 
 	UPROPERTY(EditAnywhere, Category = "Condition")
@@ -229,7 +231,7 @@ struct STATETREEMODULE_API FStateTreeCompareDistanceCondition : public FStateTre
 
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeRandomConditionInstanceData
+struct FStateTreeRandomConditionInstanceData
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
@@ -241,7 +243,7 @@ STATETREE_POD_INSTANCEDATA(FStateTreeRandomConditionInstanceData);
  * Random condition
  */
 USTRUCT(DisplayName = "Random")
-struct STATETREEMODULE_API FStateTreeRandomCondition : public FStateTreeConditionCommonBase
+struct FStateTreeRandomCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -250,8 +252,10 @@ struct STATETREEMODULE_API FStateTreeRandomCondition : public FStateTreeConditio
 	FStateTreeRandomCondition() = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 #endif
 };
+
+#undef UE_API

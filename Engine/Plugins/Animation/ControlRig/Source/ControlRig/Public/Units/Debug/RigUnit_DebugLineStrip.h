@@ -5,8 +5,10 @@
 #include "RigUnit_DebugBase.h"
 #include "RigUnit_DebugLineStrip.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(DisplayName="Draw Line Strip", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_DebugLineStrip : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugLineStrip : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_DebugLineStrip : public FRigUnit_DebugBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Points;
@@ -40,14 +42,14 @@ struct CONTROLRIG_API FRigUnit_DebugLineStrip : public FRigUnit_DebugBaseMutable
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Draws a line strip in the viewport given any number of points
  */
 USTRUCT(meta=(DisplayName="Draw Line Strip", Deprecated = "5.2"))
-struct CONTROLRIG_API FRigUnit_DebugLineStripItemSpace : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugLineStripItemSpace : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -61,7 +63,7 @@ struct CONTROLRIG_API FRigUnit_DebugLineStripItemSpace : public FRigUnit_DebugBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FVector> Points;
@@ -82,5 +84,7 @@ struct CONTROLRIG_API FRigUnit_DebugLineStripItemSpace : public FRigUnit_DebugBa
 	bool bEnabled;
 	
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

@@ -119,9 +119,9 @@ public:
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 GetEffectiveNumSlices() const;
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API bool IsTexture2D() const { return (TryGetRenderTarget2D() != nullptr); }
+	bool IsTexture2D() const { return (TryGetRenderTarget2D() != nullptr); }
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API bool IsTexture2DArray() const { return (TryGetRenderTarget2DArray() != nullptr); }
+	bool IsTexture2DArray() const { return (TryGetRenderTarget2DArray() != nullptr); }
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ETextureRenderTargetFormat GetFormat() const;
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL

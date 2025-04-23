@@ -5,6 +5,8 @@
 #include "HAL/IConsoleManager.h"
 #include "StateTreeSchema.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExternalDataDesc;
 struct FStateTreeLinker;
 enum class EStateTreeDataSourceType : uint8;
@@ -27,8 +29,8 @@ struct FStateTreeDetailsCustomizationSettings
  *	UStateTree* StateTree;
  *
  */
-UCLASS(Abstract)
-class STATETREEMODULE_API UStateTreeSchema : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UStateTreeSchema : public UObject
 {
 	GENERATED_BODY()
 
@@ -63,7 +65,7 @@ public:
 	 * Can be used to quickly accept all of those classes in IsClassAllowed().
 	 * @return True if the class is a StateTree item Blueprint base class.
 	 */
-	bool IsChildOfBlueprintBase(const UClass* InClass) const;
+	UE_API bool IsChildOfBlueprintBase(const UClass* InClass) const;
 
 	/** @return List of context objects (UObjects or UScriptStructs) enforced by the schema. They must be provided at runtime through the execution context. */
 	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const
@@ -72,7 +74,7 @@ public:
 	}
 
 	/** @return the global parameter type used by the schema. */
-	virtual EStateTreeParameterDataType GetGlobalParameterDataType() const;
+	UE_API virtual EStateTreeParameterDataType GetGlobalParameterDataType() const;
 
 	/** Resolves schema references to other StateTree data. */
 	virtual bool Link(FStateTreeLinker& Linker)
@@ -119,3 +121,5 @@ public:
 	
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

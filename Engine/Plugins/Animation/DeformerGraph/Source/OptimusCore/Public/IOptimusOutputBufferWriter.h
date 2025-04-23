@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -9,8 +9,8 @@
 
 enum class EMeshDeformerOutputBuffer : uint8;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusOutputBufferWriter :
+UINTERFACE(MinimalAPI)
+class UOptimusOutputBufferWriter :
 	public UInterface
 {
 	GENERATED_BODY()

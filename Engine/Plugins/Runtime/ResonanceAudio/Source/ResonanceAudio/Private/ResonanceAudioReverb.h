@@ -12,6 +12,8 @@
 #include "ResonanceAudioCommon.h"
 #include "ResonanceAudioReverb.generated.h"
 
+#define UE_API RESONANCEAUDIO_API
+
 class UResonanceAudioReverbPluginPreset;
 
 USTRUCT(BlueprintType)
@@ -174,8 +176,8 @@ private:
 	ResonanceAudio::FResonanceAudioReverb* ResonanceAudioReverb;
 };
 
-UCLASS(BlueprintType)
-class RESONANCEAUDIO_API UResonanceAudioReverbPluginPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI, BlueprintType)
+class UResonanceAudioReverbPluginPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
@@ -191,39 +193,41 @@ public:
 
 	// Enables/disables Resonance Audio room effects
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetEnableRoomEffects(bool bInEnableRoomEffects);
+	UE_API void SetEnableRoomEffects(bool bInEnableRoomEffects);
 
 	// Sets room position in 3D space
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetRoomPosition(const FVector& InPosition);
+	UE_API void SetRoomPosition(const FVector& InPosition);
 
 	// Sets room rotation in 3D space
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetRoomRotation(const FQuat& InRotation);
+	UE_API void SetRoomRotation(const FQuat& InRotation);
 
 	// Sets room dimensions in 3D space
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetRoomDimensions(const FVector& InDimensions);
+	UE_API void SetRoomDimensions(const FVector& InDimensions);
 
 	// Sets Resonance Audio room's acoustic materials
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetRoomMaterials(const TArray<ERaMaterialName>& InMaterials);
+	UE_API void SetRoomMaterials(const TArray<ERaMaterialName>& InMaterials);
 
 	// Sets early reflections gain multiplier
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetReflectionScalar(float InReflectionScalar);
+	UE_API void SetReflectionScalar(float InReflectionScalar);
 
 	// Sets reverb gain multiplier
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetReverbGain(float InReverbGain);
+	UE_API void SetReverbGain(float InReverbGain);
 
 	// Adjusts the reverberation time across all frequency bands by multiplying the computed values by this factor.
 	// Has no effect when set to 1.0
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetReverbTimeModifier(float InReverbTimeModifier);
+	UE_API void SetReverbTimeModifier(float InReverbTimeModifier);
 
 	// Increases high frequency reverberation times when positive, decreases when negative.
 	// Has no effect when set to 0.0
 	UFUNCTION(BlueprintCallable, Category = "Resonance Audio Room Effect Settings")
-	void SetReverbBrightness(float InReverbBrightness);
+	UE_API void SetReverbBrightness(float InReverbBrightness);
 };
+
+#undef UE_API

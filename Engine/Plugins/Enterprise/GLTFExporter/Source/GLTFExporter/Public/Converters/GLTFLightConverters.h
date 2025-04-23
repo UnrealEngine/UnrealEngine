@@ -6,6 +6,8 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class ULightComponent;
 
 typedef TGLTFConverter<FGLTFJsonLight*, const ULightComponent*> IGLTFLightConverter;
@@ -13,7 +15,7 @@ typedef TGLTFConverter<FGLTFJsonLightIES*, const ULightComponent*> IGLTFLightIES
 typedef TGLTFConverter<FGLTFJsonLightIESInstance*, const ULightComponent*> IGLTFLightIESInstanceConverter;
 
 
-class GLTFEXPORTER_API FGLTFLightConverter : public FGLTFBuilderContext, public IGLTFLightConverter
+class FGLTFLightConverter : public FGLTFBuilderContext, public IGLTFLightConverter
 {
 public:
 
@@ -21,11 +23,11 @@ public:
 
 protected:
 
-	virtual FGLTFJsonLight* Convert(const ULightComponent* LightComponent) override;
+	UE_API virtual FGLTFJsonLight* Convert(const ULightComponent* LightComponent) override;
 };
 
 //IES export is not supported runtime, as we don't have access to the AssetImportData (which stores the SourceFileContent for the IES file).
-class GLTFEXPORTER_API FGLTFLightIESConverter : public FGLTFBuilderContext, public IGLTFLightIESConverter
+class FGLTFLightIESConverter : public FGLTFBuilderContext, public IGLTFLightIESConverter
 {
 public:
 
@@ -33,11 +35,11 @@ public:
 
 protected:
 
-	virtual FGLTFJsonLightIES* Convert(const ULightComponent* LightComponent) override;
+	UE_API virtual FGLTFJsonLightIES* Convert(const ULightComponent* LightComponent) override;
 };
 
 //IES export is not supported runtime, as we don't have access to the AssetImportData (which stores the SourceFileContent for the IES file).
-class GLTFEXPORTER_API FGLTFLightIESInstanceConverter : public FGLTFBuilderContext, public IGLTFLightIESInstanceConverter
+class FGLTFLightIESInstanceConverter : public FGLTFBuilderContext, public IGLTFLightIESInstanceConverter
 {
 public:
 
@@ -45,5 +47,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonLightIESInstance* Convert(const ULightComponent* LightComponent) override;
+	UE_API virtual FGLTFJsonLightIESInstance* Convert(const ULightComponent* LightComponent) override;
 };
+
+#undef UE_API

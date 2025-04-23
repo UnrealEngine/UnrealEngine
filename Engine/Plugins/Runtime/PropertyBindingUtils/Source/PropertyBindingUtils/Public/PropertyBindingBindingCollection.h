@@ -217,7 +217,7 @@ public:
 	/**
 	 * Optional virtual that derived classes could override to when bindings should be reset.
 	 */
-	PROPERTYBINDINGUTILS_API virtual void OnReset()
+	virtual void OnReset()
 	{
 	}
 
@@ -231,7 +231,7 @@ public:
 	 * Optional virtual that derived classes could override to resolve additional paths.
 	 * @return True if resolve succeeded.
 	 */
-	[[nodiscard]] PROPERTYBINDINGUTILS_API virtual bool OnResolvingPaths()
+	[[nodiscard]] virtual bool OnResolvingPaths()
 	{
 		return true;
 	}
@@ -311,7 +311,7 @@ protected:
 	PROPERTYBINDINGUTILS_API void PerformResetObjects(const FPropertyBindingCopyInfo& Copy, uint8* TargetAddress) const;
 	PROPERTYBINDINGUTILS_API uint8* GetAddress(FPropertyBindingDataView InStructView, const FPropertyBindingPropertyIndirection& FirstIndirection, const FProperty* LeafProperty) const;
 
-	PROPERTYBINDINGUTILS_API virtual void VisitSourceStructDescriptorInternal(TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor& Descriptor)> InFunction) const
+	virtual void VisitSourceStructDescriptorInternal(TFunctionRef<EVisitResult(const FPropertyBindingBindableStructDescriptor& Descriptor)> InFunction) const
 	{
 	}
 

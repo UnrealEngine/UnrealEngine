@@ -14,29 +14,31 @@
 #include "MetasoundVertexData.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	namespace MetasoundInputNodePrivate
 	{
-		class METASOUNDFRONTEND_API FNonExecutableInputOperatorBase : public IOperator
+		class FNonExecutableInputOperatorBase : public IOperator
 		{	
 		public:
-			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
-			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
+			UE_API virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
+			UE_API virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
 
-			virtual IOperator::FExecuteFunction GetExecuteFunction() override;
-			virtual IOperator::FPostExecuteFunction GetPostExecuteFunction() override;
-			virtual IOperator::FResetFunction GetResetFunction() override;
+			UE_API virtual IOperator::FExecuteFunction GetExecuteFunction() override;
+			UE_API virtual IOperator::FPostExecuteFunction GetPostExecuteFunction() override;
+			UE_API virtual IOperator::FResetFunction GetResetFunction() override;
 
 		protected:
-			FNonExecutableInputOperatorBase(const FVertexName& InVertexName, FAnyDataReference&& InDataRef);
+			UE_API FNonExecutableInputOperatorBase(const FVertexName& InVertexName, FAnyDataReference&& InDataRef);
 
 			FVertexName VertexName;
 			FAnyDataReference DataRef;
 		};
 
 
-		class METASOUNDFRONTEND_API FNonExecutableInputPassThroughOperator : public FNonExecutableInputOperatorBase
+		class FNonExecutableInputPassThroughOperator : public FNonExecutableInputOperatorBase
 		{
 		public:
 			template<typename DataType>
@@ -310,7 +312,7 @@ namespace Metasound
 	}
 
 	/** FInputNode represents an input to a metasound graph. */
-	class METASOUNDFRONTEND_API FInputNode : public FBasicNode
+	class FInputNode : public FBasicNode
 	{
 		static FLazyName ConstructorVariant;
 		// Use Variant names to differentiate between normal input nodes and constructor 
@@ -321,25 +323,25 @@ namespace Metasound
 
 	protected:
 
-		static FVertexInterface CreateDefaultVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess, const FLiteral* InDefaultLiteral=nullptr);
+		static UE_API FVertexInterface CreateDefaultVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess, const FLiteral* InDefaultLiteral=nullptr);
 
-		explicit FInputNode(FOperatorFactorySharedRef InFactory, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
+		UE_API explicit FInputNode(FOperatorFactorySharedRef InFactory, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
 
 	public:
-		static FText GetInputDescription();
+		static UE_API FText GetInputDescription();
 		UE_DEPRECATED(5.6, "Use CreateNodeClassMetadata(...) instead")
-		static FNodeClassMetadata GetNodeMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess);
-		static FNodeClassMetadata CreateNodeClassMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess);
+		static UE_API FNodeClassMetadata GetNodeMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess);
+		static UE_API FNodeClassMetadata CreateNodeClassMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccess);
 
 		/* Construct a TInputNode using the TInputOperatorLiteralFactory<> and moving
 		 * InParam to the TInputOperatorLiteralFactory constructor.*/
-		explicit FInputNode(FInputNodeConstructorParams&& InParams, const FName& InDataTypeName, EVertexAccessType InVertexAccess, FOperatorFactorySharedRef InFactory);
+		UE_API explicit FInputNode(FInputNodeConstructorParams&& InParams, const FName& InDataTypeName, EVertexAccessType InVertexAccess, FOperatorFactorySharedRef InFactory);
 
 
 		UE_DEPRECATED(5.6, "You can find the vertex name by inspecting the FVertexInterface.")
-		const FVertexName& GetVertexName() const;
+		UE_API const FVertexName& GetVertexName() const;
 
-		virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
+		UE_API virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
 
 	private:
 		FOperatorFactorySharedRef Factory;
@@ -385,3 +387,5 @@ namespace Metasound
 		}
 	};
 } // namespace Metasound
+
+#undef UE_API

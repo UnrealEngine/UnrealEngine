@@ -38,7 +38,7 @@ private:
 public:
 	virtual ~FLandscapeGrassWeightExporter_RenderThread();
 
-	LANDSCAPE_API const FIntPoint& GetTargetSize() const { return TargetSize; }
+	const FIntPoint& GetTargetSize() const { return TargetSize; }
 
 	/** Renders the component to the given texture. */
 	LANDSCAPE_API void RenderLandscapeComponentToTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture);

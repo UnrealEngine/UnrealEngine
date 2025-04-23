@@ -8,6 +8,8 @@
 
 #include <type_traits>
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 #ifndef WITH_METASOUND_DEBUG_ENVIRONMENT
 #define WITH_METASOUND_DEBUG_ENVIRONMENT !UE_BUILD_SHIPPING
 #endif
@@ -182,15 +184,15 @@ namespace Metasound
 	/** FMetasoundEnvironment contains a set of TMetasoundEnvironmentVariables requiring
 	 * that each environment variable has a unique name.
 	 */
-	class METASOUNDGRAPHCORE_API FMetasoundEnvironment
+	class FMetasoundEnvironment
 	{
 	public:
 		FMetasoundEnvironment() = default;
 		~FMetasoundEnvironment() = default;
 
-		FMetasoundEnvironment(const FMetasoundEnvironment& InOther);
+		UE_API FMetasoundEnvironment(const FMetasoundEnvironment& InOther);
 
-		FMetasoundEnvironment& operator=(const FMetasoundEnvironment& InOther);
+		UE_API FMetasoundEnvironment& operator=(const FMetasoundEnvironment& InOther);
 
 		/** Returns true if the environment variable with the given name contains
 		 * the data of the same type as `VarType`
@@ -306,3 +308,5 @@ DECLARE_METASOUND_ENVIRONMENT_VARIABLE_TYPE(METASOUNDGRAPHCORE_API, double);
 DECLARE_METASOUND_ENVIRONMENT_VARIABLE_TYPE(METASOUNDGRAPHCORE_API, FString);
 DECLARE_METASOUND_ENVIRONMENT_VARIABLE_TYPE(METASOUNDGRAPHCORE_API, FName);
 DECLARE_METASOUND_ENVIRONMENT_VARIABLE_TYPE(METASOUNDGRAPHCORE_API, TArray<FGuid>);
+
+#undef UE_API

@@ -15,12 +15,14 @@
 
 #include "ImgMediaSource.generated.h"
 
+#define UE_API IMGMEDIA_API
+
 class AActor;
 class FImgMediaMipMapInfo;
 
 /** This provides customized editing of SequencePath. */
 USTRUCT()
-struct IMGMEDIA_API FImgMediaSourceCustomizationSequenceProxy
+struct FImgMediaSourceCustomizationSequenceProxy
 {
 	GENERATED_BODY()
 };
@@ -41,8 +43,8 @@ struct IMGMEDIA_API FImgMediaSourceCustomizationSequenceProxy
  * of low resolution versions of image sequence media on computers that are
  * too slow or don't have enough storage to play the original high-res media.
  */
-UCLASS(BlueprintType, hidecategories=(Overrides, Playback))
-class IMGMEDIA_API UImgMediaSource
+UCLASS(MinimalAPI, BlueprintType, hidecategories=(Overrides, Playback))
+class UImgMediaSource
 	: public UBaseMediaSource
 {
 	GENERATED_BODY()
@@ -50,7 +52,7 @@ class IMGMEDIA_API UImgMediaSource
 public:
 
 	/** Default constructor. */
-	UImgMediaSource();
+	UE_API UImgMediaSource();
 
 public:
 
@@ -95,7 +97,7 @@ public:
 	 * @see GetSequencePath
 	 */
 	UFUNCTION(BlueprintCallable, Category="ImgMedia|ImgMediaSource")
-	void GetProxies(TArray<FString>& OutProxies) const;
+	UE_API void GetProxies(TArray<FString>& OutProxies) const;
 
 	/**
 	 * Get the path to the image sequence directory to be played. Supported tokens will be expanded.
@@ -104,7 +106,7 @@ public:
 	 * @see SetSequencePath
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource")
-	const FString GetSequencePath() const;
+	UE_API const FString GetSequencePath() const;
 
 	/**
 	 * Set the path to the image sequence directory this source represents.
@@ -113,7 +115,7 @@ public:
 	 * @see GetSequencePath
 	 */
 	UFUNCTION(BlueprintCallable, Category="ImgMedia|ImgMediaSource")
-	void SetSequencePath(const FString& Path);
+	UE_API void SetSequencePath(const FString& Path);
 
 	/**
 	 * Set the path to the image sequence directory this source represents.
@@ -122,7 +124,7 @@ public:
 	 * @see GetSequencePath
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource")
-	void SetTokenizedSequencePath(const FString& Path);
+	UE_API void SetTokenizedSequencePath(const FString& Path);
 
 	/**
 	 * This object is using our img sequence.
@@ -130,7 +132,7 @@ public:
 	 * @param InActor Object using our img sequence.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource")
-	void AddTargetObject(AActor* InActor);
+	UE_API void AddTargetObject(AActor* InActor);
 
 	/**
 	 * This object is no longer using our img sequence.
@@ -138,7 +140,7 @@ public:
 	 * @param InActor Object no longer using our img sequence.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ImgMedia|ImgMediaSource")
-	void RemoveTargetObject(AActor* InActor);
+	UE_API void RemoveTargetObject(AActor* InActor);
 
 	/**
 	 * Get our mipmap info object.
@@ -151,44 +153,44 @@ public:
 
 	//~ IMediaOptions interface
 
-	virtual bool GetMediaOption(const FName& Key, bool DefaultValue) const override;
-	virtual int64 GetMediaOption(const FName& Key, int64 DefaultValue) const override;
-	virtual FString GetMediaOption(const FName& Key, const FString& DefaultValue) const override;
-	virtual TSharedPtr<FDataContainer, ESPMode::ThreadSafe> GetMediaOption(const FName& Key, const TSharedPtr<FDataContainer, ESPMode::ThreadSafe>& DefaultValue) const override;
-	virtual bool HasMediaOption(const FName& Key) const override;
+	UE_API virtual bool GetMediaOption(const FName& Key, bool DefaultValue) const override;
+	UE_API virtual int64 GetMediaOption(const FName& Key, int64 DefaultValue) const override;
+	UE_API virtual FString GetMediaOption(const FName& Key, const FString& DefaultValue) const override;
+	UE_API virtual TSharedPtr<FDataContainer, ESPMode::ThreadSafe> GetMediaOption(const FName& Key, const TSharedPtr<FDataContainer, ESPMode::ThreadSafe>& DefaultValue) const override;
+	UE_API virtual bool HasMediaOption(const FName& Key) const override;
 
 public:
 
 	//~ UMediaSource interface
 
-	virtual FString GetUrl() const override;
-	virtual bool Validate() const override;
+	UE_API virtual FString GetUrl() const override;
+	UE_API virtual bool Validate() const override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 public:
 
 	//~ UObject interface
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 public:
 
 	/* Returns the path after replacing the supported tokens */
-	static FString ExpandSequencePathTokens(const FString& InPath);
+	static UE_API FString ExpandSequencePathTokens(const FString& InPath);
 
 	/* Returns a sanitized sequence path, but without expanding the tokens tokens */
-	static FString SanitizeTokenizedSequencePath(const FString& InPath);
+	static UE_API FString SanitizeTokenizedSequencePath(const FString& InPath);
 
 	/* Returns true if InPath is under InBasePath. If so, fills out OutRelativePath with the relative path between them */
-	static bool IsPathUnderBasePath(const FString& InPath, const FString& InBasePath, FString& OutRelativePath);
+	static UE_API bool IsPathUnderBasePath(const FString& InPath, const FString& InBasePath, FString& OutRelativePath);
 
 public:
 
 	/** Get the full path to the image sequence. */
-	FString GetFullPath() const;
+	UE_API FString GetFullPath() const;
 
 protected:
 
@@ -206,3 +208,5 @@ protected:
 	/** Native source color settings. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> NativeSourceColorSettings;
 };
+
+#undef UE_API

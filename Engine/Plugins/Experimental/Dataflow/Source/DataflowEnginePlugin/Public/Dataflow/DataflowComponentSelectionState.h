@@ -3,10 +3,12 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API DATAFLOWENGINEPLUGIN_API
+
 class UDataflowComponent;
 
 
-class DATAFLOWENGINEPLUGIN_API FDataflowSelectionState
+class FDataflowSelectionState
 {
 public:
 	struct ObjectID
@@ -36,7 +38,7 @@ public:
 		check(DataflowComponent);
 	}
 
-	void UpdateSelection(UDataflowComponent* DataflowComponent);
+	UE_API void UpdateSelection(UDataflowComponent* DataflowComponent);
 
 	bool IsEmpty() const
 	{
@@ -55,3 +57,5 @@ public:
 	TArray<ObjectID> Nodes;
 	TArray<int32> Vertices;
 };
+
+#undef UE_API

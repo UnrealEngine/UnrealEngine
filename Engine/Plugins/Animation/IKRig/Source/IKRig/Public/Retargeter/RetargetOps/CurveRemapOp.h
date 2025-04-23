@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
@@ -6,6 +6,8 @@
 #include "Animation/AnimCurveTypes.h"
 
 #include "CurveRemapOp.generated.h"
+
+#define UE_API IKRIG_API
 
 #define LOCTEXT_NAMESPACE "CurveRemapOp"
 
@@ -24,7 +26,7 @@ struct FCurveRemapPair
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Remap Curve Settings"))
-struct IKRIG_API FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -46,13 +48,13 @@ struct IKRIG_API FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsB
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Remap Curves")
 	TArray<FCurveRemapPair> CurvesToRemap;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 	
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Remap Curves"))
-struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
+struct FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
@@ -99,9 +101,9 @@ struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 
 	virtual bool IsSingleton() const override { return true; };
 
-	virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
+	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
-	virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
+	UE_API virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
 
 	UPROPERTY()
 	FIKRetargetCurveRemapOpSettings Settings;
@@ -111,8 +113,8 @@ struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 };
 
 /* The blueprint/python API for editing a Curve Remap Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetCurveRemapController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetCurveRemapController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -120,12 +122,12 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetCurveRemapOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetCurveRemapOpSettings GetSettings();
+	UE_API FIKRetargetCurveRemapOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetCurveRemapOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetCurveRemapOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetCurveRemapOpSettings InSettings);
 };
 
 //
@@ -133,8 +135,8 @@ public:
 //
 
 // NOTE: This type has been replaced with FIKRetargetCurveRemapOp.
-UCLASS()
-class IKRIG_API UCurveRemapOp : public URetargetOpBase
+UCLASS(MinimalAPI)
+class UCurveRemapOp : public URetargetOpBase
 {
 	GENERATED_BODY()
 	
@@ -157,3 +159,5 @@ class IKRIG_API UCurveRemapOp : public URetargetOpBase
 //
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

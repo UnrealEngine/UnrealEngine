@@ -6,8 +6,10 @@
 
 #include "ComputeKernelPermutationVector.generated.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 USTRUCT()
-struct COMPUTEFRAMEWORK_API FComputeKernelPermutationVector
+struct FComputeKernelPermutationVector
 {
 	GENERATED_BODY()
 
@@ -31,12 +33,14 @@ struct COMPUTEFRAMEWORK_API FComputeKernelPermutationVector
 	uint32 BitCount = 0;
 
 	/** Add a permutation to the vector. */
-	void AddPermutation(FString const& Name, uint32 NumValues);
+	UE_API void AddPermutation(FString const& Name, uint32 NumValues);
 
 	/** Add a permutation to the vector. */
-	void AddPermutationSet(struct FComputeKernelPermutationSet const& PermutationSet);
+	UE_API void AddPermutationSet(struct FComputeKernelPermutationSet const& PermutationSet);
 
 	/** Get the permutation bits for a given Name and Value. */
-	uint32 GetPermutationBits(FString const& Name, uint32 Value) const;
-	uint32 GetPermutationBits(FString const& Name, uint32 PrecomputedNameHash, uint32 Value) const;
+	UE_API uint32 GetPermutationBits(FString const& Name, uint32 Value) const;
+	UE_API uint32 GetPermutationBits(FString const& Name, uint32 PrecomputedNameHash, uint32 Value) const;
 };
+
+#undef UE_API

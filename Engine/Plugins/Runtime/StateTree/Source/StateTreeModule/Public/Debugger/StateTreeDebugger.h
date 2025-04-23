@@ -32,7 +32,7 @@ DECLARE_DELEGATE_OneParam(FOnStateTreeDebuggerNewInstance, FStateTreeInstanceDeb
 DECLARE_DELEGATE(FOnStateTreeDebuggerNewSession);
 DECLARE_DELEGATE(FOnStateTreeDebuggerDebuggedInstanceSet);
 
-struct STATETREEMODULE_API FStateTreeDebugger : FTickableGameObject
+struct FStateTreeDebugger : FTickableGameObject
 {
 	struct FTraceDescriptor
 	{
@@ -72,49 +72,49 @@ struct STATETREEMODULE_API FStateTreeDebugger : FTickableGameObject
 		int32 Index = INDEX_NONE;
 	};
 
-	FStateTreeDebugger();
-	virtual ~FStateTreeDebugger() override;
+	STATETREEMODULE_API FStateTreeDebugger();
+	STATETREEMODULE_API virtual ~FStateTreeDebugger() override;
 
 	const UStateTree* GetAsset() const { return StateTreeAsset.Get(); }
 	void SetAsset(const UStateTree* InStateTreeAsset) { StateTreeAsset = InStateTreeAsset; }
 	
 	/** Forces a single refresh to latest state. Useful when simulation is paused. */
-	void SyncToCurrentSessionDuration();
+	STATETREEMODULE_API void SyncToCurrentSessionDuration();
 	
-	bool CanStepBackToPreviousStateWithEvents() const;
-	void StepBackToPreviousStateWithEvents();
+	STATETREEMODULE_API bool CanStepBackToPreviousStateWithEvents() const;
+	STATETREEMODULE_API void StepBackToPreviousStateWithEvents();
 
-	bool CanStepForwardToNextStateWithEvents() const;
-	void StepForwardToNextStateWithEvents();
+	STATETREEMODULE_API bool CanStepForwardToNextStateWithEvents() const;
+	STATETREEMODULE_API void StepForwardToNextStateWithEvents();
 
-	bool CanStepBackToPreviousStateChange() const;
-	void StepBackToPreviousStateChange();
+	STATETREEMODULE_API bool CanStepBackToPreviousStateChange() const;
+	STATETREEMODULE_API void StepBackToPreviousStateChange();
 
-	bool CanStepForwardToNextStateChange() const;
-	void StepForwardToNextStateChange();
+	STATETREEMODULE_API bool CanStepForwardToNextStateChange() const;
+	STATETREEMODULE_API void StepForwardToNextStateChange();
 
-	bool IsActiveInstance(double Time, FStateTreeInstanceDebugId InstanceId) const;
-	FText GetInstanceName(FStateTreeInstanceDebugId InstanceId) const;
-	FText GetInstanceDescription(FStateTreeInstanceDebugId InstanceId) const;
-	void SelectInstance(const FStateTreeInstanceDebugId InstanceId);
+	STATETREEMODULE_API bool IsActiveInstance(double Time, FStateTreeInstanceDebugId InstanceId) const;
+	STATETREEMODULE_API FText GetInstanceName(FStateTreeInstanceDebugId InstanceId) const;
+	STATETREEMODULE_API FText GetInstanceDescription(FStateTreeInstanceDebugId InstanceId) const;
+	STATETREEMODULE_API void SelectInstance(const FStateTreeInstanceDebugId InstanceId);
 	void ClearSelection() { SelectInstance({}); }
 	FStateTreeInstanceDebugId GetSelectedInstanceId() const { return SelectedInstanceId; }
-	const UE::StateTreeDebugger::FInstanceDescriptor* GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const ;
+	STATETREEMODULE_API const UE::StateTreeDebugger::FInstanceDescriptor* GetInstanceDescriptor(const FStateTreeInstanceDebugId InstanceId) const ;
 	const UE::StateTreeDebugger::FInstanceDescriptor* GetSelectedInstanceDescriptor() const { return GetInstanceDescriptor(SelectedInstanceId); }
 
-	bool HasStateBreakpoint(FStateTreeStateHandle StateHandle, EStateTreeBreakpointType BreakpointType) const;
-	bool HasTaskBreakpoint(FStateTreeIndex16 Index, EStateTreeBreakpointType BreakpointType) const;
-	bool HasTransitionBreakpoint(FStateTreeIndex16 Index, EStateTreeBreakpointType BreakpointType) const;
-	void SetStateBreakpoint(FStateTreeStateHandle StateHandle, EStateTreeBreakpointType BreakpointType);
-	void SetTransitionBreakpoint(FStateTreeIndex16 SubIndex, EStateTreeBreakpointType BreakpointType);
-	void SetTaskBreakpoint(FStateTreeIndex16 NodeIndex, EStateTreeBreakpointType BreakpointType);
-	void ClearBreakpoint(FStateTreeIndex16 NodeIndex, EStateTreeBreakpointType BreakpointType);
-	void ClearAllBreakpoints();
+	STATETREEMODULE_API bool HasStateBreakpoint(FStateTreeStateHandle StateHandle, EStateTreeBreakpointType BreakpointType) const;
+	STATETREEMODULE_API bool HasTaskBreakpoint(FStateTreeIndex16 Index, EStateTreeBreakpointType BreakpointType) const;
+	STATETREEMODULE_API bool HasTransitionBreakpoint(FStateTreeIndex16 Index, EStateTreeBreakpointType BreakpointType) const;
+	STATETREEMODULE_API void SetStateBreakpoint(FStateTreeStateHandle StateHandle, EStateTreeBreakpointType BreakpointType);
+	STATETREEMODULE_API void SetTransitionBreakpoint(FStateTreeIndex16 SubIndex, EStateTreeBreakpointType BreakpointType);
+	STATETREEMODULE_API void SetTaskBreakpoint(FStateTreeIndex16 NodeIndex, EStateTreeBreakpointType BreakpointType);
+	STATETREEMODULE_API void ClearBreakpoint(FStateTreeIndex16 NodeIndex, EStateTreeBreakpointType BreakpointType);
+	STATETREEMODULE_API void ClearAllBreakpoints();
 	int32 NumBreakpoints() const { return Breakpoints.Num(); }
 	bool HasHitBreakpoint() const { return HitBreakpoint.IsSet(); }
 
-	static FText DescribeTrace(const FTraceDescriptor& TraceDescriptor);
-	static FText DescribeInstance(const UE::StateTreeDebugger::FInstanceDescriptor& StateTreeInstanceDesc);
+	static STATETREEMODULE_API FText DescribeTrace(const FTraceDescriptor& TraceDescriptor);
+	static STATETREEMODULE_API FText DescribeInstance(const UE::StateTreeDebugger::FInstanceDescriptor& StateTreeInstanceDesc);
 
 	/**
 	 * Finds and returns the event collection associated to a given instance Id.
@@ -122,10 +122,10 @@ struct STATETREEMODULE_API FStateTreeDebugger : FTickableGameObject
 	 * @param InstanceId Id of the instance for which the event collection is returned. 
 	 * @return Event collection associated to the provided Id or an invalid one if not found.
 	 */
-	const UE::StateTreeDebugger::FInstanceEventCollection& GetEventCollection(FStateTreeInstanceDebugId InstanceId) const;
+	STATETREEMODULE_API const UE::StateTreeDebugger::FInstanceEventCollection& GetEventCollection(FStateTreeInstanceDebugId InstanceId) const;
 
 	/** Clears events from all instances. */
-	void ResetEventCollections();
+	STATETREEMODULE_API void ResetEventCollections();
 
 	/** Returns the recording duration in world recorded time. */
 	double GetRecordingDuration() const { return RecordingDuration; }
@@ -135,15 +135,15 @@ struct STATETREEMODULE_API FStateTreeDebugger : FTickableGameObject
 
 	/** Returns the time (based on the recording duration) associated to the selected frame. */
 	double GetScrubTime() const	{ return ScrubState.GetScrubTime(); }
-	void SetScrubTime(double ScrubTime);
+	STATETREEMODULE_API void SetScrubTime(double ScrubTime);
 
-	void GetLiveTraces(TArray<FTraceDescriptor>& OutTraceDescriptors) const;
+	STATETREEMODULE_API void GetLiveTraces(TArray<FTraceDescriptor>& OutTraceDescriptors) const;
 
 	/**
 	 * Queue a request to auto start an analysis session on the next available live trace.
 	 * @return True if connection was successfully requested or was able to use active trace, false otherwise.
 	 */
-	bool RequestAnalysisOfEditorSession();
+	STATETREEMODULE_API bool RequestAnalysisOfEditorSession();
 	bool IsAnalyzingEditorSession() const
 	{
 		return AnalysisTransitionType == EAnalysisTransitionType::NoneToEditor
@@ -159,7 +159,7 @@ struct STATETREEMODULE_API FStateTreeDebugger : FTickableGameObject
 
 	bool IsAnalysisSessionActive() const { return GetAnalysisSession() != nullptr; }
 	bool IsAnalysisSessionPaused() const { return bSessionAnalysisPaused; }
-	const TraceServices::IAnalysisSession* GetAnalysisSession() const;
+	STATETREEMODULE_API const TraceServices::IAnalysisSession* GetAnalysisSession() const;
 
 	/**
 	 * Tries to start an analysis for a given trace descriptor.
@@ -167,18 +167,18 @@ struct STATETREEMODULE_API FStateTreeDebugger : FTickableGameObject
 	 * @param TraceDescriptor Descriptor of the trace that needs to be analyzed
 	 * @return True if analysis was successfully started, false otherwise.
 	 */
-	bool RequestSessionAnalysis(const FTraceDescriptor& TraceDescriptor);
+	STATETREEMODULE_API bool RequestSessionAnalysis(const FTraceDescriptor& TraceDescriptor);
 	void PauseSessionAnalysis()  { bSessionAnalysisPaused = true; }
 	void ResumeSessionAnalysis()
 	{
 		bSessionAnalysisPaused = false;
 		HitBreakpoint.Reset();
 	}
-	void StopSessionAnalysis();
+	STATETREEMODULE_API void StopSessionAnalysis();
 	FTraceDescriptor GetSelectedTraceDescriptor() const { return ActiveSessionTraceDescriptor; }
-	FText GetSelectedTraceDescription() const;
+	STATETREEMODULE_API FText GetSelectedTraceDescription() const;
 
-	void GetSessionInstances(TArray<UE::StateTreeDebugger::FInstanceDescriptor>& OutInstances) const;
+	STATETREEMODULE_API void GetSessionInstances(TArray<UE::StateTreeDebugger::FInstanceDescriptor>& OutInstances) const;
 
 	FOnStateTreeDebuggerNewSession OnNewSession;
 	FOnStateTreeDebuggerNewInstance OnNewInstance;
@@ -188,7 +188,7 @@ struct STATETREEMODULE_API FStateTreeDebugger : FTickableGameObject
 	FOnStateTreeDebuggerActiveStatesChanges OnActiveStatesChanged;
 
 protected:
-	virtual void Tick(float DeltaTime) override;
+	STATETREEMODULE_API virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override { return true; }
 	virtual bool IsTickableWhenPaused() const override { return true; }
 	virtual bool IsTickableInEditor() const override { return true; }
@@ -215,11 +215,11 @@ private:
 		SelectedToEditor,
 	};
 
-	void UpdateAnalysisTransitionType(EAnalysisSourceType SourceType);
+	STATETREEMODULE_API void UpdateAnalysisTransitionType(EAnalysisSourceType SourceType);
 	
-	void ReadTrace(double ScrubTime);
-	void ReadTrace(uint64 FrameIndex);
-	void ReadTrace(
+	STATETREEMODULE_API void ReadTrace(double ScrubTime);
+	STATETREEMODULE_API void ReadTrace(uint64 FrameIndex);
+	STATETREEMODULE_API void ReadTrace(
 		const TraceServices::IAnalysisSession& Session,
 		const TraceServices::IFrameProvider& FrameProvider,
 		const TraceServices::FFrame& Frame
@@ -231,17 +231,17 @@ private:
 	 * @param Event The event received from the instance.
 	 * @return True if a breakpoint has been it, false otherwise.
 	 */
-	bool EvaluateBreakpoints(FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event);
+	STATETREEMODULE_API bool EvaluateBreakpoints(FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event);
 
-	void SendNotifications();
+	STATETREEMODULE_API void SendNotifications();
 
-	void SetActiveStates(const FStateTreeTraceActiveStates& NewActiveStates);
+	STATETREEMODULE_API void SetActiveStates(const FStateTreeTraceActiveStates& NewActiveStates);
 
 	/**
 	 * Request an analysis session on the latest next available live trace.
 	 * This will replace the current analysis session if any.
 	 */
-	void RequestAnalysisOfLatestTrace();
+	STATETREEMODULE_API void RequestAnalysisOfLatestTrace();
 
 	/**
 	 * Looks for a new live traces to start an analysis session.
@@ -249,25 +249,25 @@ private:
 	 * @param RetryPollingDuration - On failure, how many seconds to retry connecting during FStateTreeDebugger::Tick
 	 * @return True if the analysis was successfully started; false otherwise.
 	 */
-	bool TryStartNewLiveSessionAnalysis(float RetryPollingDuration);
+	STATETREEMODULE_API bool TryStartNewLiveSessionAnalysis(float RetryPollingDuration);
 
-	bool StartSessionAnalysis(const FTraceDescriptor& TraceDescriptor);
+	STATETREEMODULE_API bool StartSessionAnalysis(const FTraceDescriptor& TraceDescriptor);
 
-	void SetScrubStateCollectionIndex(int32 EventCollectionIndex);
+	STATETREEMODULE_API void SetScrubStateCollectionIndex(int32 EventCollectionIndex);
 
 	/**
 	 * Recompute index of the span that contains the active states change event and update the active states.
 	 * This method handles unselected instances in which case it will reset the active states and set the span index to INDEX_NONE
 	 * */
-	void RefreshActiveStates();
+	STATETREEMODULE_API void RefreshActiveStates();
 
-	UE::Trace::FStoreClient* GetStoreClient() const;
+	STATETREEMODULE_API UE::Trace::FStoreClient* GetStoreClient() const;
 
-	void UpdateInstances();
+	STATETREEMODULE_API void UpdateInstances();
 
-	bool ProcessEvent(const FStateTreeInstanceDebugId InstanceId, const TraceServices::FFrame& Frame, const FStateTreeTraceEventVariantType& Event);
-	void AddEvents(double StartTime, double EndTime, const TraceServices::IFrameProvider& FrameProvider, const IStateTreeTraceProvider& StateTreeTraceProvider);
-	void UpdateMetadata(FTraceDescriptor& TraceDescriptor) const;
+	STATETREEMODULE_API bool ProcessEvent(const FStateTreeInstanceDebugId InstanceId, const TraceServices::FFrame& Frame, const FStateTreeTraceEventVariantType& Event);
+	STATETREEMODULE_API void AddEvents(double StartTime, double EndTime, const TraceServices::IFrameProvider& FrameProvider, const IStateTreeTraceProvider& StateTreeTraceProvider);
+	STATETREEMODULE_API void UpdateMetadata(FTraceDescriptor& TraceDescriptor) const;
 
 	/** Module used to access the store client and analysis sessions .*/
 	IStateTreeModule& StateTreeModule;

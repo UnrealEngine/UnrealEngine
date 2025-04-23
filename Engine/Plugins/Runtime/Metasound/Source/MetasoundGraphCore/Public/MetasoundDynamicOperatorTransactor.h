@@ -14,6 +14,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 #ifndef METASOUND_DEBUG_DYNAMIC_TRANSACTOR
 #define METASOUND_DEBUG_DYNAMIC_TRANSACTOR !UE_BUILD_SHIPPING
 #endif
@@ -178,25 +180,25 @@ namespace Metasound
 		 * IDynamicOperatorTransforms which are consumed by dynamic operators during
 		 * their execution.
 		 */
-		class METASOUNDGRAPHCORE_API FDynamicOperatorTransactor
+		class FDynamicOperatorTransactor
 		{
 		public:
 			FDynamicOperatorTransactor& operator=(const FDynamicOperatorTransactor&) = delete;
 			FDynamicOperatorTransactor(const FDynamicOperatorTransactor&) = delete;
 
-			FDynamicOperatorTransactor();
-			FDynamicOperatorTransactor(const FGraph& InGraph);
+			UE_API FDynamicOperatorTransactor();
+			UE_API FDynamicOperatorTransactor(const FGraph& InGraph);
 
 			/** Create a queue for communication with a dynamic operator. */
 			UE_DEPRECATED(5.5, "Replace with CreateTransformQueue overload including FGraphRenderCost")
-			TSharedRef<TSpscQueue<TUniquePtr<IDynamicOperatorTransform>>> CreateTransformQueue(const FOperatorSettings& InOperatorSettings, const FMetasoundEnvironment& InEnvironment);
-			TSharedRef<TSpscQueue<TUniquePtr<IDynamicOperatorTransform>>> CreateTransformQueue(const FOperatorSettings& InOperatorSettings, const FMetasoundEnvironment& InEnvironment, const TSharedPtr<FGraphRenderCost>& InRenderCost);
+			UE_API TSharedRef<TSpscQueue<TUniquePtr<IDynamicOperatorTransform>>> CreateTransformQueue(const FOperatorSettings& InOperatorSettings, const FMetasoundEnvironment& InEnvironment);
+			UE_API TSharedRef<TSpscQueue<TUniquePtr<IDynamicOperatorTransform>>> CreateTransformQueue(const FOperatorSettings& InOperatorSettings, const FMetasoundEnvironment& InEnvironment, const TSharedPtr<FGraphRenderCost>& InRenderCost);
 
 			/** Add a node to the graph. */
-			void AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode);
+			UE_API void AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode);
 
 			/** Remove a node from the graph. */
-			void RemoveNode(const FGuid& InNodeID);
+			UE_API void RemoveNode(const FGuid& InNodeID);
 
 			/** Add an edge to the graph, connecting two vertices from two 
 			 * nodes. 
@@ -206,19 +208,19 @@ namespace Metasound
 			 * @param ToNode - Node which contains the input vertex.
 			 * @param ToVertex - Key of the vertex in the ToNode.
 			 */
-			void AddDataEdge(const FGuid& InFromNodeID, const FVertexName& InFromVertex, const FGuid& InToNodeID, const FVertexName& InToVertex);
+			UE_API void AddDataEdge(const FGuid& InFromNodeID, const FVertexName& InFromVertex, const FGuid& InToNodeID, const FVertexName& InToVertex);
 
 			UE_DEPRECATED(5.6, "Literal nodes will no longer be supported. Use RemoveDataEdge with an FLiteral instead.")
-			void RemoveDataEdge(const FGuid& InFromNode, const FVertexName& InFromVertexName, const FGuid& InToNode, const FVertexName& InToVertexName, TUniquePtr<INode> InReplacementLiteralNode);
+			UE_API void RemoveDataEdge(const FGuid& InFromNode, const FVertexName& InFromVertexName, const FGuid& InToNode, const FVertexName& InToVertexName, TUniquePtr<INode> InReplacementLiteralNode);
 
 			/** Remove the given data edge. */
-			void RemoveDataEdge(const FGuid& InFromNode, const FVertexName& InFromVertexName, const FGuid& InToNode, const FVertexName& InToVertexName, FLiteral InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
+			UE_API void RemoveDataEdge(const FGuid& InFromNode, const FVertexName& InFromVertexName, const FGuid& InToNode, const FVertexName& InToVertexName, FLiteral InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
 
 			UE_DEPRECATED(5.6, "Setting values using a literal node will no longer be supported. Set literal on the vertex interface instead.")
-			void SetValue(const FGuid& InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InLiteralNode);
+			UE_API void SetValue(const FGuid& InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InLiteralNode);
 
 			/** Set the value on a unconnected node input vertex. */
-			void SetValue(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
+			UE_API void SetValue(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
 
 			/** Add an input data destination to describe how data provided 
 			 * outside this graph should be routed internally.
@@ -226,10 +228,10 @@ namespace Metasound
 			 * @param InNode - Node which receives the data.
 			 * @param InVertexName - Key for input vertex on InNode.
 			 */
-			void AddInputDataDestination(const FGuid& InNode, const FVertexName& InVertexName, const FLiteral& InDefaultLiteral, FReferenceCreationFunction InFunc);
+			UE_API void AddInputDataDestination(const FGuid& InNode, const FVertexName& InVertexName, const FLiteral& InDefaultLiteral, FReferenceCreationFunction InFunc);
 
 			/** Remove an exposed input from the graph. */
-			void RemoveInputDataDestination(const FVertexName& InVertexName);
+			UE_API void RemoveInputDataDestination(const FVertexName& InVertexName);
 
 			/** Add an output data source which describes routing of data which is 
 			 * owned this graph and exposed externally.
@@ -237,37 +239,37 @@ namespace Metasound
 			 * @param InNode - Node which produces the data.
 			 * @param InVertexName - Key for output vertex on InNode.
 			 */
-			void AddOutputDataSource(const FGuid& InNode, const FVertexName& InVertexName);
+			UE_API void AddOutputDataSource(const FGuid& InNode, const FVertexName& InVertexName);
 
 			/** Remove an exposed output from the graph. */
-			void RemoveOutputDataSource(const FVertexName& InVertexName);
+			UE_API void RemoveOutputDataSource(const FVertexName& InVertexName);
 
 			/** Return internal version of graph. */
-			const FGraph& GetGraph() const;
+			UE_API const FGraph& GetGraph() const;
 
 
 		private:
 
 
-			void RemoveNodeInternal(const INode& InNode, bool bInRemoveDataEdgesWithNode);
-			void FadeAndRemoveNodeInternal(const INode& InNode, TArrayView<const FVertexName> InOutputsToFade, bool bInRemoveDataEdgesWithNode);
+			UE_API void RemoveNodeInternal(const INode& InNode, bool bInRemoveDataEdgesWithNode);
+			UE_API void FadeAndRemoveNodeInternal(const INode& InNode, TArrayView<const FVertexName> InOutputsToFade, bool bInRemoveDataEdgesWithNode);
 
-			void EnqueueInsertOperatorTransform(const INode& InNode, int32 InOrdinal);
-			void EnqueueRemoveOperatorTransform(const INode& InNode, const TArray<FOperatorID>& InOperatorsConnectedToInput);
-			void EnqueueBeginFadeOperatorTransform(const INode& InNode, EAudioFadeType InFadeType, TArrayView<const FVertexName> InInputsToFade, TArrayView<const FVertexName> InOutputsToFade);
-			void EnqueueEndFadeOperatorTransform(const INode& InNode);
+			UE_API void EnqueueInsertOperatorTransform(const INode& InNode, int32 InOrdinal);
+			UE_API void EnqueueRemoveOperatorTransform(const INode& InNode, const TArray<FOperatorID>& InOperatorsConnectedToInput);
+			UE_API void EnqueueBeginFadeOperatorTransform(const INode& InNode, EAudioFadeType InFadeType, TArrayView<const FVertexName> InInputsToFade, TArrayView<const FVertexName> InOutputsToFade);
+			UE_API void EnqueueEndFadeOperatorTransform(const INode& InNode);
 
 			// Only used by deprecated 5.6 functions
-			void EnqueueRemoveEdgeOperatorTransform_Deprecated(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal);
-			void EnqueueFadeAndRemoveEdgeOperatorTransform_Deprecated(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal);
+			UE_API void EnqueueRemoveEdgeOperatorTransform_Deprecated(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal);
+			UE_API void EnqueueFadeAndRemoveEdgeOperatorTransform_Deprecated(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const INode& InReplacementLiteralNode, int32 InLiteralOrdinal);
 
-			void EnqueueRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const FLiteral& InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
-			void EnqueueFadeAndRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const FLiteral& InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
+			UE_API void EnqueueRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const FLiteral& InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
+			UE_API void EnqueueFadeAndRemoveEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertexName, const INode& InToNode, const FVertexName& InToVertexName, const FLiteral& InReplacementLiteral, const FReferenceCreationFunction InReferenceCreateFunc);
 
-			void EnqueueAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const TArray<FOrdinalSwap>& InOrdinalUpdates);
-			void EnqueueFadeAndAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const TArray<FOrdinalSwap>& InOrdinalUpdates);
+			UE_API void EnqueueAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const TArray<FOrdinalSwap>& InOrdinalUpdates);
+			UE_API void EnqueueFadeAndAddEdgeOperatorTransform(const INode& InFromNode, const FVertexName& InFromVertex, const INode& InToNode, const FVertexName& InToVertex, const TArray<FOrdinalSwap>& InOrdinalUpdates);
 
-			void AddDataEdgeInternal(const INode& InFromNode, const FVertexName& InFromVertex, const FGuid& InToNodeID, const INode& InToNode, const FVertexName& InToVertex);
+			UE_API void AddDataEdgeInternal(const INode& InFromNode, const FVertexName& InFromVertex, const FGuid& InToNodeID, const INode& InToNode, const FVertexName& InToVertex);
 			struct FDynamicOperatorInfo
 			{
 				FOperatorSettings OperatorSettings;
@@ -278,9 +280,9 @@ namespace Metasound
 
 			using FCreateTransformFunctionRef = TFunctionRef<TUniquePtr<IDynamicOperatorTransform>(const FDynamicOperatorInfo& InOperatorInfo)>;
 
-			TUniquePtr<IDynamicOperatorTransform> CreateInsertOperatorTransform(const INode& InNode, int32 InOrdinal, const FOperatorSettings& InOperatorSettings, const FMetasoundEnvironment& InEnvironment, FGraphRenderCost* InGraphRenderCost) const;
+			UE_API TUniquePtr<IDynamicOperatorTransform> CreateInsertOperatorTransform(const INode& InNode, int32 InOrdinal, const FOperatorSettings& InOperatorSettings, const FMetasoundEnvironment& InEnvironment, FGraphRenderCost* InGraphRenderCost) const;
 
-			void EnqueueTransformOnOperatorQueues(FCreateTransformFunctionRef InFunc);
+			UE_API void EnqueueTransformOnOperatorQueues(FCreateTransformFunctionRef InFunc);
 
 			FOperatorBuilder OperatorBuilder;
 			FGraph Graph;
@@ -305,3 +307,4 @@ namespace Metasound
 	}
 }
 
+#undef UE_API

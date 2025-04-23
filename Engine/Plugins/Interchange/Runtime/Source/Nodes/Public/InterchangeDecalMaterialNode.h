@@ -10,8 +10,8 @@
 class IDatasmithBaseMaterialElement;
 class UInterchangeBaseNodeContainer;
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeDecalMaterialNode : public UInterchangeShaderNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeDecalMaterialNode : public UInterchangeShaderNode
 {
 	GENERATED_BODY()
 

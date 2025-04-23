@@ -12,6 +12,8 @@
 #include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDGENERATOR_API
+
 #ifndef METASOUND_OPERATORCACHEPROFILER_ENABLED
 #define METASOUND_OPERATORCACHEPROFILER_ENABLED COUNTERSTRACE_ENABLED
 #endif
@@ -70,7 +72,7 @@ namespace Metasound
 
 
 	// Data required to build an operator without immediately playing it
-	struct METASOUNDGENERATOR_API FOperatorBuildData
+	struct FOperatorBuildData
 	{
 		FMetasoundGeneratorInitParams InitParams;
 		Frontend::FGraphRegistryKey RegistryKey;
@@ -81,7 +83,7 @@ namespace Metasound
 		bool bTouchExisting = false; 
 
 		FOperatorBuildData() = delete;
-		FOperatorBuildData(
+		UE_API FOperatorBuildData(
 			  FMetasoundGeneratorInitParams&& InInitParams
 			, Frontend::FGraphRegistryKey InRegistryKey
 			, FGuid InAssetID
@@ -92,67 +94,67 @@ namespace Metasound
 	}; // struct FOperatorPrecacheData
 
 	// Provides additional debug context for the operator the pool is interacting with.
-	struct METASOUNDGENERATOR_API FOperatorContext
+	struct FOperatorContext
 	{
 		FName GraphInstanceName;
 		FStringView MetaSoundName;
 
-		static FOperatorContext FromInitParams(const FMetasoundGeneratorInitParams& InParams);
+		static UE_API FOperatorContext FromInitParams(const FMetasoundGeneratorInitParams& InParams);
 	};
 
 	// Pool of re-useable metasound operators to be used / put back by the metasound generator
 	// operators can also be pre-constructed via the UMetasoundCacheSubsystem BP api.
-	class METASOUNDGENERATOR_API FOperatorPool : public TSharedFromThis<FOperatorPool>
+	class FOperatorPool : public TSharedFromThis<FOperatorPool>
 	{
 	public:
 
-		FOperatorPool(const FOperatorPoolSettings& InSettings);
-		~FOperatorPool();
+		UE_API FOperatorPool(const FOperatorPoolSettings& InSettings);
+		UE_API ~FOperatorPool();
 
 
 		UE_DEPRECATED(5.5, "Use ClaimOperator(const FOperatorPoolEntryID&, ...) instead")
-		FOperatorAndInputs ClaimOperator(const FGuid& InOperatorID);
-		FOperatorAndInputs ClaimOperator(const FOperatorPoolEntryID& InOperatorID, const FOperatorContext& InContext);
+		UE_API FOperatorAndInputs ClaimOperator(const FGuid& InOperatorID);
+		UE_API FOperatorAndInputs ClaimOperator(const FOperatorPoolEntryID& InOperatorID, const FOperatorContext& InContext);
 
 		UE_DEPRECATED(5.5, "Use AddOperator(const FOperatorPoolEntryID&, ...) instead")
-		void AddOperator(const FGuid& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InputData);
-		void AddOperator(const FOperatorPoolEntryID& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InputData, TSharedPtr<FGraphRenderCost>&& InRenderCost = {});
+		UE_API void AddOperator(const FGuid& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InputData);
+		UE_API void AddOperator(const FOperatorPoolEntryID& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InputData, TSharedPtr<FGraphRenderCost>&& InRenderCost = {});
 
 		UE_DEPRECATED(5.5, "Use AddOperator(const FOperatorPoolEntryID&, ...) instead")
-		void AddOperator(const FGuid& InOperatorID, FOperatorAndInputs&& OperatorAndInputs);
-		void AddOperator(const FOperatorPoolEntryID& InOperatorID, FOperatorAndInputs&& OperatorAndInputs);
+		UE_API void AddOperator(const FGuid& InOperatorID, FOperatorAndInputs&& OperatorAndInputs);
+		UE_API void AddOperator(const FOperatorPoolEntryID& InOperatorID, FOperatorAndInputs&& OperatorAndInputs);
 
-		void BuildAndAddOperator(TUniquePtr<FOperatorBuildData> InBuildData);
+		UE_API void BuildAndAddOperator(TUniquePtr<FOperatorBuildData> InBuildData);
 
 		UE_DEPRECATED(5.5, "Use TouchOperators(const FOperatorPoolEntryID&, ...) instead")
-		void TouchOperators(const FGuid& InOperatorID, int32 NumToTouch = 1);
-		void TouchOperators(const FOperatorPoolEntryID& InOperatorID, int32 NumToTouch = 1);
-		void TouchOperatorsViaAssetClassID(const FGuid& InAssetClassID, int32 NumToTouch = 1);
+		UE_API void TouchOperators(const FGuid& InOperatorID, int32 NumToTouch = 1);
+		UE_API void TouchOperators(const FOperatorPoolEntryID& InOperatorID, int32 NumToTouch = 1);
+		UE_API void TouchOperatorsViaAssetClassID(const FGuid& InAssetClassID, int32 NumToTouch = 1);
 
-		bool IsStopping() const;
+		UE_API bool IsStopping() const;
 
 		UE_DEPRECATED(5.5, "Use RemoveOperatorsWithID(const FOperatorPoolEntryID&) instead")
-		void RemoveOperatorsWithID(const FGuid& InOperatorID);
-		void RemoveOperatorsWithID(const FOperatorPoolEntryID& InOperatorID);
-		void RemoveOperatorsWithAssetClassID(const FGuid& InAssetClassID);
+		UE_API void RemoveOperatorsWithID(const FGuid& InOperatorID);
+		UE_API void RemoveOperatorsWithID(const FOperatorPoolEntryID& InOperatorID);
+		UE_API void RemoveOperatorsWithAssetClassID(const FGuid& InAssetClassID);
 
 		UE_DEPRECATED(5.5, "Use GetNumCachedOperatorsWithID(const FOperatorPoolEntryID&) instead")
-		int32 GetNumCachedOperatorsWithID(const FGuid& InOperatorID) const;
-		int32 GetNumCachedOperatorsWithID(const FOperatorPoolEntryID& InOperatorID) const;
-		int32 GetNumCachedOperatorsWithAssetClassID(const FGuid& InAssetClassID) const;
+		UE_API int32 GetNumCachedOperatorsWithID(const FGuid& InOperatorID) const;
+		UE_API int32 GetNumCachedOperatorsWithID(const FOperatorPoolEntryID& InOperatorID) const;
+		UE_API int32 GetNumCachedOperatorsWithAssetClassID(const FGuid& InAssetClassID) const;
 
 		UE_DEPRECATED(5.5, "Adding id to look-up is now private implementation")
 		void AddAssetIdToGraphIdLookUp(const FGuid& InAssetClassID, const FOperatorPoolEntryID& InOperatorID) { }
 
-		void SetMaxNumOperators(uint32 InMaxNumOperators);
+		UE_API void SetMaxNumOperators(uint32 InMaxNumOperators);
 #if METASOUND_OPERATORCACHEPROFILER_ENABLED
-		void UpdateHitRateTracker();
+		UE_API void UpdateHitRateTracker();
 #endif // #if METASOUND_OPERATORCACHEPROFILER_ENABLED
 
 		UE_DEPRECATED(5.5, "Use StopAsyncTasks")
-		void CancelAllBuildEvents();
+		UE_API void CancelAllBuildEvents();
 
-		void StopAsyncTasks();
+		UE_API void StopAsyncTasks();
 
 		using FTaskId = int32;
 		using FTaskFunction = TUniqueFunction<void(FOperatorPool::FTaskId, TWeakPtr<FOperatorPool>)>;
@@ -160,10 +162,10 @@ namespace Metasound
 	private:
 		FTaskId LastTaskId = 0;
 
-		void AddAssetIdToGraphIdLookUpInternal(const FGuid& InAssetClassID, const FOperatorPoolEntryID& InOperatorID);
-		void AddOperatorInternal(const FOperatorPoolEntryID& InOperatorID, FOperatorAndInputs&& OperatorAndInputs);
-		bool ExecuteTaskAsync(FTaskFunction&& InFunction);
-		void Trim();
+		UE_API void AddAssetIdToGraphIdLookUpInternal(const FGuid& InAssetClassID, const FOperatorPoolEntryID& InOperatorID);
+		UE_API void AddOperatorInternal(const FOperatorPoolEntryID& InOperatorID, FOperatorAndInputs&& OperatorAndInputs);
+		UE_API bool ExecuteTaskAsync(FTaskFunction&& InFunction);
+		UE_API void Trim();
 
 		FOperatorPoolSettings Settings;
 		mutable FCriticalSection CriticalSection;
@@ -190,3 +192,4 @@ namespace Metasound
 
 
 
+#undef UE_API

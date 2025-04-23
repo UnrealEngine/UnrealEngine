@@ -10,10 +10,12 @@
 #include "AudioMeterStyle.h"
 #include "AudioMeterTypes.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class FPaintArgs;
 class FSlateWindowElementList;
 
-class AUDIOWIDGETS_API SAudioMeterBase
+class SAudioMeterBase
 	: public SLeafWidget
 {
 public:
@@ -35,7 +37,7 @@ public:
 /**
  * A Slate slider control is a linear scale and draggable handle.
  */
-class AUDIOWIDGETS_API SAudioMeter
+class SAudioMeter
 	: public SAudioMeterBase
 {
 public:
@@ -87,41 +89,41 @@ public:
 
 		SLATE_END_ARGS()
 
-		SAudioMeter();
+		UE_API SAudioMeter();
 
 	/**
 	 * Construct the widget.
 	 *
 	 * @param InDeclaration A declaration from which to construct the widget.
 	 */
-	void Construct(const SAudioMeter::FArguments& InDeclaration);
+	UE_API void Construct(const SAudioMeter::FArguments& InDeclaration);
 
-	void SetMeterChannelInfo(const TAttribute<TArray<FMeterChannelInfo>>& InMeterChannelInfo) override;
-	TArray<FMeterChannelInfo> GetMeterChannelInfo() const override;
+	UE_API void SetMeterChannelInfo(const TAttribute<TArray<FMeterChannelInfo>>& InMeterChannelInfo) override;
+	UE_API TArray<FMeterChannelInfo> GetMeterChannelInfo() const override;
 
 	/** Set the Orientation attribute */
-	void SetOrientation(EOrientation InOrientation);
+	UE_API void SetOrientation(EOrientation InOrientation);
 
-	void SetBackgroundColor(FSlateColor InBackgroundColor);
-	void SetMeterBackgroundColor(FSlateColor InMeterBackgroundColor);
-	void SetMeterValueColor(FSlateColor InMeterValueColor);
-	void SetMeterPeakColor(FSlateColor InMeterPeakColor);
-	void SetMeterClippingColor(FSlateColor InMeterPeakColor);
-	void SetMeterScaleColor(FSlateColor InMeterScaleColor);
-	void SetMeterScaleLabelColor(FSlateColor InMeterScaleLabelColor);
+	UE_API void SetBackgroundColor(FSlateColor InBackgroundColor);
+	UE_API void SetMeterBackgroundColor(FSlateColor InMeterBackgroundColor);
+	UE_API void SetMeterValueColor(FSlateColor InMeterValueColor);
+	UE_API void SetMeterPeakColor(FSlateColor InMeterPeakColor);
+	UE_API void SetMeterClippingColor(FSlateColor InMeterPeakColor);
+	UE_API void SetMeterScaleColor(FSlateColor InMeterScaleColor);
+	UE_API void SetMeterScaleLabelColor(FSlateColor InMeterScaleLabelColor);
 
 public:
 
 	// SWidget overrides
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual bool ComputeVolatility() const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual bool ComputeVolatility() const override;
 
 protected:
 	
 	// Returns the scale height based off font size and hash height
-	float GetScaleHeight() const;
+	UE_API float GetScaleHeight() const;
 	
 	// Holds the style passed to the widget upon construction.
 	const FAudioMeterStyle* Style;
@@ -140,3 +142,5 @@ protected:
 
 	TAttribute<TArray<FMeterChannelInfo>> MeterChannelInfoAttribute;
 };
+
+#undef UE_API

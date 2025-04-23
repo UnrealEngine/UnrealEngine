@@ -9,13 +9,15 @@
 
 #include "DatasmithMaterialInstanceTemplate.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 struct FStaticParameterSet;
 class UMaterialInterface;
 class UMaterialInstanceConstant;
 class UTexture;
 
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithStaticParameterSetTemplate
+struct FDatasmithStaticParameterSetTemplate
 {
 	GENERATED_BODY();
 
@@ -24,25 +26,25 @@ public:
 	TMap< FName, bool > StaticSwitchParameters;
 
 public:
-	void Apply( UMaterialInstanceConstant* Destination, FDatasmithStaticParameterSetTemplate* PreviousTemplate );
-	void Load( const UMaterialInstanceConstant& Source, bool bOverridesOnly = true );
-	void LoadRebase( const UMaterialInstanceConstant& Source, const FDatasmithStaticParameterSetTemplate& ComparedTemplate, const FDatasmithStaticParameterSetTemplate* MergedTemplate);
-	bool Equals( const FDatasmithStaticParameterSetTemplate& Other ) const;
+	UE_API void Apply( UMaterialInstanceConstant* Destination, FDatasmithStaticParameterSetTemplate* PreviousTemplate );
+	UE_API void Load( const UMaterialInstanceConstant& Source, bool bOverridesOnly = true );
+	UE_API void LoadRebase( const UMaterialInstanceConstant& Source, const FDatasmithStaticParameterSetTemplate& ComparedTemplate, const FDatasmithStaticParameterSetTemplate* MergedTemplate);
+	UE_API bool Equals( const FDatasmithStaticParameterSetTemplate& Other ) const;
 };
 
 /**
  * Applies material instance data to a material instance if it hasn't changed since the last time we've applied a template.
  * Supports Scalar parameters, Vector parameters, Texture parameters and Static parameters
  */
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithMaterialInstanceTemplate : public UDatasmithObjectTemplate
+UCLASS(MinimalAPI)
+class UDatasmithMaterialInstanceTemplate : public UDatasmithObjectTemplate
 {
 	GENERATED_BODY()
 
 public:
-	virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
-	virtual void Load( const UObject* Source ) override;
-	virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
+	UE_API virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
+	UE_API virtual void Load( const UObject* Source ) override;
+	UE_API virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
 	
 	UPROPERTY()
 	TSoftObjectPtr< UMaterialInterface > ParentMaterial;
@@ -60,10 +62,12 @@ public:
 	FDatasmithStaticParameterSetTemplate StaticParameters;
 
 protected:
-	virtual void LoadRebase(const UObject* Source, const UDatasmithObjectTemplate* BaseTemplate, bool bMergeTemplate) override;
-	virtual bool HasSameBase(const UDatasmithObjectTemplate* Other) const override;
+	UE_API virtual void LoadRebase(const UObject* Source, const UDatasmithObjectTemplate* BaseTemplate, bool bMergeTemplate) override;
+	UE_API virtual bool HasSameBase(const UDatasmithObjectTemplate* Other) const override;
 	/**
 	 * Loads all the source object properties into the template, regardless if they are different from the default values or not.
 	**/
-	virtual void LoadAll(const UObject* Source);
+	UE_API virtual void LoadAll(const UObject* Source);
 };
+
+#undef UE_API

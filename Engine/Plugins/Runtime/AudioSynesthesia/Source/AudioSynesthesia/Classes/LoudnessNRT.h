@@ -5,6 +5,8 @@
 #include "AudioSynesthesiaNRT.h"
 #include "LoudnessNRT.generated.h"
 
+#define UE_API AUDIOSYNESTHESIA_API
+
 /** ELoudnessNRTCurveTypeEnum
  *
  * Enumeration of available equal loudness curves. Loudness curves based on IEC 61672-1:2013 Electroacoustics - Sound level meters - Part 1: Specifications.
@@ -30,13 +32,13 @@ enum class ELoudnessNRTCurveTypeEnum : uint8
  *
  * Settings for a ULoudnessNRT analyzer.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API ULoudnessNRTSettings : public UAudioSynesthesiaNRTSettings
+UCLASS(MinimalAPI, Blueprintable)
+class ULoudnessNRTSettings : public UAudioSynesthesiaNRTSettings
 {
 	GENERATED_BODY()
 	public:
 
-		ULoudnessNRTSettings();
+		UE_API ULoudnessNRTSettings();
 
 		/** Number of seconds between loudness measurements */
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=AudioAnalyzer, meta = (ClampMin = "0.01", ClampMax = "0.25"))
@@ -59,12 +61,12 @@ class AUDIOSYNESTHESIA_API ULoudnessNRTSettings : public UAudioSynesthesiaNRTSet
 		float NoiseFloorDb;
 
 		/** Convert ULoudnessNRTSettings to FLoudnessNRTSettings */
-		TUniquePtr<Audio::IAnalyzerNRTSettings> GetSettings(const float InSampleRate, const int32 InNumChannels) const;
+		UE_API TUniquePtr<Audio::IAnalyzerNRTSettings> GetSettings(const float InSampleRate, const int32 InNumChannels) const;
 
 #if WITH_EDITOR
-		virtual FText GetAssetActionName() const override;
+		UE_API virtual FText GetAssetActionName() const override;
 
-		virtual UClass* GetSupportedClass() const override;
+		UE_API virtual UClass* GetSupportedClass() const override;
 #endif
 };
 
@@ -76,14 +78,14 @@ class AUDIOSYNESTHESIA_API ULoudnessNRTSettings : public UAudioSynesthesiaNRTSet
  * loudness values convert the range to 0.0 to 1.0 where 0.0 is the noise floor and 1.0 is the
  * maximum loudness of the particular sound.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API ULoudnessNRT : public UAudioSynesthesiaNRT
+UCLASS(MinimalAPI, Blueprintable)
+class ULoudnessNRT : public UAudioSynesthesiaNRT
 {
 	GENERATED_BODY()
 
 	public:
 
-		ULoudnessNRT();
+		UE_API ULoudnessNRT();
 
 		/** The settings for the audio analyzer.  */
 		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=AudioAnalyzer, meta = (ExposeOnSpawn))
@@ -91,11 +93,11 @@ class AUDIOSYNESTHESIA_API ULoudnessNRT : public UAudioSynesthesiaNRT
 
 		/** Get the overall loudness of the analyzed sound at a given time. */
 		UFUNCTION(BlueprintCallable, Category="Audio Analyzer")
-		void GetLoudnessAtTime(const float InSeconds, float& OutLoudness) const;
+		UE_API void GetLoudnessAtTime(const float InSeconds, float& OutLoudness) const;
 
 		/** Get a specific channel loudness of the analyzed sound at a given time. */
 		UFUNCTION(BlueprintCallable, Category="Audio Analyzer")
-		void GetChannelLoudnessAtTime(const float InSeconds, const int32 InChannel, float& OutLoudness) const;
+		UE_API void GetChannelLoudnessAtTime(const float InSeconds, const int32 InChannel, float& OutLoudness) const;
 
 		/**
 		 * Get the normalized overall loudness of the analyzed sound at a given time. Normalized loudness
@@ -103,7 +105,7 @@ class AUDIOSYNESTHESIA_API ULoudnessNRT : public UAudioSynesthesiaNRT
 		 * loudness in the sound.
 		 */
 		UFUNCTION(BlueprintCallable, Category="Audio Analyzer")
-		void GetNormalizedLoudnessAtTime(const float InSeconds, float& OutLoudness) const;
+		UE_API void GetNormalizedLoudnessAtTime(const float InSeconds, float& OutLoudness) const;
 
 		/**
 		 * Get a specific channel normalized loudness of the analyzed sound at a given time. Normalized 
@@ -111,23 +113,24 @@ class AUDIOSYNESTHESIA_API ULoudnessNRT : public UAudioSynesthesiaNRT
 		 * maximum loudness in the sound.
 		 */
 		UFUNCTION(BlueprintCallable, Category="Audio Analyzer")
-		void GetNormalizedChannelLoudnessAtTime(const float InSeconds, const int32 InChannel, float& OutLoudness) const;
+		UE_API void GetNormalizedChannelLoudnessAtTime(const float InSeconds, const int32 InChannel, float& OutLoudness) const;
 
 		/** Convert ULoudnessNRTSettings to FLoudnessNRTSettings */
- 		TUniquePtr<Audio::IAnalyzerNRTSettings> GetSettings(const float InSampleRate, const int32 InNumChannels) const override;
+ 		UE_API TUniquePtr<Audio::IAnalyzerNRTSettings> GetSettings(const float InSampleRate, const int32 InNumChannels) const override;
 
 #if WITH_EDITOR
-		virtual FText GetAssetActionName() const override;
+		UE_API virtual FText GetAssetActionName() const override;
 
-		virtual UClass* GetSupportedClass() const override;
+		UE_API virtual UClass* GetSupportedClass() const override;
 
-		virtual bool ShouldEventTriggerAnalysis(FPropertyChangedEvent& PropertyChangeEvent) override;
+		UE_API virtual bool ShouldEventTriggerAnalysis(FPropertyChangedEvent& PropertyChangeEvent) override;
 #endif // WITH_EDITOR
 
 	protected:
 
 		/** Return the name of the IAudioAnalyzerNRTFactory associated with this UAudioAnalyzerNRT */
-		FName GetAnalyzerNRTFactoryName() const override;
+		UE_API FName GetAnalyzerNRTFactoryName() const override;
 
 };
 
+#undef UE_API

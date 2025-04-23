@@ -11,6 +11,8 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealType.h"
 
+#define UE_API RIGVM_API
+
 class FProperty;
 
 /**
@@ -21,7 +23,7 @@ class FProperty;
  * the RigVMPropertyPathDescription is used to serialize property paths and
  * recreate them on load.
  */
-struct RIGVM_API FRigVMPropertyPathDescription
+struct FRigVMPropertyPathDescription
 {
 	// The index of the property this property path belongs to.
 	int32 PropertyIndex;
@@ -76,7 +78,7 @@ enum ERigVMPropertyPathSegmentType
  * The RigVMPropertyPathSegment represents a single step needed to go from
  * the head property of a property path to the tail.
  */
-struct RIGVM_API FRigVMPropertyPathSegment
+struct FRigVMPropertyPathSegment
 {
 	// The type of segment / step.
 	ERigVMPropertyPathSegmentType Type;
@@ -99,19 +101,19 @@ struct RIGVM_API FRigVMPropertyPathSegment
  * '[2].Translation.X'
  * is represented as three segments (1 array element and 2 struct members).
  */
-class RIGVM_API FRigVMPropertyPath
+class FRigVMPropertyPath
 {
 public:
 
 	// Default constructor
-	FRigVMPropertyPath();
+	UE_API FRigVMPropertyPath();
 
 	/**
 	 * Constructor from complete data
 	 * @param InProperty The head property to base this property path off of
 	 * @param InSegmentPath A . separated string providing all of the segments of this path
 	 */
-	FRigVMPropertyPath(const FProperty* InProperty, const FString& InSegmentPath);
+	UE_API FRigVMPropertyPath(const FProperty* InProperty, const FString& InSegmentPath);
 
 	// Returns the property path as a string (the sanitized SegmentPath)
 	const FString& ToString() const { return Path; }
@@ -177,15 +179,15 @@ public:
 	}
 
 	// Returns the property of the last segment
-	const FProperty* GetTailProperty() const;
+	UE_API const FProperty* GetTailProperty() const;
 
 	// Static empty property path (used for comparisons)
-	static FRigVMPropertyPath Empty;
+	static UE_API FRigVMPropertyPath Empty;
 
 private:
 
 	// Internal traversal method
-	uint8* GetData_Internal(uint8* InPtr, const FProperty* InProperty) const;
+	UE_API uint8* GetData_Internal(uint8* InPtr, const FProperty* InProperty) const;
 
 	// Stored string representation of the segment path
 	FString Path;
@@ -194,3 +196,4 @@ private:
 	TArray<FRigVMPropertyPathSegment> Segments;
 };
 
+#undef UE_API

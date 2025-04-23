@@ -20,9 +20,11 @@ THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 #include "Windows/HideWindowsPlatformAtomics.h"
 
+#define UE_API WINDOWSMMDEVICEENUMERATION_API
+
 namespace Audio
 {		
-struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceChangedListener, IAudioPlatformDeviceInfoCache
+struct FWindowsMMDeviceCache : IAudioMixerDeviceChangedListener, IAudioPlatformDeviceInfoCache
 {
 	struct FCacheEntry
 	{
@@ -60,61 +62,61 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 	FName DefaultCaptureId[(int32)EAudioDeviceRole::COUNT];		// Role -> DeviceID GUID
 	FName DefaultRenderId[(int32)EAudioDeviceRole::COUNT];		// Role -> DeviceID GUID
 
-	FWindowsMMDeviceCache();
-	explicit FWindowsMMDeviceCache(bool bInEnableAggregateDeviceSupport);
+	UE_API FWindowsMMDeviceCache();
+	UE_API explicit FWindowsMMDeviceCache(bool bInEnableAggregateDeviceSupport);
 	virtual ~FWindowsMMDeviceCache() = default;
 
-	bool EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo);
+	UE_API bool EnumerateChannelMask(uint32 InMask, FCacheEntry& OutInfo);
 
-	bool EnumerateChannelFormat(const WAVEFORMATEX* InFormat, FCacheEntry& OutInfo);
+	UE_API bool EnumerateChannelFormat(const WAVEFORMATEX* InFormat, FCacheEntry& OutInfo);
 
-	EDeviceEndpointType QueryDeviceDataFlow(const TComPtr<IMMDevice>& InDevice) const;
+	UE_API EDeviceEndpointType QueryDeviceDataFlow(const TComPtr<IMMDevice>& InDevice) const;
 
-	bool EnumerateDeviceProps(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
+	UE_API bool EnumerateDeviceProps(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
 
-	bool EnumerateHardwareTopology(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
+	UE_API bool EnumerateHardwareTopology(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
 
-	void EnumerateEndpoints();
+	UE_API void EnumerateEndpoints();
 
-	void EnumerateDefaults();
+	UE_API void EnumerateDefaults();
 
-	void OnDefaultCaptureDeviceChanged(const EAudioDeviceRole InAudioDeviceRole, const FString& DeviceId) override;
+	UE_API void OnDefaultCaptureDeviceChanged(const EAudioDeviceRole InAudioDeviceRole, const FString& DeviceId) override;
 
-	void OnDefaultRenderDeviceChanged(const EAudioDeviceRole InAudioDeviceRole, const FString& DeviceId) override;
+	UE_API void OnDefaultRenderDeviceChanged(const EAudioDeviceRole InAudioDeviceRole, const FString& DeviceId) override;
 
-	void OnDeviceAdded(const FString& DeviceId, bool bIsRender) override;
+	UE_API void OnDeviceAdded(const FString& DeviceId, bool bIsRender) override;
 
-	void OnDeviceRemoved(const FString& DeviceId, bool) override;
+	UE_API void OnDeviceRemoved(const FString& DeviceId, bool) override;
 
-	TOptional<FCacheEntry> BuildCacheEntry(const FString& DeviceId);
+	UE_API TOptional<FCacheEntry> BuildCacheEntry(const FString& DeviceId);
 
-	FString GetFriendlyName(FName InDeviceId) const;
+	UE_API FString GetFriendlyName(FName InDeviceId) const;
 
-	void OnDeviceStateChanged(const FString& DeviceId, const EAudioDeviceState InState, bool) override;
+	UE_API void OnDeviceStateChanged(const FString& DeviceId, const EAudioDeviceState InState, bool) override;
 
-	void OnFormatChanged(const FString& InDeviceId, const FFormatChangedData& InFormat) override;
+	UE_API void OnFormatChanged(const FString& InDeviceId, const FFormatChangedData& InFormat) override;
 
-	void MakeDeviceInfo(const FCacheEntry& InEntry, FName InDefaultDevice, FAudioPlatformDeviceInfo& OutInfo) const;
+	UE_API void MakeDeviceInfo(const FCacheEntry& InEntry, FName InDefaultDevice, FAudioPlatformDeviceInfo& OutInfo) const;
 
-	virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const override;
+	UE_API virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const override;
 
-	virtual bool IsAggregateHardwareDeviceId(const FName InDeviceID) const override;
+	UE_API virtual bool IsAggregateHardwareDeviceId(const FName InDeviceID) const override;
 
-	virtual TOptional<FAudioPlatformDeviceInfo> GetAggregateHardwareDeviceInfo(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const;
+	UE_API virtual TOptional<FAudioPlatformDeviceInfo> GetAggregateHardwareDeviceInfo(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const;
 
-	virtual TArray<FAudioPlatformDeviceInfo> GetLogicalAggregateDevices(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const override;
+	UE_API virtual TArray<FAudioPlatformDeviceInfo> GetLogicalAggregateDevices(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const override;
 
-	virtual TArray<FAudioPlatformDeviceInfo> SynthesizeAggregateDeviceList(const EDeviceEndpointType InType) const;
+	UE_API virtual TArray<FAudioPlatformDeviceInfo> SynthesizeAggregateDeviceList(const EDeviceEndpointType InType) const;
 	
-	FName GetDefaultOutputDevice_NoLock() const;
+	UE_API FName GetDefaultOutputDevice_NoLock() const;
 
-	TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const override;
+	UE_API TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const override;
 
-	TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const override;
+	UE_API TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const override;
 
-	bool IsAggregateDeviceSupportEnabled() const;
+	UE_API bool IsAggregateDeviceSupportEnabled() const;
 
-	static FString ExtractAggregateDeviceName(const FString& InName);
+	static UE_API FString ExtractAggregateDeviceName(const FString& InName);
 
 private:
 	struct FCacheKeyFuncs : BaseKeyFuncs<FWindowsMMDeviceCache::FCacheEntry, FName>
@@ -143,11 +145,13 @@ private:
 
 	bool bIsAggregateDeviceSupportEnabled = false;
 	
-	void GetHardwareInfo(TSet<FCacheEntry, FCacheKeyFuncs>& OutUniqueHardwareIds, TMap<FName, FDeviceChannelInfo>& OutDeviceChannelInfos, EDeviceEndpointType InType) const;
+	UE_API void GetHardwareInfo(TSet<FCacheEntry, FCacheKeyFuncs>& OutUniqueHardwareIds, TMap<FName, FDeviceChannelInfo>& OutDeviceChannelInfos, EDeviceEndpointType InType) const;
 
-	static FAudioPlatformDeviceInfo CreateAggregateDeviceInfo(const FCacheEntry& InCacheEntry, const FDeviceChannelInfo& InDeviceChannelInfo);
+	static UE_API FAudioPlatformDeviceInfo CreateAggregateDeviceInfo(const FCacheEntry& InCacheEntry, const FDeviceChannelInfo& InDeviceChannelInfo);
 	
-	static int32 ExtractAggregateChannelNumber(const FString& InName);
+	static UE_API int32 ExtractAggregateChannelNumber(const FString& InName);
 };
 
 }// namespace Audio
+
+#undef UE_API

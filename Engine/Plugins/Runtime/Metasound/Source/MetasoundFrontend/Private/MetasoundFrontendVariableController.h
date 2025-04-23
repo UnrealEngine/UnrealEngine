@@ -8,11 +8,13 @@
 #include "MetasoundFrontendDocumentAccessPtr.h"
 #include "Misc/Guid.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	namespace Frontend
 	{
-		class METASOUNDFRONTEND_API FVariableController : public IVariableController
+		class FVariableController : public IVariableController
 		{
 		public:
 			struct FInitParams
@@ -21,76 +23,78 @@ namespace Metasound
 				FGraphHandle OwningGraph;
 			};
 
-			FVariableController(const FInitParams& InParams);
+			UE_API FVariableController(const FInitParams& InParams);
 			virtual ~FVariableController() = default;
 
 			/** Returns true if the controller is in a valid state. */
-			virtual bool IsValid() const override;
+			UE_API virtual bool IsValid() const override;
 
-			virtual FGuid GetID() const override;
+			UE_API virtual FGuid GetID() const override;
 			
 			/** Returns the data type name associated with this variable. */
-			virtual const FName& GetDataType() const override;
+			UE_API virtual const FName& GetDataType() const override;
 
 			/** Returns the name associated with this variable. */
-			virtual const FName& GetName() const override;
+			UE_API virtual const FName& GetName() const override;
 
 			/** Sets the name associated with this variable. */
-			virtual void SetName(const FName& InName) override;
+			UE_API virtual void SetName(const FName& InName) override;
 			
 #if WITH_EDITOR
 			/** Returns the human readable name associated with this variable. */
-			virtual FText GetDisplayName() const override;
+			UE_API virtual FText GetDisplayName() const override;
 
 			/** Sets the human readable name associated with this variable. */
-			virtual void SetDisplayName(const FText& InDisplayName) override;
+			UE_API virtual void SetDisplayName(const FText& InDisplayName) override;
 
 			/** Returns the human readable description associated with this variable. */
-			virtual FText GetDescription() const override;
+			UE_API virtual FText GetDescription() const override;
 
 			/** Sets the human readable description associated with this variable. */
-			virtual void SetDescription(const FText& InDescription) override;
+			UE_API virtual void SetDescription(const FText& InDescription) override;
 #endif // WITH_EDITOR
 
 			/** Returns the mutator node associated with this variable. */
-			virtual FNodeHandle FindMutatorNode() override;
+			UE_API virtual FNodeHandle FindMutatorNode() override;
 
 			/** Returns the mutator node associated with this variable. */
-			virtual FConstNodeHandle FindMutatorNode() const override;
+			UE_API virtual FConstNodeHandle FindMutatorNode() const override;
 
 			/** Returns the accessor nodes associated with this variable. */
-			virtual TArray<FNodeHandle> FindAccessorNodes() override;
+			UE_API virtual TArray<FNodeHandle> FindAccessorNodes() override;
 
 			/** Returns the accessor nodes associated with this variable. */
-			virtual TArray<FConstNodeHandle> FindAccessorNodes() const override;
+			UE_API virtual TArray<FConstNodeHandle> FindAccessorNodes() const override;
 
 			/** Returns the deferred accessor nodes associated with this variable. */
-			virtual TArray<FNodeHandle> FindDeferredAccessorNodes() override;
+			UE_API virtual TArray<FNodeHandle> FindDeferredAccessorNodes() override;
 
 			/** Returns the deferred accessor nodes associated with this variable. */
-			virtual TArray<FConstNodeHandle> FindDeferredAccessorNodes() const override;
+			UE_API virtual TArray<FConstNodeHandle> FindDeferredAccessorNodes() const override;
 			
 			/** Returns a FGraphHandle to the node which owns this variable. */
-			virtual FGraphHandle GetOwningGraph() override;
+			UE_API virtual FGraphHandle GetOwningGraph() override;
 			
 			/** Returns a FConstGraphHandle to the node which owns this variable. */
-			virtual FConstGraphHandle GetOwningGraph() const override;
+			UE_API virtual FConstGraphHandle GetOwningGraph() const override;
 
 			/** Returns the value for the given variable instance if set. */
-			virtual const FMetasoundFrontendLiteral& GetLiteral() const override;
+			UE_API virtual const FMetasoundFrontendLiteral& GetLiteral() const override;
 
 			/** Sets the value for the given variable instance */
-			virtual bool SetLiteral(const FMetasoundFrontendLiteral& InLiteral) override;
+			UE_API virtual bool SetLiteral(const FMetasoundFrontendLiteral& InLiteral) override;
 
 		private:
-			virtual FConstDocumentAccess ShareAccess() const override;
-			virtual FDocumentAccess ShareAccess() override;
+			UE_API virtual FConstDocumentAccess ShareAccess() const override;
+			UE_API virtual FDocumentAccess ShareAccess() override;
 
-			TArray<FNodeHandle> GetNodeArray(const TArray<FGuid>& InNodeIDs);
-			TArray<FConstNodeHandle> GetNodeArray(const TArray<FGuid>& InNodeIDs) const;
+			UE_API TArray<FNodeHandle> GetNodeArray(const TArray<FGuid>& InNodeIDs);
+			UE_API TArray<FConstNodeHandle> GetNodeArray(const TArray<FGuid>& InNodeIDs) const;
 
 			FVariableAccessPtr VariablePtr;
 			FGraphHandle OwningGraph;
 		};
 	}
 }
+
+#undef UE_API

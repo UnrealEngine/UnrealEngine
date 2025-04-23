@@ -22,6 +22,8 @@
 
 #include "AudioMeter.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 // Forward Declarations
 class SAudioMaterialMeter;
 class SAudioMeter;
@@ -31,15 +33,15 @@ struct FAudioMaterialMeterStyle;
 
 
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioMeterDefaultColorStyle : public FSlateWidgetStyle
+struct FAudioMeterDefaultColorStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
 public:
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FAudioMeterDefaultColorStyle& GetDefault();
+	static UE_API const FAudioMeterDefaultColorStyle& GetDefault();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")
 	FLinearColor MeterBackgroundColor = FLinearColor(0.031f, 0.031f, 0.031f, 1.0f);
@@ -70,8 +72,8 @@ public:
  * Internal values are stored and interacted with as linear volume values.
  * 
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioMeter: public UWidget
+UCLASS(MinimalAPI)
+class UAudioMeter: public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -129,50 +131,50 @@ public:
 
  	/** Gets the current linear value of the meter. */
  	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	TArray<FMeterChannelInfo> GetMeterChannelInfo() const;
+	UE_API TArray<FMeterChannelInfo> GetMeterChannelInfo() const;
  
  	/** Sets the current meter values. */
  	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
- 	void SetMeterChannelInfo(const TArray<FMeterChannelInfo>& InMeterChannelInfo);
+ 	UE_API void SetMeterChannelInfo(const TArray<FMeterChannelInfo>& InMeterChannelInfo);
 
 	/** Sets the background color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	void SetBackgroundColor(FLinearColor InValue);
+	UE_API void SetBackgroundColor(FLinearColor InValue);
 
 	/** Sets the meter background color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	void SetMeterBackgroundColor(FLinearColor InValue);
+	UE_API void SetMeterBackgroundColor(FLinearColor InValue);
 
 	/** Sets the meter value color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	void SetMeterValueColor(FLinearColor InValue);
+	UE_API void SetMeterValueColor(FLinearColor InValue);
 
 	/** Sets the meter peak color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	void SetMeterPeakColor(FLinearColor InValue);
+	UE_API void SetMeterPeakColor(FLinearColor InValue);
 
 	/** Sets the meter clipping color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	void SetMeterClippingColor(FLinearColor InValue);
+	UE_API void SetMeterClippingColor(FLinearColor InValue);
 
 	/** Sets the meter scale color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	void SetMeterScaleColor(FLinearColor InValue);
+	UE_API void SetMeterScaleColor(FLinearColor InValue);
 
 	/** Sets the meter scale color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Meter")
-	void SetMeterScaleLabelColor(FLinearColor InValue);
+	UE_API void SetMeterScaleLabelColor(FLinearColor InValue);
 
 	// UWidget interface
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget interface
 
 	// UVisual interface
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual interface
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 protected:
@@ -180,7 +182,7 @@ protected:
 	TSharedPtr<SAudioMeter> MyAudioMeter;
 
 	// UWidget interface
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget interface
 
 	PROPERTY_BINDING_IMPLEMENTATION(TArray<FMeterChannelInfo>, MeterChannelInfo);
@@ -188,25 +190,25 @@ protected:
 
 namespace AudioWidgets
 {
-	class AUDIOWIDGETS_API FAudioMeter : public IAudioAnalyzerRackUnit
+	class FAudioMeter : public IAudioAnalyzerRackUnit
 	{
 	public:
-		static const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
+		static UE_API const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
 
 		UE_DEPRECATED(5.4, "Use the FAudioMeter constructor that uses Audio::FDeviceId.")
-		FAudioMeter(int32 InNumChannels, UWorld& InWorld, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr); 
+		UE_API FAudioMeter(int32 InNumChannels, UWorld& InWorld, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr); 
 		
 		//** OPTIONAL PARAM InExternalAudioBus: An audio meter can be constructed from this audio bus.*/
-		FAudioMeter(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr, const FAudioMeterDefaultColorStyle* AudioMeterColorStyle = nullptr);
+		UE_API FAudioMeter(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr, const FAudioMeterDefaultColorStyle* AudioMeterColorStyle = nullptr);
 
 		//** Constructs the Meter using AudioMaterialMeter with the given style. OPTIONAL PARAM InExternalAudioBus: An audio meter can be constructed from this audio bus.
-		FAudioMeter(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, const FAudioMaterialMeterStyle& AudioMaterialMeterStyle, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
+		UE_API FAudioMeter(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, const FAudioMaterialMeterStyle& AudioMaterialMeterStyle, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
 
-		~FAudioMeter();
+		UE_API ~FAudioMeter();
 
-		UAudioBus* GetAudioBus() const;
+		UE_API UAudioBus* GetAudioBus() const;
 
-		TSharedRef<SAudioMeter> GetWidget() const;
+		UE_API TSharedRef<SAudioMeter> GetWidget() const;
 
 		template<class T>
 		TSharedRef<T> GetWidget() const
@@ -215,9 +217,9 @@ namespace AudioWidgets
 		};
 
 		UE_DEPRECATED(5.4, "Use the Init method that uses Audio::FDeviceId.")
-		void Init(int32 InNumChannels, UWorld& InWorld, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
+		UE_API void Init(int32 InNumChannels, UWorld& InWorld, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
 
-		void Init(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus);
+		UE_API void Init(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus);
 
 		// Begin IAudioAnalyzerRackUnit overrides.
 		virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override
@@ -225,16 +227,16 @@ namespace AudioWidgets
 			Init(AudioBusInfo.AudioBus->GetNumChannels(), AudioBusInfo.AudioDeviceId, AudioBusInfo.AudioBus);
 		}
 
-		virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
+		UE_API virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
 		// End IAudioAnalyzerRackUnit overrides.
 
 	protected:
-		void OnMeterOutput(UMeterAnalyzer* InMeterAnalyzer, int32 ChannelIndex, const FMeterResults& InMeterResults);
+		UE_API void OnMeterOutput(UMeterAnalyzer* InMeterAnalyzer, int32 ChannelIndex, const FMeterResults& InMeterResults);
 
 	private:
-		static TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
+		static UE_API TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
 
-		void Teardown();
+		UE_API void Teardown();
 
 		/** Metasound analyzer object. */
 		TStrongObjectPtr<UMeterAnalyzer> Analyzer;
@@ -257,3 +259,5 @@ namespace AudioWidgets
 		bool bUseExternalAudioBus = false;
 	};
 } // namespace AudioWidgets
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Containers/UnrealString.h"
 #include "Framework/SlateDelegates.h"
 
+#define UE_API TOOLWIDGETS_API
+
 class SMenuAnchor;
 class SSearchBox;
 template <typename T> class SListView;
@@ -17,7 +19,7 @@ struct FTextLocation;
  * When used with a FilterBar widget (@see SBasicFilterBar or SFilterBar), it allows the user to save searches from the
  * history as filter pills
  */
-class TOOLWIDGETS_API SFilterSearchBox : public SCompoundWidget
+class SFilterSearchBox : public SCompoundWidget
 {
 public:
 
@@ -66,35 +68,35 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 	/** Sets the text string currently being edited */
-	void SetText(const TAttribute< FText >& InNewText);
+	UE_API void SetText(const TAttribute< FText >& InNewText);
 
 	/** Get the text string currently being edited */
-	FText GetText() const;
+	UE_API FText GetText() const;
 
 	/** Get the current Search History excluding the placeholder empty search text */
-	TArray<FText> GetSearchHistory() const;
+	UE_API TArray<FText> GetSearchHistory() const;
 
 	/** Set or clear the current error reporting information for this search box */
-	void SetError( const FText& InError );
-	void SetError( const FString& InError );
+	UE_API void SetError( const FText& InError );
+	UE_API void SetError( const FString& InError );
 
 	/** SWidget interface */
-	void OnFocusLost(const FFocusEvent& InFocusEvent) override;
-	virtual bool HasKeyboardFocus() const override;
-	bool SupportsKeyboardFocus() const;
-	FReply OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent );
+	UE_API void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+	UE_API virtual bool HasKeyboardFocus() const override;
+	UE_API bool SupportsKeyboardFocus() const;
+	UE_API FReply OnFocusReceived( const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent );
 
 	/** Show a + button next to the current search, and set the handler for when that is clicked */
-	void SetOnSaveSearchHandler(FOnSaveSearchClicked InOnSaveSearchHandler);
+	UE_API void SetOnSaveSearchHandler(FOnSaveSearchClicked InOnSaveSearchHandler);
 
 	/** Get the current selection */
-	FTextSelection GetSelection() const;
+	UE_API FTextSelection GetSelection() const;
 
 	/** Select a block of text */
-	void SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation);
+	UE_API void SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation);
 
 private:
 	
@@ -148,3 +150,5 @@ private:
 	/** The Text that shows up when there are no items in the search history */
 	TSharedPtr<FText> EmptySearchHistoryText;
 };
+
+#undef UE_API

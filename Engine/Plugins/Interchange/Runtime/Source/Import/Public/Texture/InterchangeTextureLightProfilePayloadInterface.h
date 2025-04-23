@@ -9,8 +9,10 @@
 
 #include "InterchangeTextureLightProfilePayloadInterface.generated.h"
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeTextureLightProfilePayloadInterface : public UInterface
+#define UE_API INTERCHANGEIMPORT_API
+
+UINTERFACE(MinimalAPI)
+class UInterchangeTextureLightProfilePayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -18,7 +20,7 @@ class INTERCHANGEIMPORT_API UInterchangeTextureLightProfilePayloadInterface : pu
 /**
  * Texture payload interface. Derive from it if your payload can import texture
  */
-class INTERCHANGEIMPORT_API IInterchangeTextureLightProfilePayloadInterface
+class IInterchangeTextureLightProfilePayloadInterface
 {
 	GENERATED_BODY()
 public:
@@ -38,10 +40,12 @@ public:
 	 * @param AlternateTexturePath - When applicable, set to the path of the file actually loaded to create the FImportImage.
 	 * @return a PayloadData containing the import light profile data. The TOptional will not be set if there is an error.
 	 */
-	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeTextureLightProfilePayloadInterface::GetLightProfilePayloadData, return{};);
+	UE_API virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeTextureLightProfilePayloadInterface::GetLightProfilePayloadData, return{};);
 
 	/**
 	* IESTranslator uses this, but we also expose it here in case otrher translators want to use directly.
 	*/
 	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const uint8* Buffer, uint32 BufferLength) const { return {}; }
 };
+
+#undef UE_API

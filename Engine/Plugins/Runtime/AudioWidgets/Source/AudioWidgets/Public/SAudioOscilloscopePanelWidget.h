@@ -17,6 +17,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "SAudioOscilloscopePanelWidget.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class FFixedSampledSequenceGridData;
 class SAudioRadialSlider;
 class SBorder;
@@ -44,7 +46,7 @@ enum class EYAxisLabelsUnit : uint8
 	Db     UMETA(DisplayName = "dB")
 };
 
-class AUDIOWIDGETS_API SAudioOscilloscopePanelWidget : public SCompoundWidget, public IFixedSampledSequenceViewReceiver
+class SAudioOscilloscopePanelWidget : public SCompoundWidget, public IFixedSampledSequenceViewReceiver
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioOscilloscopePanelWidget)
@@ -90,35 +92,35 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InData, const int32 InNumChannels);
+	UE_API void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InData, const int32 InNumChannels);
 
-	void BuildWidget(const FFixedSampledSequenceView& InData, const int32 InNumChannels, const EAudioPanelLayoutType InPanelLayoutType);
+	UE_API void BuildWidget(const FFixedSampledSequenceView& InData, const int32 InNumChannels, const EAudioPanelLayoutType InPanelLayoutType);
 
 	// SWidget methods overrides
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	// IFixedSampledSequenceViewReceiver Interface
-	virtual void ReceiveSequenceView(const FFixedSampledSequenceView InData, const uint32 FirstSampleIndex) override;
+	UE_API virtual void ReceiveSequenceView(const FFixedSampledSequenceView InData, const uint32 FirstSampleIndex) override;
 
-	void SetSequenceRulerDisplayUnit(const EXAxisLabelsUnit InDisplayUnit);
-	void SetXAxisGridVisibility(const bool InbIsVisible);
+	UE_API void SetSequenceRulerDisplayUnit(const EXAxisLabelsUnit InDisplayUnit);
+	UE_API void SetXAxisGridVisibility(const bool InbIsVisible);
 
-	void SetValueGridOverlayDisplayUnit(const EYAxisLabelsUnit InDisplayUnit);
-	void SetYAxisGridVisibility(const bool InbIsVisible);
-	void SetYAxisLabelsVisibility(const bool InbIsVisible);
+	UE_API void SetValueGridOverlayDisplayUnit(const EYAxisLabelsUnit InDisplayUnit);
+	UE_API void SetYAxisGridVisibility(const bool InbIsVisible);
+	UE_API void SetYAxisLabelsVisibility(const bool InbIsVisible);
 
-	void SetMaxTimeWindowMs(const float InMaxTimeWindowMs);
+	UE_API void SetMaxTimeWindowMs(const float InMaxTimeWindowMs);
 
-	void SetChannelToAnalyze(const int32 InChannelToAnalyze);
-	void SetTriggerMode(const EAudioOscilloscopeTriggerMode InTriggerMode);
-	void SetTriggerThreshold(const float InTriggerThreshold);
-	void SetTimeWindow(const float InTimeWindow);
-	void SetAnalysisPeriod(const float InAnalysisPeriod);
+	UE_API void SetChannelToAnalyze(const int32 InChannelToAnalyze);
+	UE_API void SetTriggerMode(const EAudioOscilloscopeTriggerMode InTriggerMode);
+	UE_API void SetTriggerThreshold(const float InTriggerThreshold);
+	UE_API void SetTimeWindow(const float InTimeWindow);
+	UE_API void SetAnalysisPeriod(const float InAnalysisPeriod);
 
-	void UpdateSequenceRulerStyle(const FFixedSampleSequenceRulerStyle UpdatedRulerStyle);
-	void UpdateValueGridOverlayStyle(const FSampledSequenceValueGridOverlayStyle UpdatedValueGridOverlayStyle);
-	void UpdateSequenceViewerStyle(const FSampledSequenceViewerStyle UpdatedSequenceViewerStyle);
-	void UpdateTriggerThresholdStyle(const FTriggerThresholdLineStyle UpdatedStyle);
+	UE_API void UpdateSequenceRulerStyle(const FFixedSampleSequenceRulerStyle UpdatedRulerStyle);
+	UE_API void UpdateValueGridOverlayStyle(const FSampledSequenceValueGridOverlayStyle UpdatedValueGridOverlayStyle);
+	UE_API void UpdateSequenceViewerStyle(const FSampledSequenceViewerStyle UpdatedSequenceViewerStyle);
+	UE_API void UpdateTriggerThresholdStyle(const FTriggerThresholdLineStyle UpdatedStyle);
 
 	EAudioPanelLayoutType GetPanelLayoutType() { return PanelLayoutType; }
 
@@ -129,24 +131,24 @@ public:
 	FOnAnalysisPeriodChanged   OnAnalysisPeriodChanged;
 
 private:
-	void CreateLayout();
+	UE_API void CreateLayout();
 
-	void CreateGridData(const FFixedSampleSequenceRulerStyle& RulerStyle);
+	UE_API void CreateGridData(const FFixedSampleSequenceRulerStyle& RulerStyle);
 
 	// Basic panel methods
-	void CreateSequenceRuler(TSharedRef<FFixedSampledSequenceGridData> InGridData, const FFixedSampleSequenceRulerStyle& RulerStyle);
-	void CreateBackground(const FSampledSequenceViewerStyle& ViewerStyle);
-	void CreateValueGridOverlay(const uint32 MaxDivisionParameter, const SampledSequenceValueGridOverlay::EGridDivideMode DivideMode, const EYAxisLabelsUnit InValueGridOverlayDisplayUnit, const FSampledSequenceValueGridOverlayStyle& ValueGridStyle);
-	void CreateSequenceViewer(TSharedRef<FFixedSampledSequenceGridData> InGridData, const FFixedSampledSequenceView& InData, const FSampledSequenceViewerStyle& ViewerStyle);
-	void CreateTriggerThresholdLine(const FTriggerThresholdLineStyle& TriggerThresholdLineStyle);
+	UE_API void CreateSequenceRuler(TSharedRef<FFixedSampledSequenceGridData> InGridData, const FFixedSampleSequenceRulerStyle& RulerStyle);
+	UE_API void CreateBackground(const FSampledSequenceViewerStyle& ViewerStyle);
+	UE_API void CreateValueGridOverlay(const uint32 MaxDivisionParameter, const SampledSequenceValueGridOverlay::EGridDivideMode DivideMode, const EYAxisLabelsUnit InValueGridOverlayDisplayUnit, const FSampledSequenceValueGridOverlayStyle& ValueGridStyle);
+	UE_API void CreateSequenceViewer(TSharedRef<FFixedSampledSequenceGridData> InGridData, const FFixedSampledSequenceView& InData, const FSampledSequenceViewerStyle& ViewerStyle);
+	UE_API void CreateTriggerThresholdLine(const FTriggerThresholdLineStyle& TriggerThresholdLineStyle);
 
 	// Advanced panel methods
-	void CreateChannelCombobox();
-	void CreateTriggerModeCombobox();
-	void CreateTriggerThresholdKnob();
-	void CreateTimeWindowKnob();
-	void CreateAnalysisPeriodKnob();
-	void CreateOscilloscopeControls();
+	UE_API void CreateChannelCombobox();
+	UE_API void CreateTriggerModeCombobox();
+	UE_API void CreateTriggerThresholdKnob();
+	UE_API void CreateTimeWindowKnob();
+	UE_API void CreateAnalysisPeriodKnob();
+	UE_API void CreateOscilloscopeControls();
 
 	const FAudioOscilloscopePanelStyle* PanelStyle = nullptr;
 
@@ -203,3 +205,5 @@ private:
 
 	bool bHideTriggerThresholdLine = true;
 };
+
+#undef UE_API

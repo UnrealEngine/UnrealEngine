@@ -9,7 +9,7 @@
 struct FDataflowBaseElement;
 
 /** Dataflow object debug draw interface */
-struct DATAFLOWCORE_API IDataflowDebugDrawObject : public FRefCountedObject
+struct IDataflowDebugDrawObject : public FRefCountedObject
 {
 	virtual ~IDataflowDebugDrawObject() = default;
 
@@ -28,20 +28,20 @@ public:
 	virtual ~IDataflowDebugDrawInterface() = default;
 
 	// State management
-	DATAFLOWCORE_API virtual void SetColor(const FLinearColor& InColor) = 0;
-	DATAFLOWCORE_API virtual void SetPointSize(float Size) = 0;
-	DATAFLOWCORE_API virtual void SetLineWidth(double Width) = 0;
-	DATAFLOWCORE_API virtual void SetWireframe(bool bInWireframe) = 0;
-	DATAFLOWCORE_API virtual void SetShaded(bool bInShaded) = 0;
-	DATAFLOWCORE_API virtual void SetTranslucent(bool bInShadedTranslucent) = 0;
-	DATAFLOWCORE_API virtual void SetForegroundPriority() = 0;
-	DATAFLOWCORE_API virtual void SetWorldPriority() = 0;
-	DATAFLOWCORE_API virtual void ResetAllState() = 0;
+	virtual void SetColor(const FLinearColor& InColor) = 0;
+	virtual void SetPointSize(float Size) = 0;
+	virtual void SetLineWidth(double Width) = 0;
+	virtual void SetWireframe(bool bInWireframe) = 0;
+	virtual void SetShaded(bool bInShaded) = 0;
+	virtual void SetTranslucent(bool bInShadedTranslucent) = 0;
+	virtual void SetForegroundPriority() = 0;
+	virtual void SetWorldPriority() = 0;
+	virtual void ResetAllState() = 0;
 
-	DATAFLOWCORE_API virtual void ReservePoints(int32 NumAdditionalPoints) = 0;
-	DATAFLOWCORE_API virtual void DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object) = 0;
-	DATAFLOWCORE_API virtual void DrawPoint(const FVector& Position) = 0;
-	DATAFLOWCORE_API virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
+	virtual void ReservePoints(int32 NumAdditionalPoints) = 0;
+	virtual void DrawObject(const TRefCountPtr<IDataflowDebugDrawObject>& Object) = 0;
+	virtual void DrawPoint(const FVector& Position) = 0;
+	virtual void DrawLine(const FVector& Start, const FVector& End) const = 0;
 
 	struct IDebugDrawMesh
 	{
@@ -57,20 +57,20 @@ public:
 		virtual FIntVector3 GetTriangle(int32 TriangleIndex) const = 0;
 	};
 
-	DATAFLOWCORE_API virtual void DrawMesh(const IDebugDrawMesh& Mesh) const = 0;
+	virtual void DrawMesh(const IDebugDrawMesh& Mesh) const = 0;
 
-	DATAFLOWCORE_API virtual void DrawBox(const FVector& Extents, const FQuat& Rotation, const FVector& Center, double UniformScale) const = 0;
-	DATAFLOWCORE_API virtual void DrawSphere(const FVector& Center, double Radius) const = 0;
-	DATAFLOWCORE_API virtual void DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const = 0;
+	virtual void DrawBox(const FVector& Extents, const FQuat& Rotation, const FVector& Center, double UniformScale) const = 0;
+	virtual void DrawSphere(const FVector& Center, double Radius) const = 0;
+	virtual void DrawCapsule(const FVector& Center, const double& Radius, const double& HalfHeight, const FVector& XAxis, const FVector& YAxis, const FVector &ZAxis) const = 0;
 
-	DATAFLOWCORE_API virtual void DrawOverlayText(const FString& InString) = 0;
-	DATAFLOWCORE_API virtual FString GetOverlayText() const = 0;
+	virtual void DrawOverlayText(const FString& InString) = 0;
+	virtual FString GetOverlayText() const = 0;
 
 	/** Dataflow elements non const accessor */
-	DATAFLOWCORE_API virtual FDataflowElementsType& ModifyDataflowElements() = 0;
+	virtual FDataflowElementsType& ModifyDataflowElements() = 0;
 
 	/** Dataflow elements const accessor */
-	DATAFLOWCORE_API virtual const FDataflowElementsType& GetDataflowElements() const = 0;
+	virtual const FDataflowElementsType& GetDataflowElements() const = 0;
 
 	// TODO: More draw functions
 

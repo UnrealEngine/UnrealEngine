@@ -79,7 +79,7 @@ enum class ERequiresLegacyPlayer : uint8
  * Struct that maintains state of currently queued animation transtions to be evaluated next frame.
  */
 USTRUCT()
-struct UMG_API FQueuedWidgetAnimationTransition
+struct FQueuedWidgetAnimationTransition
 {
 	GENERATED_BODY()
 
@@ -971,16 +971,16 @@ private:
 protected:
 
 	/** Called when a sequence player is finished playing an animation */
-	UMG_API FOnWidgetAnimationEvent& OnAnimationStartedPlaying() { return OnAnimationStartedPlayingEvent; }
+	FOnWidgetAnimationEvent& OnAnimationStartedPlaying() { return OnAnimationStartedPlayingEvent; }
 
 	/** Called when a sequence player is finished playing an animation */
-	UMG_API FOnWidgetAnimationEvent& OnAnimationFinishedPlaying() { return OnAnimationFinishedPlayingEvent; }
+	FOnWidgetAnimationEvent& OnAnimationFinishedPlaying() { return OnAnimationFinishedPlayingEvent; }
 
 	UE_DEPRECATED(5.6, "UUMGSequencePlayer is deprecated")
-	UMG_API virtual void OnAnimationStartedPlaying(UUMGSequencePlayer& Player) {}
+	virtual void OnAnimationStartedPlaying(UUMGSequencePlayer& Player) {}
 
 	UE_DEPRECATED(5.6, "UUMGSequencePlayer is deprecated")
-	UMG_API virtual void OnAnimationFinishedPlaying(UUMGSequencePlayer& Player) {}
+	virtual void OnAnimationFinishedPlaying(UUMGSequencePlayer& Player) {}
 
 private:
 
@@ -1621,7 +1621,7 @@ protected:
 	UMG_API virtual FCursorReply NativeOnCursorQuery( const FGeometry& InGeometry, const FPointerEvent& InCursorEvent );
 	UMG_API virtual FNavigationReply NativeOnNavigation(const FGeometry& InGeometry, const FNavigationEvent& InNavigationEvent);
 	UMG_API virtual void NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent);
-	UMG_API virtual void NativeOnFinishedPointerInput() {}
+	virtual void NativeOnFinishedPointerInput() {}
 
 protected:
 
@@ -1631,7 +1631,7 @@ protected:
 	UMG_API void TickActionsAndAnimation(float InDeltaTime);
 
 	UE_DEPRECATED(5.6, "This method isn't needed anymore")
-	UMG_API void PostTickActionsAndAnimation(float InDeltaTime) {}
+	void PostTickActionsAndAnimation(float InDeltaTime) {}
 
 	UMG_API void RemoveObsoleteBindings(const TArray<FName>& NamedSlots);
 

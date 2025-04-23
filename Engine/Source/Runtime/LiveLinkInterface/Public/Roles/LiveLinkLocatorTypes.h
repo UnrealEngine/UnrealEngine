@@ -56,7 +56,7 @@ public:
  */
 
 USTRUCT(BlueprintType)
-struct LIVELINKINTERFACE_API FLiveLinkLocatorBlueprintData : public FLiveLinkBaseBlueprintData
+struct FLiveLinkLocatorBlueprintData : public FLiveLinkBaseBlueprintData
 {
 	GENERATED_BODY()
 

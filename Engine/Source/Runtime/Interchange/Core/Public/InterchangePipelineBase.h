@@ -300,7 +300,7 @@ public:
 	}
 
 	UE_DEPRECATED(5.4, "This function will be remove, call CanExecuteOnAnyThread function")
-	INTERCHANGECORE_API bool ScriptedCanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)
+	bool ScriptedCanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)
 	{
 		return CanExecuteOnAnyThread(PipelineTask);
 	}
@@ -311,7 +311,7 @@ public:
 	 * import processes at the same time.
 	 *
 	 */
-	INTERCHANGECORE_API virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)
+	virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)
 	{
 		return true;
 	}
@@ -358,7 +358,7 @@ public:
 	/** Transfer the source pipeline adjust settings to this pipeline. */
 	INTERCHANGECORE_API void TransferAdjustSettings(const UInterchangePipelineBase* SourcePipeline);
 
-	INTERCHANGECORE_API void SetShowEssentialsMode(bool bShowEssentialsModeValue)
+	void SetShowEssentialsMode(bool bShowEssentialsModeValue)
 	{
 		bIsShowEssentials = bShowEssentialsModeValue;
 	}
@@ -366,7 +366,7 @@ public:
 	/*
 	 * Set to true if this pipeline is from a re-import or an override pipelines stack
 	 */
-	INTERCHANGECORE_API void SetFromReimportOrOverride(bool bInFromReimportOrOverride)
+	void SetFromReimportOrOverride(bool bInFromReimportOrOverride)
 	{
 		bFromReimportOrOverride = bInFromReimportOrOverride;
 	}
@@ -374,7 +374,7 @@ public:
 	/*
 	 * Return true if the pipeline was created for a re-import or an override pipelines stack
 	 */
-	INTERCHANGECORE_API bool IsFromReimportOrOverride() const
+	bool IsFromReimportOrOverride() const
 	{
 		return bFromReimportOrOverride;
 	}
@@ -398,7 +398,7 @@ public:
 	 * Filter the pipeline properties from the translated data. This function is called by the import dialog after having duplicated and loaded the settings of the pipeline.
 	 * If some specific options change, the UI must refresh the filter. See the IsPropertyChangeNeedRefresh function.
 	 */
-	INTERCHANGECORE_API virtual void FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer)
+	virtual void FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer)
 	{
 		//The base class function do not have anything to filter
 	}
@@ -407,14 +407,14 @@ public:
 	 * The import dialog will call this function when the user changes a specific property. Return true if the pipeline UI should be refreshed.
 	 * A refresh will call the FilterPropertiesFromTranslatedData function.
 	 */
-	INTERCHANGECORE_API virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const
+	virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const
 	{
 		return false;
 	}
 
 	/** Fill the list of all asset this pipeline can create */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
+	virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const
 	{
 		return;
 	}
@@ -425,14 +425,14 @@ public:
 	 * Return all conflict the pipeline find in the translated data. This function is call by the import dialog.
 	 * If some specific options change, the UI must refresh the conflicts, see function IsPropertyChangeNeedRefresh.
 	 */
-	INTERCHANGECORE_API virtual TArray<FInterchangeConflictInfo> GetConflictInfos(UObject* ReimportObject, UInterchangeBaseNodeContainer* InBaseNodeContainer, UInterchangeSourceData* SourceData)
+	virtual TArray<FInterchangeConflictInfo> GetConflictInfos(UObject* ReimportObject, UInterchangeBaseNodeContainer* InBaseNodeContainer, UInterchangeSourceData* SourceData)
 	{
 		//The base class function do not have any conflict
 		ConflictInfos.Empty();
 		return ConflictInfos;
 	}
 
-	INTERCHANGECORE_API virtual void ShowConflictDialog(const FGuid& ConflictUniqueId)
+	virtual void ShowConflictDialog(const FGuid& ConflictUniqueId)
 	{
 		return;
 	}
@@ -534,7 +534,7 @@ public:
 	 * If false, it's probably a debug helper pipeline that we do not want to save into assets.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API virtual bool SupportReimport() const { return true; }
+	virtual bool SupportReimport() const { return true; }
 
 	/*
 	 * The Unreal import system has an option to force a name if we import only one main asset (one texture, one mesh or one animation).

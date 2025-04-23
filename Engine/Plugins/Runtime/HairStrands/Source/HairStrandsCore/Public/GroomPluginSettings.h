@@ -7,17 +7,21 @@
 
 #include "GroomPluginSettings.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 /** Settings for the groom plug-in */
-UCLASS(config=Engine)
-class HAIRSTRANDSCORE_API UGroomPluginSettings : public UObject
+UCLASS(MinimalAPI, config=Engine)
+class UGroomPluginSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	 
-	UGroomPluginSettings();
+	UE_API UGroomPluginSettings();
 
 	/** The amount of groom cache animation (in seconds) to pre-load ahead of time by the streaming manager */
 	UPROPERTY(config, EditAnywhere, Category=GroomCache, meta = (ClampMin = "0.05", ClampMax = "60.0", DisplayName = "Look-Ahead Buffer (in seconds)"))
 	float GroomCacheLookAheadBuffer;
 };
+
+#undef UE_API

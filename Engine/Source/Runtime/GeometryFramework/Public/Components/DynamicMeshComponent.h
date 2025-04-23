@@ -231,22 +231,22 @@ public:
 	 * If set to false, this blocks external code from being able to modify the internal mesh. It prevents modifications through methods on this UDynamicMeshComponent such as EditMesh/SetMesh,
 	 * However, this cannot prevent code from modifying the underlying UDynamicMesh through direct references (ex. via GetDynamicMesh()->SetMesh).
 	 */
-	GEOMETRYFRAMEWORK_API bool IsEditable() const { return bIsEditable; }
-	GEOMETRYFRAMEWORK_API void SetIsEditable(bool bInIsEditable) { bIsEditable = bInIsEditable; }
+	bool IsEditable() const { return bIsEditable; }
+	void SetIsEditable(bool bInIsEditable) { bIsEditable = bInIsEditable; }
 
 
 	/**
 	 * @return Whether geometry elements (triangles, edges, etc) of the dynamic mesh can be interactively selected.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
-	GEOMETRYFRAMEWORK_API bool AllowsGeometrySelection() const { return bAllowsGeometrySelection; }
+	bool AllowsGeometrySelection() const { return bAllowsGeometrySelection; }
 	/**
 	 * Enable/Disable interactive geometry element selection for the mesh. Useful to disable geometry selection on procedural meshes where the selection will be frequently invalidated.
 	 * 
 	 * @param bInAllowsGeometrySelection Whether geometry elements (triangles, edges, etc) of the dynamic mesh will be interactively selectable.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
-	GEOMETRYFRAMEWORK_API void SetAllowsGeometrySelection(bool bInAllowsGeometrySelection) { bAllowsGeometrySelection = bInAllowsGeometrySelection; }
+	void SetAllowsGeometrySelection(bool bInAllowsGeometrySelection) { bAllowsGeometrySelection = bInAllowsGeometrySelection; }
 
 protected:
 	/**
@@ -681,11 +681,11 @@ protected:
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
 	TSharedPtr<FDistanceFieldVolumeData> CurrentDistanceField;
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
-	GEOMETRYFRAMEWORK_API virtual void UpdateDistanceField() {}
+	virtual void UpdateDistanceField() {}
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
 	TAsyncComponentDataComputeQueue<FDistanceFieldVolumeData> DistanceFieldComputeQueue;
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
-	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData) {}
+	virtual void OnNewDistanceFieldData_Async(TUniquePtr<FDistanceFieldVolumeData> NewData) {}
 
 
 

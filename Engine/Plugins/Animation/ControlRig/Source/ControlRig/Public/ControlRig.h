@@ -111,8 +111,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FControlRigInteractionUpdatedEven
 #endif
 
 /** Runs logic for mapping input data to transforms (the "Rig") */
-UCLASS(Blueprintable, Abstract, editinlinenew)
-class CONTROLRIG_API UControlRig : public URigVMHost, public INodeMappingProviderInterface, public IRigHierarchyProvider, public IMeshDeformerProducer
+UCLASS(MinimalAPI, Blueprintable, Abstract, editinlinenew)
+class UControlRig : public URigVMHost, public INodeMappingProviderInterface, public IRigHierarchyProvider, public IMeshDeformerProducer
 {
 	GENERATED_UCLASS_BODY()
 
@@ -139,38 +139,38 @@ public:
 	/** Bindable event to notify object binding change. */
 	DECLARE_EVENT_OneParam(UControlRig, FControlRigBoundEvent, UControlRig*);
 
-	static const FName OwnerComponent;
+	static CONTROLRIG_API const FName OwnerComponent;
 
 	UFUNCTION(BlueprintCallable, Category = ControlRig)
-	static TArray<UControlRig*> FindControlRigs(UObject* Outer, TSubclassOf<UControlRig> OptionalClass);
+	static CONTROLRIG_API TArray<UControlRig*> FindControlRigs(UObject* Outer, TSubclassOf<UControlRig> OptionalClass);
 
 public:
-	virtual UWorld* GetWorld() const override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	CONTROLRIG_API virtual UWorld* GetWorld() const override;
+	CONTROLRIG_API virtual void Serialize(FArchive& Ar) override;
+	CONTROLRIG_API virtual void PostLoad() override;
 	virtual UScriptStruct* GetPublicContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
 
 	// Returns the settings of the module this instance belongs to
-	const FRigModuleSettings& GetRigModuleSettings() const;
+	CONTROLRIG_API const FRigModuleSettings& GetRigModuleSettings() const;
 
 	// Returns true if the rig is defined as a rig module
-	bool IsRigModule() const;
+	CONTROLRIG_API bool IsRigModule() const;
 
 	// Returns true if this rig is an instance module. Rigs may be a module but not instance
 	// when being interacted with the asset editor
-	bool IsRigModuleInstance() const;
+	CONTROLRIG_API bool IsRigModuleInstance() const;
 
 	// Returns true if this rig is a modular rig (of class UModularRig)
-	bool IsModularRig() const;
+	CONTROLRIG_API bool IsModularRig() const;
 
 	// Returns true if this is a standalone rig (of class UControlRig and not modular)
-	bool IsStandaloneRig() const;
+	CONTROLRIG_API bool IsStandaloneRig() const;
 
 	// Returns true if this is a native rig (implemented in C++)
-	bool IsNativeRig() const;
+	CONTROLRIG_API bool IsNativeRig() const;
 
 	// Returns the parent rig hosting this module instance
-	UControlRig* GetParentRig() const;
+	CONTROLRIG_API UControlRig* GetParentRig() const;
 
 	// Returns the namespace of this module (for example ArmModule::)
 	UE_DEPRECATED(5.6, "Please use UControlRig::GetRigModulePrefix()")
@@ -180,34 +180,34 @@ public:
 	}
 	
 	// Returns the module prefix of this module (for example Arm/ )
-	const FString& GetRigModulePrefix() const;
+	CONTROLRIG_API const FString& GetRigModulePrefix() const;
 
 	// Returns the redirector from key to key for this rig
-	virtual FRigElementKeyRedirector& GetElementKeyRedirector();
+	CONTROLRIG_API virtual FRigElementKeyRedirector& GetElementKeyRedirector();
 	virtual FRigElementKeyRedirector GetElementKeyRedirector() const { return ElementKeyRedirector; }
 	
 	// Returns the redirector from key to key for this rig
-	virtual void SetElementKeyRedirector(const FRigElementKeyRedirector InElementRedirector);
+	CONTROLRIG_API virtual void SetElementKeyRedirector(const FRigElementKeyRedirector InElementRedirector);
 
 	/** Creates a transformable control handle for the specified control to be used by the constraints system. Should use the UObject from 
 	ConstraintsScriptingLibrary::GetManager(UWorld* InWorld)*/
 	UFUNCTION(BlueprintCallable, Category = "Control Rig | Constraints")
-	UTransformableControlHandle* CreateTransformableControlHandle(const FName& ControlName) const;
+	CONTROLRIG_API UTransformableControlHandle* CreateTransformableControlHandle(const FName& ControlName) const;
 
 
 #if WITH_EDITOR
 	/** Get the category of this ControlRig (for display in menus) */
-	virtual FText GetCategory() const;
+	CONTROLRIG_API virtual FText GetCategory() const;
 
 	/** Get the tooltip text to display for this node (displayed in graphs and from context menus) */
-	virtual FText GetToolTipText() const;
+	CONTROLRIG_API virtual FText GetToolTipText() const;
 #endif
 
 	/** Initialize things for the ControlRig */
-	virtual void Initialize(bool bInitRigUnits = true) override;
+	CONTROLRIG_API virtual void Initialize(bool bInitRigUnits = true) override;
 
 	/** Initialize the VM */
-	virtual bool InitializeVM(const FName& InEventName) override;
+	CONTROLRIG_API virtual bool InitializeVM(const FName& InEventName) override;
 
 	virtual void InitializeVMs(bool bInitRigUnits = true) { Super::Initialize(bInitRigUnits); }
 	virtual bool InitializeVMs(const FName& InEventName) { return Super::InitializeVM(InEventName); }
@@ -220,21 +220,21 @@ protected:
 public:
 
 	/** Evaluates the ControlRig */
-	virtual void Evaluate_AnyThread() override;
+	CONTROLRIG_API virtual void Evaluate_AnyThread() override;
 
 	/** Ticks animation of the skeletal mesh component bound to this control rig */
-	bool EvaluateSkeletalMeshComponent(double InDeltaTime);
+	CONTROLRIG_API bool EvaluateSkeletalMeshComponent(double InDeltaTime);
 
 	/** Removes any stored additive control values */
-	void ResetControlValues();
+	CONTROLRIG_API void ResetControlValues();
 
 	/** Resets the stored pose coming from the anim sequence.
 	 * This usually indicates a new pose should be stored. */
-	void ClearPoseBeforeBackwardsSolve();
+	CONTROLRIG_API void ClearPoseBeforeBackwardsSolve();
 
 	/* For additive rigs, will set control values by inverting the pose found after the backwards solve */
 	/* Returns the array of control elements that were modified*/
-	TArray<FRigControlElement*> InvertInputPose(const TArray<FRigElementKey>& InElements = TArray<FRigElementKey>(), EControlRigSetKey InSetKey = EControlRigSetKey::Never);
+	CONTROLRIG_API TArray<FRigControlElement*> InvertInputPose(const TArray<FRigElementKey>& InElements = TArray<FRigElementKey>(), EControlRigSetKey InSetKey = EControlRigSetKey::Never);
 
 	/** Setup bindings to a runtime object (or clear by passing in nullptr). */
 	void SetObjectBinding(TSharedPtr<IControlRigObjectBinding> InObjectBinding)
@@ -250,7 +250,7 @@ public:
 
 	/** Find the actor the rig is bound to, if any */
 	UFUNCTION(BlueprintPure, Category = "Control Rig")
-	AActor* GetHostingActor() const;
+	CONTROLRIG_API AActor* GetHostingActor() const;
 
 	UFUNCTION(BlueprintPure, Category = "Control Rig")
 	URigHierarchy* GetHierarchy()
@@ -266,15 +266,15 @@ public:
 #if WITH_EDITOR
 
 	// called after post reinstance when compilng blueprint by Sequencer
-	void PostReinstanceCallback(const UControlRig* Old);
+	CONTROLRIG_API void PostReinstanceCallback(const UControlRig* Old);
 
 	// resets the recorded transform changes
-	void ResetRecordedTransforms(const FName& InEventName);
+	CONTROLRIG_API void ResetRecordedTransforms(const FName& InEventName);
 
 #endif // WITH_EDITOR
 	
 	// BEGIN UObject interface
-	virtual void BeginDestroy() override;
+	CONTROLRIG_API virtual void BeginDestroy() override;
 	// END UObject interface
 
 	using FControlRigBeginDestroyEvent = FMeshDeformerBeginDestroyEvent;
@@ -295,9 +295,9 @@ public:
 	UPROPERTY()
 	FRigHierarchySettings HierarchySettings;
 
-	virtual bool Execute(const FName& InEventName) override;
-	virtual bool Execute_Internal(const FName& InEventName) override;
-	virtual void RequestInit() override;
+	CONTROLRIG_API virtual bool Execute(const FName& InEventName) override;
+	CONTROLRIG_API virtual bool Execute_Internal(const FName& InEventName) override;
+	CONTROLRIG_API virtual void RequestInit() override;
 	virtual void RequestInitVMs()  { Super::RequestInit(); }
 	virtual bool SupportsEvent(const FName& InEventName) const override { return Super::SupportsEvent(InEventName); }
 	virtual const TArray<FName>& GetSupportedEvents() const override{ return Super::GetSupportedEvents(); }
@@ -308,32 +308,32 @@ public:
 		return SupportsEvent(T::EventName);
 	}
 
-	bool AllConnectorsAreResolved(FString* OutFailureReason = nullptr, FRigElementKey* OutConnector = nullptr) const;
+	CONTROLRIG_API bool AllConnectorsAreResolved(FString* OutFailureReason = nullptr, FRigElementKey* OutConnector = nullptr) const;
 
 	/** Requests to perform construction during the next execution */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	void RequestConstruction();
+	CONTROLRIG_API void RequestConstruction();
 
-	bool IsConstructionRequired() const;
+	CONTROLRIG_API bool IsConstructionRequired() const;
 
 	/** Contains a backwards solve event */
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	bool SupportsBackwardsSolve() const;
+	CONTROLRIG_API bool SupportsBackwardsSolve() const;
 
-	virtual void AdaptEventQueueForEvaluate(TArray<FName>& InOutEventQueueToRun) override;
+	CONTROLRIG_API virtual void AdaptEventQueueForEvaluate(TArray<FName>& InOutEventQueueToRun) override;
 
 	/** INodeMappingInterface implementation */
-	virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutNodeItems) const override;
+	CONTROLRIG_API virtual void GetMappableNodeData(TArray<FName>& OutNames, TArray<FNodeItem>& OutNodeItems) const override;
 
 	/** Data Source Registry Getter */
-	UAnimationDataSourceRegistry* GetDataSourceRegistry();
+	CONTROLRIG_API UAnimationDataSourceRegistry* GetDataSourceRegistry();
 
-	virtual TArray<FRigControlElement*> AvailableControls() const;
-	virtual FRigControlElement* FindControl(const FName& InControlName) const;
+	CONTROLRIG_API virtual TArray<FRigControlElement*> AvailableControls() const;
+	CONTROLRIG_API virtual FRigControlElement* FindControl(const FName& InControlName) const;
 	virtual bool ShouldApplyLimits() const { return !IsConstructionModeEnabled(); }
-	virtual bool IsConstructionModeEnabled() const;
-	virtual FTransform SetupControlFromGlobalTransform(const FName& InControlName, const FTransform& InGlobalTransform);
-	virtual FTransform GetControlGlobalTransform(const FName& InControlName) const;
+	CONTROLRIG_API virtual bool IsConstructionModeEnabled() const;
+	CONTROLRIG_API virtual FTransform SetupControlFromGlobalTransform(const FName& InControlName, const FTransform& InGlobalTransform);
+	CONTROLRIG_API virtual FTransform GetControlGlobalTransform(const FName& InControlName) const;
 
 	// Sets the relative value of a Control
 	template<class T>
@@ -357,13 +357,13 @@ public:
 		return DynamicHierarchy->GetControlValue(Key);
 	}
 
-	FRigControlValue GetControlValue(FRigControlElement* InControl, const ERigControlValueType& InValueType) const;
+	CONTROLRIG_API FRigControlValue GetControlValue(FRigControlElement* InControl, const ERigControlValueType& InValueType) const;
 
 	// Sets the relative value of a Control
-	virtual void SetControlValueImpl(const FName& InControlName, const FRigControlValue& InValue, bool bNotify = true,
+	CONTROLRIG_API virtual void SetControlValueImpl(const FName& InControlName, const FRigControlValue& InValue, bool bNotify = true,
 		const FRigControlModifiedContext& Context = FRigControlModifiedContext(), bool bSetupUndo = true, bool bPrintPythonCommnds = false, bool bFixEulerFlips = false);
 
-	void SwitchToParent(const FRigElementKey& InElementKey, const FRigElementKey& InNewParentKey, bool bInitial, bool bAffectChildren);
+	CONTROLRIG_API void SwitchToParent(const FRigElementKey& InElementKey, const FRigElementKey& InNewParentKey, bool bInitial, bool bAffectChildren);
 
 	FTransform GetInitialLocalTransform(const FRigElementKey &InKey)
 	{
@@ -375,27 +375,27 @@ public:
 		return GetHierarchy()->GetInitialLocalTransform(InKey);
 	}
 
-	bool SetControlGlobalTransform(const FName& InControlName, const FTransform& InGlobalTransform, bool bNotify = true, const FRigControlModifiedContext& Context = FRigControlModifiedContext(), bool bSetupUndo = true, bool bPrintPythonCommands = false, bool bFixEulerFlips = false);
+	CONTROLRIG_API bool SetControlGlobalTransform(const FName& InControlName, const FTransform& InGlobalTransform, bool bNotify = true, const FRigControlModifiedContext& Context = FRigControlModifiedContext(), bool bSetupUndo = true, bool bPrintPythonCommands = false, bool bFixEulerFlips = false);
 
-	virtual FRigControlValue GetControlValueFromGlobalTransform(const FName& InControlName, const FTransform& InGlobalTransform, ERigTransformType::Type InTransformType);
+	CONTROLRIG_API virtual FRigControlValue GetControlValueFromGlobalTransform(const FName& InControlName, const FTransform& InGlobalTransform, ERigTransformType::Type InTransformType);
 
-	virtual void SetControlLocalTransform(const FName& InControlName, const FTransform& InLocalTransform, bool bNotify = true, const FRigControlModifiedContext& Context = FRigControlModifiedContext(), bool bSetupUndo = true, bool bFixEulerFlips = false);
-	virtual FTransform GetControlLocalTransform(const FName& InControlName) ;
+	CONTROLRIG_API virtual void SetControlLocalTransform(const FName& InControlName, const FTransform& InLocalTransform, bool bNotify = true, const FRigControlModifiedContext& Context = FRigControlModifiedContext(), bool bSetupUndo = true, bool bFixEulerFlips = false);
+	CONTROLRIG_API virtual FTransform GetControlLocalTransform(const FName& InControlName) ;
 
-	FVector GetControlSpecifiedEulerAngle(const FRigControlElement* InControlElement, bool bIsInitial = false) const;
+	CONTROLRIG_API FVector GetControlSpecifiedEulerAngle(const FRigControlElement* InControlElement, bool bIsInitial = false) const;
 
-	virtual const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() const;
-	virtual void CreateRigControlsForCurveContainer();
-	virtual void GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const;
+	CONTROLRIG_API virtual const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() const;
+	CONTROLRIG_API virtual void CreateRigControlsForCurveContainer();
+	CONTROLRIG_API virtual void GetControlsInOrder(TArray<FRigControlElement*>& SortedControls) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	virtual void SelectControl(const FName& InControlName, bool bSelect = true);
+	CONTROLRIG_API virtual void SelectControl(const FName& InControlName, bool bSelect = true);
 	UFUNCTION(BlueprintCallable, Category = "Control Rig")
-	virtual bool ClearControlSelection();
+	CONTROLRIG_API virtual bool ClearControlSelection();
 	UFUNCTION(BlueprintPure, Category = "Control Rig")
-	virtual TArray<FName> CurrentControlSelection() const;
+	CONTROLRIG_API virtual TArray<FName> CurrentControlSelection() const;
 	UFUNCTION(BlueprintPure, Category = "Control Rig")
-	virtual bool IsControlSelected(const FName& InControlName)const;
+	CONTROLRIG_API virtual bool IsControlSelected(const FName& InControlName)const;
 
 	// Returns true if this manipulatable subject is currently
 	// available for manipulation / is enabled.
@@ -433,7 +433,7 @@ public:
 	
 	FControlRigBoundEvent& ControlRigBound() { return OnControlRigBound; };
 
-	bool IsCurveControl(const FRigControlElement* InControlElement) const;
+	CONTROLRIG_API bool IsCurveControl(const FRigControlElement* InControlElement) const;
 
 	DECLARE_EVENT_TwoParams(UControlRig, FControlRigExecuteEvent, class UControlRig*, const FName&);
 #if WITH_EDITOR
@@ -448,45 +448,45 @@ public:
 
 	// Setup the initial transform / ref pose of the bones based upon an anim instance
 	// This uses the current refpose instead of the RefSkeleton pose.
-	virtual void SetBoneInitialTransformsFromAnimInstance(UAnimInstance* InAnimInstance);
+	CONTROLRIG_API virtual void SetBoneInitialTransformsFromAnimInstance(UAnimInstance* InAnimInstance);
 
 	// Setup the initial transform / ref pose of the bones based upon an anim instance proxy
 	// This uses the current refpose instead of the RefSkeleton pose.
-	virtual void SetBoneInitialTransformsFromAnimInstanceProxy(const FAnimInstanceProxy* InAnimInstanceProxy);
+	CONTROLRIG_API virtual void SetBoneInitialTransformsFromAnimInstanceProxy(const FAnimInstanceProxy* InAnimInstanceProxy);
 
 	// Setup the initial transform / ref pose of the bones based upon skeletal mesh component (ref skeleton)
 	// This uses the RefSkeleton pose instead of the current refpose (or vice versae is bUseAnimInstance == true)
-	virtual void SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMeshComponent* InSkelMeshComp, bool bUseAnimInstance = false);
+	CONTROLRIG_API virtual void SetBoneInitialTransformsFromSkeletalMeshComponent(USkeletalMeshComponent* InSkelMeshComp, bool bUseAnimInstance = false);
 
 	// Setup the initial transforms / ref pose of the bones based on a skeletal mesh
 	// This uses the RefSkeleton pose instead of the current refpose.
-	virtual void SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	CONTROLRIG_API virtual void SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh);
 
 	// Setup the initial transforms / ref pose of the bones based on a reference skeleton
 	// This uses the RefSkeleton pose instead of the current refpose.
-	virtual void SetBoneInitialTransformsFromRefSkeleton(const FReferenceSkeleton& InReferenceSkeleton);
+	CONTROLRIG_API virtual void SetBoneInitialTransformsFromRefSkeleton(const FReferenceSkeleton& InReferenceSkeleton);
 
 private:
 
-	void SetBoneInitialTransformsFromCompactPose(FCompactPose* InCompactPose);
+	CONTROLRIG_API void SetBoneInitialTransformsFromCompactPose(FCompactPose* InCompactPose);
 
 public:
 	
-	const FRigControlElementCustomization* GetControlCustomization(const FRigElementKey& InControl) const;
-	void SetControlCustomization(const FRigElementKey& InControl, const FRigControlElementCustomization& InCustomization);
+	CONTROLRIG_API const FRigControlElementCustomization* GetControlCustomization(const FRigElementKey& InControl) const;
+	CONTROLRIG_API void SetControlCustomization(const FRigElementKey& InControl, const FRigControlElementCustomization& InCustomization);
 
-	virtual void PostInitInstanceIfRequired() override;
+	CONTROLRIG_API virtual void PostInitInstanceIfRequired() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static CONTROLRIG_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
-	virtual USceneComponent* GetOwningSceneComponent() override;
+	CONTROLRIG_API virtual USceneComponent* GetOwningSceneComponent() override;
 
-	void SetDynamicHierarchy(TObjectPtr<URigHierarchy> InHierarchy);
+	CONTROLRIG_API void SetDynamicHierarchy(TObjectPtr<URigHierarchy> InHierarchy);
 
 protected:
 
-	virtual void PostInitInstance(URigVMHost* InCDO) override;
+	CONTROLRIG_API virtual void PostInitInstance(URigVMHost* InCDO) override;
 
 	UPROPERTY()
 	TMap<FRigElementKey, FRigControlElementCustomization> ControlCustomizations;
@@ -519,15 +519,15 @@ protected:
 
 private:
 	
-	void HandleOnControlModified(UControlRig* Subject, FRigControlElement* Control, const FRigControlModifiedContext& Context);
+	CONTROLRIG_API void HandleOnControlModified(UControlRig* Subject, FRigControlElement* Control, const FRigControlModifiedContext& Context);
 
 public:
 	
-	class CONTROLRIG_API FAnimAttributeContainerPtrScope
+	class FAnimAttributeContainerPtrScope
 	{
 	public:
-		FAnimAttributeContainerPtrScope(UControlRig* InControlRig, UE::Anim::FStackAttributeContainer& InExternalContainer);
-		~FAnimAttributeContainerPtrScope();
+		CONTROLRIG_API FAnimAttributeContainerPtrScope(UControlRig* InControlRig, UE::Anim::FStackAttributeContainer& InExternalContainer);
+		CONTROLRIG_API ~FAnimAttributeContainerPtrScope();
 
 		UControlRig* ControlRig;
 	};
@@ -573,42 +573,42 @@ private:
 	FControlRigExecuteEvent PreAdditiveValuesApplicationEvent;
 
 	/** Handle changes within the hierarchy */
-	void HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
+	CONTROLRIG_API void HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
 protected:
 	
-	virtual void EmitPostConstructionEventFinished();
+	CONTROLRIG_API virtual void EmitPostConstructionEventFinished();
 
 private:
 #if WITH_EDITOR
 	/** Add a transient / temporary control used to interact with a node */
-	FName AddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
+	CONTROLRIG_API FName AddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
 
 	/** Sets the value of a transient control based on a node */
-	bool SetTransientControlValue(const URigVMUnitNode* InNode, TSharedPtr<FRigDirectManipulationInfo> InInfo);
+	CONTROLRIG_API bool SetTransientControlValue(const URigVMUnitNode* InNode, TSharedPtr<FRigDirectManipulationInfo> InInfo);
 
 	/** Remove a transient / temporary control used to interact with a node */
-	FName RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
+	CONTROLRIG_API FName RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget);
 
-	FName AddTransientControl(const FRigElementKey& InElement);
+	CONTROLRIG_API FName AddTransientControl(const FRigElementKey& InElement);
 
 	/** Sets the value of a transient control based on a bone */
-	bool SetTransientControlValue(const FRigElementKey& InElement);
+	CONTROLRIG_API bool SetTransientControlValue(const FRigElementKey& InElement);
 
 	/** Remove a transient / temporary control used to interact with a bone */
-	FName RemoveTransientControl(const FRigElementKey& InElement);
+	CONTROLRIG_API FName RemoveTransientControl(const FRigElementKey& InElement);
 
-	static FName GetNameForTransientControl(const FRigElementKey& InElement);
-	FName GetNameForTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const;
-	static FString GetNodeNameFromTransientControl(const FRigElementKey& InKey);
-	static FString GetTargetFromTransientControl(const FRigElementKey& InKey);
-	TSharedPtr<FRigDirectManipulationInfo> GetRigUnitManipulationInfoForTransientControl(const FRigElementKey& InKey);
+	static CONTROLRIG_API FName GetNameForTransientControl(const FRigElementKey& InElement);
+	CONTROLRIG_API FName GetNameForTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const;
+	static CONTROLRIG_API FString GetNodeNameFromTransientControl(const FRigElementKey& InKey);
+	static CONTROLRIG_API FString GetTargetFromTransientControl(const FRigElementKey& InKey);
+	CONTROLRIG_API TSharedPtr<FRigDirectManipulationInfo> GetRigUnitManipulationInfoForTransientControl(const FRigElementKey& InKey);
 	
-	static FRigElementKey GetElementKeyFromTransientControl(const FRigElementKey& InKey);
-	bool CanAddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget, FString* OutFailureReason);
+	static CONTROLRIG_API FRigElementKey GetElementKeyFromTransientControl(const FRigElementKey& InKey);
+	CONTROLRIG_API bool CanAddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget, FString* OutFailureReason);
 
 	/** Removes all  transient / temporary control used to interact with pins */
-	void ClearTransientControls();
+	CONTROLRIG_API void ClearTransientControls();
 
 	UAnimPreviewInstance* PreviewInstance;
 
@@ -617,27 +617,27 @@ private:
 	
 public:
 	
-	void ApplyTransformOverrideForUserCreatedBones();
-	void ApplySelectionPoseForConstructionMode(const FName& InEventName);
+	CONTROLRIG_API void ApplyTransformOverrideForUserCreatedBones();
+	CONTROLRIG_API void ApplySelectionPoseForConstructionMode(const FName& InEventName);
 	
 #endif
 
 protected:
 
-	void HandleHierarchyEvent(URigHierarchy* InHierarchy, const FRigEventContext& InEvent);
+	CONTROLRIG_API void HandleHierarchyEvent(URigHierarchy* InHierarchy, const FRigEventContext& InEvent);
 	FRigEventDelegate RigEventDelegate;
 
-	void RestoreShapeLibrariesFromCDO();
-	void OnAddShapeLibrary(const FControlRigExecuteContext* InContext, const FString& InLibraryName, UControlRigShapeLibrary* InShapeLibrary, bool bLogResults);
-	bool OnShapeExists(const FName& InShapeName) const;
+	CONTROLRIG_API void RestoreShapeLibrariesFromCDO();
+	CONTROLRIG_API void OnAddShapeLibrary(const FControlRigExecuteContext* InContext, const FString& InLibraryName, UControlRigShapeLibrary* InShapeLibrary, bool bLogResults);
+	CONTROLRIG_API bool OnShapeExists(const FName& InShapeName) const;
 	virtual void InitializeVMsFromCDO() { Super::InitializeFromCDO(); }
-	virtual void InitializeFromCDO() override;
+	CONTROLRIG_API virtual void InitializeFromCDO() override;
 
 
 	UPROPERTY()
 	FRigInfluenceMapPerEvent Influences;
 
-	const FRigInfluenceMap* FindInfluenceMap(const FName& InEventName);
+	CONTROLRIG_API const FRigInfluenceMap* FindInfluenceMap(const FName& InEventName);
 
 
 	mutable FRigElementKeyRedirector ElementKeyRedirector;
@@ -646,16 +646,16 @@ public:
 
 	// UObject interface
 #if WITH_EDITOR
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CONTROLRIG_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	CONTROLRIG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	float GetDebugBoneRadiusMultiplier() const { return DebugBoneRadiusMultiplier; }
-	static FRigUnit* GetRigUnitInstanceFromScope(TSharedPtr<FStructOnScope> InScope);
+	static CONTROLRIG_API FRigUnit* GetRigUnitInstanceFromScope(TSharedPtr<FStructOnScope> InScope);
 
 public:
 	//~ Begin IInterface_AssetUserData Interface
-	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	CONTROLRIG_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
 	//~ End IInterface_AssetUserData Interface
 protected:
 	mutable TArray<TObjectPtr<UAssetUserData>> CombinedAssetUserData;
@@ -668,7 +668,7 @@ protected:
 
 private:
 
-	void CopyPoseFromOtherRig(UControlRig* Subject);
+	CONTROLRIG_API void CopyPoseFromOtherRig(UControlRig* Subject);
 
 public:
 	TGuardValue<bool> GetResetCurrentTransformsAfterConstructionGuard(bool bNewValue)
@@ -736,7 +736,7 @@ protected:
 	}
 #endif
 	
-	void OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const FRigElementKey& InKey, ERigTransformType::Type InTransformType, const FTransform& InTransform, bool bIsUndo);
+	CONTROLRIG_API void OnHierarchyTransformUndoRedo(URigHierarchy* InHierarchy, const FRigElementKey& InKey, ERigTransformType::Type InTransformType, const FTransform& InTransform, bool bIsUndo);
 
 	FFilterControlEvent OnFilterControl;
 	FControlModifiedEvent OnControlModified;
@@ -801,21 +801,21 @@ public:
 	 * @param InComponentKey The id identifying the physics simulation
 	 * @return The physics simulation (may be null)
 	 */
-	FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey);
+	CONTROLRIG_API FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey);
 
 	/**
 	 * Returns the physics simulation given the key of the component used to create it
 	 * @param InComponentKey The id identifying the physics simulation
 	 * @return The physics simulation (may be null)
 	 */
-	const FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const;
+	CONTROLRIG_API const FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const;
 
 	/**
 	 * Registers and stores (taking ownership) of a physics simulation. The simulation will be 
 	 * responsible for the low-level storage and simulation of objects. Returns false if the world 
 	 * can't be registered - e.g. if there is already a simulation registered with the key.
 	 */
-	bool RegisterPhysicsSimulation(
+	CONTROLRIG_API bool RegisterPhysicsSimulation(
 		TSharedPtr<FRigPhysicsSimulationBase> PhysicsSimulation, const FRigComponentKey& InComponentKey);
 
 #if WITH_EDITOR	
@@ -967,7 +967,7 @@ public:
 	UFUNCTION(BlueprintSetter, meta = (DeprecatedFunction, DeprecationMessage = "InteractionRig is no longer used"))
 	void SetInteractionRigClass(TSubclassOf<UControlRig> InInteractionRigClass) {}
 
-	uint32 GetShapeLibraryHash() const;
+	CONTROLRIG_API uint32 GetShapeLibraryHash() const;
 	
 private:
 #if WITH_EDITORONLY_DATA
@@ -979,13 +979,13 @@ private:
 #endif
 
 public:
-	int32 GetReplayTimeIndex() const;
-	void SetReplayTimeIndex(int32 InReplayTimeIndex);
-	void DisableReplay();
-	bool IsReplayEnabled() const;
-	void SetReplay(UControlRigReplay* InReplay);
+	CONTROLRIG_API int32 GetReplayTimeIndex() const;
+	CONTROLRIG_API void SetReplayTimeIndex(int32 InReplayTimeIndex);
+	CONTROLRIG_API void DisableReplay();
+	CONTROLRIG_API bool IsReplayEnabled() const;
+	CONTROLRIG_API void SetReplay(UControlRigReplay* InReplay);
 
-	bool ContainsSimulation() const;
+	CONTROLRIG_API bool ContainsSimulation() const;
 
 private:
 	int32 ReplayTimeIndex;
@@ -1019,7 +1019,7 @@ private:
 	friend class UControlRigReplay;
 };
 
-class CONTROLRIG_API FControlRigBracketScope
+class FControlRigBracketScope
 {
 public:
 
@@ -1039,7 +1039,7 @@ private:
 	int32& Bracket;
 };
 
-class CONTROLRIG_API FControlRigInteractionScope
+class FControlRigInteractionScope
 {
 public:
 

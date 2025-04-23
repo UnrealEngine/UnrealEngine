@@ -8,6 +8,8 @@
 
 #include "GeometryCacheTrackStreamable.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 class UGeometryCacheTrackStreamable;
 
 class FGeometryCachePreprocessor;
@@ -89,32 +91,32 @@ struct FGeometryCacheTrackStreamableSampleInfo : public FGeometryCacheTrackSampl
 	Be sure to keep the implementation of this class valid so it properly releases
 	the render resoruce before making any changes to this object that may affect the render thread.
 */
-UCLASS(collapsecategories, hidecategories = Object, BlueprintType, config = Engine)
-class GEOMETRYCACHE_API UGeometryCacheTrackStreamable : public UGeometryCacheTrack
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, BlueprintType, config = Engine)
+class UGeometryCacheTrackStreamable : public UGeometryCacheTrack
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~UGeometryCacheTrackStreamable();
+	UE_API virtual ~UGeometryCacheTrackStreamable();
 
 	//~ Begin UObject Interface.
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
-	virtual void FinishDestroy() override;
-	virtual void PostLoad() override;
-	virtual void PostInitProperties() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
 	//~ End UObject Interface.
 
 	//~ Begin UGeometryCacheTrack Interface.
-	virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData) override;
-	virtual const bool UpdateBoundsData(const float Time, const bool bLooping, const bool bIsPlayingBackward, int32& InOutBoundsSampleIndex, FBox& OutBounds) override;
-	virtual const float GetMaxSampleTime() const override;
-	virtual void SetDuration(float NewDuration) override;
-	virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping) override;
-	virtual bool GetMeshDataAtTime(float Time, FGeometryCacheMeshData& OutMeshData) override;
-	virtual bool GetMeshDataAtSampleIndex(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData) override;
-	virtual uint64 GetHash() const override;
+	UE_API virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData) override;
+	UE_API virtual const bool UpdateBoundsData(const float Time, const bool bLooping, const bool bIsPlayingBackward, int32& InOutBoundsSampleIndex, FBox& OutBounds) override;
+	UE_API virtual const float GetMaxSampleTime() const override;
+	UE_API virtual void SetDuration(float NewDuration) override;
+	UE_API virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping) override;
+	UE_API virtual bool GetMeshDataAtTime(float Time, FGeometryCacheMeshData& OutMeshData) override;
+	UE_API virtual bool GetMeshDataAtSampleIndex(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData) override;
+	UE_API virtual uint64 GetHash() const override;
 	//~ End UGeometryCacheTrack Interface.
 
 #if WITH_EDITORONLY_DATA
@@ -122,7 +124,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrackStreamable : public UGeometryCacheTra
 		Begin coding and set the codec to use for this track.
 		The passed in codec object is assumed to be exclusive to this track.
 	*/
-	void BeginCoding(UGeometryCacheCodecBase* SetCodec, bool bForceSingleOptimization, bool bCalculateAndStoreMotionVectors, bool bOptimizeIndexBuffers);
+	UE_API void BeginCoding(UGeometryCacheCodecBase* SetCodec, bool bForceSingleOptimization, bool bCalculateAndStoreMotionVectors, bool bOptimizeIndexBuffers);
 	
 	/**
 	* Add a GeometryCacheMeshData sample to the Track
@@ -131,14 +133,14 @@ class GEOMETRYCACHE_API UGeometryCacheTrackStreamable : public UGeometryCacheTra
 	* @param SampleTime - SampleTime for the specific sample being added
 	* @return void
 	*/
-	void AddMeshSample(const FGeometryCacheMeshData& MeshData, const float SampleTime, bool bSameTopologyAsPrevious);
+	UE_API void AddMeshSample(const FGeometryCacheMeshData& MeshData, const float SampleTime, bool bSameTopologyAsPrevious);
 
-	void AddVisibilitySample(const bool bVisible, const float SampleTime);
+	UE_API void AddVisibilitySample(const bool bVisible, const float SampleTime);
 
 	/**
 		Finish up coding. Return true if the track has samples
 	*/
-	bool EndCoding();
+	UE_API bool EndCoding();
 #endif
 
 	/** Codec for this track */
@@ -153,7 +155,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrackStreamable : public UGeometryCacheTra
 		@param Looping If the animation playback is looping and thus the interval needs to wrap around based on this track's Duration
 		@param OutChunkIndexes This list will be filled with the needed ChunkIds
 	*/
-	void GetChunksForTimeRange(float StartTime, float EndTime, bool Looping, TArray<int32>& OutChunkIndexes);
+	UE_API void GetChunksForTimeRange(float StartTime, float EndTime, bool Looping, TArray<int32>& OutChunkIndexes);
 
 	const FStreamedGeometryCacheChunk &GetChunk(int32 ChunkID) const
 	{
@@ -180,7 +182,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrackStreamable : public UGeometryCacheTra
 	* @param bLooping - Whether or not we should fmod Time according to the last entry in SampleTimes
 	* @return const uint32
 	*/
-	const uint32 FindSampleIndexFromTime(const float Time, const bool bLooping) const;
+	UE_API const uint32 FindSampleIndexFromTime(const float Time, const bool bLooping) const;
 
 	/**
 	 * Find the two frames closest to the given time.
@@ -190,23 +192,23 @@ class GEOMETRYCACHE_API UGeometryCacheTrackStreamable : public UGeometryCacheTra
 	 * If bIsPlayingBackwards it will return exactly the same indexes but in the reversed order. The
 	 * InterpolationFactor will also be updated accordingly
 	 */
-	void FindSampleIndexesFromTime(float Time, bool bLooping, bool bIsPlayingBackwards, int32 &OutFrameIndex, int32 &OutNextFrameIndex, float &InterpolationFactor);
+	UE_API void FindSampleIndexesFromTime(float Time, bool bLooping, bool bIsPlayingBackwards, int32 &OutFrameIndex, int32 &OutNextFrameIndex, float &InterpolationFactor);
 
 	/**
 		Get the info for the sample with the given ID.
 	*/
-	const FGeometryCacheTrackStreamableSampleInfo& GetSampleInfo(int32 SampleID) const;
+	UE_API const FGeometryCacheTrackStreamableSampleInfo& GetSampleInfo(int32 SampleID) const;
 
-	const FVisibilitySample& GetVisibilitySample(float Time, const bool bLooping) const;
+	UE_API const FVisibilitySample& GetVisibilitySample(float Time, const bool bLooping) const;
 
 	friend class FCodecGeometryCachePreprocessor;
 
-	static void TriggerSerializationCrash();
+	static UE_API void TriggerSerializationCrash();
 
 private:
 
-	void ReleaseRenderResources();
-	void InitializeRenderResources();
+	UE_API void ReleaseRenderResources();
+	UE_API void InitializeRenderResources();
 
 	/** Stored data for each Mesh sample */
 	TArray<FStreamedGeometryCacheChunk> Chunks;
@@ -225,3 +227,5 @@ private:
 
 	uint64 Hash;
 };
+
+#undef UE_API

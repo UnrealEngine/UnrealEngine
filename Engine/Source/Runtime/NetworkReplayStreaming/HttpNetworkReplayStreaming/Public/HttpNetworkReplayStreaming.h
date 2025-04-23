@@ -8,21 +8,23 @@
 #include "Tickable.h"
 #include "HttpNetworkReplayStreaming.generated.h"
 
+#define UE_API HTTPNETWORKREPLAYSTREAMING_API
+
 class FHttpNetworkReplayStreamer;
 
 /**
  * Archive used to buffer stream over http
  */
-class HTTPNETWORKREPLAYSTREAMING_API FHttpStreamFArchive : public FArchive
+class FHttpStreamFArchive : public FArchive
 {
 public:
 	FHttpStreamFArchive() : Pos( 0 ), bAtEndOfReplay( false ) {}
 
-	virtual void	Serialize( void* V, int64 Length );
-	virtual int64	Tell();
-	virtual int64	TotalSize();
-	virtual void	Seek( int64 InPos );
-	virtual bool	AtEnd();
+	UE_API virtual void	Serialize( void* V, int64 Length );
+	UE_API virtual int64	Tell();
+	UE_API virtual int64	TotalSize();
+	UE_API virtual void	Seek( int64 InPos );
+	UE_API virtual bool	AtEnd();
 
 	TArray< uint8 >	Buffer;
 	int32			Pos;
@@ -416,3 +418,5 @@ public:
 
 	TArray< TSharedPtr< FHttpNetworkReplayStreamer > > HttpStreamers;
 };
+
+#undef UE_API

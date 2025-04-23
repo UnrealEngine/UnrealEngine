@@ -11,9 +11,11 @@
 #include "Converters/GLTFUVBoundsCalculator.h"
 #include "Converters/GLTFUVDegenerateChecker.h"
 
+#define UE_API GLTFEXPORTER_API
+
 typedef TGLTFConverter<FGLTFJsonMaterial*, const UMaterialInterface*, const FGLTFMeshData*, FGLTFIndexArray> IGLTFMaterialConverter;
 
-class GLTFEXPORTER_API FGLTFMaterialConverter : public FGLTFBuilderContext, public IGLTFMaterialConverter
+class FGLTFMaterialConverter : public FGLTFBuilderContext, public IGLTFMaterialConverter
 {
 public:
 
@@ -21,9 +23,9 @@ public:
 
 protected:
 
-	virtual void Sanitize(const UMaterialInterface*& Material, const FGLTFMeshData*& MeshData, FGLTFIndexArray& SectionIndices) override;
+	UE_API virtual void Sanitize(const UMaterialInterface*& Material, const FGLTFMeshData*& MeshData, FGLTFIndexArray& SectionIndices) override;
 
-	virtual FGLTFJsonMaterial* Convert(const UMaterialInterface* Material, const FGLTFMeshData* MeshData, FGLTFIndexArray SectionIndices) override;
+	UE_API virtual FGLTFJsonMaterial* Convert(const UMaterialInterface* Material, const FGLTFMeshData* MeshData, FGLTFIndexArray SectionIndices) override;
 
 private:
 
@@ -31,3 +33,5 @@ private:
 	FGLTFUVBoundsCalculator UVBoundsCalculator;
 	FGLTFUVDegenerateChecker UVDegenerateChecker;
 };
+
+#undef UE_API

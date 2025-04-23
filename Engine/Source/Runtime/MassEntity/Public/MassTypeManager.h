@@ -11,6 +11,8 @@
 #include "Subsystems/Subsystem.h"
 #include "MassExternalSubsystemTraits.h"
 
+#define UE_API MASSENTITY_API
+
 
 struct FMassEntityManager;
 
@@ -109,9 +111,9 @@ namespace UE::Mass
 		const FSharedFragmentTypeTraits* GetAsSharedFragmentTraits() const;
 	};
 
-	struct MASSENTITY_API FTypeManager : TSharedFromThis<FTypeManager>
+	struct FTypeManager : TSharedFromThis<FTypeManager>
 	{
-		explicit FTypeManager(FMassEntityManager& InEntityManager);
+		UE_API explicit FTypeManager(FMassEntityManager& InEntityManager);
 
 		/**
 		 * @return whether the type manager instance has any types registered at all.
@@ -119,9 +121,9 @@ namespace UE::Mass
 		bool IsEmpty() const;
 
 		/** Register traits for given subsystem type */
-		FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&&);
+		UE_API FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSubsystemTypeTraits&&);
 		/** Register traits for given shared fragments type */
-		FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&&);
+		UE_API FTypeHandle RegisterType(TNotNull<const UStruct*> InType, FSharedFragmentTypeTraits&&);
 
 		/** Registration helper for shared fragments */
 		template<CSharedFragment T>
@@ -158,7 +160,7 @@ namespace UE::Mass
 
 	private:
 		/** Register traits for given type */
-		FTypeHandle RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&&);
+		UE_API FTypeHandle RegisterTypeInternal(TNotNull<const UStruct*> InType, FTypeInfo&&);
 
 		FMassEntityManager& OuterEntityManager; 
 
@@ -233,3 +235,5 @@ namespace UE::Mass
 		return OuterEntityManager;
 	}
 }
+
+#undef UE_API

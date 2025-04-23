@@ -15,8 +15,8 @@
 
 #include "InterchangeMeshPayloadInterface.generated.h"
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeMeshPayloadInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class UInterchangeMeshPayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -24,7 +24,7 @@ class INTERCHANGEIMPORT_API UInterchangeMeshPayloadInterface : public UInterface
 /**
  * Static mesh payload interface. Derive from this interface if your payload can import static mesh
  */
-class INTERCHANGEIMPORT_API IInterchangeMeshPayloadInterface
+class IInterchangeMeshPayloadInterface
 {
 	GENERATED_BODY()
 public:

@@ -5,6 +5,8 @@
 #include "Modules/ModuleManager.h"
 #include "Stats/Stats.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 class UEnhancedInputLibrary;
 struct FKey;
 
@@ -12,10 +14,10 @@ class APlayerController;
 
 ENHANCEDINPUT_API DECLARE_LOG_CATEGORY_EXTERN(LogEnhancedInput, Log, All);
 
-struct ENHANCEDINPUT_API FEnhancedInputKeys
+struct FEnhancedInputKeys
 {
 	// Combo FKey that serves as the key combo triggers are automatically mapped to - is not action bindable
-	static const FKey ComboKey;
+	static UE_API const FKey ComboKey;
 };
 
 /**
@@ -53,3 +55,5 @@ public:
 	virtual UEnhancedInputLibrary* GetLibrary() = 0;
 
 };
+
+#undef UE_API

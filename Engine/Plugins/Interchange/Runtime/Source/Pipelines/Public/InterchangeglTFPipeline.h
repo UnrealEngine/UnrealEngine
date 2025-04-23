@@ -12,12 +12,14 @@
 
 #include "InterchangeglTFPipeline.generated.h"
 
+#define UE_API INTERCHANGEPIPELINES_API
+
 class UInterchangeBaseNodeContainer;
 class UInterchangeMaterialInstanceFactoryNode;
 class UInterchangeShaderGraphNode;
 
-UCLASS(config = Interchange, meta = (DisplayName = "glTF Settings", ToolTip = "Interchange settings for glTF conversions."))
-class INTERCHANGEPIPELINES_API UGLTFPipelineSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Interchange, meta = (DisplayName = "glTF Settings", ToolTip = "Interchange settings for glTF conversions."))
+class UGLTFPipelineSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -25,16 +27,16 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "PredefinedglTFMaterialLibrary", meta = (DisplayName = "Predefined glTF Material Library"))
 	TMap<FString, FSoftObjectPath> MaterialParents;
 
-	TArray<FString> ValidateMaterialInstancesAndParameters() const;
+	UE_API TArray<FString> ValidateMaterialInstancesAndParameters() const;
 
-	void BuildMaterialInstance(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialInstanceFactoryNode* materialInstanceNode);
+	UE_API void BuildMaterialInstance(const UInterchangeShaderGraphNode* ShaderGraphNode, UInterchangeMaterialInstanceFactoryNode* materialInstanceNode);
 
 	bool IsMaterialParentsEditible() { return bMaterialParentsEditible; }
 	void SetMaterialParentsEditible(bool bEditible) { bMaterialParentsEditible = bEditible; }
 private:
-	TSet<FString> GenerateExpectedParametersList(const FString& Identifier) const;
+	UE_API TSet<FString> GenerateExpectedParametersList(const FString& Identifier) const;
 
-	static const TArray<FString> ExpectedMaterialInstanceIdentifiers; //Default MaterialInstance' identifiers
+	static UE_API const TArray<FString> ExpectedMaterialInstanceIdentifiers; //Default MaterialInstance' identifiers
 
 	//Helper for the Settings Customizer to decide if the ParentMaterials should be editable or not.
 	//Should be editable from Project Settings, and should NOT be editable from the Import.
@@ -43,12 +45,12 @@ private:
 	bool bMaterialParentsEditible = true;
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEPIPELINES_API UInterchangeGLTFPipeline : public UInterchangePipelineBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeGLTFPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 
-	UInterchangeGLTFPipeline();
+	UE_API UInterchangeGLTFPipeline();
 
 public:
 	
@@ -59,8 +61,8 @@ public:
 	TObjectPtr<UGLTFPipelineSettings> GLTFPipelineSettings;
 
 protected:
-	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
-	virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath) override;
+	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
+	UE_API virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath) override;
 
 	virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask) override
 	{
@@ -68,3 +70,5 @@ protected:
 		return true;
 	}
 };
+
+#undef UE_API

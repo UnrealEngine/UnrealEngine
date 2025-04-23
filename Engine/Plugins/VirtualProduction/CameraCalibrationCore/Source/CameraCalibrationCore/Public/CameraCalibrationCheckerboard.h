@@ -8,6 +8,8 @@
 
 #include "CameraCalibrationCheckerboard.generated.h"
 
+#define UE_API CAMERACALIBRATIONCORE_API
+
 class UCalibrationPointComponent;
 class UStaticMesh;
 class UMaterialInterface;
@@ -15,25 +17,25 @@ class UMaterialInterface;
 /**
  * Dynamic checkerboad actor
  */
-UCLASS()
-class CAMERACALIBRATIONCORE_API ACameraCalibrationCheckerboard : public AActor
+UCLASS(MinimalAPI)
+class ACameraCalibrationCheckerboard : public AActor
 {
 	GENERATED_BODY()
 
 public:
 
-	ACameraCalibrationCheckerboard();
+	UE_API ACameraCalibrationCheckerboard();
 
 public:
 
 	/** Rebuilds the instanced components that make up this checkerboard */
 	UFUNCTION(BlueprintCallable, Category = "Calibration")
-	void Rebuild();
+	UE_API void Rebuild();
 
 	//~ Begin UObject Interface
-	virtual void OnConstruction(const FTransform& Transform) override;
+	UE_API virtual void OnConstruction(const FTransform& Transform) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject Interface
 
@@ -96,3 +98,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Calibration")
 	TObjectPtr<UMaterialInterface> EvenCubeMaterial;
 };
+
+#undef UE_API

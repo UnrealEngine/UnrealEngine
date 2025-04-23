@@ -7,6 +7,8 @@
 
 #include "InputMappingContext.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 struct FKey;
 
 class UInputAction;
@@ -69,8 +71,8 @@ enum class EMappingContextRegistrationTrackingMode : uint8
 *	Define context specific mappings (e.g. I switch from a gun (shoot action) to a grappling hook (reel in, reel out, disconnect actions).
 *	Define overlay mappings to be applied on top of existing control mappings (e.g. Hero specific action mappings in a MOBA)
 */
-UCLASS(BlueprintType, config = Input)
-class ENHANCEDINPUT_API UInputMappingContext : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType, config = Input)
+class UInputMappingContext : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -82,7 +84,7 @@ protected:
 public:
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
 protected:
@@ -119,13 +121,13 @@ public:
 	/**
 	* @return True if this mapping context should be filtered based on the current input mode.
 	*/
-	bool ShouldFilterMappingByInputMode() const;
+	UE_API bool ShouldFilterMappingByInputMode() const;
 
 	/**
 	 * @return The tag query which should be used when deciding whether this mapping context should be filterd
 	 * out based on the current input mode or not. 
 	 */
-	FGameplayTagQuery GetInputModeQuery() const;
+	UE_API FGameplayTagQuery GetInputModeQuery() const;
 
 	/**
 	 * @return The registration tracking mode that this IMC is using. 
@@ -141,7 +143,7 @@ public:
 
 	/** UFUNCTION helper to be used as en edit condition for displaying input mode query releated properties. */
 	UFUNCTION()
-	static bool ShouldShowInputModeQuery();
+	static UE_API bool ShouldShowInputModeQuery();
 
 	/**
 	* Mapping accessors.
@@ -156,27 +158,29 @@ public:
 	* Map a key to an action within the mapping context.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Mapping")
-	FEnhancedActionKeyMapping& MapKey(const UInputAction* Action, FKey ToKey);
+	UE_API FEnhancedActionKeyMapping& MapKey(const UInputAction* Action, FKey ToKey);
 
 	/**
 	* Unmap a key from an action within the mapping context.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Mapping")
-	void UnmapKey(const UInputAction* Action, FKey Key);
+	UE_API void UnmapKey(const UInputAction* Action, FKey Key);
 	
 	/**
 	* Unmap all key maps to an action within the mapping context.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Mapping")
-	void UnmapAllKeysFromAction(const UInputAction* Action);
+	UE_API void UnmapAllKeysFromAction(const UInputAction* Action);
 
 	/**
 	* Unmap everything within the mapping context.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Mapping")
-	void UnmapAll();
+	UE_API void UnmapAll();
 };
 
 // ************************************************************************************************
 // ************************************************************************************************
 // ************************************************************************************************
+
+#undef UE_API

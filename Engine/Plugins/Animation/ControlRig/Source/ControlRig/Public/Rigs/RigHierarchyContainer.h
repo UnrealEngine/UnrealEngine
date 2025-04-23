@@ -13,19 +13,21 @@
 #include "RigInfluenceMap.h"
 #include "RigHierarchyContainer.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 struct FRigHierarchyContainer;
 
 USTRUCT()
-struct CONTROLRIG_API FRigHierarchyContainer
+struct FRigHierarchyContainer
 {
 public:
 
 	GENERATED_BODY()
 
-	FRigHierarchyContainer();
-	FRigHierarchyContainer(const FRigHierarchyContainer& InOther);
-	FRigHierarchyContainer& operator= (const FRigHierarchyContainer& InOther);
+	UE_API FRigHierarchyContainer();
+	UE_API FRigHierarchyContainer(const FRigHierarchyContainer& InOther);
+	UE_API FRigHierarchyContainer& operator= (const FRigHierarchyContainer& InOther);
 
 	UPROPERTY()
 	FRigBoneHierarchy BoneHierarchy;
@@ -41,7 +43,7 @@ public:
 
 private:
 
-	TArray<FRigElementKey> ImportFromText(const FRigHierarchyCopyPasteContent& InData);
+	UE_API TArray<FRigElementKey> ImportFromText(const FRigHierarchyCopyPasteContent& InData);
 
 	friend class SRigHierarchy;
 	friend class URigHierarchyController;
@@ -49,7 +51,9 @@ private:
 
 // this struct is still here for backwards compatibility - but not used anywhere
 USTRUCT()
-struct CONTROLRIG_API FRigHierarchyRef
+struct FRigHierarchyRef
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

@@ -17,13 +17,15 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	/** FFrontendGraph is a utility graph for use in the frontend. It can own nodes
 	 * that live within the graph and provides query interfaces for finding nodes
 	 * by dependency ID or input/output index. 
 	 */
-	class METASOUNDFRONTEND_API FFrontendGraph : public FGraph
+	class FFrontendGraph : public FGraph
 	{
 		public:
 			/** FFrontendGraph constructor.
@@ -31,7 +33,7 @@ namespace Metasound
 			 * @parma InInstanceName - Name of this graph.
 			 * @parma InInstanceID - ID of this graph.
 			 */
-			FFrontendGraph(const FString& InInstanceName, const FGuid& InInstanceID);
+			UE_API FFrontendGraph(const FString& InInstanceName, const FGuid& InInstanceID);
 
 			virtual ~FFrontendGraph() = default;
 
@@ -43,7 +45,7 @@ namespace Metasound
 			 * @param InNode - A shared pointer to an input node. 
 			 */
 			UE_DEPRECATED(5.6, "Use AddInputNode(...) version which does not take an InIndex")
-			void AddInputNode(FGuid InNodeID, int32 InIndex, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+			UE_API void AddInputNode(FGuid InNodeID, int32 InIndex, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
 
 			// Unhide AddInputNode function on base class
 			using FGraph::AddInputNode;
@@ -56,7 +58,7 @@ namespace Metasound
 			 * @param InNode - A shared pointer to an output node. 
 			 */
 			UE_DEPRECATED(5.6, "Use AddOutputNode(...) version which does not take an InIndex")
-			void AddOutputNode(FGuid InNodeID, int32 InIndex, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+			UE_API void AddOutputNode(FGuid InNodeID, int32 InIndex, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
 
 			// Unhide AddOutputNode function on base class
 			using FGraph::AddOutputNode;
@@ -68,7 +70,7 @@ namespace Metasound
 			 * @return Pointer to the Node if it is stored on this graph. nullptr otherwise. 
 			 */
 			UE_DEPRECATED(5.6, "Retrieving input nodes nodes by index will no longer supported on this object")
-			const INode* FindInputNode(int32 InIndex) const;
+			UE_API const INode* FindInputNode(int32 InIndex) const;
 
 			/** Retrieve node by output index.
 			 *
@@ -77,7 +79,7 @@ namespace Metasound
 			 * @return Pointer to the Node if it is stored on this graph. nullptr otherwise. 
 			 */
 			UE_DEPRECATED(5.6, "Retrieving output nodes nodes by index will no longer supported on this object")
-			const INode* FindOutputNode(int32 InIndex) const;
+			UE_API const INode* FindOutputNode(int32 InIndex) const;
 
 		private:
 
@@ -88,3 +90,5 @@ namespace Metasound
 	using FFrontendGraphBuilder UE_DEPRECATED(5.6, "FFrontendGraphBuilder is deprecated. Please use Frontend::FGraphBuilder instead.") = Frontend::FGraphBuilder;
 
 }
+
+#undef UE_API

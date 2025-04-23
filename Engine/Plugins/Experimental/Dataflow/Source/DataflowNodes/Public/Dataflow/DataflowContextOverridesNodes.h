@@ -8,8 +8,10 @@
 
 #include "DataflowContextOverridesNodes.generated.h"
 
+#define UE_API DATAFLOWNODES_API
+
 USTRUCT(meta = (DataflowFlesh))
-struct DATAFLOWNODES_API FFloatOverrideDataflowNode : public FDataflowNode
+struct FFloatOverrideDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FFloatOverrideDataflowNode, "FloatOverride", "Dataflow", "")
@@ -30,7 +32,7 @@ public:
 		RegisterOutputConnection(&ValueOut);
 	}
 
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 
@@ -39,3 +41,4 @@ namespace UE::Dataflow
 	void RegisterContextOverridesNodes();
 }
 
+#undef UE_API

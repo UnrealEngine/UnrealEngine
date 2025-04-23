@@ -6,6 +6,8 @@
 #include "Misc/Guid.h"
 #include "Templates/Function.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	namespace Frontend
@@ -15,7 +17,7 @@ namespace Metasound
 		class IOutputController;
 		class INodeController;
 
-		class METASOUNDFRONTEND_API FGraphLinter
+		class FGraphLinter
 		{
 		public:
 			using FDepthFirstVisitFunction = TFunctionRef<TSet<FGuid> (const INodeController&)>;
@@ -23,19 +25,21 @@ namespace Metasound
 			/** Returns true if connecting thing input and output controllers will cause
 			 * a loop in the graph. Returns false otherwise. 
 			 */
-			static bool DoesConnectionCauseLoop(const IInputController& InInputController, const IOutputController& InOutputController);
+			static UE_API bool DoesConnectionCauseLoop(const IInputController& InInputController, const IOutputController& InOutputController);
 
 			/** Returns true if the FromNode can reach the ToNode by traversing the graph 
 			 * in the forward direction. */
-			static bool IsReachableDownstream(const INodeController& InFromNode, const INodeController& InToNode);
+			static UE_API bool IsReachableDownstream(const INodeController& InFromNode, const INodeController& InToNode);
 
 			/** Returns true if the FromNode can reach the ToNode by traversing the graph backwards
 			 * (aka by traversing the transpose graph).
 			 */
-			static bool IsReachableUpstream(const INodeController& InFromNode, const INodeController& InToNode);
+			static UE_API bool IsReachableUpstream(const INodeController& InFromNode, const INodeController& InToNode);
 
 			/** Visits nodes using depth first traversals. */
-			static void DepthFirstTraversal(const INodeController& Node, FDepthFirstVisitFunction Visit);
+			static UE_API void DepthFirstTraversal(const INodeController& Node, FDepthFirstVisitFunction Visit);
 		};
 	}
 }
+
+#undef UE_API

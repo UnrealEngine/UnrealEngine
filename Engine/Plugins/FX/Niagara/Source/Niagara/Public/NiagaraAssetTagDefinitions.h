@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "NiagaraAssetTagDefinitions.generated.h"
 
+#define UE_API NIAGARA_API
+
 UENUM(meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor=true))
 enum class ENiagaraAssetLibraryAssetTypes : uint8
 {
@@ -87,16 +89,16 @@ inline uint32 GetTypeHash(const FNiagaraAssetTagDefinition& AssetTagDefinition)
 
 /** A Tag Definition Reference stores the guid of a Tag Definition. This is what assets should be storing. */
 USTRUCT()
-struct NIAGARA_API FNiagaraAssetTagDefinitionReference
+struct FNiagaraAssetTagDefinitionReference
 {
 	GENERATED_BODY()
 
 public:
 	FNiagaraAssetTagDefinitionReference() = default;
-	FNiagaraAssetTagDefinitionReference(const FNiagaraAssetTagDefinition& InTagDefinition);
+	UE_API FNiagaraAssetTagDefinitionReference(const FNiagaraAssetTagDefinition& InTagDefinition);
 	
-	FString GetGuidAsString() const;
-	void AddTagToAssetRegistryTags(FAssetRegistryTagsContext& Context) const;
+	UE_API FString GetGuidAsString() const;
+	UE_API void AddTagToAssetRegistryTags(FAssetRegistryTagsContext& Context) const;
 	
 	void SetTagDefinitionReference(const FNiagaraAssetTagDefinition& InTagDefinition) { SetTagDefinitionReferenceGuid(InTagDefinition.TagGuid); }
 	void SetTagDefinitionReferenceGuid(const FGuid& InTagDefinitionGuid) { AssetTagDefinitionGuid = InTagDefinitionGuid; }
@@ -117,20 +119,20 @@ private:
  *
  * You can modify asset tags in the content browser by right-clicking on a Niagara asset, then use the "Manage Tags" submenu to add or remove them.
  */
-UCLASS()
-class NIAGARA_API UNiagaraAssetTagDefinitions : public UObject
+UCLASS(MinimalAPI)
+class UNiagaraAssetTagDefinitions : public UObject
 {
 	GENERATED_BODY()
 public:	
 	const TArray<FNiagaraAssetTagDefinition>& GetAssetTagDefinitions() const { return TagDefinitions; }
 
-	FText GetDisplayName() const;
+	UE_API FText GetDisplayName() const;
 	
-	FText GetDescription() const;
+	UE_API FText GetDescription() const;
 
 	bool DisplayTagsAsFlatList() const { return bDisplayTagsAsFlatList; }
 	
-	bool DoesAssetDataContainAnyTag(const FAssetData& AssetData) const;
+	UE_API bool DoesAssetDataContainAnyTag(const FAssetData& AssetData) const;
 
 	int32 GetSortOrder() const { return SortOrder; }
 private:
@@ -153,3 +155,5 @@ private:
 	UPROPERTY(EditAnywhere, Category="Properties")
 	int32 SortOrder = INDEX_NONE;
 };
+
+#undef UE_API

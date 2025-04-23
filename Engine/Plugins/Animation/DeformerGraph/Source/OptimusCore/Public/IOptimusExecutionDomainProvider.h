@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,8 +8,8 @@
 
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusExecutionDomainProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusExecutionDomainProvider :
 	public UInterface
 {
 	GENERATED_BODY()

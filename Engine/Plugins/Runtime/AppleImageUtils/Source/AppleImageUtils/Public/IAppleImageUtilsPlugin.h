@@ -19,7 +19,7 @@ class UTexture2D;
 /**
  * Interface to access the async compression request
  */
-class APPLEIMAGEUTILS_API IAppleImageUtilsConversionTask
+class IAppleImageUtilsConversionTask
 {
 public:
 	/** @return whether the task succeeded or not */
@@ -39,7 +39,7 @@ public:
 /**
  * Base class for implementing IAppleImageUtilsCompressionTasks
  */
-class APPLEIMAGEUTILS_API FAppleImageUtilsConversionTaskBase :
+class FAppleImageUtilsConversionTaskBase :
 	public IAppleImageUtilsConversionTask
 {
 protected:
@@ -61,7 +61,7 @@ protected:
 	FString Error;
 };
 
-class APPLEIMAGEUTILS_API IAppleImageUtilsPlugin :
+class IAppleImageUtilsPlugin :
 	public IModuleInterface
 {
 public:

@@ -8,6 +8,8 @@
 #include "StateTreeNodeRef.h"
 #include "StateTreeTaskBlueprintBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 
 DECLARE_DYNAMIC_DELEGATE(FStateTreeDynamicDelegate);
@@ -15,12 +17,12 @@ DECLARE_DYNAMIC_DELEGATE(FStateTreeDynamicDelegate);
 /*
  * Base class for Blueprint based Tasks.
  */
-UCLASS(Abstract, Blueprintable)
-class STATETREEMODULE_API UStateTreeTaskBlueprintBase : public UStateTreeNodeBlueprintBase
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class UStateTreeTaskBlueprintBase : public UStateTreeNodeBlueprintBase
 {
 	GENERATED_BODY()
 public:
-	UStateTreeTaskBlueprintBase(const FObjectInitializer& ObjectInitializer);
+	UE_API UStateTreeTaskBlueprintBase(const FObjectInitializer& ObjectInitializer);
 
 	/**
 	 * Called when a new state is entered and task is part of active states.
@@ -32,14 +34,14 @@ public:
 	 * @param Transition Describes the states involved in the transition
 	 */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "EnterState"))
-	void ReceiveLatentEnterState(const FStateTreeTransitionResult& Transition);
+	UE_API void ReceiveLatentEnterState(const FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Called when a current state is exited and task is part of active states.
 	 * @param Transition Describes the states involved in the transition
 	 */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "ExitState"))
-	void ReceiveExitState(const FStateTreeTransitionResult& Transition);
+	UE_API void ReceiveExitState(const FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Called right after a state has been completed, but before new state has been selected. StateCompleted is called in reverse order to allow to propagate state to other Tasks that
@@ -48,7 +50,7 @@ public:
 	 * @param CompletedActiveStates Active states at the time of completion.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "StateCompleted"))
-	void ReceiveStateCompleted(const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates CompletedActiveStates);
+	UE_API void ReceiveStateCompleted(const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates CompletedActiveStates);
 
 	/**
 	 * Called during state tree tick when the task is on active state.
@@ -62,31 +64,31 @@ public:
 	 * @param DeltaTime Time since last StateTree tick.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Tick"))
-	void ReceiveLatentTick(const float DeltaTime);
+	UE_API void ReceiveLatentTick(const float DeltaTime);
 
 	UE_DEPRECATED(all, "Use the new EnterState event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running.")
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "EnterState (Deprecated)", DeprecatedFunction, DeprecationMessage="Use the new EnterState event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running."))
-	EStateTreeRunStatus ReceiveEnterState(const FStateTreeTransitionResult& Transition);
+	UE_API EStateTreeRunStatus ReceiveEnterState(const FStateTreeTransitionResult& Transition);
 
 	UE_DEPRECATED(all, "Use the new Tick event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running.")
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Tick (Deprecated)", DeprecatedFunction, DeprecationMessage="Use the new Tick event without without return value instead. Task status is now controlled via FinishTask node, instead of a return value. Default status is running."))
-	EStateTreeRunStatus ReceiveTick(const float DeltaTime);
+	UE_API EStateTreeRunStatus ReceiveTick(const float DeltaTime);
 
 protected:
 
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
+	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition);
 
-	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates);
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime);
+	UE_API virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates);
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime);
 
 	/** Finish the task and sets it's status. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true", DisplayName = "Finish Task"))
-	void FinishTask(const bool bSucceeded = true);
+	UE_API void FinishTask(const bool bSucceeded = true);
 
 	/** Broadcasts the dispatcher. It will triggers bound callback (bound with BindDelegate) and bound transitions. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree")
-	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
+	UE_API void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
 
 	/**
 	 * Registers the callback to the listener.
@@ -94,11 +96,11 @@ protected:
 	 * The listener is bound to a dispatcher in the editor.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree")
-	void BindDelegate(const FStateTreeDelegateListener& Listener, const FStateTreeDynamicDelegate& Delegate);
+	UE_API void BindDelegate(const FStateTreeDelegateListener& Listener, const FStateTreeDynamicDelegate& Delegate);
 	
 	/** Unregisters the callback bound to the listener. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree")
-	void UnbindDelegate(const FStateTreeDelegateListener& Listener);
+	UE_API void UnbindDelegate(const FStateTreeDelegateListener& Listener);
 
 	/** Cached task while the node is active for async execution. */
 	mutable FStateTreeWeakTaskRef WeakTaskRef;
@@ -149,21 +151,21 @@ protected:
  * Wrapper for Blueprint based Tasks.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeBlueprintTaskWrapper : public FStateTreeTaskBase
+struct FStateTreeBlueprintTaskWrapper : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 
 	virtual const UStruct* GetInstanceDataType() const override { return TaskClass; };
-	virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) override;
-	virtual bool Link(FStateTreeLinker& Linker) override;
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) override;
+	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void StateCompleted(FStateTreeExecutionContext& Context, const EStateTreeRunStatus CompletionStatus, const FStateTreeActiveStates& CompletedActiveStates) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
-	virtual FName GetIconName() const override;
-	virtual FColor GetIconColor() const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FName GetIconName() const override;
+	UE_API virtual FColor GetIconColor() const override;
 #endif	
 
 	UPROPERTY()
@@ -172,3 +174,5 @@ struct STATETREEMODULE_API FStateTreeBlueprintTaskWrapper : public FStateTreeTas
 	UPROPERTY()
 	uint8 TaskFlags = 0;
 };
+
+#undef UE_API

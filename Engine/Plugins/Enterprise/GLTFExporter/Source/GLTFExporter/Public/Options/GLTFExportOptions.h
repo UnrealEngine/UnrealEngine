@@ -6,6 +6,8 @@
 #include "UserData/GLTFMaterialUserData.h"
 #include "GLTFExportOptions.generated.h"
 
+#define UE_API GLTFEXPORTER_API
+
 UENUM(BlueprintType)
 enum class EGLTFTextureImageFormat : uint8
 {
@@ -28,8 +30,8 @@ enum class EGLTFMaterialVariantMode : uint8
 	UseMeshData,
 };
 
-UCLASS(BlueprintType, Config=EditorPerProjectUserSettings, HideCategories=(DebugProperty))
-class GLTFEXPORTER_API UGLTFExportOptions : public UObject
+UCLASS(MinimalAPI, BlueprintType, Config=EditorPerProjectUserSettings, HideCategories=(DebugProperty))
+class UGLTFExportOptions : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -172,5 +174,7 @@ class GLTFEXPORTER_API UGLTFExportOptions : public UObject
 	EGLTFMaterialVariantMode ExportMaterialVariants;
 
 	UFUNCTION(BlueprintCallable, Category = General)
-	void ResetToDefault();
+	UE_API void ResetToDefault();
 };
+
+#undef UE_API

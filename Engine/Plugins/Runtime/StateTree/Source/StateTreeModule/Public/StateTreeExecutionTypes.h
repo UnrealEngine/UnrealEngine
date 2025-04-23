@@ -11,6 +11,8 @@
 
 #include "StateTreeExecutionTypes.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 class UStateTree;
 struct FStateTreeInstanceStorage;
@@ -113,7 +115,7 @@ enum class EStateTreeConditionEvaluationMode : uint8
  * Note: Use the templated version below. 
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeExternalDataHandle
+struct FStateTreeExternalDataHandle
 {
 	GENERATED_BODY()
 
@@ -123,7 +125,7 @@ struct STATETREEMODULE_API FStateTreeExternalDataHandle
 	FStateTreeExternalDataHandle(FStateTreeExternalDataHandle&& Other) = default;
 	FStateTreeExternalDataHandle& operator=(FStateTreeExternalDataHandle const& Other) = default;
 	FStateTreeExternalDataHandle& operator=(FStateTreeExternalDataHandle&& Other) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	static const FStateTreeExternalDataHandle Invalid;
 	
@@ -171,7 +173,7 @@ struct TStateTreeExternalDataHandle : FStateTreeExternalDataHandle
  * The code that handles StateTree ticking is responsible for passing in the actually data, see FStateTreeExecutionContext.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeExternalDataDesc
+struct FStateTreeExternalDataDesc
 {
 	GENERATED_BODY()
 
@@ -240,7 +242,7 @@ struct STATETREEMODULE_API FStateTreeExternalDataDesc
 
 /** Transition request */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeTransitionRequest
+struct FStateTreeTransitionRequest
 {
 	GENERATED_BODY()
 
@@ -309,7 +311,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  * Describes an array of active states in a State Tree.
  */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeActiveStates
+struct FStateTreeActiveStates
 {
 	GENERATED_BODY()
 
@@ -565,7 +567,7 @@ enum class EStateTreeTransitionSourceType : uint8
  * Describes the origin of an applied transition.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeTransitionSource
+struct FStateTreeTransitionSource
 {
 	GENERATED_BODY()
 
@@ -589,7 +591,7 @@ struct STATETREEMODULE_API FStateTreeTransitionSource
 	{
 	}
 
-	explicit FStateTreeTransitionSource(const UStateTree* StateTree, const EStateTreeTransitionSourceType SourceType, const FStateTreeIndex16 TransitionIndex, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority);
+	UE_API explicit FStateTreeTransitionSource(const UStateTree* StateTree, const EStateTreeTransitionSourceType SourceType, const FStateTreeIndex16 TransitionIndex, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority);
 
 	explicit FStateTreeTransitionSource(const UStateTree* StateTree, const FStateTreeIndex16 TransitionIndex, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority)
 	: FStateTreeTransitionSource(StateTree, EStateTreeTransitionSourceType::Asset, TransitionIndex, TargetState, Priority)
@@ -624,7 +626,7 @@ struct STATETREEMODULE_API FStateTreeTransitionSource
 
 
 #if WITH_STATETREE_TRACE
-struct STATETREEMODULE_API FStateTreeInstanceDebugId
+struct FStateTreeInstanceDebugId
 {
 	FStateTreeInstanceDebugId() = default;
 	FStateTreeInstanceDebugId(const uint32 InstanceId, const uint32 SerialNumber)
@@ -656,7 +658,7 @@ struct STATETREEMODULE_API FStateTreeInstanceDebugId
 		return FString::Printf(TEXT("0x%x | %d"), InstanceDebugId.Id, InstanceDebugId.SerialNumber);
 	}
 
-	static const FStateTreeInstanceDebugId Invalid;
+	static UE_API const FStateTreeInstanceDebugId Invalid;
 	
 	uint32 Id = INDEX_NONE;
 	uint32 SerialNumber = INDEX_NONE;
@@ -665,7 +667,7 @@ struct STATETREEMODULE_API FStateTreeInstanceDebugId
 
 /** Describes current state of a delayed transition. */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeTransitionDelayedState
+struct FStateTreeTransitionDelayedState
 {
 	GENERATED_BODY()
 
@@ -744,7 +746,7 @@ FFinishedTask
  * Information on how a state tree should tick next.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeScheduledTick
+struct FStateTreeScheduledTick
 {
 	GENERATED_BODY()
 
@@ -755,25 +757,25 @@ public:
 	bool operator!=(const FStateTreeScheduledTick&) const = default;
 
 	/** Make a scheduled tick that returns Sleep. */
-	static FStateTreeScheduledTick MakeSleep();
+	static UE_API FStateTreeScheduledTick MakeSleep();
 	/** Make a scheduled tick that returns EveryFrame. */
-	static FStateTreeScheduledTick MakeEveryFrames();
+	static UE_API FStateTreeScheduledTick MakeEveryFrames();
 	/** Make a scheduled tick that returns NextFrame. */
-	static FStateTreeScheduledTick MakeNextFrame();
+	static UE_API FStateTreeScheduledTick MakeNextFrame();
 	/** Make a scheduled tick that returns a tick rate. The value needs to be greater than zero. */
-	static FStateTreeScheduledTick MakeCustomTickRate(float DeltaTime);
+	static UE_API FStateTreeScheduledTick MakeCustomTickRate(float DeltaTime);
 
 public:
 	/** @return true if it doesn't need to tick until an event/delegate/transition/... occurs. */
-	bool ShouldSleep() const;
+	UE_API bool ShouldSleep() const;
 	/** @return true if it the needs to tick every frame. */
-	bool ShouldTickEveryFrames() const;
+	UE_API bool ShouldTickEveryFrames() const;
 	/** @return true if it usually doesn't need to tick but it needs to tick once next frame. */
-	bool ShouldTickOnceNextFrame() const;
+	UE_API bool ShouldTickOnceNextFrame() const;
 	/** @return true if it has a custom tick rate. */
-	bool HasCustomTickRate() const;
+	UE_API bool HasCustomTickRate() const;
 	/** @return the delay in seconds between ticks. */
-	float GetTickRate() const;
+	UE_API float GetTickRate() const;
 
 private:
 	FStateTreeScheduledTick(float DeltaTime)
@@ -819,7 +821,7 @@ private:
 /** Describes added delegate listeners. */
 struct FStateTreeDelegateActiveListeners
 {
-	STATETREEMODULE_API FStateTreeDelegateActiveListeners() = default;
+	FStateTreeDelegateActiveListeners() = default;
 	STATETREEMODULE_API ~FStateTreeDelegateActiveListeners();
 
 	/** Adds a delegate bound in the editor to the list. Safe to be called during broadcasting.*/
@@ -865,13 +867,13 @@ private:
 
 /** Describes an active branch of a State Tree. */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeExecutionFrame
+struct FStateTreeExecutionFrame
 {
 	GENERATED_BODY()
 
 	FStateTreeExecutionFrame() = default;
 	UE_DEPRECATED(5.6, "The recorded frame doesn't have all the needed information to properly form an FStateTreeExecutionFrame.")
-	FStateTreeExecutionFrame(const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame);
+	UE_API FStateTreeExecutionFrame(const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame);
 
 	//@todo Refactor IsSameFrame to use FrameID
 	bool IsSameFrame(const FStateTreeExecutionFrame& OtherFrame) const
@@ -928,7 +930,7 @@ struct STATETREEMODULE_API FStateTreeExecutionFrame
 
 /** Describes the execution state of the current State Tree instance. */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeExecutionState
+struct FStateTreeExecutionState
 {
 	GENERATED_BODY()
 
@@ -947,7 +949,7 @@ public:
 	}
 
 	/** @return the unique path of all the active states of all the active execution frames. */
-	UE::StateTree::FActiveStatePath GetActiveStatePath() const;
+	UE_API UE::StateTree::FActiveStatePath GetActiveStatePath() const;
 
 	UE_DEPRECATED(5.5, "Use FindAndRemoveExpiredDelayedTransitions() instead or search through DelayedTransitions directly.")
 	FStateTreeTransitionDelayedState* FindDelayedTransition(const UStateTree* OwnerStateTree, const FStateTreeIndex16 TransitionIndex) { return nullptr; }
@@ -972,13 +974,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** @return the active frame that matches the unique frame ID. */
-	const FStateTreeExecutionFrame* FindActiveFrame(UE::StateTree::FActiveFrameID FrameID) const;
+	UE_API const FStateTreeExecutionFrame* FindActiveFrame(UE::StateTree::FActiveFrameID FrameID) const;
 
 	/** @return the active frame that matches the unique frame ID. */
-	FStateTreeExecutionFrame* FindActiveFrame(UE::StateTree::FActiveFrameID FrameID);
+	UE_API FStateTreeExecutionFrame* FindActiveFrame(UE::StateTree::FActiveFrameID FrameID);
 
 	/** @return the active frame index that matches the unique frame ID. */
-	int32 IndexOfActiveFrame(UE::StateTree::FActiveFrameID FrameID) const;
+	UE_API int32 IndexOfActiveFrame(UE::StateTree::FActiveFrameID FrameID) const;
 
 	/** @return whether it contains any shcedule tick requests. */
 	bool HasScheduledTickRequests() const
@@ -993,16 +995,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Adds a scheduled tick request. */
-	UE::StateTree::FScheduledTickHandle AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick);
+	UE_API UE::StateTree::FScheduledTickHandle AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick);
 
 	/** Updates the scheduled tick of a previous request. */
-	bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick);
+	UE_API bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick);
 
 	/** Removes a request. */
-	bool RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
+	UE_API bool RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
 
 private:
-	void CacheScheduledTickRequest();
+	UE_API void CacheScheduledTickRequest();
 
 public:
 	/** Currently active frames (and states) */
@@ -1112,7 +1114,7 @@ struct FStateTreeFrameStateSelectionEvents
  * in which case the children will be visited until a leaf state is found, which will be the next state.
  */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeTransitionResult
+struct FStateTreeTransitionResult
 {
 	GENERATED_BODY()
 
@@ -1125,7 +1127,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeTransitionResult to crate a new transition.")
-	FStateTreeTransitionResult(const FRecordedStateTreeTransitionResult& RecordedTransition);
+	UE_API FStateTreeTransitionResult(const FRecordedStateTreeTransitionResult& RecordedTransition);
 
 	void Reset()
 	{
@@ -1200,13 +1202,13 @@ enum class EStateTreeRecordTransitions : uint8
 * Held in FRecordedStateTreeTransitionResult for its NextActiveFrames.
 */
 USTRUCT()
-struct STATETREEMODULE_API FRecordedStateTreeExecutionFrame
+struct FRecordedStateTreeExecutionFrame
 {
 	GENERATED_BODY()
 
 	FRecordedStateTreeExecutionFrame() = default;
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeRecordedTransitionResult to create a new recorded transition.")
-	FRecordedStateTreeExecutionFrame(const FStateTreeExecutionFrame& ExecutionFrame);
+	UE_API FRecordedStateTreeExecutionFrame(const FStateTreeExecutionFrame& ExecutionFrame);
 
 	/** The State Tree used for ticking this frame. */
 	UPROPERTY()
@@ -1234,13 +1236,13 @@ struct STATETREEMODULE_API FRecordedStateTreeExecutionFrame
  * to clients to keep our state tree in sync.
  */
 USTRUCT()
-struct STATETREEMODULE_API FRecordedStateTreeTransitionResult
+struct FRecordedStateTreeTransitionResult
 {
 	GENERATED_BODY()
 
 	FRecordedStateTreeTransitionResult() = default;
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeRecordedTransitionResult to create a new recorded transition.")
-	FRecordedStateTreeTransitionResult(const FStateTreeTransitionResult& Transition);
+	UE_API FRecordedStateTreeTransitionResult(const FStateTreeTransitionResult& Transition);
 
    	/** States selected as result of the transition. */
 	UPROPERTY()
@@ -1270,3 +1272,5 @@ struct STATETREEMODULE_API FRecordedStateTreeTransitionResult
 	UPROPERTY()
 	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
 };
+
+#undef UE_API

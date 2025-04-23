@@ -3,25 +3,29 @@
 
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound::Frontend
 {
-	class METASOUNDFRONTEND_API FAudioAnalyzerNodeTemplate : public FNodeTemplateBase
+	class FAudioAnalyzerNodeTemplate : public FNodeTemplateBase
 	{
 	public:
-		static const FMetasoundFrontendClassName ClassName;
-		static const FMetasoundFrontendVersionNumber VersionNumber;
+		static UE_API const FMetasoundFrontendClassName ClassName;
+		static UE_API const FMetasoundFrontendVersionNumber VersionNumber;
 
-		virtual FMetasoundFrontendNodeInterface GenerateNodeInterface(FNodeTemplateGenerateInterfaceParams InParams) const override;
-		virtual const FMetasoundFrontendClassName& GetClassName() const override;
-		virtual TUniquePtr<INodeTemplateTransform> GenerateNodeTransform() const override;
-		virtual const FMetasoundFrontendClass& GetFrontendClass() const override;
-		virtual EMetasoundFrontendVertexAccessType GetNodeInputAccessType(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, const FGuid& InVertexID) const override;
-		virtual EMetasoundFrontendVertexAccessType GetNodeOutputAccessType(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, const FGuid& InVertexID) const override;
-		virtual const FMetasoundFrontendVersionNumber& GetVersionNumber() const override;
-		virtual bool IsInputAccessTypeDynamic() const override;
-		virtual bool IsInputConnectionUserModifiable() const override;
-		virtual bool IsOutputAccessTypeDynamic() const override;
-		virtual bool IsOutputConnectionUserModifiable() const override;
-		virtual bool IsValidNodeInterface(const FMetasoundFrontendNodeInterface& InNodeInterface) const override;
+		UE_API virtual FMetasoundFrontendNodeInterface GenerateNodeInterface(FNodeTemplateGenerateInterfaceParams InParams) const override;
+		UE_API virtual const FMetasoundFrontendClassName& GetClassName() const override;
+		UE_API virtual TUniquePtr<INodeTemplateTransform> GenerateNodeTransform() const override;
+		UE_API virtual const FMetasoundFrontendClass& GetFrontendClass() const override;
+		UE_API virtual EMetasoundFrontendVertexAccessType GetNodeInputAccessType(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, const FGuid& InVertexID) const override;
+		UE_API virtual EMetasoundFrontendVertexAccessType GetNodeOutputAccessType(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, const FGuid& InVertexID) const override;
+		UE_API virtual const FMetasoundFrontendVersionNumber& GetVersionNumber() const override;
+		UE_API virtual bool IsInputAccessTypeDynamic() const override;
+		UE_API virtual bool IsInputConnectionUserModifiable() const override;
+		UE_API virtual bool IsOutputAccessTypeDynamic() const override;
+		UE_API virtual bool IsOutputConnectionUserModifiable() const override;
+		UE_API virtual bool IsValidNodeInterface(const FMetasoundFrontendNodeInterface& InNodeInterface) const override;
 	};
 } // namespace Metasound::Frontend
+
+#undef UE_API

@@ -4,18 +4,20 @@
 
 #include "Styling/SlateStyle.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 /**
  * Slate style set that defines all the styles for audio widgets
  */
-class AUDIOWIDGETS_API FAudioWidgetsStyle
+class FAudioWidgetsStyle
 	: public FSlateStyleSet
 
 {
 public:
-	static FName StyleName;
+	static UE_API FName StyleName;
 
 	/** Access the singleton instance for this style set */
-	static FAudioWidgetsStyle& Get();
+	static UE_API FAudioWidgetsStyle& Get();
 
 private:
 	void SetResources();
@@ -23,3 +25,5 @@ private:
 	FAudioWidgetsStyle();
 	~FAudioWidgetsStyle();
 };
+
+#undef UE_API

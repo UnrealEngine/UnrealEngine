@@ -8,6 +8,8 @@
 
 #include "DatasmithCineCameraComponentTemplate.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 struct FCameraFilmbackSettings;
 struct FCameraFocusSettings;
 struct FCameraLensSettings;
@@ -58,7 +60,7 @@ struct FDatasmithCameraFocusSettingsTemplate
 };
 
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithPostProcessSettingsTemplate
+struct FDatasmithPostProcessSettingsTemplate
 {
 	GENERATED_BODY()
 
@@ -106,15 +108,15 @@ public:
 	float DepthOfFieldFstop = 0.0f;
 
 public:
-	FDatasmithPostProcessSettingsTemplate();
+	UE_API FDatasmithPostProcessSettingsTemplate();
 
-	void Apply( struct FPostProcessSettings* Destination, const FDatasmithPostProcessSettingsTemplate* PreviousTemplate );
-	void Load( const FPostProcessSettings& Source );
-	bool Equals( const FDatasmithPostProcessSettingsTemplate& Other ) const;
+	UE_API void Apply( struct FPostProcessSettings* Destination, const FDatasmithPostProcessSettingsTemplate* PreviousTemplate );
+	UE_API void Load( const FPostProcessSettings& Source );
+	UE_API bool Equals( const FDatasmithPostProcessSettingsTemplate& Other ) const;
 };
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithCineCameraComponentTemplate : public UDatasmithObjectTemplate
+UCLASS(MinimalAPI)
+class UDatasmithCineCameraComponentTemplate : public UDatasmithObjectTemplate
 {
 	GENERATED_BODY()
 
@@ -137,7 +139,9 @@ public:
 	UPROPERTY()
 	FDatasmithPostProcessSettingsTemplate PostProcessSettings;
 
-	virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
-	virtual void Load( const UObject* Source ) override;
-	virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
+	UE_API virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
+	UE_API virtual void Load( const UObject* Source ) override;
+	UE_API virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
 };
+
+#undef UE_API

@@ -4,6 +4,8 @@
 #include "UObject/NameTypes.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	// Forward Declarations
@@ -14,12 +16,12 @@ namespace Metasound
 		// Forward Declarations
 		class IVertexAnalyzerFactory;
 
-		class METASOUNDFRONTEND_API IVertexAnalyzerRegistry
+		class IVertexAnalyzerRegistry
 		{
 		public:
 			virtual ~IVertexAnalyzerRegistry() = default;
 			
-			static IVertexAnalyzerRegistry& Get();
+			static UE_API IVertexAnalyzerRegistry& Get();
 
 			virtual const IVertexAnalyzerFactory* FindAnalyzerFactory(FName InAnalyzerName) const = 0;
 			virtual void RegisterAnalyzerFactory(FName AnalyzerName, TUniquePtr<IVertexAnalyzerFactory>&& Factory) = 0;
@@ -34,3 +36,5 @@ namespace Metasound
 		ANALYZER_CLASS::GetAnalyzerName(), \
 		MakeUnique<ANALYZER_CLASS::FFactory>()); \
 	}
+
+#undef UE_API

@@ -5,11 +5,13 @@
 #include "Interfaces/VoiceInterface.h"
 #include "VoicePacketImpl.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 /**
  * The generic implementation of the voice interface 
  */
 
-class ONLINESUBSYSTEMUTILS_API FOnlineVoiceImpl : public IOnlineVoice {
+class FOnlineVoiceImpl : public IOnlineVoice {
 protected:
 	/** Reference to the main online subsystem */
 	class IOnlineSubsystem* OnlineSubsystem;
@@ -48,7 +50,7 @@ protected:
 	 *
 	 * @return pointer to the remote talker or NULL if not found
 	 */
-	virtual struct FRemoteTalker* FindRemoteTalker(const FUniqueNetId& UniqueId);
+	UE_API virtual struct FRemoteTalker* FindRemoteTalker(const FUniqueNetId& UniqueId);
 
 	/**
 	 * Is a given id presently muted (either by system mute or game server)
@@ -57,7 +59,7 @@ protected:
 	 *
 	 * @return true if the net id is muted at all, false otherwise
 	 */
-	virtual bool IsLocallyMuted(const FUniqueNetId& UniqueId) const;
+	UE_API virtual bool IsLocallyMuted(const FUniqueNetId& UniqueId) const;
 
 	/**
 	 * Does a given id exist in the system wide mute list
@@ -66,7 +68,7 @@ protected:
 	 *
 	 * @return true if the net id is on the system wide mute list, false otherwise
 	 */
-	virtual bool IsSystemWideMuted(const FUniqueNetId& UniqueId) const;
+	UE_API virtual bool IsSystemWideMuted(const FUniqueNetId& UniqueId) const;
 
 PACKAGE_SCOPE:
 
@@ -81,32 +83,32 @@ PACKAGE_SCOPE:
 	{};
 
 	// IOnlineVoice
-	virtual bool Init() override;
-	virtual void ProcessMuteChangeNotification() override;
+	UE_API virtual bool Init() override;
+	UE_API virtual void ProcessMuteChangeNotification() override;
 
-	virtual IVoiceEnginePtr CreateVoiceEngine() override;
+	UE_API virtual IVoiceEnginePtr CreateVoiceEngine() override;
 
 	/**
 	 * Cleanup voice interface
 	 */
-	virtual void Shutdown();
+	UE_API virtual void Shutdown();
 
 	/**
 	 * Processes any talking delegates that need to be fired off
 	 *
 	 * @param DeltaTime the amount of time that has elapsed since the last tick
 	 */
-	virtual void ProcessTalkingDelegates(float DeltaTime);
+	UE_API virtual void ProcessTalkingDelegates(float DeltaTime);
 
 	/**
 	 * Reads any data that is currently queued
 	 */
-	virtual void ProcessLocalVoicePackets();
+	UE_API virtual void ProcessLocalVoicePackets();
 
 	/**
 	 * Submits network packets to audio system for playback
 	 */
-	virtual void ProcessRemoteVoicePackets();
+	UE_API virtual void ProcessRemoteVoicePackets();
 
 	/**
 	 * Figures out which remote talkers need to be muted for a given local talker
@@ -114,45 +116,47 @@ PACKAGE_SCOPE:
 	 * @param TalkerIndex the talker that needs the mute list checked for
 	 * @param PlayerController the player controller associated with this talker
 	 */
-	virtual void UpdateMuteListForLocalTalker(int32 TalkerIndex);
+	UE_API virtual void UpdateMuteListForLocalTalker(int32 TalkerIndex);
 
 public:
 
 	/** Constructor */
-	FOnlineVoiceImpl(class IOnlineSubsystem* InOnlineSubsystem);
+	UE_API FOnlineVoiceImpl(class IOnlineSubsystem* InOnlineSubsystem);
 
 	/** Virtual destructor to force proper child cleanup */
-	virtual ~FOnlineVoiceImpl();
+	UE_API virtual ~FOnlineVoiceImpl();
 
 	// IOnlineVoice
-	virtual void StartNetworkedVoice(uint8 LocalUserNum) override;
-	virtual void StopNetworkedVoice(uint8 LocalUserNum) override;
-    virtual bool RegisterLocalTalker(uint32 LocalUserNum) override;
-	virtual void RegisterLocalTalkers() override;
-    virtual bool UnregisterLocalTalker(uint32 LocalUserNum) override;
-	virtual void UnregisterLocalTalkers() override;
-    virtual bool RegisterRemoteTalker(const FUniqueNetId& UniqueId) override;
-    virtual bool UnregisterRemoteTalker(const FUniqueNetId& UniqueId) override;
-	virtual void RemoveAllRemoteTalkers() override;
-    virtual bool IsHeadsetPresent(uint32 LocalUserNum) override;
-    virtual bool IsLocalPlayerTalking(uint32 LocalUserNum) override;
-	virtual bool IsRemotePlayerTalking(const FUniqueNetId& UniqueId) override;
-	bool IsMuted(uint32 LocalUserNum, const FUniqueNetId& UniqueId) const override;
-	bool MuteRemoteTalker(uint8 LocalUserNum, const FUniqueNetId& PlayerId, bool bIsSystemWide) override;
-	bool UnmuteRemoteTalker(uint8 LocalUserNum, const FUniqueNetId& PlayerId, bool bIsSystemWide) override;
-	virtual TSharedPtr<class FVoicePacket> SerializeRemotePacket(FArchive& Ar) override;
-	virtual TSharedPtr<class FVoicePacket> GetLocalPacket(uint32 LocalUserNum) override;
+	UE_API virtual void StartNetworkedVoice(uint8 LocalUserNum) override;
+	UE_API virtual void StopNetworkedVoice(uint8 LocalUserNum) override;
+    UE_API virtual bool RegisterLocalTalker(uint32 LocalUserNum) override;
+	UE_API virtual void RegisterLocalTalkers() override;
+    UE_API virtual bool UnregisterLocalTalker(uint32 LocalUserNum) override;
+	UE_API virtual void UnregisterLocalTalkers() override;
+    UE_API virtual bool RegisterRemoteTalker(const FUniqueNetId& UniqueId) override;
+    UE_API virtual bool UnregisterRemoteTalker(const FUniqueNetId& UniqueId) override;
+	UE_API virtual void RemoveAllRemoteTalkers() override;
+    UE_API virtual bool IsHeadsetPresent(uint32 LocalUserNum) override;
+    UE_API virtual bool IsLocalPlayerTalking(uint32 LocalUserNum) override;
+	UE_API virtual bool IsRemotePlayerTalking(const FUniqueNetId& UniqueId) override;
+	UE_API bool IsMuted(uint32 LocalUserNum, const FUniqueNetId& UniqueId) const override;
+	UE_API bool MuteRemoteTalker(uint8 LocalUserNum, const FUniqueNetId& PlayerId, bool bIsSystemWide) override;
+	UE_API bool UnmuteRemoteTalker(uint8 LocalUserNum, const FUniqueNetId& PlayerId, bool bIsSystemWide) override;
+	UE_API virtual TSharedPtr<class FVoicePacket> SerializeRemotePacket(FArchive& Ar) override;
+	UE_API virtual TSharedPtr<class FVoicePacket> GetLocalPacket(uint32 LocalUserNum) override;
 	virtual int32 GetNumLocalTalkers() override { return LocalTalkers.Num(); };
-	virtual void ClearVoicePackets() override;
-	virtual void Tick(float DeltaTime) override;
-	virtual FString GetVoiceDebugState() const override;
-	virtual Audio::FPatchOutputStrongPtr GetMicrophoneOutput() override;
-	virtual Audio::FPatchOutputStrongPtr GetRemoteTalkerOutput() override;
-	virtual float GetAmplitudeOfRemoteTalker(const FUniqueNetId& PlayerId) override;
-	virtual bool PatchRemoteTalkerOutputToEndpoint(const FString& InDeviceName, bool bMuteInGameOutput = true) override;
-	virtual bool PatchLocalTalkerOutputToEndpoint(const FString& InDeviceName) override;
-	virtual void DisconnectAllEndpoints() override;
+	UE_API virtual void ClearVoicePackets() override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual FString GetVoiceDebugState() const override;
+	UE_API virtual Audio::FPatchOutputStrongPtr GetMicrophoneOutput() override;
+	UE_API virtual Audio::FPatchOutputStrongPtr GetRemoteTalkerOutput() override;
+	UE_API virtual float GetAmplitudeOfRemoteTalker(const FUniqueNetId& PlayerId) override;
+	UE_API virtual bool PatchRemoteTalkerOutputToEndpoint(const FString& InDeviceName, bool bMuteInGameOutput = true) override;
+	UE_API virtual bool PatchLocalTalkerOutputToEndpoint(const FString& InDeviceName) override;
+	UE_API virtual void DisconnectAllEndpoints() override;
 	//~IOnlineVoice
 };
 
 typedef TSharedPtr<FOnlineVoiceImpl, ESPMode::ThreadSafe> FOnlineVoiceImplPtr;
+
+#undef UE_API

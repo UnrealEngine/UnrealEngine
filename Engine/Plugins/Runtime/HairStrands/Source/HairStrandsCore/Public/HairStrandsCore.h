@@ -15,7 +15,7 @@ class UTexture2D;
 //typedef UTexture2D* (TCreateTextureHelper*)(FName Package, const FIntPoint& Resolution);
 typedef void (*TTextureAllocation)(UTexture2D* Out, const FIntPoint& Resolution, uint32 MipCount);
 
-struct HAIRSTRANDSCORE_API FHairAssetHelper
+struct FHairAssetHelper
 {
 	/* Generate a unique asset & package name */
 	typedef void (*TCreateFilename)(const FString& InAssetName, const FString& Suffix, FString& OutPackageName, FString& OutAssetName);

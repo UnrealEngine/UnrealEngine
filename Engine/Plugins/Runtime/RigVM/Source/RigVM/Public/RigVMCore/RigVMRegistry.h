@@ -21,6 +21,8 @@
 #include "UObject/ReflectedTypeAccessors.h"
 #include "UObject/GCObject.h"
 
+#define UE_API RIGVM_API
+
 class FProperty;
 class IPlugin;
 class UObject;
@@ -37,7 +39,7 @@ typedef FRigVMRegistry_RWLock FRigVMRegistry;
  * 
  * Inheriting from FGCObject to ensure that all type objects cannot be GCed
  */
-struct RIGVM_API FRigVMRegistry_NoLock : public FGCObject
+struct FRigVMRegistry_NoLock : public FGCObject
 {
 public:
 
@@ -49,28 +51,28 @@ public:
 	};
 
 	// Returns the singleton registry
-	static FRigVMRegistry_NoLock& Get(ELockType InLockType);
+	static UE_API FRigVMRegistry_NoLock& Get(ELockType InLockType);
 	static const FRigVMRegistry_NoLock& GetForRead() { return Get(LockType_Read); }
 	static FRigVMRegistry_NoLock& GetForWrite() { return Get(LockType_Write); }
 
 	DECLARE_MULTICAST_DELEGATE(FOnRigVMRegistryChanged);
 
-	virtual ~FRigVMRegistry_NoLock() override;
+	UE_API virtual ~FRigVMRegistry_NoLock() override;
 	
 	// FGCObject overrides
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override;
+	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual FString GetReferencerName() const override;
 	
 	// Registers a function given its name.
 	// The name will be the name of the struct and virtual method,
 	// for example "FMyStruct::MyVirtualMethod"
-	virtual void Register_NoLock(const TCHAR* InName, FRigVMFunctionPtr InFunctionPtr, UScriptStruct* InStruct = nullptr, const TArray<FRigVMFunctionArgument>& InArguments = TArray<FRigVMFunctionArgument>());
+	UE_API virtual void Register_NoLock(const TCHAR* InName, FRigVMFunctionPtr InFunctionPtr, UScriptStruct* InStruct = nullptr, const TArray<FRigVMFunctionArgument>& InArguments = TArray<FRigVMFunctionArgument>());
 
 	// Registers a dispatch factory given its struct.
-	virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct);
+	UE_API virtual const FRigVMDispatchFactory* RegisterFactory_NoLock(UScriptStruct* InFactoryStruct);
 
 	// Register a predicate contained in the input struct
-	virtual void RegisterPredicate_NoLock(UScriptStruct* InStruct, const TCHAR* InName, const TArray<FRigVMFunctionArgument>& InArguments);
+	UE_API virtual void RegisterPredicate_NoLock(UScriptStruct* InStruct, const TCHAR* InName, const TArray<FRigVMFunctionArgument>& InArguments);
 
 	// How to register an object's class when passed to RegisterObjectTypes
 	enum class ERegisterObjectOperation
@@ -83,51 +85,51 @@ public:
 	};
 
 	// Register a set of allowed object types
-	virtual void RegisterObjectTypes_NoLock(TConstArrayView<TPair<UClass*, ERegisterObjectOperation>> InClasses);
+	UE_API virtual void RegisterObjectTypes_NoLock(TConstArrayView<TPair<UClass*, ERegisterObjectOperation>> InClasses);
 
 	// Register a set of allowed struct types
-	virtual void RegisterStructTypes_NoLock(TConstArrayView<UScriptStruct*> InStructs);
+	UE_API virtual void RegisterStructTypes_NoLock(TConstArrayView<UScriptStruct*> InStructs);
 
 	// Refreshes the list and finds the function pointers
 	// based on the names.
-	virtual void RefreshEngineTypes_NoLock();
+	UE_API virtual void RefreshEngineTypes_NoLock();
 
 	// Refreshes the registered functions and dispatches.
-	virtual bool RefreshFunctionsAndDispatches_NoLock();
+	UE_API virtual bool RefreshFunctionsAndDispatches_NoLock();
 
 	// Refreshes the list and finds the function pointers
 	// based on the names.
-	virtual void RefreshEngineTypesIfRequired_NoLock();
+	UE_API virtual void RefreshEngineTypesIfRequired_NoLock();
 	
 	// Update the registry when types are renamed
-	virtual void OnAssetRenamed_NoLock(const FAssetData& InAssetData, const FString& InOldObjectPath);
+	UE_API virtual void OnAssetRenamed_NoLock(const FAssetData& InAssetData, const FString& InOldObjectPath);
 	
 	// Update the registry when old types are removed
-	virtual bool OnAssetRemoved_NoLock(const FAssetData& InAssetData);
+	UE_API virtual bool OnAssetRemoved_NoLock(const FAssetData& InAssetData);
 
 	// May add factories and unit functions declared in the plugin 
-	virtual bool OnPluginLoaded_NoLock(IPlugin& InPlugin);
+	UE_API virtual bool OnPluginLoaded_NoLock(IPlugin& InPlugin);
 
 	// Removes all types associated with a plugin that's being unloaded. 
-	virtual bool OnPluginUnloaded_NoLock(IPlugin& InPlugin);
+	UE_API virtual bool OnPluginUnloaded_NoLock(IPlugin& InPlugin);
 	
 	// Update the registry when new types are added to the attribute system so that they can be selected
 	// on Attribute Nodes
-	virtual void OnAnimationAttributeTypesChanged_NoLock(const UScriptStruct* InStruct, bool bIsAdded);
+	UE_API virtual void OnAnimationAttributeTypesChanged_NoLock(const UScriptStruct* InStruct, bool bIsAdded);
 
 	// Clear the registry
-	virtual void Reset_NoLock();
+	UE_API virtual void Reset_NoLock();
 
 	// Adds a type if it doesn't exist yet and returns its index.
 	// This function is thread-safe
-	virtual TRigVMTypeIndex FindOrAddType_NoLock(const FRigVMTemplateArgumentType& InType, bool bForce = false);
+	UE_API virtual TRigVMTypeIndex FindOrAddType_NoLock(const FRigVMTemplateArgumentType& InType, bool bForce = false);
 
 	// Removes a type from the registry, and updates all dependent templates
 	// which also creates invalid permutations in templates that we should ignore
-	virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass);
+	UE_API virtual bool RemoveType_NoLock(const FSoftObjectPath& InObjectPath, const UClass* InObjectClass);
 
 	// Returns the type index given a type
-	virtual TRigVMTypeIndex GetTypeIndex_NoLock(const FRigVMTemplateArgumentType& InType) const;
+	UE_API virtual TRigVMTypeIndex GetTypeIndex_NoLock(const FRigVMTemplateArgumentType& InType) const;
 
 	// Returns the type index given a cpp type and a type object
 	virtual TRigVMTypeIndex GetTypeIndex_NoLock(const FName& InCPPType, UObject* InCPPTypeObject) const
@@ -196,79 +198,79 @@ public:
 	}
 
 	// Returns the type given its index
-	virtual const FRigVMTemplateArgumentType& GetType_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual const FRigVMTemplateArgumentType& GetType_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Returns the number of types
 	virtual int32 NumTypes_NoLock() const { return Types.Num(); }
 
 	// Returns the type given only its cpp type
-	virtual const FRigVMTemplateArgumentType& FindTypeFromCPPType_NoLock(const FString& InCPPType) const;
+	UE_API virtual const FRigVMTemplateArgumentType& FindTypeFromCPPType_NoLock(const FString& InCPPType) const;
 
 	// Returns the type index given only its cpp type
-	virtual TRigVMTypeIndex GetTypeIndexFromCPPType_NoLock(const FString& InCPPType) const;
+	UE_API virtual TRigVMTypeIndex GetTypeIndexFromCPPType_NoLock(const FString& InCPPType) const;
 
 	// Returns true if the type is an array
-	virtual bool IsArrayType_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual bool IsArrayType_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Returns true if the type is an execute type
-	virtual bool IsExecuteType_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual bool IsExecuteType_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Converts the given execute context type to the base execute context type
-	virtual bool ConvertExecuteContextToBaseType_NoLock(TRigVMTypeIndex& InOutTypeIndex) const;
+	UE_API virtual bool ConvertExecuteContextToBaseType_NoLock(TRigVMTypeIndex& InOutTypeIndex) const;
 
 	// Returns the dimensions of the array 
-	virtual int32 GetArrayDimensionsForType_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual int32 GetArrayDimensionsForType_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Returns true if the type is a wildcard type
-	virtual bool IsWildCardType_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual bool IsWildCardType_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Returns true if the types can be matched.
-	virtual bool CanMatchTypes_NoLock(TRigVMTypeIndex InTypeIndexA, TRigVMTypeIndex InTypeIndexB, bool bAllowFloatingPointCasts) const;
+	UE_API virtual bool CanMatchTypes_NoLock(TRigVMTypeIndex InTypeIndexA, TRigVMTypeIndex InTypeIndexB, bool bAllowFloatingPointCasts) const;
 
 	// Returns the list of compatible types for a given type
-	virtual const TArray<TRigVMTypeIndex>& GetCompatibleTypes_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual const TArray<TRigVMTypeIndex>& GetCompatibleTypes_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Returns all compatible types given a category
-	virtual const TArray<TRigVMTypeIndex>& GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory InCategory) const;
+	UE_API virtual const TArray<TRigVMTypeIndex>& GetTypesForCategory_NoLock(FRigVMTemplateArgument::ETypeCategory InCategory) const;
 
 	// Returns the type index of the array matching the given element type index
-	virtual TRigVMTypeIndex GetArrayTypeFromBaseTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual TRigVMTypeIndex GetArrayTypeFromBaseTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Returns the type index of the element matching the given array type index
-	virtual TRigVMTypeIndex GetBaseTypeFromArrayTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual TRigVMTypeIndex GetBaseTypeFromArrayTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex) const;
 
 	// Returns the function given its name (or nullptr)
-	virtual const FRigVMFunction* FindFunction_NoLock(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const;
+	UE_API virtual const FRigVMFunction* FindFunction_NoLock(const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InTypeResolver = FRigVMUserDefinedTypeResolver()) const;
 
 	// Returns the function given its backing up struct and method name
-	virtual const FRigVMFunction* FindFunction_NoLock(UScriptStruct* InStruct, const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InResolvalInfo = FRigVMUserDefinedTypeResolver()) const;
+	UE_API virtual const FRigVMFunction* FindFunction_NoLock(UScriptStruct* InStruct, const TCHAR* InName, const FRigVMUserDefinedTypeResolver& InResolvalInfo = FRigVMUserDefinedTypeResolver()) const;
 
 	// Returns all current RigVM functions
-	virtual const TChunkedArray<FRigVMFunction>& GetFunctions_NoLock() const;
+	UE_API virtual const TChunkedArray<FRigVMFunction>& GetFunctions_NoLock() const;
 
 	// Returns a template pointer given its notation (or nullptr)
-	virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false) const;
+	UE_API virtual const FRigVMTemplate* FindTemplate_NoLock(const FName& InNotation, bool bIncludeDeprecated = false) const;
 
 	// Returns all current RigVM functions
-	virtual const TChunkedArray<FRigVMTemplate>& GetTemplates_NoLock() const;
+	UE_API virtual const TChunkedArray<FRigVMTemplate>& GetTemplates_NoLock() const;
 
 	// Defines and retrieves a template given its arguments
-	virtual const FRigVMTemplate* GetOrAddTemplateFromArguments_NoLock(
+	UE_API virtual const FRigVMTemplate* GetOrAddTemplateFromArguments_NoLock(
 		const FName& InName,
 		const TArray<FRigVMTemplateArgumentInfo>& InInfos,
 		const FRigVMTemplateDelegates& InDelegates);
 
 	// Adds a new template given its arguments
-	virtual const FRigVMTemplate* AddTemplateFromArguments_NoLock(
+	UE_API virtual const FRigVMTemplate* AddTemplateFromArguments_NoLock(
 		const FName& InName,
 		const TArray<FRigVMTemplateArgumentInfo>& InInfos,
 		const FRigVMTemplateDelegates& InDelegates);
 
 	// Returns a dispatch factory given its name (or nullptr)
-	virtual FRigVMDispatchFactory* FindDispatchFactory_NoLock(const FName& InFactoryName) const;
+	UE_API virtual FRigVMDispatchFactory* FindDispatchFactory_NoLock(const FName& InFactoryName) const;
 
 	// Returns a dispatch factory given its static struct (or nullptr)
-	virtual FRigVMDispatchFactory* FindOrAddDispatchFactory_NoLock(UScriptStruct* InFactoryStruct);
+	UE_API virtual FRigVMDispatchFactory* FindOrAddDispatchFactory_NoLock(UScriptStruct* InFactoryStruct);
 
 	// Returns a dispatch factory given its static struct (or nullptr)
 	template <
@@ -281,7 +283,7 @@ public:
 	}
 
 	// Returns a dispatch factory's singleton function name if that exists
-	virtual FString FindOrAddSingletonDispatchFunction_NoLock(UScriptStruct* InFactoryStruct);
+	UE_API virtual FString FindOrAddSingletonDispatchFunction_NoLock(UScriptStruct* InFactoryStruct);
 
 	// Returns a dispatch factory's singleton function name if that exists
 	template <
@@ -294,31 +296,31 @@ public:
 	}
 
 	// Returns all dispatch factories
-	virtual const TArray<FRigVMDispatchFactory*>& GetFactories_NoLock() const;
+	UE_API virtual const TArray<FRigVMDispatchFactory*>& GetFactories_NoLock() const;
 
 	// Given a struct name, return the predicates
-	virtual const TArray<FRigVMFunction>* GetPredicatesForStruct_NoLock(const FName& InStructName) const;
+	UE_API virtual const TArray<FRigVMFunction>* GetPredicatesForStruct_NoLock(const FName& InStructName) const;
 
-	static const TArray<UScriptStruct*>& GetMathTypes();
+	static UE_API const TArray<UScriptStruct*>& GetMathTypes();
 
 
 	// Returns a unique hash per type index
-	virtual uint32 GetHashForType_NoLock(TRigVMTypeIndex InTypeIndex) const;
-	virtual uint32 GetHashForScriptStruct_NoLock(const UScriptStruct* InScriptStruct, bool bCheckTypeIndex = true) const;
-	virtual uint32 GetHashForStruct_NoLock(const UStruct* InStruct) const;
-	virtual uint32 GetHashForEnum_NoLock(const UEnum* InEnum, bool bCheckTypeIndex = true) const;
-	virtual uint32 GetHashForProperty_NoLock(const FProperty* InProperty) const;
+	UE_API virtual uint32 GetHashForType_NoLock(TRigVMTypeIndex InTypeIndex) const;
+	UE_API virtual uint32 GetHashForScriptStruct_NoLock(const UScriptStruct* InScriptStruct, bool bCheckTypeIndex = true) const;
+	UE_API virtual uint32 GetHashForStruct_NoLock(const UStruct* InStruct) const;
+	UE_API virtual uint32 GetHashForEnum_NoLock(const UEnum* InEnum, bool bCheckTypeIndex = true) const;
+	UE_API virtual uint32 GetHashForProperty_NoLock(const FProperty* InProperty) const;
 
-	virtual void RebuildRegistry_NoLock(); 
+	UE_API virtual void RebuildRegistry_NoLock(); 
 
 	static inline const FLazyName TemplateNameMetaName = FLazyName(TEXT("TemplateName"));
 
-	static void OnEngineInit();
+	static UE_API void OnEngineInit();
 
 protected:
 
 
-	FRigVMRegistry_NoLock();
+	UE_API FRigVMRegistry_NoLock();
 
 	// disable copy constructor
 	FRigVMRegistry_NoLock(const FRigVMRegistry_NoLock&) = delete;
@@ -345,7 +347,7 @@ protected:
 	};
 
 	// Initialize the base types
-	void Initialize_NoLock();
+	UE_API void Initialize_NoLock();
 	virtual void Initialize(bool bLockRegistry) = 0;
 
 	static EObjectFlags DisallowedFlags()
@@ -358,15 +360,15 @@ protected:
 		return RF_Public;
 	}
 
-	bool IsAllowedType_NoLock(const FProperty* InProperty) const;
-	bool IsAllowedType_NoLock(const UEnum* InEnum) const;
-	bool IsAllowedType_NoLock(const UStruct* InStruct) const;
-	bool IsAllowedType_NoLock(const UClass* InClass) const;
-	static bool IsTypeOfByName(const UObject* InObject, const FName& InName);
+	UE_API bool IsAllowedType_NoLock(const FProperty* InProperty) const;
+	UE_API bool IsAllowedType_NoLock(const UEnum* InEnum) const;
+	UE_API bool IsAllowedType_NoLock(const UStruct* InStruct) const;
+	UE_API bool IsAllowedType_NoLock(const UClass* InClass) const;
+	static UE_API bool IsTypeOfByName(const UObject* InObject, const FName& InName);
 
-	void RegisterTypeInCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
-	void PropagateTypeAddedToCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
-	void RemoveTypeInCategory_NoLock(FRigVMTemplateArgument::ETypeCategory InCategory, TRigVMTypeIndex InTypeIndex);
+	UE_API void RegisterTypeInCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
+	UE_API void PropagateTypeAddedToCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex);
+	UE_API void RemoveTypeInCategory_NoLock(FRigVMTemplateArgument::ETypeCategory InCategory, TRigVMTypeIndex InTypeIndex);
 
 	// memory for all (known) types
 	TArray<FTypeInfo> Types;
@@ -1317,3 +1319,5 @@ private:
 
 typedef FRigVMRegistry_RWLock::FConditionalReadScopeLock FRigVMRegistryReadLock;
 typedef FRigVMRegistry_RWLock::FConditionalWriteScopeLock FRigVMRegistryWriteLock;
+
+#undef UE_API

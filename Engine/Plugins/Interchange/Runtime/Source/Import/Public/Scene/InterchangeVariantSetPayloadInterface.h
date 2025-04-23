@@ -53,8 +53,8 @@ namespace UE::Interchange
 	};
 }
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeVariantSetPayloadInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class UInterchangeVariantSetPayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -62,7 +62,7 @@ class INTERCHANGEIMPORT_API UInterchangeVariantSetPayloadInterface : public UInt
 /**
  * VariantSet payload interface. Derive from this interface if your payload can import Variant's data
  */
-class INTERCHANGEIMPORT_API IInterchangeVariantSetPayloadInterface
+class IInterchangeVariantSetPayloadInterface
 {
 	GENERATED_BODY()
 public:

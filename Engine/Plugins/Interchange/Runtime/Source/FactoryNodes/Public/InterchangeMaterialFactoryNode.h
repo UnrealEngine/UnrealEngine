@@ -13,267 +13,267 @@
 
 #include "InterchangeMaterialFactoryNode.generated.h"
 
-UCLASS(Abstract)
-class INTERCHANGEFACTORYNODES_API UInterchangeBaseMaterialFactoryNode : public UInterchangeFactoryBaseNode
+UCLASS(MinimalAPI, Abstract)
+class UInterchangeBaseMaterialFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	static FString GetMaterialFactoryNodeUidFromMaterialNodeUid(const FString& TranslatedNodeUid);
+	static INTERCHANGEFACTORYNODES_API FString GetMaterialFactoryNodeUidFromMaterialNodeUid(const FString& TranslatedNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomIsMaterialImportEnabled(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomIsMaterialImportEnabled(bool& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomIsMaterialImportEnabled(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomIsMaterialImportEnabled(const bool& AttributeValue);
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomIsMaterialImportEnabledKey = UE::Interchange::FAttributeKey(TEXT("IsMaterialImportEnabled"));
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeMaterialFactoryNode : public UInterchangeBaseMaterialFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialFactoryNode : public UInterchangeBaseMaterialFactoryNode
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
 
-	virtual class UClass* GetObjectClass() const override;
+	INTERCHANGEFACTORYNODES_API virtual class UClass* GetObjectClass() const override;
 
 // Material Inputs
 public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetBaseColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetBaseColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToBaseColor(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToBaseColor(const FString& AttributeValue);
 	
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToBaseColor(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToBaseColor(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetMetallicConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetMetallicConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToMetallic(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToMetallic(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToMetallic(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToMetallic(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetSpecularConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetSpecularConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToSpecular(const FString& ExpressionNodeUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToSpecular(const FString& ExpressionNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToSpecular(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToSpecular(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetRoughnessConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetRoughnessConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToRoughness(const FString& ExpressionNodeUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToRoughness(const FString& ExpressionNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToRoughness(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToRoughness(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetAnisotropyConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetAnisotropyConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToAnisotropy(const FString& ExpressionNodeUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToAnisotropy(const FString& ExpressionNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToAnisotropy(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToAnisotropy(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetEmissiveColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetEmissiveColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToEmissiveColor(const FString& ExpressionNodeUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToEmissiveColor(const FString& ExpressionNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToEmissiveColor(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToEmissiveColor(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetNormalConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetNormalConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToNormal(const FString& ExpressionNodeUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToNormal(const FString& ExpressionNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToNormal(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToNormal(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetTangentConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetTangentConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToTangent(const FString& ExpressionNodeUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToTangent(const FString& ExpressionNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToTangent(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToTangent(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetSubsurfaceConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetSubsurfaceConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToSubsurface(const FString& ExpressionNodeUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToSubsurface(const FString& ExpressionNodeUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToSubsurface(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToSubsurface(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetOpacityConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetOpacityConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToOpacity(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToOpacity(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToOpacity(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToOpacity(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetOcclusionConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetOcclusionConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToOcclusion(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToOcclusion(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToOcclusion(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToOcclusion(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetRefractionConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetRefractionConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToRefraction(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToRefraction(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToRefraction(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToRefraction(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetClearCoatConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetClearCoatConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToClearCoat(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToClearCoat(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToClearCoat(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToClearCoat(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetClearCoatRoughnessConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetClearCoatRoughnessConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToClearCoatRoughness(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToClearCoatRoughness(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToClearCoatRoughness(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToClearCoatRoughness(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetClearCoatNormalConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetClearCoatNormalConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToClearCoatNormal(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToClearCoatNormal(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToClearCoatNormal(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToClearCoatNormal(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetTransmissionColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetTransmissionColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToTransmissionColor(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToTransmissionColor(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToTransmissionColor(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToTransmissionColor(const FString& ExpressionNodeUid, const FString& OutputName);
 	
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetSurfaceCoverageConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetSurfaceCoverageConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToSurfaceCoverage(const FString& ExpressionUid);
+	INTERCHANGEFACTORYNODES_API bool ConnectToSurfaceCoverage(const FString& ExpressionUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToSurfaceCoverage(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToSurfaceCoverage(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetFuzzColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetFuzzColorConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToFuzzColor(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToFuzzColor(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToFuzzColor(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToFuzzColor(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetClothConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetClothConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToCloth(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToCloth(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToCloth(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToCloth(const FString& ExpressionNodeUid, const FString& OutputName);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetDisplacementConnection(FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetDisplacementConnection(FString& ExpressionNodeUid, FString& OutputName) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectToDisplacement(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool ConnectToDisplacement(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool ConnectOutputToDisplacement(const FString& ExpressionNodeUid, const FString& OutputName);
+	INTERCHANGEFACTORYNODES_API bool ConnectOutputToDisplacement(const FString& ExpressionNodeUid, const FString& OutputName);
 
 // Material parameters
 public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomShadingModel(TEnumAsByte<EMaterialShadingModel>& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomShadingModel(TEnumAsByte<EMaterialShadingModel>& AttributeValue) const;
  
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomShadingModel(const TEnumAsByte<EMaterialShadingModel>& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomShadingModel(const TEnumAsByte<EMaterialShadingModel>& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomTranslucencyLightingMode(TEnumAsByte<ETranslucencyLightingMode>& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomTranslucencyLightingMode(TEnumAsByte<ETranslucencyLightingMode>& AttributeValue) const;
  
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomTranslucencyLightingMode(const TEnumAsByte<ETranslucencyLightingMode>& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomTranslucencyLightingMode(const TEnumAsByte<ETranslucencyLightingMode>& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomBlendMode(TEnumAsByte<EBlendMode>& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomBlendMode(TEnumAsByte<EBlendMode>& AttributeValue) const;
  
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomBlendMode(const TEnumAsByte<EBlendMode>& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomBlendMode(const TEnumAsByte<EBlendMode>& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomTwoSided(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomTwoSided(bool& AttributeValue) const;
  
 	/** Sets if this shader graph should be rendered two sided or not. Defaults to off. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomTwoSided(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomTwoSided(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomOpacityMaskClipValue(float& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomOpacityMaskClipValue(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomOpacityMaskClipValue(const float& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomOpacityMaskClipValue(const float& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomRefractionMethod(TEnumAsByte<ERefractionMode>& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomRefractionMethod(TEnumAsByte<ERefractionMode>& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomRefractionMethod(const TEnumAsByte<ERefractionMode>& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomRefractionMethod(const TEnumAsByte<ERefractionMode>& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomScreenSpaceReflections(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomScreenSpaceReflections(bool& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomScreenSpaceReflections(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomScreenSpaceReflections(const bool& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomDisplacementCenter(float& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomDisplacementCenter(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomDisplacementCenter(float AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomDisplacementCenter(float AttributeValue);
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ShadingModel)
@@ -286,47 +286,47 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementCenter)
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeMaterialExpressionFactoryNode : public UInterchangeFactoryBaseNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialExpressionFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomExpressionClassName(FString& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomExpressionClassName(FString& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomExpressionClassName(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomExpressionClassName(const FString& AttributeValue);
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomExpressionClassNameKey = UE::Interchange::FAttributeKey(TEXT("ExpressionClassName"));
 
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeMaterialInstanceFactoryNode : public UInterchangeBaseMaterialFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialInstanceFactoryNode : public UInterchangeBaseMaterialFactoryNode
 {
 	GENERATED_BODY()
 
 public:
-	virtual FString GetTypeName() const override;
-	virtual UClass* GetObjectClass() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual UClass* GetObjectClass() const override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
-	bool GetCustomInstanceClassName(FString& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomInstanceClassName(FString& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
-	bool SetCustomInstanceClassName(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomInstanceClassName(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
-	bool GetCustomParent(FString& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomParent(FString& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
-	bool SetCustomParent(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomParent(const FString& AttributeValue);
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomInstanceClassNameKey = UE::Interchange::FAttributeKey(TEXT("InstanceClassName"));
@@ -341,27 +341,27 @@ private:
  * The idea is that mesh / actor factory nodes can reference one of these nodes as a slot dependency, and
  * Interchange will assign that existing material to the corresponding slot during import
  */
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeMaterialReferenceFactoryNode : public UInterchangeBaseMaterialFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialReferenceFactoryNode : public UInterchangeBaseMaterialFactoryNode
 {
 	GENERATED_BODY()
 
 public:
-	virtual FString GetTypeName() const override;
-	virtual UClass* GetObjectClass() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual UClass* GetObjectClass() const override;
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeMaterialFunctionCallExpressionFactoryNode : public UInterchangeMaterialExpressionFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialFunctionCallExpressionFactoryNode : public UInterchangeMaterialExpressionFactoryNode
 {
 	GENERATED_BODY()
 
 public:
-	virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool GetCustomMaterialFunctionDependency(FString& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomMaterialFunctionDependency(FString& AttributeValue) const;
 
 	/**
 	 * Set the unique ID of the material function that the function call expression
@@ -370,26 +370,26 @@ public:
 	 * the material function is created before the function call expression
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
-	bool SetCustomMaterialFunctionDependency(const FString& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomMaterialFunctionDependency(const FString& AttributeValue);
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomMaterialFunctionDependencyKey = UE::Interchange::FAttributeKey(TEXT("MaterialFunctionDependency"));
 
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeMaterialFunctionFactoryNode : public UInterchangeBaseMaterialFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialFunctionFactoryNode : public UInterchangeBaseMaterialFactoryNode
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
 
-	virtual class UClass* GetObjectClass() const override;
+	INTERCHANGEFACTORYNODES_API virtual class UClass* GetObjectClass() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialFactory")
-	bool GetInputConnection(const FString& InputName, FString& ExpressionNodeUid, FString& OutputName) const;
+	INTERCHANGEFACTORYNODES_API bool GetInputConnection(const FString& InputName, FString& ExpressionNodeUid, FString& OutputName) const;
 
 private:
 };

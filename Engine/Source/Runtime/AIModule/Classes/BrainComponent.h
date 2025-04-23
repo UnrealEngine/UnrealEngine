@@ -192,7 +192,7 @@ public:
 	AIMODULE_API void CacheBlackboardComponent(UBlackboardComponent* BBComp);
 
 	/** @return blackboard used with this component */
-	AIMODULE_API UBlackboardComponent* GetBlackboardComponent();
+	UBlackboardComponent* GetBlackboardComponent();
 
 	/** @return blackboard used with this component */
 	AIMODULE_API const UBlackboardComponent* GetBlackboardComponent() const;

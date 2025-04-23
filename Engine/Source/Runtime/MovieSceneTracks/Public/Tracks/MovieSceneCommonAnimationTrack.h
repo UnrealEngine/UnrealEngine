@@ -7,6 +7,8 @@
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneCommonAnimationTrack.generated.h"
 
+#define UE_API MOVIESCENETRACKS_API
+
 class UAnimSequenceBase;
 class UMovieSceneSection;
 class UMovieSceneSkeletalAnimationSection;
@@ -35,38 +37,38 @@ struct FMovieSceneSkeletalAnimRootMotionTrackParams
 #endif
 };
 
-UCLASS()
-class MOVIESCENETRACKS_API UMovieSceneCommonAnimationTrack
+UCLASS(MinimalAPI)
+class UMovieSceneCommonAnimationTrack
 	: public UMovieSceneNameableTrack
 {
 	GENERATED_BODY()
 
 public:
 
-	UMovieSceneCommonAnimationTrack(const FObjectInitializer& ObjInit);
+	UE_API UMovieSceneCommonAnimationTrack(const FObjectInitializer& ObjInit);
 
 	/** Adds a new animation to this track */
-	virtual UMovieSceneSection* AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex);
+	UE_API virtual UMovieSceneSection* AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex);
 
 	/** Adds a new animation to this track on the next available/non-overlapping row */
 	 virtual UMovieSceneSection* AddNewAnimation(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence) { return AddNewAnimationOnRow(KeyTime, AnimSequence, INDEX_NONE); }
 
-	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
-	virtual UMovieSceneSection* CreateNewSection() override;
-	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
-	virtual bool SupportsMultipleRows() const override;
-	virtual void RemoveAllAnimationData() override;
-	virtual bool HasSection(const UMovieSceneSection& Section) const override;
-	virtual void AddSection(UMovieSceneSection& Section) override;
-	virtual void RemoveSection(UMovieSceneSection& Section) override;
-	virtual void RemoveSectionAt(int32 SectionIndex) override;
-	virtual bool IsEmpty() const override;
-	virtual void UpdateEasing() override;
+	UE_API virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
+	UE_API virtual UMovieSceneSection* CreateNewSection() override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
+	UE_API virtual bool SupportsMultipleRows() const override;
+	UE_API virtual void RemoveAllAnimationData() override;
+	UE_API virtual bool HasSection(const UMovieSceneSection& Section) const override;
+	UE_API virtual void AddSection(UMovieSceneSection& Section) override;
+	UE_API virtual void RemoveSection(UMovieSceneSection& Section) override;
+	UE_API virtual void RemoveSectionAt(int32 SectionIndex) override;
+	UE_API virtual bool IsEmpty() const override;
+	UE_API virtual void UpdateEasing() override;
 
 #if WITH_EDITOR
-	virtual void PostEditImport() override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	virtual bool ShouldUseRootMotions() const
@@ -76,24 +78,24 @@ public:
 
 public:
 
-	void SetRootMotionsDirty();
-	void SetUpRootMotions(bool bForce);
-	TOptional<FTransform>  GetRootMotion(FFrameTime CurrentTime);
-	void MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate FrameRate,
+	UE_API void SetRootMotionsDirty();
+	UE_API void SetUpRootMotions(bool bForce);
+	UE_API TOptional<FTransform>  GetRootMotion(FFrameTime CurrentTime);
+	UE_API void MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate FrameRate,
 		const FName& BoneName, FTransform& SecondSectionRootDiff, FVector& TranslationDiff, FQuat& RotationDiff); //add options for z and for rotation.
 #if WITH_EDITORONLY_DATA
-	void ToggleShowRootMotionTrail();
+	UE_API void ToggleShowRootMotionTrail();
 #endif
 
 #if WITH_EDITOR
-	virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params) override;
+	UE_API virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params) override;
 #endif
 
 private:
 	//Not called yet, will be used to automatch a section when it's added to another
-	void AutoMatchSectionRoot(UMovieSceneSkeletalAnimationSection* AnimSection);
+	UE_API void AutoMatchSectionRoot(UMovieSceneSkeletalAnimationSection* AnimSection);
 
-	void SortSections();
+	UE_API void SortSections();
 
 public:
 
@@ -116,3 +118,5 @@ public:
 
 #endif
 };
+
+#undef UE_API

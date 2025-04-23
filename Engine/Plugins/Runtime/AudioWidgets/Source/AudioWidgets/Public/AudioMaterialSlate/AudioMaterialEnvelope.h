@@ -8,6 +8,8 @@
 #include "Delegates/Delegate.h"
 #include "AudioMaterialEnvelope.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioMaterialEnvelope;
 
 /**
@@ -16,14 +18,14 @@ class SAudioMaterialEnvelope;
  *
  * * No Children
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioMaterialEnvelope : public UWidget
+UCLASS(MinimalAPI)
+class UAudioMaterialEnvelope : public UWidget
 {
 	GENERATED_BODY()
 
 public:
 
-	UAudioMaterialEnvelope();
+	UE_API UAudioMaterialEnvelope();
 
 	/** The Envelope's style */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style", meta = (DisplayName = "Style", ShowOnlyInnerProperties))
@@ -36,21 +38,21 @@ public:
 public:
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 	// UWidget
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget
 
 	// UVisual
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual
 
 protected:
 
 	// UWidget
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget
 
 private:
@@ -59,3 +61,5 @@ private:
 	TSharedPtr<SAudioMaterialEnvelope> EnvelopeCurve;
 
 };
+
+#undef UE_API

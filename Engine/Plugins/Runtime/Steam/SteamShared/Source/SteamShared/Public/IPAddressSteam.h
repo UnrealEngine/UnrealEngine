@@ -11,12 +11,14 @@ THIRD_PARTY_INCLUDES_START
 #include "steam/steam_gameserver.h"
 #include "steam/isteamnetworkingsockets.h"
 #include "steam/steamnetworkingtypes.h"
+
+#define UE_API STEAMSHARED_API
 // IWYU pragma: end_exports
 THIRD_PARTY_INCLUDES_END
 
 #define STEAM_URL_PREFIX TEXT("steam.")
 
-class STEAMSHARED_API FInternetAddrSteam : public FInternetAddr
+class FInternetAddrSteam : public FInternetAddr
 {
 private:
 	SteamNetworkingIdentity Addr;
@@ -59,9 +61,9 @@ public:
 		Addr.SetSteamID(SteamID);
 	}
 
-	virtual TArray<uint8> GetRawIp() const override;
+	UE_API virtual TArray<uint8> GetRawIp() const override;
 
-	virtual void SetRawIp(const TArray<uint8>& RawAddr) override;
+	UE_API virtual void SetRawIp(const TArray<uint8>& RawAddr) override;
 
 	virtual void SetIp(uint32 InAddr) override
 	{
@@ -96,7 +98,7 @@ public:
 	*
 	* @param InAddr the string containing the new ip address to use
 	*/
-	virtual void SetIp(const TCHAR* InAddr, bool& bIsValid) override;
+	UE_API virtual void SetIp(const TCHAR* InAddr, bool& bIsValid) override;
 
 	/**
 	* Copies the network byte order ip address to a host byte order dword
@@ -113,12 +115,12 @@ public:
 	*
 	* @param InPort the new port to use (must convert to network byte order)
 	*/
-	virtual void SetPort(int32 InPort) override;
+	UE_API virtual void SetPort(int32 InPort) override;
 
 	/**
 	* Returns the port number from this address in host byte order
 	*/
-	virtual int32 GetPort() const override;
+	UE_API virtual int32 GetPort() const override;
 
 	/**
 	 * Set Platform specific port data
@@ -137,7 +139,7 @@ public:
 	}
 
 	/** Sets the address to be any address */
-	virtual void SetAnyAddress() override;
+	UE_API virtual void SetAnyAddress() override;
 
 	/** Sets the address to broadcast */
 	virtual void SetBroadcastAddress() override
@@ -156,7 +158,7 @@ public:
 	*
 	* @param bAppendPort whether to append the port information or not
 	*/
-	virtual FString ToString(bool bAppendPort) const override;
+	UE_API virtual FString ToString(bool bAppendPort) const override;
 
 	/**
 	* Compares two internet ip addresses for equality
@@ -179,9 +181,9 @@ public:
 		return Addr == Other.Addr;
 	}
 
-	virtual uint32 GetTypeHash() const override;
+	UE_API virtual uint32 GetTypeHash() const override;
 
-	virtual FName GetProtocolType() const override;
+	UE_API virtual FName GetProtocolType() const override;
 
 	virtual bool IsValid() const override
 	{
@@ -213,3 +215,5 @@ public:
 		return NewAddress;
 	}
 };
+
+#undef UE_API

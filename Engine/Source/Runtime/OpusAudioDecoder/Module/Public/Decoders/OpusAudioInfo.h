@@ -30,7 +30,7 @@ public:
 	void SeekToTime(const float SeekTime) override;
 	void SeekToFrame(const uint32 SeekFrame) override;
 	//~ End IStreamedCompressedInfo Interface
-	struct OPUSAUDIODECODER_API FHeader
+	struct FHeader
 	{
 		char Identifier[8];
 		uint8 Version = 0;

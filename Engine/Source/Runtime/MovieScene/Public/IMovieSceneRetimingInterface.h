@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "Misc/FrameRate.h"
 
+#define UE_API MOVIESCENE_API
+
 struct FFrameNumber;
 struct FFrameTime;
 class UMovieScene;
@@ -28,21 +30,23 @@ struct IRetimingInterface
 };
 
 
-struct MOVIESCENE_API FFrameRateRetiming : IRetimingInterface
+struct FFrameRateRetiming : IRetimingInterface
 {
 	FFrameRate SourceRate;
 	FFrameRate DestinationRate;
 
-	FFrameRateRetiming(FFrameRate InSourceRate, FFrameRate InDestinationRate);
+	UE_API FFrameRateRetiming(FFrameRate InSourceRate, FFrameRate InDestinationRate);
 
-	virtual double GetScale() const override;
-	virtual FFrameTime RemapTime(FFrameTime InTime) const override;
+	UE_API virtual double GetScale() const override;
+	UE_API virtual FFrameTime RemapTime(FFrameTime InTime) const override;
 
-	virtual TUniquePtr<IRetimingInterface> RecurseInto(UMovieScene* InMovieScene) const override;
+	UE_API virtual TUniquePtr<IRetimingInterface> RecurseInto(UMovieScene* InMovieScene) const override;
 
-	virtual void Begin(UMovieScene* InMovieScene) const override;
-	virtual void End(UMovieScene* InMovieScene) const override;
+	UE_API virtual void Begin(UMovieScene* InMovieScene) const override;
+	UE_API virtual void End(UMovieScene* InMovieScene) const override;
 };
 
 
 } // namespace UE::MovieScene
+
+#undef UE_API

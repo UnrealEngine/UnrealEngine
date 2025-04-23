@@ -7,6 +7,8 @@
 
 #include "RigVMFunction_MathRBFInterpolate.generated.h"
 
+#define UE_API RIGVM_API
+
 template<typename T> class TRBFInterpolator;
 struct RIGVM_API FRigVMFunction_MathRBFQuatWeightFunctor;
 struct RIGVM_API FRigVMFunction_MathRBFVectorWeightFunctor;
@@ -46,7 +48,7 @@ enum class ERBFVectorDistanceType : uint8
 
 
 USTRUCT()
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatWorkData
+struct FRigVMFunction_MathRBFInterpolateQuatWorkData
 {
 	GENERATED_BODY()
 
@@ -60,7 +62,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatWorkData
 };
 
 USTRUCT()
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorWorkData
+struct FRigVMFunction_MathRBFInterpolateVectorWorkData
 {
 	GENERATED_BODY()
 
@@ -72,14 +74,14 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorWorkData
 
 
 USTRUCT(meta = (Abstract, Category = "Math|RBF Interpolation"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateBase : 
+struct FRigVMFunction_MathRBFInterpolateBase : 
 	public FRigVMFunction_MathBase
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta = (Abstract, TemplateName="RBF Quaternion", Keywords = "RBF,Interpolate,Quaternion"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatBase :
+struct FRigVMFunction_MathRBFInterpolateQuatBase :
 	public FRigVMFunction_MathRBFInterpolateBase
 {
 	GENERATED_BODY()
@@ -120,11 +122,11 @@ protected:
 		TArray<float>& Weights
 	);
 
-	static uint64 HashTargets(const TArrayView<const FQuat>& Targets);
+	static UE_API uint64 HashTargets(const TArrayView<const FQuat>& Targets);
 };
 
 USTRUCT(meta = (Abstract, TemplateName="RBF Vector", Keywords = "RBF,Interpolate,Vector"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorBase :
+struct FRigVMFunction_MathRBFInterpolateVectorBase :
 	public FRigVMFunction_MathRBFInterpolateBase
 {
 	GENERATED_BODY()
@@ -160,7 +162,7 @@ protected:
 		TArray<float>& Weights
 	);
 
-	static uint64 HashTargets(const TArrayView<const FVector>& Targets);
+	static UE_API uint64 HashTargets(const TArrayView<const FVector>& Targets);
 };
 
 // The actual unit implementation declarations.
@@ -180,7 +182,7 @@ struct FMathRBFInterpolateQuatFloat_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Float"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatFloat : 
+struct FRigVMFunction_MathRBFInterpolateQuatFloat : 
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
@@ -192,7 +194,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatFloat :
 	float Output = 0.0f;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -209,7 +211,7 @@ struct FMathRBFInterpolateQuatVector_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Vector"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatVector :
+struct FRigVMFunction_MathRBFInterpolateQuatVector :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
@@ -221,7 +223,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatVector :
 	FVector Output = FVector::ZeroVector;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -238,7 +240,7 @@ struct FMathRBFInterpolateQuatColor_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Color"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatColor :
+struct FRigVMFunction_MathRBFInterpolateQuatColor :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
@@ -250,7 +252,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatColor :
 	FLinearColor Output = FLinearColor::Transparent;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -267,7 +269,7 @@ struct FMathRBFInterpolateQuatQuat_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Quaternion"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatQuat :
+struct FRigVMFunction_MathRBFInterpolateQuatQuat :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
@@ -279,7 +281,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatQuat :
 	FQuat Output = FQuat::Identity;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -296,7 +298,7 @@ struct FMathRBFInterpolateQuatXform_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Quaternion to Transform"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatXform :
+struct FRigVMFunction_MathRBFInterpolateQuatXform :
 	public FRigVMFunction_MathRBFInterpolateQuatBase
 {
 	GENERATED_BODY()
@@ -308,7 +310,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateQuatXform :
 	FTransform Output = FTransform::Identity;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -327,7 +329,7 @@ struct FMathRBFInterpolateVectorFloat_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Float", Keywords = "RBF,Interpolate,Vector"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorFloat :
+struct FRigVMFunction_MathRBFInterpolateVectorFloat :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
@@ -339,7 +341,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorFloat :
 	float Output = 0.0f;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -356,7 +358,7 @@ struct FMathRBFInterpolateVectorVector_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Vector", Keywords = "RBF,Interpolate,Vector"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorVector :
+struct FRigVMFunction_MathRBFInterpolateVectorVector :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
@@ -368,7 +370,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorVector :
 	FVector Output = FVector::ZeroVector;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -385,7 +387,7 @@ struct FMathRBFInterpolateVectorColor_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Color", Keywords = "RBF,Interpolate,Vector"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorColor :
+struct FRigVMFunction_MathRBFInterpolateVectorColor :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
@@ -397,7 +399,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorColor :
 	FLinearColor Output = FLinearColor::Transparent;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 
@@ -415,7 +417,7 @@ struct FMathRBFInterpolateVectorQuat_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Quat", Keywords = "RBF,Interpolate,Vector"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorQuat :
+struct FRigVMFunction_MathRBFInterpolateVectorQuat :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
@@ -427,7 +429,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorQuat :
 	FQuat Output = FQuat::Identity;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
 
 USTRUCT()
@@ -443,7 +445,7 @@ struct FMathRBFInterpolateVectorXform_Target
 };
 
 USTRUCT(meta = (Abstract, DisplayName = "RBF Vector to Transform", Keywords = "RBF,Interpolate,Vector"))
-struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorXform :
+struct FRigVMFunction_MathRBFInterpolateVectorXform :
 	public FRigVMFunction_MathRBFInterpolateVectorBase
 {
 	GENERATED_BODY()
@@ -455,5 +457,7 @@ struct RIGVM_API FRigVMFunction_MathRBFInterpolateVectorXform :
 	FTransform Output = FTransform::Identity;
 
 	RIGVM_METHOD()
-	void Execute() override;
+	UE_API void Execute() override;
 };
+
+#undef UE_API

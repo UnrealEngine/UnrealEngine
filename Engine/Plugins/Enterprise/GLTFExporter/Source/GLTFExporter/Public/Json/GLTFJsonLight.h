@@ -4,7 +4,9 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonSpotLight : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonSpotLight : IGLTFJsonObject
 {
 	float InnerConeAngle;
 	float OuterConeAngle;
@@ -15,10 +17,10 @@ struct GLTFEXPORTER_API FGLTFJsonSpotLight : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonLight : IGLTFJsonIndexedObject
+struct FGLTFJsonLight : IGLTFJsonIndexedObject
 {
 	FString Name;
 
@@ -31,7 +33,7 @@ struct GLTFEXPORTER_API FGLTFJsonLight : IGLTFJsonIndexedObject
 
 	FGLTFJsonSpotLight Spot;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -48,7 +50,7 @@ protected:
 };
 
 
-struct GLTFEXPORTER_API FGLTFJsonLightIES : IGLTFJsonIndexedObject
+struct FGLTFJsonLightIES : IGLTFJsonIndexedObject
 {
 	FString Name;
 
@@ -57,7 +59,7 @@ struct GLTFEXPORTER_API FGLTFJsonLightIES : IGLTFJsonIndexedObject
 	FString MimeType;
 	FGLTFJsonBufferView* BufferView;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -71,12 +73,12 @@ protected:
 	}
 };
 
-struct GLTFEXPORTER_API FGLTFJsonLightIESInstance : IGLTFJsonIndexedObject
+struct FGLTFJsonLightIESInstance : IGLTFJsonIndexedObject
 {
 	//FGLTFJsonColor3 Color; //Note: While IES extension can store the Color, the Export will save out the Color within the KHR_Lights_Punctual extension.
 	float Multiplier;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 	FGLTFJsonLightIES* LightIES;
 
@@ -93,3 +95,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

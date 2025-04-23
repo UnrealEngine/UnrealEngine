@@ -13,7 +13,7 @@
  *  If no target struct is assigned, a default animation target will be assigned based on the makeup of the object being animated.
  */
 USTRUCT(meta=(DisplayName="Automatic"))
-struct MOVIESCENETRACKS_API FMovieSceneMixedAnimationTarget
+struct FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY() 
 

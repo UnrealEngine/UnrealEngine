@@ -10,47 +10,49 @@
 
 #include "DataflowComponent.generated.h"
 
+#define UE_API DATAFLOWENGINEPLUGIN_API
+
 namespace UE::Dataflow { class IDataflowConstructionViewMode; }
 
 /**
 *	UDataflowComponent
 */
-UCLASS(meta = (BlueprintSpawnableComponent))
-class DATAFLOWENGINEPLUGIN_API UDataflowComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
+class UDataflowComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
-	virtual ~UDataflowComponent();
+	UE_API virtual ~UDataflowComponent();
 
-	void Invalidate();
-	void UpdateLocalBounds();
+	UE_API void Invalidate();
+	UE_API void UpdateLocalBounds();
 
 
 	//~ USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 	//~ UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual UMaterialInterface* GetMaterial(int32 Index) const override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual UMaterialInterface* GetMaterial(int32 Index) const override;
 
 	/* Rendering Support*/
-	virtual FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
-	UMaterialInterface* GetDefaultMaterial() const;
+	UE_API virtual FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	UE_API UMaterialInterface* GetDefaultMaterial() const;
 
 	/** Render Targets*/
-	void ResetRenderTargets(); 
-	void AddRenderTarget(const UDataflowEdNode* InTarget); 
+	UE_API void ResetRenderTargets(); 
+	UE_API void AddRenderTarget(const UDataflowEdNode* InTarget); 
 	const TArray<const UDataflowEdNode*>& GetRenderTargets() const {return RenderTargets;}
 
 	/** Context */
 	void SetContext(TSharedPtr<UE::Dataflow::FContext> InContext) { Context = InContext; }
 
 	/** RenderCollection */
-	void SetRenderingCollection(FManagedArrayCollection&& InCollection);
-	const FManagedArrayCollection& GetRenderingCollection() const;
-	      FManagedArrayCollection& ModifyRenderingCollection();
+	UE_API void SetRenderingCollection(FManagedArrayCollection&& InCollection);
+	UE_API const FManagedArrayCollection& GetRenderingCollection() const;
+	      UE_API FManagedArrayCollection& ModifyRenderingCollection();
 
 	/** Dataflow */
 	void SetDataflow(const UDataflow* InDataflow) { Dataflow = InDataflow; }
@@ -86,3 +88,4 @@ private:
 	const UE::Dataflow::IDataflowConstructionViewMode* ViewMode;
 };
 
+#undef UE_API

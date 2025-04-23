@@ -21,7 +21,9 @@
 #include "Json/GLTFJsonLightMap.h"
 #include "Json/GLTFJsonMaterialVariant.h"
 
-struct GLTFEXPORTER_API FGLTFJsonRoot : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonRoot : IGLTFJsonObject
 {
 	FGLTFJsonAsset Asset;
 
@@ -60,7 +62,9 @@ struct GLTFEXPORTER_API FGLTFJsonRoot : IGLTFJsonObject
 	FGLTFJsonRoot(const FGLTFJsonRoot&) = delete;
 	FGLTFJsonRoot& operator=(const FGLTFJsonRoot&) = delete;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
-	void WriteJson(FArchive& Archive, bool bPrettyJson, float DefaultTolerance);
+	UE_API void WriteJson(FArchive& Archive, bool bPrettyJson, float DefaultTolerance);
 };
+
+#undef UE_API

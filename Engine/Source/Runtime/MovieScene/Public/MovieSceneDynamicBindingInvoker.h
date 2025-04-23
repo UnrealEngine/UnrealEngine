@@ -6,6 +6,8 @@
 #include "CoreTypes.h"
 #include "MovieSceneDynamicBinding.h"
 
+#define UE_API MOVIESCENE_API
+
 class UObject;
 class IMovieScenePlayer;
 class UMovieSceneSequence;
@@ -22,14 +24,15 @@ namespace UE::MovieScene
 /**
  * Utility class for invoking dynamic binding endpoints.
  */
-struct MOVIESCENE_API FMovieSceneDynamicBindingInvoker
+struct FMovieSceneDynamicBindingInvoker
 {
 	using FSharedPlaybackState = UE::MovieScene::FSharedPlaybackState;
 
-	static FMovieSceneDynamicBindingResolveResult ResolveDynamicBinding(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, UMovieSceneSequence* Sequence, const FMovieSceneSequenceID& SequenceID, const FGuid& InGuid, const FMovieSceneDynamicBinding& DynamicBinding);
+	static UE_API FMovieSceneDynamicBindingResolveResult ResolveDynamicBinding(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, UMovieSceneSequence* Sequence, const FMovieSceneSequenceID& SequenceID, const FGuid& InGuid, const FMovieSceneDynamicBinding& DynamicBinding);
 
 
 private:
 	static FMovieSceneDynamicBindingResolveResult InvokeDynamicBinding(UObject* DirectorInstance, const FMovieSceneDynamicBinding& DynamicBinding, const FMovieSceneDynamicBindingResolveParams& Params);
 };
 
+#undef UE_API

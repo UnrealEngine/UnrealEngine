@@ -15,6 +15,8 @@
 
 #include <type_traits>
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 /** Enable runtime tests for compatible access types between vertex access types
  * and data references bound to the vertex. */
 #define ENABLE_METASOUND_ACCESS_TYPE_COMPATIBILITY_TEST DO_CHECK
@@ -166,13 +168,13 @@ namespace Metasound
 		};
 		
 		// An input binding which connects an FInputVertex to a IDataReference
-		class METASOUNDGRAPHCORE_API FInputBinding
+		class FInputBinding
 		{
 		public:
 
-			FInputBinding(FInputDataVertex&& InVertex);
-			FInputBinding(const FInputDataVertex& InVertex);
-			FInputBinding(const FVertexName& InVertexName, FAnyDataReference&& InReference);
+			UE_API FInputBinding(FInputDataVertex&& InVertex);
+			UE_API FInputBinding(const FInputDataVertex& InVertex);
+			UE_API FInputBinding(const FVertexName& InVertexName, FAnyDataReference&& InReference);
 
 			template<typename DataReferenceType>
 			void BindRead(DataReferenceType& InOutDataReference)
@@ -230,7 +232,7 @@ namespace Metasound
 				}
 			}
 
-			void Bind(FInputBinding& InBinding);
+			UE_API void Bind(FInputBinding& InBinding);
 
 			// Set the data reference, overwriting any existing bound data references
 			template<typename DataReferenceType>
@@ -242,19 +244,19 @@ namespace Metasound
 			}
 
 			// Set the data reference, overwriting any existing bound data references
-			void Set(FAnyDataReference&& InAnyDataReference);
+			UE_API void Set(FAnyDataReference&& InAnyDataReference);
 
-			const FInputDataVertex& GetVertex() const;
+			UE_API const FInputDataVertex& GetVertex() const;
 
-			void SetDefaultLiteral(const FLiteral& InLiteral);
+			UE_API void SetDefaultLiteral(const FLiteral& InLiteral);
 
-			bool IsBound() const;
+			UE_API bool IsBound() const;
 
-			EDataReferenceAccessType GetAccessType() const;
+			UE_API EDataReferenceAccessType GetAccessType() const;
 
-			const FAnyDataReference* GetDataReference() const;
+			UE_API const FAnyDataReference* GetDataReference() const;
 
-			FDataReferenceID GetDataReferenceID() const;
+			UE_API FDataReferenceID GetDataReferenceID() const;
 
 			// Get the bound data reference. This assumes the data reference exists
 			// and is convertible to the AsType.
@@ -315,12 +317,12 @@ namespace Metasound
 
 
 		// Binds an IDataReference to a FOutputDataVertex
-		class METASOUNDGRAPHCORE_API FOutputBinding
+		class FOutputBinding
 		{
 		public:
-			FOutputBinding(FOutputDataVertex&& InVertex);
-			FOutputBinding(const FOutputDataVertex& InVertex);
-			FOutputBinding(const FVertexName& InVertexName, FAnyDataReference&& InReference);
+			UE_API FOutputBinding(FOutputDataVertex&& InVertex);
+			UE_API FOutputBinding(const FOutputDataVertex& InVertex);
+			UE_API FOutputBinding(const FVertexName& InVertexName, FAnyDataReference&& InReference);
 
 			template<typename DataType>
 			void BindValue(const TDataValueReference<DataType>& InOutDataReference)
@@ -363,7 +365,7 @@ namespace Metasound
 				}
 			}
 
-			void Bind(FOutputBinding& InBinding);
+			UE_API void Bind(FOutputBinding& InBinding);
 
 			// Set the data reference, overwriting any existing bound data references
 			template<typename DataReferenceType>
@@ -375,18 +377,18 @@ namespace Metasound
 			}
 
 			// Set the data reference, overwriting any existing bound data references
-			void Set(FAnyDataReference&& InAnyDataReference);
+			UE_API void Set(FAnyDataReference&& InAnyDataReference);
 			
-			const FOutputDataVertex& GetVertex() const;
+			UE_API const FOutputDataVertex& GetVertex() const;
 
-			bool IsBound() const;
+			UE_API bool IsBound() const;
 
-			EDataReferenceAccessType GetAccessType() const;
+			UE_API EDataReferenceAccessType GetAccessType() const;
 
 			// Get data reference 
-			const FAnyDataReference* GetDataReference() const;
+			UE_API const FAnyDataReference* GetDataReference() const;
 
-			FDataReferenceID GetDataReferenceID() const;
+			UE_API FDataReferenceID GetDataReferenceID() const;
 
 			// Get the bound data reference. This assumes the data reference exists
 			// and is convertible to the AsType.
@@ -538,7 +540,7 @@ namespace Metasound
 	struct FVertexDataState;
 
 	/** An input vertex interface with optionally bound data references. */
-	class METASOUNDGRAPHCORE_API FInputVertexInterfaceData
+	class FInputVertexInterfaceData
 	{
 		using FInputBinding = VertexDataPrivate::FInputBinding;
 
@@ -548,13 +550,13 @@ namespace Metasound
 		using FRangedForConstIteratorType = typename TArray<FInputBinding>::RangedForConstIteratorType;
 
 		/** Construct with an FInputVertexInterface. This will default to a unfrozen vertex interface. */
-		FInputVertexInterfaceData();
+		UE_API FInputVertexInterfaceData();
 
 		/** Construct with an FInputVertexInterface. This will default to a frozen vertex interface. */
-		FInputVertexInterfaceData(const FInputVertexInterface& InVertexInterface);
+		UE_API FInputVertexInterfaceData(const FInputVertexInterface& InVertexInterface);
 
 		/** Returns true if the vertex interface is frozen. */
-		bool IsVertexInterfaceFrozen() const;
+		UE_API bool IsVertexInterfaceFrozen() const;
 
 		/** Set whether the vertex interface is frozen or not. 
 		 *
@@ -563,11 +565,11 @@ namespace Metasound
 		 * If not frozen, attempts to bind to a missing vertex will automatically
 		 * add the missing vertex.
 		 */
-		void SetIsVertexInterfaceFrozen(bool bInIsVertexInterfaceFrozen);
+		UE_API void SetIsVertexInterfaceFrozen(bool bInIsVertexInterfaceFrozen);
 
 		/** Returns true if a vertex exists with the provided name. This does not
 		 * reflect whether the vertex is bound or not. */
-		bool Contains(const FVertexName& InVertexName) const;
+		UE_API bool Contains(const FVertexName& InVertexName) const;
 
 		/** Set the value of a vertex. */
 		template<typename DataType>
@@ -631,7 +633,7 @@ namespace Metasound
 
 		/** Bind a vertex with a any data reference. */
 		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
-		void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
+		UE_API void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
 		
 		/** Bind a vertex with a a data reference. */
 		template<typename DataReferenceType>
@@ -643,11 +645,11 @@ namespace Metasound
 		}
 		
 		/** Bind a vertex with a any data reference. */
-		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
+		UE_API void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
 
 		/** Return the number of instances of a particular sub interface. */
 		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
-		uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
+		UE_API uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
 
 		/** Bind the vertices of a sub interface vertex. 
 		 * @param InSubInterfaceName  - Name of sub interface.
@@ -715,48 +717,48 @@ namespace Metasound
 
 		/** Bind vertex data using other vertex data.*/
 		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
-		void Bind(const FInputVertexInterfaceData& InOutInputVertexData);
+		UE_API void Bind(const FInputVertexInterfaceData& InOutInputVertexData);
 
 		/** Bind vertex data using other vertex data. */
-		void Bind(FInputVertexInterfaceData& InOutInputVertexData);
+		UE_API void Bind(FInputVertexInterfaceData& InOutInputVertexData);
 
 		/** Sets a vertex to use a data reference, ignoring any existing data bound to the vertex. */
-		void SetVertex(const FVertexName& InVertexName, const FAnyDataReference& InDataReference);
+		UE_API void SetVertex(const FVertexName& InVertexName, const FAnyDataReference& InDataReference);
 		/** Sets a vertex to use a data reference, ignoring any existing data bound to the vertex. */
-		void SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference);
+		UE_API void SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference);
 
 		/** Set a data references to vertices with matching vertex names. Ignores any existing data bound to the vertex. */
 		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
-		void Set(const FDataReferenceCollection& InCollection);
+		UE_API void Set(const FDataReferenceCollection& InCollection);
 
 		/** Convert vertex data to a data reference collection. */
 		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
-		FDataReferenceCollection ToDataReferenceCollection() const;
+		UE_API FDataReferenceCollection ToDataReferenceCollection() const;
 
 		/** Return the vertex associated with the vertex name. */
-		const FInputDataVertex& GetVertex(const FVertexName& InVertexName) const;
+		UE_API const FInputDataVertex& GetVertex(const FVertexName& InVertexName) const;
 
 		/** Set the default literal used to create default values. */
-		void SetDefaultLiteral(const FVertexName& InVertexName, const FLiteral& InLiteral);
+		UE_API void SetDefaultLiteral(const FVertexName& InVertexName, const FLiteral& InLiteral);
 
 		/** Add a vertex. VertexInterfaceData must be unfrozen. */
-		void AddVertex(const FInputDataVertex& InVertex);
+		UE_API void AddVertex(const FInputDataVertex& InVertex);
 
 		/** Remove a vertex. VertexInterfaceData must be unfrozen. */
-		void RemoveVertex(const FVertexName& InVertexName);
+		UE_API void RemoveVertex(const FVertexName& InVertexName);
 
 		/** Returns true if a vertex with the given vertex name exists and is bound
 		 * to a data reference. */
-		bool IsVertexBound(const FVertexName& InVertexName) const;
+		UE_API bool IsVertexBound(const FVertexName& InVertexName) const;
 
 		/** Returns the access type of a bound vertex. If the vertex does not exist
 		 * or if it is unbound, this will return EDataReferenceAccessType::None
 		 */
-		EDataReferenceAccessType GetVertexDataAccessType(const FVertexName& InVertexName) const;
+		UE_API EDataReferenceAccessType GetVertexDataAccessType(const FVertexName& InVertexName) const;
 
 		/** Returns true if all vertices in the FInputVertexInterface are bound to 
 		 * data references. */
-		bool AreAllVerticesBound() const;
+		UE_API bool AreAllVerticesBound() const;
 
 		FRangedForIteratorType begin()
 		{
@@ -779,7 +781,7 @@ namespace Metasound
 		}
 
 		/** Find data reference bound to vertex. Returns a nullptr if no data reference is bound. */
-		const FAnyDataReference* FindDataReference(const FVertexName& InVertexName) const;
+		UE_API const FAnyDataReference* FindDataReference(const FVertexName& InVertexName) const;
 
 		/** Returns the current value of a vertex. */
 		template<typename DataType>
@@ -972,23 +974,23 @@ namespace Metasound
 		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
 		 */
 		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
-		TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
+		UE_API TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
 	
 	private:
 		friend METASOUNDGRAPHCORE_API void GetVertexInterfaceDataState(const FInputVertexInterfaceData& InVertexInterface, TArray<FVertexDataState>& OutState);
 		friend METASOUNDGRAPHCORE_API void CompareVertexInterfaceDataToPriorState(const FInputVertexInterfaceData& InCurrentInterface, const TArray<FVertexDataState>& InPriorState, TSortedVertexNameMap<FAnyDataReference>& OutUpdates);
 
-		void Apply(const FVertexName& InVertexName, TFunctionRef<FInputBinding ()> InCreateFunc, TFunctionRef<void (FInputBinding&)> InApplyFunc);
-		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FInputBinding&)> InApplyFunc);
-		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FInputBinding&)> InApplyFunc) const;
+		UE_API void Apply(const FVertexName& InVertexName, TFunctionRef<FInputBinding ()> InCreateFunc, TFunctionRef<void (FInputBinding&)> InApplyFunc);
+		UE_API void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FInputBinding&)> InApplyFunc);
+		UE_API void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FInputBinding&)> InApplyFunc) const;
 
-		FInputBinding* Find(const FVertexName& InVertexName);
-		const FInputBinding* Find(const FVertexName& InVertexName) const;
+		UE_API FInputBinding* Find(const FVertexName& InVertexName);
+		UE_API const FInputBinding* Find(const FVertexName& InVertexName) const;
 
-		FInputBinding* FindChecked(const FVertexName& InVertexName);
-		const FInputBinding* FindChecked(const FVertexName& InVertexName) const;
+		UE_API FInputBinding* FindChecked(const FVertexName& InVertexName);
+		UE_API const FInputBinding* FindChecked(const FVertexName& InVertexName) const;
 
-		const VertexPrivate::FSubInterfaceLayout* FindSubInterface(const FName& InSubInterfaceName) const;
+		UE_API const VertexPrivate::FSubInterfaceLayout* FindSubInterface(const FName& InSubInterfaceName) const;
 		
 		bool bIsVertexInterfaceFrozen = false;
 		TArray<FInputBinding> Bindings;
@@ -997,7 +999,7 @@ namespace Metasound
 
 
 	/** An output vertex interface with optionally bound data references. */
-	class METASOUNDGRAPHCORE_API FOutputVertexInterfaceData
+	class FOutputVertexInterfaceData
 	{
 		using FOutputBinding = VertexDataPrivate::FOutputBinding;
 
@@ -1007,13 +1009,13 @@ namespace Metasound
 		using FRangedForConstIteratorType = typename TArray<FOutputBinding>::RangedForConstIteratorType;
 
 		/** Construct with an FOutputVertexInterface. This will default to a unfrozen vertex interface. */
-		FOutputVertexInterfaceData();
+		UE_API FOutputVertexInterfaceData();
 
 		/** Construct with an FOutputVertexInterface. This will default to a frozen vertex interface. */
-		FOutputVertexInterfaceData(const FOutputVertexInterface& InVertexInterface);
+		UE_API FOutputVertexInterfaceData(const FOutputVertexInterface& InVertexInterface);
 
 		/** Returns true if the vertex interface is frozen. */
-		bool IsVertexInterfaceFrozen() const;
+		UE_API bool IsVertexInterfaceFrozen() const;
 
 		/** Set whether the vertex interface is frozen or not. 
 		 *
@@ -1022,11 +1024,11 @@ namespace Metasound
 		 * If not frozen, attempts to bind to a missing vertex will automatically
 		 * add the missing vertex.
 		 */
-		void SetIsVertexInterfaceFrozen(bool bInIsVertexInterfaceFrozen);
+		UE_API void SetIsVertexInterfaceFrozen(bool bInIsVertexInterfaceFrozen);
 
 		/** Returns true if a vertex exists with the provided name. This does not
 		 * reflect whether the vertex is bound or not. */
-		bool Contains(const FVertexName& InVertexName) const;
+		UE_API bool Contains(const FVertexName& InVertexName) const;
 
 		/** Set the value of a vertex. */
 		template<typename DataType>
@@ -1113,7 +1115,7 @@ namespace Metasound
 
 		/** Bind a vertex with a any data reference. */
 		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
-		void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
+		UE_API void BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference);
 		
 		/** Bind a vertex with a data reference. */
 		template<typename DataReferenceType>
@@ -1125,11 +1127,11 @@ namespace Metasound
 		}
 
 		/** Bind a vertex with any data reference. */		
-		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
+		UE_API void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
 
 		/** Return the number of instances of a particular sub interface. */
 		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
-		uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
+		UE_API uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
 
 		/** Bind the vertices of a sub interface vertex. 
 		 * @param InSubInterfaceName  - Name of sub interface.
@@ -1205,44 +1207,44 @@ namespace Metasound
 
 		/** Bind vertex data using other vertex data.*/
 		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data references passed to this function. Const data references can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
-		void Bind(const FOutputVertexInterfaceData& InOutOutputVertexData);
+		UE_API void Bind(const FOutputVertexInterfaceData& InOutOutputVertexData);
 		/** Bind vertex data using other vertex data. */
-		void Bind(FOutputVertexInterfaceData& InOutOutputVertexData);
+		UE_API void Bind(FOutputVertexInterfaceData& InOutOutputVertexData);
 
 		/** Set a data reference to a vertex, ignoring any existing data bound to the vertex*/
-		void SetVertex(const FVertexName& InVertexName, const FAnyDataReference& InDataReference);
+		UE_API void SetVertex(const FVertexName& InVertexName, const FAnyDataReference& InDataReference);
 		/** Set a data reference to a vertex, ignoring any existing data bound to the vertex*/
-		void SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference);
+		UE_API void SetVertex(const FVertexName& InVertexName, FAnyDataReference&& InDataReference);
 
 		/** Set a data references to vertices with matching vertex names. */
 		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
-		void Set(const FDataReferenceCollection& InCollection);
+		UE_API void Set(const FDataReferenceCollection& InCollection);
 
 		/** Converts the vertex data to a data reference collection. */
 		UE_DEPRECATED(5.6, "Do not use FDataReferenceCollection.")
-		FDataReferenceCollection ToDataReferenceCollection() const;
+		UE_API FDataReferenceCollection ToDataReferenceCollection() const;
 
 		/** Returns true if a vertex with the given vertex name exists and is bound
 		 * to a data reference. */
-		bool IsVertexBound(const FVertexName& InVertexName) const;
+		UE_API bool IsVertexBound(const FVertexName& InVertexName) const;
 
 		/** Return the vertex associated with the vertex name. */
-		const FOutputDataVertex& GetVertex(const FVertexName& InVertexName) const;
+		UE_API const FOutputDataVertex& GetVertex(const FVertexName& InVertexName) const;
 
 		/** Add a vertex. VertexInterfaceData must be unfrozen. */
-		void AddVertex(const FOutputDataVertex& InVertex);
+		UE_API void AddVertex(const FOutputDataVertex& InVertex);
 
 		/** Remove a vertex. VertexInterfaceData must be unfrozen. */
-		void RemoveVertex(const FVertexName& InVertexName);
+		UE_API void RemoveVertex(const FVertexName& InVertexName);
 
 		/** Returns the access type of a bound vertex. If the vertex does not exist
 		 * or if it is unbound, this will return EDataReferenceAccessType::None
 		 */
-		EDataReferenceAccessType GetVertexDataAccessType(const FVertexName& InVertexName) const;
+		UE_API EDataReferenceAccessType GetVertexDataAccessType(const FVertexName& InVertexName) const;
 
 		/** Returns true if all vertices in the FInputVertexInterface are bound to 
 		 * data references. */
-		bool AreAllVerticesBound() const;
+		UE_API bool AreAllVerticesBound() const;
 
 		FRangedForIteratorType begin()
 		{
@@ -1265,7 +1267,7 @@ namespace Metasound
 		}
 
 		/** Find data reference bound to vertex. Returns a nullptr if no data reference is bound. */
-		const FAnyDataReference* FindDataReference(const FVertexName& InVertexName) const;
+		UE_API const FAnyDataReference* FindDataReference(const FVertexName& InVertexName) const;
 
 		/** Returns the current value of a vertex. */
 		template<typename DataType>
@@ -1347,22 +1349,22 @@ namespace Metasound
 		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
 		 */
 		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
-		TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
+		UE_API TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
 	
 	private:
 		friend METASOUNDGRAPHCORE_API void GetVertexInterfaceDataState(const FOutputVertexInterfaceData& InVertexInterface, TArray<FVertexDataState>& OutState);
 		friend METASOUNDGRAPHCORE_API void CompareVertexInterfaceDataToPriorState(const FOutputVertexInterfaceData& InCurrentInterface, const TArray<FVertexDataState>& InPriorState, TSortedVertexNameMap<FAnyDataReference>& OutUpdates);
 
-		void Apply(const FVertexName& InVertexName, TFunctionRef<FOutputBinding ()> InCreateFunc, TFunctionRef<void (FOutputBinding&)> InBindFunc);
-		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FOutputBinding&)> InApplyFunc);
-		void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FOutputBinding&)> InApplyFunc) const;
+		UE_API void Apply(const FVertexName& InVertexName, TFunctionRef<FOutputBinding ()> InCreateFunc, TFunctionRef<void (FOutputBinding&)> InBindFunc);
+		UE_API void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, FOutputBinding&)> InApplyFunc);
+		UE_API void ForEachSubInterfaceBinding(const FName& InSubInterfaceName, const FVertexName& InVertexName, uint32 InExpectedNumSubInterfaceInstances, TFunctionRef<void (uint32, const FOutputBinding&)> InApplyFunc) const;
 
-		FOutputBinding* Find(const FVertexName& InVertexName);
-		const FOutputBinding* Find(const FVertexName& InVertexName) const;
-		const VertexPrivate::FSubInterfaceLayout* FindSubInterface(const FName& InSubInterfaceName) const;
+		UE_API FOutputBinding* Find(const FVertexName& InVertexName);
+		UE_API const FOutputBinding* Find(const FVertexName& InVertexName) const;
+		UE_API const VertexPrivate::FSubInterfaceLayout* FindSubInterface(const FName& InSubInterfaceName) const;
 
-		FOutputBinding* FindChecked(const FVertexName& InVertexName);
-		const FOutputBinding* FindChecked(const FVertexName& InVertexName) const;
+		UE_API FOutputBinding* FindChecked(const FVertexName& InVertexName);
+		UE_API const FOutputBinding* FindChecked(const FVertexName& InVertexName) const;
 
 		bool bIsVertexInterfaceFrozen = false;
 		TArray<FOutputBinding> Bindings;
@@ -1370,21 +1372,21 @@ namespace Metasound
 	};
 
 	/** A vertex interface with optionally bound data. */
-	class METASOUNDGRAPHCORE_API FVertexInterfaceData
+	class FVertexInterfaceData
 	{
 	public:
 
 		FVertexInterfaceData() = default;
 
 		/** Construct using an FVertexInterface. */
-		FVertexInterfaceData(const FVertexInterface& InVertexInterface);
+		UE_API FVertexInterfaceData(const FVertexInterface& InVertexInterface);
 
 		/** Set vertex data using other vertex data. */
 		UE_DEPRECATED(5.6, "Please use a non-const lvalue reference for data  passed to this function. Const data  can sometimes be created by passing in temporary objects and/or triggering implicit conversion.")
-		void Bind(const FVertexInterfaceData& InVertexData);
+		UE_API void Bind(const FVertexInterfaceData& InVertexData);
 		
 		/** Set vertex data using other vertex data. */
-		void Bind(FVertexInterfaceData& InVertexData);
+		UE_API void Bind(FVertexInterfaceData& InVertexData);
 
 		/** Get input vertex interface data. */
 		FInputVertexInterfaceData& GetInputs()
@@ -1438,3 +1440,5 @@ namespace Metasound
 	/** Compares the current data bound to the vertex interface with a prior cached state. */
 	METASOUNDGRAPHCORE_API void CompareVertexInterfaceDataToPriorState(const FOutputVertexInterfaceData& InCurrentInterface, const TArray<FVertexDataState>& InPriorState, TSortedVertexNameMap<FAnyDataReference>& OutUpdates);
 }
+
+#undef UE_API

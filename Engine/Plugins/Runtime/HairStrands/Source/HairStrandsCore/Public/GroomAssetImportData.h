@@ -7,8 +7,8 @@
 #include "EditorFramework/AssetImportData.h"
 #include "GroomAssetImportData.generated.h"
 
-UCLASS()
-class HAIRSTRANDSCORE_API UGroomAssetImportData : public UAssetImportData
+UCLASS(MinimalAPI)
+class UGroomAssetImportData : public UAssetImportData
 {
 	GENERATED_UCLASS_BODY()
 

@@ -20,6 +20,8 @@
 
 #include "LocalizationTargetTypes.generated.h"
 
+#define UE_API LOCALIZATION_API
+
 struct FPropertyChangedEvent;
 
 UENUM()
@@ -44,16 +46,16 @@ enum class ELocalizationGatherPathRoot : uint8
 	Project,
 };
 
-struct LOCALIZATION_API FLocalizationGatherPathRootUtil
+struct FLocalizationGatherPathRootUtil
 {
 	/** Get the resolved placeholder token of the path root ("%LOCENGINEROOT%" for Engine or "%LOCPROJECTROOT%" for Project; empty for Auto) */
-	static FString GetResolvedPathRootToken(const ELocalizationGatherPathRoot InPathRoot);
+	static UE_API FString GetResolvedPathRootToken(const ELocalizationGatherPathRoot InPathRoot);
 
 	/** Get the path name of the resolved path root (either FPaths::EngineDir() or FPaths::ProjectDir() depending on the setting and target type */
-	static FString GetResolvedPathRoot(const ELocalizationGatherPathRoot InPathRoot, const bool bIsEngineTarget);
+	static UE_API FString GetResolvedPathRoot(const ELocalizationGatherPathRoot InPathRoot, const bool bIsEngineTarget);
 
 	/** Get the display name of the resolved path root (either "Engine/" or "{ProjectName/" depending on the setting and target type */
-	static FText GetResolvedPathRootDisplayName(const ELocalizationGatherPathRoot InPathRoot, const bool bIsEngineTarget);
+	static UE_API FText GetResolvedPathRootDisplayName(const ELocalizationGatherPathRoot InPathRoot, const bool bIsEngineTarget);
 };
 
 USTRUCT()
@@ -506,8 +508,8 @@ struct FLocalizationTargetSettings
 	TArray<FCultureStatistics> SupportedCulturesStatistics;
 };
 
-UCLASS(Within=LocalizationTargetSet)
-class LOCALIZATION_API ULocalizationTarget : public UObject
+UCLASS(MinimalAPI, Within=LocalizationTargetSet)
+class ULocalizationTarget : public UObject
 {
 	GENERATED_BODY()
 
@@ -517,18 +519,18 @@ public:
 
 public:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	bool IsMemberOfEngineTargetSet() const;
-	bool UpdateWordCountsFromCSV();
-	void UpdateStatusFromConflictReport();
-	bool RenameTargetAndFiles(const FString& NewName);
-	bool DeleteFiles(const FString* const Culture = nullptr) const;
+	UE_API bool IsMemberOfEngineTargetSet() const;
+	UE_API bool UpdateWordCountsFromCSV();
+	UE_API void UpdateStatusFromConflictReport();
+	UE_API bool RenameTargetAndFiles(const FString& NewName);
+	UE_API bool DeleteFiles(const FString* const Culture = nullptr) const;
 };
 
-UCLASS(Within=LocalizationSettings)
-class LOCALIZATION_API ULocalizationTargetSet : public UObject
+UCLASS(MinimalAPI, Within=LocalizationSettings)
+class ULocalizationTargetSet : public UObject
 {
 	GENERATED_BODY()
 
@@ -538,6 +540,8 @@ public:
 
 public:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 };
+
+#undef UE_API

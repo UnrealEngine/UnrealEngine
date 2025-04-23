@@ -10,6 +10,8 @@
 
 #include "InterchangeMaterialFactory.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class UInterchangeBaseMaterialFactoryNode;
 class UInterchangeMaterialExpressionFactoryNode;
 class UInterchangeMaterialInstanceFactoryNode;
@@ -20,38 +22,38 @@ class UMaterialInstance;
 
 namespace UE::Interchange::Materials::HashUtils
 {
-	class INTERCHANGEIMPORT_API FInterchangeMaterialInstanceOverridesAPI
+	class FInterchangeMaterialInstanceOverridesAPI
 	{
 	public:
 		/**
 		 * Generates Attribute Key String from the AttributeType and Hash
 		 */
-		static FString MakeOverrideParameterName(UE::Interchange::EAttributeTypes AttributeType, int32 Hash, bool Prefix = true);
+		static UE_API FString MakeOverrideParameterName(UE::Interchange::EAttributeTypes AttributeType, int32 Hash, bool Prefix = true);
 
 		/**
 		 * Generates Attribute Key String from the DisplayLable
 		 */
-		static FString MakeOverrideParameterName(const FString& DisplayLabel);
+		static UE_API FString MakeOverrideParameterName(const FString& DisplayLabel);
 
 		/**
 		 * Generates Attribute Key for Expression Name
 		 */
-		static FString MakeExpressionNameString();
+		static UE_API FString MakeExpressionNameString();
 
 		/**
 		 * Retrieves the Parameter Name from AttributeKey
 		 */
-		static bool GetOverrideParameterName(const UE::Interchange::FAttributeKey& AttributeKey, FString& OverrideParameterName);
+		static UE_API bool GetOverrideParameterName(const UE::Interchange::FAttributeKey& AttributeKey, FString& OverrideParameterName);
 
 		/**
 		 * Checks if the Node has a MaterialExpressionName override
 		 */
-		static bool HasMaterialExpressionNameOverride(const UInterchangeBaseNode* BaseNode);
+		static UE_API bool HasMaterialExpressionNameOverride(const UInterchangeBaseNode* BaseNode);
 
 		/**
 		 * Retrieves the Attribute Keys of the Leaf Inputs.
 		 */
-		static void GatherLeafInputs(const UInterchangeBaseNode* BaseNode, TArray<UE::Interchange::FAttributeKey>& OutLeafInputAttributeKeys);
+		static UE_API void GatherLeafInputs(const UInterchangeBaseNode* BaseNode, TArray<UE::Interchange::FAttributeKey>& OutLeafInputAttributeKeys);
 
 	private:
 		static const TCHAR* ExpressionNameAttributeKey;
@@ -61,8 +63,8 @@ namespace UE::Interchange::Materials::HashUtils
 	};
 }
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeMaterialFactory : public UInterchangeFactoryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 
@@ -70,33 +72,33 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override { return EInterchangeFactoryAssetType::Materials; }
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
-	virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
-	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
-	virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
-	virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const override;
-	virtual void BackupSourceData(const UObject* Object) const override;
-	virtual void ReinstateSourceData(const UObject* Object) const override;
-	virtual void ClearBackupSourceData(const UObject* Object) const override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
+	UE_API virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const override;
+	UE_API virtual void BackupSourceData(const UObject* Object) const override;
+	UE_API virtual void ReinstateSourceData(const UObject* Object) const override;
+	UE_API virtual void ClearBackupSourceData(const UObject* Object) const override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 private:
 #if WITH_EDITOR
-	void SetupMaterial(UMaterial* Material, const FImportAssetObjectParams& Arguments, const UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode);
+	UE_API void SetupMaterial(UMaterial* Material, const FImportAssetObjectParams& Arguments, const UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode);
 #endif // #if WITH_EDITOR
 
-	void SetupMaterialInstance(UMaterialInstance& MaterialInstance, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMaterialInstanceFactoryNode& FactoryNode, bool bResetInstance);
-	void SetupReimportedMaterialInstance(UMaterialInstance& MaterialInstance, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMaterialInstanceFactoryNode& FactoryNode, const UInterchangeMaterialInstanceFactoryNode& PreviousFactoryNode);
+	UE_API void SetupMaterialInstance(UMaterialInstance& MaterialInstance, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMaterialInstanceFactoryNode& FactoryNode, bool bResetInstance);
+	UE_API void SetupReimportedMaterialInstance(UMaterialInstance& MaterialInstance, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMaterialInstanceFactoryNode& FactoryNode, const UInterchangeMaterialInstanceFactoryNode& PreviousFactoryNode);
 
 	//If we import without a pure material translator, we should not override an existing material and we must skip the import. See the implementation of BeginImportAssetObject_GameThread function.
 	bool bSkipImport = false;
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeMaterialFunctionFactory : public UInterchangeFactoryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialFunctionFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 
@@ -104,18 +106,18 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override { return EInterchangeFactoryAssetType::Materials; }
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
-	virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
-	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 
 private:
 #if WITH_EDITOR
-	void SetupMaterial(class UMaterialFunction* Material, const FImportAssetObjectParams& Arguments, const class UInterchangeMaterialFunctionFactoryNode* MaterialFactoryNode);
+	UE_API void SetupMaterial(class UMaterialFunction* Material, const FImportAssetObjectParams& Arguments, const class UInterchangeMaterialFunctionFactoryNode* MaterialFactoryNode);
 #endif
 	bool bSkipImport = false;
 };
@@ -147,3 +149,5 @@ private:
 	FCriticalSection UpdatedMaterialFunctionCallsLock;
 	FCriticalSection UpdatedMaterialFunctionsLock;
 };
+
+#undef UE_API

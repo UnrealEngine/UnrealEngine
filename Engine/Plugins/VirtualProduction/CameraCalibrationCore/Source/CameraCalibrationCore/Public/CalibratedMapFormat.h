@@ -29,7 +29,7 @@ enum class ECalibratedMapChannels : uint8
 
 /** Formatting options for processing a calibrated map */
 USTRUCT()
-struct CAMERACALIBRATIONCORE_API FCalibratedMapFormat
+struct FCalibratedMapFormat
 {
 	GENERATED_BODY()
 

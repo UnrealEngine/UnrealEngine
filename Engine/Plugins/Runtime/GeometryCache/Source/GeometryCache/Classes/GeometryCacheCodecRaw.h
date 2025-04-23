@@ -5,6 +5,8 @@
 
 #include "GeometryCacheCodecRaw.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 class UGeometryCacheTrackStreamable;
 
 struct FGeometryCacheCodecRenderStateRaw : FGeometryCacheCodecRenderStateBase
@@ -13,18 +15,18 @@ struct FGeometryCacheCodecRenderStateRaw : FGeometryCacheCodecRenderStateBase
 	virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;
 };
 
-UCLASS(hidecategories = Object)
-class GEOMETRYCACHE_API UGeometryCacheCodecRaw : public UGeometryCacheCodecBase
+UCLASS(MinimalAPI, hidecategories = Object)
+class UGeometryCacheCodecRaw : public UGeometryCacheCodecBase
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;
-	virtual FGeometryCacheCodecRenderStateBase *CreateRenderState() override;
+	UE_API virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;
+	UE_API virtual FGeometryCacheCodecRenderStateBase *CreateRenderState() override;
 
 #if WITH_EDITORONLY_DATA
-	virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo) override;
-	virtual void EndCoding() override;
-	virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args) override;
+	UE_API virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo) override;
+	UE_API virtual void EndCoding() override;
+	UE_API virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args) override;
 #endif
 
 private:
@@ -40,3 +42,5 @@ private:
 	FEncoderData EncoderData;
 #endif
 };
+
+#undef UE_API

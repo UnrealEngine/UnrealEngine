@@ -5,9 +5,11 @@
 #include "ModularRig.h"
 #include "ModularRigRuleManager.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 // A management class to validate rules and pattern match
-UCLASS(BlueprintType)
-class CONTROLRIG_API UModularRigRuleManager : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UModularRigRuleManager : public UObject
 {
 public:
 
@@ -21,7 +23,7 @@ public:
 	 * @param InResolvedConnectors A redirect map of the already resolved connectors
 	 * @return The resolve result including a list of matches
 	 */
-	FModularRigResolveResult FindMatches(
+	UE_API FModularRigResolveResult FindMatches(
 		const FRigConnectorElement* InConnector,
 		const FRigModuleInstance* InModule,
 		const FRigElementKeyRedirector& InResolvedConnectors = FRigElementKeyRedirector()
@@ -33,7 +35,7 @@ public:
 	 * @param InConnector The connector to resolve
 	 * @return The resolve result including a list of matches
 	 */
-	FModularRigResolveResult FindMatches(
+	UE_API FModularRigResolveResult FindMatches(
 		const FRigModuleConnector* InConnector
 	) const;
 
@@ -43,7 +45,7 @@ public:
 	 * @param InModule The module the connector belongs to
 	 * @return The resolve result including a list of matches
 	 */
-	FModularRigResolveResult FindMatchesForPrimaryConnector(
+	UE_API FModularRigResolveResult FindMatchesForPrimaryConnector(
 		const FRigModuleInstance* InModule
 	) const;
 
@@ -54,7 +56,7 @@ public:
 	 * @param InResolvedConnectors A redirect map of the already resolved connectors
 	 * @return The resolve result including a list of matches for each connector
 	 */
-	TArray<FModularRigResolveResult> FindMatchesForSecondaryConnectors(
+	UE_API TArray<FModularRigResolveResult> FindMatchesForSecondaryConnectors(
 		const FRigModuleInstance* InModule,
 		const FRigElementKeyRedirector& InResolvedConnectors = FRigElementKeyRedirector()
 	) const;
@@ -66,7 +68,7 @@ public:
 	 * @param InResolvedConnectors A redirect map of the already resolved connectors
 	 * @return The resolve result including a list of matches for each connector
 	 */
-	TArray<FModularRigResolveResult> FindMatchesForOptionalConnectors(
+	UE_API TArray<FModularRigResolveResult> FindMatchesForOptionalConnectors(
 		const FRigModuleInstance* InModule,
 		const FRigElementKeyRedirector& InResolvedConnectors = FRigElementKeyRedirector()
 	) const;
@@ -95,16 +97,18 @@ private:
 		FModularRigResolveResult* Result;
 	};
 
-	FModularRigResolveResult FindMatches(FWorkData& InWorkData) const;
+	UE_API FModularRigResolveResult FindMatches(FWorkData& InWorkData) const;
 
-	void SetHierarchy(const URigHierarchy* InHierarchy);
-	static void ResolveConnector(FWorkData& InOutWorkData);
-	static void FilterIncompatibleTypes(FWorkData& InOutWorkData);
-	static void FilterInvalidModules(FWorkData& InOutWorkData);
-	static void FilterByConnectorRules(FWorkData& InOutWorkData);
-	static void FilterByConnectorEvent(FWorkData& InOutWorkData);
+	UE_API void SetHierarchy(const URigHierarchy* InHierarchy);
+	static UE_API void ResolveConnector(FWorkData& InOutWorkData);
+	static UE_API void FilterIncompatibleTypes(FWorkData& InOutWorkData);
+	static UE_API void FilterInvalidModules(FWorkData& InOutWorkData);
+	static UE_API void FilterByConnectorRules(FWorkData& InOutWorkData);
+	static UE_API void FilterByConnectorEvent(FWorkData& InOutWorkData);
 
 	TWeakObjectPtr<const URigHierarchy> Hierarchy;
 
 	friend class URigHierarchy;
 };
+
+#undef UE_API

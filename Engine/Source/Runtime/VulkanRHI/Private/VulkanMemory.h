@@ -11,6 +11,8 @@
 #include "VulkanConfiguration.h"
 #include "VulkanThirdParty.h"
 
+#define UE_API VULKANRHI_API
+
 //enable to store FILE/LINE, and optionally a stacktrace via r.vulkan.backtrace
 #if !UE_BUILD_SHIPPING
 #define VULKAN_MEMORY_TRACK 1
@@ -1170,12 +1172,12 @@ namespace VulkanRHI
 	};
 	ENUM_CLASS_FLAGS(EVulkanSemaphoreFlags);
 
-	class VULKANRHI_API FSemaphore : public FRefCount
+	class FSemaphore : public FRefCount
 	{
 	public:
-		FSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags=EVulkanSemaphoreFlags::None, uint64 InInitialTimelineValue=0);
-		FSemaphore(FVulkanDevice& InDevice, const VkSemaphore& InExternalSemaphore);
-		virtual ~FSemaphore();
+		UE_API FSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags=EVulkanSemaphoreFlags::None, uint64 InInitialTimelineValue=0);
+		UE_API FSemaphore(FVulkanDevice& InDevice, const VkSemaphore& InExternalSemaphore);
+		UE_API virtual ~FSemaphore();
 
 		VkSemaphore GetHandle() const
 		{
@@ -1197,8 +1199,8 @@ namespace VulkanRHI
 			return EnumHasAnyFlags(Flags, EVulkanSemaphoreFlags::Timeline);
 		}
 
-		uint64 GetTimelineSemaphoreValue();
-		bool WaitForTimelineSemaphoreValue(uint64 Value, uint64 Timeout);
+		UE_API uint64 GetTimelineSemaphoreValue();
+		UE_API bool WaitForTimelineSemaphoreValue(uint64 Value, uint64 Timeout);
 
 	private:
 		FVulkanDevice& Device;
@@ -1235,3 +1237,5 @@ struct FVulkanCustomMemManager
 	static FType& GetType(void* pUserData, VkSystemAllocationScope AllocScope);
 };
 #endif
+
+#undef UE_API

@@ -5,8 +5,10 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
+#define UE_API MSQUICRUNTIME_API
 
-class MSQUICRUNTIME_API FMsQuicRuntimeModule
+
+class FMsQuicRuntimeModule
 	: public IModuleInterface
 {
 
@@ -15,13 +17,13 @@ public:
 	/**
 	 * Initializes the runtime by loading the MsQuic DLL if it's not loaded already.
 	 */
-	static bool InitRuntime();
+	static UE_API bool InitRuntime();
 
 public:
 
 	// IModuleInterface interface override
 
-	virtual void ShutdownModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 private:
 
@@ -48,3 +50,5 @@ private:
 		= "Binaries/ThirdParty/MsQuic/" + MSQUIC_VERSION;
 
 };
+
+#undef UE_API

@@ -6,15 +6,17 @@
 #include "BoneIndices.h"
 #include "Converters/GLTFMeshAttributesArray.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class UStaticMesh;
 class USkeletalMesh;
 struct FSkelMeshRenderSection;
 struct FStaticMeshSection;
 
-struct GLTFEXPORTER_API FGLTFMeshSection
+struct FGLTFMeshSection
 {
-	FGLTFMeshSection(const UStaticMesh* Mesh, int32 LODIndex, const FGLTFIndexArray& SectionIndices);
-	FGLTFMeshSection(const USkeletalMesh* Mesh, int32 LODIndex, const FGLTFIndexArray& SectionIndices);
+	UE_API FGLTFMeshSection(const UStaticMesh* Mesh, int32 LODIndex, const FGLTFIndexArray& SectionIndices);
+	UE_API FGLTFMeshSection(const USkeletalMesh* Mesh, int32 LODIndex, const FGLTFIndexArray& SectionIndices);
 
 	FString Name;
 	FGLTFIndexArray SectionIndices;
@@ -26,7 +28,7 @@ struct GLTFEXPORTER_API FGLTFMeshSection
 	TArray<uint32> BoneMapLookup;
 	FBoneIndexType MaxBoneIndex;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 private:
 
@@ -39,3 +41,5 @@ private:
 	static const TArray<FBoneIndexType>& GetBoneMap(const FStaticMeshSection& Section);
 	static const TArray<FBoneIndexType>& GetBoneMap(const FSkelMeshRenderSection& Section);
 };
+
+#undef UE_API

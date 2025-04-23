@@ -15,6 +15,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "GroomBindingAsset.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 
 class UAssetUserData;
 class UGeometryCache;
@@ -23,7 +25,7 @@ class UNiagaraSystem;
 class UGroomAsset;
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FGoomBindingGroupInfo
+struct FGoomBindingGroupInfo
 {
 	GENERATED_BODY()
 
@@ -175,8 +177,8 @@ struct FGroomBindingAsyncBuildTask : public FAsyncTask<FGroomBindingAsyncBuildWo
 /**
  * Implements an asset that can be used to store binding information between a groom and a skeletal mesh
  */
-UCLASS(BlueprintType, hidecategories = (Object))
-class HAIRSTRANDSCORE_API UGroomBindingAsset : public UObject, public IInterface_AsyncCompilation
+UCLASS(MinimalAPI, BlueprintType, hidecategories = (Object))
+class UGroomBindingAsset : public UObject, public IInterface_AsyncCompilation
 {
 	GENERATED_BODY()
 
@@ -192,9 +194,9 @@ private:
 	EGroomBindingMeshType GroomBindingType = EGroomBindingMeshType::SkeletalMesh;
 
 public:
-	static FName GetGroomBindingTypeMemberName();
-	UFUNCTION(BlueprintGetter) EGroomBindingMeshType GetGroomBindingType() const;
-	UFUNCTION(BlueprintSetter) void SetGroomBindingType(EGroomBindingMeshType InGroomBindingType);
+	static UE_API FName GetGroomBindingTypeMemberName();
+	UFUNCTION(BlueprintGetter) UE_API EGroomBindingMeshType GetGroomBindingType() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetGroomBindingType(EGroomBindingMeshType InGroomBindingType);
 
 private:
 	/** Groom to bind. */
@@ -203,9 +205,9 @@ private:
 	TObjectPtr<UGroomAsset> Groom;
 
 public:
-	static FName GetGroomMemberName();
-	UFUNCTION(BlueprintGetter) UGroomAsset* GetGroom() const;
-	UFUNCTION(BlueprintSetter) void SetGroom(UGroomAsset* InGroom);
+	static UE_API FName GetGroomMemberName();
+	UFUNCTION(BlueprintGetter) UE_API UGroomAsset* GetGroom() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetGroom(UGroomAsset* InGroom);
 
 private:
 	/** Skeletal mesh on which the groom has been authored. This is optional, and used only if the hair
@@ -215,9 +217,9 @@ private:
 	TObjectPtr<USkeletalMesh> SourceSkeletalMesh;
 
 public:
-	static FName GetSourceSkeletalMeshMemberName();
-	UFUNCTION(BlueprintGetter) USkeletalMesh* GetSourceSkeletalMesh() const;
-	UFUNCTION(BlueprintSetter) void SetSourceSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	static UE_API FName GetSourceSkeletalMeshMemberName();
+	UFUNCTION(BlueprintGetter) UE_API USkeletalMesh* GetSourceSkeletalMesh() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetSourceSkeletalMesh(USkeletalMesh* InSkeletalMesh);
 
 private:
 	UE_DEPRECATED(5.5, "Please do not access this member directly; use UGroomBindingAsset::GetSourceMeshRequestedLOD() or UGroomBindingAsset::SetSourceMeshRequestedLOD().")
@@ -225,19 +227,19 @@ private:
 	int32 SourceMeshRequestedLOD;
 
 public:
-	static FName GetSourceMeshRequestedLODMemberName();
-	UFUNCTION(BlueprintGetter) int32 GetSourceMeshRequestedLOD() const;
-	UFUNCTION(BlueprintSetter) void SetSourceMeshRequestedLOD(int32 InSourceMeshRequestedLOD);
+	static UE_API FName GetSourceMeshRequestedLODMemberName();
+	UFUNCTION(BlueprintGetter) UE_API int32 GetSourceMeshRequestedLOD() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetSourceMeshRequestedLOD(int32 InSourceMeshRequestedLOD);
 
 private:
 	UE_DEPRECATED(5.5, "Please do not access this member directly; use UGroomBindingAsset::GetSourceMeshUsedLOD().")
 	UPROPERTY(VisibleAnywhere, BlueprintGetter = GetSourceMeshUsedLOD, Category = "BuildSettings")
 	int32 SourceMeshUsedLOD = INDEX_NONE;
 
-	UFUNCTION(BlueprintSetter) void SetSourceMeshUsedLOD(int32 InSourceMeshUsedLOD);
+	UFUNCTION(BlueprintSetter) UE_API void SetSourceMeshUsedLOD(int32 InSourceMeshUsedLOD);
 public:
-	static FName GetSourceMeshUsedLODMemberName();
-	UFUNCTION(BlueprintGetter) int32 GetSourceMeshUsedLOD() const;
+	static UE_API FName GetSourceMeshUsedLODMemberName();
+	UFUNCTION(BlueprintGetter) UE_API int32 GetSourceMeshUsedLOD() const;
 
 private:
 	/** Skeletal mesh on which the groom is attached to. */
@@ -246,9 +248,9 @@ private:
 	TObjectPtr<USkeletalMesh> TargetSkeletalMesh;
 
 public:
-	static FName GetTargetSkeletalMeshMemberName();
-	UFUNCTION(BlueprintGetter) USkeletalMesh* GetTargetSkeletalMesh() const;
-	UFUNCTION(BlueprintSetter) void SetTargetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	static UE_API FName GetTargetSkeletalMeshMemberName();
+	UFUNCTION(BlueprintGetter) UE_API USkeletalMesh* GetTargetSkeletalMesh() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetTargetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
 	
 private:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetTargetMeshRequestedMinLOD() or UGroomBindingAsset::SetTargetMeshRequestedMinLOD().")
@@ -256,19 +258,19 @@ private:
 	int32 TargetMeshRequestedMinLOD;
 
 public:
-	static FName GetTargetMeshRequestedMinLODMemberName();
-	UFUNCTION(BlueprintGetter) int32 GetTargetMeshRequestedMinLOD() const;
-	UFUNCTION(BlueprintSetter) void SetTargetMeshRequestedMinLOD(int32 InTargetMeshRequestedMinLOD);
+	static UE_API FName GetTargetMeshRequestedMinLODMemberName();
+	UFUNCTION(BlueprintGetter) UE_API int32 GetTargetMeshRequestedMinLOD() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetTargetMeshRequestedMinLOD(int32 InTargetMeshRequestedMinLOD);
 
 private:
 	UE_DEPRECATED(5.5, "Please do not access this member directly; use UGroomBindingAsset::GetTargetMeshUsedMinLOD().")
 	UPROPERTY(VisibleAnywhere, BlueprintGetter = GetTargetMeshUsedMinLOD, Category = "BuildSettings")
 	int32 TargetMeshUsedMinLOD = INDEX_NONE;
 
-	UFUNCTION(BlueprintSetter) void SetTargetMeshUsedMinLOD(int32 InTargetMeshUsedMinLOD);
+	UFUNCTION(BlueprintSetter) UE_API void SetTargetMeshUsedMinLOD(int32 InTargetMeshUsedMinLOD);
 public:
-	static FName GetTargetMeshUsedMinLODMemberName();
-	UFUNCTION(BlueprintGetter) int32 GetTargetMeshUsedMinLOD() const;
+	static UE_API FName GetTargetMeshUsedMinLODMemberName();
+	UFUNCTION(BlueprintGetter) UE_API int32 GetTargetMeshUsedMinLOD() const;
 
 private:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetSourceGeometryCache() or UGroomBindingAsset::SetSourceGeometryCache().")
@@ -276,9 +278,9 @@ private:
 	TObjectPtr<UGeometryCache> SourceGeometryCache;
 
 public:
-	static FName GetSourceGeometryCacheMemberName();
-	UFUNCTION(BlueprintGetter) UGeometryCache* GetSourceGeometryCache() const;
-	UFUNCTION(BlueprintSetter) void SetSourceGeometryCache(UGeometryCache* InGeometryCache);
+	static UE_API FName GetSourceGeometryCacheMemberName();
+	UFUNCTION(BlueprintGetter) UE_API UGeometryCache* GetSourceGeometryCache() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetSourceGeometryCache(UGeometryCache* InGeometryCache);
 
 private:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetTargetGeometryCache() or UGroomBindingAsset::SetTargetGeometryCache().")
@@ -286,9 +288,9 @@ private:
 	TObjectPtr<UGeometryCache> TargetGeometryCache;
 
 public:
-	static FName GetTargetGeometryCacheMemberName();
-	UFUNCTION(BlueprintGetter) UGeometryCache* GetTargetGeometryCache() const;
-	UFUNCTION(BlueprintSetter) void SetTargetGeometryCache(UGeometryCache* InGeometryCache);
+	static UE_API FName GetTargetGeometryCacheMemberName();
+	UFUNCTION(BlueprintGetter) UE_API UGeometryCache* GetTargetGeometryCache() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetTargetGeometryCache(UGeometryCache* InGeometryCache);
 
 private:
 	/** Number of points used for the rbf interpolation */
@@ -297,9 +299,9 @@ private:
 	int32 NumInterpolationPoints = 100;
 
 public:
-	static FName GetNumInterpolationPointsMemberName();
-	UFUNCTION(BlueprintGetter) int32 GetNumInterpolationPoints() const;
-	UFUNCTION(BlueprintSetter) void SetNumInterpolationPoints(int32 InNumInterpolationPoints);
+	static UE_API FName GetNumInterpolationPointsMemberName();
+	UFUNCTION(BlueprintGetter) UE_API int32 GetNumInterpolationPoints() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetNumInterpolationPoints(int32 InNumInterpolationPoints);
 
 private:
 	/** Number of points used for the rbf interpolation */
@@ -308,9 +310,9 @@ private:
 	int32 MatchingSection = 0;
 
 public:
-	static FName GetMatchingSectionMemberName();
-	UFUNCTION(BlueprintGetter) int32 GetMatchingSection() const;
-	UFUNCTION(BlueprintSetter) void SetMatchingSection(int32 InMatchingSection);
+	static UE_API FName GetMatchingSectionMemberName();
+	UFUNCTION(BlueprintGetter) UE_API int32 GetMatchingSection() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetMatchingSection(int32 InMatchingSection);
 
 private:
 	/** Optional binding attribute name on target skeletal mesh, to filter out which triangles are valid to bind groom to*/
@@ -319,9 +321,9 @@ private:
 	FName TargetBindingAttribute = NAME_None;
 
 public:
-	static FName GetTargetBindingAttributeMemberName();
-	UFUNCTION(BlueprintGetter) FName GetTargetBindingAttribute() const;
-	UFUNCTION(BlueprintSetter) void SetTargetBindingAttribute(FName InAttributeName);
+	static UE_API FName GetTargetBindingAttributeMemberName();
+	UFUNCTION(BlueprintGetter) UE_API FName GetTargetBindingAttribute() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetTargetBindingAttribute(FName InAttributeName);
 
 private:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetGroupInfos() or UGroomBindingAsset::SetGroupInfos().")
@@ -329,10 +331,10 @@ private:
 	TArray<FGoomBindingGroupInfo> GroupInfos;
 
 public:
-	static FName GetGroupInfosMemberName();
-	UFUNCTION(BlueprintGetter) const TArray<FGoomBindingGroupInfo>& GetGroupInfos() const;
-	UFUNCTION(BlueprintSetter) void SetGroupInfos(const TArray<FGoomBindingGroupInfo>& InGroupInfos);
-	TArray<FGoomBindingGroupInfo>& GetGroupInfos();
+	static UE_API FName GetGroupInfosMemberName();
+	UFUNCTION(BlueprintGetter) UE_API const TArray<FGoomBindingGroupInfo>& GetGroupInfos() const;
+	UFUNCTION(BlueprintSetter) UE_API void SetGroupInfos(const TArray<FGoomBindingGroupInfo>& InGroupInfos);
+	UE_API TArray<FGoomBindingGroupInfo>& GetGroupInfos();
 
 	/** GPU and CPU binding data for both simulation and rendering. */
 	struct FHairGroupResource
@@ -348,10 +350,10 @@ private:
 	FHairGroupResources HairGroupResources;
 
 public:
-	static FName GetHairGroupResourcesMemberName();
-	FHairGroupResources& GetHairGroupResources();
-	const FHairGroupResources& GetHairGroupResources() const;
-	void SetHairGroupResources(FHairGroupResources InHairGroupResources);
+	static UE_API FName GetHairGroupResourcesMemberName();
+	UE_API FHairGroupResources& GetHairGroupResources();
+	UE_API const FHairGroupResources& GetHairGroupResources() const;
+	UE_API void SetHairGroupResources(FHairGroupResources InHairGroupResources);
 
 	/** Binding bulk data */
 	struct FHairGroupPlatformData
@@ -375,50 +377,50 @@ private:
 	TArray<FHairGroupPlatformData> HairGroupsPlatformData;
 
 public:
-	void AddHairGroupResourcesToDelete(FHairGroupResource& In);
-	bool RemoveHairGroupResourcesToDelete(FHairGroupResource& Out);
+	UE_API void AddHairGroupResourcesToDelete(FHairGroupResource& In);
+	UE_API bool RemoveHairGroupResourcesToDelete(FHairGroupResource& Out);
 
-	static FName GetHairGroupPlatformDataMemberName();
-	const TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData() const;
-	TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData();
+	static UE_API FName GetHairGroupPlatformDataMemberName();
+	UE_API const TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData() const;
+	UE_API TArray<FHairGroupPlatformData>& GetHairGroupsPlatformData();
 
 public:
 	//~ Begin UObject Interface.
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	virtual void PostLoad() override;
-	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
-	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	UE_API virtual void PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	static bool IsCompatible(const USkeletalMesh* InSkeletalMesh, const UGroomBindingAsset* InBinding, bool bIssueWarning);
-	static bool IsCompatible(const UGeometryCache* InGeometryCache, const UGroomBindingAsset* InBinding, bool bIssueWarning);
-	static bool IsCompatible(const UGroomAsset* InGroom, const UGroomBindingAsset* InBinding, bool bIssueWarning);
-	static bool IsBindingAssetValid(const UGroomBindingAsset* InBinding, bool bIsBindingReloading, bool bIssueWarning);
+	static UE_API bool IsCompatible(const USkeletalMesh* InSkeletalMesh, const UGroomBindingAsset* InBinding, bool bIssueWarning);
+	static UE_API bool IsCompatible(const UGeometryCache* InGeometryCache, const UGroomBindingAsset* InBinding, bool bIssueWarning);
+	static UE_API bool IsCompatible(const UGroomAsset* InGroom, const UGroomBindingAsset* InBinding, bool bIssueWarning);
+	static UE_API bool IsBindingAssetValid(const UGroomBindingAsset* InBinding, bool bIsBindingReloading, bool bIssueWarning);
 
 	/** Returns true if the target is not null and matches the binding type */ 
-	bool HasValidTarget() const;
+	UE_API bool HasValidTarget() const;
 
 	/** Helper function to return the asset path name, optionally joined with the LOD index if LODIndex > -1. */
-	FName GetAssetPathName(int32 LODIndex = -1);
+	UE_API FName GetAssetPathName(int32 LODIndex = -1);
 	uint32 GetAssetHash() const { return AssetNameHash; }
 
 #if WITH_EDITOR
 	FOnGroomBindingAssetChanged& GetOnGroomBindingAssetChanged() { return OnGroomBindingAssetChanged; }
 
 	/**  Part of UObject interface  */
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	
 #endif // WITH_EDITOR
 
 	/** Initialize resources. */
-	void InitResource();
+	UE_API void InitResource();
 
 	/** Update resources. */
-	void UpdateResource();
+	UE_API void UpdateResource();
 
 	/** Release the hair strands resource. */
-	void ReleaseResource(bool bResetLoadedSize);
+	UE_API void ReleaseResource(bool bResetLoadedSize);
 
 	/**
 	 * Stream in all of this binding's streamable resources and make them accessible from the CPU.
@@ -427,9 +429,9 @@ public:
 	 *
 	 * @param bWait If true, this call will block until the resources have been streamed in
 	 */
-	void StreamInForCPUAccess(bool bWait);
+	UE_API void StreamInForCPUAccess(bool bWait);
 
-	void Reset();
+	UE_API void Reset();
 
 	/** Return true if the binding asset is valid, i.e., correctly built and loaded. */
 	bool IsValid() const { return bIsValid;  }
@@ -460,10 +462,10 @@ private:
 		return AsyncTask == nullptr;
 	}
 
-	void ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Context);
-	void FinishCacheDerivedDatas(FGroomBindingBuildContext& Context);
-	int32 GetClampedSourceMeshLOD(const ITargetPlatform* TargetPlatform) const;
-	int32 GetClampedTargetMeshMinLOD(const ITargetPlatform* TargetPlatform) const;
+	UE_API void ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Context);
+	UE_API void FinishCacheDerivedDatas(FGroomBindingBuildContext& Context);
+	UE_API int32 GetClampedSourceMeshLOD(const ITargetPlatform* TargetPlatform) const;
+	UE_API int32 GetClampedTargetMeshMinLOD(const ITargetPlatform* TargetPlatform) const;
 
 public:
 	/** IInterface_AsyncCompilation begin*/
@@ -475,12 +477,12 @@ public:
 #if WITH_EDITOR
 	FOnGroomBindingAssetChanged OnGroomBindingAssetChanged;
 
-	void RecreateResources();
-	void ChangeFeatureLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
-	void ChangePlatformLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_API void RecreateResources();
+	UE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
+	UE_API void ChangePlatformLevel(ERHIFeatureLevel::Type PendingFeatureLevel);
 #endif
 private:
-	void WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProperties AsyncProperties, EGroomBindingAsyncPropertyLockType LockType) const;
+	UE_API void WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProperties AsyncProperties, EGroomBindingAsyncPropertyLockType LockType) const;
 	void AcquireAsyncProperty(uint64 AsyncProperties = MAX_uint64, EGroomBindingAsyncPropertyLockType LockType = EGroomBindingAsyncPropertyLockType::ReadWrite)
 	{
 		if ((LockType & EGroomBindingAsyncPropertyLockType::ReadOnly) == EGroomBindingAsyncPropertyLockType::ReadOnly)
@@ -507,7 +509,7 @@ private:
 		}
 	}
 
-	static void FlushRenderingCommandIfUsed(const UGroomBindingAsset* In);
+	static UE_API void FlushRenderingCommandIfUsed(const UGroomBindingAsset* In);
 public:
 	/**
 	 * Build/rebuild a binding asset.
@@ -520,29 +522,29 @@ public:
 	 * in use.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	void Build(FOnGroomBindingAssetBuildComplete CompletionDelegate);
-	void Build(const FOnGroomBindingAssetBuildCompleteNative& CompletionDelegate = FOnGroomBindingAssetBuildCompleteNative());
-	void Build(const FOnGroomBindingAssetBuildComplete& DynamicCompletionDelegate, const FOnGroomBindingAssetBuildCompleteNative& NativeCompletionDelegate);
+	UE_API void Build(FOnGroomBindingAssetBuildComplete CompletionDelegate);
+	UE_API void Build(const FOnGroomBindingAssetBuildCompleteNative& CompletionDelegate = FOnGroomBindingAssetBuildCompleteNative());
+	UE_API void Build(const FOnGroomBindingAssetBuildComplete& DynamicCompletionDelegate, const FOnGroomBindingAssetBuildCompleteNative& NativeCompletionDelegate);
 
 	// Internal use only
-	void BeginCacheDerivedDatas(
+	UE_API void BeginCacheDerivedDatas(
 		const FOnGroomBindingAssetBuildComplete& DynamicCompletionDelegate = FOnGroomBindingAssetBuildComplete(),
 		const FOnGroomBindingAssetBuildCompleteNative& NativeCompletionDelegate = FOnGroomBindingAssetBuildCompleteNative());
 
-	bool HasAnyDependenciesCompiling() const;
+	UE_API bool HasAnyDependenciesCompiling() const;
 
 private:
-	bool TryInitializeContextForMeshes(FGroomBindingBuildContext& OutContext) const;
+	UE_API bool TryInitializeContextForMeshes(FGroomBindingBuildContext& OutContext) const;
 
 public:
 #if WITH_EDITORONLY_DATA
-	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
-	virtual void ClearAllCachedCookedPlatformData() override;
+	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void ClearAllCachedCookedPlatformData() override;
 
-	TArray<FHairGroupPlatformData>* GetCachedCookedPlatformData(const ITargetPlatform* TargetPlatform);
+	UE_API TArray<FHairGroupPlatformData>* GetCachedCookedPlatformData(const ITargetPlatform* TargetPlatform);
 
-	void InvalidateBinding();
-	void InvalidateBinding(class USkeletalMesh*);
+	UE_API void InvalidateBinding();
+	UE_API void InvalidateBinding(class USkeletalMesh*);
 
 	struct FCachedCookedPlatformData
 	{
@@ -558,10 +560,10 @@ public:
 
 	TArray<FCachedCookedPlatformData*> CachedCookedPlatformDatas;
 
-	void RegisterGroomDelegates();
-	void UnregisterGroomDelegates();
-	void RegisterSkeletalMeshDelegates();
-	void UnregisterSkeletalMeshDelegates();
+	UE_API void RegisterGroomDelegates();
+	UE_API void UnregisterGroomDelegates();
+	UE_API void RegisterSkeletalMeshDelegates();
+	UE_API void UnregisterSkeletalMeshDelegates();
 
 	TArray<FString> CachedDerivedDataKey;
 #endif
@@ -576,8 +578,8 @@ public:
 	friend class FGroomBindingAsyncBuildWorker;
 };
 
-UCLASS(BlueprintType, hidecategories = (Object))
-class HAIRSTRANDSCORE_API UGroomBindingAssetList : public UObject
+UCLASS(MinimalAPI, BlueprintType, hidecategories = (Object))
+class UGroomBindingAssetList : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -601,3 +603,5 @@ struct FGroomBindingAssetMemoryStats
 	uint32 GetTotalCPUSize() const;
 	uint32 GetTotalGPUSize() const;
 };
+
+#undef UE_API

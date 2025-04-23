@@ -12,9 +12,11 @@
 
 #include "MetasoundAssetKey.generated.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 USTRUCT()
-struct METASOUNDFRONTEND_API FMetaSoundAssetKey
+struct FMetaSoundAssetKey
 {
 	GENERATED_BODY()
 
@@ -25,9 +27,9 @@ struct METASOUNDFRONTEND_API FMetaSoundAssetKey
 	FMetasoundFrontendVersionNumber Version;
 
 	FMetaSoundAssetKey() = default;
-	FMetaSoundAssetKey(const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion);
-	FMetaSoundAssetKey(const Metasound::Frontend::FNodeClassRegistryKey& RegKey);
-	FMetaSoundAssetKey(const FMetasoundFrontendClassMetadata& InMetadata);
+	UE_API FMetaSoundAssetKey(const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion);
+	UE_API FMetaSoundAssetKey(const Metasound::Frontend::FNodeClassRegistryKey& RegKey);
+	UE_API FMetaSoundAssetKey(const FMetasoundFrontendClassMetadata& InMetadata);
 
 	FORCEINLINE friend bool operator==(const FMetaSoundAssetKey& InLHS, const FMetaSoundAssetKey& InRHS)
 	{
@@ -50,19 +52,21 @@ struct METASOUNDFRONTEND_API FMetaSoundAssetKey
 	}
 
 	// Returns invalid asset key.
-	static const FMetaSoundAssetKey& GetInvalid();
+	static UE_API const FMetaSoundAssetKey& GetInvalid();
 
 	// Returns whether or not key is valid.
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// Returns whether or not ClassType is supported by asset/asset key.
-	static bool IsValidType(EMetasoundFrontendClassType ClassType);
+	static UE_API bool IsValidType(EMetasoundFrontendClassType ClassType);
 
 	// Returns string representation of asset key.
-	FString ToString() const;
+	UE_API FString ToString() const;
 };
 
 namespace Metasound::Frontend
 {
 	using FAssetKey UE_DEPRECATED(5.6, "Moved to global namespace as 'FMetaSoundAssetKey' and made a USTRUCT") = FMetaSoundAssetKey;
 } // namespace Metasound::Frontend
+
+#undef UE_API

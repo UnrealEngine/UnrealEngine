@@ -28,7 +28,7 @@ public:
 #if CHAOS_DEBUG_DRAW
 public:
 
-	CHAOSSOLVERENGINE_API const ChaosDD::Private::FChaosDDScenePtr& GetDebugDrawScene() const { return CDDScene; }
+	const ChaosDD::Private::FChaosDDScenePtr& GetDebugDrawScene() const { return CDDScene; }
 
 protected:
 

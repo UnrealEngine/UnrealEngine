@@ -19,7 +19,7 @@ enum class EAudioMaterialEnvelopeType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioMaterialEnvelopeSettings
+struct FAudioMaterialEnvelopeSettings
 {
 	GENERATED_BODY();
 

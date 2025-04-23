@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetBoneRotation.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * SetBoneRotation is used to perform a change in the hierarchy by setting a single bone's rotation.
  */
 USTRUCT(meta=(DisplayName="Set Rotation", Category="Hierarchy", DocumentationPolicy="Strict", Keywords = "SetBoneRotation", Deprecated="4.25"))
-struct CONTROLRIG_API FRigUnit_SetBoneRotation : public FRigUnitMutable
+struct FRigUnit_SetBoneRotation : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -23,7 +25,7 @@ struct CONTROLRIG_API FRigUnit_SetBoneRotation : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone to set the rotation for.
@@ -63,5 +65,7 @@ struct CONTROLRIG_API FRigUnit_SetBoneRotation : public FRigUnitMutable
 	FCachedRigElement CachedBone;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

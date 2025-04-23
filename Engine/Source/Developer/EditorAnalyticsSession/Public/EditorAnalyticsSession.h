@@ -9,7 +9,7 @@
 
 struct UE_DEPRECATED(5.0, "Deprecated. This class was replaced by FEngineAnalyticsSessionSummary/FEditorAnalyticsSessionSummary") FEditorAnalyticsSession;
 
-struct EDITORANALYTICSSESSION_API FEditorAnalyticsSession
+struct FEditorAnalyticsSession
 {
 };
 

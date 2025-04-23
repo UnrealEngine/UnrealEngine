@@ -5,14 +5,16 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GroomBlueprintLibrary.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 // Forward Declare
 class UGeometryCache;
 class UGroomAsset;
 class USkeletalMesh;
 class UGroomBindingAsset;
 
-UCLASS(meta = (ScriptName = "GroomLibrary"))
-class HAIRSTRANDSCORE_API UGroomBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "GroomLibrary"))
+class UGroomBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ public:
 	 * @param InSourceSkeletalMeshForTransfer Skeletal mesh on which the groom was authored. This should be used only if the skeletal mesh on which the groom is attached to, does not match the rest pose of the groom
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	static UGroomBindingAsset* CreateNewGroomBindingAssetWithPath(
+	static UE_API UGroomBindingAsset* CreateNewGroomBindingAssetWithPath(
 		const FString& InDesiredPackagePath,
 		UGroomAsset* InGroomAsset,
 		USkeletalMesh* InSkeletalMesh,
@@ -42,7 +44,7 @@ public:
 	 * @param InSourceSkeletalMeshForTransfer  (Optional) Skeletal mesh on which the groom was authored. This should be used only if the skeletal mesh on which the groom is attached to, does not match the rest pose of the groom
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	static UGroomBindingAsset* CreateNewGroomBindingAsset(
+	static UE_API UGroomBindingAsset* CreateNewGroomBindingAsset(
 		UGroomAsset* InGroomAsset,
 		USkeletalMesh* InSkeletalMesh,
 		int32 InNumInterpolationPoints = 100,
@@ -58,7 +60,7 @@ public:
 	 * @param SourceSkeletalMeshForTransfer Skeletal mesh on which the groom was authored. This should be used only if the skeletal mesh on which the groom is attached to, does not match the rest pose of the groom
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	static UGroomBindingAsset* CreateNewGeometryCacheGroomBindingAssetWithPath(
+	static UE_API UGroomBindingAsset* CreateNewGeometryCacheGroomBindingAssetWithPath(
 		const FString& DesiredPackagePath,
 		UGroomAsset* GroomAsset,
 		UGeometryCache* GeometryCache,
@@ -74,7 +76,7 @@ public:
 	 * @param SourceSkeletalMeshForTransfer  (Optional) Skeletal mesh on which the groom was authored. This should be used only if the skeletal mesh on which the groom is attached to, does not match the rest pose of the groom
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Groom")
-	static UGroomBindingAsset* CreateNewGeometryCacheGroomBindingAsset(
+	static UE_API UGroomBindingAsset* CreateNewGeometryCacheGroomBindingAsset(
 		UGroomAsset* GroomAsset,
 		UGeometryCache* GeometryCache,
 		int32 NumInterpolationPoints = 100,
@@ -87,5 +89,7 @@ public:
 	 * @return true if strands are going to be rendered for the world's scene and false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Groom", meta = (WorldContext="WorldContextObject"))
-	static bool IsHairStrandsSupportedInWorld(const UObject* WorldContextObject);
+	static UE_API bool IsHairStrandsSupportedInWorld(const UObject* WorldContextObject);
 };
+
+#undef UE_API

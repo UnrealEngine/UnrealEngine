@@ -12,13 +12,15 @@
 #include "GameFramework/OnlineSession.h"
 #include "OnlineSessionClient.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 struct FJoinabilitySettings;
 
 class UGameInstance;
 class UNetDriver;
 
-UCLASS(config=Game)
-class ONLINESUBSYSTEMUTILS_API UOnlineSessionClient : public UOnlineSession
+UCLASS(MinimalAPI, config=Game)
+class UOnlineSessionClient : public UOnlineSession
 {
 	GENERATED_UCLASS_BODY()
 
@@ -58,12 +60,12 @@ protected:
 	bool bHandlingDisconnect;
 
 	/** @return the current game instance */
-	virtual UGameInstance* GetGameInstance() const;
+	UE_API virtual UGameInstance* GetGameInstance() const;
 
 	/** @return the current game world */
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
-	virtual IOnlineSessionPtr GetSessionInt();
+	UE_API virtual IOnlineSessionPtr GetSessionInt();
 
 	/**
 	 * Chance for the session client to handle the disconnect
@@ -73,7 +75,7 @@ protected:
      *
      * @return true if disconnect was handled, false for general engine handling
 	 */
-	virtual bool HandleDisconnectInternal(UWorld* World, UNetDriver* NetDriver);
+	UE_API virtual bool HandleDisconnectInternal(UWorld* World, UNetDriver* NetDriver);
 
 	/**
 	 * Transition from ending a session to destroying a session
@@ -81,7 +83,7 @@ protected:
 	 * @param SessionName session that just ended
 	 * @param bWasSuccessful was the end session attempt successful
 	 */
-	void OnEndForJoinSessionComplete(FName SessionName, bool bWasSuccessful);
+	UE_API void OnEndForJoinSessionComplete(FName SessionName, bool bWasSuccessful);
 
 	/**
 	 * Ends an existing session of a given name
@@ -89,7 +91,7 @@ protected:
 	 * @param SessionName name of session to end
 	 * @param Delegate delegate to call at session end
 	 */
-	void EndExistingSession(FName SessionName, FOnEndSessionCompleteDelegate& Delegate);
+	UE_API void EndExistingSession(FName SessionName, FOnEndSessionCompleteDelegate& Delegate);
 
 	/** 
 	 * Delegate called when StartSession has completed 
@@ -97,7 +99,7 @@ protected:
 	 * @param InSessionName name of session involved
 	 * @param bWasSuccessful true if the call was successful, false otherwise
 	 */
-	virtual void OnStartSessionComplete(FName InSessionName, bool bWasSuccessful);
+	UE_API virtual void OnStartSessionComplete(FName InSessionName, bool bWasSuccessful);
 
 	/**
 	 * Delegate called when EndSession has completed
@@ -105,7 +107,7 @@ protected:
 	 * @param InSessionName name of session involved
 	 * @param bWasSuccessful true if the call was successful, false otherwise
 	 */
-	virtual void OnEndSessionComplete(FName InSessionName, bool bWasSuccessful);
+	UE_API virtual void OnEndSessionComplete(FName InSessionName, bool bWasSuccessful);
 
 private:
 	/**
@@ -124,7 +126,7 @@ protected:
   	 * @param SessionName name of session recently destroyed
  	 * @param bWasSuccessful was the destroy attempt successful
 	 */
-	void OnDestroyForJoinSessionComplete(FName SessionName, bool bWasSuccessful);
+	UE_API void OnDestroyForJoinSessionComplete(FName SessionName, bool bWasSuccessful);
 
 	/**
 	 * Transition from destroying a session to returning to the main menu
@@ -132,7 +134,7 @@ protected:
   	 * @param SessionName name of session recently destroyed
  	 * @param bWasSuccessful was the destroy attempt successful
 	 */
-	void OnDestroyForMainMenuComplete(FName SessionName, bool bWasSuccessful);
+	UE_API void OnDestroyForMainMenuComplete(FName SessionName, bool bWasSuccessful);
 	
 	/**
 	 * Destroys an existing session of a given name
@@ -140,7 +142,7 @@ protected:
      * @param SessionName name of session to destroy
 	 * @param Delegate delegate to call at session destruction
 	 */
-	void DestroyExistingSession(FName SessionName, FOnDestroySessionCompleteDelegate& Delegate);
+	UE_API void DestroyExistingSession(FName SessionName, FOnDestroySessionCompleteDelegate& Delegate);
 
 	/**
 	 * Implementation of DestroyExistingSession
@@ -149,7 +151,7 @@ protected:
 	 * @param SessionName name of session to destroy
 	 * @param Delegate delegate to call at session destruction
 	 */
-	void DestroyExistingSession_Impl(FDelegateHandle& OutResult, FName SessionName, FOnDestroySessionCompleteDelegate& Delegate);
+	UE_API void DestroyExistingSession_Impl(FDelegateHandle& OutResult, FName SessionName, FOnDestroySessionCompleteDelegate& Delegate);
 
 protected:
 
@@ -161,7 +163,7 @@ protected:
 	* @param UserId the user being invited
 	* @param InviteResult the search/settings result for the session we're joining via invite
 	*/
-	void OnSessionUserInviteAccepted(const bool bWasSuccess, const int32 ControllerId, FUniqueNetIdPtr UserId, const FOnlineSessionSearchResult& InviteResult) override;
+	UE_API void OnSessionUserInviteAccepted(const bool bWasSuccess, const int32 ControllerId, FUniqueNetIdPtr UserId, const FOnlineSessionSearchResult& InviteResult) override;
 
 	/**
 	 * Delegate fired when the joining process for an online session has completed
@@ -169,7 +171,7 @@ protected:
 	 * @param SessionName the name of the session this callback is for
 	 * @param bWasSuccessful true if the async action completed without error, false if there was an error
 	 */
-	void OnJoinSessionComplete(FName SessionName, EOnJoinSessionCompleteResult::Type Result);
+	UE_API void OnJoinSessionComplete(FName SessionName, EOnJoinSessionCompleteResult::Type Result);
 
 	/**
 	 * Join a session of a given name after potentially tearing down an existing one
@@ -178,16 +180,16 @@ protected:
 	 * @param SessionName name of session to join
 	 * @param SearchResult the session to join
 	 */
-	virtual void JoinSession(FName SessionName, const FOnlineSessionSearchResult& SearchResult);
+	UE_API virtual void JoinSession(FName SessionName, const FOnlineSessionSearchResult& SearchResult);
 
 public:
 
 	// UOnlineSession interface begin
-	virtual void RegisterOnlineDelegates() override;
-	virtual void ClearOnlineDelegates() override;
-	virtual void HandleDisconnect(UWorld *World, UNetDriver *NetDriver) override;
-	virtual void StartOnlineSession(FName SessionName) override;
-	virtual void EndOnlineSession(FName SessionName) override;
+	UE_API virtual void RegisterOnlineDelegates() override;
+	UE_API virtual void ClearOnlineDelegates() override;
+	UE_API virtual void HandleDisconnect(UWorld *World, UNetDriver *NetDriver) override;
+	UE_API virtual void StartOnlineSession(FName SessionName) override;
+	UE_API virtual void EndOnlineSession(FName SessionName) override;
 	// UOnlineSession interface end
 
 	/** 
@@ -196,5 +198,7 @@ public:
 	 * @param World reference to the current world
 	 * @param Settings settings to apply to the session
 	 */
-	virtual void SetInviteFlags(UWorld* World, const FJoinabilitySettings& Settings);
+	UE_API virtual void SetInviteFlags(UWorld* World, const FJoinabilitySettings& Settings);
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	class IDataChannel;
@@ -86,7 +88,7 @@ namespace Metasound
 		};
 
 		/** Interface for metadata of a registered MetaSound enum type. */
-		struct METASOUNDFRONTEND_API IEnumDataTypeInterface
+		struct IEnumDataTypeInterface
 		{
 			using FGenericInt32Entry = TEnumEntry<int32>;
 
@@ -289,10 +291,10 @@ namespace Metasound
 			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const { return nullptr; }
 		};
 
-		class METASOUNDFRONTEND_API IDataTypeRegistry
+		class IDataTypeRegistry
 		{
 		public:
-			static IDataTypeRegistry& Get();
+			static UE_API IDataTypeRegistry& Get();
 			virtual ~IDataTypeRegistry() = default;
 
 			/** Register a data type
@@ -450,3 +452,5 @@ namespace Metasound
 		METASOUNDFRONTEND_API void CreateDefaultsIfNotBound(const FOperatorSettings& InOperatorSettings, FInputVertexInterfaceData& OutVertexData);
 	}
 }
+
+#undef UE_API

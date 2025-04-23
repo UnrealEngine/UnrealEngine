@@ -13,9 +13,11 @@
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 
+#define UE_API RIGVM_API
+
 struct FRigVMTemplateArgumentType;
 
-struct RIGVM_API FRigVMUserDefinedTypeResolver
+struct FRigVMUserDefinedTypeResolver
 {
 	FRigVMUserDefinedTypeResolver() = default;
 	explicit FRigVMUserDefinedTypeResolver(const TFunction<UObject*(const FString&)>& InResolver) : Resolver(InResolver) {}
@@ -99,29 +101,29 @@ namespace RigVMTypeUtils
 	const FLazyName FNameArrayTypeName(FNameArrayType);
 	const FLazyName FStringArrayTypeName(FStringArrayType);
 
-	class RIGVM_API TypeIndex
+	class TypeIndex
 	{
 	public:
-		static TRigVMTypeIndex Execute;	
-		static TRigVMTypeIndex ExecuteArray;	
-		static TRigVMTypeIndex Bool;	
-		static TRigVMTypeIndex Float;	
-		static TRigVMTypeIndex Double;	
-		static TRigVMTypeIndex Int32;	
-		static TRigVMTypeIndex UInt32;	
-		static TRigVMTypeIndex UInt8;	
-		static TRigVMTypeIndex FName;	
-		static TRigVMTypeIndex FString;
-		static TRigVMTypeIndex WildCard;	
-		static TRigVMTypeIndex BoolArray;	
-		static TRigVMTypeIndex FloatArray;	
-		static TRigVMTypeIndex DoubleArray;	
-		static TRigVMTypeIndex Int32Array;	
-		static TRigVMTypeIndex UInt32Array;	
-		static TRigVMTypeIndex UInt8Array;	
-		static TRigVMTypeIndex FNameArray;	
-		static TRigVMTypeIndex FStringArray;	
-		static TRigVMTypeIndex WildCardArray;	
+		static UE_API TRigVMTypeIndex Execute;	
+		static UE_API TRigVMTypeIndex ExecuteArray;	
+		static UE_API TRigVMTypeIndex Bool;	
+		static UE_API TRigVMTypeIndex Float;	
+		static UE_API TRigVMTypeIndex Double;	
+		static UE_API TRigVMTypeIndex Int32;	
+		static UE_API TRigVMTypeIndex UInt32;	
+		static UE_API TRigVMTypeIndex UInt8;	
+		static UE_API TRigVMTypeIndex FName;	
+		static UE_API TRigVMTypeIndex FString;
+		static UE_API TRigVMTypeIndex WildCard;	
+		static UE_API TRigVMTypeIndex BoolArray;	
+		static UE_API TRigVMTypeIndex FloatArray;	
+		static UE_API TRigVMTypeIndex DoubleArray;	
+		static UE_API TRigVMTypeIndex Int32Array;	
+		static UE_API TRigVMTypeIndex UInt32Array;	
+		static UE_API TRigVMTypeIndex UInt8Array;	
+		static UE_API TRigVMTypeIndex FNameArray;	
+		static UE_API TRigVMTypeIndex FStringArray;	
+		static UE_API TRigVMTypeIndex WildCardArray;	
 	};
 
 	// Returns true if the type specified is an array
@@ -589,3 +591,5 @@ namespace RigVMTypeUtils
 		return bCompatible;
 	}
 }
+
+#undef UE_API

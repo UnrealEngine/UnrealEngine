@@ -83,7 +83,7 @@ public:
 	AIMODULE_API void FinishLatentAbort(UBehaviorTreeComponent& OwnerComp) const;
 
 	/** @return true if task search should be discarded when this task is selected to execute but is already running */
-	AIMODULE_API bool ShouldIgnoreRestartSelf() const;
+	bool ShouldIgnoreRestartSelf() const;
 
 	/** service nodes */
 	UPROPERTY()

@@ -10,6 +10,8 @@
 #include "Tools/ControlRigIOSettings.h"
 #include "AnimNode_ControlRigBase.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UNodeMappingContainer;
 class UControlRig;
 class FControlRigPoseAdapter;
@@ -19,7 +21,7 @@ extern CONTROLRIG_API TAutoConsoleVariable<int32> CVarAnimNodeControlRigDebug;
 #endif
 
 USTRUCT()
-struct CONTROLRIG_API FControlRigAnimNodeEventName
+struct FControlRigAnimNodeEventName
 {
 	GENERATED_BODY()
 
@@ -36,24 +38,24 @@ struct CONTROLRIG_API FControlRigAnimNodeEventName
  * Animation node that allows animation ControlRig output to be used in an animation graph
  */
 USTRUCT()
-struct CONTROLRIG_API FAnimNode_ControlRigBase : public FAnimNode_CustomProperty
+struct FAnimNode_ControlRigBase : public FAnimNode_CustomProperty
 {
 	GENERATED_BODY()
 
-	FAnimNode_ControlRigBase();
+	UE_API FAnimNode_ControlRigBase();
 
 	/* return Control Rig of current object */
-	virtual UControlRig* GetControlRig() const PURE_VIRTUAL(FAnimNode_ControlRigBase::GetControlRig, return nullptr; );
-	virtual TSubclassOf<UControlRig> GetControlRigClass() const PURE_VIRTUAL(FAnimNode_ControlRigBase::GetControlRigClass, return nullptr; );
+	UE_API virtual UControlRig* GetControlRig() const PURE_VIRTUAL(FAnimNode_ControlRigBase::GetControlRig, return nullptr; );
+	UE_API virtual TSubclassOf<UControlRig> GetControlRigClass() const PURE_VIRTUAL(FAnimNode_ControlRigBase::GetControlRigClass, return nullptr; );
 	
 	// FAnimNode_Base interface
-	virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
 	virtual bool NeedsOnInitializeAnimInstance() const override { return true; }
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 
 protected:
 
@@ -132,20 +134,20 @@ protected:
 
 	bool bClearEventQueueRequired = false;
 
-	virtual bool CanExecute();
+	UE_API virtual bool CanExecute();
 
 	// update input/output to control rig
-	virtual void UpdateInput(UControlRig* ControlRig, FPoseContext& InOutput);
-	virtual void UpdateOutput(UControlRig* ControlRig, FPoseContext& InOutput);
-	virtual UClass* GetTargetClass() const override;
+	UE_API virtual void UpdateInput(UControlRig* ControlRig, FPoseContext& InOutput);
+	UE_API virtual void UpdateOutput(UControlRig* ControlRig, FPoseContext& InOutput);
+	UE_API virtual UClass* GetTargetClass() const override;
 	
 	// execute control rig on the input pose and outputs the result
-	void ExecuteControlRig(FPoseContext& InOutput);
+	UE_API void ExecuteControlRig(FPoseContext& InOutput);
 
-	void QueueControlRigDrawInstructions(UControlRig* ControlRig, FAnimInstanceProxy* Proxy) const;
+	UE_API void QueueControlRigDrawInstructions(UControlRig* ControlRig, FAnimInstanceProxy* Proxy) const;
 
 	TArray<TObjectPtr<UAssetUserData>> GetAssetUserData() const { return AssetUserData; }
-	void UpdateGetAssetUserDataDelegate(UControlRig* InControlRig) const;
+	UE_API void UpdateGetAssetUserDataDelegate(UControlRig* InControlRig) const;
 
 	bool bControlRigRequiresInitialization;
 	uint16 LastBonesSerialNumberForCacheBones;
@@ -165,3 +167,5 @@ struct TStructOpsTypeTraits<FAnimNode_ControlRigBase> : public TStructOpsTypeTra
 		WithPureVirtual = true,
 	};
 };
+
+#undef UE_API

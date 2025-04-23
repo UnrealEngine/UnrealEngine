@@ -6,8 +6,10 @@
 
 #include "DatasmithObjectTemplate.generated.h"
 
-UCLASS(abstract)
-class DATASMITHCONTENT_API UDatasmithObjectTemplate : public UObject
+#define UE_API DATASMITHCONTENT_API
+
+UCLASS(MinimalAPI, abstract)
+class UDatasmithObjectTemplate : public UObject
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ public:
 	 * @param Destination	The object to apply this template to
 	 * @param bForce		Force the update of the template on all properties, even if they were changed from the previous template values.
 	 */
-	void Apply( UObject* Destination, bool bForce = false );
+	UE_API void Apply( UObject* Destination, bool bForce = false );
 
 	// Is this template for an actor
 	const bool bIsActorTemplate = false;
@@ -62,7 +64,7 @@ public:
 	 * @param Destination		The object to get the difference from
 	 * @param SourceTemplate	The object template to compare to.
 	 */
-	static UDatasmithObjectTemplate* GetDifference(UObject* Destination, UDatasmithObjectTemplate* Source);
+	static UE_API UDatasmithObjectTemplate* GetDifference(UObject* Destination, UDatasmithObjectTemplate* Source);
 
 protected:
 	/**
@@ -101,15 +103,15 @@ protected:
 		Destination->MemberName = MemberName.LoadSynchronous(); \
 	}
 
-struct DATASMITHCONTENT_API FDatasmithObjectTemplateUtils
+struct FDatasmithObjectTemplateUtils
 {
-	static bool HasObjectTemplates( UObject* Outer );
+	static UE_API bool HasObjectTemplates( UObject* Outer );
 
-	static class UDatasmithAssetUserData* FindOrCreateDatasmithUserData( UObject* Outer );
+	static UE_API class UDatasmithAssetUserData* FindOrCreateDatasmithUserData( UObject* Outer );
 
-	static TMap< TSubclassOf< UDatasmithObjectTemplate >, TObjectPtr<UDatasmithObjectTemplate> >* FindOrCreateObjectTemplates( UObject* Outer );
+	static UE_API TMap< TSubclassOf< UDatasmithObjectTemplate >, TObjectPtr<UDatasmithObjectTemplate> >* FindOrCreateObjectTemplates( UObject* Outer );
 
-	static UDatasmithObjectTemplate* GetObjectTemplate( UObject* Outer, TSubclassOf< UDatasmithObjectTemplate > Subclass );
+	static UE_API UDatasmithObjectTemplate* GetObjectTemplate( UObject* Outer, TSubclassOf< UDatasmithObjectTemplate > Subclass );
 
 	template < typename T >
 	static T* GetObjectTemplate( UObject* Outer )
@@ -117,7 +119,7 @@ struct DATASMITHCONTENT_API FDatasmithObjectTemplateUtils
 		return Cast< T >( GetObjectTemplate( Outer, T::StaticClass() ) );
 	}
 
-	static void SetObjectTemplate( UObject* Outer, UDatasmithObjectTemplate* ObjectTemplate );
+	static UE_API void SetObjectTemplate( UObject* Outer, UDatasmithObjectTemplate* ObjectTemplate );
 
 	/**
 	 * Based on existing data, last import and current import, deduce resulting data that reflects User work.
@@ -130,12 +132,14 @@ struct DATASMITHCONTENT_API FDatasmithObjectTemplateUtils
 	 * @param NewSet        Data being imported
 	 * @return              Merged data set
 	 */
-	static TSet<FName> ThreeWaySetMerge(const TSet<FName>& OldSet, const TSet<FName>& CurrentSet, const TSet<FName>& NewSet);
+	static UE_API TSet<FName> ThreeWaySetMerge(const TSet<FName>& OldSet, const TSet<FName>& CurrentSet, const TSet<FName>& NewSet);
 
 	/**
 	 * Compares two sets for equality. Order has no influence.
 	 * @note: LegacyCompareEqual also check for order
 	 */
-	static bool SetsEquals(const TSet<FName>& Left, const TSet<FName>& Right);
+	static UE_API bool SetsEquals(const TSet<FName>& Left, const TSet<FName>& Right);
 
 };
+
+#undef UE_API

@@ -27,7 +27,7 @@ public:
 	 * @param Url The URL to find or create a WinHttp session for
 	 * @param Delegate The delegate that is called with the WinHttp session pointer if successful, or null otherwise
 	 */
-	HTTP_API virtual void QuerySessionForUrl(const FString& Url, FWinHttpQuerySessionComplete&& Delegate) = 0;
+	virtual void QuerySessionForUrl(const FString& Url, FWinHttpQuerySessionComplete&& Delegate) = 0;
 
 	/**
 	 * Validate the provided connection before we start sending our request.
@@ -37,7 +37,7 @@ public:
 	 * @param Connection the connection to validate
 	 * @return True if the request validated successfully, false if not
 	 */
-	HTTP_API virtual bool ValidateRequestCertificates(IWinHttpConnection& Connection) = 0;
+	virtual bool ValidateRequestCertificates(IWinHttpConnection& Connection) = 0;
 
 	/**
 	 * Release any resources that were pinned for this request.
@@ -46,7 +46,7 @@ public:
 	 *
 	 * @param Connection The connection to release resources for
 	 */
-	HTTP_API virtual void ReleaseRequestResources(IWinHttpConnection& Connection) = 0;
+	virtual void ReleaseRequestResources(IWinHttpConnection& Connection) = 0;
 };
 
 #endif // WITH_WINHTTP

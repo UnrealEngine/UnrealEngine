@@ -8,6 +8,8 @@
 #include "MetasoundVertex.h"
 #include "Templates/Function.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 #ifndef UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION
 #define UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION (0)
 #endif
@@ -33,7 +35,7 @@ namespace Metasound::Frontend
 	/** INodeClassRegistryEntry declares the interface for a node registry entry.
 		* Each node class in the registry must satisfy this interface. 
 		*/
-	class METASOUNDFRONTEND_API INodeClassRegistryEntry
+	class INodeClassRegistryEntry
 	{
 	public:
 		virtual ~INodeClassRegistryEntry() = default;
@@ -83,7 +85,7 @@ namespace Metasound::Frontend
 			* If a node can be created with FNodeData, this function
 			* should return a valid node pointer.
 			*/
-		virtual TUniquePtr<INode> CreateNode(FNodeData) const;
+		UE_API virtual TUniquePtr<INode> CreateNode(FNodeData) const;
 
 		/** Return a FMetasoundFrontendClass which describes the node. */
 		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
@@ -108,13 +110,13 @@ namespace Metasound::Frontend
 #if UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION
 		virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const = 0;
 #else
-		virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const;
+		UE_API virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const;
 #endif
 	};
 
 	using INodeRegistryEntry UE_DEPRECATED(5.6, "Use INodeClassRegistryEntry instead") = INodeClassRegistryEntry;
 
-	struct METASOUNDFRONTEND_API FConverterNodeClassRegistryKey
+	struct FConverterNodeClassRegistryKey
 	{
 		// The datatype one would like to convert from.
 		FName FromDataType;
@@ -134,7 +136,7 @@ namespace Metasound::Frontend
 	};
 	using FConverterNodeRegistryKey = FConverterNodeClassRegistryKey;
 
-	struct METASOUNDFRONTEND_API FConverterNodeClassInfo
+	struct FConverterNodeClassInfo
 	{
 		// If this node has multiple input pins, we use this to designate which pin should be used.
 		FVertexName PreferredConverterInputPin;
@@ -152,7 +154,7 @@ namespace Metasound::Frontend
 	};
 	using FConverterNodeInfo = FConverterNodeClassInfo;
 
-	struct METASOUNDFRONTEND_API FConverterNodeClassRegistryValue
+	struct FConverterNodeClassRegistryValue
 	{
 		// A list of nodes that can perform a conversion between the two datatypes described in the FConverterNodeClassRegistryKey for this map element.
 		TArray<FConverterNodeClassInfo> PotentialConverterNodes;
@@ -161,7 +163,7 @@ namespace Metasound::Frontend
 
 	using FRegistryTransactionID = int32;
 
-	class METASOUNDFRONTEND_API FNodeClassRegistryTransaction 
+	class FNodeClassRegistryTransaction 
 	{
 	public:
 		using FTimeType = uint64;
@@ -203,12 +205,12 @@ namespace Metasound::Frontend
 			}
 		}
 
-		FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FTimeType InTimestamp);
+		UE_API FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FTimeType InTimestamp);
 
-		ETransactionType GetTransactionType() const;
-		const FNodeClassInfo& GetNodeClassInfo() const;
-		FNodeClassRegistryKey GetNodeRegistryKey() const;
-		FTimeType GetTimestamp() const;
+		UE_API ETransactionType GetTransactionType() const;
+		UE_API const FNodeClassInfo& GetNodeClassInfo() const;
+		UE_API FNodeClassRegistryKey GetNodeRegistryKey() const;
+		UE_API FTimeType GetTimestamp() const;
 
 	private:
 		ETransactionType Type;
@@ -230,7 +232,7 @@ namespace Metasound::Frontend
 	/**
 	 * Singleton registry for all types and nodes.
 	 */
-	class METASOUNDFRONTEND_API INodeClassRegistry
+	class INodeClassRegistry
 	{
 
 	public:
@@ -251,17 +253,17 @@ namespace Metasound::Frontend
 		};
 
 
-		static INodeClassRegistry* Get();
+		static UE_API INodeClassRegistry* Get();
 
 		UE_DEPRECATED(5.6, "This function is no longer supported")
-		static void ShutdownMetasoundFrontend();
+		static UE_API void ShutdownMetasoundFrontend();
 
 
-		static bool GetFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass);
+		static UE_API bool GetFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass);
 
-		static bool GetInputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey);
-		static bool GetVariableNodeRegistryKeyForDataType(const FName& InDataTypeName, FNodeClassRegistryKey& OutKey);
-		static bool GetOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey);
+		static UE_API bool GetInputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey);
+		static UE_API bool GetVariableNodeRegistryKeyForDataType(const FName& InDataTypeName, FNodeClassRegistryKey& OutKey);
+		static UE_API bool GetOutputNodeRegistryKeyForDataType(const FName& InDataTypeName, const EMetasoundFrontendVertexAccessType InAccessType, FNodeClassRegistryKey& OutKey);
 
 	protected:
 		INodeClassRegistry() = default;
@@ -366,3 +368,5 @@ namespace Metasound::Frontend
 		virtual TArray<FConverterNodeClassInfo> GetPossibleConverterNodes(const FName& FromDataType, const FName& ToDataType) = 0;
 	};
 } // namespace Metasound::Frontend
+
+#undef UE_API

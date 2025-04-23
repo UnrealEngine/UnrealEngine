@@ -18,6 +18,8 @@
 
 #include "MetasoundAssetManager.generated.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 // Forward Declarations
 class FMetasoundAssetBase;
@@ -31,15 +33,15 @@ struct FMetaSoundFrontendDocumentBuilder;
 
 
 USTRUCT(BlueprintType, DisplayName = "MetaSound Document Info")
-struct METASOUNDFRONTEND_API FMetaSoundDocumentInfo
+struct FMetaSoundDocumentInfo
 {
 	GENERATED_BODY()
 
-	FMetaSoundDocumentInfo();
-	FMetaSoundDocumentInfo(const IMetaSoundDocumentInterface& InDocInterface);
-	FMetaSoundDocumentInfo(const FAssetData& InAssetData, bool& bOutIsValid);
+	UE_API FMetaSoundDocumentInfo();
+	UE_API FMetaSoundDocumentInfo(const IMetaSoundDocumentInterface& InDocInterface);
+	UE_API FMetaSoundDocumentInfo(const FAssetData& InAssetData, bool& bOutIsValid);
 
-	void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
+	UE_API void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
 
 	// Version of document
 	UPROPERTY(BlueprintReadOnly, Category = DocumentInfo)
@@ -86,7 +88,7 @@ namespace Metasound::Frontend
 	} // namespace AssetTags
 
 
-	struct METASOUNDFRONTEND_API FMetaSoundAssetRegistrationOptions
+	struct FMetaSoundAssetRegistrationOptions
 	{
 		// If true, forces a re-register of this class (and all class dependencies
 		// if the following option 'bRegisterDependencies' is enabled).
@@ -125,34 +127,34 @@ namespace Metasound::Frontend
 	  * data useful for informing user of applicable asset classes within given edit contexts
 	  * (see 'FMetaSoundEditorGraphSchema').
 	  */
-	struct METASOUNDFRONTEND_API FMetaSoundAssetClassInfo : public FMetaSoundClassInfo
+	struct FMetaSoundAssetClassInfo : public FMetaSoundClassInfo
 	{
 		FMetaSoundAssetClassInfo() = default;
-		FMetaSoundAssetClassInfo(const IMetaSoundDocumentInterface& InDocInterface);
+		UE_API FMetaSoundAssetClassInfo(const IMetaSoundDocumentInterface& InDocInterface);
 
 		// Attempts to transform AssetTag data from the given AssetData to this class info (asset may or
 		// may not be loaded). bIsValid set to false if object isn't loaded and any fields fail to load/are
 		// not serialized (i.e. tags are out-of-date).
-		FMetaSoundAssetClassInfo(const FAssetData& InAssetData);
+		UE_API FMetaSoundAssetClassInfo(const FAssetData& InAssetData);
 
 		// Exports tag data to the given RegistryContext
-		virtual void ExportToContext(FAssetRegistryTagsContext& OutContext) const override;
+		UE_API virtual void ExportToContext(FAssetRegistryTagsContext& OutContext) const override;
 
 		// If asset is loaded, retrieves asset key from loaded data. Otherwise, parses just the
 		// tag data necessary to get the given asset's asset key. Does not attempt to load asset,
 		// and will fail if data is not found and asset isn't loaded.
-		static bool TryGetAssetKey(const FAssetData& InAssetData, FMetaSoundAssetKey& OutKey);
+		static UE_API bool TryGetAssetKey(const FAssetData& InAssetData, FMetaSoundAssetKey& OutKey);
 
 		// If asset is loaded, retrieves asset class name from loaded data. Otherwise, parses just the
 		// tag data necessary to get the given asset's class name. Does not attempt to load asset,
 		// and will fail if data is not found and asset isn't loaded.
-		static bool TryGetAssetClassName(const FAssetData& InAssetData, FMetasoundFrontendClassName& OutClassName);
+		static UE_API bool TryGetAssetClassName(const FAssetData& InAssetData, FMetasoundFrontendClassName& OutClassName);
 
 	protected:
-		virtual void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface) override;
+		UE_API virtual void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface) override;
 
 	private:
-		static bool TryGetAssetClassTag(const FAssetData& InAssetData, FString& OutClassIDString);
+		static UE_API bool TryGetAssetClassTag(const FAssetData& InAssetData, FString& OutClassIDString);
 
 	public:
 		// Path to asset containing graph if external type and references asset class.
@@ -164,18 +166,18 @@ namespace Metasound::Frontend
 	};
 
 
-	class METASOUNDFRONTEND_API IMetaSoundAssetManager
+	class IMetaSoundAssetManager
 	{
 	public:
 		virtual ~IMetaSoundAssetManager() = default;
 
-		static IMetaSoundAssetManager* Get();
-		static IMetaSoundAssetManager& GetChecked();
-		static void Deinitialize();
-		static void Initialize(TUniquePtr<IMetaSoundAssetManager>&& InInterface);
+		static UE_API IMetaSoundAssetManager* Get();
+		static UE_API IMetaSoundAssetManager& GetChecked();
+		static UE_API void Deinitialize();
+		static UE_API void Initialize(TUniquePtr<IMetaSoundAssetManager>&& InInterface);
 
 		UE_DEPRECATED(5.5, "Use Initialize/Deinitialize instead")
-		virtual bool IsTesting() const;
+		UE_API virtual bool IsTesting() const;
 
 		UE_DEPRECATED(5.5, "Use Initialize/Deinitialize instead")
 		static void Set(IMetaSoundAssetManager& InInterface) { checkNoEntry(); }
@@ -351,3 +353,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
  		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) = 0;
 	};
 } // namespace Metasound::Frontend
+
+#undef UE_API

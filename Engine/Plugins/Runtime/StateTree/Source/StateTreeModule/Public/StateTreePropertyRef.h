@@ -130,7 +130,7 @@ namespace UE::StateTree::PropertyRefHelpers
  *	FStateTreePropertyRef RefToLocationLikeTypes;
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreePropertyRef
+struct FStateTreePropertyRef
 {
 	GENERATED_BODY()
 
@@ -325,7 +325,7 @@ enum class EStateTreePropertyRefType : uint8
  * FStateTreeBlueprintPropertyRef is a PropertyRef intended to be used in State Tree Blueprint nodes like tasks, conditions or evaluators, but also as a StateTree parameter.
  */
 USTRUCT(BlueprintType, DisplayName = "State Tree Property Ref")
-struct STATETREEMODULE_API FStateTreeBlueprintPropertyRef : public FStateTreePropertyRef
+struct FStateTreeBlueprintPropertyRef : public FStateTreePropertyRef
 {
 	GENERATED_BODY()
 

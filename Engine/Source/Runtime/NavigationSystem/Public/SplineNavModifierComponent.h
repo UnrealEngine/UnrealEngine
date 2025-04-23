@@ -59,7 +59,7 @@ class USplineNavModifierComponent : public UNavModifierComponent
 	 * Does nothing in non-editor builds
 	 */
 	UFUNCTION(CallInEditor, Category = Navigation, Meta=(DisplayName="UpdateNavigationData"))
-	NAVIGATIONSYSTEM_API void UpdateNavigationWithComponentData();
+	void UpdateNavigationWithComponentData();
 
 protected:
 #if WITH_EDITORONLY_DATA

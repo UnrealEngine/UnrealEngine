@@ -7,16 +7,18 @@
 #include "GameFramework/Character.h"
 #include "ArchVisCharacter.generated.h"
 
+#define UE_API ARCHVISCHARACTER_API
+
 class UInputComponent;
 
-UCLASS(Blueprintable)
-class ARCHVISCHARACTER_API AArchVisCharacter : public ACharacter
+UCLASS(MinimalAPI, Blueprintable)
+class AArchVisCharacter : public ACharacter
 {
 	GENERATED_BODY()
 
 public:
 	/** Ctor */
-	AArchVisCharacter(const FObjectInitializer& ObjectInitializer);
+	UE_API AArchVisCharacter(const FObjectInitializer& ObjectInitializer);
 
 	/** Axis name for direct look up/down inputs (e.g. mouse). This should match an Axis Binding in your input settings */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ArchVis Controls")
@@ -53,17 +55,19 @@ public:
 protected:
 	
 	// helper
-	class UArchVisCharMovementComponent* GetArchVisCharMoveComponent() const;
+	UE_API class UArchVisCharMovementComponent* GetArchVisCharMoveComponent() const;
 
-	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
-	virtual FRotator GetViewRotation() const override;
+	UE_API virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
+	UE_API virtual FRotator GetViewRotation() const override;
 
 	// input handlers
-	virtual void Turn(float Val);
-	virtual void TurnAtRate(float Val);
-	virtual void LookUp(float Val);
-	virtual void LookUpAtRate(float Val);
-	virtual void MoveRight(float Val);
-	virtual void MoveForward(float Val);
+	UE_API virtual void Turn(float Val);
+	UE_API virtual void TurnAtRate(float Val);
+	UE_API virtual void LookUp(float Val);
+	UE_API virtual void LookUpAtRate(float Val);
+	UE_API virtual void MoveRight(float Val);
+	UE_API virtual void MoveForward(float Val);
 
 };
+
+#undef UE_API

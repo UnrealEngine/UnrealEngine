@@ -6,8 +6,8 @@
 #include "GroomBindingAsset.h"
 #include "GroomCreateBindingOptions.generated.h"
 
-UCLASS(BlueprintType, config = EditorPerProjectUserSettings, autoCollapseCategories = (Conversion), hideCategories = (Hidden))
-class HAIRSTRANDSCORE_API UGroomCreateBindingOptions : public UObject
+UCLASS(MinimalAPI, BlueprintType, config = EditorPerProjectUserSettings, autoCollapseCategories = (Conversion), hideCategories = (Hidden))
+class UGroomCreateBindingOptions : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

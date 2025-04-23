@@ -5,63 +5,67 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "TraceUtilLibrary.generated.h"
 
-UCLASS()
-class TRACEUTILITIES_API UTraceUtilLibrary : public UBlueprintFunctionLibrary
+#define UE_API TRACEUTILITIES_API
+
+UCLASS(MinimalAPI)
+class UTraceUtilLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool StartTraceToFile(const FString& FileName, const TArray<FString>& Channels);
+	static UE_API bool StartTraceToFile(const FString& FileName, const TArray<FString>& Channels);
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool StartTraceSendTo(const FString& Target, const TArray<FString>& Channels);
+	static UE_API bool StartTraceSendTo(const FString& Target, const TArray<FString>& Channels);
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool StopTracing();
+	static UE_API bool StopTracing();
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool PauseTracing();
+	static UE_API bool PauseTracing();
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool ResumeTracing();
+	static UE_API bool ResumeTracing();
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool IsTracing();
+	static UE_API bool IsTracing();
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool ToggleChannel(const FString& ChannelName, bool enabled);
+	static UE_API bool ToggleChannel(const FString& ChannelName, bool enabled);
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static bool IsChannelEnabled(const FString& ChannelName);
+	static UE_API bool IsChannelEnabled(const FString& ChannelName);
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static TArray<FString> GetEnabledChannels();
+	static UE_API TArray<FString> GetEnabledChannels();
 
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static TArray<FString> GetAllChannels();
+	static UE_API TArray<FString> GetAllChannels();
 
 	/**
 	 * Traces a bookmark with specified name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static void TraceBookmark(const FString& Name);
+	static UE_API void TraceBookmark(const FString& Name);
 
 	/**
 	 * Traces a begin event for a region with specified name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static void TraceMarkRegionStart(const FString& Name);
+	static UE_API void TraceMarkRegionStart(const FString& Name);
 
 	/**
 	 * Traces an end event for a region with specified name.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static void TraceMarkRegionEnd(const FString& Name);
+	static UE_API void TraceMarkRegionEnd(const FString& Name);
 
 	/**
 	 * Triggers an Unreal Insights screenshot
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Perf | Insights Trace")
-	static void TraceScreenshot(const FString& Name, bool bShowUI);
+	static UE_API void TraceScreenshot(const FString& Name, bool bShowUI);
 };
+
+#undef UE_API

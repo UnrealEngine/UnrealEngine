@@ -4,6 +4,8 @@
 
 #include "PaperFlipbook.generated.h"
 
+#define UE_API PAPER2D_API
+
 struct FComponentSocketDescription;
 struct FPropertyChangedEvent;
 
@@ -48,8 +50,8 @@ namespace EFlipbookCollisionMode
 /**
  * Contains an animation sequence of sprite frames
  */
-UCLASS(BlueprintType, meta = (DisplayThumbnail = "true"))
-class PAPER2D_API UPaperFlipbook : public UObject
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayThumbnail = "true"))
+class UPaperFlipbook : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -75,32 +77,32 @@ public:
 	TEnumAsByte<EFlipbookCollisionMode::Type> GetCollisionSource() const { return CollisionSource; }
 
 	// Returns the nominal frame rate to play this flipbook animation back at
-	float GetFramesPerSecond() const;
+	UE_API float GetFramesPerSecond() const;
 
 	// Returns the total number of frames
 	UFUNCTION(BlueprintCallable, Category="Sprite")
-	int32 GetNumFrames() const;
+	UE_API int32 GetNumFrames() const;
 
 	// Returns the total duration in seconds
 	UFUNCTION(BlueprintCallable, Category="Sprite")
-	float GetTotalDuration() const;
+	UE_API float GetTotalDuration() const;
 
 	// Returns the keyframe index that covers the specified time (in seconds), or INDEX_NONE if none exists.
 	// When bClampToEnds is true, it will choose the first or last keyframe if the time is out of range.
 	UFUNCTION(BlueprintCallable, Category="Sprite")
-	int32 GetKeyFrameIndexAtTime(float Time, bool bClampToEnds = false) const;
+	UE_API int32 GetKeyFrameIndexAtTime(float Time, bool bClampToEnds = false) const;
 
 	// Returns the sprite at the specified time (in seconds), or nullptr if none exists.
 	// When bClampToEnds is true, it will choose the first or last sprite if the time is out of range.
 	UFUNCTION(BlueprintCallable, Category="Sprite")
-	UPaperSprite* GetSpriteAtTime(float Time, bool bClampToEnds = false) const;
+	UE_API UPaperSprite* GetSpriteAtTime(float Time, bool bClampToEnds = false) const;
 
 	// Returns the sprite at the specified keyframe index, or nullptr if none exists
 	UFUNCTION(BlueprintCallable, Category="Sprite")
-	UPaperSprite* GetSpriteAtFrame(int32 FrameIndex) const;
+	UE_API UPaperSprite* GetSpriteAtFrame(int32 FrameIndex) const;
 
 	// Returns the render bounds of this sprite
-	FBoxSphereBounds GetRenderBounds() const;
+	UE_API FBoxSphereBounds GetRenderBounds() const;
 
 	// Returns the number of key frames
 	UFUNCTION(BlueprintCallable, Category="Sprite")
@@ -123,33 +125,33 @@ public:
 	}
 
 	// Search for a socket at the specified frame
-	bool FindSocket(FName SocketName, int32 KeyFrameIndex, FTransform& OutLocalTransform);
+	UE_API bool FindSocket(FName SocketName, int32 KeyFrameIndex, FTransform& OutLocalTransform);
 
 	// Returns true if the flipbook has any sockets
-	bool HasAnySockets() const;
+	UE_API bool HasAnySockets() const;
 
 	// Returns true if the flipbook has a specific named socket
-	bool DoesSocketExist(FName SocketName) const;
+	UE_API bool DoesSocketExist(FName SocketName) const;
 
 	// Returns a list of all of the sockets
-	void QuerySupportedSockets(TArray<FComponentSocketDescription>& OutSockets) const;
+	UE_API void QuerySupportedSockets(TArray<FComponentSocketDescription>& OutSockets) const;
 
 	// Return the default material for this flipbook
 	UMaterialInterface* GetDefaultMaterial() const { return DefaultMaterial; }
 
 	// Rebuilds cached data about the animation (such as total number of frames that the keyframes span, etc...)
-	void InvalidateCachedData();
+	UE_API void InvalidateCachedData();
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject Interface
 
 	// Returns true if the flipbook asset contains the specified sprite asset in any frames
-	bool ContainsSprite(UPaperSprite* SpriteAsset) const;
+	UE_API bool ContainsSprite(UPaperSprite* SpriteAsset) const;
 
 private:
 	friend class FScopedFlipbookMutator;
@@ -189,3 +191,5 @@ public:
 		return SourceFlipbook;
 	}
 };
+
+#undef UE_API

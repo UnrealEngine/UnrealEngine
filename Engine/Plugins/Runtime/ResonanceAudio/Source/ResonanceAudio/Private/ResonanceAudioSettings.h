@@ -6,15 +6,17 @@
 #include "ResonanceAudioEnums.h"
 #include "ResonanceAudioSettings.generated.h"
 
+#define UE_API RESONANCEAUDIO_API
 
-UCLASS(config = Engine, defaultconfig)
-class RESONANCEAUDIO_API UResonanceAudioSettings : public UObject
+
+UCLASS(MinimalAPI, config = Engine, defaultconfig)
+class UResonanceAudioSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UResonanceAudioSettings();
+	UE_API UResonanceAudioSettings();
 
 	// Reference to submix where reverb plugin audio is routed.
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Reverb", meta = (AllowedClasses = "/Script/Engine.SoundSubmix"))
@@ -32,3 +34,5 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = General, meta = (AllowedClasses = "/Script/ResonanceAudio.ResonanceAudioSpatializationSourceSettings"))
 	FSoftObjectPath GlobalSourcePreset;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "UObject/NameTypes.h"
 #include "ShaderParamTypeDefinition.generated.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 class FArchive;
 struct FShaderValueType;
 struct FShaderParamTypeDefinition;
@@ -183,7 +185,7 @@ struct FShaderValueContainerView
 
 /*  */
 USTRUCT()
-struct COMPUTEFRAMEWORK_API FShaderValueType
+struct FShaderValueType
 {
 	GENERATED_BODY()
 	
@@ -210,33 +212,33 @@ struct COMPUTEFRAMEWORK_API FShaderValueType
 	/** Returns a scalar value type. If the fundamental type given is invalid for scalar values 
 	  * (e.g. struct), then this function returns a nullptr. 
 	  */
-	static FShaderValueTypeHandle Get(EShaderFundamentalType InType);
+	static UE_API FShaderValueTypeHandle Get(EShaderFundamentalType InType);
 
 	/** Returns a vector value type. InElemCount can be any value between 1-4. If the type 
 	  * given is invalid for scalar values (e.g. struct) or InElemCount is out of range, then 
 	  * this function returns a nullptr. 
 	  */
-	static FShaderValueTypeHandle Get(EShaderFundamentalType InType, int32 InElemCount);
+	static UE_API FShaderValueTypeHandle Get(EShaderFundamentalType InType, int32 InElemCount);
 
 	/** Constructor for vector values. InElemCount can be any value between 1-4 */
-	static FShaderValueTypeHandle Get(EShaderFundamentalType InType, int32 InRowCount, int32 InColumnCount);
+	static UE_API FShaderValueTypeHandle Get(EShaderFundamentalType InType, int32 InRowCount, int32 InColumnCount);
 
 	/** Constructor for struct types */
-	static FShaderValueTypeHandle Get(FName InName, std::initializer_list<FStructElement> InStructElements);
+	static UE_API FShaderValueTypeHandle Get(FName InName, std::initializer_list<FStructElement> InStructElements);
 
 	/** Constructor for struct types */
-	static FShaderValueTypeHandle Get(FName InName, const TArray<FStructElement>& InStructElements);
+	static UE_API FShaderValueTypeHandle Get(FName InName, const TArray<FStructElement>& InStructElements);
 	
 	/** Construct an array type from an existing type */
-	static FShaderValueTypeHandle MakeDynamicArrayType(const FShaderValueTypeHandle& InElementType);
+	static UE_API FShaderValueTypeHandle MakeDynamicArrayType(const FShaderValueTypeHandle& InElementType);
 	
 	/** Parses the given string section and tries to convert to a shader value type.
 	 *  NOTE: Does not work on structs.
 	 */
-	static FShaderValueTypeHandle FromString(const FString& InTypeDecl);
+	static UE_API FShaderValueTypeHandle FromString(const FString& InTypeDecl);
 	
 	/** Returns true if this type and the other type are exactly equal. */
-	bool operator==(const FShaderValueType &InOtherType) const;
+	UE_API bool operator==(const FShaderValueType &InOtherType) const;
 
 	/** Returns true if this type and the other type are not equal. */
 	bool operator!=(const FShaderValueType& InOtherType) const
@@ -248,23 +250,23 @@ struct COMPUTEFRAMEWORK_API FShaderValueType
 
 	/** Returns the type name as a string (e.g. 'vector2', 'matrix2x3' or 'struct_name') for 
 	    use in variable declarations. */
-	FString ToString(const FName& InStructTypeNameOverride = {}) const;
+	UE_API FString ToString(const FName& InStructTypeNameOverride = {}) const;
 
 	/** Returns the type declaration if this type is a struct, or the empty string if not. */
-	FString GetTypeDeclaration(const TMap<FName, FName>& InNamesToReplace = {}, bool bCommentPaddings = false) const;
+	UE_API FString GetTypeDeclaration(const TMap<FName, FName>& InNamesToReplace = {}, bool bCommentPaddings = false) const;
 
 	/** Returns the all the struct types used in this type if the type is a struct. */
-	TArray<FShaderValueTypeHandle> GetMemberStructTypes() const;
+	UE_API TArray<FShaderValueTypeHandle> GetMemberStructTypes() const;
 
 	/** Returns the size in bytes required to hold one element of this type using HLSL sizing
 	  * (which may be different from packed sizing in C++).
 	  */
-	int32 GetResourceElementSize() const;
+	UE_API int32 GetResourceElementSize() const;
 
 	/** Returns a zero value for the type as a string, suitable for use as a constant in HLSL
 	  * code.
 	  */   
-	FString GetZeroValueAsString() const;
+	UE_API FString GetZeroValueAsString() const;
 	
 	UPROPERTY()
 	EShaderFundamentalType Type = EShaderFundamentalType::Bool;
@@ -292,7 +294,7 @@ struct COMPUTEFRAMEWORK_API FShaderValueType
 	TArray<FStructElement> StructElements;
 
 private:
-	static FShaderValueTypeHandle GetOrCreate(FShaderValueType &&InValueType);
+	static UE_API FShaderValueTypeHandle GetOrCreate(FShaderValueType &&InValueType);
 };
 
 /**
@@ -303,28 +305,28 @@ COMPUTEFRAMEWORK_API uint32 GetTypeHash(const FShaderValueType& InShaderValueTyp
 
 /* Fully describes the name and type of a parameter a shader exposes. */
 USTRUCT()
-struct COMPUTEFRAMEWORK_API FShaderParamTypeDefinition
+struct FShaderParamTypeDefinition
 {
 	GENERATED_BODY()
 
 public:
-	static EShaderFundamentalType ParseFundamental(
+	static UE_API EShaderFundamentalType ParseFundamental(
 		const FString& Str
 		);
 
-	static EShaderFundamentalDimensionType ParseDimension(
+	static UE_API EShaderFundamentalDimensionType ParseDimension(
 		const FString& Str
 		);
 
-	static uint8 ParseVectorDimension(
+	static UE_API uint8 ParseVectorDimension(
 		const FString& Str
 		);
 
-	static FIntVector2 ParseMatrixDimension(
+	static UE_API FIntVector2 ParseMatrixDimension(
 		const FString& Str
 		);
 
-	static EShaderResourceType ParseResource(
+	static UE_API EShaderResourceType ParseResource(
 		const FString& Str
 		);
 
@@ -403,14 +405,14 @@ public:
 		return true;
 	}
 
-	void ResetTypeDeclaration(
+	UE_API void ResetTypeDeclaration(
 		);
 };
 
 
 /* Describes a shader function signature. */
 USTRUCT()
-struct COMPUTEFRAMEWORK_API FShaderFunctionDefinition
+struct FShaderFunctionDefinition
 {
 	GENERATED_BODY()
 
@@ -428,9 +430,11 @@ public:
 	bool bHasReturnType = false;
 
 public:
-	FShaderFunctionDefinition& SetName(FString InName);
-	FShaderFunctionDefinition& AddParam(FShaderValueTypeHandle InValueType, EShaderParamModifier InModifier = EShaderParamModifier::None);
-	FShaderFunctionDefinition& AddParam(EShaderFundamentalType InType, int32 InRowCount = 0, int32 InColumnCount = 0, EShaderParamModifier InModifier = EShaderParamModifier::None);
-	FShaderFunctionDefinition& AddReturnType(FShaderValueTypeHandle InValueType);
-	FShaderFunctionDefinition& AddReturnType(EShaderFundamentalType InType, int32 InRowCount = 0, int32 InColumnCount = 0);
+	UE_API FShaderFunctionDefinition& SetName(FString InName);
+	UE_API FShaderFunctionDefinition& AddParam(FShaderValueTypeHandle InValueType, EShaderParamModifier InModifier = EShaderParamModifier::None);
+	UE_API FShaderFunctionDefinition& AddParam(EShaderFundamentalType InType, int32 InRowCount = 0, int32 InColumnCount = 0, EShaderParamModifier InModifier = EShaderParamModifier::None);
+	UE_API FShaderFunctionDefinition& AddReturnType(FShaderValueTypeHandle InValueType);
+	UE_API FShaderFunctionDefinition& AddReturnType(EShaderFundamentalType InType, int32 InRowCount = 0, int32 InColumnCount = 0);
 };
+
+#undef UE_API

@@ -8,22 +8,24 @@
 #include "Styling/SlateWidgetStyle.h"
 #include "AudioSpectrumPlotStyle.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 /**
  * Represents the appearance of an SAudioSpectrumPlot
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioSpectrumPlotStyle : public FSlateWidgetStyle
+struct FAudioSpectrumPlotStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FAudioSpectrumPlotStyle();
+	UE_API FAudioSpectrumPlotStyle();
 
 	virtual ~FAudioSpectrumPlotStyle() {}
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FAudioSpectrumPlotStyle& GetDefault();
+	static UE_API const FAudioSpectrumPlotStyle& GetDefault();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateColor BackgroundColor = FStyleColors::Background;
@@ -53,3 +55,5 @@ struct AUDIOWIDGETS_API FAudioSpectrumPlotStyle : public FSlateWidgetStyle
 	FSlateFontInfo CrosshairLabelFont = FStyleDefaults::GetFontInfo(8);
 	FAudioSpectrumPlotStyle& SetCrosshairLabelFont(const FSlateFontInfo& InCrosshairLabelFont) { CrosshairLabelFont = InCrosshairLabelFont; return *this; }
 };
+
+#undef UE_API

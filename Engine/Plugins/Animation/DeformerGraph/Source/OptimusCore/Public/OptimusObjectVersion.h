@@ -3,7 +3,9 @@
 
 #include "Misc/Guid.h"
 
-struct OPTIMUSCORE_API FOptimusObjectVersion
+#define UE_API OPTIMUSCORE_API
+
+struct FOptimusObjectVersion
 {
 	// Not instantiable.
 	FOptimusObjectVersion() = delete;
@@ -33,5 +35,7 @@ struct OPTIMUSCORE_API FOptimusObjectVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 };
+
+#undef UE_API

@@ -9,7 +9,7 @@
  * Use the IMPLEMENT_STRUCT_REFERENCE macro to create new struct reference types easily.
  */
 USTRUCT()
-struct CONTROLRIG_API FStructReference
+struct FStructReference
 {
 	GENERATED_BODY()
 

@@ -272,7 +272,7 @@ public:
 	/**
 	* Get Weight Channel
 	*/
-	MOVIESCENETRACKS_API FMovieSceneFloatChannel* GetWeightChannel() { return &ManualWeight; }
+	FMovieSceneFloatChannel* GetWeightChannel() { return &ManualWeight; }
 protected:
 
 	MOVIESCENETRACKS_API virtual TSharedPtr<FStructOnScope> GetKeyStruct(TArrayView<const FKeyHandle> KeyHandles) override;

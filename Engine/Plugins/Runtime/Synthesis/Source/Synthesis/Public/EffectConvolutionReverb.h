@@ -4,6 +4,8 @@
 #include "DSP/Dsp.h"
 #include "EffectConvolutionReverb.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 struct FPropertyChangedEvent;
 
 /** Block size of convolution reverb algorithm. */
@@ -28,13 +30,13 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FAudioImpulseResponsePropertyChange, FProper
 // UAudioImpulseResponse
 // UAsset used to represent Imported Impulse Responses
 // ========================================================================
-UCLASS(BlueprintType)
-class SYNTHESIS_API UAudioImpulseResponse : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UAudioImpulseResponse : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UAudioImpulseResponse();
+	UE_API UAudioImpulseResponse();
 	/** The interleaved audio samples used in convolution. */
 	UPROPERTY()
 	TArray<float> ImpulseResponse;
@@ -58,10 +60,10 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty))
 	TArray<float> IRData_DEPRECATED;
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITORONLY_DATA
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// This delegate is called whenever PostEditChangeProperty called.
 	FAudioImpulseResponsePropertyChange OnObjectPropertyChanged;
@@ -97,35 +99,35 @@ namespace AudioConvReverbIntrinsics
 
 namespace Audio
 {
-	class SYNTHESIS_API FEffectConvolutionReverb : public TSharedFromThis<FEffectConvolutionReverb, ESPMode::ThreadSafe>
+	class FEffectConvolutionReverb : public TSharedFromThis<FEffectConvolutionReverb, ESPMode::ThreadSafe>
 	{
 	public:
 
-		void ProcessAudio(int32 InNumInputChannels, const float* InputAudio, int32 InNumOutputChannels, float* OutputAudio, const int32 InNumFrames);
+		UE_API void ProcessAudio(int32 InNumInputChannels, const float* InputAudio, int32 InNumOutputChannels, float* OutputAudio, const int32 InNumFrames);
 
-		FConvolutionReverbInitData CreateConvolutionReverbInitData();
+		UE_API FConvolutionReverbInitData CreateConvolutionReverbInitData();
 
 		// Fire off an async task to build a new reverb algorithm with new settings
-		void BuildReverb();
+		UE_API void BuildReverb();
 
 		// Immediately build the initial reverb algorithm
-		void Init();
+		UE_API void Init();
 
-		void SetSettings(const FConvolutionReverbSettings& InSettings);
-		void SetSampleRate(const float InSampleRate);
-		void SetInitData(const FConvolutionReverbInitData& InData);
-		void SetReverb(TUniquePtr<FConvolutionReverb> InReverb);
-		void SetBypass(const bool InBypass);
+		UE_API void SetSettings(const FConvolutionReverbSettings& InSettings);
+		UE_API void SetSampleRate(const float InSampleRate);
+		UE_API void SetInitData(const FConvolutionReverbInitData& InData);
+		UE_API void SetReverb(TUniquePtr<FConvolutionReverb> InReverb);
+		UE_API void SetBypass(const bool InBypass);
 
-		AudioConvReverbIntrinsics::FVersionData UpdateVersion();
-		void UpdateChannelCount(const int32 InNumInputChannels, const int32 InNumOutputChannels);
-		void UpdateParameters();
+		UE_API AudioConvReverbIntrinsics::FVersionData UpdateVersion();
+		UE_API void UpdateChannelCount(const int32 InNumInputChannels, const int32 InNumOutputChannels);
+		UE_API void UpdateParameters();
 
-		void EnqueueNewReverb(TUniquePtr<FConvolutionReverb> InReverb, const AudioConvReverbIntrinsics::FVersionData& InVersionData);
-		void DequeueNewReverb();
+		UE_API void EnqueueNewReverb(TUniquePtr<FConvolutionReverb> InReverb, const AudioConvReverbIntrinsics::FVersionData& InVersionData);
+		UE_API void DequeueNewReverb();
 
-		bool IsVersionCurrent(const AudioConvReverbIntrinsics::FVersionData& InVersionData) const;
-		bool IsChannelCountUpToDate(const int32 InNumInputChannels, const int32 InNumOutputChannels) const;
+		UE_API bool IsVersionCurrent(const AudioConvReverbIntrinsics::FVersionData& InVersionData) const;
+		UE_API bool IsChannelCountUpToDate(const int32 InNumInputChannels, const int32 InNumOutputChannels) const;
 
 	private:
 		TUniquePtr<FConvolutionReverb> Reverb;
@@ -151,3 +153,5 @@ namespace Audio
 		float SampleRate = 0.f;
 	};
 }
+
+#undef UE_API

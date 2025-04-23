@@ -6,14 +6,16 @@
 #include "Sound/SoundSubmix.h"
 #include "SynesthesiaSpectrumAnalysis.generated.h"
 
+#define UE_API AUDIOSYNESTHESIA_API
+
 class USynesthesiaSpectrumAnalyzer;
 
 /** USynesthesiaSpectrumAnalysisSettings
  *
  * Settings for a USynesthesiaSpectrumAnalysisAnalyzer.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API USynesthesiaSpectrumAnalysisSettings : public UAudioSynesthesiaSettings
+UCLASS(MinimalAPI, Blueprintable)
+class USynesthesiaSpectrumAnalysisSettings : public UAudioSynesthesiaSettings
 {
 	GENERATED_BODY()
 public:
@@ -41,18 +43,18 @@ public:
 	bool bDownmixToMono = true;
 
 	/** Convert USynesthesiaSpectrumAnalysisSettings to IAnalyzerSettings */
-	TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const;
+	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const;
 
 #if WITH_EDITOR
-	virtual FText GetAssetActionName() const override;
+	UE_API virtual FText GetAssetActionName() const override;
 
-	virtual UClass* GetSupportedClass() const override;
+	UE_API virtual UClass* GetSupportedClass() const override;
 #endif
 };
 
 /** The results of the spectrum analysis. */
 USTRUCT(BlueprintType)
-struct AUDIOSYNESTHESIA_API FSynesthesiaSpectrumResults
+struct FSynesthesiaSpectrumResults
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -82,14 +84,14 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLatestSpectrumResultsNative, USynesthe
  * USynesthesiaSpectrumAnalysisAnalyzer calculates the current amplitude of an
  * audio bus in real-time.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API USynesthesiaSpectrumAnalyzer : public UAudioAnalyzer
+UCLASS(MinimalAPI, Blueprintable)
+class USynesthesiaSpectrumAnalyzer : public UAudioAnalyzer
 {
 	GENERATED_BODY()
 
 public:
 
-	USynesthesiaSpectrumAnalyzer();
+	UE_API USynesthesiaSpectrumAnalyzer();
 
 	/** The settings for the SynesthesiaSpectrumAnalysis audio analyzer.  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioAnalyzer)
@@ -108,19 +110,21 @@ public:
 	FOnLatestSpectrumResultsNative OnLatestSpectrumResultsNative;
 
 	/** Convert USynesthesiaSpectrumAnalysisSettings to IAnalyzerSettings */
-	TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const override;
+	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const override;
 
 	/** Broadcasts results to any delegates if hooked up. */
-	void BroadcastResults() override;
+	UE_API void BroadcastResults() override;
 
 	UFUNCTION(BlueprintCallable, Category = "Audio Analyzer")
-	void GetCenterFrequencies(UPARAM(DisplayName = "Sample Rate") const float InSampleRate, UPARAM(DisplayName = "Center Frequencies") TArray<float>& OutCenterFrequencies);
+	UE_API void GetCenterFrequencies(UPARAM(DisplayName = "Sample Rate") const float InSampleRate, UPARAM(DisplayName = "Center Frequencies") TArray<float>& OutCenterFrequencies);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio Analyzer")
-	UPARAM(DisplayName = "Num Center Frequencies") const int32 GetNumCenterFrequencies() const;
+	UE_API UPARAM(DisplayName = "Num Center Frequencies") const int32 GetNumCenterFrequencies() const;
 
 protected:
 
 	/** Return the name of the IAudioAnalyzerFactory associated with this UAudioAnalyzer */
-	FName GetAnalyzerFactoryName() const override;
+	UE_API FName GetAnalyzerFactoryName() const override;
 };
+
+#undef UE_API

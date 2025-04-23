@@ -6,6 +6,8 @@
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
 
+#define UE_API NNEDENOISERSHADERS_API
+
 namespace UE::NNEDenoiserShaders::Internal
 {
 	
@@ -16,9 +18,9 @@ namespace UE::NNEDenoiserShaders::Internal
 		static constexpr int32 THREAD_GROUP_SIZE{MAX_BIN_SIZE};
 	};
 
-	class NNEDENOISERSHADERS_API FAutoExposureDownsampleCS : public FGlobalShader
+	class FAutoExposureDownsampleCS : public FGlobalShader
 	{
-		DECLARE_GLOBAL_SHADER(FAutoExposureDownsampleCS);
+		DECLARE_EXPORTED_GLOBAL_SHADER(FAutoExposureDownsampleCS, UE_API);
 		SHADER_USE_PARAMETER_STRUCT(FAutoExposureDownsampleCS, FGlobalShader)
 
 	public:
@@ -32,8 +34,8 @@ namespace UE::NNEDenoiserShaders::Internal
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutputBins)
 		END_SHADER_PARAMETER_STRUCT()
 
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+		static UE_API void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+		static UE_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	};
 
 	class FAutoExposureReduceConstants
@@ -44,9 +46,9 @@ namespace UE::NNEDenoiserShaders::Internal
 		static constexpr float KEY{0.18f};
 	};
 
-	class NNEDENOISERSHADERS_API FAutoExposureReduceCS : public FGlobalShader
+	class FAutoExposureReduceCS : public FGlobalShader
 	{
-		DECLARE_GLOBAL_SHADER(FAutoExposureReduceCS);
+		DECLARE_EXPORTED_GLOBAL_SHADER(FAutoExposureReduceCS, UE_API);
 		SHADER_USE_PARAMETER_STRUCT(FAutoExposureReduceCS, FGlobalShader)
 
 	public:
@@ -59,13 +61,13 @@ namespace UE::NNEDenoiserShaders::Internal
 			SHADER_PARAMETER(int32, NumThreads)
 		END_SHADER_PARAMETER_STRUCT()
 
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+		static UE_API void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+		static UE_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	};
 
-	class NNEDENOISERSHADERS_API FAutoExposureReduceFinalCS : public FGlobalShader
+	class FAutoExposureReduceFinalCS : public FGlobalShader
 	{
-		DECLARE_GLOBAL_SHADER(FAutoExposureReduceFinalCS);
+		DECLARE_EXPORTED_GLOBAL_SHADER(FAutoExposureReduceFinalCS, UE_API);
 		SHADER_USE_PARAMETER_STRUCT(FAutoExposureReduceFinalCS, FGlobalShader)
 
 	public:
@@ -77,8 +79,10 @@ namespace UE::NNEDenoiserShaders::Internal
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, OutputBuffer)
 		END_SHADER_PARAMETER_STRUCT()
 
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+		static UE_API void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+		static UE_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	};
 
 } // namespace UE::NNEDenoiser::Private
+
+#undef UE_API

@@ -5,23 +5,25 @@
 #include "MassProcessor.h"
 #include "MassObserverProcessor.generated.h"
 
+#define UE_API MASSENTITY_API
 
-UCLASS(abstract)
-class MASSENTITY_API UMassObserverProcessor : public UMassProcessor
+
+UCLASS(MinimalAPI, abstract)
+class UMassObserverProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassObserverProcessor();
+	UE_API UMassObserverProcessor();
 
 protected:
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	/** 
 	 * By default registers this class as Operation observer of ObservedType. Override to register for multiple 
 	 * operations and/or types 
 	 */
-	virtual void Register();
+	UE_API virtual void Register();
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
@@ -33,3 +35,5 @@ protected:
 
 	EMassObservedOperation Operation = EMassObservedOperation::MAX;
 };
+
+#undef UE_API

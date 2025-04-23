@@ -17,6 +17,8 @@
 #include "MassSubsystemBase.h"
 #include "MassEntityTestTypes.generated.h"
 
+#define UE_API MASSENTITYTESTSUITE_API
+
 
 struct FMassEntityManager;
 struct FMassProcessingPhaseManager;
@@ -201,14 +203,14 @@ struct FTestTag_D : public FMassTag
 };
 
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestProcessorBase : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassTestProcessorBase : public UMassProcessor
 {
 	GENERATED_BODY()
 public:
-	UMassTestProcessorBase();
+	UE_API UMassTestProcessorBase();
 	FMassProcessorExecutionOrder& GetMutableExecutionOrder() { return ExecutionOrder; }
-	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const { return false; }
 	/** 
 	 * Leaving the implementation empty since it's up to the child classes and specific use-cases
@@ -227,45 +229,45 @@ public:
 
 	void SetShouldAllowMultipleInstances(const bool bInShouldAllowDuplicated) { bAllowMultipleInstances = bInShouldAllowDuplicated; }
 
-	void SetUseParallelForEachEntityChunk(bool bEnable);
-	void TestExecute(TSharedPtr<FMassEntityManager>& EntityManager);
+	UE_API void SetUseParallelForEachEntityChunk(bool bEnable);
+	UE_API void TestExecute(TSharedPtr<FMassEntityManager>& EntityManager);
 
 	/** public on purpose, this is a test processor, no worries about access*/
 	FMassEntityQuery EntityQuery;
 };
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestProcessor_A : public UMassTestProcessorBase
+UCLASS(MinimalAPI)
+class UMassTestProcessor_A : public UMassTestProcessorBase
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestProcessor_B : public UMassTestProcessorBase
+UCLASS(MinimalAPI)
+class UMassTestProcessor_B : public UMassTestProcessorBase
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestProcessor_C : public UMassTestProcessorBase
+UCLASS(MinimalAPI)
+class UMassTestProcessor_C : public UMassTestProcessorBase
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestProcessor_D : public UMassTestProcessorBase
+UCLASS(MinimalAPI)
+class UMassTestProcessor_D : public UMassTestProcessorBase
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestProcessor_E : public UMassTestProcessorBase
+UCLASS(MinimalAPI)
+class UMassTestProcessor_E : public UMassTestProcessorBase
 {
 	GENERATED_BODY()
 };
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestProcessor_F : public UMassTestProcessorBase
+UCLASS(MinimalAPI)
+class UMassTestProcessor_F : public UMassTestProcessorBase
 {
 	GENERATED_BODY()
 };
@@ -308,13 +310,13 @@ T* NewTestProcessor(TSharedPtr<FMassEntityManager> EntityManager)
 	return NewProcessor;
 }
 
-UCLASS()
-class MASSENTITYTESTSUITE_API UMassTestStaticCounterProcessor : public UMassProcessor
+UCLASS(MinimalAPI)
+class UMassTestStaticCounterProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UMassTestStaticCounterProcessor();
+	UE_API UMassTestStaticCounterProcessor();
 	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override
 	{
 		++StaticCounter;
@@ -322,18 +324,18 @@ public:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>&) override {}
 	virtual bool ShouldAllowQueryBasedPruning(const bool bRuntimeMode = true) const override { return false; }
 
-	static int StaticCounter;
+	static UE_API int StaticCounter;
 };
 
-struct MASSENTITYTESTSUITE_API FExecutionTestBase : FAITestBase
+struct FExecutionTestBase : FAITestBase
 {
 	TSharedPtr<FMassEntityManager> EntityManager;
 	bool bMakeWorldEntityManagersOwner = false;
 
-	virtual bool SetUp() override;
+	UE_API virtual bool SetUp() override;
 };
 
-struct MASSENTITYTESTSUITE_API FEntityTestBase : FExecutionTestBase
+struct FEntityTestBase : FExecutionTestBase
 {
 	FMassArchetypeHandle EmptyArchetype;
 	FMassArchetypeHandle FloatsArchetype;
@@ -342,11 +344,11 @@ struct MASSENTITYTESTSUITE_API FEntityTestBase : FExecutionTestBase
 
 	FInstancedStruct InstanceInt;
 
-	virtual bool SetUp() override;
+	UE_API virtual bool SetUp() override;
 };
 
 
-struct MASSENTITYTESTSUITE_API FProcessingPhasesTestBase : FEntityTestBase
+struct FProcessingPhasesTestBase : FEntityTestBase
 {
 	using Super = FEntityTestBase;
 
@@ -357,11 +359,11 @@ struct MASSENTITYTESTSUITE_API FProcessingPhasesTestBase : FEntityTestBase
 	float DeltaTime = 1.f / 30;
 	UWorld* World = nullptr;
 
-	FProcessingPhasesTestBase();
-	virtual bool SetUp() override;
-	virtual bool Update() override;
-	virtual void TearDown() override;
-	virtual void VerifyLatentResults() override;
+	UE_API FProcessingPhasesTestBase();
+	UE_API virtual bool SetUp() override;
+	UE_API virtual bool Update() override;
+	UE_API virtual void TearDown() override;
+	UE_API virtual void VerifyLatentResults() override;
 	virtual bool PopulatePhasesConfig() = 0;
 };
 
@@ -489,3 +491,5 @@ struct FMassTestProcessingPhaseManager : public FMassProcessingPhaseManager
 };
 
 } // namespace UE::Mass::Testing
+
+#undef UE_API

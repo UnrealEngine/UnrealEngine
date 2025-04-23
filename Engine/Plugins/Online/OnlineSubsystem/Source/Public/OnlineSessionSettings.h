@@ -5,6 +5,8 @@
 #include "OnlineKeyValuePair.h"
 #include "OnlineSubsystem.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 // NOTE:  Session setting names have been moved to OnlineBase in OnlineSessionNames.h
 
 #define INVALID_SESSION_SETTING_ID -1
@@ -160,7 +162,7 @@ typedef FOnlineKeyValuePairs<FName, FOnlineSessionSearchParam> FSearchParams;
 /**
  *	Container for all parameters describing a single session search
  */
-class ONLINESUBSYSTEM_API FOnlineSearchSettings
+class FOnlineSearchSettings
 {
 public:
 	/** Array of custom search settings */
@@ -215,7 +217,7 @@ public:
 	 *
 	 * @return the comparison op for the setting
 	 */
-	EOnlineComparisonOp::Type GetComparisonOp(FName Key) const;
+	UE_API EOnlineComparisonOp::Type GetComparisonOp(FName Key) const;
 };
 
 /**
@@ -657,3 +659,5 @@ void ONLINESUBSYSTEM_API DumpSession(const FOnlineSession* Session);
  * @param SessionSettings the session to log the information for
  */
 void ONLINESUBSYSTEM_API DumpSessionSettings(const FOnlineSessionSettings* SessionSettings);
+
+#undef UE_API

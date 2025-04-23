@@ -8,8 +8,8 @@
 
 class UOptimusNodePin;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusUnnamedNodePinProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusUnnamedNodePinProvider :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -18,7 +18,7 @@ class OPTIMUSCORE_API UOptimusUnnamedNodePinProvider :
 /**
 * Interface that provides a mechanism to add pins to node from existing pins
 */
-class OPTIMUSCORE_API IOptimusUnnamedNodePinProvider
+class IOptimusUnnamedNodePinProvider
 {
 	GENERATED_BODY()
 

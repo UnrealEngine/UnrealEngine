@@ -7,15 +7,17 @@
 #include "ConstantQNRTFactory.h"
 #include "OnsetNRTFactory.h"
 
+#define UE_API AUDIOSYNESTHESIA_API
+
 namespace Audio
 {
-	class AUDIOSYNESTHESIA_API FAudioSynesthesiaModule : public IModuleInterface
+	class FAudioSynesthesiaModule : public IModuleInterface
 	{
 	public:
 
 		// IModuleInterface interface
-		virtual void StartupModule() override;
-		virtual void ShutdownModule() override;
+		UE_API virtual void StartupModule() override;
+		UE_API virtual void ShutdownModule() override;
 
 	private:
 		FLoudnessNRTFactory LoudnessFactory;
@@ -23,3 +25,5 @@ namespace Audio
 		FOnsetNRTFactory OnsetFactory;
 	};
 }
+
+#undef UE_API

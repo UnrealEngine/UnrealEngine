@@ -7,8 +7,8 @@
 /**
  * Implements the settings for the Paper2D plugin.
  */
-UCLASS(config=Engine, defaultconfig)
-class PAPER2D_API UPaperRuntimeSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UPaperRuntimeSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

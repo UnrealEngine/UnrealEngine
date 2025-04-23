@@ -26,16 +26,16 @@ public:
 	// Optional template support for spawnables. Subclasses can override this to provide support for saving an object template into a binding.
 	
 	/* Override and return true if the binding type supports object templates.*/
-	MOVIESCENETRACKS_API virtual bool SupportsObjectTemplates() const { return false; }
+	virtual bool SupportsObjectTemplates() const { return false; }
 
 	/* Override and return the object template if the binding type supports object templates*/
-	MOVIESCENETRACKS_API virtual UObject* GetObjectTemplate() { return nullptr; }
+	virtual UObject* GetObjectTemplate() { return nullptr; }
 
 	/**
 	 * Sets the object template to the specified object directly.
 	 * Used for Copy/Paste, typically you should use CopyObjectTemplate.
 	 */
-	MOVIESCENETRACKS_API virtual void SetObjectTemplate(UObject* InObjectTemplate) {}
+	virtual void SetObjectTemplate(UObject* InObjectTemplate) {}
 
 	/**
 	 * Copy the specified object into this spawnable's template
@@ -43,7 +43,7 @@ public:
 	 * @param InSourceObject The source object to use. This object will be duplicated into the spawnable.
 	 * @param MovieSceneSequence The movie scene sequence to which this spawnable belongs
 	 */
-	MOVIESCENETRACKS_API virtual void CopyObjectTemplate(UObject* InSourceObject, UMovieSceneSequence& MovieSceneSequence) {}
+	virtual void CopyObjectTemplate(UObject* InSourceObject, UMovieSceneSequence& MovieSceneSequence) {}
 
 
 	/**
@@ -54,12 +54,12 @@ public:
 	/*
 	* Returns the optional level name to spawn the actor in, otherwise the Persistent level is used.
 	*/
-	MOVIESCENETRACKS_API FName GetLevelName() const { return LevelName; }
+	FName GetLevelName() const { return LevelName; }
 	
 	/*
 	* Used to provide an optional level name to spawn the actor in, otherwise the Persistent level is used.
 	*/
-	MOVIESCENETRACKS_API void SetLevelName(FName InLevelName) { LevelName = InLevelName; }
+	void SetLevelName(FName InLevelName) { LevelName = InLevelName; }
 
 
 public:
@@ -78,12 +78,12 @@ protected:
 	MOVIESCENETRACKS_API virtual TSubclassOf<AActor> GetActorClass() const PURE_VIRTUAL(UMovieSceneSpawnableActorBindingBase::GetActorClass, return AActor::StaticClass(););
 
 	/* Optionally override to provide an Actor template to use during Spawn */
-	MOVIESCENETRACKS_API virtual AActor* GetActorTemplate() const { return nullptr; }
+	virtual AActor* GetActorTemplate() const { return nullptr; }
 
 	/* Returns the transform to spawn the actor at*/
 	MOVIESCENETRACKS_API  FTransform GetSpawnTransform() const;
 
-	MOVIESCENETRACKS_API UClass* GetBoundObjectClass() const override { return GetActorClass(); }
+	UClass* GetBoundObjectClass() const override { return GetActorClass(); }
 #if WITH_EDITOR
 	/* MovieSceneCustomBinding overrides*/
 	virtual int32 GetCustomBindingPriority() const override { return BaseEnginePriority + 2; }
@@ -120,10 +120,10 @@ public:
 public:
 
 	/* MovieSceneSpawnableActorBindingBase overrides*/
-	MOVIESCENETRACKS_API bool SupportsObjectTemplates() const override { return true; }
+	bool SupportsObjectTemplates() const override { return true; }
 
 	/* Override and return the object template if the binding type supports object templates*/
-	MOVIESCENETRACKS_API UObject* GetObjectTemplate() override { return ActorTemplate.Get(); }
+	UObject* GetObjectTemplate() override { return ActorTemplate.Get(); }
 
 	/* MovieSceneSpawnableBindingBase overrides*/
 	MOVIESCENETRACKS_API void SetObjectTemplate(UObject* InObjectTemplate) override;
@@ -146,7 +146,7 @@ protected:
 	
 	/* MovieSceneSpawnableActorBindingBase overrides*/
 	MOVIESCENETRACKS_API TSubclassOf<AActor> GetActorClass() const override;
-	MOVIESCENETRACKS_API AActor* GetActorTemplate() const override { return ActorTemplate; }
+	AActor* GetActorTemplate() const override { return ActorTemplate; }
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category="Spawnable")

@@ -6,6 +6,8 @@
 #include "DSP/SlidingWindow.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio { class FPeakPicker; }
 namespace Audio { class IFFTAlgorithm; }
 
@@ -38,23 +40,23 @@ namespace Audio
 	};
 
 	/** FFT based pitch detector accel at detecting pitches at higher frequencies. */
-	class AUDIOSYNESTHESIACORE_API FFFTPeakPitchDetector : public IPitchDetector
+	class FFFTPeakPitchDetector : public IPitchDetector
 	{
 		public:
 			/** Create an fft pitch detector with settings and a sample rate. */
-			FFFTPeakPitchDetector(const FFFTPeakPitchDetectorSettings& InSettings, float InSampleRate);
+			UE_API FFFTPeakPitchDetector(const FFFTPeakPitchDetectorSettings& InSettings, float InSampleRate);
 
-			virtual ~FFFTPeakPitchDetector();
+			UE_API virtual ~FFFTPeakPitchDetector();
 
 			/** Detect pitches in the audio. This can be called repeatedly with new audio.
 			 *
 			 * @param InMonoAudio - A mono audio buffer of any length.
 			 * @param OutPitches - This array is filled with pitch observations.
 			 */
-			virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
+			UE_API virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
 
 			/** Resets internal audio buffers. This pitch detector does not produce any more pitches on Finalize. */
-			virtual void Finalize(TArray<FPitchInfo>& OutPitches) override;
+			UE_API virtual void Finalize(TArray<FPitchInfo>& OutPitches) override;
 
 		private:
 			FFFTPeakPitchDetectorSettings Settings;
@@ -76,3 +78,5 @@ namespace Audio
 			FAlignedFloatBuffer PowerSpectrumBuffer;
 	};
 }
+
+#undef UE_API

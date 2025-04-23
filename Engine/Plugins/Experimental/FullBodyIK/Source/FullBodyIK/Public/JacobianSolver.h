@@ -5,6 +5,8 @@
 #include "JacobianIK.h"
 #include "Math/Transform.h"
 
+#define UE_API FULLBODYIK_API
+
 using namespace JacobianIK;
 
 /** 
@@ -34,10 +36,10 @@ struct FJacobianDebugData
  * 
  * By default, we use JPIDLS, but it is cheaper to use Jacobian Transpose at the cost of solver
  */
-class FULLBODYIK_API FJacobianSolverBase
+class FJacobianSolverBase
 {
 public:
-	FJacobianSolverBase();
+	UE_API FJacobianSolverBase();
 	virtual ~FJacobianSolverBase() {};
 
 	void SetPostProcessDelegateForIteration(FPostProcessDelegateForIteration InDelegate)
@@ -50,7 +52,7 @@ public:
 		OnPostProcessDelegateForIteration.Unbind();
 	}
 
-	bool SolveJacobianIK(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors, const FSolverParameter& InSolverParameter, int32 IterationCount = 30, float Tolerance = 1.f, TArray<FJacobianDebugData>* DebugData = nullptr);
+	UE_API bool SolveJacobianIK(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors, const FSolverParameter& InSolverParameter, int32 IterationCount = 30, float Tolerance = 1.f, TArray<FJacobianDebugData>* DebugData = nullptr);
 private:
 
 	// for reusing, and not reallocating memory
@@ -58,18 +60,18 @@ private:
 	Eigen::MatrixXf AnglePartialDerivatives;
 
 	/* Solver generic APIs  - private APIs to be used internally */
-	bool RunJacobianIK(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors, const FSolverParameter& InSolverParameter, float NormalizedIterationProgress);
-	void UpdateClampMag(const TArray<FFBIKLinkData>& InLinkData, TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const;
+	UE_API bool RunJacobianIK(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors, const FSolverParameter& InSolverParameter, float NormalizedIterationProgress);
+	UE_API void UpdateClampMag(const TArray<FFBIKLinkData>& InLinkData, TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const;
 
-	FVector ComputePartialDerivative(const FFBIKLinkData& InLinkData, bool bPositionChange, int32 LinkComponentIdx, const FFBIKLinkData& InEffectorLinkData, bool PositionTarget, const FSolverParameter& InSolverParameter);
-	FVector ComputeTargetVector(const FFBIKLinkData& InEffectorLink, const FFBIKEffectorTarget& InEffectorData, bool bPositionTarget, const FSolverParameter& SolverParam);
+	UE_API FVector ComputePartialDerivative(const FFBIKLinkData& InLinkData, bool bPositionChange, int32 LinkComponentIdx, const FFBIKLinkData& InEffectorLinkData, bool PositionTarget, const FSolverParameter& InSolverParameter);
+	UE_API FVector ComputeTargetVector(const FFBIKLinkData& InEffectorLink, const FFBIKEffectorTarget& InEffectorData, bool bPositionTarget, const FSolverParameter& SolverParam);
 
-	FQuat GetDeltaRotation(const FFBIKLinkData& LinkData, int32& OutPartialDerivativesIndex) const;
-	FVector GetDeltaPosition(const FFBIKLinkData& LinkData, int32& OutPartialDerivativesIndex) const;
+	UE_API FQuat GetDeltaRotation(const FFBIKLinkData& LinkData, int32& OutPartialDerivativesIndex) const;
+	UE_API FVector GetDeltaPosition(const FFBIKLinkData& LinkData, int32& OutPartialDerivativesIndex) const;
 
-	FVector ClampMag(const FVector& ToTargetVector, float Length) const;
-	void UpdateLinkData(TArray<FFBIKLinkData>& InOutLinkData, const Eigen::MatrixXf& InAnglePartialDerivatives) const;
-	bool DidConverge(const TArray<FFBIKLinkData>& InLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors, float Tolerance, int32 Count) const;
+	UE_API FVector ClampMag(const FVector& ToTargetVector, float Length) const;
+	UE_API void UpdateLinkData(TArray<FFBIKLinkData>& InOutLinkData, const Eigen::MatrixXf& InAnglePartialDerivatives) const;
+	UE_API bool DidConverge(const TArray<FFBIKLinkData>& InLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors, float Tolerance, int32 Count) const;
 
 protected:
 
@@ -96,13 +98,13 @@ protected:
  /*
   *  This support positional target using 3 different axis (default coordinate in world space - xyz axis)
   */
-class FULLBODYIK_API FJacobianSolver_PositionTarget_3DOF : public FJacobianSolverBase
+class FJacobianSolver_PositionTarget_3DOF : public FJacobianSolverBase
 {
 public: 
-	FJacobianSolver_PositionTarget_3DOF();
+	UE_API FJacobianSolver_PositionTarget_3DOF();
 
 protected:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
 };
 
 /*
@@ -110,90 +112,91 @@ protected:
  *  This creates rotation axis using effector target of known (https://cseweb.ucsd.edu/classes/sp16/cse169-a/slides/CSE169_09.pdf)
 
  */
-class FULLBODYIK_API FJacobianSolver_PositionTarget_Quat : public FJacobianSolverBase
+class FJacobianSolver_PositionTarget_Quat : public FJacobianSolverBase
 {
 public: 
-	FJacobianSolver_PositionTarget_Quat();
+	UE_API FJacobianSolver_PositionTarget_Quat();
 
 private:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
-	virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
 };
 
 /*
  *  This support rotation target using quaternion instead of 3 world axis
  *  This creates rotation axis using effector target of known (https://cseweb.ucsd.edu/classes/sp16/cse169-a/slides/CSE169_09.pdf)
  */
-class FULLBODYIK_API FJacobianSolver_RotationTarget_Quat : public FJacobianSolverBase
+class FJacobianSolver_RotationTarget_Quat : public FJacobianSolverBase
 {
 public:
-	FJacobianSolver_RotationTarget_Quat();
+	UE_API FJacobianSolver_RotationTarget_Quat();
 
 private:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
-	virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
 };
 
 /*
  *  This support rotational target using 3 different axis (default coordinate in world space - xyz axis)
  */
-class FULLBODYIK_API FJacobianSolver_RotationTarget_3DOF : public FJacobianSolver_PositionTarget_3DOF
+class FJacobianSolver_RotationTarget_3DOF : public FJacobianSolver_PositionTarget_3DOF
 {
 public:
-	FJacobianSolver_RotationTarget_3DOF();
+	UE_API FJacobianSolver_RotationTarget_3DOF();
 
 private:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
 };
 
 /*
  *  This support positional and rotational target using 3 different axis (default coordinate in world space - xyz axis)
  */
-class FULLBODYIK_API FJacobianSolver_PositionRotationTarget_3DOF : public FJacobianSolver_PositionTarget_3DOF
+class FJacobianSolver_PositionRotationTarget_3DOF : public FJacobianSolver_PositionTarget_3DOF
 {
 public:
-	FJacobianSolver_PositionRotationTarget_3DOF();
+	UE_API FJacobianSolver_PositionRotationTarget_3DOF();
 
 private:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
 };
 
 /*
  *  This support position/rotation target using quaternion instead of 3 world axis
  *  This creates rotation axis using effector target of known (https://cseweb.ucsd.edu/classes/sp16/cse169-a/slides/CSE169_09.pdf)
  */
-class FULLBODYIK_API FJacobianSolver_PositionRotationTarget_Quat : public FJacobianSolver_PositionTarget_Quat
+class FJacobianSolver_PositionRotationTarget_Quat : public FJacobianSolver_PositionTarget_Quat
 {
 public:
-	FJacobianSolver_PositionRotationTarget_Quat();
+	UE_API FJacobianSolver_PositionRotationTarget_Quat();
 
 private:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
-	virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
 };
 
 /*
  *  This support positional target using 3 different axis by translating joint (default coordinate in world space - xyz axis)
  */
-class FULLBODYIK_API FJacobianSolver_PositionTarget_3DOF_Translation : public FJacobianSolver_PositionTarget_3DOF
+class FJacobianSolver_PositionTarget_3DOF_Translation : public FJacobianSolver_PositionTarget_3DOF
 {
 public:
-	FJacobianSolver_PositionTarget_3DOF_Translation();
+	UE_API FJacobianSolver_PositionTarget_3DOF_Translation();
 
 protected:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
 };
 
 /*
  *  This support positional/rotational target using custom frame provided by user. If you want to create custom frame for stiffness.
  */
-class FULLBODYIK_API FJacobianSolver_PositionRotationTarget_LocalFrame : public FJacobianSolverBase
+class FJacobianSolver_PositionRotationTarget_LocalFrame : public FJacobianSolverBase
 {
 public:
-	FJacobianSolver_PositionRotationTarget_LocalFrame();
+	UE_API FJacobianSolver_PositionRotationTarget_LocalFrame();
 
 protected:
-	virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
-	virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
+	UE_API virtual void InitializeSolver(TArray<FFBIKLinkData>& InOutLinkData, TMap<int32, FFBIKEffectorTarget>& InOutEndEffectors) const override;
+	UE_API virtual void PreSolve(TArray<FFBIKLinkData>& InOutLinkData, const TMap<int32, FFBIKEffectorTarget>& InEndEffectors) const override;
 };
 
+#undef UE_API

@@ -9,8 +9,10 @@
 
 #include "InterchangeSkeletonFactory.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeSkeletonFactory : public UInterchangeFactoryBase
+#define UE_API INTERCHANGEIMPORT_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSkeletonFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 public:
@@ -18,14 +20,15 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override { return EInterchangeFactoryAssetType::Meshes; }
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
 
-	virtual UObject* GetObjectToReimport(UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString) override;
+	UE_API virtual UObject* GetObjectToReimport(UObject* ReimportObject, const UInterchangeFactoryBaseNode& FactoryNode, const FString& PackageName, const FString& AssetName, const FString& SubPathString) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 };
 
 
+#undef UE_API

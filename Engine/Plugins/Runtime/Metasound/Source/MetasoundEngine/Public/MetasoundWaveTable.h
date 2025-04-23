@@ -19,7 +19,7 @@ namespace Metasound
 	using FWaveTableReadRef = TDataReadReference<WaveTable::FWaveTable>;
 	using FWaveTableWriteRef = TDataWriteReference<WaveTable::FWaveTable>;
 
-	class METASOUNDENGINE_API FWaveTableBankAsset
+	class FWaveTableBankAsset
 	{
 		FWaveTableBankAssetProxyPtr Proxy;
 

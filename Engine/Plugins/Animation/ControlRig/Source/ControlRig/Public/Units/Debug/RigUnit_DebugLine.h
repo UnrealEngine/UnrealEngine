@@ -5,8 +5,10 @@
 #include "RigUnit_DebugBase.h"
 #include "RigUnit_DebugLine.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(DisplayName="Draw Line", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_DebugLine : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugLine : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -20,7 +22,7 @@ struct CONTROLRIG_API FRigUnit_DebugLine : public FRigUnit_DebugBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector A;
@@ -44,14 +46,14 @@ struct CONTROLRIG_API FRigUnit_DebugLine : public FRigUnit_DebugBaseMutable
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Draws a line in the viewport given a start and end vector
  */
 USTRUCT(meta=(DisplayName="Draw Line", Deprecated = "5.2"))
-struct CONTROLRIG_API FRigUnit_DebugLineItemSpace : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugLineItemSpace : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -66,7 +68,7 @@ struct CONTROLRIG_API FRigUnit_DebugLineItemSpace : public FRigUnit_DebugBaseMut
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector A;
@@ -90,5 +92,7 @@ struct CONTROLRIG_API FRigUnit_DebugLineItemSpace : public FRigUnit_DebugBaseMut
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

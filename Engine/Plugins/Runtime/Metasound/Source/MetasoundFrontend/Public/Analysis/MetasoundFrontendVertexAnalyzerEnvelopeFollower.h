@@ -9,23 +9,25 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundRouter.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 namespace Metasound
 {
 	namespace Frontend
 	{
-		class METASOUNDFRONTEND_API FVertexAnalyzerEnvelopeFollower : public FVertexAnalyzerBase
+		class FVertexAnalyzerEnvelopeFollower : public FVertexAnalyzerBase
 		{
 		public:
-			static const FName& GetAnalyzerName();
-			static const FName& GetDataType();
+			static UE_API const FName& GetAnalyzerName();
+			static UE_API const FName& GetDataType();
 
-			struct METASOUNDFRONTEND_API FOutputs
+			struct FOutputs
 			{
-				static const FAnalyzerOutput& GetValue();
+				static UE_API const FAnalyzerOutput& GetValue();
 			};
 
-			class METASOUNDFRONTEND_API FFactory : public TVertexAnalyzerFactory<FVertexAnalyzerEnvelopeFollower>
+			class FFactory : public TVertexAnalyzerFactory<FVertexAnalyzerEnvelopeFollower>
 			{
 			public:
 				virtual const TArray<FAnalyzerOutput>& GetAnalyzerOutputs() const override
@@ -35,10 +37,10 @@ namespace Metasound
 				}
 			};
 
-			FVertexAnalyzerEnvelopeFollower(const FCreateAnalyzerParams& InParams);
+			UE_API FVertexAnalyzerEnvelopeFollower(const FCreateAnalyzerParams& InParams);
 			virtual ~FVertexAnalyzerEnvelopeFollower() = default;
 
-			virtual void Execute() override;
+			UE_API virtual void Execute() override;
 
 		private:
 			Audio::FEnvelopeFollower EnvelopeFollower;
@@ -46,3 +48,5 @@ namespace Metasound
 		};
 	} // namespace Frontend
 } // namespace Metasound
+
+#undef UE_API

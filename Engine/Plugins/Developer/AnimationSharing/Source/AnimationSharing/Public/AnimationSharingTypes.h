@@ -7,6 +7,8 @@
 
 #include "AnimationSharingTypes.generated.h"
 
+#define UE_API ANIMATIONSHARING_API
+
 class UAnimSequence;
 class UAnimSharingAdditiveInstance;
 class UAnimSharingStateInstance;
@@ -90,20 +92,20 @@ public:
 	bool bRequiresCurves;
 };
 
-UCLASS(Blueprintable)
-class ANIMATIONSHARING_API UAnimationSharingStateProcessor : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UAnimationSharingStateProcessor : public UObject
 {
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintNativeEvent, Category = AnimationSharing)
-	void ProcessActorState(int32& OutState, AActor* InActor, uint8 CurrentState, uint8 OnDemandState, bool& bShouldProcess);
+	UE_API void ProcessActorState(int32& OutState, AActor* InActor, uint8 CurrentState, uint8 OnDemandState, bool& bShouldProcess);
 	virtual void ProcessActorState_Implementation(int32& OutState, AActor* InActor, uint8 CurrentState, uint8 OnDemandState, bool& bShouldProcess)
 	{
 		ProcessActorState_Internal(OutState, InActor, CurrentState, OnDemandState, bShouldProcess);
 	}
 
 	UFUNCTION(BlueprintNativeEvent, Category = AnimationSharing)
-	UEnum* GetAnimationStateEnum();
+	UE_API UEnum* GetAnimationStateEnum();
 	virtual UEnum* GetAnimationStateEnum_Implementation()
 	{
 		return GetAnimationStateEnum_Internal();
@@ -183,3 +185,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = AnimationSharing, meta = (ClampMin = "0.0", UIMin = "0.0"))
 	FPerPlatformFloat TickSignificanceValue;
 };
+
+#undef UE_API

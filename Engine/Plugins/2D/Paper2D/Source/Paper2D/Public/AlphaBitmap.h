@@ -7,7 +7,7 @@
 //////////////////////////////////////////////////////////////////////////
 // FAlphaBitmap
 
-struct PAPER2D_API FAlphaBitmap
+struct FAlphaBitmap
 {
 	FAlphaBitmap(UTexture* SourceTexture, uint8 InDefaultValue = 0)
 		: Width(0)

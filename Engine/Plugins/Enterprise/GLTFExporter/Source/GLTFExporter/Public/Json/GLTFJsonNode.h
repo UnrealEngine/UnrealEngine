@@ -5,7 +5,9 @@
 #include "Json/GLTFJsonCore.h"
 #include "Json/GLTFJsonTransform.h"
 
-struct GLTFEXPORTER_API FGLTFJsonNode : FGLTFJsonTransform, IGLTFJsonIndexedObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonNode : FGLTFJsonTransform, IGLTFJsonIndexedObject
 {
 	FString Name;
 
@@ -18,7 +20,7 @@ struct GLTFEXPORTER_API FGLTFJsonNode : FGLTFJsonTransform, IGLTFJsonIndexedObje
 
 	TArray<FGLTFJsonNode*> Children;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -35,3 +37,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

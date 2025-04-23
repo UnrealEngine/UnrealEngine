@@ -11,6 +11,8 @@
 
 #include "AnimNode_RetargetPoseFromMesh.generated.h"
 
+#define UE_API IKRIG_API
+
 DECLARE_CYCLE_STAT(TEXT("IK Retarget"), STAT_IKRetarget, STATGROUP_Anim);
 
 UENUM(BlueprintType)
@@ -22,7 +24,7 @@ enum class ERetargetSourceMode : uint8
 };
 
 USTRUCT(BlueprintInternalUseOnly)
-struct IKRIG_API FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
+struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 {
 	GENERATED_BODY()
 	
@@ -67,29 +69,29 @@ struct IKRIG_API FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	bool bUseAttachedParent_DEPRECATED = true;
 	
 	// FAnimNode_Base interface
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
 	virtual bool HasPreUpdate() const override { return true; }
-	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
 	virtual int32 GetLODThreshold() const override { return LODThreshold; }
 	// End of FAnimNode_Base interface
 
 	// access to the runtime processor
-	FIKRetargetProcessor* GetRetargetProcessor();
+	UE_API FIKRetargetProcessor* GetRetargetProcessor();
 
 	// returns true if processor is setup and ready to go, false otherwise
-	bool EnsureProcessorIsInitialized(const USkeletalMeshComponent* TargetMeshComponent);
+	UE_API bool EnsureProcessorIsInitialized(const USkeletalMeshComponent* TargetMeshComponent);
 
 	// load deprecated properties
-	bool Serialize(FArchive& Ar);
-	void PostSerialize(const FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 private:
 	
 	// get a retarget profile that includes settings from the asset, plus any custom profile overrides
-	FRetargetProfile GetMergedRetargetProfile(bool bEnableIK) const;
+	UE_API FRetargetProfile GetMergedRetargetProfile(bool bEnableIK) const;
 
 	// the runtime processor used to run the retarget and generate new poses
 	FIKRetargetProcessor Processor;
@@ -119,3 +121,5 @@ struct TStructOpsTypeTraits<FAnimNode_RetargetPoseFromMesh> : public TStructOpsT
 		WithPostSerialize = true,
 	};
 };
+
+#undef UE_API

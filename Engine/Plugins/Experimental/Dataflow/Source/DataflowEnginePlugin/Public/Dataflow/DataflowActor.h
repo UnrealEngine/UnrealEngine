@@ -10,9 +10,11 @@
 
 #include "DataflowActor.generated.h"
 
+#define UE_API DATAFLOWENGINEPLUGIN_API
 
-UCLASS()
-class DATAFLOWENGINEPLUGIN_API ADataflowActor : public AActor
+
+UCLASS(MinimalAPI)
+class ADataflowActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
@@ -25,6 +27,8 @@ public:
 
 
 #if WITH_EDITOR
-	virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
+	UE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
 #endif
 };
+
+#undef UE_API

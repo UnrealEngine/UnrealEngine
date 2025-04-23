@@ -8,10 +8,14 @@
 #include "AIController.h"
 #include "DetourCrowdAIController.generated.h"
 
-UCLASS()
-class AIMODULE_API ADetourCrowdAIController : public AAIController
+#define UE_API AIMODULE_API
+
+UCLASS(MinimalAPI)
+class ADetourCrowdAIController : public AAIController
 {
 	GENERATED_BODY()
 public:
-	ADetourCrowdAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API ADetourCrowdAIController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 };
+
+#undef UE_API

@@ -105,7 +105,7 @@ namespace Chaos
 		CHAOSCLOTH_API TArray<FString> GetAllWeightMapNames() const;
 #else  // #if WITH_EDITOR && CHAOS_DEBUG_DRAW
 		void DrawPhysMeshShaded(FPrimitiveDrawInterface* /*PDI*/) const {}
-		CHAOSCLOTH_API void DrawKinematicColliderShaded(FPrimitiveDrawInterface* /*PDI*/) const {}
+		void DrawKinematicColliderShaded(FPrimitiveDrawInterface* /*PDI*/) const {}
 #endif  // #if WITH_EDITOR && CHAOS_DEBUG_DRAW
 
 #if CHAOS_DEBUG_DRAW

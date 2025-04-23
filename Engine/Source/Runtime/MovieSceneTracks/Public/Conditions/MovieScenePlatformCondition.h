@@ -6,6 +6,8 @@
 #include "Conditions/MovieSceneCondition.h"
 #include "MovieScenePlatformCondition.generated.h"
 
+#define UE_API MOVIESCENETRACKS_API
+
 namespace UE
 {
 	namespace MovieScene
@@ -17,8 +19,8 @@ namespace UE
 /**
  * Condition on whether the platform running the executable matches one of the given platforms.
  */
-UCLASS(DisplayName="Platform Condition")
-class MOVIESCENETRACKS_API UMovieScenePlatformCondition
+UCLASS(MinimalAPI, DisplayName="Platform Condition")
+class UMovieScenePlatformCondition
 	: public UMovieSceneCondition
 {
 	GENERATED_BODY()
@@ -33,10 +35,12 @@ protected:
 	/*
 	* UMovieSceneCondition overrides 
 	*/
-	virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
+	UE_API virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
 	
 	virtual EMovieSceneConditionScope GetScopeInternal() const override { return EMovieSceneConditionScope::Global; }
 	
 	virtual EMovieSceneConditionCheckFrequency GetCheckFrequencyInternal() const override { return EMovieSceneConditionCheckFrequency::Once; }
 
 };
+
+#undef UE_API

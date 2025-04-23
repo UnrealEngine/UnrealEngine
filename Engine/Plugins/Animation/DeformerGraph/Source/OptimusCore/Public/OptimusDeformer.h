@@ -22,6 +22,8 @@
 
 #include "OptimusDeformer.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class UOptimusComponentDataProvider;
 class UOptimusPersistentBufferDataInterface;
 class UComputeGraph;
@@ -126,8 +128,8 @@ public:
   * A Deformer Graph is an asset that is used to create and control custom deformations on 
   * skeletal meshes.
   */
-UCLASS(Blueprintable, BlueprintType)
-class OPTIMUSCORE_API UOptimusDeformer :
+UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+class UOptimusDeformer :
 	public UMeshDeformer,
 	public IInterface_PreviewMeshProvider,
 	public IOptimusPathResolver,
@@ -139,14 +141,14 @@ class OPTIMUSCORE_API UOptimusDeformer :
 
 public:
 
-	static const TCHAR* PublicFunctionsAssetTagName;
-	static const TCHAR* PublicFunctionsWithGuidAssetTagName;
+	static UE_API const TCHAR* PublicFunctionsAssetTagName;
+	static UE_API const TCHAR* PublicFunctionsWithGuidAssetTagName;
 
 	
-	UOptimusDeformer();
+	UE_API UOptimusDeformer();
 
 	/** Get the action stack for this deformer graph */
-	UOptimusActionStack *GetActionStack();
+	UE_API UOptimusActionStack *GetActionStack();
 
 	/** Returns the current compilation/error status of the deformer */
 	EOptimusDeformerStatus GetStatus() const
@@ -163,7 +165,7 @@ public:
 	  * mesh component. If the graph already exists, this function does nothing and returns 
 	  * nullptr.
 	  */
-	UOptimusNodeGraph* AddSetupGraph();
+	UE_API UOptimusNodeGraph* AddSetupGraph();
 	
 
 	/** Add a trigger graph. This graph will be scheduled to execute on next tick, prior to the
@@ -171,118 +173,118 @@ public:
 	  * @param InName The name to give the graph. The name "Setup" cannot be used, since it's a
 	  *  reserved name.
 	  */
-	UOptimusNodeGraph* AddTriggerGraph(const FString &InName);
+	UE_API UOptimusNodeGraph* AddTriggerGraph(const FString &InName);
 
 	/// Returns the update graph. The update graph will always exist, and there is only one.
-	UOptimusNodeGraph* GetUpdateGraph() const;
+	UE_API UOptimusNodeGraph* GetUpdateGraph() const;
 	/** Remove a graph and delete it. */
-	bool RemoveGraph(UOptimusNodeGraph* InGraph);
+	UE_API bool RemoveGraph(UOptimusNodeGraph* InGraph);
 
 	/** Returns the sub graph reference node that is uniquely associated with the given subgraph */
-	UOptimusNode* GetSubGraphReferenceNode(
+	UE_API UOptimusNode* GetSubGraphReferenceNode(
 		const UOptimusNodeSubGraph* InSubGraph
 		) const;
 
 	/// Returns all function graphs with the given access specifier. If InAccessSpecifier is None, it performs no filtering
-	TArray<UOptimusFunctionNodeGraph*> GetFunctionGraphs(FName InAccessSpecifier = NAME_None) const;
+	UE_API TArray<UOptimusFunctionNodeGraph*> GetFunctionGraphs(FName InAccessSpecifier = NAME_None) const;
 
-	UOptimusFunctionNodeGraph* FindFunctionByGuid(FGuid InFunctionGraphGuid);
+	UE_API UOptimusFunctionNodeGraph* FindFunctionByGuid(FGuid InFunctionGraphGuid);
 	
 	// Variables
-	UOptimusVariableDescription* AddVariable(
+	UE_API UOptimusVariableDescription* AddVariable(
 		FOptimusDataTypeRef InDataTypeRef,
 	    FName InName = NAME_None
 		);
 
-	bool RemoveVariable(
+	UE_API bool RemoveVariable(
 	    UOptimusVariableDescription* InVariableDesc
 		);
 
-	bool RenameVariable(
+	UE_API bool RenameVariable(
 	    UOptimusVariableDescription* InVariableDesc,
 	    FName InNewName,
 		bool bInForceChange = false
 	    );
 	    
-	bool SetVariableDataType(
+	UE_API bool SetVariableDataType(
 		UOptimusVariableDescription* InVariableDesc,
 		FOptimusDataTypeRef InDataType,
 		bool bInForceChange = false
 		);
 
-	TArray<UOptimusNode*> GetNodesUsingVariable(
+	UE_API TArray<UOptimusNode*> GetNodesUsingVariable(
 	    const UOptimusVariableDescription* InVariableDesc
 		) const;
 
 	UFUNCTION(BlueprintGetter)
 	const TArray<UOptimusVariableDescription*>& GetVariables() const { return Variables->Descriptions; }
 
-	UOptimusVariableDescription* ResolveVariable(
+	UE_API UOptimusVariableDescription* ResolveVariable(
 		FName InVariableName
 		) const override;
 
 	// Resources
-	UOptimusResourceDescription* AddResource(
+	UE_API UOptimusResourceDescription* AddResource(
 		FOptimusDataTypeRef InDataTypeRef,
 	    FName InName = NAME_None
 		);
 
-	bool RemoveResource(
+	UE_API bool RemoveResource(
 	    UOptimusResourceDescription* InResourceDesc
 		);
 
-	bool RenameResource(
+	UE_API bool RenameResource(
 	    UOptimusResourceDescription* InResourceDesc,
 	    FName InNewName,
 	    bool bInForceChange = false
 	    );
 
-	bool SetResourceDataType(
+	UE_API bool SetResourceDataType(
 		UOptimusResourceDescription* InResourceDesc,
 		FOptimusDataTypeRef InDataType,
 		bool bInForceChange = false
 		);
 
-	bool SetResourceDataDomain(
+	UE_API bool SetResourceDataDomain(
 		UOptimusResourceDescription* InResourceDesc,
 		const FOptimusDataDomain& InDataDomain,
 		bool bInForceChange = false
 		);
 	
-	TArray<UOptimusNode*> GetNodesUsingResource(
+	UE_API TArray<UOptimusNode*> GetNodesUsingResource(
 		const UOptimusResourceDescription* InResourceDesc
 		) const;
 	
 	UFUNCTION(BlueprintGetter)
 	const TArray<UOptimusResourceDescription*>& GetResources() const { return Resources->Descriptions; }
 
-	UOptimusResourceDescription* ResolveResource(
+	UE_API UOptimusResourceDescription* ResolveResource(
 		FName InResourceName
 		) const override;
 
 	// Component Bindings
-	UOptimusComponentSourceBinding* AddComponentBinding(
+	UE_API UOptimusComponentSourceBinding* AddComponentBinding(
 		const UOptimusComponentSource *InComponentSource,
 		FName InName = NAME_None
 		);
 
-	bool RemoveComponentBinding(
+	UE_API bool RemoveComponentBinding(
 		UOptimusComponentSourceBinding* InBinding
 		);
 
-	bool RenameComponentBinding(
+	UE_API bool RenameComponentBinding(
 		UOptimusComponentSourceBinding* InBinding,
 		FName InNewName,
 		bool bInForceChange = false
 		);
 
-	bool SetComponentBindingSource(
+	UE_API bool SetComponentBindingSource(
 		UOptimusComponentSourceBinding* InBinding,
 		const UOptimusComponentSource *InComponentSource,
 		bool bInForceChange = false
 		);
 
-	TArray<UOptimusNode*> GetNodesUsingComponentBinding(
+	UE_API TArray<UOptimusNode*> GetNodesUsingComponentBinding(
 		const UOptimusComponentSourceBinding* InBinding
 		) const;
 	
@@ -290,15 +292,15 @@ public:
 	const TArray<UOptimusComponentSourceBinding*>& GetComponentBindings() const { return Bindings->Bindings; }
 
 	UFUNCTION(BlueprintGetter)
-	UOptimusComponentSourceBinding* GetPrimaryComponentBinding() const;
+	UE_API UOptimusComponentSourceBinding* GetPrimaryComponentBinding() const;
 
-	UOptimusComponentSourceBinding* ResolveComponentBinding(
+	UE_API UOptimusComponentSourceBinding* ResolveComponentBinding(
 		FName InBindingName
 		) const override;
 
 	
 	/// Graph compilation
-	bool Compile();
+	UE_API bool Compile();
 
 	/** Returns a multicast delegate that can be subscribed to listen for the start of compilation. */
 	FOptimusCompileBegin& GetCompileBeginDelegate()  { return CompileBeginDelegate; }
@@ -307,55 +309,55 @@ public:
 	/** Returns a multicast delegate that can be subscribed to listen compilation results. Note that the shader compilation results are async and can be returned after the CompileEnd delegate. */
 	FOptimusGraphCompileMessageDelegate& GetCompileMessageDelegate() { return CompileMessageDelegate; }
 
-	void SetAllInstancesCanbeActive(bool bInCanBeActive) const;
+	UE_API void SetAllInstancesCanbeActive(bool bInCanBeActive) const;
 
 	// Mark the deformer as modified.
-	void MarkModified();
+	UE_API void MarkModified();
 	
 	/// UObject overrides
-	void Serialize(FArchive& Ar) override;
-	void PostLoad() override;
-	void BeginDestroy() override;
+	UE_API void Serialize(FArchive& Ar) override;
+	UE_API void PostLoad() override;
+	UE_API void BeginDestroy() override;
 	// Whenever the asset is renamed/moved, generated classes parented to the old package
 	// are not moved to the new package automatically (see FAssetRenameManager), so we
 	// have to manually perform the move/rename, to avoid invalid reference to the old package
-	void PostRename(UObject* OldOuter, const FName OldName) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API void PostRename(UObject* OldOuter, const FName OldName) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 #if WITH_EDITOR
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	// UMeshDeformer overrides
-	UMeshDeformerInstanceSettings* CreateSettingsInstance(
+	UE_API UMeshDeformerInstanceSettings* CreateSettingsInstance(
 		UMeshComponent* InMeshComponent
 		) override;
 	
-	UMeshDeformerInstance* CreateInstance(
+	UE_API UMeshDeformerInstance* CreateInstance(
 		UMeshComponent* InMeshComponent,
 		UMeshDeformerInstanceSettings* InSettings
 		) override;
 	
 	
-	UOptimusDeformerInstance* CreateOptimusInstance(
+	UE_API UOptimusDeformerInstance* CreateOptimusInstance(
 		UMeshComponent* InMeshComponent,
 		UMeshDeformerInstanceSettings* InSettings
 		);
 	
 	// ISkeletalMeshHalfEdgeBufferAccessor overrides
-	bool IsSkeletalMeshHalfEdgeBufferRequired() const override;
+	UE_API bool IsSkeletalMeshHalfEdgeBufferRequired() const override;
 	
 	// IInterface_PreviewMeshProvider overrides
-	void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override;
-	USkeletalMesh* GetPreviewMesh() const override;
+	UE_API void SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty = true) override;
+	UE_API USkeletalMesh* GetPreviewMesh() const override;
 
 	// IOptimusPathResolver overrides
-	IOptimusNodeGraphCollectionOwner* ResolveCollectionPath(const FString& InPath) override;
-	UOptimusNodeGraph* ResolveGraphPath(const FString& InGraphPath) override;
-	UOptimusNode* ResolveNodePath(const FString& InNodePath) override;
-	UOptimusNodePin* ResolvePinPath(const FString& InPinPath) override;
+	UE_API IOptimusNodeGraphCollectionOwner* ResolveCollectionPath(const FString& InPath) override;
+	UE_API UOptimusNodeGraph* ResolveGraphPath(const FString& InGraphPath) override;
+	UE_API UOptimusNode* ResolveNodePath(const FString& InNodePath) override;
+	UE_API UOptimusNodePin* ResolvePinPath(const FString& InPinPath) override;
 
 	// IOptimusNodeGraphCollectionOwner overrides
 	IOptimusNodeGraphCollectionOwner* GetCollectionOwner() const override { return nullptr; }
@@ -364,40 +366,40 @@ public:
 
 	const TArray<UOptimusNodeGraph*> &GetGraphs() const override { return Graphs; }
 
-	UOptimusNodeGraph* FindGraphByName(FName InGraphName) const override;
+	UE_API UOptimusNodeGraph* FindGraphByName(FName InGraphName) const override;
 
 	UOptimusNodeGraph* CreateGraph(
 		EOptimusNodeGraphType InType,
 		FName InName)
 	{ return CreateGraphDirect(InType, InName, TOptional<int32>()); }
 	
-	UOptimusNodeGraph* CreateGraphDirect(
+	UE_API UOptimusNodeGraph* CreateGraphDirect(
 	    EOptimusNodeGraphType InType,
 	    FName InName,
 	    TOptional<int32> InInsertBefore
 	    ) override;
 	
-	bool AddGraphDirect(
+	UE_API bool AddGraphDirect(
 	    UOptimusNodeGraph* InGraph,
 		int32 InInsertBefore
 		) override;
 	
-	bool RemoveGraphDirect(
+	UE_API bool RemoveGraphDirect(
 	    UOptimusNodeGraph* InGraph,
 		bool bDeleteGraph
 		) override;
 
-	bool MoveGraphDirect(
+	UE_API bool MoveGraphDirect(
 	    UOptimusNodeGraph* InGraph,
 	    int32 InInsertBefore
 	    ) override;
 
-	bool RenameGraphDirect(
+	UE_API bool RenameGraphDirect(
 		UOptimusNodeGraph* InGraph,
 		const FString& InNewName
 		) override;
 	
-	bool RenameGraph(
+	UE_API bool RenameGraph(
 	    UOptimusNodeGraph* InGraph,
 	    const FString& InNewName
 	    ) override;
@@ -427,31 +429,31 @@ protected:
 
 	/** Create a resource owned by this deformer but does not add it to the list of known
 	  * resources. Call AddResource for that */
-	UOptimusResourceDescription* CreateResourceDirect(
+	UE_API UOptimusResourceDescription* CreateResourceDirect(
 		FName InName
 		);
 
 	/** Adds a resource that was created by this deformer and is owned by it. */
-	bool AddResourceDirect(
+	UE_API bool AddResourceDirect(
 		UOptimusResourceDescription* InResourceDesc,
 		const int32 InIndex
 		);
 
-	bool RemoveResourceDirect(
+	UE_API bool RemoveResourceDirect(
 		UOptimusResourceDescription* InResourceDesc
 		);
 
-	bool RenameResourceDirect(
+	UE_API bool RenameResourceDirect(
 		UOptimusResourceDescription* InResourceDesc,
 		FName InNewName
 		);
 		
-	bool SetResourceDataTypeDirect(
+	UE_API bool SetResourceDataTypeDirect(
 		UOptimusResourceDescription* InResourceDesc,
 		FOptimusDataTypeRef InDataType
 		);
 
-	bool SetResourceDataDomainDirect(
+	UE_API bool SetResourceDataDomainDirect(
 		UOptimusResourceDescription* InResourceDesc,
 		const FOptimusDataDomain& InDataDomain
 		);
@@ -459,56 +461,56 @@ protected:
 	
 	/** Create a resource owned by this deformer but does not add it to the list of known
 	  * resources. Call AddResource for that */
-	UOptimusVariableDescription* CreateVariableDirect(
+	UE_API UOptimusVariableDescription* CreateVariableDirect(
 		FName InName
 		);
 
 	/** Adds a resource that was created by this deformer and is owned by it. */
-	bool AddVariableDirect(
+	UE_API bool AddVariableDirect(
 		UOptimusVariableDescription* InVariableDesc,
 		const int32 InIndex
 		);
 
-	bool RemoveVariableDirect(
+	UE_API bool RemoveVariableDirect(
 		UOptimusVariableDescription* InVariableDesc
 		);
 
-	bool RenameVariableDirect(
+	UE_API bool RenameVariableDirect(
 		UOptimusVariableDescription* InVariableDesc,
 		FName InNewName
 		);
 
-	bool SetVariableDataTypeDirect(
+	UE_API bool SetVariableDataTypeDirect(
 		UOptimusVariableDescription* InResourceDesc,
 		FOptimusDataTypeRef InDataType
 		);
 
-	UOptimusComponentSourceBinding* CreateComponentBindingDirect(
+	UE_API UOptimusComponentSourceBinding* CreateComponentBindingDirect(
 		const UOptimusComponentSource *InComponentSource,
 		FName InName = NAME_None
 		);
 
-	bool AddComponentBindingDirect(
+	UE_API bool AddComponentBindingDirect(
 		UOptimusComponentSourceBinding* InComponentBinding,
 		const int32 InIndex
 		);
 
-	bool RemoveComponentBindingDirect(
+	UE_API bool RemoveComponentBindingDirect(
 		UOptimusComponentSourceBinding* InBinding
 		);
 
-	bool RenameComponentBindingDirect(
+	UE_API bool RenameComponentBindingDirect(
 		UOptimusComponentSourceBinding* InBinding,
 		FName InNewName);
 	
-	bool SetComponentBindingSourceDirect(
+	UE_API bool SetComponentBindingSourceDirect(
 		UOptimusComponentSourceBinding* InBinding,
 		const UOptimusComponentSource *InComponentSource
 		);
 
-	void SetStatusFromDiagnostic(EOptimusDiagnosticLevel InDiagnosticLevel);
+	UE_API void SetStatusFromDiagnostic(EOptimusDiagnosticLevel InDiagnosticLevel);
 	
-	void Notify(EOptimusGlobalNotifyType InNotifyType, UObject *InObject) const;
+	UE_API void Notify(EOptimusGlobalNotifyType InNotifyType, UObject *InObject) const;
 
 	// The compute graphs to execute.
 	UPROPERTY()
@@ -521,32 +523,32 @@ protected:
 	TMap<FOptimusValueIdentifier, FOptimusValueDescription> ValueMap;
 
 private:
-	void PostLoadFixupMissingComponentBindingsCompat();
-	void PostLoadFixupMismatchedResourceDataDomains();
-	void PostLoadRemoveDeprecatedExecutionNodes();
-	void PostLoadRemoveDeprecatedValueContainerGeneratorClass();
-	void PostLoadMoveValueFromGraphDataInterfaceToDeformerValueMap();
+	UE_API void PostLoadFixupMissingComponentBindingsCompat();
+	UE_API void PostLoadFixupMismatchedResourceDataDomains();
+	UE_API void PostLoadRemoveDeprecatedExecutionNodes();
+	UE_API void PostLoadRemoveDeprecatedValueContainerGeneratorClass();
+	UE_API void PostLoadMoveValueFromGraphDataInterfaceToDeformerValueMap();
 
 	/** Find a compatible binding with the given data interface. Returns nullptr if no such binding exists */
-	UOptimusComponentSourceBinding* FindCompatibleBindingWithInterface(
+	UE_API UOptimusComponentSourceBinding* FindCompatibleBindingWithInterface(
 		const UOptimusComputeDataInterface* InDataInterface
 		) const;
 	
-	UOptimusNodeGraph* ResolveGraphPath(const FStringView InPath, FStringView& OutRemainingPath) const;
-	UOptimusNode* ResolveNodePath(const FStringView InPath, FStringView& OutRemainingPath) const;
-	int32 GetUpdateGraphIndex() const;
+	UE_API UOptimusNodeGraph* ResolveGraphPath(const FStringView InPath, FStringView& OutRemainingPath) const;
+	UE_API UOptimusNode* ResolveNodePath(const FStringView InPath, FStringView& OutRemainingPath) const;
+	UE_API int32 GetUpdateGraphIndex() const;
 
-	TArray<UOptimusNode*> GetAllNodesOfClass(UClass* InNodeClass) const;
-	void OnGraphRenamedOrRemoved(UOptimusNodeGraph* InGraph) const;
-	void UpdateFunctionReferenceNodeDisplayName(const FOptimusFunctionGraphIdentifier& InRenamedFunction);
+	UE_API TArray<UOptimusNode*> GetAllNodesOfClass(UClass* InNodeClass) const;
+	UE_API void OnGraphRenamedOrRemoved(UOptimusNodeGraph* InGraph) const;
+	UE_API void UpdateFunctionReferenceNodeDisplayName(const FOptimusFunctionGraphIdentifier& InRenamedFunction);
 	
 	/// Compile a node graph to a compute graph. Returns one or two complete compute graphs if compilation succeeded. 
-	FOptimusNodeGraphCompilationResult CompileNodeGraphToComputeGraphs(
+	UE_API FOptimusNodeGraphCompilationResult CompileNodeGraphToComputeGraphs(
 		const UOptimusNodeGraph *InNodeGraph,
 		TFunction<void(EOptimusDiagnosticLevel, FText, const UObject*)> InErrorReporter
 		);
 
-	void OnDataTypeChanged(FName InTypeName);
+	UE_API void OnDataTypeChanged(FName InTypeName);
 
 	UPROPERTY(transient)
 	TObjectPtr<UOptimusActionStack> ActionStack = nullptr;
@@ -578,3 +580,5 @@ private:
 
 	FOptimusSetAllInstancesCanbeActive SetAllInstancesCanbeActiveDelegate;
 };
+
+#undef UE_API

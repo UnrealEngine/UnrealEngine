@@ -5,6 +5,8 @@
 #include "DSP/AudioChannelFormatConverter.h"
 #include "DSP/ConvolutionAlgorithm.h"
 
+#define UE_API SYNTHESIS_API
+
 
 namespace Audio { class FAlignedBlockBuffer; }
 
@@ -14,7 +16,7 @@ namespace Audio
 	class IFormatConverter;
 
 	/** Gain entry into convolution matrix. */
-	struct SYNTHESIS_API FConvolutionReverbGainEntry
+	struct FConvolutionReverbGainEntry
 	{
 		int32 InputIndex = 0;
 
@@ -34,9 +36,9 @@ namespace Audio
 	};
 
 	/** Runtime settings for convolution reverb. */
-	struct SYNTHESIS_API FConvolutionReverbSettings
+	struct FConvolutionReverbSettings
 	{
-		FConvolutionReverbSettings();
+		UE_API FConvolutionReverbSettings();
 
 		/* Used to account for energy added by convolution with "loud" Impulse Responses.  Not meant to be updated dynamically (linear gain)*/
 		float NormalizationVolume = -24.f;
@@ -47,11 +49,11 @@ namespace Audio
 		/* If true, send Surround Rear Channel Bleed Amount sends front left to back right and vice versa */
 		bool bRearChannelFlip = false;
 
-		static const FConvolutionReverbSettings DefaultSettings;
+		static UE_API const FConvolutionReverbSettings DefaultSettings;
 	};
 
 	/** Data used to initialize the convolution algorithm */
-	struct SYNTHESIS_API FConvolutionReverbInitData
+	struct FConvolutionReverbInitData
 	{
 		using FInputFormat = IChannelFormatConverter::FInputFormat;
 		using FOutputFormat = IChannelFormatConverter::FOutputFormat;
@@ -262,3 +264,5 @@ namespace Audio
 		bool bIsConvertingOutputChannelFormat;
 	};
 }
+
+#undef UE_API

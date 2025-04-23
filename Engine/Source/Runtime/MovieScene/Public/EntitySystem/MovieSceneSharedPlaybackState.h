@@ -10,6 +10,8 @@
 #include "Evaluation/MovieScenePreAnimatedState.h"
 #include "MovieSceneSequenceID.h"
 
+#define UE_API MOVIESCENE_API
+
 class UMovieSceneSequence;
 class FMovieSceneEntitySystemRunner;
 class UMovieSceneCompiledDataManager;
@@ -53,16 +55,16 @@ struct FSharedPlaybackStateCreateParams
 /**
  * A structure that stores playback state for an entire sequence hierarchy.
  */
-struct MOVIESCENE_API FSharedPlaybackState : TSharedFromThis<FSharedPlaybackState>
+struct FSharedPlaybackState : TSharedFromThis<FSharedPlaybackState>
 {
 public:
 
-	FSharedPlaybackState(UMovieSceneEntitySystemLinker* InLinker = nullptr);
-	FSharedPlaybackState(
+	UE_API FSharedPlaybackState(UMovieSceneEntitySystemLinker* InLinker = nullptr);
+	UE_API FSharedPlaybackState(
 			UMovieSceneSequence& InRootSequence,
 			const FSharedPlaybackStateCreateParams& CreateParams);
 
-	~FSharedPlaybackState();
+	UE_API ~FSharedPlaybackState();
 
 public:
 	
@@ -95,18 +97,18 @@ public:
 	// General utility methods
 
 	/** Gets the runner evaluating this root sequence */
-	TSharedPtr<FMovieSceneEntitySystemRunner> GetRunner() const;
+	UE_API TSharedPtr<FMovieSceneEntitySystemRunner> GetRunner() const;
 
 	/** Gets the hierarchy (if any) for this root sequence */
-	const FMovieSceneSequenceHierarchy* GetHierarchy() const;
+	UE_API const FMovieSceneSequenceHierarchy* GetHierarchy() const;
 	/** Gets a sub-sequence given an ID */
-	UMovieSceneSequence* GetSequence(FMovieSceneSequenceIDRef SequenceID) const;
+	UE_API UMovieSceneSequence* GetSequence(FMovieSceneSequenceIDRef SequenceID) const;
 
 	/** Finds the bound objects for the given object binding in the given (sub)sequence */
-	TArrayView<TWeakObjectPtr<>> FindBoundObjects(const FGuid& ObjectBindingID, FMovieSceneSequenceIDRef SequenceID) const;
+	UE_API TArrayView<TWeakObjectPtr<>> FindBoundObjects(const FGuid& ObjectBindingID, FMovieSceneSequenceIDRef SequenceID) const;
 
 	/** Clears object caches for the entire sequence hierarchy. */
-	void ClearObjectCaches();
+	UE_API void ClearObjectCaches();
 
 public:
 
@@ -288,7 +290,7 @@ public:
 
 public:
 
-	void InvalidateCachedData();
+	UE_API void InvalidateCachedData();
 
 #if !UE_BUILD_SHIPPING
 	void SetDebugBreakOnDestroy() { bDebugBreakOnDestroy = true; }
@@ -339,3 +341,4 @@ private:
 
 } // namespace UE::MovieScene
 
+#undef UE_API

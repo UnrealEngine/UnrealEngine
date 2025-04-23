@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
@@ -6,10 +6,12 @@
 
 #include "SpeedPlantingOp.generated.h"
 
+#define UE_API IKRIG_API
+
 #define LOCTEXT_NAMESPACE "SpeedPlantingOp"
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FRetargetSpeedPlantingSettings
+struct FRetargetSpeedPlantingSettings
 {
 	GENERATED_BODY()
 	
@@ -27,7 +29,7 @@ struct IKRIG_API FRetargetSpeedPlantingSettings
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Speed Plant Settings"))
-struct IKRIG_API FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -47,9 +49,9 @@ struct IKRIG_API FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettin
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double CriticalDamping = 1.0f;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 struct FSpeedPlantingGoalState
@@ -75,52 +77,52 @@ struct FSpeedPlantingGoalState
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Speed Plant IK Goals"))
-struct IKRIG_API FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
+struct FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
-	virtual void Run(
+	UE_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 
-	virtual void OnPlaybackReset() override;
+	UE_API virtual void OnPlaybackReset() override;
 
-	virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
+	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
-	virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
+	UE_API virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
 
-	virtual const UScriptStruct* GetParentOpType() const override;
+	UE_API virtual const UScriptStruct* GetParentOpType() const override;
 
-	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+	UE_API virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
 
-	virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
+	UE_API virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 	/** return array of names of all the speed curves referenced by this op. */
-	TArray<FName> GetRequiredSpeedCurves() const;
+	UE_API TArray<FName> GetRequiredSpeedCurves() const;
 
 	UPROPERTY()
 	FIKRetargetSpeedPlantingOpSettings Settings;
 
 #if WITH_EDITOR
 public:
-	virtual FText GetWarningMessage() const override;
+	UE_API virtual FText GetWarningMessage() const override;
 #endif
 
 	bool ResetThisTick;
@@ -133,8 +135,8 @@ private:
 };
 
 /* The blueprint/python API for editing a Speed Planting Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetSpeedPlantingController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetSpeedPlantingController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -142,12 +144,14 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetSpeedPlantingOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetSpeedPlantingOpSettings GetSettings();
+	UE_API FIKRetargetSpeedPlantingOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetSpeedPlantingOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetSpeedPlantingOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetSpeedPlantingOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

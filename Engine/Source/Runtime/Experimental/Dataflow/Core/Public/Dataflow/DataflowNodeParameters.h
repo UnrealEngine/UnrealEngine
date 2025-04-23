@@ -170,7 +170,7 @@ namespace UE::Dataflow
 			return nullptr;
 		}
 
-		DATAFLOWCORE_API bool IsThreaded() const { return DataLock.IsValid(); }
+		bool IsThreaded() const { return DataLock.IsValid(); }
 		DATAFLOWCORE_API void SetThreaded(bool bValue);
 
 		DATAFLOWCORE_API bool IsAsyncEvaluating() const;
@@ -338,9 +338,9 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API void Error(const FString& InError, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API int32 GetNumErrors() const;
 
-		DATAFLOWCORE_API bool NodeHasWarning(const FDataflowNode* InNode) { return NodesWithWarning.Contains(InNode); };
-		DATAFLOWCORE_API bool NodeHasError(const FDataflowNode* InNode) { return NodesWithError.Contains(InNode); };
-		DATAFLOWCORE_API bool NodeFailed(const FDataflowNode* InNode) { return NodesFailed.Contains(InNode); };
+		bool NodeHasWarning(const FDataflowNode* InNode) { return NodesWithWarning.Contains(InNode); };
+		bool NodeHasError(const FDataflowNode* InNode) { return NodesWithError.Contains(InNode); };
+		bool NodeFailed(const FDataflowNode* InNode) { return NodesFailed.Contains(InNode); };
 
 		DATAFLOWCORE_API void ClearNodesData();
 		DATAFLOWCORE_API void ClearNodeData(const FDataflowNode* InNode);

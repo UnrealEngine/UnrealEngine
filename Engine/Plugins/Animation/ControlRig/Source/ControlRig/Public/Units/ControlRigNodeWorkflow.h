@@ -6,8 +6,10 @@
 #include "RigVMCore/RigVMUserWorkflow.h"
 #include "ControlRigNodeWorkflow.generated.h"
 
-UCLASS(BlueprintType)
-class CONTROLRIG_API UControlRigWorkflowOptions : public URigVMUserWorkflowOptions
+#define UE_API CONTROLRIG_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UControlRigWorkflowOptions : public URigVMUserWorkflowOptions
 {
 	GENERATED_BODY()
 
@@ -20,11 +22,11 @@ public:
 	TArray<FRigElementKey> Selection;
 
 	UFUNCTION(BlueprintCallable, Category = "Options")
-	bool EnsureAtLeastOneRigElementSelected() const;
+	UE_API bool EnsureAtLeastOneRigElementSelected() const;
 };
 
-UCLASS(BlueprintType)
-class CONTROLRIG_API UControlRigTransformWorkflowOptions : public UControlRigWorkflowOptions
+UCLASS(MinimalAPI, BlueprintType)
+class UControlRigTransformWorkflowOptions : public UControlRigWorkflowOptions
 {
 	GENERATED_BODY()
 
@@ -35,11 +37,13 @@ public:
 	TEnumAsByte<ERigTransformType::Type> TransformType = ERigTransformType::CurrentGlobal;
 
 	UFUNCTION()
-	TArray<FRigVMUserWorkflow> ProvideWorkflows(const UObject* InSubject);
+	UE_API TArray<FRigVMUserWorkflow> ProvideWorkflows(const UObject* InSubject);
 
 protected:
 
 #if WITH_EDITOR
-	static bool PerformTransformWorkflow(const URigVMUserWorkflowOptions* InOptions, UObject* InController);
+	static UE_API bool PerformTransformWorkflow(const URigVMUserWorkflowOptions* InOptions, UObject* InController);
 #endif
 };
+
+#undef UE_API

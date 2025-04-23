@@ -12,6 +12,8 @@
 
 #include "OptimusVariableDescription.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 
 class UOptimusDeformer;
 class UOptimusValueContainer;
@@ -37,8 +39,8 @@ struct FOptimusVariableMetaDataEntry
 };
 
 
-UCLASS(BlueprintType)
-class OPTIMUSCORE_API UOptimusVariableDescription : 
+UCLASS(MinimalAPI, BlueprintType)
+class UOptimusVariableDescription : 
 	public UObject
 {
 	GENERATED_BODY()
@@ -46,14 +48,14 @@ public:
 	/** 
 	 * Set the data type, and recreate the backing data storage as well
 	 */
-	void SetDataType(FOptimusDataTypeRef InDataType);
+	UE_API void SetDataType(FOptimusDataTypeRef InDataType);
 
 	/** Returns the owning deformer to operate on this variable */
 	// FIXME: Move to interface-based system.
-	UOptimusDeformer* GetOwningDeformer() const;
+	UE_API UOptimusDeformer* GetOwningDeformer() const;
 
 	/** Returns the index of the variable within the container */ 
-	int32 GetIndex() const;
+	UE_API int32 GetIndex() const;
 
 	/** An identifier that uniquely identifies this variable */
 	UPROPERTY()
@@ -75,11 +77,11 @@ public:
 	UPROPERTY(Transient)
 	FShaderValueContainer CachedShaderValue;
 
-	void PostLoad();
+	UE_API void PostLoad();
 #if WITH_EDITOR
-	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	void PreEditUndo() override;
-	void PostEditUndo() override;
+	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PreEditUndo() override;
+	UE_API void PostEditUndo() override;
 #endif
 
 private:
@@ -96,3 +98,5 @@ private:
 	FName VariableNameForUndo;
 #endif
 };
+
+#undef UE_API

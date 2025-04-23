@@ -5,6 +5,8 @@
 #include "Engine/World.h"
 #include "SignificanceManager.generated.h"
 
+#define UE_API SIGNIFICANCEMANAGER_API
+
 class AHUD;
 class FDebugDisplayInfo;
 class UCanvas;
@@ -24,8 +26,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogSignificance, Log, All);
  * Each user of the significance manager is expected to call the Update function from the appropriate location in the
  * game code.  GameViewportClient::Tick may often serve as a good place to do this.
  */
-UCLASS(config=Engine, defaultconfig)
-class SIGNIFICANCEMANAGER_API USignificanceManager : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class USignificanceManager : public UObject
 {
 	GENERATED_BODY()
 
@@ -55,7 +57,7 @@ public:
 		virtual ~FManagedObjectInfoFixLayout() = default;
 	};
 
-	struct SIGNIFICANCEMANAGER_API FManagedObjectInfo : public FManagedObjectInfoFixLayout
+	struct FManagedObjectInfo : public FManagedObjectInfoFixLayout
 	{
 		FManagedObjectInfo()
 			: Object(nullptr)
@@ -99,51 +101,51 @@ public:
 		FManagedObjectSignificanceFunction SignificanceFunction;
 		FManagedObjectPostSignificanceFunction PostSignificanceFunction;
 
-		void UpdateSignificance(const TArray<FTransform>& ViewPoints, const bool bSortSignificanceAscending);
+		UE_API void UpdateSignificance(const TArray<FTransform>& ViewPoints, const bool bSortSignificanceAscending);
 
 		// Allow SignificanceManager to call UpdateSignificance
 		friend USignificanceManager;
 	};
 
-	USignificanceManager();
+	UE_API USignificanceManager();
 
 	// Begin UObject overrides
-	virtual void BeginDestroy() override;
-	virtual UWorld* GetWorld() const override final;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual UWorld* GetWorld() const override final;
 	// End UObject overrides
 
 	// Overridable function to update the managed objects' significance
-	virtual void Update(TArrayView<const FTransform> Viewpoints);
+	UE_API virtual void Update(TArrayView<const FTransform> Viewpoints);
 
 	// Overridable function used to register an object as managed by the significance manager
-	virtual void RegisterObject(UObject* Object, FName Tag, FManagedObjectSignificanceFunction SignificanceFunction, EPostSignificanceType InPostSignificanceType = EPostSignificanceType::None, FManagedObjectPostSignificanceFunction InPostSignificanceFunction = nullptr);
+	UE_API virtual void RegisterObject(UObject* Object, FName Tag, FManagedObjectSignificanceFunction SignificanceFunction, EPostSignificanceType InPostSignificanceType = EPostSignificanceType::None, FManagedObjectPostSignificanceFunction InPostSignificanceFunction = nullptr);
 
 	// Overridable function used to unregister an object as managed by the significance manager
-	virtual void UnregisterObject(UObject* Object);
+	UE_API virtual void UnregisterObject(UObject* Object);
 
 	// Unregisters all objects with the specified tag.
-	void UnregisterAll(FName Tag);
+	UE_API void UnregisterAll(FName Tag);
 
 	// Returns objects of specified tag, Tag must be specified or else an empty array will be returned
-	const TArray<FManagedObjectInfo*>& GetManagedObjects(FName Tag) const;
+	UE_API const TArray<FManagedObjectInfo*>& GetManagedObjects(FName Tag) const;
 
 	// Returns all managed objects regardless of tag
-	void GetManagedObjects(TArray<FManagedObjectInfo*>& OutManagedObjects, bool bInSignificanceOrder = false) const;
+	UE_API void GetManagedObjects(TArray<FManagedObjectInfo*>& OutManagedObjects, bool bInSignificanceOrder = false) const;
 
 	// Returns the managed object for the passed-in object, if any. Otherwise returns nullptr
-	USignificanceManager::FManagedObjectInfo* GetManagedObject(UObject* Object) const;
+	UE_API USignificanceManager::FManagedObjectInfo* GetManagedObject(UObject* Object) const;
 
 	// Returns the managed object for the passed-in object, if any. Otherwise returns nullptr
-	const USignificanceManager::FManagedObjectInfo* GetManagedObject(const UObject* Object) const;
+	UE_API const USignificanceManager::FManagedObjectInfo* GetManagedObject(const UObject* Object) const;
 
 	// Returns the significance value for a given object, returns 0 if object is not managed
-	float GetSignificance(const UObject* Object) const;
+	UE_API float GetSignificance(const UObject* Object) const;
 
 	// Returns true if the object is being tracked, placing the significance value in OutSignificance (or 0 if object is not managed)
-	bool QuerySignificance(const UObject* Object, float& OutSignificance) const;
+	UE_API bool QuerySignificance(const UObject* Object, float& OutSignificance) const;
 
 	// Returns the significance manager for the specified World
-	static USignificanceManager* Get(const UWorld* World);
+	static UE_API USignificanceManager* Get(const UWorld* World);
 
 	// Templated convenience function to return a significance manager cast to a known type
 	template<class T>
@@ -155,14 +157,14 @@ public:
 	// Returns the list of viewpoints currently being represented by the significance manager
 	const TArray<FTransform>& GetViewpoints() const { return Viewpoints; }
 	
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 protected:
 
 	// Internal function that takes the managed object info and registers it with the significance manager
-	void RegisterManagedObject(FManagedObjectInfo* ObjectInfo);
+	UE_API void RegisterManagedObject(FManagedObjectInfo* ObjectInfo);
 
 	// Callback function registered with HUD to supply debug info when ShowDebug SignificanceManager has been entered on the console
-	virtual void OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos);
+	UE_API virtual void OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos);
 
 	// Whether the significance manager should be created on a client. Only used from CDO and 
 	uint32 bCreateOnClient:1;
@@ -206,3 +208,5 @@ private:
 	// Friend FSignificanceManagerModule so it can call OnShowDebugInfo and check 
 	friend class FSignificanceManagerModule;
 };
+
+#undef UE_API

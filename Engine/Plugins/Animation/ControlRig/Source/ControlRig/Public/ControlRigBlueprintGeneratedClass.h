@@ -11,13 +11,17 @@
 #include "RigVMBlueprintGeneratedClass.h"
 #include "ControlRigBlueprintGeneratedClass.generated.h"
 
-UCLASS()
-class CONTROLRIG_API UControlRigBlueprintGeneratedClass : public URigVMBlueprintGeneratedClass
+#define UE_API CONTROLRIG_API
+
+UCLASS(MinimalAPI)
+class UControlRigBlueprintGeneratedClass : public URigVMBlueprintGeneratedClass
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	// UObject interface
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 };
+
+#undef UE_API

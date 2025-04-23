@@ -9,6 +9,8 @@
 #include "Misc/Optional.h"
 #include "Types/SlateEnums.h"
 
+#define UE_API SLATEREFLECTOR_API
+
 class FNavigationReply;
 class SWidget;
 class SWindow;
@@ -36,7 +38,7 @@ class SWindow;
  * 4. The GameViewportClient may consume the event via the CustomNavigationEvent.
  * 5. The application or a widget can consume the "set focus" event. Resulting in different behavior.
  */
-class SLATEREFLECTOR_API FSlateNavigationEventSimulator
+class FSlateNavigationEventSimulator
 {
 public:
 	DECLARE_DELEGATE_RetVal_TwoParams(TOptional<FWidgetPath>, FHandleNavigation, uint32 /*UserIndex*/, const TSharedPtr<SWidget>& /*InDestination*/);
@@ -46,7 +48,7 @@ public:
 		FourCardinalDirections,
 		ConceptualNextAndPrevious,
 	};
-	static FText ToText(ENavigationStyle NavigationStyle);
+	static UE_API FText ToText(ENavigationStyle NavigationStyle);
 
 	enum class ERoutedReason
 	{
@@ -54,7 +56,7 @@ public:
 		Window,
 		LastWidget,
 	};
-	static FText ToText(ERoutedReason RoutedReason);
+	static UE_API FText ToText(ERoutedReason RoutedReason);
 
 	struct FSimulatedReply
 	{
@@ -108,16 +110,16 @@ public:
 	/**
 	 * Simulate for each widgets that are enabled and support keyboard focus
 	 */
-	TArray<FSimulationResult> SimulateForEachWidgets(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, ENavigationStyle Navigation);
-	TArray<FSimulationResult> SimulateForEachWidgets(const TSharedRef<SWindow>& Window, int32 UserIndex, ENavigationGenesis Genesis, ENavigationStyle Navigation);
-	TArray<FSimulationResult> SimulateForEachWidgets(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, EUINavigation Navigation);
-	TArray<FSimulationResult> SimulateForEachWidgets(const TSharedRef<SWindow>& Window, int32 UserIndex, ENavigationGenesis Genesis, EUINavigation Navigation);
+	UE_API TArray<FSimulationResult> SimulateForEachWidgets(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, ENavigationStyle Navigation);
+	UE_API TArray<FSimulationResult> SimulateForEachWidgets(const TSharedRef<SWindow>& Window, int32 UserIndex, ENavigationGenesis Genesis, ENavigationStyle Navigation);
+	UE_API TArray<FSimulationResult> SimulateForEachWidgets(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, EUINavigation Navigation);
+	UE_API TArray<FSimulationResult> SimulateForEachWidgets(const TSharedRef<SWindow>& Window, int32 UserIndex, ENavigationGenesis Genesis, EUINavigation Navigation);
 
 	/**
 	 * Simulate a navigation event for a widget
 	 */
-	TArray<FSimulationResult> Simulate(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, ENavigationStyle Navigation);
-	FSimulationResult Simulate(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, EUINavigation Navigation);
+	UE_API TArray<FSimulationResult> Simulate(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, ENavigationStyle Navigation);
+	UE_API FSimulationResult Simulate(const FWidgetPath& WidgetPath, int32 UserIndex, ENavigationGenesis Genesis, EUINavigation Navigation);
 
 public:
 	/** Once the destination widget has been decided, the viewport may handled the event. */
@@ -126,3 +128,5 @@ public:
 private:
 	FSimulationResult InterpretResult(const FWidgetPath& WidgetPath, const FNavigationEvent& NavigationEvent, const FNavigationReply& Reply, const FArrangedWidget& BoundaryWidget);
 };
+
+#undef UE_API

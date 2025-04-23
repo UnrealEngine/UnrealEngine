@@ -7,26 +7,28 @@
 #include "Styling/SlateBrush.h"
 #include "AudioMeterStyle.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 struct FCompositeFont;
 
 /**
  * Represents the appearance of an SAudioMeter
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioMeterStyle : public FSlateWidgetStyle
+struct FAudioMeterStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FAudioMeterStyle();
+	UE_API FAudioMeterStyle();
 
 	virtual ~FAudioMeterStyle() {}
 
-	virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
+	UE_API virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override;
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FAudioMeterStyle& GetDefault();
+	static UE_API const FAudioMeterStyle& GetDefault();
 
 	/** Image to use to represent the meter value. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
@@ -116,21 +118,21 @@ struct AUDIOWIDGETS_API FAudioMeterStyle : public FSlateWidgetStyle
 	FAudioMeterStyle& SetFont(const UObject* InFontObject, const int32 InSize, const FName& InTypefaceFontName = NAME_None) { Font = FSlateFontInfo(InFontObject, InSize, InTypefaceFontName); return *this; }
 
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFont(const FName& InFontName, uint16 InSize);
+	UE_API FAudioMeterStyle& SetFont(const FName& InFontName, uint16 InSize);
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFont(const FString& InFontName, uint16 InSize);
+	UE_API FAudioMeterStyle& SetFont(const FString& InFontName, uint16 InSize);
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFont(const WIDECHAR* InFontName, uint16 InSize);
+	UE_API FAudioMeterStyle& SetFont(const WIDECHAR* InFontName, uint16 InSize);
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFont(const ANSICHAR* InFontName, uint16 InSize);
+	UE_API FAudioMeterStyle& SetFont(const ANSICHAR* InFontName, uint16 InSize);
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFontName(const FName& InFontName);
+	UE_API FAudioMeterStyle& SetFontName(const FName& InFontName);
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFontName(const FString& InFontName);
+	UE_API FAudioMeterStyle& SetFontName(const FString& InFontName);
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFontName(const WIDECHAR* InFontName);
+	UE_API FAudioMeterStyle& SetFontName(const WIDECHAR* InFontName);
 	UE_DEPRECATED(5.6, "Use SetFont using FSlateFontInfo instead. FSlateFontInfo's constructors using a FontName are deprecated.")
-	FAudioMeterStyle& SetFontName(const ANSICHAR* InFontName);
+	UE_API FAudioMeterStyle& SetFontName(const ANSICHAR* InFontName);
 
 	FAudioMeterStyle& SetFontSize(uint16 InSize) { Font.Size = InSize; return *this; }
 	FAudioMeterStyle& SetTypefaceFontName(const FName& InTypefaceFontName) { Font.TypefaceFontName = InTypefaceFontName; return *this; }
@@ -147,3 +149,5 @@ struct AUDIOWIDGETS_API FAudioMeterStyle : public FSlateWidgetStyle
 		MeterPeakImage.UnlinkColors();
 	}
 };
+
+#undef UE_API

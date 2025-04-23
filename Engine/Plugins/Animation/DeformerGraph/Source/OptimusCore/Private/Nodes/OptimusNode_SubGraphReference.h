@@ -9,12 +9,14 @@
 
 #include "OptimusNode_SubGraphReference.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 
 class UOptimusNodeSubGraph;
 
 
-UCLASS(Hidden)
-class OPTIMUSCORE_API UOptimusNode_SubGraphReference :
+UCLASS(MinimalAPI, Hidden)
+class UOptimusNode_SubGraphReference :
 	public UOptimusNode,
 	public IOptimusNodePinRouter,
 	public IOptimusNodeGraphProvider,
@@ -23,50 +25,50 @@ class OPTIMUSCORE_API UOptimusNode_SubGraphReference :
 	GENERATED_BODY()
 
 public:
-	UOptimusNode_SubGraphReference();
+	UE_API UOptimusNode_SubGraphReference();
 
 	// UOptimusNode overrides
 	FName GetNodeCategory() const override { return NAME_None; }
-	FText GetDisplayName() const override;
-	void ConstructNode() override;
+	UE_API FText GetDisplayName() const override;
+	UE_API void ConstructNode() override;
 
 	// UObject overrides
-	void BeginDestroy() override;
+	UE_API void BeginDestroy() override;
 
 	// IOptimusNodePinRouter implementation
-	FOptimusRoutedNodePin GetPinCounterpart(
+	UE_API FOptimusRoutedNodePin GetPinCounterpart(
 		UOptimusNodePin* InNodePin,
 		const FOptimusPinTraversalContext& InTraversalContext
 	) const override;
 
 	// IOptimusNodeGraphProvider
-	UOptimusNodeGraph* GetNodeGraphToShow() override;
+	UE_API UOptimusNodeGraph* GetNodeGraphToShow() override;
 
 	// IOptimusNodeSubGraphReferencer
-	UOptimusNodeSubGraph* GetReferencedSubGraph() const override;
-	UOptimusComponentSourceBinding* GetDefaultComponentBinding(const FOptimusPinTraversalContext& InTraversalContext) const override;
-	UOptimusNodePin* GetDefaultComponentBindingPin() const override;
+	UE_API UOptimusNodeSubGraph* GetReferencedSubGraph() const override;
+	UE_API UOptimusComponentSourceBinding* GetDefaultComponentBinding(const FOptimusPinTraversalContext& InTraversalContext) const override;
+	UE_API UOptimusNodePin* GetDefaultComponentBindingPin() const override;
 
 	// Only used during node creation, cannot be used to reference a different graph once node is constructed
-	void InitializeSerializedSubGraphName(FName InInitialSubGraphName);
-	void RefreshSerializedSubGraphName();
-	FName GetSerializedSubGraphName() const;
+	UE_API void InitializeSerializedSubGraphName(FName InInitialSubGraphName);
+	UE_API void RefreshSerializedSubGraphName();
+	UE_API FName GetSerializedSubGraphName() const;
 	
 protected:
 	// UOptimusNode overrides
-	void InitializeTransientData() override;
+	UE_API void InitializeTransientData() override;
 	
-	void ResolveSubGraphPointerAndSubscribe();
-	void SubscribeToSubGraph();
-	void UnsubscribeFromSubGraph() const;
+	UE_API void ResolveSubGraphPointerAndSubscribe();
+	UE_API void SubscribeToSubGraph();
+	UE_API void UnsubscribeFromSubGraph() const;
 
-	void AddPinForNewBinding(FName InBindingArrayPropertyName);
-	void RemoveStalePins(FName InBindingArrayPropertyName);
-	void OnBindingMoved(FName InBindingArrayPropertyName);
-	void RecreateBindingPins(FName InBindingArrayPropertyName);
-	void SyncPinsToBindings(FName InBindingArrayPropertyName);
+	UE_API void AddPinForNewBinding(FName InBindingArrayPropertyName);
+	UE_API void RemoveStalePins(FName InBindingArrayPropertyName);
+	UE_API void OnBindingMoved(FName InBindingArrayPropertyName);
+	UE_API void RecreateBindingPins(FName InBindingArrayPropertyName);
+	UE_API void SyncPinsToBindings(FName InBindingArrayPropertyName);
 
-	TArray<UOptimusNodePin*> GetBindingPinsByDirection(EOptimusNodePinDirection InDirection);
+	UE_API TArray<UOptimusNodePin*> GetBindingPinsByDirection(EOptimusNodePinDirection InDirection);
 
 
 	UPROPERTY()
@@ -83,3 +85,5 @@ private:
 	 */
 	TWeakObjectPtr<UOptimusNodeSubGraph> SubGraph;	
 };
+
+#undef UE_API

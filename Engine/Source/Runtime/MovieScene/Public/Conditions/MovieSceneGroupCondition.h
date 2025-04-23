@@ -9,6 +9,8 @@
 #include "Containers/Array.h"
 #include "MovieSceneGroupCondition.generated.h"
 
+#define UE_API MOVIESCENE_API
+
 namespace UE
 {
 	namespace MovieScene
@@ -29,8 +31,8 @@ enum class EMovieSceneGroupConditionOperator : uint8
 /**
  * Condition class that allows the grouping of other conditions using 'and', 'or', or 'xor'.
  */ 
-UCLASS(BlueprintType, DefaultToInstanced, EditInlineNew, Meta=(DisplayName="Group Condition"))
-class MOVIESCENE_API UMovieSceneGroupCondition
+UCLASS(MinimalAPI, BlueprintType, DefaultToInstanced, EditInlineNew, Meta=(DisplayName="Group Condition"))
+class UMovieSceneGroupCondition
 	: public UMovieSceneCondition
 {
 	GENERATED_BODY()
@@ -46,12 +48,14 @@ public:
 	TArray<FMovieSceneConditionContainer> SubConditions;
 
 	/* Cache Key overridden to combine cache keys of sub conditions*/
-	uint32 ComputeCacheKey(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, UObject* EntityOwner) const override;
+	UE_API uint32 ComputeCacheKey(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, UObject* EntityOwner) const override;
 
 protected:
 
 	/* UMovieSceneCondition overrides */
-	bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
+	UE_API bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
 	
-	virtual bool CanCacheResult(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
+	UE_API virtual bool CanCacheResult(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
 };
+
+#undef UE_API

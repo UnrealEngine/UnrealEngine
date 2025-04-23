@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetControlInitialTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetControlTransform is used to retrieve a single transform from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Initial Transform", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlInitialTransform", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_GetControlInitialTransform : public FRigUnit
+struct FRigUnit_GetControlInitialTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_GetControlInitialTransform : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the transform for.
@@ -43,5 +45,7 @@ struct CONTROLRIG_API FRigUnit_GetControlInitialTransform : public FRigUnit
 	FCachedRigElement CachedControlIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

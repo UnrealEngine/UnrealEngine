@@ -12,7 +12,7 @@
 
 class SButton;
 
-class GLTFEXPORTER_API SGLTFExportOptionsWindow : public SCompoundWidget
+class SGLTFExportOptionsWindow : public SCompoundWidget
 {
 public:
 
@@ -27,24 +27,24 @@ public:
 		SLATE_ARGUMENT( bool, BatchMode )
 	SLATE_END_ARGS()
 
-	SGLTFExportOptionsWindow();
+	GLTFEXPORTER_API SGLTFExportOptionsWindow();
 
-	void Construct(const FArguments& InArgs);
+	GLTFEXPORTER_API void Construct(const FArguments& InArgs);
 
-	FReply OnReset() const;
-	FReply OnExport();
-	FReply OnExportAll();
-	FReply OnCancel();
+	GLTFEXPORTER_API FReply OnReset() const;
+	GLTFEXPORTER_API FReply OnExport();
+	GLTFEXPORTER_API FReply OnExportAll();
+	GLTFEXPORTER_API FReply OnCancel();
 
 	/* Begin SCompoundWidget overrides */
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	GLTFEXPORTER_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	/* End SCompoundWidget overrides */
 
-	bool ShouldExport() const;
-	bool ShouldExportAll() const;
+	GLTFEXPORTER_API bool ShouldExport() const;
+	GLTFEXPORTER_API bool ShouldExportAll() const;
 
-	static void ShowDialog(UGLTFExportOptions* ExportOptions, const FString& FullPath, bool bBatchMode, bool& bOutOperationCanceled, bool& bOutExportAll);
+	static GLTFEXPORTER_API void ShowDialog(UGLTFExportOptions* ExportOptions, const FString& FullPath, bool bBatchMode, bool& bOutOperationCanceled, bool& bOutExportAll);
 
 private:
 

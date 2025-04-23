@@ -5,12 +5,14 @@
 #include "CoreMinimal.h"
 #include "OptimusValidatedName.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 /** 
  * Structure containing a FName that has been validated for use as a variable or function name in HLSL code. 
  * When using this as a UPROPERTY, the UI will use a property customization that validates text entry.
  */
 USTRUCT()
-struct OPTIMUSCORE_API FOptimusValidatedName
+struct FOptimusValidatedName
 {
 	GENERATED_BODY()
 
@@ -21,13 +23,13 @@ struct OPTIMUSCORE_API FOptimusValidatedName
 	 * Our default validation function. 
 	 * Returns true if InName is valid. 
 	 */
-	static bool IsValid(FString const& InName, FText* OutReason, FText const* InErrorCtx);
+	static UE_API bool IsValid(FString const& InName, FText* OutReason, FText const* InErrorCtx);
 
 	/** 
 	 * Allow serialization from a legacy FName or FString. 
 	 * Makes it easy to convert FName -> FOptimusValidateName.
 	 */
-	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
 	// Functions for compatibility with clients expecting a simple FName.
 	operator FName () const { return Name; }
@@ -45,3 +47,5 @@ struct TStructOpsTypeTraits<FOptimusValidatedName> : public TStructOpsTypeTraits
 		WithStructuredSerializeFromMismatchedTag = true,
 	};
 };
+
+#undef UE_API

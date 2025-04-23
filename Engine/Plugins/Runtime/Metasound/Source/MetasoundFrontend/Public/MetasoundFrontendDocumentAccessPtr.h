@@ -6,6 +6,8 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 /** Metasound Frontend Document Access Pointers provide convenience methods for
  * getting access pointers of FMetasoundFrontendDocument sub-elements. For instance,
  * to get an input vertex subobject on the root graph of the document, one can call:
@@ -29,7 +31,7 @@ namespace Metasound
 		using FVariableAccessPtr = TAccessPtr<FMetasoundFrontendVariable>;
 		using FConstVariableAccessPtr = TAccessPtr<const FMetasoundFrontendVariable>;
 
-		class METASOUNDFRONTEND_API FNodeAccessPtr : public TAccessPtr<FMetasoundFrontendNode>
+		class FNodeAccessPtr : public TAccessPtr<FMetasoundFrontendNode>
 		{
 		public:
 			using Super = TAccessPtr<FMetasoundFrontendNode>;
@@ -37,18 +39,18 @@ namespace Metasound
 			// Inherit constructors from base class
 			using Super::Super;
 
-			FVertexAccessPtr GetInputWithName(const FVertexName& InName);
-			FVertexAccessPtr GetInputWithVertexID(const FGuid& InID);
-			FVertexAccessPtr GetOutputWithName(const FVertexName& InName);
-			FVertexAccessPtr GetOutputWithVertexID(const FGuid& InID);
+			UE_API FVertexAccessPtr GetInputWithName(const FVertexName& InName);
+			UE_API FVertexAccessPtr GetInputWithVertexID(const FGuid& InID);
+			UE_API FVertexAccessPtr GetOutputWithName(const FVertexName& InName);
+			UE_API FVertexAccessPtr GetOutputWithVertexID(const FGuid& InID);
 
-			FConstVertexAccessPtr GetInputWithName(const FVertexName& InName) const;
-			FConstVertexAccessPtr GetInputWithVertexID(const FGuid& InID) const;
-			FConstVertexAccessPtr GetOutputWithName(const FVertexName& InName) const;
-			FConstVertexAccessPtr GetOutputWithVertexID(const FGuid& InID) const;
+			UE_API FConstVertexAccessPtr GetInputWithName(const FVertexName& InName) const;
+			UE_API FConstVertexAccessPtr GetInputWithVertexID(const FGuid& InID) const;
+			UE_API FConstVertexAccessPtr GetOutputWithName(const FVertexName& InName) const;
+			UE_API FConstVertexAccessPtr GetOutputWithVertexID(const FGuid& InID) const;
 		};
 
-		class METASOUNDFRONTEND_API FConstNodeAccessPtr : public TAccessPtr<const FMetasoundFrontendNode>
+		class FConstNodeAccessPtr : public TAccessPtr<const FMetasoundFrontendNode>
 		{
 		public:
 			using Super = TAccessPtr<const FMetasoundFrontendNode>;
@@ -56,16 +58,16 @@ namespace Metasound
 			// Inherit constructors from base class
 			using Super::Super;
 
-			FConstVertexAccessPtr GetInputWithName(const FVertexName& InName) const;
-			FConstVertexAccessPtr GetInputWithVertexID(const FGuid& InID) const;
-			FConstVertexAccessPtr GetOutputWithName(const FVertexName& InName) const;
-			FConstVertexAccessPtr GetOutputWithVertexID(const FGuid& InID) const;
+			UE_API FConstVertexAccessPtr GetInputWithName(const FVertexName& InName) const;
+			UE_API FConstVertexAccessPtr GetInputWithVertexID(const FGuid& InID) const;
+			UE_API FConstVertexAccessPtr GetOutputWithName(const FVertexName& InName) const;
+			UE_API FConstVertexAccessPtr GetOutputWithVertexID(const FGuid& InID) const;
 		};
 
 		using FGraphAccessPtr = TAccessPtr<FMetasoundFrontendGraph>;
 		using FConstGraphAccessPtr = TAccessPtr<const FMetasoundFrontendGraph>;
 
-		class METASOUNDFRONTEND_API FClassAccessPtr : public TAccessPtr<FMetasoundFrontendClass>
+		class FClassAccessPtr : public TAccessPtr<FMetasoundFrontendClass>
 		{
 		public:
 			using Super = TAccessPtr<FMetasoundFrontendClass>;
@@ -73,13 +75,13 @@ namespace Metasound
 			// Inherit constructors from base class
 			using Super::Super;
 
-			FClassInputAccessPtr GetInputWithName(const FVertexName& InName);
-			FClassOutputAccessPtr GetOutputWithName(const FVertexName& InName);
-			FConstClassInputAccessPtr GetInputWithName(const FVertexName& InName) const;
-			FConstClassOutputAccessPtr GetOutputWithName(const FVertexName& InName) const;
+			UE_API FClassInputAccessPtr GetInputWithName(const FVertexName& InName);
+			UE_API FClassOutputAccessPtr GetOutputWithName(const FVertexName& InName);
+			UE_API FConstClassInputAccessPtr GetInputWithName(const FVertexName& InName) const;
+			UE_API FConstClassOutputAccessPtr GetOutputWithName(const FVertexName& InName) const;
 		};
 
-		class METASOUNDFRONTEND_API FConstClassAccessPtr : public TAccessPtr<const FMetasoundFrontendClass>
+		class FConstClassAccessPtr : public TAccessPtr<const FMetasoundFrontendClass>
 		{
 		public:
 			using Super = TAccessPtr<const FMetasoundFrontendClass>;
@@ -87,11 +89,11 @@ namespace Metasound
 			// Inherit constructors from base class
 			using Super::Super;
 
-			FConstClassInputAccessPtr GetInputWithName(const FVertexName& InName) const;
-			FConstClassOutputAccessPtr GetOutputWithName(const FVertexName& InName) const;
+			UE_API FConstClassInputAccessPtr GetInputWithName(const FVertexName& InName) const;
+			UE_API FConstClassOutputAccessPtr GetOutputWithName(const FVertexName& InName) const;
 		};
 
-		class METASOUNDFRONTEND_API FGraphClassAccessPtr : public TAccessPtr<FMetasoundFrontendGraphClass>
+		class FGraphClassAccessPtr : public TAccessPtr<FMetasoundFrontendGraphClass>
 		{
 		public:
 			using Super = TAccessPtr<FMetasoundFrontendGraphClass>;
@@ -99,26 +101,26 @@ namespace Metasound
 			// Inherit constructors from base class
 			using Super::Super;
 
-			FClassInputAccessPtr GetInputWithName(const FVertexName& InName);
-			FClassInputAccessPtr GetInputWithNodeID(const FGuid& InNodeID);
-			FClassOutputAccessPtr GetOutputWithName(const FVertexName& InName);
-			FClassOutputAccessPtr GetOutputWithNodeID(const FGuid& InNodeID);
+			UE_API FClassInputAccessPtr GetInputWithName(const FVertexName& InName);
+			UE_API FClassInputAccessPtr GetInputWithNodeID(const FGuid& InNodeID);
+			UE_API FClassOutputAccessPtr GetOutputWithName(const FVertexName& InName);
+			UE_API FClassOutputAccessPtr GetOutputWithNodeID(const FGuid& InNodeID);
 
-			FVariableAccessPtr GetVariableWithID(const FGuid& InID);
-			FNodeAccessPtr GetNodeWithNodeID(const FGuid& InNodeID);
-			FGraphAccessPtr GetGraph();
+			UE_API FVariableAccessPtr GetVariableWithID(const FGuid& InID);
+			UE_API FNodeAccessPtr GetNodeWithNodeID(const FGuid& InNodeID);
+			UE_API FGraphAccessPtr GetGraph();
 
-			FConstClassInputAccessPtr GetInputWithName(const FVertexName& InName) const;
-			FConstClassInputAccessPtr GetInputWithNodeID(const FGuid& InNodeID) const;
-			FConstClassOutputAccessPtr GetOutputWithName(const FVertexName& InName) const;
-			FConstClassOutputAccessPtr GetOutputWithNodeID(const FGuid& InNodeID) const;
+			UE_API FConstClassInputAccessPtr GetInputWithName(const FVertexName& InName) const;
+			UE_API FConstClassInputAccessPtr GetInputWithNodeID(const FGuid& InNodeID) const;
+			UE_API FConstClassOutputAccessPtr GetOutputWithName(const FVertexName& InName) const;
+			UE_API FConstClassOutputAccessPtr GetOutputWithNodeID(const FGuid& InNodeID) const;
 
-			FConstVariableAccessPtr GetVariableWithID(const FGuid& InID) const;
-			FConstNodeAccessPtr GetNodeWithNodeID(const FGuid& InNodeID) const;
-			FConstGraphAccessPtr GetGraph() const;
+			UE_API FConstVariableAccessPtr GetVariableWithID(const FGuid& InID) const;
+			UE_API FConstNodeAccessPtr GetNodeWithNodeID(const FGuid& InNodeID) const;
+			UE_API FConstGraphAccessPtr GetGraph() const;
 		};
 
-		class METASOUNDFRONTEND_API FConstGraphClassAccessPtr : public TAccessPtr<const FMetasoundFrontendGraphClass>
+		class FConstGraphClassAccessPtr : public TAccessPtr<const FMetasoundFrontendGraphClass>
 		{
 			using Super = TAccessPtr<const FMetasoundFrontendGraphClass>;
 
@@ -134,7 +136,7 @@ namespace Metasound
 			FConstGraphAccessPtr GetGraph() const;
 		};
 
-		class METASOUNDFRONTEND_API FDocumentAccessPtr : public TAccessPtr<FMetasoundFrontendDocument>
+		class FDocumentAccessPtr : public TAccessPtr<FMetasoundFrontendDocument>
 		{
 		public:
 			using Super = TAccessPtr<FMetasoundFrontendDocument>;
@@ -142,24 +144,24 @@ namespace Metasound
 			// Inherit constructors from base class
 			using Super::Super;
 
-			FGraphClassAccessPtr GetRootGraph();
-			FGraphClassAccessPtr GetSubgraphWithID(const FGuid& InID);
-			FClassAccessPtr GetDependencyWithID(const FGuid& InID);
-			FClassAccessPtr GetClassWithID(const FGuid& InID);
-			FClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata);
-			FClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo);
-			FClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey);
+			UE_API FGraphClassAccessPtr GetRootGraph();
+			UE_API FGraphClassAccessPtr GetSubgraphWithID(const FGuid& InID);
+			UE_API FClassAccessPtr GetDependencyWithID(const FGuid& InID);
+			UE_API FClassAccessPtr GetClassWithID(const FGuid& InID);
+			UE_API FClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata);
+			UE_API FClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo);
+			UE_API FClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey);
 
-			FConstGraphClassAccessPtr GetRootGraph() const;
-			FConstGraphClassAccessPtr GetSubgraphWithID(const FGuid& InID) const;
-			FConstClassAccessPtr GetDependencyWithID(const FGuid& InID) const;
-			FConstClassAccessPtr GetClassWithID(const FGuid& InID) const;
-			FConstClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata) const;
-			FConstClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo) const;
-			FConstClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const;
+			UE_API FConstGraphClassAccessPtr GetRootGraph() const;
+			UE_API FConstGraphClassAccessPtr GetSubgraphWithID(const FGuid& InID) const;
+			UE_API FConstClassAccessPtr GetDependencyWithID(const FGuid& InID) const;
+			UE_API FConstClassAccessPtr GetClassWithID(const FGuid& InID) const;
+			UE_API FConstClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata) const;
+			UE_API FConstClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo) const;
+			UE_API FConstClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const;
 		};
 
-		class METASOUNDFRONTEND_API FConstDocumentAccessPtr : public TAccessPtr<const FMetasoundFrontendDocument>
+		class FConstDocumentAccessPtr : public TAccessPtr<const FMetasoundFrontendDocument>
 		{
 		public:
 			using Super = TAccessPtr<const FMetasoundFrontendDocument>;
@@ -167,13 +169,15 @@ namespace Metasound
 			// Inherit constructors from base class
 			using Super::Super;
 
-			FConstGraphClassAccessPtr GetRootGraph() const;
-			FConstGraphClassAccessPtr GetSubgraphWithID(const FGuid& InID) const;
-			FConstClassAccessPtr GetDependencyWithID(const FGuid& InID) const;
-			FConstClassAccessPtr GetClassWithID(const FGuid& InID) const;
-			FConstClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata) const;
-			FConstClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo) const;
-			FConstClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const;
+			UE_API FConstGraphClassAccessPtr GetRootGraph() const;
+			UE_API FConstGraphClassAccessPtr GetSubgraphWithID(const FGuid& InID) const;
+			UE_API FConstClassAccessPtr GetDependencyWithID(const FGuid& InID) const;
+			UE_API FConstClassAccessPtr GetClassWithID(const FGuid& InID) const;
+			UE_API FConstClassAccessPtr GetClassWithMetadata(const FMetasoundFrontendClassMetadata& InMetadata) const;
+			UE_API FConstClassAccessPtr GetClassWithInfo(const FNodeClassInfo& InInfo) const;
+			UE_API FConstClassAccessPtr GetClassWithRegistryKey(const FNodeRegistryKey& InKey) const;
 		};
 	}
 }
+
+#undef UE_API

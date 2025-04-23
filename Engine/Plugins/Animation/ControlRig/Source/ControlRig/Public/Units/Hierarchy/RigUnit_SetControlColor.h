@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetControlColor.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetControlColor is used to retrieve the color of control
  */
 USTRUCT(meta=(DisplayName="Get Control Color", Category="Controls", DocumentationPolicy="Strict", Keywords = "GetControlColor,GetGizmoColor", TemplateName="GetControlColor", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_GetControlColor : public FRigUnit
+struct FRigUnit_GetControlColor : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -20,7 +22,7 @@ struct CONTROLRIG_API FRigUnit_GetControlColor : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to get the color for.
@@ -43,7 +45,7 @@ struct CONTROLRIG_API FRigUnit_GetControlColor : public FRigUnit
  * SetControlColor is used to change the control's color
  */
 USTRUCT(meta=(DisplayName="Set Control Color", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlColor,SetGizmoColor", TemplateName="SetControlColor", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlColor : public FRigUnitMutable
+struct FRigUnit_SetControlColor : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct CONTROLRIG_API FRigUnit_SetControlColor : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the color for.
@@ -72,3 +74,5 @@ struct CONTROLRIG_API FRigUnit_SetControlColor : public FRigUnitMutable
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
+
+#undef UE_API

@@ -7,31 +7,33 @@
 #include "StateTreeNodeBlueprintBase.h"
 #include "StateTreeEvaluatorBlueprintBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 
 /*
  * Base class for Blueprint based evaluators. 
  */
-UCLASS(Abstract, Blueprintable)
-class STATETREEMODULE_API UStateTreeEvaluatorBlueprintBase : public UStateTreeNodeBlueprintBase
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class UStateTreeEvaluatorBlueprintBase : public UStateTreeNodeBlueprintBase
 {
 	GENERATED_BODY()
 public:
-	UStateTreeEvaluatorBlueprintBase(const FObjectInitializer& ObjectInitializer);
+	UE_API UStateTreeEvaluatorBlueprintBase(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "TreeStart"))
-	void ReceiveTreeStart();
+	UE_API void ReceiveTreeStart();
 
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "TreeStop"))
-	void ReceiveTreeStop();
+	UE_API void ReceiveTreeStop();
 
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Tick"))
-	void ReceiveTick(const float DeltaTime);
+	UE_API void ReceiveTick(const float DeltaTime);
 
 protected:
-	virtual void TreeStart(FStateTreeExecutionContext& Context);
-	virtual void TreeStop(FStateTreeExecutionContext& Context);
-	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime);
+	UE_API virtual void TreeStart(FStateTreeExecutionContext& Context);
+	UE_API virtual void TreeStop(FStateTreeExecutionContext& Context);
+	UE_API virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime);
 
 	uint8 bHasTreeStart : 1;
 	uint8 bHasTreeStop : 1;
@@ -44,21 +46,23 @@ protected:
  * Wrapper for Blueprint based Evaluators.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeBlueprintEvaluatorWrapper : public FStateTreeEvaluatorBase
+struct FStateTreeBlueprintEvaluatorWrapper : public FStateTreeEvaluatorBase
 {
 	GENERATED_BODY()
 
 	virtual const UStruct* GetInstanceDataType() const override { return EvaluatorClass; };
 	
-	virtual void TreeStart(FStateTreeExecutionContext& Context) const override;
-	virtual void TreeStop(FStateTreeExecutionContext& Context) const override;
-	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual void TreeStart(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void TreeStop(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
-	virtual FName GetIconName() const override;
-	virtual FColor GetIconColor() const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FName GetIconName() const override;
+	UE_API virtual FColor GetIconColor() const override;
 #endif
 	
 	UPROPERTY()
 	TSubclassOf<UStateTreeEvaluatorBlueprintBase> EvaluatorClass = nullptr;
 };
+
+#undef UE_API

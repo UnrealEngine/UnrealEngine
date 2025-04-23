@@ -6,8 +6,10 @@
 #include "DSP/Delay.h"
 #include "SourceEffectSimpleDelay.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectSimpleDelaySettings
+struct FSourceEffectSimpleDelaySettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -45,17 +47,17 @@ struct SYNTHESIS_API FSourceEffectSimpleDelaySettings
 	{}
 };
 
-class SYNTHESIS_API FSourceEffectSimpleDelay : public FSoundEffectSource
+class FSourceEffectSimpleDelay : public FSoundEffectSource
 {
 public:
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 	// 2 Delay lines, one for each channel
@@ -65,8 +67,8 @@ protected:
 	bool bIsInit = true;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectSimpleDelayPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectSimpleDelayPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -76,8 +78,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(100.0f, 165.0f, 85.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectSimpleDelaySettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectSimpleDelaySettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectSimpleDelaySettings Settings;
 };
+
+#undef UE_API

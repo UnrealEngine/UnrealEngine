@@ -11,25 +11,27 @@
 
 #include "AnimNode_RigLogic.generated.h"
 
+#define UE_API RIGLOGICMODULE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogRigLogicAnimNode, Log, All);
 
 struct FSharedRigRuntimeContext;
 struct FDNAIndexMapping;
 
 USTRUCT(BlueprintInternalUseOnly)
-struct RIGLOGICMODULE_API FAnimNode_RigLogic : public FAnimNode_Base
+struct FAnimNode_RigLogic : public FAnimNode_Base
 {
 public:
 	GENERATED_USTRUCT_BODY()
 
-	FAnimNode_RigLogic();
-	~FAnimNode_RigLogic();
+	UE_API FAnimNode_RigLogic();
+	UE_API ~FAnimNode_RigLogic();
 
-	void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	void Evaluate_AnyThread(FPoseContext& Output) override;
-	void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API void GatherDebugData(FNodeDebugData& DebugData) override;
 	int32 GetLODThreshold() const override { return LODThreshold; }
 
 public:
@@ -49,20 +51,20 @@ private:
 	using FCachedIndexedCurve = TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>;
 
 private:
-	void CacheVariableJointAttributes(const FBoneContainer& RequiredBones);
-	void CacheDriverJoints(const FBoneContainer& RequiredBones);
-	void CachePoseCurvesToRigLogicControlsMap(const FPoseContext& InputContext, const FCachedIndexedCurve& IndexedCurves, TArray<int32>& Indices);
-	void UpdateRawControls(const FPoseContext& InputContext);
-	void UpdateRawControlsCached(const FPoseContext& InputContext);
-	void UpdateSparseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
-	void UpdateDenseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
-	void UpdateNeuralNetworkMaskCurves(const FPoseContext& InputContext);
-	void UpdateNeuralNetworkMaskCurvesCached(const FPoseContext& InputContext);
-	void UpdateControlCurves(const FPoseContext& InputContext);
-	void CalculateRigLogic();
-	void UpdateJoints(FPoseContext& OutputContext);
-	void UpdateBlendShapeCurves(FPoseContext& OutputContext);
-	void UpdateAnimMapCurves(FPoseContext& OutputContext);
+	UE_API void CacheVariableJointAttributes(const FBoneContainer& RequiredBones);
+	UE_API void CacheDriverJoints(const FBoneContainer& RequiredBones);
+	UE_API void CachePoseCurvesToRigLogicControlsMap(const FPoseContext& InputContext, const FCachedIndexedCurve& IndexedCurves, TArray<int32>& Indices);
+	UE_API void UpdateRawControls(const FPoseContext& InputContext);
+	UE_API void UpdateRawControlsCached(const FPoseContext& InputContext);
+	UE_API void UpdateSparseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
+	UE_API void UpdateDenseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
+	UE_API void UpdateNeuralNetworkMaskCurves(const FPoseContext& InputContext);
+	UE_API void UpdateNeuralNetworkMaskCurvesCached(const FPoseContext& InputContext);
+	UE_API void UpdateControlCurves(const FPoseContext& InputContext);
+	UE_API void CalculateRigLogic();
+	UE_API void UpdateJoints(FPoseContext& OutputContext);
+	UE_API void UpdateBlendShapeCurves(FPoseContext& OutputContext);
+	UE_API void UpdateAnimMapCurves(FPoseContext& OutputContext);
 
 private:
 	struct FJointCompactPoseBoneMapping
@@ -111,3 +113,5 @@ private:
 	TArray<FCachedJointMapping> LocalJointMappingsPerLOD;
 	TArray<FCurveElementControlAttributeMapping> PoseCurvesToRigLogicControlsMap;
 };
+
+#undef UE_API

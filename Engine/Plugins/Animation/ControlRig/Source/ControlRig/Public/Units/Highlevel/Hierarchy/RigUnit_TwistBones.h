@@ -6,8 +6,10 @@
 #include "Math/ControlRigMathLibrary.h"
 #include "RigUnit_TwistBones.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_TwistBones_WorkData
+struct FRigUnit_TwistBones_WorkData
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ struct CONTROLRIG_API FRigUnit_TwistBones_WorkData
  * Creates a gradient of twist rotation along a chain.
  */
 USTRUCT(meta=(DisplayName="Twist Bones", Category="Hierarchy", Keywords="TwistBones", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_TwistBones : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_TwistBones : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -41,7 +43,7 @@ struct CONTROLRIG_API FRigUnit_TwistBones : public FRigUnit_HighlevelBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the first bone to twist
@@ -91,14 +93,14 @@ struct CONTROLRIG_API FRigUnit_TwistBones : public FRigUnit_HighlevelBaseMutable
 	FRigUnit_TwistBones_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Creates a gradient of twist rotation along a collection of items.
  */
 USTRUCT(meta=(DisplayName="Twist Bones", Category="Hierarchy", Keywords="TwistBones", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_TwistBonesPerItem : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_TwistBonesPerItem : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -112,7 +114,7 @@ struct CONTROLRIG_API FRigUnit_TwistBonesPerItem : public FRigUnit_HighlevelBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The items to twist
@@ -156,5 +158,7 @@ struct CONTROLRIG_API FRigUnit_TwistBonesPerItem : public FRigUnit_HighlevelBase
 	FRigUnit_TwistBones_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

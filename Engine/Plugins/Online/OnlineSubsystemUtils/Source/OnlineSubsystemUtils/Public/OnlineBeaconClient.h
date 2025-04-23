@@ -5,6 +5,8 @@
 #include "OnlineBeacon.h"
 #include "OnlineBeaconClient.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 struct FEncryptionKeyResponse;
 struct FURL;
 
@@ -37,27 +39,27 @@ DECLARE_DELEGATE(FOnHostConnectionFailure);
  * On the host, the life cycle is managed by an AOnlineBeaconHostObject
  * On the client, the life cycle is managed by the game 
  */
-UCLASS(transient, notplaceable, config=Engine)
-class ONLINESUBSYSTEMUTILS_API AOnlineBeaconClient : public AOnlineBeacon
+UCLASS(MinimalAPI, transient, notplaceable, config=Engine)
+class AOnlineBeaconClient : public AOnlineBeacon
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin AActor Interface
-	virtual void Tick(float DeltaTime) override;
-	virtual bool UseShortConnectTimeout() const override;
-	virtual void OnNetCleanup(UNetConnection* Connection) override;
-	virtual const AActor* GetNetOwner() const override;
-	virtual UNetConnection* GetNetConnection() const override;
-	virtual bool DestroyNetworkActorHandled() override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool UseShortConnectTimeout() const override;
+	UE_API virtual void OnNetCleanup(UNetConnection* Connection) override;
+	UE_API virtual const AActor* GetNetOwner() const override;
+	UE_API virtual UNetConnection* GetNetConnection() const override;
+	UE_API virtual bool DestroyNetworkActorHandled() override;
 	//~ End AActor Interface
 
 	//~ Begin FNetworkNotify Interface
-	virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, FInBunch& Bunch) override;
+	UE_API virtual void NotifyControlMessage(UNetConnection* Connection, uint8 MessageType, FInBunch& Bunch) override;
 	//~ End FNetworkNotify Interface
 
 	//~ Begin OnlineBeacon Interface
-	virtual void OnFailure() override;
-	virtual void DestroyBeacon() override;
+	UE_API virtual void OnFailure() override;
+	UE_API virtual void DestroyBeacon() override;
 	//~ End OnlineBeacon Interface
 
 	/**
@@ -68,26 +70,26 @@ class ONLINESUBSYSTEMUTILS_API AOnlineBeaconClient : public AOnlineBeacon
 	 *
 	 * @return true if connection is being attempted, false otherwise
 	 */
-	bool InitClient(FURL& URL);
+	UE_API bool InitClient(FURL& URL);
 
 	/**
 	 * Sets the encryption data that will be used for server connections.
 	 *
 	 * @param InEncryptionData the encryption data to use, including key and identifier
 	 */
-	void SetEncryptionData(const FEncryptionData& InEncryptionData);
+	UE_API void SetEncryptionData(const FEncryptionData& InEncryptionData);
 
 	/**
 	 * Send the packet for triggering the initial join
 	 */
-	void SendInitialJoin();
+	UE_API void SendInitialJoin();
 
 	/**
 	 * Each beacon must have a unique type identifier
 	 *
 	 * @return string representing the type of beacon 
 	 */
-	FString GetBeaconType() const;
+	UE_API FString GetBeaconType() const;
 	
 	/**
 	 * A connection has been made and RPC/replication can begin
@@ -105,14 +107,14 @@ class ONLINESUBSYSTEMUTILS_API AOnlineBeaconClient : public AOnlineBeacon
 	 *
 	 * @return connection state of the beacon
 	 */
-	void SetConnectionState(EBeaconConnectionState NewConnectionState);
+	UE_API void SetConnectionState(EBeaconConnectionState NewConnectionState);
 
 	/**
 	 * Get the unique id of the user on this connection (server side only)
 	 *
 	 * @return unique id of the user on this connection
 	 */
-	const FUniqueNetIdRepl& GetUniqueId() const;
+	UE_API const FUniqueNetIdRepl& GetUniqueId() const;
 
 	/**
 	 * Get the login options to send the server during login.
@@ -121,7 +123,7 @@ class ONLINESUBSYSTEMUTILS_API AOnlineBeaconClient : public AOnlineBeacon
 	 * @param PlayerId unique id of the user on this connection
 	 * @return Login options value to send to server
 	 */
-	virtual FString GetLoginOptions(const FUniqueNetIdRepl& PlayerId);
+	UE_API virtual FString GetLoginOptions(const FUniqueNetIdRepl& PlayerId);
 
 	/**
 	 * Get the connection state
@@ -129,7 +131,7 @@ class ONLINESUBSYSTEMUTILS_API AOnlineBeaconClient : public AOnlineBeacon
 	 *
 	 * @return connection state of the beacon
 	 */
-	EBeaconConnectionState GetConnectionState() const;
+	UE_API EBeaconConnectionState GetConnectionState() const;
 
 	/**
 	 * Get the owner of this beacon actor, some host that is listening for connections
@@ -137,7 +139,7 @@ class ONLINESUBSYSTEMUTILS_API AOnlineBeaconClient : public AOnlineBeacon
 	 *
 	 * @return owning host of this actor
 	 */
-	AOnlineBeaconHostObject* GetBeaconOwner() const;
+	UE_API AOnlineBeaconHostObject* GetBeaconOwner() const;
 	
 	/**
 	 * Set the owner of this beacon actor, some host that is listening for connections
@@ -145,7 +147,7 @@ class ONLINESUBSYSTEMUTILS_API AOnlineBeaconClient : public AOnlineBeacon
 	 *
 	 * @return owning host of this actor
 	 */
-	void SetBeaconOwner(AOnlineBeaconHostObject* InBeaconOwner);
+	UE_API void SetBeaconOwner(AOnlineBeaconHostObject* InBeaconOwner);
 
 	/**
 	 * Associate this beacon with a network connection
@@ -180,7 +182,7 @@ protected:
 private:
 
 	/** Get the auth ticket from OnlineSubsystem for the specified player id */
-	FString GetAuthTicketInternal(const FUniqueNetIdRepl& PlayerId);
+	UE_API FString GetAuthTicketInternal(const FUniqueNetIdRepl& PlayerId);
 
 	/** Encryption data used when connecting to servers. */
 	FEncryptionData EncryptionData;
@@ -192,14 +194,14 @@ private:
 	 * @param Response response from the game containing its encryption key or an error message
 	 * @param WeakConnection the connection related to the encryption request
 	 */
-	void FinalizeEncryptedConnection(const FEncryptionKeyResponse& Response, TWeakObjectPtr<UNetConnection> WeakConnection);
+	UE_API void FinalizeEncryptedConnection(const FEncryptionKeyResponse& Response, TWeakObjectPtr<UNetConnection> WeakConnection);
 
 	/**
 	 * Called on the server side to open up the actor channel that will allow RPCs to occur
 	 * (DO NOT OVERLOAD, implement OnConnected() instead)
 	 */
 	UFUNCTION(client, reliable)
-	void ClientOnConnected();
+	UE_API void ClientOnConnected();
 
 	friend class AOnlineBeaconHost;
 	friend class AOnlineBeaconHostObject;
@@ -228,3 +230,5 @@ inline const TCHAR* ToString(EBeaconConnectionState Value)
 	}
 	return TEXT("");
 }
+
+#undef UE_API

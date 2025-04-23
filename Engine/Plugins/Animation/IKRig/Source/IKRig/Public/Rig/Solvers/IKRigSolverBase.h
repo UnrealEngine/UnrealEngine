@@ -7,6 +7,8 @@
 
 #include "IKRigSolverBase.generated.h"
 
+#define UE_API IKRIG_API
+
 class UIKRigEffectorGoal;
 class FPrimitiveDrawInterface;
 struct FIKRigGoalContainer;
@@ -15,7 +17,7 @@ struct FInstancedStruct;
 
 // This is the base class for all types of settings used by IKRig
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigSettingsBase
+struct FIKRigSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -26,7 +28,7 @@ struct IKRIG_API FIKRigSettingsBase
 // For example, your solver could have a "Strength" value for goals, which can go here.
 // NOTE: the derived type must be returned by the solver's GetGoalSettingsType() and GetGoalSettings()
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigGoalSettingsBase : public FIKRigSettingsBase
+struct FIKRigGoalSettingsBase : public FIKRigSettingsBase
 {
 	GENERATED_BODY()
 
@@ -41,7 +43,7 @@ struct IKRIG_API FIKRigGoalSettingsBase : public FIKRigSettingsBase
 // For example, your solver may have rotation limits per-bone which can be stored here.
 // NOTE: the derived type must be returned by the solver's GetBoneSettingsType() and GetBoneSettings()
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigBoneSettingsBase : public FIKRigSettingsBase
+struct FIKRigBoneSettingsBase : public FIKRigSettingsBase
 {
 	GENERATED_BODY()
 
@@ -56,7 +58,7 @@ struct IKRIG_API FIKRigBoneSettingsBase : public FIKRigSettingsBase
 // All user-configurable properties for your solver should be stored in a subclass of this
 // NOTE: the derived type must be returned by the solver's GetSolverSettingsType() and GetSolverSettings()
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigSolverSettingsBase : public FIKRigSettingsBase
+struct FIKRigSolverSettingsBase : public FIKRigSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -65,7 +67,7 @@ struct IKRIG_API FIKRigSolverSettingsBase : public FIKRigSettingsBase
 
 // this is the base class for creating your own solver type that integrates into the IK Rig framework/editor.
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigSolverBase
+struct FIKRigSolverBase
 {
 	GENERATED_BODY()
 
@@ -92,7 +94,7 @@ struct IKRIG_API FIKRigSolverBase
 	// This is necessary because at runtime, the IKRigProcessor creates a copy of your solver struct
 	// and the copy must be notified of changes made to the editor instance so that users can see their edits update in PIE.
 	// NOTE: the default implementation will copy solver, goal and bone settings if your solver has them
-	virtual void UpdateSettingsFromAsset(const FIKRigSolverBase& InAssetSolver);
+	UE_API virtual void UpdateSettingsFromAsset(const FIKRigSolverBase& InAssetSolver);
 	
 	// SOLVER SETTINGS
 	// (required) override this to support custom settings for your solver type
@@ -100,7 +102,7 @@ struct IKRIG_API FIKRigSolverBase
 	// (required) override this and return the type your solver uses to store its settings
 	virtual const UScriptStruct* GetSolverSettingsType() const { return nullptr; };
 	// (optional) override to add custom logic if needed when outside systems set solver settings.
-	virtual void SetSolverSettings(const FIKRigSolverSettingsBase* InSettings);
+	UE_API virtual void SetSolverSettings(const FIKRigSolverSettingsBase* InSettings);
 	// END SOLVER SETTINGS
 
 	// GOALS
@@ -122,7 +124,7 @@ struct IKRIG_API FIKRigSolverBase
 	// returns a pointer to the settings stored for the given bone (null if bone does not have settings)
 	virtual FIKRigGoalSettingsBase* GetGoalSettings(const FName& InGoalName) { ensure(!UsesCustomGoalSettings()); return nullptr; };
 	// (optional) override if you need custom logic when setting goal settings from outside systems.
-	virtual void SetGoalSettings(const FName& InGoalName, FIKRigGoalSettingsBase* InSettings);
+	UE_API virtual void SetGoalSettings(const FName& InGoalName, FIKRigGoalSettingsBase* InSettings);
 	// (required if UsesCustomGoalSettings()) returns the type used for the goal settings in this solver
 	virtual const UScriptStruct* GetGoalSettingsType() const { ensure(!UsesCustomGoalSettings()); return nullptr; };
 	// (required if UsesCustomGoalSettings()) override to support telling outside systems which goals this solver has settings for.
@@ -161,7 +163,7 @@ struct IKRIG_API FIKRigSolverBase
 	// NOTE: This must be overriden on solvers that use bone setting and return nullptr if no settings for the given bone
 	virtual FIKRigBoneSettingsBase* GetBoneSettings(const FName& InBoneName) { ensure(!UsesCustomBoneSettings()); return nullptr; };
 	// (optional) override if you need custom logic when per-bone settings are applied from outside systems
-	virtual void SetBoneSettings(const FName& InBoneName, FIKRigBoneSettingsBase* InSettings);
+	UE_API virtual void SetBoneSettings(const FName& InBoneName, FIKRigBoneSettingsBase* InSettings);
 	// (required if UsesCustomBoneSettings()) returns the type used for the bone settings in this solver
 	virtual const UScriptStruct* GetBoneSettingsType() const {  ensure(!UsesCustomBoneSettings()); return nullptr; };
 	// (required if UsesCustomBoneSettings()) override to inform outside systems if the given bone has custom settings on it
@@ -175,7 +177,7 @@ struct IKRIG_API FIKRigSolverBase
 
 	// SCRIPTING API
 	// (optional, but recommended) provide a scripting object to edit your custom solver type in the editor via BP/Python
-	virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer);
+	UE_API virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer);
 	// END SCRIPTING API
 
 	// GENERAL UI
@@ -194,7 +196,7 @@ struct IKRIG_API FIKRigSolverBase
 protected:
 
 	// helper function for solvers to instantiate their own controller
-	UIKRigSolverControllerBase* CreateControllerIfNeeded(UObject* Outer, const UClass* ClassType);
+	UE_API UIKRigSolverControllerBase* CreateControllerIfNeeded(UObject* Outer, const UClass* ClassType);
 
 	// an optional custom editor controller used to edit this solver by script/blueprint
 	TStrongObjectPtr<UIKRigSolverControllerBase> Controller = nullptr;
@@ -204,15 +206,15 @@ protected:
 private:
 	
 	// generic function to set all types of solver settings
-	static void CopyAllEditableProperties(const UScriptStruct* SettingsType, const FIKRigSettingsBase* CopyFrom, FIKRigSettingsBase* CopyTo);
+	static UE_API void CopyAllEditableProperties(const UScriptStruct* SettingsType, const FIKRigSettingsBase* CopyFrom, FIKRigSettingsBase* CopyTo);
 
 	// all solvers can be enabled/disabled in the UI or API
 	UPROPERTY()
 	bool bIsEnabled = true;
 };
 
-UCLASS(BlueprintType)
-class IKRIG_API UIKRigSolverControllerBase : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRigSolverControllerBase : public UObject
 {
 	GENERATED_BODY()
 	
@@ -244,8 +246,8 @@ public:
 // As part of this change, solvers based on UIKRigSolver will no longer function and must be upgraded to the new base FIKRigSolverBase.
 // Old assets using UIKRigSolver-based solvers can be loaded and patched using the ConvertToInstancedStruct() function (see below)
 // All solvers that ship with the IKRig plugin have been ported to the new system and should work exactly as before.
-UCLASS()
-class IKRIG_API UIKRigSolver : public UObject
+UCLASS(MinimalAPI)
+class UIKRigSolver : public UObject
 {
 	GENERATED_BODY()
 	
@@ -291,3 +293,5 @@ private:
 	UPROPERTY()
 	bool bIsEnabled = true;
 };
+
+#undef UE_API

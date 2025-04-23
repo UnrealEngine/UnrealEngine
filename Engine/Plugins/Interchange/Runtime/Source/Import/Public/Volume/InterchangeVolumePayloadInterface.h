@@ -11,8 +11,8 @@
 
 #include "InterchangeVolumePayloadInterface.generated.h"
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeVolumePayloadInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class UInterchangeVolumePayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -20,7 +20,7 @@ class INTERCHANGEIMPORT_API UInterchangeVolumePayloadInterface : public UInterfa
 /**
  * Payload interface for volume data (e.g. OpenVDB)
  */
-class INTERCHANGEIMPORT_API IInterchangeVolumePayloadInterface
+class IInterchangeVolumePayloadInterface
 {
 	GENERATED_BODY()
 

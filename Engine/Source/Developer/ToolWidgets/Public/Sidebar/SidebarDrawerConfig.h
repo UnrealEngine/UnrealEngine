@@ -13,7 +13,7 @@ class SWidget;
 struct FSlateBrush;
 
 /** Configuration information used to register a sidebar drawer. */
-struct TOOLWIDGETS_API FSidebarDrawerConfig
+struct FSidebarDrawerConfig
 {
 	bool operator==(const FName InOtherId) const
 	{

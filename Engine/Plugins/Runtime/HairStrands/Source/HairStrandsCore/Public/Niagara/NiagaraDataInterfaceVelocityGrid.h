@@ -9,6 +9,8 @@
 #include "VectorVM.h"
 #include "NiagaraDataInterfaceVelocityGrid.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 
 /** Render buffers that will be used in hlsl functions */
 struct FNDIVelocityGridBuffer : public FRenderResource
@@ -73,8 +75,8 @@ struct FNDIVelocityGridData
 };
 
 /** Data Interface for the strand base */
-UCLASS(EditInlineNew, Category = "Grid", meta = (DisplayName = "Velocity Grid"))
-class HAIRSTRANDSCORE_API UNiagaraDataInterfaceVelocityGrid : public UNiagaraDataInterfaceRWBase
+UCLASS(MinimalAPI, EditInlineNew, Category = "Grid", meta = (DisplayName = "Velocity Grid"))
+class UNiagaraDataInterfaceVelocityGrid : public UNiagaraDataInterfaceRWBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -87,50 +89,50 @@ public:
 	int32 NumAttributes;
 
 	/** UObject Interface */
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	/** UNiagaraDataInterface Interface */
-	virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) override;
+	UE_API virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) override;
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return Target == ENiagaraSimTarget::GPUComputeSim; }
-	virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
-	virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)override;
-	virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
+	UE_API virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
+	UE_API virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)override;
+	UE_API virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
 	virtual int32 PerInstanceDataSize()const override { return sizeof(FNDIVelocityGridData); }
-	virtual bool Equals(const UNiagaraDataInterface* Other) const override;
+	UE_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
 
 	/** GPU simulation  functionality */
 #if WITH_EDITORONLY_DATA
-	virtual bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const override;
-	virtual void GetCommonHLSL(FString& OutHLSL) override;
-	virtual void GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL) override;
-	virtual bool GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL) override;
+	UE_API virtual bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const override;
+	UE_API virtual void GetCommonHLSL(FString& OutHLSL) override;
+	UE_API virtual void GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL) override;
+	UE_API virtual bool GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL) override;
 #endif
-	virtual void BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const override;
-	virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
+	UE_API virtual void BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const override;
+	UE_API virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
 
-	virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
+	UE_API virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
 
 	/** Build the velocity field */
-	void BuildVelocityField(FVectorVMExternalFunctionContext& Context);
+	UE_API void BuildVelocityField(FVectorVMExternalFunctionContext& Context);
 
 	/** Sample the grid */
-	void SampleVelocityField(FVectorVMExternalFunctionContext& Context);
+	UE_API void SampleVelocityField(FVectorVMExternalFunctionContext& Context);
 
 	/** Compute the grid Size (Origin and length) */
-	void ComputeGridSize(FVectorVMExternalFunctionContext& Context);
+	UE_API void ComputeGridSize(FVectorVMExternalFunctionContext& Context);
 
 	/** Update the grid transform */
-	void UpdateGridTransform(FVectorVMExternalFunctionContext& Context);
+	UE_API void UpdateGridTransform(FVectorVMExternalFunctionContext& Context);
 
 	/** Set the grid dimension */
-	void SetGridDimension(FVectorVMExternalFunctionContext& Context);
+	UE_API void SetGridDimension(FVectorVMExternalFunctionContext& Context);
 
 protected:
 #if WITH_EDITORONLY_DATA
-	virtual void GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const override;
+	UE_API virtual void GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const override;
 #endif
 	/** Copy one niagara DI to this */
-	virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
+	UE_API virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
 };
 
 /** Proxy to send data to gpu */
@@ -161,3 +163,4 @@ struct FNDIVelocityGridProxy : public FNiagaraDataInterfaceProxyRW
 	TMap<FNiagaraSystemInstanceID, FNDIVelocityGridData> SystemInstancesToProxyData;
 };
 
+#undef UE_API

@@ -5,6 +5,8 @@
 
 #include "GeometryCacheCodecBase.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 struct FResourceSizeEx;
 struct FGeometryCacheMeshData;
 class UGeometryCacheTrackStreamable;
@@ -111,8 +113,8 @@ struct FGeometryCacheCodecEncodeArguments
 
 
 /** Interface for assets/objects that can own UserData **/
-UCLASS(hidecategories = Object)
-class GEOMETRYCACHE_API UGeometryCacheCodecBase : public UObject
+UCLASS(MinimalAPI, hidecategories = Object)
+class UGeometryCacheCodecBase : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -126,13 +128,13 @@ class GEOMETRYCACHE_API UGeometryCacheCodecBase : public UObject
 
 	// Encoding is only available in editor builds
 #if WITH_EDITORONLY_DATA
-	virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo);
+	UE_API virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo);
 	virtual void EndCoding() {}
-	virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args);
+	UE_API virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args);
 	virtual int32 GetEncoderFrameNumer() { return EncoderBaseData.FrameId; }
 #endif
 
-	static bool IsSameTopology(const TArray<int32>& TopologyRanges, int32 FrameA, int32 FrameB);
+	static UE_API bool IsSameTopology(const TArray<int32>& TopologyRanges, int32 FrameA, int32 FrameB);
 	virtual bool IsSameTopology(int32 FrameA, int32 FrameB) { return IsSameTopology(TopologyRanges, FrameA, FrameB); }
 
 protected:
@@ -150,3 +152,5 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = GeometryCache)
 	TArray<int32> TopologyRanges;
 };
+
+#undef UE_API

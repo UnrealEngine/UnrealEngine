@@ -4,22 +4,24 @@
 
 #include "Builders/GLTFConvertBuilder.h"
 
-class GLTFEXPORTER_API FGLTFContainerBuilder : public FGLTFConvertBuilder
+#define UE_API GLTFEXPORTER_API
+
+class FGLTFContainerBuilder : public FGLTFConvertBuilder
 {
 public:
 
-	FGLTFContainerBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions = nullptr, const TSet<AActor*>& SelectedActors = {});
+	UE_API FGLTFContainerBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions = nullptr, const TSet<AActor*>& SelectedActors = {});
 
-	bool WriteInternalArchive(FArchive& Archive);
+	UE_API bool WriteInternalArchive(FArchive& Archive);
 
-	bool WriteAllFiles(const FString& DirPath, uint32 WriteFlags = 0);
-	bool WriteAllFiles(const FString& DirPath, TArray<FString>& OutFilePaths, uint32 WriteFlags = 0);
+	UE_API bool WriteAllFiles(const FString& DirPath, uint32 WriteFlags = 0);
+	UE_API bool WriteAllFiles(const FString& DirPath, TArray<FString>& OutFilePaths, uint32 WriteFlags = 0);
 
-	void GetAllFiles(TArray<FString>& OutFilePaths, const FString& DirPath = TEXT("")) const;
+	UE_API void GetAllFiles(TArray<FString>& OutFilePaths, const FString& DirPath = TEXT("")) const;
 
 protected:
 
-	bool WriteGlbArchive(FArchive& Archive);
+	UE_API bool WriteGlbArchive(FArchive& Archive);
 
 private:
 
@@ -34,3 +36,5 @@ private:
 
 	static uint32 GetChunkPaddingLength(uint64 Size);
 };
+
+#undef UE_API

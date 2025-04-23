@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "ComputeDataInterface.generated.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 struct FComputeKernelDefinitionSet;
 struct FComputeKernelPermutationVector;
 struct FShaderFunctionDefinition;
@@ -17,14 +19,14 @@ class UComputeDataProvider;
  * Compute Kernels require Data Interfaces to fulfill their external functions.
  * Compute Data Interfaces define how Compute Data Providers will actually marshal data in and out of Kernels.
  */
-UCLASS(Abstract, Const)
-class COMPUTEFRAMEWORK_API UComputeDataInterface : public UObject
+UCLASS(MinimalAPI, Abstract, Const)
+class UComputeDataInterface : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Get a name for referencing the data interface its shader parameter structures. The InUniqueIndex is optional for use in generating the name. */
-	virtual TCHAR const* GetClassName() const PURE_VIRTUAL(UComputeDataInterface::GetClassName, return nullptr;)
+	UE_API virtual TCHAR const* GetClassName() const PURE_VIRTUAL(UComputeDataInterface::GetClassName, return nullptr;)
 	/** Does the associated UComputeDataProvider provide invocations and thread counts. One and only one data interface per kernel should return true. */
 	virtual bool IsExecutionInterface() const { return false; }
 	/** Return true if the associated UComputeDataProvider holds data that can be combined into a single dispatch invocation. */
@@ -61,3 +63,5 @@ public:
 	UE_DEPRECATED(5.6, "Use the no-argument version together with UComputeDataProvider::Initialize()")
 	virtual UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const { return nullptr; }
 };
+
+#undef UE_API

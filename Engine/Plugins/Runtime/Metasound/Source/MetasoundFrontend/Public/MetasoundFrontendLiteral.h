@@ -9,6 +9,8 @@
 
 #include "MetasoundFrontendLiteral.generated.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 // The type of a given literal for an input value.
 //
 // The EMetasoundFrontendLiteralType's are matched to Metasound::ELiteralType`s 
@@ -64,7 +66,7 @@ namespace Metasound
 
 // Represents the serialized version of variant literal types. 
 USTRUCT(BlueprintType, meta = (DisplayName = "MetaSound Literal"))
-struct METASOUNDFRONTEND_API FMetasoundFrontendLiteral
+struct FMetasoundFrontendLiteral
 {
 	GENERATED_BODY()
 
@@ -72,7 +74,7 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendLiteral
 	struct FDefaultArray { int32 Num = 0; };
 
 	FMetasoundFrontendLiteral() = default;
-	FMetasoundFrontendLiteral(const FAudioParameter& InParameter);
+	UE_API FMetasoundFrontendLiteral(const FAudioParameter& InParameter);
 
 private:
 	// The set type of this literal.
@@ -99,48 +101,48 @@ private:
 
 public:
 	// Returns true if the stored Type is an array type.
-	bool IsArray() const;
+	UE_API bool IsArray() const;
 
 	// Returns whether the other literal is value equivalent
-	bool IsEqual(const FMetasoundFrontendLiteral& InOther) const;
+	UE_API bool IsEqual(const FMetasoundFrontendLiteral& InOther) const;
 
 	// Returns true if the literal is in a valid state (Type != EMetasoundFrontendLiteralType::Invalid)
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
-	bool TryGet(UObject*& OutValue) const;
-	bool TryGet(TArray<UObject*>& OutValue) const;
+	UE_API bool TryGet(UObject*& OutValue) const;
+	UE_API bool TryGet(TArray<UObject*>& OutValue) const;
 
-	bool TryGet(bool& OutValue) const;
-	bool TryGet(TArray<bool>& OutValue) const;
-	bool TryGet(int32& OutValue) const;
-	bool TryGet(TArray<int32>& OutValue) const;
-	bool TryGet(float& OutValue) const;
-	bool TryGet(TArray<float>& OutValue) const;
-	bool TryGet(FString& OutValue) const;
-	bool TryGet(TArray<FString>& OutValue) const;
+	UE_API bool TryGet(bool& OutValue) const;
+	UE_API bool TryGet(TArray<bool>& OutValue) const;
+	UE_API bool TryGet(int32& OutValue) const;
+	UE_API bool TryGet(TArray<int32>& OutValue) const;
+	UE_API bool TryGet(float& OutValue) const;
+	UE_API bool TryGet(TArray<float>& OutValue) const;
+	UE_API bool TryGet(FString& OutValue) const;
+	UE_API bool TryGet(TArray<FString>& OutValue) const;
 
 	// Sets the literal to the given type and value to default;
-	void SetType(EMetasoundFrontendLiteralType InType);
+	UE_API void SetType(EMetasoundFrontendLiteralType InType);
 
-	void Set(FDefault InValue);
-	void Set(const FDefaultArray& InValue);
-	void Set(bool InValue);
-	void Set(const TArray<bool>& InValue);
-	void Set(int32 InValue);
-	void Set(const TArray<int32>& InValue);
-	void Set(float InValue);
-	void Set(const TArray<float>& InValue);
-	void Set(const FString& InValue);
-	void Set(const TArray<FString>& InValue);
-	void Set(UObject* InValue);
-	void Set(const TArray<UObject*>& InValue);
+	UE_API void Set(FDefault InValue);
+	UE_API void Set(const FDefaultArray& InValue);
+	UE_API void Set(bool InValue);
+	UE_API void Set(const TArray<bool>& InValue);
+	UE_API void Set(int32 InValue);
+	UE_API void Set(const TArray<int32>& InValue);
+	UE_API void Set(float InValue);
+	UE_API void Set(const TArray<float>& InValue);
+	UE_API void Set(const FString& InValue);
+	UE_API void Set(const TArray<FString>& InValue);
+	UE_API void Set(UObject* InValue);
+	UE_API void Set(const TArray<UObject*>& InValue);
 
-	void SetFromLiteral(const Metasound::FLiteral& InLiteral);
+	UE_API void SetFromLiteral(const Metasound::FLiteral& InLiteral);
 
-	EMetasoundFrontendLiteralType GetType() const;
+	UE_API EMetasoundFrontendLiteralType GetType() const;
 	
 	// Get the number of array elements if this literal is an array type, otherwise return 0
-	int32 GetArrayNum() const;
+	UE_API int32 GetArrayNum() const;
 
 	// Return a Metasound::FLiteral representation of this object. 
 	//
@@ -149,18 +151,18 @@ public:
 	// @param InProxyDataCache - A pointer to an existing proxy data cache. If not null, UObject proxies will be retrieved from the cache. If null, UObject proxies will be created in this function.
 	//
 	// @returns An FLiteral. If the data type couldn't be found, or if the literal type was incompatible with the data type, then an invalid FLiteral is returned.
-	Metasound::FLiteral ToLiteral(const FName& InMetaSoundDataType, const Metasound::Frontend::IDataTypeRegistry* InDataTypeRegistry=nullptr, const Metasound::Frontend::FProxyDataCache* InProxyDataCache=nullptr) const;
+	UE_API Metasound::FLiteral ToLiteral(const FName& InMetaSoundDataType, const Metasound::Frontend::IDataTypeRegistry* InDataTypeRegistry=nullptr, const Metasound::Frontend::FProxyDataCache* InProxyDataCache=nullptr) const;
 
 	// Return a Metasound::FLiteral representation of this object, excluding UObject proxies.
-	Metasound::FLiteral ToLiteralNoProxy() const;
+	UE_API Metasound::FLiteral ToLiteralNoProxy() const;
 
 	// Convert the value to a string for printing. 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	// Remove any stored data and set to an invalid state.
-	void Clear();
+	UE_API void Clear();
 
-	static FMetasoundFrontendLiteral GetInvalid();
+	static UE_API FMetasoundFrontendLiteral GetInvalid();
 
 	friend bool operator==(const FMetasoundFrontendLiteral& A, const FMetasoundFrontendLiteral& B)
 	{
@@ -170,7 +172,7 @@ public:
 
 private:
 	// Remove all values.
-	void Empty();
+	UE_API void Empty();
 };
 
 namespace Metasound
@@ -184,3 +186,5 @@ namespace Metasound
 		METASOUNDFRONTEND_API ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType);
 	}
 }
+
+#undef UE_API

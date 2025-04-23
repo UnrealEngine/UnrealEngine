@@ -8,13 +8,15 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class UWidget;
 
 /**
  * A simple slate that renders slider in single material and modifies the material on value change.
  *
  */
-class AUDIOWIDGETS_API SAudioMaterialSlider : public SLeafWidget
+class SAudioMaterialSlider : public SLeafWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioMaterialSlider)
@@ -67,48 +69,48 @@ public:
 	/**
 	* Construct the widget.
 	*/
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	// SWidget overrides
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
 	/** Set the Value attribute */
-	void SetValue(TAttribute<float> InValueAttribute);
+	UE_API void SetValue(TAttribute<float> InValueAttribute);
 
 	/** Set the TuneSpeed attribute */
-	void SetTuneSpeed(const float InMouseTuneSpeed);
+	UE_API void SetTuneSpeed(const float InMouseTuneSpeed);
 
 	/** Set the FineTuneSpeed attribute */
-	void SetFineTuneSpeed(const float InMouseFineTuneSpeed);
+	UE_API void SetFineTuneSpeed(const float InMouseFineTuneSpeed);
 
 	/** See the bMouseUsesStep attribute */
-	void SetMouseUsesStep(const bool InUsesStep);
+	UE_API void SetMouseUsesStep(const bool InUsesStep);
 
 	/** Set the StepSize attribute */
-	void SetStepSize(const float InStepSize);
+	UE_API void SetStepSize(const float InStepSize);
 
 	/** Set the bLocked attribute */
-	void SetLocked(const bool bInLocked);
+	UE_API void SetLocked(const bool bInLocked);
 
 	/** @return Is the knob interaction locked or not?*/
-	bool IsLocked() const;
+	UE_API bool IsLocked() const;
 
 	/** Apply new material to be used to render the Slate.*/
-	void ApplyNewMaterial();
+	UE_API void ApplyNewMaterial();
 
 	/** Set the orientation of the slider*/
-	void SetOrientation(EOrientation InOrientation);
+	UE_API void SetOrientation(EOrientation InOrientation);
 
 	//SWidget
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual bool IsInteractable() const override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual bool IsInteractable() const override;
 	//~SWidget
 
 public:
@@ -181,3 +183,5 @@ private:
 	// Holds the initial cursor in case a custom cursor has been specified, so we can restore it after dragging the slider
 	EMouseCursor::Type CachedCursor = EMouseCursor::None;
 };
+
+#undef UE_API

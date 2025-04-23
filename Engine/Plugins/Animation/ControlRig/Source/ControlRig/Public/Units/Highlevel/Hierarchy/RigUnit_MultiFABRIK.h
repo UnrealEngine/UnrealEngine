@@ -6,10 +6,12 @@
 #include "FABRIK.h"
 #include "RigUnit_MultiFABRIK.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /* This is each element WIP transform
  * while iterating, we use this as bone transform data
  */
-struct CONTROLRIG_API FRigUnit_MultiFABRIK_BoneWorkingData
+struct FRigUnit_MultiFABRIK_BoneWorkingData
 {
 	FName BoneName;
 	FCachedRigElement BoneIndex; // bone index of hierarchy
@@ -31,7 +33,7 @@ struct CONTROLRIG_API FRigUnit_MultiFABRIK_BoneWorkingData
 /* 
  * Describes each chain. This contains list of chain and effector location data and what's desired max length 
  */
-struct CONTROLRIG_API FRigUnit_MultiFABRIK_Chain
+struct FRigUnit_MultiFABRIK_Chain
 {
 	TArray<FFABRIKChainLink> Link;
 	FVector EffectorLocation; // effector location - based on where you're this location could change
@@ -56,7 +58,7 @@ struct CONTROLRIG_API FRigUnit_MultiFABRIK_Chain
  * Contains groups of Chains 
  * This also contains base bone tree index of the root
  */
-struct CONTROLRIG_API FRigUnit_MultiFABRIK_ChainGroup
+struct FRigUnit_MultiFABRIK_ChainGroup
 {
 	// current chain data
 	FRigUnit_MultiFABRIK_Chain Chain;
@@ -79,7 +81,7 @@ struct CONTROLRIG_API FRigUnit_MultiFABRIK_ChainGroup
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_MultiFABRIK_WorkData
+struct FRigUnit_MultiFABRIK_WorkData
 {
 	GENERATED_BODY()
 
@@ -98,7 +100,7 @@ struct CONTROLRIG_API FRigUnit_MultiFABRIK_WorkData
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_MultiFABRIK_EndEffector
+struct FRigUnit_MultiFABRIK_EndEffector
 {
 	GENERATED_BODY()
 	/**
@@ -119,12 +121,12 @@ struct CONTROLRIG_API FRigUnit_MultiFABRIK_EndEffector
  * For now this node supports single effector chains only.
  */
 USTRUCT(meta=(DisplayName="Multi Effector FABRIK", Category="Hierarchy", Keywords="Multi, Effector, N-Chain,IK", NodeColor="0 1 1"))
-struct CONTROLRIG_API FRigUnit_MultiFABRIK : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_MultiFABRIK : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_MultiFABRIK()
 	{
@@ -174,3 +176,5 @@ struct CONTROLRIG_API FRigUnit_MultiFABRIK : public FRigUnit_HighlevelBaseMutabl
 	UPROPERTY(transient)
 	bool bIsInitialized;
 };
+
+#undef UE_API

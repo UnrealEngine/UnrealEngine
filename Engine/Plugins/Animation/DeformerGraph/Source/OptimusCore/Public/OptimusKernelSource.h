@@ -5,8 +5,8 @@
 #include "ComputeFramework/ComputeKernelSource.h"
 #include "OptimusKernelSource.generated.h"
 
-UCLASS()
-class OPTIMUSCORE_API UOptimusKernelSource :
+UCLASS(MinimalAPI)
+class UOptimusKernelSource :
 	public UComputeKernelSource
 {
 	GENERATED_BODY()

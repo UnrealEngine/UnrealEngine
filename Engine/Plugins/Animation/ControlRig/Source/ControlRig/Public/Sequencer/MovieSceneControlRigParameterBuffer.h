@@ -7,6 +7,8 @@
 #include "MovieSceneControlRigComponentTypes.h"
 #include "Rigs/RigHierarchyDefines.h"
 
+#define UE_API CONTROLRIG_API
+
 struct FRigControlElement;
 struct FMovieSceneControlRigSpaceBaseKey;
 
@@ -69,42 +71,42 @@ enum class EControlRigParameterBufferIndexStability
  * Map-like structure containing key/value pairs of FName:T using a binary-search.
  * Parameter names and values are allocated contiguously rather than as pairs.
  */
-struct CONTROLRIG_API FControlRigParameterValueHeader
+struct FControlRigParameterValueHeader
 {
 	/**
 	 * Construct this header for a specific control type
 	 * */
-	FControlRigParameterValueHeader(EControlRigControlType InType, EControlRigParameterBufferIndexStability IndexStability);
+	UE_API FControlRigParameterValueHeader(EControlRigControlType InType, EControlRigParameterBufferIndexStability IndexStability);
 
 	/**
 	 * Move construction/assignment
 	 */
-	FControlRigParameterValueHeader(FControlRigParameterValueHeader&& RHS);
-	FControlRigParameterValueHeader& operator=(FControlRigParameterValueHeader&& RHS);
+	UE_API FControlRigParameterValueHeader(FControlRigParameterValueHeader&& RHS);
+	UE_API FControlRigParameterValueHeader& operator=(FControlRigParameterValueHeader&& RHS);
 
 	/**
 	 * Copy construction/assignment
 	 */
-	FControlRigParameterValueHeader(const FControlRigParameterValueHeader& RHS);
-	FControlRigParameterValueHeader& operator=(const FControlRigParameterValueHeader& RHS);
+	UE_API FControlRigParameterValueHeader(const FControlRigParameterValueHeader& RHS);
+	UE_API FControlRigParameterValueHeader& operator=(const FControlRigParameterValueHeader& RHS);
 
 	/**
 	 * Destructor
 	 */
-	~FControlRigParameterValueHeader();
+	UE_API ~FControlRigParameterValueHeader();
 
-	void Reset();
-	EControlRigControlType GetType() const;
-	int32 Num() const;
-	void Apply(UControlRig* Rig) const;
-	void Apply(UControlRig* Rig, FName Name, int32 Index, const void* ParameterBuffer) const;
-	void ApplyAndRemove(UControlRig* Rig, FName InName);
+	UE_API void Reset();
+	UE_API EControlRigControlType GetType() const;
+	UE_API int32 Num() const;
+	UE_API void Apply(UControlRig* Rig) const;
+	UE_API void Apply(UControlRig* Rig, FName Name, int32 Index, const void* ParameterBuffer) const;
+	UE_API void ApplyAndRemove(UControlRig* Rig, FName InName);
 
-	TArrayView<const FName> GetNames() const;
+	UE_API TArrayView<const FName> GetNames() const;
 
-	uint8* GetParameterBuffer() const;
+	UE_API uint8* GetParameterBuffer() const;
 
-	void* GetParameter(int32 Index) const;
+	UE_API void* GetParameter(int32 Index) const;
 
 	template<typename T>
 	const T* GetParameterBuffer() const
@@ -132,28 +134,28 @@ struct CONTROLRIG_API FControlRigParameterValueHeader
 		return TArrayView<T>(GetParameterBuffer<T>(), NumElements);
 	}
 
-	int32 Add_GetIndex(FName InName);
+	UE_API int32 Add_GetIndex(FName InName);
 
-	void* Add_GetPtr(FName InName);
+	UE_API void* Add_GetPtr(FName InName);
 
-	void Add(FName InName, const void* Value);
+	UE_API void Add(FName InName, const void* Value);
 
-	void Remove(FName InName);
+	UE_API void Remove(FName InName);
 
-	bool Contains(FName InName) const;
+	UE_API bool Contains(FName InName) const;
 
-	int32 Find(FName InName) const;
+	UE_API int32 Find(FName InName) const;
 
-	void OptimizeForLookup();
-	void Resort();
+	UE_API void OptimizeForLookup();
+	UE_API void Resort();
 
 private:
-	TArrayView<FName> GetMutableNames();
-	void RemoveAt(int32 Index);
-	void InsertDefaulted(FName Name, int32 Index);
-	static uint8* GetParameterBuffer(uint8* BasePtr, uint16 Capacity, uint8 InAlignment);
-	size_t GetParameterSize() const;
-	void Reserve(size_t NewCapacity);
+	UE_API TArrayView<FName> GetMutableNames();
+	UE_API void RemoveAt(int32 Index);
+	UE_API void InsertDefaulted(FName Name, int32 Index);
+	static UE_API uint8* GetParameterBuffer(uint8* BasePtr, uint16 Capacity, uint8 InAlignment);
+	UE_API size_t GetParameterSize() const;
+	UE_API void Reserve(size_t NewCapacity);
 
 private:
 
@@ -224,12 +226,12 @@ private:
 /**
  * Parameter buffer structure containing any number of control values arranged by type and name
  */
-struct CONTROLRIG_API FControlRigParameterValues
+struct FControlRigParameterValues
 {
-	FControlRigParameterValues(EControlRigParameterBufferIndexStability IndexStability);
+	UE_API FControlRigParameterValues(EControlRigParameterBufferIndexStability IndexStability);
 
-	FControlRigParameterValueHeader& GetHeader(EControlRigControlType InType);
-	const FControlRigParameterValueHeader& GetHeader(EControlRigControlType InType) const;
+	UE_API FControlRigParameterValueHeader& GetHeader(EControlRigControlType InType);
+	UE_API const FControlRigParameterValueHeader& GetHeader(EControlRigControlType InType) const;
 
 
 	template<typename T>
@@ -270,26 +272,26 @@ struct CONTROLRIG_API FControlRigParameterValues
 		return false;
 	}
 
-	FControlRigValueView Find(FName Name) const;
-	FControlRigValueView FindParameter(FName Name) const;
+	UE_API FControlRigValueView Find(FName Name) const;
+	UE_API FControlRigValueView FindParameter(FName Name) const;
 
-	~FControlRigParameterValues();
+	UE_API ~FControlRigParameterValues();
 
-	void CopyFrom(const FControlRigParameterValues& Other, FName ControlName);
+	UE_API void CopyFrom(const FControlRigParameterValues& Other, FName ControlName);
 
-	void AddCurrentValue(UControlRig* Rig, FRigControlElement* ControlElement);
+	UE_API void AddCurrentValue(UControlRig* Rig, FRigControlElement* ControlElement);
 
-	void ApplyTo(UControlRig* Rig) const;
+	UE_API void ApplyTo(UControlRig* Rig) const;
 
-	void ApplyAndRemove(UControlRig* Rig, FName Name);
+	UE_API void ApplyAndRemove(UControlRig* Rig, FName Name);
 
-	void PopulateFrom(UControlRig* Rig);
+	UE_API void PopulateFrom(UControlRig* Rig);
 
-	bool InitializeParameters(UControlRig* Rig, FPreAnimatedControlRigParameterStorage& Storage);
+	UE_API bool InitializeParameters(UControlRig* Rig, FPreAnimatedControlRigParameterStorage& Storage);
 
-	void OptimizeForLookup();
+	UE_API void OptimizeForLookup();
 
-	void Reset();
+	UE_API void Reset();
 
 private:
 
@@ -297,7 +299,7 @@ private:
 };
 
 
-struct CONTROLRIG_API FAccumulatedControlEntryIndex
+struct FAccumulatedControlEntryIndex
 {
 	FAccumulatedControlEntryIndex() : EntryIndex(uint16(-1)), AccumulatorIndex(uint16(-1)) {};
 	FAccumulatedControlEntryIndex(uint16 InEntryIndex, uint16 InAccumulatorIndex, EControlRigControlType InControlType)
@@ -316,17 +318,17 @@ struct CONTROLRIG_API FAccumulatedControlEntryIndex
 	EControlRigControlType ControlType;
 };
 
-struct CONTROLRIG_API FControlRigParameterBuffer
+struct FControlRigParameterBuffer
 {
-	FControlRigParameterBuffer(UControlRig* InRig, EControlRigParameterBufferIndexStability IndexStability);
+	UE_API FControlRigParameterBuffer(UControlRig* InRig, EControlRigParameterBufferIndexStability IndexStability);
 
 	TWeakObjectPtr<UControlRig> WeakControlRig;
 	FControlRigParameterValues Values;
 
-	void AddCurrentValue(UControlRig* Rig, FRigControlElement* ControlElement);
+	UE_API void AddCurrentValue(UControlRig* Rig, FRigControlElement* ControlElement);
 
-	void Apply() const;
-	void Populate();
+	UE_API void Apply() const;
+	UE_API void Populate();
 };
 
 
@@ -377,3 +379,5 @@ private:
 
 
 } // namespace UE::MovieScene
+
+#undef UE_API

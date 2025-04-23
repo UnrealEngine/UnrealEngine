@@ -6,13 +6,15 @@
 
 #include "AnamorphicLensModel.generated.h"
 
+#define UE_API CAMERACALIBRATIONCORE_API
+
 /**
  * Lens distortion parameters for the 3DE4 Anamorphic - Standard Degree 4 model
  * All parameters are unitless and represent the coefficients used to undistort a distorted image
  * For complete model description, see "tde4_ldm_standard.pdf" from https://www.3dequalizer.com/ in the Lens Distortion Plugin Kit v2.8 
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FAnamorphicDistortionParameters
+struct FAnamorphicDistortionParameters
 {
 	GENERATED_BODY()
 
@@ -77,15 +79,17 @@ public:
 /**
  * Anamorphic lens model, using Anamorphic lens distortion parameters
  */
-UCLASS(BlueprintType, meta = (DisplayName = "Anamorphic Lens Model"))
-class CAMERACALIBRATIONCORE_API UAnamorphicLensModel : public ULensModel
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Anamorphic Lens Model"))
+class UAnamorphicLensModel : public ULensModel
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin ULensModel interface
- 	virtual UScriptStruct* GetParameterStruct() const override;
- 	virtual FName GetModelName() const override;
- 	virtual FName GetShortModelName() const override;
+ 	UE_API virtual UScriptStruct* GetParameterStruct() const override;
+ 	UE_API virtual FName GetModelName() const override;
+ 	UE_API virtual FName GetShortModelName() const override;
 	//~ End ULensModel interface
 };
+
+#undef UE_API

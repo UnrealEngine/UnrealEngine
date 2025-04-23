@@ -11,6 +11,8 @@
 
 #include "DataflowSimulationManager.generated.h"
 
+#define UE_API DATAFLOWSIMULATION_API
+
 struct FDataflowSimulationProxy;
 class IDataflowSimulationInterface;
 
@@ -45,66 +47,66 @@ namespace UE::Dataflow
 	DATAFLOWSIMULATION_API void UnregisterSimulationInterface(const TObjectPtr<UObject>& SimulationObject);
 }
 
-UCLASS()
-class DATAFLOWSIMULATION_API UDataflowSimulationManager : public UTickableWorldSubsystem
+UCLASS(MinimalAPI)
+class UDataflowSimulationManager : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UDataflowSimulationManager();
+	UE_API UDataflowSimulationManager();
 	virtual ~UDataflowSimulationManager() override  = default;
 
 	/** Static function to add world delegates */
-	static void OnStartup();
+	static UE_API void OnStartup();
 	
 	/** Static function to remove world delegates */
-	static void OnShutdown();
+	static UE_API void OnShutdown();
 
 	// Begin FTickableGameObject overrides
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickableInEditor() const override { return true; }
-	virtual ETickableTickType GetTickableTickType() const override;
-	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
-	virtual TStatId GetStatId() const override;
+	UE_API virtual ETickableTickType GetTickableTickType() const override;
+	UE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	UE_API virtual TStatId GetStatId() const override;
 	// End FTickableGameObject overrides
 	
 	// Begin USubsystem overrides
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	// End USubsystem overrides
 
 	/** Advance in time the registered simulation data (PT) */
-    void AdvanceSimulationProxies(const float DeltaTime, const float SimulationTime);
+    UE_API void AdvanceSimulationProxies(const float DeltaTime, const float SimulationTime);
 
 	/** Check if the manager has a simulation interface */
-	bool HasSimulationInterface(const IDataflowSimulationInterface* SimulationInterface) const;
+	UE_API bool HasSimulationInterface(const IDataflowSimulationInterface* SimulationInterface) const;
 
 	/** Add a dataflow simulation interface to the manager*/
-	void AddSimulationInterface(IDataflowSimulationInterface* SimulationInterface);
+	UE_API void AddSimulationInterface(IDataflowSimulationInterface* SimulationInterface);
 
 	/** Remove a dataflow simulation interface from the manager */
-	void RemoveSimulationInterface(const IDataflowSimulationInterface* SimulationInterface);
+	UE_API void RemoveSimulationInterface(const IDataflowSimulationInterface* SimulationInterface);
 
 	/** Read the simulation interfaces and Write all the data to the simulation proxies (to be send from GT->PT) */
-	void ReadSimulationInterfaces(const float DeltaTime, const bool bAsyncTask);
+	UE_API void ReadSimulationInterfaces(const float DeltaTime, const bool bAsyncTask);
 
 	/** Read all the data from the simulation proxies and write the result onto the interfaces (received from PT->GT) */
-	void WriteSimulationInterfaces(const float DeltaTime, const bool bAsyncTask);
+	UE_API void WriteSimulationInterfaces(const float DeltaTime, const bool bAsyncTask);
 
 	/** Read the restart data and Write it to the simulation proxies (to be send from GT->PT) */
-	void ReadRestartData();
+	UE_API void ReadRestartData();
 
 	/** Init all the simulation interfaces*/
-	void InitSimulationInterfaces();
+	UE_API void InitSimulationInterfaces();
 
 	/** Reset all the simulation interfaces*/
-	void ResetSimulationInterfaces();
+	UE_API void ResetSimulationInterfaces();
 
 	/** Complete all the simulation tasks */
-	void CompleteSimulationTasks();
+	UE_API void CompleteSimulationTasks();
 
 	/** Start the simulation tasks given a delta time */
-	void StartSimulationTasks(const float DeltaTime, const float SimulationTime);
+	UE_API void StartSimulationTasks(const float DeltaTime, const float SimulationTime);
 
 	/** Gets whether the simulation is enabled or disabled */
 	bool GetSimulationEnabled() const { return bIsSimulationEnabled; }
@@ -116,27 +118,27 @@ public:
 	void SetSimulationStepping(const bool bSimulationStepping) {bStepSimulationScene = bSimulationStepping;}
 
 	/** Get the simulation context for a given asset */
-	TSharedPtr<UE::Dataflow::FDataflowSimulationContext> GetSimulationContext(const TObjectPtr<UDataflow>& DataflowAsset) const;
+	UE_API TSharedPtr<UE::Dataflow::FDataflowSimulationContext> GetSimulationContext(const TObjectPtr<UDataflow>& DataflowAsset) const;
 	
 private :
 
 	/** Pre process before the simulation step */
-	void PreProcessSimulation(const float DeltaTime);
+	UE_API void PreProcessSimulation(const float DeltaTime);
 
 	/** Post process after the simulation step */
-	void PostProcessSimulation(const float DeltaTime);
+	UE_API void PostProcessSimulation(const float DeltaTime);
 
 	/** static delegate for object property changed */
-	static FDelegateHandle OnObjectPropertyChangedHandle;
+	static UE_API FDelegateHandle OnObjectPropertyChangedHandle;
 
 	/** static delegate for post actor tick */
-	static FDelegateHandle OnWorldPostActorTick;
+	static UE_API FDelegateHandle OnWorldPostActorTick;
 
 	/** static delegate for physics state creation */
-	static FDelegateHandle OnCreatePhysicsStateHandle;
+	static UE_API FDelegateHandle OnCreatePhysicsStateHandle;
 
 	/** static delegate for physics state destruction */
-	static FDelegateHandle OnDestroyPhysicsStateHandle;
+	static UE_API FDelegateHandle OnDestroyPhysicsStateHandle;
 
 	/** Dataflow simulation data registered to the manager */
 	TMap<TObjectPtr<UDataflow>, UE::Dataflow::Private::FDataflowSimulationData> SimulationData;
@@ -171,3 +173,5 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category="Dataflow")
 	void PostDataflowSimulationTick(const float SimulationTime, const float DeltaTime);
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 
 #include "ControlRigValidationPass.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRigValidationPass;
 
 DECLARE_DELEGATE(FControlRigValidationClearDelegate);
@@ -44,17 +46,17 @@ private:
 };
 
 /** Used to perform validation on a debugged Control Rig */
-UCLASS()
-class CONTROLRIG_API UControlRigValidator : public UObject
+UCLASS(MinimalAPI)
+class UControlRigValidator : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	UControlRigValidationPass* FindPass(UClass* InClass) const;
-	UControlRigValidationPass* AddPass(UClass* InClass);
-	void RemovePass(UClass* InClass);
+	UE_API UControlRigValidationPass* FindPass(UClass* InClass) const;
+	UE_API UControlRigValidationPass* AddPass(UClass* InClass);
+	UE_API void RemovePass(UClass* InClass);
 
 	UControlRig* GetControlRig() const { return WeakControlRig.Get(); }
-	void SetControlRig(UControlRig* InControlRig);
+	UE_API void SetControlRig(UControlRig* InControlRig);
 
 	FControlRigValidationClearDelegate& OnClear() { return ValidationContext.OnClear(); }
 	FControlRigValidationReportDelegate& OnReport() { return ValidationContext.OnReport(); }
@@ -65,8 +67,8 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UControlRigValidationPass>> Passes;
 
-	void OnControlRigInitialized(URigVMHost* Subject, const FName& EventName);
-	void OnControlRigExecuted(URigVMHost* Subject, const FName& EventName);
+	UE_API void OnControlRigInitialized(URigVMHost* Subject, const FName& EventName);
+	UE_API void OnControlRigExecuted(URigVMHost* Subject, const FName& EventName);
 
 	FControlRigValidationContext ValidationContext;
 	TWeakObjectPtr<UControlRig> WeakControlRig;
@@ -75,8 +77,8 @@ private:
 
 
 /** Used to perform validation on a debugged Control Rig */
-UCLASS(Abstract)
-class CONTROLRIG_API UControlRigValidationPass : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UControlRigValidationPass : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -91,3 +93,5 @@ public:
 	// Called whenever the rig is running an event
 	virtual void OnEvent(UControlRig* InControlRig, const FName& InEventName, FControlRigValidationContext* InContext) {}
 };
+
+#undef UE_API

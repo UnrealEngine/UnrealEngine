@@ -5,6 +5,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "PaperTerrainComponent.generated.h"
 
+#define UE_API PAPER2D_API
+
 class UPaperSprite;
 namespace ESpriteCollisionMode { enum Type : int; }
 struct FSpriteDrawCallRecord;
@@ -48,8 +50,8 @@ struct FTerrainSegment
  * This takes a 2D terrain material and instances sprite geometry along the spline path.
  */
 
-UCLASS(BlueprintType, Experimental)
-class PAPER2D_API UPaperTerrainComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, BlueprintType, Experimental)
+class UPaperTerrainComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -94,38 +96,38 @@ protected:
 
 public:
 	// UObject interface
-	virtual const UObject* AdditionalStatObject() const override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual const UObject* AdditionalStatObject() const override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End of UObject interface
 
 	// UActorComponent interface
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
 	// End of UActorComponent interface
 
 	// UPrimitiveComponent interface
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual UBodySetup* GetBodySetup() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual UBodySetup* GetBodySetup() override;
 	// End of UPrimitiveComponent interface
 
 	// Set color of the terrain
 	UFUNCTION(BlueprintCallable, Category="Sprite")
-	void SetTerrainColor(FLinearColor NewColor);
+	UE_API void SetTerrainColor(FLinearColor NewColor);
 
 protected:
-	void SpawnSegments(const TArray<FTerrainSegment>& TerrainSegments, bool bGenerateSegmentColliders);
+	UE_API void SpawnSegments(const TArray<FTerrainSegment>& TerrainSegments, bool bGenerateSegmentColliders);
 	
-	void GenerateFillRenderDataFromPolygon(const class UPaperSprite* NewSprite, FSpriteDrawCallRecord& FillDrawCall, const FVector2D& TextureSize, const TArray<FVector2D>& TriangulatedPolygonVertices);
-	void GenerateCollisionDataFromPolygon(const TArray<FVector2D>& SplinePolyVertices2D, const TArray<float>& TerrainOffsets, const TArray<FVector2D>& TriangulatedPolygonVertices);
-	void InsertConvexCollisionDataFromPolygon(const TArray<FVector2D>& ClosedPolyVertices2D);
-	void ConstrainSplinePointsToXZ();
+	UE_API void GenerateFillRenderDataFromPolygon(const class UPaperSprite* NewSprite, FSpriteDrawCallRecord& FillDrawCall, const FVector2D& TextureSize, const TArray<FVector2D>& TriangulatedPolygonVertices);
+	UE_API void GenerateCollisionDataFromPolygon(const TArray<FVector2D>& SplinePolyVertices2D, const TArray<float>& TerrainOffsets, const TArray<FVector2D>& TriangulatedPolygonVertices);
+	UE_API void InsertConvexCollisionDataFromPolygon(const TArray<FVector2D>& ClosedPolyVertices2D);
+	UE_API void ConstrainSplinePointsToXZ();
 
-	void OnSplineEdited();
+	UE_API void OnSplineEdited();
 
 	/** Description of collision */
 	UPROPERTY(Transient, DuplicateTransient)
@@ -133,5 +135,7 @@ protected:
 
 	TArray<FPaperTerrainSpriteGeometry> GeneratedSpriteGeometry;
 	
-	FTransform GetTransformAtDistance(float InDistance) const;
+	UE_API FTransform GetTransformAtDistance(float InDistance) const;
 };
+
+#undef UE_API

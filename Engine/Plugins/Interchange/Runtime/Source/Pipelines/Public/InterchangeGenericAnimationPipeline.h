@@ -12,6 +12,8 @@
 
 #include "InterchangeGenericAnimationPipeline.generated.h"
 
+#define UE_API INTERCHANGEPIPELINES_API
+
 class UInterchangeAnimationTrackSetNode;
 class UInterchangeMeshNode;
 class UInterchangeSkeletalAnimationTrackNode;
@@ -30,20 +32,20 @@ enum class EInterchangeAnimationRange : uint8
 };
 
 
-UCLASS(BlueprintType, hidedropdown)
-class INTERCHANGEPIPELINES_API UInterchangeGenericAnimationPipeline : public UInterchangePipelineBase
+UCLASS(MinimalAPI, BlueprintType, hidedropdown)
+class UInterchangeGenericAnimationPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 
 public:
 
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	static FString GetPipelineCategory(UClass* AssetClass);
+	static UE_API FString GetPipelineCategory(UClass* AssetClass);
 
 	//Common SkeletalMeshes And Animations Properties Settings Pointer
 	UPROPERTY(Transient)
@@ -122,19 +124,19 @@ public:
 	UPROPERTY()
 	FString SourceAnimationName;
 
-	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
+	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 
 #if WITH_EDITOR
 	
-	virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override;
+	UE_API virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override;
 	
-	virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const override;
+	UE_API virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const override;
 
 #endif //WITH_EDITOR
 
 protected:
 
-	virtual void ExecutePipeline(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath) override;
+	UE_API virtual void ExecutePipeline(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath) override;
 
 	virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask) override
 	{
@@ -143,9 +145,9 @@ protected:
 
 private:
 
-	void CreateLevelSequenceFactoryNode(UInterchangeAnimationTrackSetNode& Node);
+	UE_API void CreateLevelSequenceFactoryNode(UInterchangeAnimationTrackSetNode& Node);
 
-	void CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& Node);
+	UE_API void CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& Node);
 
 	// Set as a property to carry this value over during a duplicate
 	UPROPERTY()
@@ -157,3 +159,4 @@ private:
 };
 
 
+#undef UE_API

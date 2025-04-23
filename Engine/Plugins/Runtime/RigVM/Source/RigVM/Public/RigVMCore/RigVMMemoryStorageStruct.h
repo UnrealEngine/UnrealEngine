@@ -8,18 +8,20 @@
 #include "StructUtils/PropertyBag.h"
 #include "RigVMMemoryStorageStruct.generated.h"
 
+#define UE_API RIGVM_API
+
 USTRUCT()
-struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
+struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 {
 	GENERATED_BODY()
 
-	FRigVMMemoryStorageStruct();
-	explicit FRigVMMemoryStorageStruct(ERigVMMemoryType InMemoryType);
-	FRigVMMemoryStorageStruct(ERigVMMemoryType InMemoryType, const TArray<FRigVMPropertyDescription>& InPropertyDescriptions, const TArray<FRigVMPropertyPathDescription>& InPropertyPaths = TArray<FRigVMPropertyPathDescription>());
-	~FRigVMMemoryStorageStruct();
+	UE_API FRigVMMemoryStorageStruct();
+	UE_API explicit FRigVMMemoryStorageStruct(ERigVMMemoryType InMemoryType);
+	UE_API FRigVMMemoryStorageStruct(ERigVMMemoryType InMemoryType, const TArray<FRigVMPropertyDescription>& InPropertyDescriptions, const TArray<FRigVMPropertyPathDescription>& InPropertyPaths = TArray<FRigVMPropertyPathDescription>());
+	UE_API ~FRigVMMemoryStorageStruct();
 
-	bool Serialize(FArchive& Ar);
-	void AddStructReferencedObjects(FReferenceCollector& Collector);
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 
 	friend FArchive& operator<<(FArchive& Ar, FRigVMMemoryStorageStruct& P)
 	{
@@ -50,7 +52,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	 * Numeric property values will be converted if possible, when a property's type changes.
 	 * @param Descriptors : Descriptors of new properties to add.
 	 */
-	void AddProperties(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions, const TArray<FRigVMPropertyPathDescription>& InPropertyPathDescriptions = TArray<FRigVMPropertyPathDescription>());
+	UE_API void AddProperties(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions, const TArray<FRigVMPropertyPathDescription>& InPropertyPathDescriptions = TArray<FRigVMPropertyPathDescription>());
 
 
 	// Returns the number of properties stored in this instance
@@ -81,10 +83,10 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	}
 
 	// Returns the index of a property given the property itself
-	int32 GetPropertyIndex(const FProperty* InProperty) const;
+	UE_API int32 GetPropertyIndex(const FProperty* InProperty) const;
 
 	// Returns the index of a property given its name
-	int32 GetPropertyIndexByName(const FName& InName) const;
+	UE_API int32 GetPropertyIndexByName(const FName& InName) const;
 
 	// Returns a property given its index
 	const FProperty* GetProperty(int32 InPropertyIndex) const
@@ -94,18 +96,18 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	}
 
 	// Returns a property given its name (or nullptr if the name wasn't found)
-	FProperty* FindPropertyByName(const FName& InName) const;
+	UE_API FProperty* FindPropertyByName(const FName& InName) const;
 
 	// Creates and returns a new operand for a property (and optionally a property path)
-	FRigVMOperand GetOperand(int32 InPropertyIndex, int32 InPropertyPathIndex = INDEX_NONE) const;
+	UE_API FRigVMOperand GetOperand(int32 InPropertyIndex, int32 InPropertyPathIndex = INDEX_NONE) const;
 
 	// Creates and returns a new operand for a property (and optionally a property path)
-	FRigVMOperand GetOperandByName(const FName& InName, int32 InPropertyPathIndex = INDEX_NONE) const;
+	UE_API FRigVMOperand GetOperandByName(const FName& InName, int32 InPropertyPathIndex = INDEX_NONE) const;
 
 	// Returns the raw memory storage pointer
-	void* GetContainerPtr() const;
+	UE_API void* GetContainerPtr() const;
 
-	uint32 GetMemoryHash() const;
+	UE_API uint32 GetMemoryHash() const;
 
 	// Returns true if the property at a given index is a TArray
 	bool IsArray(int32 InPropertyIndex) const
@@ -230,7 +232,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	//---------------------------------------------------------------------------
 
 	// Returns the exported text for a given property index
-	FString GetDataAsString(int32 InPropertyIndex, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsString(int32 InPropertyIndex, int32 PortFlags = PPF_None);
 
 	// Returns the exported text for given property name 
 	FString GetDataAsStringByName(const FName& InName, int32 PortFlags = PPF_None)
@@ -240,10 +242,10 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	}
 
 	// Returns the exported text for a given operand
-	FString GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
 
 	// Returns the exported text for a given property index
-	FString GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags = PPF_None);
 
 	// Returns the exported text for given property name 
 	FString GetDataAsStringByNameSafe(const FName& InName, int32 PortFlags = PPF_None)
@@ -253,10 +255,10 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	}
 
 	// Returns the exported text for a given operand
-	FString GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
 
 	// Sets the content of a property by index given an exported string. Returns true if succeeded
-	bool SetDataFromString(int32 InPropertyIndex, const FString& InValue);
+	UE_API bool SetDataFromString(int32 InPropertyIndex, const FString& InValue);
 
 	// Sets the content of a property by name given an exported string. Returns true if succeeded
 	bool SetDataFromStringByName(const FName& InName, const FString& InValue)
@@ -268,7 +270,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	//---------------------------------------------------------------------------
 
 	// Returns the handle for a given property by index (and optionally property path)
-	FRigVMMemoryHandle GetHandle(int32 InPropertyIndex, const FRigVMPropertyPath* InPropertyPath = nullptr);
+	UE_API FRigVMMemoryHandle GetHandle(int32 InPropertyIndex, const FRigVMPropertyPath* InPropertyPath = nullptr);
 
 	// Returns the handle for a given property by name (and optionally property path)
 	FRigVMMemoryHandle GetHandleByName(const FName& InName, const FRigVMPropertyPath* InPropertyPath = nullptr)
@@ -289,7 +291,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 		PropertyPathDescriptions.Reset();
 	}
 
-	void RefreshPropertyPaths();
+	UE_API void RefreshPropertyPaths();
 
 	bool IsValidPropertyPathDescriptionIndex(int32 Index) const
 	{
@@ -309,7 +311,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	 * @param InSourcePtr The memory of the source value to copy from
 	 * @return true if the copy operations was successful
 	 */
-	static bool CopyProperty(
+	static UE_API bool CopyProperty(
 		const FProperty* InTargetProperty,
 		uint8* InTargetPtr,
 		const FProperty* InSourceProperty,
@@ -326,7 +328,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	 * @param InSourcePropertyPath The property path to use when traversing the source memory.
 	 * @return true if the copy operations was successful
 	 */
-	static bool CopyProperty(
+	static UE_API bool CopyProperty(
 		const FProperty* InTargetProperty,
 		uint8* InTargetPtr,
 		const FRigVMPropertyPath& InTargetPropertyPath,
@@ -345,7 +347,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	 * @param InSourcePropertyPath The property path to use when traversing the source memory.
 	 * @return true if the copy operations was successful
 	 */
-	static bool CopyProperty(
+	static UE_API bool CopyProperty(
 		FRigVMMemoryStorageStruct* InTargetStorage,
 		int32 InTargetPropertyIndex,
 		const FRigVMPropertyPath& InTargetPropertyPath,
@@ -360,7 +362,7 @@ struct RIGVM_API FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	 * @param InSourceHandle The handle of the source memory to copy from
 	 * @return true if the copy operations was successful
 	 */
-	static bool CopyProperty(
+	static UE_API bool CopyProperty(
 		FRigVMMemoryHandle& InTargetHandle,
 		FRigVMMemoryHandle& InSourceHandle);
 
@@ -387,15 +389,15 @@ protected:
 
 	mutable int32 CachedMemoryHash = 0;
 
-	static const TArray<const FProperty*> EmptyProperties;
-	static const TArray<FRigVMPropertyPath> EmptyPropertyPaths;
+	static UE_API const TArray<const FProperty*> EmptyProperties;
+	static UE_API const TArray<FRigVMPropertyPath> EmptyPropertyPaths;
 
-	void RefreshLinkedProperties();
+	UE_API void RefreshLinkedProperties();
 
-	void SetDefaultValues(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions);
+	UE_API void SetDefaultValues(const TArray<FRigVMPropertyDescription>& InPropertyDescriptions);
 
-	static FPropertyBagPropertyDesc GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor);
-	static bool GetPropertyTypeDataFromVMDescriptor(const FRigVMPropertyDescription& RigVMDescriptor, EPropertyBagPropertyType& OutBagPropertyType, FPropertyBagContainerTypes& OutBagContainerTypes);
+	static UE_API FPropertyBagPropertyDesc GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor);
+	static UE_API bool GetPropertyTypeDataFromVMDescriptor(const FRigVMPropertyDescription& RigVMDescriptor, EPropertyBagPropertyType& OutBagPropertyType, FPropertyBagContainerTypes& OutBagContainerTypes);
 };
 
 template<> struct TStructOpsTypeTraits<FRigVMMemoryStorageStruct> : public TStructOpsTypeTraitsBase2<FRigVMMemoryStorageStruct>
@@ -406,3 +408,5 @@ template<> struct TStructOpsTypeTraits<FRigVMMemoryStorageStruct> : public TStru
 		WithAddStructReferencedObjects = true,
 	};
 };
+
+#undef UE_API

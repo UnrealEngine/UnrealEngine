@@ -5,11 +5,13 @@
 #include "StateTreeTaskBase.h"
 #include "StateTreeDelayTask.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 enum class EStateTreeRunStatus : uint8;
 struct FStateTreeTransitionResult;
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeDelayTaskInstanceData
+struct FStateTreeDelayTaskInstanceData
 {
 	GENERATED_BODY()
 	
@@ -36,22 +38,22 @@ struct STATETREEMODULE_API FStateTreeDelayTaskInstanceData
  * Simple task to wait indefinitely or for a given time (in seconds) before succeeding.
  */
 USTRUCT(meta = (DisplayName = "Delay Task"))
-struct STATETREEMODULE_API FStateTreeDelayTask : public FStateTreeTaskCommonBase
+struct FStateTreeDelayTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FStateTreeDelayTaskInstanceData;
 	
-	FStateTreeDelayTask();
+	UE_API FStateTreeDelayTask();
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
 		return FName("StateTreeEditorStyle|Node.Time");
@@ -62,3 +64,5 @@ struct STATETREEMODULE_API FStateTreeDelayTask : public FStateTreeTaskCommonBase
 	}
 #endif
 };
+
+#undef UE_API

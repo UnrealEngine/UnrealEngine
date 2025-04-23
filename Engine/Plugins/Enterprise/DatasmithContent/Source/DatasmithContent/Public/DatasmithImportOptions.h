@@ -8,6 +8,8 @@
 
 #include "DatasmithImportOptions.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 class FJsonObject;
 
 UENUM()
@@ -108,7 +110,7 @@ enum class EDatasmithCADRetessellationRule : uint8
 };
 
 USTRUCT(BlueprintType)
-struct DATASMITHCONTENT_API FDatasmithAssetImportOptions
+struct FDatasmithAssetImportOptions
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -117,11 +119,11 @@ struct DATASMITHCONTENT_API FDatasmithAssetImportOptions
 };
 
 USTRUCT(BlueprintType)
-struct DATASMITHCONTENT_API FDatasmithStaticMeshImportOptions
+struct FDatasmithStaticMeshImportOptions
 {
 	GENERATED_USTRUCT_BODY()
 
-	FDatasmithStaticMeshImportOptions();
+	UE_API FDatasmithStaticMeshImportOptions();
 
 	/** Minimum resolution for auto-generated lightmap UVs */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Lightmap)
@@ -138,8 +140,8 @@ struct DATASMITHCONTENT_API FDatasmithStaticMeshImportOptions
 	bool bRemoveDegenerates;
 
 public:
-	static int32 ConvertLightmapEnumToValue( EDatasmithImportLightmapMin EnumValue );
-	static int32 ConvertLightmapEnumToValue( EDatasmithImportLightmapMax EnumValue );
+	static UE_API int32 ConvertLightmapEnumToValue( EDatasmithImportLightmapMin EnumValue );
+	static UE_API int32 ConvertLightmapEnumToValue( EDatasmithImportLightmapMax EnumValue );
 
 	bool operator == (const FDatasmithStaticMeshImportOptions& Other) const
 	{
@@ -155,12 +157,12 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct DATASMITHCONTENT_API FDatasmithReimportOptions
+struct FDatasmithReimportOptions
 {
 	GENERATED_BODY()
 
 public:
-	FDatasmithReimportOptions();
+	UE_API FDatasmithReimportOptions();
 
 	/** Specifies whether or not to update Datasmith Scene Actors in the current Level */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SyncCurrentLevelActors", meta = (DisplayName = "Datasmith Scene Actors"))
@@ -172,11 +174,11 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct DATASMITHCONTENT_API FDatasmithImportBaseOptions
+struct FDatasmithImportBaseOptions
 {
 	GENERATED_USTRUCT_BODY()
 
-	FDatasmithImportBaseOptions();
+	UE_API FDatasmithImportBaseOptions();
 
 	/** Specifies where to put the content */
 	UPROPERTY(BlueprintReadWrite, Category = Import, Transient)
@@ -219,7 +221,7 @@ const double MinTessellationChord = 0.005;  // Usual value in CAD software is 0.
 }
 
 USTRUCT(BlueprintType)
-struct DATASMITHCONTENT_API FDatasmithTessellationOptions
+struct FDatasmithTessellationOptions
 {
 	GENERATED_BODY()
 
@@ -311,7 +313,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct DATASMITHCONTENT_API FDatasmithRetessellationOptions : public FDatasmithTessellationOptions
+struct FDatasmithRetessellationOptions : public FDatasmithTessellationOptions
 {
 	GENERATED_BODY()
 
@@ -343,18 +345,18 @@ public:
  * to the standard delta serialization which stores only the diff wrt the CDO)
  * The intent is to store the exact options used in a previous import.
  */
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithOptionsBase : public UObject
+UCLASS(MinimalAPI)
+class UDatasmithOptionsBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	void Serialize(FStructuredArchive::FRecord Record) override;
+	UE_API void Serialize(FStructuredArchive::FRecord Record) override;
 };
 
 
-UCLASS(BlueprintType, config = EditorPerProjectUserSettings)
-class DATASMITHCONTENT_API UDatasmithCommonTessellationOptions : public UDatasmithOptionsBase
+UCLASS(MinimalAPI, BlueprintType, config = EditorPerProjectUserSettings)
+class UDatasmithCommonTessellationOptions : public UDatasmithOptionsBase
 {
 	GENERATED_BODY()
 
@@ -363,8 +365,8 @@ public:
 	FDatasmithTessellationOptions Options;
 };
 
-UCLASS(config = EditorPerProjectUserSettings, HideCategories = ("NotVisible"))
-class DATASMITHCONTENT_API UDatasmithImportOptions : public UDatasmithOptionsBase
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, HideCategories = ("NotVisible"))
+class UDatasmithImportOptions : public UDatasmithOptionsBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -425,11 +427,13 @@ public:
 	/** Whether to use or not the same options when loading multiple files. Default false */
 	bool bUseSameOptions;
 
-	void UpdateNotDisplayedConfig( bool bIsAReimport );
+	UE_API void UpdateNotDisplayedConfig( bool bIsAReimport );
 
 	//~ UObject interface
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif //WITH_EDITOR
 	//~ End UObject interface
 };
+
+#undef UE_API

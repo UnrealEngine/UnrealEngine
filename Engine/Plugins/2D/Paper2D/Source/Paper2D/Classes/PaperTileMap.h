@@ -4,6 +4,8 @@
 
 #include "PaperTileMap.generated.h"
 
+#define UE_API PAPER2D_API
+
 namespace ESpriteCollisionMode { enum Type : int; }
 struct FPropertyChangedEvent;
 
@@ -33,8 +35,8 @@ namespace ETileMapProjectionMode
 }
 
 // A tile map is a 2D grid with a defined width and height (in tiles).  There can be multiple layers, each of which can specify which tile should appear in each cell of the map for that layer.
-UCLASS(BlueprintType)
-class PAPER2D_API UPaperTileMap : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UPaperTileMap : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -154,36 +156,36 @@ public:
 
 public:
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	void ValidateSelectedLayerIndex();
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API void ValidateSelectedLayerIndex();
 #endif
 #if WITH_EDITORONLY_DATA
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 #endif
 	// End of UObject interface
 
 	// Returns the tile coordinates of the specified local space position
-	void GetTileCoordinatesFromLocalSpacePosition(const FVector& Position, int32& OutTileX, int32& OutTileY) const;
+	UE_API void GetTileCoordinatesFromLocalSpacePosition(const FVector& Position, int32& OutTileX, int32& OutTileY) const;
 
 	// Returns the top left corner of the specified tile in local space
-	FVector GetTilePositionInLocalSpace(float TileX, float TileY, int32 LayerIndex = 0) const;
+	UE_API FVector GetTilePositionInLocalSpace(float TileX, float TileY, int32 LayerIndex = 0) const;
 
 	// Returns the center of the specified tile in local space
-	FVector GetTileCenterInLocalSpace(float TileX, float TileY, int32 LayerIndex = 0) const;
+	UE_API FVector GetTileCenterInLocalSpace(float TileX, float TileY, int32 LayerIndex = 0) const;
 
 	// Returns the polygon for the specified tile (will be 4 or 6 vertices as a rectangle, diamond, or hexagon)
-	void GetTilePolygon(int32 TileX, int32 TileY, int32 LayerIndex, TArray<FVector>& LocalSpacePoints) const;
+	UE_API void GetTilePolygon(int32 TileX, int32 TileY, int32 LayerIndex, TArray<FVector>& LocalSpacePoints) const;
 
-	void GetTileToLocalParameters(FVector& OutCornerPosition, FVector& OutStepX, FVector& OutStepY, FVector& OutOffsetYFactor) const;
-	void GetLocalToTileParameters(FVector& OutCornerPosition, FVector& OutStepX, FVector& OutStepY, FVector& OutOffsetYFactor) const;
+	UE_API void GetTileToLocalParameters(FVector& OutCornerPosition, FVector& OutStepX, FVector& OutStepY, FVector& OutOffsetYFactor) const;
+	UE_API void GetLocalToTileParameters(FVector& OutCornerPosition, FVector& OutStepX, FVector& OutStepY, FVector& OutOffsetYFactor) const;
 
 	// Returns the extrusion thickness of collision geometry when using a 3D collision domain
 	float GetCollisionThickness() const
@@ -198,27 +200,27 @@ public:
 	}
 
 	// Sets the collision thickness
-	void SetCollisionThickness(float Thickness = 50.0f);
+	UE_API void SetCollisionThickness(float Thickness = 50.0f);
 
 	// Sets the collision domain
-	void SetCollisionDomain(ESpriteCollisionMode::Type Domain);
+	UE_API void SetCollisionDomain(ESpriteCollisionMode::Type Domain);
 
-	FBoxSphereBounds GetRenderBounds() const;
+	UE_API FBoxSphereBounds GetRenderBounds() const;
 
 	// Creates and adds a new layer and returns it
-	UPaperTileLayer* AddNewLayer(int32 InsertionIndex = INDEX_NONE);
+	UE_API UPaperTileLayer* AddNewLayer(int32 InsertionIndex = INDEX_NONE);
 
 	// Handles adding an existing layer that does *not* belong to any existing tile map
-	void AddExistingLayer(UPaperTileLayer* NewLayer, int32 InsertionIndex = INDEX_NONE);
+	UE_API void AddExistingLayer(UPaperTileLayer* NewLayer, int32 InsertionIndex = INDEX_NONE);
 
 	// Creates a reasonable new layer name
-	static FText GenerateNewLayerName(UPaperTileMap* TileMap);
+	static UE_API FText GenerateNewLayerName(UPaperTileMap* TileMap);
 
 	// Returns true if the specified name is already in use as a layer name
-	bool IsLayerNameInUse(const FText& LayerName) const;
+	UE_API bool IsLayerNameInUse(const FText& LayerName) const;
 
 	// Resize the tile map and all layers
-	void ResizeMap(int32 NewWidth, int32 NewHeight, bool bForceResize = true);
+	UE_API void ResizeMap(int32 NewWidth, int32 NewHeight, bool bForceResize = true);
 
 	// Return the scaling factor between pixels and Unreal units (cm)
 	float GetPixelsPerUnrealUnit() const { return PixelsPerUnrealUnit; }
@@ -228,18 +230,20 @@ public:
 
 	// Called when a fresh tile map has been created (by factory or otherwise)
 	// Adds a default layer and pulls the PixelsPerUnrealUnit from the project settings
-	void InitializeNewEmptyTileMap(UPaperTileSet* DefaultTileSetAsset = nullptr);
+	UE_API void InitializeNewEmptyTileMap(UPaperTileSet* DefaultTileSetAsset = nullptr);
 
 	// Creates a clone of this tile map in the specified outer
-	UPaperTileMap* CloneTileMap(UObject* OuterForClone);
+	UE_API UPaperTileMap* CloneTileMap(UObject* OuterForClone);
 
 	// Checks to see if this tile map uses the specified tile set
 	// Note: This is a slow operation, it scans each tile of each layer!
-	bool UsesTileSet(UPaperTileSet* TileSet) const;
+	UE_API bool UsesTileSet(UPaperTileSet* TileSet) const;
 
 	// Rebuild collision and recreate the body setup
-	void RebuildCollision();
+	UE_API void RebuildCollision();
 
 protected:
-	virtual void UpdateBodySetup();
+	UE_API virtual void UpdateBodySetup();
 };
+
+#undef UE_API

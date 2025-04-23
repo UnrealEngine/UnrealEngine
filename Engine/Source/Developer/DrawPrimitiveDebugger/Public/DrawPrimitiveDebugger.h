@@ -15,7 +15,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogDrawPrimitiveDebugger, All, All);
 
-class DRAWPRIMITIVEDEBUGGER_API IDrawPrimitiveDebugger : public IModuleInterface
+class IDrawPrimitiveDebugger : public IModuleInterface
 {
 
 public:

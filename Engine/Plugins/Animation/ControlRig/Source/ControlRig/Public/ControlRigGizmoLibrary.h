@@ -13,7 +13,7 @@ class UControlRigShapeLibrary;
 class UMaterial;
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Shape"))
-struct CONTROLRIG_API FControlRigShapeDefinition
+struct FControlRigShapeDefinition
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -36,14 +36,14 @@ struct CONTROLRIG_API FControlRigShapeDefinition
 	mutable TWeakObjectPtr<UControlRigShapeLibrary> Library;
 };
 
-UCLASS(BlueprintType, meta = (DisplayName = "Control Rig Shape Library"))
-class CONTROLRIG_API UControlRigShapeLibrary : public UObject
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Control Rig Shape Library"))
+class UControlRigShapeLibrary : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
-	UControlRigShapeLibrary();
+	CONTROLRIG_API UControlRigShapeLibrary();
 
 	UPROPERTY(EditAnywhere, Category = "ShapeLibrary")
 	FControlRigShapeDefinition DefaultShape;
@@ -60,14 +60,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "ShapeLibrary")
 	TArray<FControlRigShapeDefinition> Shapes;
 
-	const FControlRigShapeDefinition* GetShapeByName(const FName& InName, bool bUseDefaultIfNotFound = false) const;
-	static const FControlRigShapeDefinition* GetShapeByName(const FName& InName, const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& InShapeLibraries, const TMap<FString, FString>& InLibraryNameMap, bool bUseDefaultIfNotFound = true);
-	static const FString GetShapeName(const UControlRigShapeLibrary* InShapeLibrary, bool bUseNameSpace, const TMap<FString, FString>& InLibraryNameMap, const FControlRigShapeDefinition& InShape);
+	CONTROLRIG_API const FControlRigShapeDefinition* GetShapeByName(const FName& InName, bool bUseDefaultIfNotFound = false) const;
+	static CONTROLRIG_API const FControlRigShapeDefinition* GetShapeByName(const FName& InName, const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& InShapeLibraries, const TMap<FString, FString>& InLibraryNameMap, bool bUseDefaultIfNotFound = true);
+	static CONTROLRIG_API const FString GetShapeName(const UControlRigShapeLibrary* InShapeLibrary, bool bUseNameSpace, const TMap<FString, FString>& InLibraryNameMap, const FControlRigShapeDefinition& InShape);
 
 #if WITH_EDITOR
 
 	// UObject interface
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	CONTROLRIG_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 #endif
 

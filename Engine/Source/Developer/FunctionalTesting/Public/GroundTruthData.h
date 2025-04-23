@@ -11,33 +11,35 @@
 
 #include "GroundTruthData.generated.h"
 
+#define UE_API FUNCTIONALTESTING_API
+
 struct FFrame;
 
 /**
  * 
  */
-UCLASS(BlueprintType)
-class FUNCTIONALTESTING_API UGroundTruthData : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UGroundTruthData : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UGroundTruthData();
+	UE_API UGroundTruthData();
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	void SaveObject(UObject* GroundTruth);
+	UE_API void SaveObject(UObject* GroundTruth);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	UObject* LoadObject();
+	UE_API UObject* LoadObject();
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	bool CanModify() const;
+	UE_API bool CanModify() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	void ResetObject();
+	UE_API void ResetObject();
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 public:
@@ -50,3 +52,5 @@ protected:
 	UPROPERTY(VisibleAnywhere, Export, Category=Data)
 	TObjectPtr<UObject> ObjectData;
 };
+
+#undef UE_API

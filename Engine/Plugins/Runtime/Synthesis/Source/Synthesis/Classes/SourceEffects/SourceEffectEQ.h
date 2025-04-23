@@ -5,11 +5,13 @@
 #include "Sound/SoundEffectSource.h"
 #include "SourceEffectEQ.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 namespace Audio { class FBiquadFilter; }
 
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectEQBand
+struct FSourceEffectEQBand
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -40,7 +42,7 @@ struct SYNTHESIS_API FSourceEffectEQBand
 
 // EQ source effect settings
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectEQSettings
+struct FSourceEffectEQSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -73,8 +75,8 @@ protected:
 	int32 NumChannels;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectEQPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectEQPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -84,8 +86,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(53.0f, 158.0f, 153.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectEQSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectEQSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectEQSettings Settings;
 };
+
+#undef UE_API

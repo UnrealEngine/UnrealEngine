@@ -6,6 +6,8 @@
 #include "Components/Widget.h"
 #include "AudioRadialSlider.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioRadialSlider;
 enum EAudioRadialSliderLayout : int;
 
@@ -14,8 +16,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAudioRadialSliderValueChangedEven
 /**
  * An audio radial slider widget. 
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioRadialSlider : public UWidget
+UCLASS(MinimalAPI)
+class UAudioRadialSlider : public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -87,74 +89,74 @@ public:
 public: 
 	/** Get output value from normalized linear (0 - 1) based on internal lin to output mapping. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	float GetOutputValue(const float InSliderValue);
+	UE_API float GetOutputValue(const float InSliderValue);
 
 	/** Get normalized linear (0 - 1) slider value from output based on internal lin to output mapping. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	float GetSliderValue(const float OutputValue);
+	UE_API float GetSliderValue(const float OutputValue);
 
 	/** Sets the widget layout */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetWidgetLayout(EAudioRadialSliderLayout InLayout);
+	UE_API void SetWidgetLayout(EAudioRadialSliderLayout InLayout);
 
 	/** Sets the label background color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetCenterBackgroundColor(FLinearColor InValue);
+	UE_API void SetCenterBackgroundColor(FLinearColor InValue);
 
 	/** Sets the slider progress color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetSliderProgressColor(FLinearColor InValue);
+	UE_API void SetSliderProgressColor(FLinearColor InValue);
 
 	/** Sets the slider bar color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetSliderBarColor(FLinearColor InValue);
+	UE_API void SetSliderBarColor(FLinearColor InValue);
 
 	/** Sets the start and end of the hand as a ratio to the slider radius (so 0.0 to 1.0 is from the slider center to the handle). */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetHandStartEndRatio(const FVector2D InHandStartEndRatio);
+	UE_API void SetHandStartEndRatio(const FVector2D InHandStartEndRatio);
 
 	/** Sets the label background color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetTextLabelBackgroundColor(FSlateColor InColor);
+	UE_API void SetTextLabelBackgroundColor(FSlateColor InColor);
 
 	/** Sets the units text */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetUnitsText(const FText Units);
+	UE_API void SetUnitsText(const FText Units);
 	
 	/** Sets whether the units text is read only*/
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetUnitsTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly);
 
 	/** Sets whether the value text is read only*/
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetValueTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
 	
 	/** If true, show text label only on hover; if false always show label. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
+	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
 	
 	/** Sets whether to show the units text */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetShowUnitsText(const bool bShowUnitsText);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText);
 
 	/** Sets the slider thickness */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetSliderThickness(const float InThickness);
+	UE_API void SetSliderThickness(const float InThickness);
 	
 	/** Sets the output range */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Radial Slider")
-	void SetOutputRange(const FVector2D InOutputRange);
+	UE_API void SetOutputRange(const FVector2D InOutputRange);
 
 	// UWidget interface
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget interface
 
 	// UVisual interface
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual interface
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 	protected:
@@ -163,10 +165,10 @@ public:
 	/** Native Slate Widget */
 	TSharedPtr<SAudioRadialSlider> MyAudioRadialSlider;
 
-	void HandleOnValueChanged(float InValue);
+	UE_API void HandleOnValueChanged(float InValue);
 
 	// UWidget interface
-	virtual TSharedRef<SWidget> RebuildWidget();
+	UE_API virtual TSharedRef<SWidget> RebuildWidget();
 	// End of UWidget interface
 	PROPERTY_BINDING_IMPLEMENTATION(float, Value);
 
@@ -175,23 +177,25 @@ public:
 /**
  * An audio slider widget, for use with volume.
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioVolumeRadialSlider : public UAudioRadialSlider
+UCLASS(MinimalAPI)
+class UAudioVolumeRadialSlider : public UAudioRadialSlider
 {
 	GENERATED_UCLASS_BODY()
 
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 };
 
 /**
  * An audio slider widget, for use with frequency.
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioFrequencyRadialSlider : public UAudioRadialSlider
+UCLASS(MinimalAPI)
+class UAudioFrequencyRadialSlider : public UAudioRadialSlider
 {
 	GENERATED_UCLASS_BODY()
 
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 };
+
+#undef UE_API

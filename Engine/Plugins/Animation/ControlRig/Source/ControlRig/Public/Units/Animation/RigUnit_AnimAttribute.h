@@ -9,6 +9,8 @@
 #include "ControlRigComponent.h"
 #include "RigUnit_AnimAttribute.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 namespace RigUnit_AnimAttribute
 {
 	template<typename T>
@@ -135,26 +137,26 @@ namespace RigUnit_AnimAttribute
  * and accessible from deformer graph
  */
 USTRUCT(meta=(Abstract, Category="Animation Attribute", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigDispatch_AnimAttributeBase : public FRigDispatchFactory
+struct FRigDispatch_AnimAttributeBase : public FRigDispatchFactory
 {
 	GENERATED_BODY()
 
-	virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const override;
+	UE_API virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const override;
 
 #if WITH_EDITOR
-	virtual FString GetNodeTitle(const FRigVMTemplateTypeMap& InTypes) const override;;
+	UE_API virtual FString GetNodeTitle(const FRigVMTemplateTypeMap& InTypes) const override;;
 #endif
 	
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 	virtual bool IsSet() const { return false; }
 
 #if WITH_EDITOR
-	virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
 
 protected:
-	static bool IsTypeSupported(const TRigVMTypeIndex& InTypeIndex);
-	static const TArray<FRigVMTemplateArgument::ETypeCategory>& GetValueTypeCategory();
+	static UE_API bool IsTypeSupported(const TRigVMTypeIndex& InTypeIndex);
+	static UE_API const TArray<FRigVMTemplateArgument::ETypeCategory>& GetValueTypeCategory();
 	
 	mutable TArray<FRigVMTemplateArgumentInfo> Infos;
 
@@ -188,7 +190,7 @@ protected:
  * Get the value of an animation attribute from the skeletal mesh
  */
 USTRUCT(meta=(DisplayName="Get Animation Attribute"))
-struct CONTROLRIG_API FRigDispatch_GetAnimAttribute: public FRigDispatch_AnimAttributeBase
+struct FRigDispatch_GetAnimAttribute: public FRigDispatch_AnimAttributeBase
 {
 	GENERATED_BODY()
 
@@ -197,12 +199,12 @@ struct CONTROLRIG_API FRigDispatch_GetAnimAttribute: public FRigDispatch_AnimAtt
 		FactoryScriptStruct = StaticStruct();
 	}
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-	virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 
 	
 protected:
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -259,7 +261,7 @@ protected:
 	}
 
 	// dispatch function for user/dev defined types
-	static void GetAnimAttributeDispatch(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
+	static UE_API void GetAnimAttributeDispatch(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 	
 };
 
@@ -267,7 +269,7 @@ protected:
  * Modify an animation attribute if one is found, otherwise add a new animation attribute
  */
 USTRUCT(meta=(DisplayName="Set Animation Attribute"))
-struct CONTROLRIG_API FRigDispatch_SetAnimAttribute: public FRigDispatch_AnimAttributeBase
+struct FRigDispatch_SetAnimAttribute: public FRigDispatch_AnimAttributeBase
 {
 	GENERATED_BODY()
 
@@ -277,12 +279,12 @@ struct CONTROLRIG_API FRigDispatch_SetAnimAttribute: public FRigDispatch_AnimAtt
 	}
 
 	virtual bool IsSet() const override { return true; }
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-	virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
-	virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
+	UE_API virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 	
 protected:
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -341,6 +343,7 @@ protected:
 	}
 
 	// dispatch function for user/dev defined types
-	static void SetAnimAttributeDispatch(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
+	static UE_API void SetAnimAttributeDispatch(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
+#undef UE_API

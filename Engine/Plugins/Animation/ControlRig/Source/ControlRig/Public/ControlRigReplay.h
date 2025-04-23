@@ -10,11 +10,13 @@
 
 #include "ControlRigReplay.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRigReplay;
 class UControlRig;
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FControlRigReplayVariable
+struct FControlRigReplayVariable
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -45,7 +47,7 @@ enum class EControlRigReplayPlaybackMode : uint8
 };
 
 USTRUCT()
-struct CONTROLRIG_API FControlRigReplayTracks : public FSampleTrackHost
+struct FControlRigReplayTracks : public FSampleTrackHost
 {
 public:
 	GENERATED_BODY()
@@ -54,23 +56,23 @@ public:
 	
 	virtual ~FControlRigReplayTracks() override {}
 
-	virtual bool Serialize(FArchive& InArchive) override;
+	UE_API virtual bool Serialize(FArchive& InArchive) override;
 
-	virtual void Reset() override;
-	bool IsEmpty() const;
+	UE_API virtual void Reset() override;
+	UE_API bool IsEmpty() const;
 
-	void StoreRigVMEvent(const FName& InEvent);
-	FName GetRigVMEvent(int32 InTimeIndex) const;
-	void StoreInteraction(uint8 InInteractionMode, const TArray<FRigElementKey>& InElementsBeingInteracted);
-	TTuple<uint8, TArray<FRigElementKey>> GetInteraction(int32 InTimeIndex) const;
+	UE_API void StoreRigVMEvent(const FName& InEvent);
+	UE_API FName GetRigVMEvent(int32 InTimeIndex) const;
+	UE_API void StoreInteraction(uint8 InInteractionMode, const TArray<FRigElementKey>& InElementsBeingInteracted);
+	UE_API TTuple<uint8, TArray<FRigElementKey>> GetInteraction(int32 InTimeIndex) const;
 
-	void StoreHierarchy(
+	UE_API void StoreHierarchy(
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigElementKey>& InKeys = TArrayView<FRigElementKey>(),
 		bool bStorePose = true,
 		bool bStoreComponents = true,
 		bool bStoreMetadata = true);
-	bool RestoreHierarchy(
+	UE_API bool RestoreHierarchy(
 		int32 InTimeIndex,
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigElementKey>& InKeys = TArrayView<FRigElementKey>(),
@@ -79,67 +81,67 @@ public:
 		bool bRestoreComponents = true,
 		bool bRestoreMetadata = true) const;
 
-	void StorePose(
+	UE_API void StorePose(
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigElementKey>& InKeys = TArrayView<FRigElementKey>());
-	bool RestorePose(
+	UE_API bool RestorePose(
 		int32 InTimeIndex,
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigElementKey>& InKeys = TArrayView<FRigElementKey>(),
 		TReportFunction InReportFunction = nullptr) const;
 
-	void StoreComponents(
+	UE_API void StoreComponents(
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigComponentKey>& InKeys = TArrayView<FRigComponentKey>());
-	bool RestoreComponents(
+	UE_API bool RestoreComponents(
 		int32 InTimeIndex,
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigComponentKey>& InKeys = TArrayView<FRigComponentKey>(),
 		TReportFunction InReportFunction = nullptr) const;
 
-	void StoreMetaData(
+	UE_API void StoreMetaData(
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigElementKey>& InKeys = TArrayView<FRigElementKey>());
-	bool RestoreMetaData(
+	UE_API bool RestoreMetaData(
 		int32 InTimeIndex,
 		URigHierarchy* InHierarchy,
 		const TArrayView<FRigElementKey>& InKeys = TArrayView<FRigElementKey>(),
 		TReportFunction InReportFunction = nullptr) const;
 
-	void StoreVariables(URigVMHost* InHost);
-	bool RestoreVariables(int32 InTimeIndex, URigVMHost* InHost, TReportFunction InReportFunction = nullptr) const;
+	UE_API void StoreVariables(URigVMHost* InHost);
+	UE_API bool RestoreVariables(int32 InTimeIndex, URigVMHost* InHost, TReportFunction InReportFunction = nullptr) const;
 
 private:
-	const FName& GetTrackName(const FRigElementKey& InElementKey) const;
-	const FName& GetTrackName(const FRigComponentKey& InComponentKey) const;
-	const FName& GetTrackName(const FRigElementKey& InElementKey, const FName& InMetadataName) const;
-	const FName& GetTrackName(const FProperty* InProperty) const;
-	static FSampleTrackBase::ETrackType GetTrackTypeFromMetadataType(ERigMetadataType InMetadataType);
-	static ERigMetadataType GetMetadataTypeFromTrackType(FSampleTrackBase::ETrackType InTrackType);
-	static FSampleTrackBase::ETrackType GetTrackTypeFromProperty(const FProperty* InProperty) ;
+	UE_API const FName& GetTrackName(const FRigElementKey& InElementKey) const;
+	UE_API const FName& GetTrackName(const FRigComponentKey& InComponentKey) const;
+	UE_API const FName& GetTrackName(const FRigElementKey& InElementKey, const FName& InMetadataName) const;
+	UE_API const FName& GetTrackName(const FProperty* InProperty) const;
+	static UE_API FSampleTrackBase::ETrackType GetTrackTypeFromMetadataType(ERigMetadataType InMetadataType);
+	static UE_API ERigMetadataType GetMetadataTypeFromTrackType(FSampleTrackBase::ETrackType InTrackType);
+	static UE_API FSampleTrackBase::ETrackType GetTrackTypeFromProperty(const FProperty* InProperty) ;
 
-	const TArray<FRigElementKey> GetElementKeys() const;
+	UE_API const TArray<FRigElementKey> GetElementKeys() const;
 
-	void StorePose(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
-	bool RestorePose(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
+	UE_API void StorePose(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
+	UE_API bool RestorePose(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
 
-	void StoreComponents(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
-	bool RestoreComponents(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
+	UE_API void StoreComponents(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
+	UE_API bool RestoreComponents(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
 
-	void StoreComponent(URigHierarchy* InHierarchy, FRigBaseComponent* InComponent);
-	bool RestoreComponent(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseComponent* InComponent, TReportFunction InReportFunction) const;
+	UE_API void StoreComponent(URigHierarchy* InHierarchy, FRigBaseComponent* InComponent);
+	UE_API bool RestoreComponent(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseComponent* InComponent, TReportFunction InReportFunction) const;
 
-	void StoreMetaData(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
-	bool RestoreMetaData(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
-	const TArray<FName> GetMetadataNames(int32 InTimeIndex, FSampleTrackIndex& OutSampleTrackIndex, const FRigElementKey& InElementKey, TReportFunction InReportFunction = nullptr) const;
+	UE_API void StoreMetaData(URigHierarchy* InHierarchy, FRigBaseElement* InElement);
+	UE_API bool RestoreMetaData(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, TReportFunction InReportFunction) const;
+	UE_API const TArray<FName> GetMetadataNames(int32 InTimeIndex, FSampleTrackIndex& OutSampleTrackIndex, const FRigElementKey& InElementKey, TReportFunction InReportFunction = nullptr) const;
 
-	void StoreMetaData(URigHierarchy* InHierarchy, FRigBaseElement* InElement, FRigBaseMetadata* InMetadata);
-	bool RestoreMetaData(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, const FName& InMetadataName, TReportFunction InReportFunction) const;
+	UE_API void StoreMetaData(URigHierarchy* InHierarchy, FRigBaseElement* InElement, FRigBaseMetadata* InMetadata);
+	UE_API bool RestoreMetaData(int32 InTimeIndex, URigHierarchy* InHierarchy, FRigBaseElement* InElement, const FName& InMetadataName, TReportFunction InReportFunction) const;
 
-	static bool ForEachElement(URigHierarchy* InHierarchy, const TArrayView<FRigElementKey>& InKeys, TFunction<void(FRigBaseElement*, bool&)> InFunction);
-	static bool ForEachComponent(URigHierarchy* InHierarchy, const TArrayView<FRigComponentKey>& InKeys, TFunction<void(FRigBaseComponent*, bool&)> InFunction);
+	static UE_API bool ForEachElement(URigHierarchy* InHierarchy, const TArrayView<FRigElementKey>& InKeys, TFunction<void(FRigBaseElement*, bool&)> InFunction);
+	static UE_API bool ForEachComponent(URigHierarchy* InHierarchy, const TArrayView<FRigComponentKey>& InKeys, TFunction<void(FRigBaseComponent*, bool&)> InFunction);
 
-	static void FilterElementKeys(TArray<FRigElementKey>& InOutElementKeys);
+	static UE_API void FilterElementKeys(TArray<FRigElementKey>& InOutElementKeys);
 
 	static inline FLazyName HierarchyTopologyHashName = FLazyName(TEXT("HierarchyTopologyHash"));
 	static inline FLazyName HierarchyTopologyParentIndicesName = FLazyName(TEXT("HierarchyTopologyParentIndices"));
@@ -173,8 +175,8 @@ struct TStructOpsTypeTraits<FControlRigReplayTracks> : public TStructOpsTypeTrai
 	};
 };
 
-UCLASS(BlueprintType)
-class CONTROLRIG_API UControlRigReplay : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UControlRigReplay : public UObject
 {
 	GENERATED_BODY()
 
@@ -195,15 +197,15 @@ public:
 		OutputTracks.bIsInput = false;
 	}
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	static UControlRigReplay* CreateNewAsset(FString InDesiredPackagePath, FString InBlueprintPathName, UClass* InAssetClass);
+	static UE_API UControlRigReplay* CreateNewAsset(FString InDesiredPackagePath, FString InBlueprintPathName, UClass* InAssetClass);
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
-	virtual FVector2D GetTimeRange() const;
+	UE_API virtual FVector2D GetTimeRange() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigReplay", meta=(MultiLine=true))
    	FText Description;
@@ -242,46 +244,46 @@ public:
 	bool EnableTest;
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	virtual bool StartRecording(UControlRig* InControlRig);
+	UE_API virtual bool StartRecording(UControlRig* InControlRig);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	virtual bool StopRecording();
+	UE_API virtual bool StopRecording();
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	virtual bool StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode = EControlRigReplayPlaybackMode::ReplayInputs);
+	UE_API virtual bool StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode = EControlRigReplayPlaybackMode::ReplayInputs);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	virtual bool StopReplay();
+	UE_API virtual bool StopReplay();
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	virtual bool PauseReplay();
+	UE_API virtual bool PauseReplay();
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
-	virtual bool IsReplaying() const;
+	UE_API virtual bool IsReplaying() const;
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
-	virtual bool IsPaused() const;
+	UE_API virtual bool IsPaused() const;
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
-	virtual bool IsRecording() const;
+	UE_API virtual bool IsRecording() const;
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigReplay")
-	EControlRigReplayPlaybackMode GetPlaybackMode() const;
+	UE_API EControlRigReplayPlaybackMode GetPlaybackMode() const;
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRigReplay")
-	void SetPlaybackMode(EControlRigReplayPlaybackMode InMode);
+	UE_API void SetPlaybackMode(EControlRigReplayPlaybackMode InMode);
 
 	bool IsTestEnabled() const
 	{
 		return EnableTest;
 	}
 
-	virtual bool IsValidForTesting() const;
-	virtual bool HasValidationErrors() const;
-	virtual const TArray<FString>& GetValidationErrors() const;
+	UE_API virtual bool IsValidForTesting() const;
+	UE_API virtual bool HasValidationErrors() const;
+	UE_API virtual const TArray<FString>& GetValidationErrors() const;
 
-	virtual bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const;
-	virtual bool ValidateExpectedResults(
+	UE_API virtual bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const;
+	UE_API virtual bool ValidateExpectedResults(
 		int32 InPlaybackTimeIndex,
 		FSampleTrackIndex& OutSampleTrackIndex,
 		UControlRig* InSubject,
@@ -289,9 +291,9 @@ public:
 
 protected:
 
-	void ClearDelegates(UControlRig* InControlRig);
+	UE_API void ClearDelegates(UControlRig* InControlRig);
 
-	void HandlePreconstructionForTest(UControlRig* InRig, const FName& InEventName) const;
+	UE_API void HandlePreconstructionForTest(UControlRig* InRig, const FName& InEventName) const;
 
 	TWeakObjectPtr<UControlRig> ReplayControlRig;
 	TWeakObjectPtr<UControlRig> RecordControlRig;
@@ -306,12 +308,14 @@ protected:
 	EControlRigReplayPlaybackMode PlaybackMode = EControlRigReplayPlaybackMode::Live;
 	mutable TArray<FString> LastValidationWarningsAndErrors;
 
-	static const FText LiveStatus; 
-	static const FText LiveStatusTooltip; 
-	static const FText ReplayInputsStatus;
-	static const FText ReplayInputsStatusTooltip;
-	static const FText GroundTruthStatus;
-	static const FText GroundTruthStatusTooltip;
+	static UE_API const FText LiveStatus; 
+	static UE_API const FText LiveStatusTooltip; 
+	static UE_API const FText ReplayInputsStatus;
+	static UE_API const FText ReplayInputsStatusTooltip;
+	static UE_API const FText GroundTruthStatus;
+	static UE_API const FText GroundTruthStatusTooltip;
 
 	friend class FControlRigBaseEditor;
 };
+
+#undef UE_API

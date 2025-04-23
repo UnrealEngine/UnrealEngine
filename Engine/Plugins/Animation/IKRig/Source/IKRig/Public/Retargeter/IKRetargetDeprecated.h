@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "IKRetargetSettings.h"
 #include "RetargetOps/StrideWarpingOp.h"
 
 #include "IKRetargetDeprecated.generated.h"
+
+#define UE_API IKRIG_API
 
 
 enum class EWarpingDirectionSource;
@@ -15,7 +17,7 @@ enum class EWarpingDirectionSource;
 
 // NOTE: Replaced by Speed Planting Op
 USTRUCT(BlueprintType)
-struct IKRIG_API FTargetChainSpeedPlantSettings
+struct FTargetChainSpeedPlantSettings
 {
 	GENERATED_BODY()
 	
@@ -56,7 +58,7 @@ enum class ERetargetRotationMode : uint8
 
 // NOTE: Replaced by FK Chain Op
 USTRUCT(BlueprintType)
-struct IKRIG_API FTargetChainFKSettings
+struct FTargetChainFKSettings
 {
 	GENERATED_BODY()
 	
@@ -80,7 +82,7 @@ struct IKRIG_API FTargetChainFKSettings
 
 // NOTE: Replaced by IK Chain Op
 USTRUCT(BlueprintType)
-struct IKRIG_API FTargetChainIKSettings
+struct FTargetChainIKSettings
 {
 	GENERATED_BODY()
 
@@ -110,7 +112,7 @@ struct IKRIG_API FTargetChainIKSettings
 
 // NOTE: Replaced by FK/IK Chain Ops and Speed Planting Op
 USTRUCT(BlueprintType)
-struct IKRIG_API FTargetChainSettings
+struct FTargetChainSettings
 {
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=DeprecatedSettings, meta=(DeprecatedProperty))
@@ -123,7 +125,7 @@ struct IKRIG_API FTargetChainSettings
 
 // NOTE: Replaced by Pelvis Motion Op
 USTRUCT(BlueprintType)
-struct IKRIG_API FTargetRootSettings
+struct FTargetRootSettings
 {
 	GENERATED_BODY()
 	public:
@@ -151,7 +153,7 @@ struct IKRIG_API FTargetRootSettings
 
 // NOTE: Replaced IK/FK/Post toggle flags with Op-enabled flags. Warping settings now in Stride Warp Op.
 USTRUCT(BlueprintType)
-struct IKRIG_API FRetargetGlobalSettings
+struct FRetargetGlobalSettings
 {
 	GENERATED_BODY()
 public:
@@ -186,15 +188,15 @@ public:
 };
 
 // NOTE: Replaced with IK/FK Chains Op and new mapping data.
-UCLASS(BlueprintType)
-class IKRIG_API URetargetChainSettings : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URetargetChainSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 
 	// UObject 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// END UObject 
 	
 	//
@@ -250,14 +252,14 @@ public:
 };
 
 // NOTE: Replaced by Pelvis Op and it's settings.
-UCLASS(BlueprintType)
-class IKRIG_API URetargetRootSettings: public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URetargetRootSettings: public UObject
 {
 	GENERATED_BODY()
 	
 public:
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// deprecated in 5.6 op refactor
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings, meta=(DeprecatedProperty))
@@ -279,8 +281,8 @@ public:
 };
 
 // NOTE: Phase toggles replaced by op enabled flags. Stride warp settings replaced by Stride Warp op.
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetGlobalSettings: public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetGlobalSettings: public UObject
 {
 	GENERATED_BODY()
 	
@@ -290,3 +292,4 @@ public:
 	FRetargetGlobalSettings Settings;
 };
 
+#undef UE_API

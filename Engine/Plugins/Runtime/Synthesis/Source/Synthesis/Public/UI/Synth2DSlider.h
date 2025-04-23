@@ -6,6 +6,8 @@
 #include "Components/Widget.h"
 #include "Synth2DSlider.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 class SSynth2DSlider;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnMouseCaptureBeginEventSynth2D);
@@ -19,8 +21,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFloatValueChangedEventSynth2D, fl
  *
  * * No Children
  */
-UCLASS()
-class SYNTHESIS_API USynth2DSlider : public UWidget
+UCLASS(MinimalAPI)
+class USynth2DSlider : public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -93,38 +95,38 @@ public:
 
 	/** Gets the current value of the slider. */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	FVector2D GetValue() const;
+	UE_API FVector2D GetValue() const;
 
 	/** Sets the current value of the slider. */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	void SetValue(FVector2D InValue);
+	UE_API void SetValue(FVector2D InValue);
 
 	/** Sets if the slidable area should be indented to fit the handle */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	void SetIndentHandle(bool InValue);
+	UE_API void SetIndentHandle(bool InValue);
 
 	/** Sets the handle to be interactive or fixed */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	void SetLocked(bool InValue);
+	UE_API void SetLocked(bool InValue);
 
 	/** Sets the amount to adjust the value by, when using a controller or keyboard */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	void SetStepSize(float InValue);
+	UE_API void SetStepSize(float InValue);
 
 	/** Sets the color of the handle bar */
 	UFUNCTION(BlueprintCallable, Category="Appearance")
-	void SetSliderHandleColor(FLinearColor InValue);
+	UE_API void SetSliderHandleColor(FLinearColor InValue);
 	
 	// UWidget interface
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget interface
 
 	// UVisual interface
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual interface
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 protected:
@@ -132,17 +134,19 @@ protected:
 	TSharedPtr<SSynth2DSlider> MySlider;
 
 	// UWidget interface
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget interface
 
-	void HandleOnValueChangedX(float InValue);
-	void HandleOnValueChangedY(float InValue);
-	void HandleOnMouseCaptureBegin();
-	void HandleOnMouseCaptureEnd();
-	void HandleOnControllerCaptureBegin();
-	void HandleOnControllerCaptureEnd();
+	UE_API void HandleOnValueChangedX(float InValue);
+	UE_API void HandleOnValueChangedY(float InValue);
+	UE_API void HandleOnMouseCaptureBegin();
+	UE_API void HandleOnMouseCaptureEnd();
+	UE_API void HandleOnControllerCaptureBegin();
+	UE_API void HandleOnControllerCaptureEnd();
 
 protected:
 	PROPERTY_BINDING_IMPLEMENTATION(float, ValueX);
 	PROPERTY_BINDING_IMPLEMENTATION(float, ValueY);
 };
+
+#undef UE_API

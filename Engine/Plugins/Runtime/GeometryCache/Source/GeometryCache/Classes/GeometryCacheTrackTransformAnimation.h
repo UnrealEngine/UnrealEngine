@@ -6,18 +6,20 @@
 
 #include "GeometryCacheTrackTransformAnimation.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 /** Derived GeometryCacheTrack class, used for Transform animation. */
-UCLASS(collapsecategories, hidecategories = Object, BlueprintType, config = Engine, deprecated)
-class GEOMETRYCACHE_API UDEPRECATED_GeometryCacheTrack_TransformAnimation : public UGeometryCacheTrack
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, BlueprintType, config = Engine, deprecated)
+class UDEPRECATED_GeometryCacheTrack_TransformAnimation : public UGeometryCacheTrack
 {
 	GENERATED_UCLASS_BODY()
 		
 	//~ Begin UObject Interface.
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject Interface.
 	
 	//~ Begin UGeometryCacheTrack Interface.
-	virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData) override;
+	UE_API virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData) override;
 	//~ End UGeometryCacheTrack Interface.
 
 	/**
@@ -26,7 +28,9 @@ class GEOMETRYCACHE_API UDEPRECATED_GeometryCacheTrack_TransformAnimation : publ
 	* @param NewMeshData - GeometryCacheMeshData instance later used as the rendered mesh	
 	*/
 	UFUNCTION()
-	void SetMesh(const FGeometryCacheMeshData& NewMeshData);	
+	UE_API void SetMesh(const FGeometryCacheMeshData& NewMeshData);	
 private:
 	FGeometryCacheMeshData MeshData;
 };
+
+#undef UE_API

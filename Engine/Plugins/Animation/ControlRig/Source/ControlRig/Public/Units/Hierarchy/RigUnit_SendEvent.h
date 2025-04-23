@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SendEvent.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * SendEvent is used to notify the engine / editor of a change that happend within the Control Rig.
  */
 USTRUCT(meta=(DisplayName="Send Event", Category="Hierarchy", DocumentationPolicy="Strict", Keywords = "SendEvent", TemplateName="Event,Notify,Notification", NodeColor="1, 0, 0"))
-struct CONTROLRIG_API FRigUnit_SendEvent : public FRigUnitMutable
+struct FRigUnit_SendEvent : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -22,7 +24,7 @@ struct CONTROLRIG_API FRigUnit_SendEvent : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The event to send to the engine
@@ -54,3 +56,5 @@ struct CONTROLRIG_API FRigUnit_SendEvent : public FRigUnitMutable
 	UPROPERTY(meta = (Input))
 	bool bOnlyDuringInteraction;
 };
+
+#undef UE_API

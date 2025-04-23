@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,8 +6,10 @@
 #include "Engine/DeveloperSettings.h"
 #include "DrawPrimitiveDebuggerConfig.generated.h"
 
-UCLASS(config = EditorPerProjectUserSettings, meta = (DisplayName = "Draw Primitive Debugger"))
-class DRAWPRIMITIVEDEBUGGER_API UDrawPrimitiveDebuggerUserSettings : public UDeveloperSettings
+#define UE_API DRAWPRIMITIVEDEBUGGER_API
+
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, meta = (DisplayName = "Draw Primitive Debugger"))
+class UDrawPrimitiveDebuggerUserSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 protected:
@@ -16,7 +18,7 @@ protected:
 public:
 	
 	static int32 GetFontSize() { return GetDefault<UDrawPrimitiveDebuggerUserSettings>()->FontSize; }
-	static void SetFontSize(const int32 InFontSize);
+	static UE_API void SetFontSize(const int32 InFontSize);
 
 protected:
 	
@@ -24,3 +26,5 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = DrawPrimitiveDebugger)
 	int32 FontSize = 10;
 };
+
+#undef UE_API

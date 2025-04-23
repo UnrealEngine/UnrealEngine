@@ -10,6 +10,8 @@
 
 #include "FMemoryResource.h"
 
+#define UE_API RIGLOGICMODULE_API
+
 class FRigLogic;
 
 namespace rl4
@@ -19,11 +21,11 @@ class RigInstance;
 
 }  // namespace rl4
 
-class RIGLOGICMODULE_API FRigInstance
+class FRigInstance
 {
 public:
-	explicit FRigInstance(FRigLogic* RigLogic);
-	~FRigInstance();
+	UE_API explicit FRigInstance(FRigLogic* RigLogic);
+	UE_API ~FRigInstance();
 
 	FRigInstance(const FRigInstance&) = delete;
 	FRigInstance& operator=(const FRigInstance&) = delete;
@@ -31,43 +33,43 @@ public:
 	FRigInstance(FRigInstance&&) = default;
 	FRigInstance& operator=(FRigInstance&&) = default;
 
-	uint16 GetGUIControlCount() const;
-	float GetGUIControl(uint16 Index) const;
-	void SetGUIControl(uint16 Index, float Value);
-	TArrayView<const float> GetGUIControlValues() const;
-	void SetGUIControlValues(const float* Values);
+	UE_API uint16 GetGUIControlCount() const;
+	UE_API float GetGUIControl(uint16 Index) const;
+	UE_API void SetGUIControl(uint16 Index, float Value);
+	UE_API TArrayView<const float> GetGUIControlValues() const;
+	UE_API void SetGUIControlValues(const float* Values);
 
-	uint16 GetRawControlCount() const;
-	float GetRawControl(uint16 Index) const;
-	void SetRawControl(uint16 Index, float Value);
-	TArrayView<const float> GetRawControlValues() const;
-	void SetRawControlValues(const float* Values);
+	UE_API uint16 GetRawControlCount() const;
+	UE_API float GetRawControl(uint16 Index) const;
+	UE_API void SetRawControl(uint16 Index, float Value);
+	UE_API TArrayView<const float> GetRawControlValues() const;
+	UE_API void SetRawControlValues(const float* Values);
 
-	uint16 GetPSDControlCount() const;
-	float GetPSDControl(uint16 Index) const;
-	TArrayView<const float> GetPSDControlValues() const;
+	UE_API uint16 GetPSDControlCount() const;
+	UE_API float GetPSDControl(uint16 Index) const;
+	UE_API TArrayView<const float> GetPSDControlValues() const;
 
-	uint16 GetMLControlCount() const;
-	float GetMLControl(uint16 Index) const;
-	TArrayView<const float> GetMLControlValues() const;
+	UE_API uint16 GetMLControlCount() const;
+	UE_API float GetMLControl(uint16 Index) const;
+	UE_API TArrayView<const float> GetMLControlValues() const;
 
-	uint16 GetNeuralNetworkCount() const;
-	float GetNeuralNetworkMask(uint16 NeuralNetIndex) const;
-	void SetNeuralNetworkMask(uint16 NeuralNetIndex, float Value);
+	UE_API uint16 GetNeuralNetworkCount() const;
+	UE_API float GetNeuralNetworkMask(uint16 NeuralNetIndex) const;
+	UE_API void SetNeuralNetworkMask(uint16 NeuralNetIndex, float Value);
 
-	uint16 GetRBFControlCount() const;
-	float GetRBFControl(uint16 Index) const;
-	TArrayView<const float> GetRBFControlValues() const;
+	UE_API uint16 GetRBFControlCount() const;
+	UE_API float GetRBFControl(uint16 Index) const;
+	UE_API TArrayView<const float> GetRBFControlValues() const;
 
-	TArrayView<const float> GetJointOutputs() const;
-	TArrayView<const float> GetBlendShapeOutputs() const;
-	TArrayView<const float> GetAnimatedMapOutputs() const;
-	uint16 GetLOD() const;
-	void SetLOD(uint16 LOD);
+	UE_API TArrayView<const float> GetJointOutputs() const;
+	UE_API TArrayView<const float> GetBlendShapeOutputs() const;
+	UE_API TArrayView<const float> GetAnimatedMapOutputs() const;
+	UE_API uint16 GetLOD() const;
+	UE_API void SetLOD(uint16 LOD);
 
 private:
 	friend FRigLogic;
-	rl4::RigInstance* Unwrap() const;
+	UE_API rl4::RigInstance* Unwrap() const;
 
 private:
 	TSharedPtr<FMemoryResource> MemoryResource;
@@ -78,3 +80,5 @@ private:
 	};
 	TUniquePtr<rl4::RigInstance, FRigInstanceDeleter> RigInstance;
 };
+
+#undef UE_API

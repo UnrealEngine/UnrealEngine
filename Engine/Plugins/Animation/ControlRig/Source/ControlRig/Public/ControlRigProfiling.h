@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 #include "Stats/StatsMisc.h"
 
-struct CONTROLRIG_API FControlRigStats
+#define UE_API CONTROLRIG_API
+
+struct FControlRigStats
 {
 	bool Enabled;
 	TArray<FName> Stack;
@@ -17,19 +19,19 @@ struct CONTROLRIG_API FControlRigStats
 
 	}
 
-	static FControlRigStats& Get();
-	void Clear();
-	double& RetainCounter(const TCHAR* Key);
-	double& RetainCounter(const FName& Key);
-	void ReleaseCounter();
-	void Dump();
+	static UE_API FControlRigStats& Get();
+	UE_API void Clear();
+	UE_API double& RetainCounter(const TCHAR* Key);
+	UE_API double& RetainCounter(const FName& Key);
+	UE_API void ReleaseCounter();
+	UE_API void Dump();
 };
 
-struct CONTROLRIG_API FControlRigSimpleScopeSecondsCounter : public FSimpleScopeSecondsCounter
+struct FControlRigSimpleScopeSecondsCounter : public FSimpleScopeSecondsCounter
 {
 public:
-	FControlRigSimpleScopeSecondsCounter(const TCHAR* InName);
-	~FControlRigSimpleScopeSecondsCounter();
+	UE_API FControlRigSimpleScopeSecondsCounter(const TCHAR* InName);
+	UE_API ~FControlRigSimpleScopeSecondsCounter();
 };
 
 #if STATS
@@ -40,3 +42,5 @@ public:
 #define CONTROLRIG_SCOPE_SECONDS_COUNTER(Name)
 #endif
 #endif
+
+#undef UE_API

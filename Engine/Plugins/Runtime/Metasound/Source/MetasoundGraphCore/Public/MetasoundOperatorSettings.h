@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	using FSampleRate = int32;
@@ -35,7 +37,7 @@ namespace Metasound
 	 * alignment. GetActualBlockRate() returns the true block rate after 
 	 * adhering to sample rate and SIMD boundaries. 
 	 */
-	class METASOUNDGRAPHCORE_API FOperatorSettings
+	class FOperatorSettings
 	{
 		public:
 			/** FOperatorSettings constructor.
@@ -43,10 +45,10 @@ namespace Metasound
 			 * @param InSampleRate      - Audio sample rate in Hz. 
 			 * @param InTargetBlockRate - The desired block rate in Hz.
 			 */
-			FOperatorSettings(FSampleRate InSampleRate, float InTargetBlockRate);
+			UE_API FOperatorSettings(FSampleRate InSampleRate, float InTargetBlockRate);
 
 			/** Set the audio sample rate in Hz. */
-			void SetSampleRate(FSampleRate InSampleRate);
+			UE_API void SetSampleRate(FSampleRate InSampleRate);
 
 			/** Get the audio sample rate in Hz. */
 			FORCEINLINE float GetSampleRate() const
@@ -61,15 +63,15 @@ namespace Metasound
 			 * SIMD alignment. GetActualBlockRate() returns the true block rate 
 			 * after adhering to sample rate and SIMD boundaries. 
 			 */
-			void SetTargetBlockRate(float InTargetBlockRate);
+			UE_API void SetTargetBlockRate(float InTargetBlockRate);
 
 			/** Get the target block rate in Hz. */
-			float GetTargetBlockRate() const;
+			UE_API float GetTargetBlockRate() const;
 
 			/** Get the actual block rate in Hz after adhering to sample rate 
 			 * and SIMD alignment.
 			 */
-			float GetActualBlockRate() const;
+			UE_API float GetActualBlockRate() const;
 
 			/** Get the number of audio frames in a block. 
 			 *
@@ -85,7 +87,7 @@ namespace Metasound
 			}
 
 			/** Convert to human readable string. */
-			FString ToString() const;
+			UE_API FString ToString() const;
 
 			METASOUNDGRAPHCORE_API friend bool operator<(const FOperatorSettings& InLHS, const FOperatorSettings& InRHS);
 			METASOUNDGRAPHCORE_API friend bool operator==(const FOperatorSettings& InLHS, const FOperatorSettings& InRHS);
@@ -99,9 +101,9 @@ namespace Metasound
 
 		private:
 			// Update actual block rate and frames per block.
-			void Update();
+			UE_API void Update();
 
-			int32 RoundToAligned(int32 Alignment, int32 InNum) const;
+			UE_API int32 RoundToAligned(int32 Alignment, int32 InNum) const;
 
 			FSampleRate SampleRate = 1;
 			
@@ -112,3 +114,5 @@ namespace Metasound
 			int32 NumFramesPerBlock = 0;
 	};
 }
+
+#undef UE_API

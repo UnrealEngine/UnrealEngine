@@ -5,6 +5,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Misc/SecureHash.h"
 
+#define UE_API GLTFCORE_API
+
 namespace GLTF
 {
 	class FMaterialExpressionInput;
@@ -31,13 +33,13 @@ namespace GLTF
 		Unlit
 	};
 
-	class GLTFCORE_API ITextureElement
+	class ITextureElement
 	{
 	public:
 		virtual ~ITextureElement() = default;
 	};
 
-	class GLTFCORE_API FMaterialExpression
+	class FMaterialExpression
 	{
 	public:
 		virtual ~FMaterialExpression() {}
@@ -63,12 +65,12 @@ namespace GLTF
 			return T == Type;
 		}
 
-		void ConnectExpression(FMaterialExpressionInput& ExpressionInput, int32 OutputIndex);
+		UE_API void ConnectExpression(FMaterialExpressionInput& ExpressionInput, int32 OutputIndex);
 
 	protected:
-		FMaterialExpression();
-		FMaterialExpression(const FMaterialExpression& Expr);
-		explicit FMaterialExpression(int Type);
+		UE_API FMaterialExpression();
+		UE_API FMaterialExpression(const FMaterialExpression& Expr);
+		UE_API explicit FMaterialExpression(int Type);
 
 	protected:
 		EMaterialExpressionType Type;
@@ -76,7 +78,7 @@ namespace GLTF
 		friend class FMaterialElement;
 	};
 
-	class GLTFCORE_API FMaterialExpressionInput
+	class FMaterialExpressionInput
 	{
 	public:
 		FMaterialExpression* GetExpression()
@@ -95,7 +97,7 @@ namespace GLTF
 		}
 
 	private:
-		FMaterialExpressionInput(const FString& Name);
+		UE_API FMaterialExpressionInput(const FString& Name);
 
 	private:
 		FString              Name;
@@ -108,25 +110,25 @@ namespace GLTF
 		friend class TArray<FMaterialExpressionInput>;
 	};
 
-	class GLTFCORE_API FMaterialExpressionParameter : public FMaterialExpression
+	class FMaterialExpressionParameter : public FMaterialExpression
 	{
 	public:
 		virtual ~FMaterialExpressionParameter() {}
 
-		void         SetName(const TCHAR* Name);
-		const TCHAR* GetName() const;
-		void         SetGroupName(const TCHAR* GroupName);
-		const TCHAR* GetGroupName() const;
+		UE_API void         SetName(const TCHAR* Name);
+		UE_API const TCHAR* GetName() const;
+		UE_API void         SetGroupName(const TCHAR* GroupName);
+		UE_API const TCHAR* GetGroupName() const;
 
 	protected:
-		explicit FMaterialExpressionParameter(int Type);
+		UE_API explicit FMaterialExpressionParameter(int Type);
 
 	private:
 		FString Name;
 		FString GroupName;
 	};
 
-	class GLTFCORE_API FMaterialExpressionScalar : public FMaterialExpressionParameter
+	class FMaterialExpressionScalar : public FMaterialExpressionParameter
 	{
 	public:
 		enum
@@ -153,7 +155,7 @@ namespace GLTF
 		float Scalar;
 	};
 
-	class GLTFCORE_API FMaterialExpressionColor : public FMaterialExpressionParameter
+	class FMaterialExpressionColor : public FMaterialExpressionParameter
 	{
 	public:
 		enum
@@ -161,7 +163,7 @@ namespace GLTF
 			Type = (int)EMaterialExpressionType::ConstantColor
 		};
 
-		FMaterialExpressionColor();
+		UE_API FMaterialExpressionColor();
 
 		FLinearColor& GetColor()
 		{
@@ -177,7 +179,7 @@ namespace GLTF
 		FLinearColor Color;
 	};
 
-	class GLTFCORE_API FMaterialExpressionTexture : public FMaterialExpressionParameter
+	class FMaterialExpressionTexture : public FMaterialExpressionParameter
 	{
 	public:
 		enum
@@ -185,7 +187,7 @@ namespace GLTF
 			Type = (int)EMaterialExpressionType::Texture
 		};
 
-		FMaterialExpressionTexture();
+		UE_API FMaterialExpressionTexture();
 
 		void SetTexture(ITextureElement* InTexture)
 		{
@@ -202,15 +204,15 @@ namespace GLTF
 			return InputCoordinate;
 		}
 
-		virtual FMaterialExpressionInput* GetInput(int32 Index) override;
-		virtual int32                     GetInputCount() const override;
+		UE_API virtual FMaterialExpressionInput* GetInput(int32 Index) override;
+		UE_API virtual int32                     GetInputCount() const override;
 
 	private:
 		FMaterialExpressionInput InputCoordinate;
 		ITextureElement*         Texture;
 	};
 
-	class GLTFCORE_API FMaterialExpressionTextureCoordinate : public FMaterialExpression
+	class FMaterialExpressionTextureCoordinate : public FMaterialExpression
 	{
 	public:
 		enum
@@ -218,7 +220,7 @@ namespace GLTF
 			Type = (int)EMaterialExpressionType::TextureCoordinate
 		};
 
-		FMaterialExpressionTextureCoordinate();
+		UE_API FMaterialExpressionTextureCoordinate();
 
 		void SetCoordinateIndex(int32 InCoordinateIndex)
 		{
@@ -234,7 +236,7 @@ namespace GLTF
 		int32 CoordinateIndex;
 	};
 
-	class GLTFCORE_API FMaterialExpressionGeneric : public FMaterialExpression
+	class FMaterialExpressionGeneric : public FMaterialExpression
 	{
 	public:
 		enum
@@ -242,7 +244,7 @@ namespace GLTF
 			Type = (int)EMaterialExpressionType::Generic
 		};
 
-		FMaterialExpressionGeneric();
+		UE_API FMaterialExpressionGeneric();
 
 		void SetExpressionName(const TCHAR* InExpressionName)
 		{
@@ -254,8 +256,8 @@ namespace GLTF
 			return *ExpressionName;
 		}
 
-		virtual FMaterialExpressionInput* GetInput(int32 Index) override;
-		virtual int32                     GetInputCount() const override;
+		UE_API virtual FMaterialExpressionInput* GetInput(int32 Index) override;
+		UE_API virtual int32                     GetInputCount() const override;
 
 		void SetBoolProperty(const TCHAR* Name, bool Value)
 		{
@@ -285,7 +287,7 @@ namespace GLTF
 		TMap<FString, float> FloatProperties;
 	};
 
-	class GLTFCORE_API FMaterialExpressionFunctionCall : public FMaterialExpression
+	class FMaterialExpressionFunctionCall : public FMaterialExpression
 	{
 	public:
 		enum
@@ -293,7 +295,7 @@ namespace GLTF
 			Type = (int)EMaterialExpressionType::FunctionCall
 		};
 
-		FMaterialExpressionFunctionCall();
+		UE_API FMaterialExpressionFunctionCall();
 
 		void SetFunctionPathName(const TCHAR* InFunctionPathName)
 		{
@@ -305,19 +307,19 @@ namespace GLTF
 			return *FunctionPathName;
 		}
 
-		virtual FMaterialExpressionInput* GetInput(int32 Index) override;
-		virtual int32                     GetInputCount() const override;
+		UE_API virtual FMaterialExpressionInput* GetInput(int32 Index) override;
+		UE_API virtual int32                     GetInputCount() const override;
 
 	private:
 		FString                          FunctionPathName;
 		TArray<FMaterialExpressionInput> Inputs;
 	};
 
-	class GLTFCORE_API FMaterialElement
+	class FMaterialElement
 	{
 	public:
-		FMaterialElement(const FString& Name);
-		virtual ~FMaterialElement();
+		UE_API FMaterialElement(const FString& Name);
+		UE_API virtual ~FMaterialElement();
 
 		virtual int  GetBlendMode() const          = 0;
 		virtual void SetBlendMode(int InBlendMode) = 0;
@@ -330,8 +332,8 @@ namespace GLTF
 
 		virtual void Finalize() = 0;
 
-		FMD5Hash GetGLTFMaterialHash() const;
-		void SetGLTFMaterialHash(FMD5Hash Hash);
+		UE_API FMD5Hash GetGLTFMaterialHash() const;
+		UE_API void SetGLTFMaterialHash(FMD5Hash Hash);
 
 		const FString& GetName() const;
 
@@ -348,10 +350,10 @@ namespace GLTF
 		FMaterialExpressionInput& GetClearCoat();
 		FMaterialExpressionInput& GetClearCoatRoughness();
 
-		int32                GetExpressionsCount() const;
-		FMaterialExpression* GetExpression(int32 Index);
+		UE_API int32                GetExpressionsCount() const;
+		UE_API FMaterialExpression* GetExpression(int32 Index);
 
-		FMaterialExpression* AddMaterialExpression(EMaterialExpressionType ExpressionType);
+		UE_API FMaterialExpression* AddMaterialExpression(EMaterialExpressionType ExpressionType);
 		template <typename T>
 		T* AddMaterialExpression();
 
@@ -473,3 +475,4 @@ namespace GLTF
 
 }  // namespace GLTF
 
+#undef UE_API

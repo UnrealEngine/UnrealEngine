@@ -7,7 +7,9 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SCompoundWidget.h"
 
-class TOOLWIDGETS_API SSimpleButton
+#define UE_API TOOLWIDGETS_API
+
+class SSimpleButton
 	: public SButton
 {
 public:
@@ -24,5 +26,7 @@ public:
 
 	SSimpleButton() = default;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 };
+
+#undef UE_API

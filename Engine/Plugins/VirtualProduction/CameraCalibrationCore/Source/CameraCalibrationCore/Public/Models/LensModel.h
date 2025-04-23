@@ -8,6 +8,8 @@
 
 #include "LensModel.generated.h"
 
+#define UE_API CAMERACALIBRATIONCORE_API
+
 
 class ULensDistortionModelHandlerBase;
 
@@ -15,31 +17,31 @@ class ULensDistortionModelHandlerBase;
 /**
  * Abstract base class for lens models
  */
-UCLASS(Abstract)
-class CAMERACALIBRATIONCORE_API ULensModel : public UObject
+UCLASS(MinimalAPI, Abstract)
+class ULensModel : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Get the lens model name */
-	virtual FName GetModelName() const PURE_VIRTUAL(ULensModel::GetModelName, return FName(""););
+	UE_API virtual FName GetModelName() const PURE_VIRTUAL(ULensModel::GetModelName, return FName(""););
 
 	/** Get the lens model short name */
-	virtual FName GetShortModelName() const PURE_VIRTUAL(ULensModel::GetShortModelName, return FName(""););
+	UE_API virtual FName GetShortModelName() const PURE_VIRTUAL(ULensModel::GetShortModelName, return FName(""););
 
 	/** Get the struct of distortion parameters supported by this model */
-	virtual UScriptStruct* GetParameterStruct() const PURE_VIRTUAL(ULensModel::GetParameterStruct, return nullptr;);
+	UE_API virtual UScriptStruct* GetParameterStruct() const PURE_VIRTUAL(ULensModel::GetParameterStruct, return nullptr;);
 
 	/** Returns an array of floats representing the default values of each property in the parameter struct */
-	void GetDefaultParameterArray(TArray<float>& OutParameterValues) const;
+	UE_API void GetDefaultParameterArray(TArray<float>& OutParameterValues) const;
 
 #if WITH_EDITOR
 	/** Get the names of each float parameters supported by this model */
-	virtual TArray<FText> GetParameterDisplayNames() const;
+	UE_API virtual TArray<FText> GetParameterDisplayNames() const;
 #endif //WITH_EDITOR
 
 	/** Get the number of float fields in the parameter struct supported by this model */
-	virtual uint32 GetNumParameters() const;
+	UE_API virtual uint32 GetNumParameters() const;
 
 	/** 
 	 * Fill the destination array of floats with the values of the fields in the source struct 
@@ -71,12 +73,14 @@ public:
 	}
 
 	/** Returns the first handler that supports the given LensModel */
-	static TSubclassOf<ULensDistortionModelHandlerBase> GetHandlerClass(TSubclassOf<ULensModel> LensModel);
+	static UE_API TSubclassOf<ULensDistortionModelHandlerBase> GetHandlerClass(TSubclassOf<ULensModel> LensModel);
 
 protected:
 	/** Internal implementation of ToArray. See declaration of public template method. */
-	virtual void ToArray_Internal(const UScriptStruct* TypeStruct, const void* SrcData, TArray<float>& DstArray) const;
+	UE_API virtual void ToArray_Internal(const UScriptStruct* TypeStruct, const void* SrcData, TArray<float>& DstArray) const;
 
 	/** Internal implementation of FromArray. See declaration of public template method. */
-	virtual void FromArray_Internal(UScriptStruct* TypeStruct, const TArray<float>& SrcArray, void* DstData);
+	UE_API virtual void FromArray_Internal(UScriptStruct* TypeStruct, const TArray<float>& SrcArray, void* DstData);
 };
+
+#undef UE_API

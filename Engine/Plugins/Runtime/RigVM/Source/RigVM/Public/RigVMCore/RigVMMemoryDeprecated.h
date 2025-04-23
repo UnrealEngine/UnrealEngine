@@ -18,6 +18,8 @@
 
 #include "RigVMMemoryDeprecated.generated.h"
 
+#define UE_API RIGVM_API
+
 class FArchive;
 class UObject;
 class UScriptStruct;
@@ -49,7 +51,7 @@ enum class ERigVMRegisterType : uint8
 // An integrator for example that needs to store a simulated position
 // might want access to a separate memory per loop iteration.
 USTRUCT()
-struct RIGVM_API FRigVMRegister
+struct FRigVMRegister
 {
 	GENERATED_BODY()
 
@@ -138,9 +140,9 @@ struct RIGVM_API FRigVMRegister
 
 #endif
 
-	void Serialize(FArchive& Ar);
-	void Save(FArchive& Ar);
-	void Load(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
+	UE_API void Save(FArchive& Ar);
+	UE_API void Load(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMRegister& P)
 	{
 		P.Serialize(Ar);
@@ -193,7 +195,7 @@ struct RIGVM_API FRigVMRegister
 // a struct, for example.
 // A register offset's path can look like MyTransformStruct.Transforms[3].Translation.X
 USTRUCT()
-struct RIGVM_API FRigVMRegisterOffset
+struct FRigVMRegisterOffset
 {
 	GENERATED_BODY()
 
@@ -212,9 +214,9 @@ public:
 	{
 	}
 
-	void Serialize(FArchive& Ar);
-	void Save(FArchive& Ar);
-	void Load(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
+	UE_API void Save(FArchive& Ar);
+	UE_API void Load(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMRegisterOffset& P)
 	{
 		P.Serialize(Ar);
@@ -222,10 +224,10 @@ public:
 	}
 
 	// constructs a path given a struct and a segment path
-	FRigVMRegisterOffset(UScriptStruct* InScriptStruct, const FString& InSegmentPath, int32 InInitialOffset = 0, uint16 InElementSize = 0, const FName& InCPPType = NAME_None);
+	UE_API FRigVMRegisterOffset(UScriptStruct* InScriptStruct, const FString& InSegmentPath, int32 InInitialOffset = 0, uint16 InElementSize = 0, const FName& InCPPType = NAME_None);
 
 	// returns the data pointer within a container
-	uint8* GetData(uint8* InContainer) const;
+	UE_API uint8* GetData(uint8* InContainer) const;
 	
 	// returns the segments of this path
 	const TArray<int32>& GetSegments() const { return Segments; }
@@ -233,18 +235,18 @@ public:
 	// returns true if this register offset contains an array segment.
 	// this means the register offset has to traverse a pointer and
 	// cannot be cached / collapsed easily
-	bool ContainsArraySegment() const;
+	UE_API bool ContainsArraySegment() const;
 
-	bool operator == (const FRigVMRegisterOffset& InOther) const;
+	UE_API bool operator == (const FRigVMRegisterOffset& InOther) const;
 
 	bool IsValid() const { return Type != ERigVMRegisterType::Invalid; }
 	ERigVMRegisterType GetType() const { return Type; }
 	FName GetCPPType() const { return CPPType; }
 	FString GetCachedSegmentPath() const { return CachedSegmentPath; }
 	int32 GetArrayIndex() const { return ArrayIndex; }
-	uint16 GetElementSize() const;
+	UE_API uint16 GetElementSize() const;
 	void SetElementSize(uint16 InElementSize) { ElementSize = InElementSize; };
-	UScriptStruct* GetScriptStruct() const;
+	UE_API UScriptStruct* GetScriptStruct() const;
 
 private:
 
@@ -313,19 +315,19 @@ private:
  * Arrays with multiple slices are going to be stored as a FRigVMNestedByteArray, [[unit8]], so for example for a float array in C++ it would be (TArray<float> Param).
  */
 USTRUCT()
-struct RIGVM_API FRigVMMemoryContainer
+struct FRigVMMemoryContainer
 {
 	GENERATED_BODY()
 	
 public:
 
-	FRigVMMemoryContainer(bool bInUseNames = true);
+	UE_API FRigVMMemoryContainer(bool bInUseNames = true);
 	
-	FRigVMMemoryContainer(const FRigVMMemoryContainer& Other);
-	~FRigVMMemoryContainer();
+	UE_API FRigVMMemoryContainer(const FRigVMMemoryContainer& Other);
+	UE_API ~FRigVMMemoryContainer();
 
-	bool CopyRegisters(const FRigVMMemoryContainer &InOther);
-	FRigVMMemoryContainer& operator= (const FRigVMMemoryContainer &InOther);
+	UE_API bool CopyRegisters(const FRigVMMemoryContainer &InOther);
+	UE_API FRigVMMemoryContainer& operator= (const FRigVMMemoryContainer &InOther);
 
 	// returns the memory type of this container
 	ERigVMMemoryType GetMemoryType() const { return MemoryType;  }
@@ -340,10 +342,10 @@ public:
 	int32 Num() const { return Registers.Num(); }
 
 	// resets the container but maintains storage.
-	void Reset();
+	UE_API void Reset();
 
 	// resets the container and removes all storage.
-	void Empty();
+	UE_API void Empty();
 
 	// const accessor for a register based on index
 	const FRigVMRegister& operator[](int32 InIndex) const { return GetRegister(InIndex); }
@@ -386,9 +388,9 @@ public:
 	// accessor for a register based on a a name. note: only works if SupportsNames() == true
 	FRigVMRegister& GetRegister(const FName& InName) { return Registers[GetIndex(InName)]; }
 	
-	void Serialize(FArchive& Ar);
-	void Save(FArchive& Ar);
-	void Load(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
+	UE_API void Save(FArchive& Ar);
+	UE_API void Load(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMMemoryContainer& P)
 	{
 		P.Serialize(Ar);
@@ -542,31 +544,31 @@ public:
 	}
 	
 	// Adds a register path and returns its index
-	int32 GetOrAddRegisterOffset(int32 InRegisterIndex, int32 InArrayElement = 0);
+	UE_API int32 GetOrAddRegisterOffset(int32 InRegisterIndex, int32 InArrayElement = 0);
 
 	// Adds a register path and returns its index
-	int32 GetOrAddRegisterOffset(int32 InRegisterIndex, const FString& InSegmentPath, int32 InArrayElement = 0);
+	UE_API int32 GetOrAddRegisterOffset(int32 InRegisterIndex, const FString& InSegmentPath, int32 InArrayElement = 0);
 
 	// Adds a register path and returns its index
-	int32 GetOrAddRegisterOffset(int32 InRegisterIndex, UScriptStruct* InScriptStruct, const FString& InSegmentPath, int32 InInitialOffset = 0, int32 InElementSize = 0);
+	UE_API int32 GetOrAddRegisterOffset(int32 InRegisterIndex, UScriptStruct* InScriptStruct, const FString& InSegmentPath, int32 InInitialOffset = 0, int32 InElementSize = 0);
 
 	// Updates internal data for topological changes
-	void UpdateRegisters();
+	UE_API void UpdateRegisters();
 
 	// Allocates a new named register
-	int32 Allocate(const FName& InNewName, int32 InElementSize, int32 InElementCount, int32 InSliceCount, const uint8* InDataPtr = nullptr, bool bUpdateRegisters = true);
+	UE_API int32 Allocate(const FName& InNewName, int32 InElementSize, int32 InElementCount, int32 InSliceCount, const uint8* InDataPtr = nullptr, bool bUpdateRegisters = true);
 
 	// Allocates a new unnamed register
-	int32 Allocate(int32 InElementSize, int32 InElementCount, int32 InSliceCount, const uint8* InDataPtr = nullptr, bool bUpdateRegisters = true);
+	UE_API int32 Allocate(int32 InElementSize, int32 InElementCount, int32 InSliceCount, const uint8* InDataPtr = nullptr, bool bUpdateRegisters = true);
 
 	// Performs optional construction of data within a struct register
-	bool Construct(int32 InRegisterIndex, int32 InElementIndex = INDEX_NONE, int32 InSliceIndex = 0);
+	UE_API bool Construct(int32 InRegisterIndex, int32 InElementIndex = INDEX_NONE, int32 InSliceIndex = 0);
 
 	// Performs optional destruction of data within a struct register
-	bool Destroy(int32 InRegisterIndex, int32 InElementIndex = INDEX_NONE, int32 InSliceIndex = 0);
+	UE_API bool Destroy(int32 InRegisterIndex, int32 InElementIndex = INDEX_NONE, int32 InSliceIndex = 0);
 
 	// Ensures to add a script struct to the internal map if needed
-	int32 FindOrAddScriptStruct(UScriptStruct* InScriptStruct);
+	UE_API int32 FindOrAddScriptStruct(UScriptStruct* InScriptStruct);
 	
 	UPROPERTY()
 	bool bUseNameMap;
@@ -593,3 +595,5 @@ public:
 	bool bEncounteredErrorDuringLoad;
 
 };
+
+#undef UE_API

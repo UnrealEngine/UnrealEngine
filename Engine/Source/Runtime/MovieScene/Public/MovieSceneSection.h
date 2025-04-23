@@ -684,7 +684,7 @@ public:
 	MOVIESCENE_API virtual UObject* GetImplicitObjectOwner();
 
 	/** Get the object associated with this section */
-	MOVIESCENE_API virtual UObject* GetSourceObject() const { return nullptr; }
+	virtual UObject* GetSourceObject() const { return nullptr; }
 
 	void OnAddedToTrack(UMovieSceneTrack* Track);
 	void OnRemovedFromTrack();

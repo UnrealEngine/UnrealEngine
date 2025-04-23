@@ -6,14 +6,16 @@
 #include "ControlRigDefines.h" 
 #include "RigUnit_Collection.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta = (Abstract, NodeColor = "0.4627450108528137 1.0 0.3294120132923126", Category = "Items"))
-struct CONTROLRIG_API FRigUnit_CollectionBase : public FRigUnit
+struct FRigUnit_CollectionBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta = (Abstract, NodeColor = "0.4627450108528137 1.0 0.3294120132923126", Category = "Items"))
-struct CONTROLRIG_API FRigUnit_CollectionBaseMutable : public FRigUnitMutable
+struct FRigUnit_CollectionBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -23,7 +25,7 @@ struct CONTROLRIG_API FRigUnit_CollectionBaseMutable : public FRigUnitMutable
  * Chains can refer to bone chains or chains within a control hierarchy.
  */
 USTRUCT(meta=(DisplayName="Item Chain", Keywords="Bone,Joint,Collection", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionChain : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionChain : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -34,7 +36,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChain : public FRigUnit_CollectionBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey FirstItem;
@@ -49,7 +51,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChain : public FRigUnit_CollectionBase
 	FRigElementKeyCollection Collection;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -57,7 +59,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChain : public FRigUnit_CollectionBase
 * Chains can refer to bone chains or chains within a control hierarchy.
 */
 USTRUCT(meta=(DisplayName="Item Chain", Keywords="Bone,Joint,Collection", Varying, Deprecated = "5.4"))
-struct CONTROLRIG_API FRigUnit_CollectionChainArray : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionChainArray : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -68,7 +70,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChainArray : public FRigUnit_Collection
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey FirstItem;
@@ -83,7 +85,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChainArray : public FRigUnit_Collection
 	TArray<FRigElementKey> Items;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -91,7 +93,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChainArray : public FRigUnit_Collection
  * The name search is case sensitive.
  */
 USTRUCT(meta = (DisplayName = "Item Name Search", Keywords = "Bone,Joint,Collection,Filter", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionNameSearch : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionNameSearch : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -102,7 +104,7 @@ struct CONTROLRIG_API FRigUnit_CollectionNameSearch : public FRigUnit_Collection
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName PartialName;
@@ -114,7 +116,7 @@ struct CONTROLRIG_API FRigUnit_CollectionNameSearch : public FRigUnit_Collection
 	FRigElementKeyCollection Collection;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -122,7 +124,7 @@ struct CONTROLRIG_API FRigUnit_CollectionNameSearch : public FRigUnit_Collection
 * The name search is case sensitive.
 */
 USTRUCT(meta = (DisplayName = "Item Name Search", Keywords = "Bone,Joint,Collection,Filter", Varying))
-struct CONTROLRIG_API FRigUnit_CollectionNameSearchArray : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionNameSearchArray : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -133,7 +135,7 @@ struct CONTROLRIG_API FRigUnit_CollectionNameSearchArray : public FRigUnit_Colle
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName PartialName;
@@ -150,7 +152,7 @@ struct CONTROLRIG_API FRigUnit_CollectionNameSearchArray : public FRigUnit_Colle
  * of a provided parent item. Returns an empty collection for an invalid parent item.
  */
 USTRUCT(meta = (DisplayName = "Get Children", Keywords = "Bone,Joint,Collection,Filter,Parent", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionChildren : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionChildren : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -163,7 +165,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChildren : public FRigUnit_CollectionBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
@@ -181,7 +183,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChildren : public FRigUnit_CollectionBa
 	FRigElementKeyCollection Collection;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -189,7 +191,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChildren : public FRigUnit_CollectionBa
 * of a provided parent item. Returns an empty array for an invalid parent item.
 */
 USTRUCT(meta = (DisplayName = "Get Children", Category = "Hierarchy", Keywords = "Bone,Joint,Collection,Filter,Parent", Varying))
-struct CONTROLRIG_API FRigUnit_CollectionChildrenArray : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionChildrenArray : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -203,7 +205,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChildrenArray : public FRigUnit_Collect
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
@@ -230,7 +232,7 @@ struct CONTROLRIG_API FRigUnit_CollectionChildrenArray : public FRigUnit_Collect
 * Creates an item array for all elements given the filter.
 */
 USTRUCT(meta = (DisplayName = "Get All", Category = "Hierarchy", Keywords = "Bone,Joint,Collection,Filter,Parent", Varying))
-struct CONTROLRIG_API FRigUnit_CollectionGetAll : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionGetAll : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -240,7 +242,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetAll : public FRigUnit_CollectionBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
@@ -253,7 +255,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetAll : public FRigUnit_CollectionBase
  * Replaces all names within the collection
  */
 USTRUCT(meta = (DisplayName = "Replace Items", Keywords = "Replace,Find,Collection", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionReplaceItems : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionReplaceItems : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -265,7 +267,7 @@ struct CONTROLRIG_API FRigUnit_CollectionReplaceItems : public FRigUnit_Collecti
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Items;
@@ -286,14 +288,14 @@ struct CONTROLRIG_API FRigUnit_CollectionReplaceItems : public FRigUnit_Collecti
 	FRigElementKeyCollection Collection;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
 * Replaces all names within the item array
 */
 USTRUCT(meta = (DisplayName = "Replace Items", Keywords = "Replace,Find,Collection", Varying))
-struct CONTROLRIG_API FRigUnit_CollectionReplaceItemsArray : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionReplaceItemsArray : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -305,7 +307,7 @@ struct CONTROLRIG_API FRigUnit_CollectionReplaceItemsArray : public FRigUnit_Col
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> Items;
@@ -330,7 +332,7 @@ struct CONTROLRIG_API FRigUnit_CollectionReplaceItemsArray : public FRigUnit_Col
  * Returns a collection provided a specific array of items.
  */
 USTRUCT(meta = (DisplayName = "Collection from Items", Category = "Items|Collections", Keywords = "Collection,Array", Varying))
-struct CONTROLRIG_API FRigUnit_CollectionItems : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionItems : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -341,7 +343,7 @@ struct CONTROLRIG_API FRigUnit_CollectionItems : public FRigUnit_CollectionBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	TArray<FRigElementKey> Items;
@@ -357,7 +359,7 @@ struct CONTROLRIG_API FRigUnit_CollectionItems : public FRigUnit_CollectionBase
 * Returns an array of items provided a collection
 */
 USTRUCT(meta = (DisplayName = "Get Items from Collection", Category = "Items|Collections", Keywords = "Collection,Array", Varying))
-struct CONTROLRIG_API FRigUnit_CollectionGetItems : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionGetItems : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -366,7 +368,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetItems : public FRigUnit_CollectionBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
@@ -382,7 +384,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetItems : public FRigUnit_CollectionBa
  * c) If an item has a parent that's not part of the collection, but a grand parent is we'll use that index instead.
  */
 USTRUCT(meta = (DisplayName = "Get Parent Indices", Keywords = "Collection,Array", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionGetParentIndices : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionGetParentIndices : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -391,7 +393,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetParentIndices : public FRigUnit_Coll
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
@@ -400,7 +402,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetParentIndices : public FRigUnit_Coll
 	TArray<int32> ParentIndices;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -410,7 +412,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetParentIndices : public FRigUnit_Coll
 * c) If an item has a parent that's not part of the collection, but a grand parent is we'll use that index instead.
 */
 USTRUCT(meta = (DisplayName = "Get Parent Indices", Keywords = "Collection,Array", Varying))
-struct CONTROLRIG_API FRigUnit_CollectionGetParentIndicesItemArray : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionGetParentIndicesItemArray : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -419,7 +421,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetParentIndicesItemArray : public FRig
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> Items;
@@ -433,7 +435,7 @@ struct CONTROLRIG_API FRigUnit_CollectionGetParentIndicesItemArray : public FRig
  * (the combination of all items from both A and B).
  */
 USTRUCT(meta = (DisplayName = "Union", Keywords = "Combine,Add,Merge,Collection,Hierarchy", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionUnion : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionUnion : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -443,7 +445,7 @@ struct CONTROLRIG_API FRigUnit_CollectionUnion : public FRigUnit_CollectionBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection A;
@@ -458,7 +460,7 @@ struct CONTROLRIG_API FRigUnit_CollectionUnion : public FRigUnit_CollectionBase
 	FRigElementKeyCollection Collection;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -466,7 +468,7 @@ struct CONTROLRIG_API FRigUnit_CollectionUnion : public FRigUnit_CollectionBase
  * (the items present in both A and B).
  */
 USTRUCT(meta = (DisplayName = "Intersection", Keywords = "Combine,Merge,Collection,Hierarchy", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionIntersection : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionIntersection : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -475,7 +477,7 @@ struct CONTROLRIG_API FRigUnit_CollectionIntersection : public FRigUnit_Collecti
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection A;
@@ -487,7 +489,7 @@ struct CONTROLRIG_API FRigUnit_CollectionIntersection : public FRigUnit_Collecti
 	FRigElementKeyCollection Collection;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -495,7 +497,7 @@ struct CONTROLRIG_API FRigUnit_CollectionIntersection : public FRigUnit_Collecti
  * (the items present in A but not in B).
  */
 USTRUCT(meta = (DisplayName = "Difference", Keywords = "Collection,Exclude,Subtract", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionDifference : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionDifference : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -504,7 +506,7 @@ struct CONTROLRIG_API FRigUnit_CollectionDifference : public FRigUnit_Collection
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection A;
@@ -516,14 +518,14 @@ struct CONTROLRIG_API FRigUnit_CollectionDifference : public FRigUnit_Collection
 	FRigElementKeyCollection Collection;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns the collection in reverse order
  */
 USTRUCT(meta = (DisplayName = "Reverse", Keywords = "Direction,Order,Reverse", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionReverse : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionReverse : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -532,7 +534,7 @@ struct CONTROLRIG_API FRigUnit_CollectionReverse : public FRigUnit_CollectionBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
@@ -541,14 +543,14 @@ struct CONTROLRIG_API FRigUnit_CollectionReverse : public FRigUnit_CollectionBas
 	FRigElementKeyCollection Reversed;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns the number of elements in a collection
  */
 USTRUCT(meta = (DisplayName = "Count", Keywords = "Collection,Array,Count,Num,Length,Size", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionCount : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionCount : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -559,7 +561,7 @@ struct CONTROLRIG_API FRigUnit_CollectionCount : public FRigUnit_CollectionBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
@@ -568,14 +570,14 @@ struct CONTROLRIG_API FRigUnit_CollectionCount : public FRigUnit_CollectionBase
 	int32 Count;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns a single item within a collection by index
  */
 USTRUCT(meta = (DisplayName = "Item At Index", Keywords = "Item,GetIndex,AtIndex,At,ForIndex,[]", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionItemAtIndex : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionItemAtIndex : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -587,7 +589,7 @@ struct CONTROLRIG_API FRigUnit_CollectionItemAtIndex : public FRigUnit_Collectio
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
@@ -599,14 +601,14 @@ struct CONTROLRIG_API FRigUnit_CollectionItemAtIndex : public FRigUnit_Collectio
 	FRigElementKey Item;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Given a collection of items, execute iteratively across all items in a given collection
  */
 USTRUCT(meta=(DisplayName="For Each Item", Keywords="Collection,Loop,Iterate", Icon="EditorStyle|GraphEditor.Macro.ForEach_16x", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionLoop : public FRigUnit_CollectionBaseMutable
+struct FRigUnit_CollectionLoop : public FRigUnit_CollectionBaseMutable
 {
 	GENERATED_BODY()
 
@@ -628,7 +630,7 @@ struct CONTROLRIG_API FRigUnit_CollectionLoop : public FRigUnit_CollectionBaseMu
 	virtual int32 GetNumSlices() const override { return Count; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Singleton))
 	FName BlockToRun;
@@ -657,14 +659,14 @@ struct CONTROLRIG_API FRigUnit_CollectionLoop : public FRigUnit_CollectionBaseMu
 	FControlRigExecuteContext Completed;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
 * Adds an element to an existing collection
 */
 USTRUCT(meta = (DisplayName = "Add Item", Keywords = "Item,Add,Push,Insert", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CollectionAddItem : public FRigUnit_CollectionBase
+struct FRigUnit_CollectionAddItem : public FRigUnit_CollectionBase
 {
 	GENERATED_BODY()
 
@@ -675,7 +677,7 @@ struct CONTROLRIG_API FRigUnit_CollectionAddItem : public FRigUnit_CollectionBas
 	}
 
 	RIGVM_METHOD()
-    virtual void Execute() override;
+    UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKeyCollection Collection;
@@ -687,5 +689,7 @@ struct CONTROLRIG_API FRigUnit_CollectionAddItem : public FRigUnit_CollectionBas
 	FRigElementKeyCollection Result;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

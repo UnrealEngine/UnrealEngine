@@ -6,8 +6,8 @@
 #include "CableActor.generated.h"
 
 /** An actor that renders a simulated cable */
-UCLASS(hidecategories=(Input,Replication), showcategories=("Input|MouseInput", "Input|TouchInput"))
-class CABLECOMPONENT_API ACableActor : public AActor
+UCLASS(MinimalAPI, hidecategories=(Input,Replication), showcategories=("Input|MouseInput", "Input|TouchInput"))
+class ACableActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 

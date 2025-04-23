@@ -8,6 +8,8 @@
 
 #include "OptimusNode_ComputeKernelFunction.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 
 UCLASS()
 class UOptimusNode_ComputeKernelFunctionGeneratorClass :
@@ -55,32 +57,34 @@ public:
 /**
  * 
  */
-UCLASS(Hidden)
-class OPTIMUSCORE_API UOptimusNode_ComputeKernelFunction :
+UCLASS(MinimalAPI, Hidden)
+class UOptimusNode_ComputeKernelFunction :
 	public UOptimusNode_ComputeKernelBase
 {
 	GENERATED_BODY()
 
 public:
-	UOptimusNode_ComputeKernelFunction();
+	UE_API UOptimusNode_ComputeKernelFunction();
 
 	// UOptimusNode overrides
-	FText GetDisplayName() const override;
-	FName GetNodeCategory() const override; 
+	UE_API FText GetDisplayName() const override;
+	UE_API FName GetNodeCategory() const override; 
 
 	// UOptimusNode_ComputeKernelBase overrides
-	FString GetKernelHlslName() const override;
-	FIntVector GetGroupSize() const override;
-	FString GetKernelSourceText(bool bInIsUnifiedDispatch) const override;
+	UE_API FString GetKernelHlslName() const override;
+	UE_API FIntVector GetGroupSize() const override;
+	UE_API FString GetKernelSourceText(bool bInIsUnifiedDispatch) const override;
 
-	void ConstructNode() override;
+	UE_API void ConstructNode() override;
 	
 	// IOptimusComputeKernelProvider
-	FOptimusExecutionDomain GetExecutionDomain() const override;
+	UE_API FOptimusExecutionDomain GetExecutionDomain() const override;
 	const UOptimusNodePin* GetPrimaryGroupPin() const override { return {}; }
 	UComputeDataInterface* MakeKernelDataInterface(UObject* InOuter) const override { return nullptr; };
 	bool DoesOutputPinSupportAtomic(const UOptimusNodePin* InPin) const override {return false;};
 	bool DoesOutputPinSupportRead(const UOptimusNodePin* InPin) const override {return false;};
 private:
-	UOptimusNode_ComputeKernelFunctionGeneratorClass *GetGeneratorClass() const;
+	UE_API UOptimusNode_ComputeKernelFunctionGeneratorClass *GetGeneratorClass() const;
 };
+
+#undef UE_API

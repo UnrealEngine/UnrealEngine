@@ -5,6 +5,8 @@
 #include "GeometryCollection/GeometryCollection.h"
 #include "DynamicMesh/DynamicMesh3.h"
 
+#define UE_API PLANARCUT_API
+
 class FVoronoiDiagram;
 namespace GeometryCollection::Facades { class FCollectionMeshFacade; }
 struct FMeshDescription;
@@ -34,7 +36,7 @@ private:
 	static constexpr double RandomOffsetScale = 100.0;
 };
 
-struct PLANARCUT_API FNoiseSettings
+struct FNoiseSettings
 {
 	float Amplitude = 2;
 	float Frequency = .1;
@@ -67,7 +69,7 @@ struct PLANARCUT_API FNoiseSettings
 };
 
 // auxiliary structure for FPlanarCells to carry material info
-struct PLANARCUT_API FInternalSurfaceMaterials
+struct FInternalSurfaceMaterials
 {
 	int32 GlobalMaterialID = 0;
 	bool bGlobalVisibility = true;
@@ -81,23 +83,23 @@ struct PLANARCUT_API FInternalSurfaceMaterials
 	 * @param Collection	Reference collection to use for setting UV scale
 	 * @param GeometryIdx	Reference geometry inside collection; if -1, use all geometries in collection
 	 */
-	void SetUVScaleFromCollection(const GeometryCollection::Facades::FCollectionMeshFacade& CollectionMesh, int32 GeometryIdx = -1);
+	UE_API void SetUVScaleFromCollection(const GeometryCollection::Facades::FCollectionMeshFacade& CollectionMesh, int32 GeometryIdx = -1);
 
 	
-	int32 GetDefaultMaterialIDForGeometry(const FGeometryCollection& Collection, int32 GeometryIdx = -1) const;
+	UE_API int32 GetDefaultMaterialIDForGeometry(const FGeometryCollection& Collection, int32 GeometryIdx = -1) const;
 };
 
 // Stores planar facets that divide space into cells
-struct PLANARCUT_API FPlanarCells
+struct FPlanarCells
 {
 	FPlanarCells()
 	{
 	}
-	FPlanarCells(const FPlane& Plane);
-	FPlanarCells(const TArrayView<const FVector> Sites, FVoronoiDiagram &Voronoi);
-	FPlanarCells(const TArrayView<const FBox> Boxes, bool bResolveAdjacencies = false);
-	FPlanarCells(const FBox &Region, const FIntVector& CubesPerAxis);
-	FPlanarCells(const FBox &Region, const TArrayView<const FColor> Image, int32 Width, int32 Height);
+	UE_API FPlanarCells(const FPlane& Plane);
+	UE_API FPlanarCells(const TArrayView<const FVector> Sites, FVoronoiDiagram &Voronoi);
+	UE_API FPlanarCells(const TArrayView<const FBox> Boxes, bool bResolveAdjacencies = false);
+	UE_API FPlanarCells(const FBox &Region, const FIntVector& CubesPerAxis);
+	UE_API FPlanarCells(const FBox &Region, const TArrayView<const FColor> Image, int32 Width, int32 Height);
 
 	int32 NumCells;
 	bool AssumeConvexCells = false; // enables optimizations in this common case (can create incorrect geometry if set to true when cells are not actually convex)
@@ -110,7 +112,7 @@ struct PLANARCUT_API FPlanarCells
 	FInternalSurfaceMaterials InternalSurfaceMaterials;
 
 	// Discards cells from the diagram, used to support visualization of a subset of cells
-	void DiscardCells(TFunctionRef<bool(int32)> KeepFunc, bool bKeepNeighbors);
+	UE_API void DiscardCells(TFunctionRef<bool(int32)> KeepFunc, bool bKeepNeighbors);
 
 	/**
 	 * @return true if this is a single, unbounded cutting plane
@@ -599,3 +601,5 @@ void PLANARCUT_API ConvertGeometryCollectionToDynamicMesh(
 	bool bAllowInvisible = false,
 	bool bSetPolygroupPerBone = true
 );
+
+#undef UE_API

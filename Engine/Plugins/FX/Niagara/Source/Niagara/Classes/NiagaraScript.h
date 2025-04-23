@@ -796,7 +796,7 @@ public:
 	TArray<FParameterDefinitionsSubscription> ParameterDefinitionsSubscriptions;
 	NIAGARA_API TArray<ENiagaraScriptUsage> GetSupportedUsageContexts() const;
 	
-	NIAGARA_API class UNiagaraScriptSourceBase* GetSource() { return Source; }
+	class UNiagaraScriptSourceBase* GetSource() { return Source; }
 
 	UPROPERTY()
 	TArray<FNiagaraStackSection> InputSections_DEPRECATED;

@@ -5,40 +5,42 @@
 #include "Builders/GLTFFileBuilder.h"
 #include "Json/GLTFJsonRoot.h"
 
-class GLTFEXPORTER_API FGLTFJsonBuilder : public FGLTFFileBuilder
+#define UE_API GLTFEXPORTER_API
+
+class FGLTFJsonBuilder : public FGLTFFileBuilder
 {
 public:
 
 	FGLTFJsonScene*& DefaultScene;
 
-	FGLTFJsonBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions = nullptr);
+	UE_API FGLTFJsonBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions = nullptr);
 
-	void AddExtension(EGLTFJsonExtension Extension, bool bIsRequired = false);
+	UE_API void AddExtension(EGLTFJsonExtension Extension, bool bIsRequired = false);
 
-	FGLTFJsonAccessor* AddAccessor();
-	FGLTFJsonAnimation* AddAnimation();
-	FGLTFJsonBuffer* AddBuffer();
-	FGLTFJsonBufferView* AddBufferView();
-	FGLTFJsonCamera* AddCamera();
-	FGLTFJsonImage* AddImage();
-	FGLTFJsonMaterial* AddMaterial();
-	FGLTFJsonMesh* AddMesh();
-	FGLTFJsonNode* AddNode();
-	FGLTFJsonSampler* AddSampler();
-	FGLTFJsonScene* AddScene();
-	FGLTFJsonSkin* AddSkin();
-	FGLTFJsonTexture* AddTexture();
-	FGLTFJsonLight* AddLight();
-	FGLTFJsonLightMap* AddLightMap();
-	FGLTFJsonLightIES* AddLightIES();
-	FGLTFJsonLightIESInstance* AddLightIESInstance();
-	FGLTFJsonMaterialVariant* AddMaterialVariant();
+	UE_API FGLTFJsonAccessor* AddAccessor();
+	UE_API FGLTFJsonAnimation* AddAnimation();
+	UE_API FGLTFJsonBuffer* AddBuffer();
+	UE_API FGLTFJsonBufferView* AddBufferView();
+	UE_API FGLTFJsonCamera* AddCamera();
+	UE_API FGLTFJsonImage* AddImage();
+	UE_API FGLTFJsonMaterial* AddMaterial();
+	UE_API FGLTFJsonMesh* AddMesh();
+	UE_API FGLTFJsonNode* AddNode();
+	UE_API FGLTFJsonSampler* AddSampler();
+	UE_API FGLTFJsonScene* AddScene();
+	UE_API FGLTFJsonSkin* AddSkin();
+	UE_API FGLTFJsonTexture* AddTexture();
+	UE_API FGLTFJsonLight* AddLight();
+	UE_API FGLTFJsonLightMap* AddLightMap();
+	UE_API FGLTFJsonLightIES* AddLightIES();
+	UE_API FGLTFJsonLightIESInstance* AddLightIESInstance();
+	UE_API FGLTFJsonMaterialVariant* AddMaterialVariant();
 
-	const FGLTFJsonRoot& GetRoot() const;
+	UE_API const FGLTFJsonRoot& GetRoot() const;
 
 protected:
 
-	bool WriteJsonArchive(FArchive& Archive);
+	UE_API bool WriteJsonArchive(FArchive& Archive);
 
 private:
 
@@ -49,3 +51,5 @@ private:
 
 	void ValidateAndFixGLTFJson();
 };
+
+#undef UE_API

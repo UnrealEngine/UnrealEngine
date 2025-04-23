@@ -5,6 +5,8 @@
 #include "Units/Highlevel/RigUnit_HighlevelBase.h"
 #include "RigUnit_SphericalPoseReader.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 struct FEllipseQuery
 {
@@ -15,7 +17,7 @@ struct FEllipseQuery
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRegionScaleFactors
+struct FRegionScaleFactors
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ struct CONTROLRIG_API FRegionScaleFactors
 };
 
 USTRUCT()
-struct CONTROLRIG_API FSphericalRegion
+struct FSphericalRegion
 {
 	GENERATED_BODY()
 
@@ -67,7 +69,7 @@ struct CONTROLRIG_API FSphericalRegion
 };
 
 USTRUCT()
-struct CONTROLRIG_API FSphericalPoseReaderDebugSettings
+struct FSphericalPoseReaderDebugSettings
 {
 	GENERATED_BODY()
 
@@ -276,7 +278,7 @@ struct CONTROLRIG_API FSphericalPoseReaderDebugSettings
  * Outputs a float value between 0-1 based off of the driver item's rotation in a specified region.
  */
 USTRUCT(meta=(DisplayName="Spherical Pose Reader", Category="Hierarchy", Keywords="Pose Reader, SPR"))
-struct CONTROLRIG_API FRigUnit_SphericalPoseReader: public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_SphericalPoseReader: public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -306,9 +308,9 @@ struct CONTROLRIG_API FRigUnit_SphericalPoseReader: public FRigUnit_HighlevelBas
 	}
 	
 	RIGVM_METHOD()
-    virtual void Execute() override;
+    UE_API virtual void Execute() override;
 
-	static void RemapAndConvertInputs(
+	static UE_API void RemapAndConvertInputs(
 		FSphericalRegion& InnerRegion,
 		FSphericalRegion& OuterRegion,
 		const float ActiveRegionSize,
@@ -317,22 +319,22 @@ struct CONTROLRIG_API FRigUnit_SphericalPoseReader: public FRigUnit_HighlevelBas
 		const FRegionScaleFactors& FalloffRegionScaleFactors,
 		const bool FlipWidth,
 		const bool FlipHeight);
-	static void EvaluateInterpolation(FRigUnit_SphericalPoseReader& Node, const FTransform& DriverTransform);
+	static UE_API void EvaluateInterpolation(FRigUnit_SphericalPoseReader& Node, const FTransform& DriverTransform);
 	
-	static void DrawDebug(FRigUnit_SphericalPoseReader& PoseReader);
+	static UE_API void DrawDebug(FRigUnit_SphericalPoseReader& PoseReader);
 
-	static float CalcOutputParam(
+	static UE_API float CalcOutputParam(
 		const FEllipseQuery& InnerEllipseResults,
 		const FEllipseQuery& OuterEllipseResults);
 	
-	static void DistanceToEllipse(
+	static UE_API void DistanceToEllipse(
 		const float InX,
 		const float InY,
 		const float SizeX,
 		const float SizeY,
 		FEllipseQuery& OutEllipseQuery);
 	
-	static float RemapRange(
+	static UE_API float RemapRange(
 		const float T,
 		const float AStart,
 		const float AEnd,
@@ -407,3 +409,5 @@ struct CONTROLRIG_API FRigUnit_SphericalPoseReader: public FRigUnit_HighlevelBas
 	UPROPERTY()
 	bool bCachedInitTransforms;
 };
+
+#undef UE_API

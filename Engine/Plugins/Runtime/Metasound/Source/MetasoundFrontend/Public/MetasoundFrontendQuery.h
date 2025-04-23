@@ -13,6 +13,8 @@
 
 #include "MetasoundFrontendQuery.generated.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 /** MetaSound Frontend Query
  *
@@ -60,7 +62,7 @@ struct FAssetData;
 // tag data, allowing editor scripts and code to query MetaSounds without loading
 // them in entirety.
 USTRUCT(BlueprintType)
-struct METASOUNDFRONTEND_API FMetaSoundClassVertexInfo
+struct FMetaSoundClassVertexInfo
 {
 	GENERATED_BODY()
 
@@ -78,12 +80,12 @@ struct METASOUNDFRONTEND_API FMetaSoundClassVertexInfo
 // tag data, allowing editor scripts and code to search and display MetaSounds
 // without loading in asset selection contexts without loading them in entirety.
 USTRUCT(BlueprintType)
-struct METASOUNDFRONTEND_API FMetaSoundClassSearchInfo
+struct FMetaSoundClassSearchInfo
 {
 	GENERATED_BODY()
 
 	FMetaSoundClassSearchInfo() = default;
-	FMetaSoundClassSearchInfo(const FMetasoundFrontendClassMetadata& InClassMetadata);
+	UE_API FMetaSoundClassSearchInfo(const FMetasoundFrontendClassMetadata& InClassMetadata);
 
 	// Human readable DisplayName of Class (optional, overrides the
 	// package name in the editor if specified by MetaSound Asset Author).
@@ -104,7 +106,7 @@ struct METASOUNDFRONTEND_API FMetaSoundClassSearchInfo
 // allowing editor scripts and code to query MetaSounds without loading them
 // in entirety.
 USTRUCT(BlueprintType)
-struct METASOUNDFRONTEND_API FMetaSoundClassVertexCollectionInfo
+struct FMetaSoundClassVertexCollectionInfo
 {
 	GENERATED_BODY()
 
@@ -116,15 +118,15 @@ struct METASOUNDFRONTEND_API FMetaSoundClassVertexCollectionInfo
 // allowing editor scripts and code to query MetaSounds without loading them
 // in entirety.
 USTRUCT(BlueprintType, DisplayName = "MetaSound Class Interface Info")
-struct METASOUNDFRONTEND_API FMetaSoundClassInterfaceInfo
+struct FMetaSoundClassInterfaceInfo
 {
 	GENERATED_BODY()
 
 	FMetaSoundClassInterfaceInfo() = default;
-	FMetaSoundClassInterfaceInfo(const IMetaSoundDocumentInterface& InDocInterface);
-	FMetaSoundClassInterfaceInfo(const FAssetData& InAssetData, bool& bOutIsValid);
+	UE_API FMetaSoundClassInterfaceInfo(const IMetaSoundDocumentInterface& InDocInterface);
+	UE_API FMetaSoundClassInterfaceInfo(const FAssetData& InAssetData, bool& bOutIsValid);
 
-	void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
+	UE_API void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
 
 	// Interfaces metadata associated with interfaces defined by this class.
 	UPROPERTY(BlueprintReadOnly, Category = ClassInfo)
@@ -157,23 +159,23 @@ namespace Metasound
 		// that may or may not be loaded and/or registered (ex. in editor, class info may be supplied by
 		// asset registry tags or class info could be provided by a cloud service, enabling class browsing
 		// without a local asset required to be loaded or registered with the node class registry).
-		struct METASOUNDFRONTEND_API FMetaSoundClassInfo
+		struct FMetaSoundClassInfo
 		{
-			FMetaSoundClassInfo();
-			FMetaSoundClassInfo(const FAssetData& InAssetData);
+			UE_API FMetaSoundClassInfo();
+			UE_API FMetaSoundClassInfo(const FAssetData& InAssetData);
 
 			virtual ~FMetaSoundClassInfo() = default;
 
 			// Exports class query info as tag data to the given RegistryContext
-			virtual void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
+			UE_API virtual void ExportToContext(FAssetRegistryTagsContext& OutContext) const;
 
 			// If asset is loaded, retrieves version number from loaded data. Otherwise, parses just the
 			// tag data necessary to get the given asset's version number. Does not attempt to load asset,
 			// and will fail if data is not found and asset isn't loaded.
-			static bool TryGetClassVersion(const FAssetData& InAssetData, FMetasoundFrontendVersionNumber& OutKey);
+			static UE_API bool TryGetClassVersion(const FAssetData& InAssetData, FMetasoundFrontendVersionNumber& OutKey);
 
 		protected:
-			virtual void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface);
+			UE_API virtual void InitFromDocument(const IMetaSoundDocumentInterface& InDocInterface);
 
 		public:
 			// ClassName of class
@@ -185,7 +187,7 @@ namespace Metasound
 #if WITH_EDITORONLY_DATA
 			FMetaSoundClassInterfaceInfo InterfaceInfo;
 
-			bool InheritsInterface(FName InterfaceName, const  FMetasoundFrontendVersionNumber& VersionNumber = { 0, 0 }) const;
+			UE_API bool InheritsInterface(FName InterfaceName, const  FMetasoundFrontendVersionNumber& VersionNumber = { 0, 0 }) const;
 #endif // WITH_EDITORONLY_DATA
 
 			// If true, class info is valid and accurately reflects
@@ -202,12 +204,12 @@ namespace Metasound
 	/** FFrontendQueryKey allows entries to be partitioned by their key. A key
 	 * can be created by default constructor, int32, FString or FName.
 	 */
-	struct METASOUNDFRONTEND_API FFrontendQueryKey
+	struct FFrontendQueryKey
 	{
-		FFrontendQueryKey();
-		explicit FFrontendQueryKey(int32 InKey);
-		explicit FFrontendQueryKey(const FString& InKey);
-		explicit FFrontendQueryKey(const FName& InKey);
+		UE_API FFrontendQueryKey();
+		UE_API explicit FFrontendQueryKey(int32 InKey);
+		UE_API explicit FFrontendQueryKey(const FString& InKey);
+		UE_API explicit FFrontendQueryKey(const FName& InKey);
 
 		FFrontendQueryKey(const FFrontendQueryKey&) = default;
 		FFrontendQueryKey& operator=(const FFrontendQueryKey&) = default;
@@ -219,7 +221,7 @@ namespace Metasound
 		friend bool operator<(const FFrontendQueryKey& InLHS, const FFrontendQueryKey& InRHS);
 		friend uint32 GetTypeHash(const FFrontendQueryKey& InKey);
 		
-		bool IsNull() const;
+		UE_API bool IsNull() const;
 
 	private:
 		struct FNull{};
@@ -234,7 +236,7 @@ namespace Metasound
 
 	/** FFrontendQueryEntry represents one value in the query. It contains an ID,
 	 * value and score.  */
-	struct METASOUNDFRONTEND_API FFrontendQueryEntry
+	struct FFrontendQueryEntry
 	{
 		using FValue = FFrontendQueryValue;
 
@@ -335,7 +337,7 @@ namespace Metasound
 	/** FFrontendQueryStep wraps all the support IFrontenQueryStep interfaces 
 	 * and supplies unified `ExecuteStep(...)` member function.
 	 */
-	class METASOUNDFRONTEND_API FFrontendQueryStep
+	class FFrontendQueryStep
 	{
 		FFrontendQueryStep() = delete;
 
@@ -392,33 +394,33 @@ namespace Metasound
 		using FLimitFunction = TFunction<int32 ()>;
 
 		/** Create query step using TFunction or lambda. */
-		FFrontendQueryStep(FStreamFunction&& InFunc);
-		FFrontendQueryStep(FTransformFunction&& InFunc);
-		FFrontendQueryStep(FMapFunction&& InFunc);
-		FFrontendQueryStep(FMultiMapFunction&& InFunc);
-		FFrontendQueryStep(FReduceFunction&& InFunc);
-		FFrontendQueryStep(FFilterFunction&& InFilt);
-		FFrontendQueryStep(FScoreFunction&& InScore);
-		FFrontendQueryStep(FSortFunction&& InSort);
-		FFrontendQueryStep(FLimitFunction&& InLimit);
+		UE_API FFrontendQueryStep(FStreamFunction&& InFunc);
+		UE_API FFrontendQueryStep(FTransformFunction&& InFunc);
+		UE_API FFrontendQueryStep(FMapFunction&& InFunc);
+		UE_API FFrontendQueryStep(FMultiMapFunction&& InFunc);
+		UE_API FFrontendQueryStep(FReduceFunction&& InFunc);
+		UE_API FFrontendQueryStep(FFilterFunction&& InFilt);
+		UE_API FFrontendQueryStep(FScoreFunction&& InScore);
+		UE_API FFrontendQueryStep(FSortFunction&& InSort);
+		UE_API FFrontendQueryStep(FLimitFunction&& InLimit);
 
 		/** Create a query step using a IFrontedQueryStep */
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryStreamStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryTransformStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryMapStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryMultiMapStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryReduceStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryFilterStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryScoreStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQuerySortStep>&& InStep);
-		FFrontendQueryStep(TUniquePtr<IFrontendQueryLimitStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryStreamStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryTransformStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryMapStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryMultiMapStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryReduceStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryFilterStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryScoreStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQuerySortStep>&& InStep);
+		UE_API FFrontendQueryStep(TUniquePtr<IFrontendQueryLimitStep>&& InStep);
 
 
 		// Merge an incremental result with the prior result from this step.
-		void Merge(FIncremental& InIncremental, FFrontendQuerySelection& InOutSelection) const;
+		UE_API void Merge(FIncremental& InIncremental, FFrontendQuerySelection& InOutSelection) const;
 
 		// Execute step. Assume not other prior results exist.
-		void Execute(TSet<FFrontendQueryKey>& InOutUpdatedKeys, FFrontendQuerySelection& InOutResult) const;
+		UE_API void Execute(TSet<FFrontendQueryKey>& InOutUpdatedKeys, FFrontendQuerySelection& InOutResult) const;
 
 		// Returns true if a steps result is conditioned on the composition of a partition.
 		//
@@ -426,21 +428,21 @@ namespace Metasound
 		// (Reduce, Limit, Sort) are specifically dependent upon the composition
 		// of the Partition. They require special handling during incremental
 		// updates.
-		bool IsDependentOnPartitionComposition() const;
+		UE_API bool IsDependentOnPartitionComposition() const;
 
 		// Return true if the step can be used to process downstream removals.
-		bool CanProcessRemovals() const;
+		UE_API bool CanProcessRemovals() const;
 
 		// Return true if the step can produce new entries. This information
 		// is used to early-out on queries with no new entries. 
-		bool CanProduceEntries() const;
+		UE_API bool CanProduceEntries() const;
 
 	private:
 		TUniquePtr<IStepExecuter> StepExecuter;
 	};
 
 	/** FFrontendQuery contains a set of query steps which produce a FFrontendQuerySelectionView */
-	class METASOUNDFRONTEND_API FFrontendQuery
+	class FFrontendQuery
 	{
 	public:
 
@@ -453,7 +455,7 @@ namespace Metasound
 		using FSortFunction = FFrontendQueryStep::FSortFunction;
 		using FLimitFunction = FFrontendQueryStep::FLimitFunction;
 
-		FFrontendQuery();
+		UE_API FFrontendQuery();
 		FFrontendQuery(FFrontendQuery&&) = default;
 		FFrontendQuery& operator=(FFrontendQuery&&) = default;
 
@@ -474,30 +476,30 @@ namespace Metasound
 			return AddStep(MakeUnique<FFrontendQueryStep>(MoveTemp(InFunc)));
 		}
 
-		FFrontendQuery& AddStreamLambdaStep(FStreamFunction&& InFunc);
-		FFrontendQuery& AddTransformLambdaStep(FTransformFunction&& InFunc);
-		FFrontendQuery& AddMapLambdaStep(FMapFunction&& InFunc);
-		FFrontendQuery& AddReduceLambdaStep(FReduceFunction&& InFunc);
-		FFrontendQuery& AddFilterLambdaStep(FFilterFunction&& InFunc);
-		FFrontendQuery& AddScoreLambdaStep(FScoreFunction&& InFunc);
-		FFrontendQuery& AddSortLambdaStep(FSortFunction&& InFunc);
-		FFrontendQuery& AddLimitLambdaStep(FLimitFunction&& InFunc);
+		UE_API FFrontendQuery& AddStreamLambdaStep(FStreamFunction&& InFunc);
+		UE_API FFrontendQuery& AddTransformLambdaStep(FTransformFunction&& InFunc);
+		UE_API FFrontendQuery& AddMapLambdaStep(FMapFunction&& InFunc);
+		UE_API FFrontendQuery& AddReduceLambdaStep(FReduceFunction&& InFunc);
+		UE_API FFrontendQuery& AddFilterLambdaStep(FFilterFunction&& InFunc);
+		UE_API FFrontendQuery& AddScoreLambdaStep(FScoreFunction&& InFunc);
+		UE_API FFrontendQuery& AddSortLambdaStep(FSortFunction&& InFunc);
+		UE_API FFrontendQuery& AddLimitLambdaStep(FLimitFunction&& InFunc);
 
 		/** Add a step to the query. */
-		FFrontendQuery& AddStep(TUniquePtr<FFrontendQueryStep>&& InStep);
+		UE_API FFrontendQuery& AddStep(TUniquePtr<FFrontendQueryStep>&& InStep);
 
 		/** Calls all steps in the query and returns the selection. */
-		const FFrontendQuerySelection& Update(TSet<FFrontendQueryKey>& OutUpdatedKeys);
-		const FFrontendQuerySelection& Update();
+		UE_API const FFrontendQuerySelection& Update(TSet<FFrontendQueryKey>& OutUpdatedKeys);
+		UE_API const FFrontendQuerySelection& Update();
 
 		/** Returns the current result. */
-		const FFrontendQuerySelection& GetSelection() const;
+		UE_API const FFrontendQuerySelection& GetSelection() const;
 
 	private:
 		using FIncremental = FFrontendQueryStep::FIncremental;
 
-		void UpdateInternal(TSet<FFrontendQueryKey>& OutUpdatedKeys);
-		void MergeInternal(FFrontendQueryStep& Step, FIncremental& InOutIncremental, FFrontendQuerySelection& InOutMergedSelection);
+		UE_API void UpdateInternal(TSet<FFrontendQueryKey>& OutUpdatedKeys);
+		UE_API void MergeInternal(FFrontendQueryStep& Step, FIncremental& InOutIncremental, FFrontendQuerySelection& InOutMergedSelection);
 
 		TSharedRef<FFrontendQuerySelection, ESPMode::ThreadSafe> Result;
 
@@ -509,9 +511,11 @@ namespace Metasound
 			bool bProcessRemovals = false;
 		};
 
-		void AppendPartitions(const TSet<FFrontendQueryKey>& InKeysToAppend, const FFrontendQuerySelection& InSelection, TSet<FFrontendQueryKey>& OutKeysModified, FFrontendQuerySelection& OutSelection) const;
+		UE_API void AppendPartitions(const TSet<FFrontendQueryKey>& InKeysToAppend, const FFrontendQuerySelection& InSelection, TSet<FFrontendQueryKey>& OutKeysModified, FFrontendQuerySelection& OutSelection) const;
 
 		TArray<FStepInfo> Steps;
 		int32 FinalEntryProducingStepIndex = INDEX_NONE;
 	};
 }
+
+#undef UE_API

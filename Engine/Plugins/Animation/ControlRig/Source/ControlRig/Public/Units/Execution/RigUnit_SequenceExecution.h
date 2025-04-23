@@ -6,16 +6,18 @@
 #include "ControlRigDefines.h"
 #include "RigUnit_SequenceExecution.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Allows for a single execution pulse to trigger a series of events in order.
  */
 USTRUCT(meta=(DisplayName="Sequence", Category="Execution", TitleColor="1 0 0", NodeColor="1 1 1", Icon="EditorStyle|GraphEditor.Sequence_16x", Deprecated="5.1.0"))
-struct CONTROLRIG_API FRigUnit_SequenceExecution : public FRigUnit
+struct FRigUnit_SequenceExecution : public FRigUnit
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The execution input
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Execute", Category = "SequenceExecution", meta = (Input))
@@ -38,6 +40,7 @@ struct CONTROLRIG_API FRigUnit_SequenceExecution : public FRigUnit
 	FControlRigExecuteContext D;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
+#undef UE_API

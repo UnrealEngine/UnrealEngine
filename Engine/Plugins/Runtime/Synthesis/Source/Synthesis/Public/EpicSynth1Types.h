@@ -142,7 +142,7 @@ enum class ESynth1PatchDestination : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSynth1PatchCable
+struct FSynth1PatchCable
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -156,7 +156,7 @@ struct SYNTHESIS_API FSynth1PatchCable
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FPatchId
+struct FPatchId
 {
 	GENERATED_USTRUCT_BODY()
 

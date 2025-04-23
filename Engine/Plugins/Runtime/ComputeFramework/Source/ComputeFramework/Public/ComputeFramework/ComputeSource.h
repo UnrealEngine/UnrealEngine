@@ -9,8 +9,8 @@
  * Class representing some source for inclusion in a UComputeKernel.
  * We derive from this for each authoring mechanism. (HLSL text, VPL graph, ML Meta Lang, etc.)
  */
-UCLASS(Abstract)
-class COMPUTEFRAMEWORK_API UComputeSource : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UComputeSource : public UObject
 {
 	GENERATED_BODY()
 

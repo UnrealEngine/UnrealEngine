@@ -7,6 +7,8 @@
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundDataTypeRegistrationMacro.h"
 
+#define UE_API METASOUNDSTANDARDNODES_API
+
 namespace Metasound
 {
 	/** FMultichannelAudioFormat
@@ -18,17 +20,17 @@ namespace Metasound
 	 * of the FMultichannelAudioFormat. All audio buffers within a FMultichannelAudioFormat object must contain the 
 	 * same number of audio frames.
 	 */
-	class METASOUNDSTANDARDNODES_API FMultichannelAudioFormat : public IAudioDataType
+	class FMultichannelAudioFormat : public IAudioDataType
 	{
 		public:
-			FMultichannelAudioFormat();
+			UE_API FMultichannelAudioFormat();
 
 			/** FMultichannelAudioFormat Constructor.
 			 *
 			 * @param InNumFrames - The number of frames per an audio buffer.
 			 * @param InNumChannels - The number of audio channels.
 			 */
-			FMultichannelAudioFormat(int32 InNumFrames, int32 InNumChannels);
+			UE_API FMultichannelAudioFormat(int32 InNumFrames, int32 InNumChannels);
 
 			/**
 			 * FMultichannelAudioFormat Constructor used by the metasound frontend.
@@ -36,7 +38,7 @@ namespace Metasound
 			 * @param InSettings - Operator Settings passed in on construction.
 			 * @param InNumChannels - initial number of audio channels.
 			 */
-			explicit FMultichannelAudioFormat(const FOperatorSettings& InSettings, int32 InNumChannels);
+			UE_API explicit FMultichannelAudioFormat(const FOperatorSettings& InSettings, int32 InNumChannels);
 
 			/** FMultichannelAudioFormat Constructor.
 			 *
@@ -45,7 +47,7 @@ namespace Metasound
 			 *
 			 * @param InWriteRefs - An array of writable audio buffer references. 
 			 */
-			FMultichannelAudioFormat(TArrayView<const FAudioBufferWriteRef> InWriteRefs);
+			UE_API FMultichannelAudioFormat(TArrayView<const FAudioBufferWriteRef> InWriteRefs);
 
 			// Enable the copy constructor.
 			FMultichannelAudioFormat(const FMultichannelAudioFormat& InOther) = default;
@@ -101,7 +103,7 @@ namespace Metasound
 			// 
 			// This constructor should only be used when it can be assured that the constructed object
 			// will not provide writable access to the passed in audio buffers. 
-			FMultichannelAudioFormat(TArrayView<const FAudioBufferReadRef> InReadRefs);
+			UE_API FMultichannelAudioFormat(TArrayView<const FAudioBufferReadRef> InReadRefs);
 
 			int32 NumChannels;
 
@@ -332,3 +334,5 @@ namespace Metasound
 
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FStereoAudioFormat, METASOUNDSTANDARDNODES_API, FStereoAudioFormatTypeInfo, FStereoAudioFormatReadRef, FStereoAudioFormatWriteRef);
 }
+
+#undef UE_API

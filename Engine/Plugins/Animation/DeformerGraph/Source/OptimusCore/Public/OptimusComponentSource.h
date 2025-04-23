@@ -9,32 +9,34 @@
 
 #include "OptimusComponentSource.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 
 class UOptimusDeformer;
 
 
-UCLASS(Abstract)
-class OPTIMUSCORE_API UOptimusComponentSource :
+UCLASS(MinimalAPI, Abstract)
+class UOptimusComponentSource :
 	public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns the component display name to show in the lister. Should be unique. */
-	virtual FText GetDisplayName() const
+	UE_API virtual FText GetDisplayName() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetDisplayName, return {}; );
 
 	/** Returns a suggested name for the binding. The name may be modified to preserve uniqueness. */
-	virtual FName GetBindingName() const
+	UE_API virtual FName GetBindingName() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetSuggestedBindingName, return {}; );
 
 	/** Returns the actor component that this provider can operate on */
-	virtual TSubclassOf<UActorComponent> GetComponentClass() const
+	UE_API virtual TSubclassOf<UActorComponent> GetComponentClass() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetComponentClass, return {}; );
 
 	/** Returns the available execution contexts. The first context is a preferred context when setting
 	  * initial data domain for a resource. */
-	virtual TArray<FName> GetExecutionDomains() const
+	UE_API virtual TArray<FName> GetExecutionDomains() const
 	PURE_VIRTUAL(UOptimusComponentSource::GetExecutionContexts, return {}; );
 
 	/** Returns the current LOD index associated with a component associated with this source. */
@@ -64,25 +66,25 @@ public:
 	}
 	
 	/** Returns true if the source can be used by primary bindings. */
-	virtual bool IsUsableAsPrimarySource() const;
+	UE_API virtual bool IsUsableAsPrimarySource() const;
 
 	// TODO: Component color for additional indicator wire.
 
 	/** Returns all registered component source objects */
-	static TArray<const UOptimusComponentSource*> GetAllSources();
+	static UE_API TArray<const UOptimusComponentSource*> GetAllSources();
 
 	/** Returns all execution domains from all available sources */
-	static TSet<FName> GetAllExecutionDomains();
+	static UE_API TSet<FName> GetAllExecutionDomains();
 
 	/** Returns a component source that matches a data interface, or nullptr if nothing does */
-	static const UOptimusComponentSource* GetSourceFromDataInterface(
+	static UE_API const UOptimusComponentSource* GetSourceFromDataInterface(
 		const UOptimusComputeDataInterface* InDataInterface
 		);
 };
 
 
-UCLASS()
-class OPTIMUSCORE_API UOptimusComponentSourceBinding :
+UCLASS(MinimalAPI)
+class UOptimusComponentSourceBinding :
 	public UObject
 {
 	GENERATED_BODY()
@@ -90,10 +92,10 @@ class OPTIMUSCORE_API UOptimusComponentSourceBinding :
 public:
 	/** Returns the owning deformer to operate on this variable */
 	// FIXME: Move to interface-based system.
-	UOptimusDeformer* GetOwningDeformer() const;
+	UE_API UOptimusDeformer* GetOwningDeformer() const;
 
 	/** Get the index of this binding within its container */
-	int32 GetIndex() const;
+	UE_API int32 GetIndex() const;
 
 	/** The name to give the binding, to disambiguate it from other bindings of same component type. */
 	UPROPERTY(EditAnywhere, Category=Binding, meta = (EditCondition = "!bIsPrimaryBinding", HideEditConditionToggle))
@@ -109,14 +111,14 @@ public:
 
 	bool IsPrimaryBinding() const { return bIsPrimaryBinding; }
 
-	static FName GetPrimaryBindingName();
+	static UE_API FName GetPrimaryBindingName();
 
-	const UOptimusComponentSource* GetComponentSource() const; 
+	UE_API const UOptimusComponentSource* GetComponentSource() const; 
 
 #if WITH_EDITOR
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	void PreEditUndo() override;
-	void PostEditUndo() override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PreEditUndo() override;
+	UE_API void PostEditUndo() override;
 #endif
 	
 protected:
@@ -125,10 +127,12 @@ protected:
 	UPROPERTY()
 	bool bIsPrimaryBinding = false;
 
-	static const FName PrimaryBindingName;
+	static UE_API const FName PrimaryBindingName;
 
 private:
 #if WITH_EDITORONLY_DATA
 	FName BindingNameForUndo;
 #endif
 };
+
+#undef UE_API

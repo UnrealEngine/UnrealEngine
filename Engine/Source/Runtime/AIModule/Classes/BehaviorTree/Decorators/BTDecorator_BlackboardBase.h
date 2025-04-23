@@ -29,7 +29,7 @@ class UBTDecorator_BlackboardBase : public UBTDecorator
 
 public:
 	/** get name of selected blackboard key */
-	AIMODULE_API FName GetSelectedBlackboardKey() const;
+	FName GetSelectedBlackboardKey() const;
 
 protected:
 

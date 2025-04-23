@@ -7,9 +7,11 @@
 #include "EulerTransform.h"
 #include "RigUnit_Control.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /** A control unit used to drive a transform from an external source */
 USTRUCT(meta=(DisplayName="Control", Category="Controls", ShowVariableNameInTitle, Deprecated = "4.24.0"))
-struct CONTROLRIG_API FRigUnit_Control : public FRigUnit
+struct FRigUnit_Control : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -22,27 +24,27 @@ struct CONTROLRIG_API FRigUnit_Control : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** Combine Transform and Base to make the resultant transform */
-	FTransform GetResultantTransform() const;
-	static FTransform StaticGetResultantTransform(const FEulerTransform& InTransform, const FTransform& InBase, const FTransformFilter& InFilter);
+	UE_API FTransform GetResultantTransform() const;
+	static UE_API FTransform StaticGetResultantTransform(const FEulerTransform& InTransform, const FTransform& InBase, const FTransformFilter& InFilter);
 
 	/** Combine Transform and Base to make the resultant transform (as a matrix) */
-	FMatrix GetResultantMatrix() const;
-	static FMatrix StaticGetResultantMatrix(const FEulerTransform& InTransform, const FTransform& InBase, const FTransformFilter& InFilter);
+	UE_API FMatrix GetResultantMatrix() const;
+	static UE_API FMatrix StaticGetResultantMatrix(const FEulerTransform& InTransform, const FTransform& InBase, const FTransformFilter& InFilter);
 
 	/** Set the transform using a resultant transform (already incorporating Base) */
-	void SetResultantTransform(const FTransform& InResultantTransform);
-	static void StaticSetResultantTransform(const FTransform& InResultantTransform, const FTransform& InBase, FEulerTransform& OutTransform);
+	UE_API void SetResultantTransform(const FTransform& InResultantTransform);
+	static UE_API void StaticSetResultantTransform(const FTransform& InResultantTransform, const FTransform& InBase, FEulerTransform& OutTransform);
 
 	/** Set the transform using a resultant matrix (already incorporating Base) */
-	void SetResultantMatrix(const FMatrix& InResultantMatrix);
-	static void StaticSetResultantMatrix(const FMatrix& InResultantMatrix, const FTransform& InBase, FEulerTransform& OutTransform);
+	UE_API void SetResultantMatrix(const FMatrix& InResultantMatrix);
+	static UE_API void StaticSetResultantMatrix(const FMatrix& InResultantMatrix, const FTransform& InBase, FEulerTransform& OutTransform);
 
 	/** Get the local transform (i.e. without base) with filter applied */
-	FEulerTransform GetFilteredTransform() const;
-	static FEulerTransform StaticGetFilteredTransform(const FEulerTransform& InTransform, const FTransformFilter& InFilter);
+	UE_API FEulerTransform GetFilteredTransform() const;
+	static UE_API FEulerTransform StaticGetFilteredTransform(const FEulerTransform& InTransform, const FTransformFilter& InFilter);
 
 	/** The transform of this control */
 	UPROPERTY(EditAnywhere, Category="Control", Interp, meta = (AnimationInput))
@@ -65,8 +67,10 @@ struct CONTROLRIG_API FRigUnit_Control : public FRigUnit
  	FTransformFilter Filter;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	UPROPERTY()
  	bool bIsInitialized;
 };
+
+#undef UE_API

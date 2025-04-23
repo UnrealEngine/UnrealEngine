@@ -14,6 +14,8 @@
 #include "Tests/AutomationCommon.h"
 #include "FunctionalTest.generated.h"
 
+#define UE_API FUNCTIONALTESTING_API
+
 class Error;
 class UBillboardComponent;
 class UTraceQueryTestResults;
@@ -44,9 +46,9 @@ struct FStatsData
 };
 
 /** A set of simple perf stats recorded over a period of frames. */
-struct FUNCTIONALTESTING_API FPerfStatsRecord
+struct FPerfStatsRecord
 {
-	FPerfStatsRecord(FString InName);
+	UE_API FPerfStatsRecord(FString InName);
 
 	FString Name;
 
@@ -59,21 +61,21 @@ struct FUNCTIONALTESTING_API FPerfStatsRecord
 	float RenderThreadBudget;
 	float GameThreadBudget;
 
-	void SetBudgets(float InGPUBudget, float InRenderThreadBudget, float InGameThreadBudget);
-	void Sample(UWorld* Owner, float DeltaSeconds, bool bBaseline);
+	UE_API void SetBudgets(float InGPUBudget, float InRenderThreadBudget, float InGameThreadBudget);
+	UE_API void Sample(UWorld* Owner, float DeltaSeconds, bool bBaseline);
 
-	FString GetReportString()const;
-	FString GetBaselineString()const;
-	FString GetRecordString()const;
-	FString GetOverBudgetString()const;
+	UE_API FString GetReportString()const;
+	UE_API FString GetBaselineString()const;
+	UE_API FString GetRecordString()const;
+	UE_API FString GetOverBudgetString()const;
 
-	void GetGPUTimes(double& OutMin, double& OutMax, double& OutAvg)const;
-	void GetGameThreadTimes(double& OutMin, double& OutMax, double& OutAvg)const;
-	void GetRenderThreadTimes(double& OutMin, double& OutMax, double& OutAvg)const;
+	UE_API void GetGPUTimes(double& OutMin, double& OutMax, double& OutAvg)const;
+	UE_API void GetGameThreadTimes(double& OutMin, double& OutMax, double& OutAvg)const;
+	UE_API void GetRenderThreadTimes(double& OutMin, double& OutMax, double& OutAvg)const;
 
-	bool IsWithinGPUBudget()const;
-	bool IsWithinGameThreadBudget()const;
-	bool IsWithinRenderThreadBudget()const;
+	UE_API bool IsWithinGPUBudget()const;
+	UE_API bool IsWithinGameThreadBudget()const;
+	UE_API bool IsWithinRenderThreadBudget()const;
 };
 
 UENUM(BlueprintType)
@@ -94,8 +96,8 @@ enum class EComparisonMethod : uint8
  * Automatic captures using external CPU and GPU profilers.
  * Triggering and ending of writing full stats to a file.
 */
-UCLASS(Blueprintable)
-class FUNCTIONALTESTING_API UAutomationPerformaceHelper : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class UAutomationPerformaceHelper : public UObject
 {
 	GENERATED_BODY()
 
@@ -110,74 +112,74 @@ class FUNCTIONALTESTING_API UAutomationPerformaceHelper : public UObject
 
 public:
 
-	UAutomationPerformaceHelper();
+	UE_API UAutomationPerformaceHelper();
 
 	// UObject interface
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 	// End of UObject interface
 
 	//Begin basic stat recording
 
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void Tick(float DeltaSeconds);
+	UE_API void Tick(float DeltaSeconds);
 
 	/** Adds a sample to the stats counters for the current performance stats record. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void Sample(float DeltaSeconds);
+	UE_API void Sample(float DeltaSeconds);
 	/** Begins recording a new named performance stats record. We start by recording the baseline */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void BeginRecordingBaseline(FString RecordName);
+	UE_API void BeginRecordingBaseline(FString RecordName);
 	/** Stops recording the baseline and moves to the main record. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void EndRecordingBaseline();
+	UE_API void EndRecordingBaseline();
 	/** Begins recording a new named performance stats record. We start by recording the baseline. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void BeginRecording(FString RecordName,	float InGPUBudget, float InRenderThreadBudget, float InGameThreadBudget);
+	UE_API void BeginRecording(FString RecordName,	float InGPUBudget, float InRenderThreadBudget, float InGameThreadBudget);
 	/** Stops recording performance stats. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void EndRecording();
+	UE_API void EndRecording();
 	/** Writes the current set of performance stats records to a csv file in the profiling directory. An additional directory and an extension override can also be used. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void WriteLogFile(const FString& CaptureDir, const FString& CaptureExtension);
+	UE_API void WriteLogFile(const FString& CaptureDir, const FString& CaptureExtension);
 	/** Returns true if this stats tracker is currently recording performance stats. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	bool IsRecording() const;
+	UE_API bool IsRecording() const;
 
 	/** Does any init work across all tests.. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void OnBeginTests();
+	UE_API void OnBeginTests();
 	/** Does any final work needed as all tests are complete. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void OnAllTestsComplete();
+	UE_API void OnAllTestsComplete();
 
-	const FPerfStatsRecord* GetCurrentRecord() const;
-	FPerfStatsRecord* GetCurrentRecord();
+	UE_API const FPerfStatsRecord* GetCurrentRecord() const;
+	UE_API FPerfStatsRecord* GetCurrentRecord();
 
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	bool IsCurrentRecordWithinGPUBudget() const;
+	UE_API bool IsCurrentRecordWithinGPUBudget() const;
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	bool IsCurrentRecordWithinGameThreadBudget() const;
+	UE_API bool IsCurrentRecordWithinGameThreadBudget() const;
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	bool IsCurrentRecordWithinRenderThreadBudget() const;
+	UE_API bool IsCurrentRecordWithinRenderThreadBudget() const;
 	//End basic stats recording.
 
 	// Automatic traces capturing 
 
 	/** Communicates with external profiler to being a CPU capture. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void StartCPUProfiling();
+	UE_API void StartCPUProfiling();
 	/** Communicates with external profiler to end a CPU capture. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void StopCPUProfiling();
+	UE_API void StopCPUProfiling();
 	/** Will trigger a GPU trace next time the current test falls below GPU budget. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void TriggerGPUTraceIfRecordFallsBelowBudget();
+	UE_API void TriggerGPUTraceIfRecordFallsBelowBudget();
 	/** Begins recording stats to a file. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void BeginStatsFile(const FString& RecordName);
+	UE_API void BeginStatsFile(const FString& RecordName);
 	/** Ends recording stats to a file. */
 	UFUNCTION(BlueprintCallable, Category = Perf)
-	void EndStatsFile();
+	UE_API void EndStatsFile();
 
 #if UE_EXTERNAL_PROFILING_ENABLED
 	FFunctionalTestExternalProfiler ExternalProfiler;
@@ -243,13 +245,13 @@ enum class EFunctionalTestLogHandling : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FFunctionalTestEventSignature);
 DECLARE_DELEGATE_OneParam(FFunctionalTestDoneSignature, class AFunctionalTest*);
 
-UCLASS(hidecategories=( Actor, Input, Rendering, HLOD ), Blueprintable)
-class FUNCTIONALTESTING_API AFunctionalTest : public AActor
+UCLASS(MinimalAPI, hidecategories=( Actor, Input, Rendering, HLOD ), Blueprintable)
+class AFunctionalTest : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	AFunctionalTest(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API AFunctionalTest(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	UPROPERTY(BlueprintReadOnly, Category = "Functional Testing")
 	FString TestLabel;
@@ -396,317 +398,317 @@ public:
 	 * @param Message	The message to display if the assert fails ("Assertion Failed: 'Message' for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertTrue(bool Condition, const FString& Message, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertTrue(bool Condition, const FString& Message, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that a boolean value is false.
 	 * @param Message	The message to display if the assert fails ("Assertion Failed: 'Message' for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertFalse(bool Condition, const FString& Message, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertFalse(bool Condition, const FString& Message, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that a UObject is valid
 	 * @param Message	The message to display if the object is invalid ("Invalid object: 'Message' for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertIsValid(UObject* Object, const FString& Message, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertIsValid(UObject* Object, const FString& Message, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert on a relationship between two integers.
 	 * @param What	A name to use in the message if the assert fails (What: expected {Actual} to be <ShouldBe> {Expected} for context '')
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Value (Integer)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertValue_Int(int32 Actual, EComparisonMethod ShouldBe, int32 Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertValue_Int(int32 Actual, EComparisonMethod ShouldBe, int32 Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert on a relationship between two floats.
 	 * @param What	A name to use in the message if the assert fails (What: expected {Actual} to be <ShouldBe> {Expected} for context '')
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Value (Float)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertValue_Float(float Actual, EComparisonMethod ShouldBe, float Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertValue_Float(float Actual, EComparisonMethod ShouldBe, float Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert on a relationship between two doubles.
 	 * @param What	A name to use in the message if the assert fails (What: expected {Actual} to be <ShouldBe> {Expected} for context '')
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Value (Double)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	bool AssertValue_Double(double Actual, EComparisonMethod ShouldBe, double Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API bool AssertValue_Double(double Actual, EComparisonMethod ShouldBe, double Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert on a relationship between two DateTimes.
 	 * @param What	A name to use in the message if the assert fails (What: expected {Actual} to be <ShouldBe> {Expected} for context '')
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Value (DateTime)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertValue_DateTime(FDateTime Actual, EComparisonMethod ShouldBe, FDateTime Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertValue_DateTime(FDateTime Actual, EComparisonMethod ShouldBe, FDateTime Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two transforms are (components memberwise - translation, rotation, scale) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Transform)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Transform(const FTransform& Actual, const FTransform& Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Transform(const FTransform& Actual, const FTransform& Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two floats are equal within tolerance between two floats.
 	 * @param What	A name to use in the message if the assert fails (What: expected {Actual} to be Equal To {Expected} within Tolerance for context '')
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Float)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Float(float Actual, float Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Float(float Actual, float Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two double are equal within tolerance between two doubles.
 	 * @param What	A name to use in the message if the assert fails (What: expected {Actual} to be Equal To {Expected} within Tolerance for context '')
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Double)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	bool AssertEqual_Double(double Actual, double Expected, const FString& What, double Tolerance = 1.e-4, const UObject* ContextObject = nullptr);
+	UE_API bool AssertEqual_Double(double Actual, double Expected, const FString& What, double Tolerance = 1.e-4, const UObject* ContextObject = nullptr);
 
 	/**
 	* Assert that two bools are equal
 	* @param What	A name to use in the message if the assert fails (What: expected {Actual} to be Equal To {Expected} for context '')
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Bool)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Bool(bool Actual, bool Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Bool(bool Actual, bool Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	* Assert that two ints are equal
 	* @param What	A name to use in the message if the assert fails (What: expected {Actual} to be Equal To {Expected} for context '')
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Integer)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Int(int Actual, int Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Int(int Actual, int Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	* Assert that two FNames are equal
 	* @param What	A name to use in the message if the assert fails (What: expected {Actual} to be Equal To {Expected} for context '')
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (FName)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Name(FName Actual, FName Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Name(FName Actual, FName Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	* Assert that two Objects are equal
 	* @param What	A name to use in the message if the assert fails (What: expected {Actual} to be Equal To {Expected} for context '')
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Object)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Object(UObject* Actual, UObject* Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Object(UObject* Actual, UObject* Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two transforms are (components memberwise - translation, rotation, scale) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Transform)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Transform(const FTransform& Actual, const FTransform& NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Transform(const FTransform& Actual, const FTransform& NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that the component angles of two rotators are all equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Rotator)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Rotator(FRotator Actual, FRotator Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Rotator(FRotator Actual, FRotator Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that the orientation of two rotators is the same within a small tolerance. Robust to quaternion singularities where angles can differ despite having an identical orientation. 
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Rotator Orientation)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_RotatorOrientation(FRotator Actual, FRotator Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_RotatorOrientation(FRotator Actual, FRotator Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that the component angles of two rotators are all not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Rotator)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Rotator(FRotator Actual, FRotator NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Rotator(FRotator Actual, FRotator NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two vectors are (memberwise) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Vector)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Vector(FVector Actual, FVector Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Vector(FVector Actual, FVector Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two vectors are (memberwise) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Vector)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Vector(FVector Actual, FVector NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Vector(FVector Actual, FVector NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two two-component vectors are (memberwise) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Vector2D)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Vector2D(FVector2D Actual, FVector2D Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Vector2D(FVector2D Actual, FVector2D Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two two-component vectors are (memberwise) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Vector2D)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Vector2D(FVector2D Actual, FVector2D NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Vector2D(FVector2D Actual, FVector2D NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two two-component boxes are (memberwise) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Box2D)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Box2D(FBox2D Actual, FBox2D Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Box2D(FBox2D Actual, FBox2D Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two two-component boxes are (memberwise) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Box2D)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Box2D(FBox2D Actual, FBox2D NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Box2D(FBox2D Actual, FBox2D NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two four-component vectors are (memberwise) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Vector4)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Vector4(FVector4 Actual, FVector4 Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Vector4(FVector4 Actual, FVector4 Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two four-component vectors are (memberwise) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Vector4)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Vector4(FVector4 Actual, FVector4 NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Vector4(FVector4 Actual, FVector4 NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two planes are (memberwise) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Plane)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Plane(FPlane Actual, FPlane Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Plane(FPlane Actual, FPlane Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two planes are (memberwise) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Plane)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Plane(FPlane Actual, FPlane NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Plane(FPlane Actual, FPlane NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two quats are (memberwise) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Quat)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Quat(FQuat Actual, FQuat Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Quat(FQuat Actual, FQuat Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two quats are (memberwise) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Quat)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Quat(FQuat Actual, FQuat NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Quat(FQuat Actual, FQuat NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two 4x4 matrices are (memberwise) equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (Matrix)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_Matrix(FMatrix Actual, FMatrix Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_Matrix(FMatrix Actual, FMatrix Expected, const FString& What, float Tolerance = 1.e-4f, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two 4x4 matrices are (memberwise) not equal within a small tolerance.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (Matrix)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_Matrix(FMatrix Actual, FMatrix NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_Matrix(FMatrix Actual, FMatrix NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two Strings are equal.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (String)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_String(FString Actual, FString Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_String(FString Actual, FString Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	 * Assert that two Strings are not equal.
 	 * @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Not Equal (String)", meta = ( HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertNotEqual_String(FString Actual, FString NotExpected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertNotEqual_String(FString Actual, FString NotExpected, const FString& What, const UObject* ContextObject = nullptr);
 
 	/**
 	* Assert that two TraceQueryResults are equal.
 	* @param What	A name to use in the message if the assert fails ("Expected 'What' not to be {Expected} but it was {Actual} for context ''")
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Asserts", DisplayName = "Assert Equal (TraceQuery)", meta = (HidePin = "ContextObject", DefaultToSelf = "ContextObject"))
-	virtual bool AssertEqual_TraceQueryResults(const UTraceQueryTestResults* Actual, const UTraceQueryTestResults* Expected, const FString& What, const UObject* ContextObject = nullptr);
+	UE_API virtual bool AssertEqual_TraceQueryResults(const UTraceQueryTestResults* Actual, const UTraceQueryTestResults* Expected, const FString& What, const UObject* ContextObject = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = "Reporting")
-	void AddWarning(const FString& Message);
+	UE_API void AddWarning(const FString& Message);
 
 	UFUNCTION(BlueprintCallable, Category = "Reporting")
-	virtual void AddError(const FString& Message);
+	UE_API virtual void AddError(const FString& Message);
 
 	UFUNCTION(BlueprintCallable, Category = "Reporting")
-	virtual void AddInfo(const FString& Message);
+	UE_API virtual void AddInfo(const FString& Message);
 
 //protected:
 	/** TODO: break this out into a library */
-	void LogStep(ELogVerbosity::Type Verbosity, const FString& Message);
+	UE_API void LogStep(ELogVerbosity::Type Verbosity, const FString& Message);
 
 public:
-	virtual bool RunTest(const TArray<FString>& Params = TArray<FString>());
+	UE_API virtual bool RunTest(const TArray<FString>& Params = TArray<FString>());
 
 public:
-	FString	GetCurrentStepName() const;
-	void 	StartStep(const FString& StepName);
-	void 	FinishStep();
-	bool	IsInStep() const;
+	UE_API FString	GetCurrentStepName() const;
+	UE_API void 	StartStep(const FString& StepName);
+	UE_API void 	FinishStep();
+	UE_API bool	IsInStep() const;
 
 	UFUNCTION(BlueprintCallable, Category="Functional Testing")
-	virtual void FinishTest(EFunctionalTestResult TestResult, const FString& Message);
+	UE_API virtual void FinishTest(EFunctionalTestResult TestResult, const FString& Message);
 
 	UFUNCTION(BlueprintCallable, Category="Functional Testing")
-	virtual void LogMessage(const FString& Message);
+	UE_API virtual void LogMessage(const FString& Message);
 
 	UFUNCTION(BlueprintCallable, Category="Functional Testing")
-	virtual void SetTimeLimit(float NewTimeLimit, EFunctionalTestResult ResultWhenTimeRunsOut);
+	UE_API virtual void SetTimeLimit(float NewTimeLimit, EFunctionalTestResult ResultWhenTimeRunsOut);
 
 public:
 
 	/** Used by debug drawing to gather actors this test is using and point at them on the level to better understand test's setup */
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor, Category="Functional Testing")
-	TArray<AActor*> DebugGatherRelevantActors() const;
+	UE_API TArray<AActor*> DebugGatherRelevantActors() const;
 
-	virtual void GatherRelevantActors(TArray<AActor*>& OutActors) const;
+	UE_API virtual void GatherRelevantActors(TArray<AActor*>& OutActors) const;
 
 	/** retrieves information whether test wants to have another run just after finishing */
 	UFUNCTION(BlueprintImplementableEvent, Category="Functional Testing")
-	bool OnWantsReRunCheck() const;
+	UE_API bool OnWantsReRunCheck() const;
 
 	virtual bool WantsToRunAgain() const { return false; }
 
 	/** Causes the test to be rerun for a specific named reason. */
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	void AddRerun(FName Reason);
+	UE_API void AddRerun(FName Reason);
 
 	/** Returns the current re-run reason if we're in a named re-run. */
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	FName GetCurrentRerunReason() const;
+	UE_API FName GetCurrentRerunReason() const;
 
 	/** Sets the CVar from the given input. Variable gets reset after the test. */
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	void SetConsoleVariable(const FString& Name, const FString& InValue);
+	UE_API void SetConsoleVariable(const FString& Name, const FString& InValue);
 
 	/** Sets the CVar from the given input. Variable gets reset after the test. */
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	void SetConsoleVariableFromInteger(const FString& Name, const int32 InValue);
+	UE_API void SetConsoleVariableFromInteger(const FString& Name, const int32 InValue);
 
 	/** Sets the CVar from the given input. Variable gets reset after the test. */
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	void SetConsoleVariableFromFloat(const FString& Name, const float InValue);
+	UE_API void SetConsoleVariableFromFloat(const FString& Name, const float InValue);
 
 	/** Sets the CVar from the given input. Variable gets reset after the test. */
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	void SetConsoleVariableFromBoolean(const FString& Name, const bool InValue);
+	UE_API void SetConsoleVariableFromBoolean(const FString& Name, const bool InValue);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Functional Testing")
-	FString OnAdditionalTestFinishedMessageRequest(EFunctionalTestResult TestResult) const;
+	UE_API FString OnAdditionalTestFinishedMessageRequest(EFunctionalTestResult TestResult) const;
 	
 	virtual FString GetAdditionalTestFinishedMessage(EFunctionalTestResult TestResult) const { return FString(); }
 
@@ -715,28 +717,28 @@ public:
 	/** Actors registered this way will be automatically destroyed (by limiting their lifespan)
 	 *	on test finish */
 	UFUNCTION(BlueprintCallable, Category="Development", meta=(Keywords = "Delete"))
-	virtual void RegisterAutoDestroyActor(AActor* ActorToAutoDestroy);
+	UE_API virtual void RegisterAutoDestroyActor(AActor* ActorToAutoDestroy);
 
 	/** Called to clean up when tests is removed from the list of active tests after finishing execution. 
 	 *	Note that FinishTest gets called after every "cycle" of a test (where further cycles are enabled by  
 	 *	WantsToRunAgain calls). CleanUp gets called when all cycles are done. */
-	virtual void CleanUp();
+	UE_API virtual void CleanUp();
 
 	virtual FString GetReproString() const { return GetFName().ToString(); }
 
 #if WITH_EDITOR
-	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
-	static void OnSelectObject(UObject* NewSelection);
+	static UE_API void OnSelectObject(UObject* NewSelection);
 #endif // WITH_EDITOR
 
 	// AActor interface begin
-	virtual void OnConstruction(const FTransform& Transform) override;
-	virtual void Tick(float DeltaSeconds) override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void OnConstruction(const FTransform& Transform) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 #if WITH_EDITOR
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }
 	virtual bool ActorTypeSupportsDataLayer() const override { return false; }
@@ -745,13 +747,13 @@ public:
 	// AActor interface end
 
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	bool IsRunning() const;
+	UE_API bool IsRunning() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Functional Testing")
-	bool IsEnabledInWorld(const UWorld* World) const;
+	UE_API bool IsEnabledInWorld(const UWorld* World) const;
 
 protected:
 	/**
@@ -759,7 +761,7 @@ protected:
 	 * So if there's some initial conditions or setup that you might need for your IsReady() check, you might want
 	 * to do that here.
 	 */
-	virtual void PrepareTest();
+	UE_API virtual void PrepareTest();
 
 	/**
 	 * Prepare Test is fired once the test starts up, before the test IsReady() and thus before Start Test is called.
@@ -767,43 +769,43 @@ protected:
 	 * to do that here.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, meta=( DisplayName="Prepare Test" ))
-	void ReceivePrepareTest();
+	UE_API void ReceivePrepareTest();
 
 	/**
 	 * Called once the IsReady() check for the test returns true.  After that happens the test has Officially started,
 	 * and it will begin receiving Ticks in the blueprint.
 	 */
-	virtual void StartTest();
+	UE_API virtual void StartTest();
 	
 	/**
 	 * Called once the IsReady() check for the test returns true.  After that happens the test has Officially started,
 	 * and it will begin receiving Ticks in the blueprint.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, meta=( DisplayName="Start Test" ))
-	void ReceiveStartTest();
+	UE_API void ReceiveStartTest();
 
 	/**
 	 * Called during FinishTest().  Allows for clean-up on the blueprint side, so that the user can bring the test
 	 * back to its default state, making it ready for the next one.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, meta=( DisplayName="Test Finished" ))
-	void ReceiveTestFinished();
+	UE_API void ReceiveTestFinished();
 
 	/**
 	 * IsReady() is called once per frame after a test is run, until it returns true.  You should use this function to
 	 * delay Start being called on the test until preconditions are met.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category="Functional Testing")
-	bool IsReady();
+	UE_API bool IsReady();
 
-	virtual bool IsReady_Implementation();
+	UE_API virtual bool IsReady_Implementation();
 
-	virtual void OnTimeout();
+	UE_API virtual void OnTimeout();
 
 	/**
 	 * Goto an observation location.
 	 */
-	void GoToObservationPoint();
+	UE_API void GoToObservationPoint();
 
 public:
 	FFunctionalTestDoneSignature TestFinishedObserver;
@@ -829,5 +831,7 @@ private:
 
 public:
 	/** Returns SpriteComponent subobject **/
-	UBillboardComponent* GetSpriteComponent();
+	UE_API UBillboardComponent* GetSpriteComponent();
 };
+
+#undef UE_API

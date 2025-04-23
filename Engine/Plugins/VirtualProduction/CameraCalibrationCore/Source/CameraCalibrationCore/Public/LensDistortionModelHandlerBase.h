@@ -11,8 +11,10 @@
 
 #include "LensDistortionModelHandlerBase.generated.h"
 
+#define UE_API CAMERACALIBRATIONCORE_API
+
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FLensDistortionState
+struct FLensDistortionState
 {
 	GENERATED_BODY()
 
@@ -30,26 +32,26 @@ public:
 	FImageCenterInfo ImageCenter;
 
 public:
-	bool operator==(const FLensDistortionState& Other) const;
+	UE_API bool operator==(const FLensDistortionState& Other) const;
 	bool operator!=(const FLensDistortionState& Other) const { return !(*this == Other); }
 };
 
 /** Asset user data that can be used on Camera Actors to manage lens distortion state and utilities  */
-UCLASS(Abstract)
-class CAMERACALIBRATIONCORE_API ULensDistortionModelHandlerBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class ULensDistortionModelHandlerBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	ULensDistortionModelHandlerBase();
+	UE_API ULensDistortionModelHandlerBase();
 
 	/** Returns true if the input model is supported by this model handler, false otherwise. */
 	UFUNCTION(BlueprintCallable, Category = "Distortion")
-	bool IsModelSupported(const TSubclassOf<ULensModel>& ModelToSupport) const;
+	UE_API bool IsModelSupported(const TSubclassOf<ULensModel>& ModelToSupport) const;
 
 	/** Update the lens distortion state, recompute the overscan factor, and set all material parameters */
 	UFUNCTION(BlueprintCallable, Category = "Distortion")
-    void SetDistortionState(const FLensDistortionState& InNewState);
+    UE_API void SetDistortionState(const FLensDistortionState& InNewState);
 
 	/** Get the UV displacement map used to undistort a distorted image */
 	UFUNCTION(BlueprintCallable, Category = "Distortion")
@@ -61,10 +63,10 @@ public:
 
 public:
 	//~ Begin UObject Interface
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif	
 	//~ End UObject Interface
 
@@ -72,7 +74,7 @@ public:
 	FLensDistortionState GetCurrentDistortionState() const { return CurrentState; }
 
 	/** Specify the filmback settings of the CineCamera that is being used for distortion */
-	void SetCameraFilmback(const FCameraFilmbackSettings& InCameraFilmback);
+	UE_API void SetCameraFilmback(const FCameraFilmbackSettings& InCameraFilmback);
 
 	/** Get the post-process MID for the currently specified lens model */
 	UMaterialInstanceDynamic* GetDistortionMID() const { return DistortionPostProcessMID; }
@@ -99,54 +101,54 @@ public:
 	FVector2D GetFxFy() const { return CurrentState.FocalLengthInfo.FxFy; }
 
 	/** Updates overscan factor and applies to material instances */
-	void SetOverscanFactor(float OverscanFactor);
+	UE_API void SetOverscanFactor(float OverscanFactor);
 
 	/** Returns the last overscan factor that was set */
 	float GetOverscanFactor() const { return OverscanFactor; }
 
 	/** Use the current distortion state to compute the overscan factor needed such that all distorted UVs will fall into the valid range of [0,1] */
-	float ComputeOverscanFactor() const;
+	UE_API float ComputeOverscanFactor() const;
 
 	/** Use the current distortion state to compute the overscan factor needed when undistorting a distorted image */
-	float ComputeInverseOverscanFactor() const;
+	UE_API float ComputeInverseOverscanFactor() const;
 	
 	/** Computes the distorted version of UndistortedUVs based on the current state */
-	TArray<FVector2D> GetDistortedUVs(TConstArrayView<FVector2D> UndistortedUVs) const;
+	UE_API TArray<FVector2D> GetDistortedUVs(TConstArrayView<FVector2D> UndistortedUVs) const;
 
 	/** Draw the undistortion displacement map associated with the current state to the DestinationTexture */
-	bool DrawUndistortionDisplacementMap(UTextureRenderTarget2D* DestinationTexture);
+	UE_API bool DrawUndistortionDisplacementMap(UTextureRenderTarget2D* DestinationTexture);
 
 	/** Draw the distortion displacement map associated with the current state to the DestinationTexture */
-	bool DrawDistortionDisplacementMap(UTextureRenderTarget2D* DestinationTexture);
+	UE_API bool DrawDistortionDisplacementMap(UTextureRenderTarget2D* DestinationTexture);
 
 	/** Draws the current distortion state to the internal displacement map */
-	void ProcessCurrentDistortion();
+	UE_API void ProcessCurrentDistortion();
 
 	/** Create two displacement maps, for distortion and undistortion, using the input resolution */
-	void CreateDisplacementMaps(const FIntPoint DisplacementMapResolution);
+	UE_API void CreateDisplacementMaps(const FIntPoint DisplacementMapResolution);
 
 protected:
 	/** Initialize the handler. Derived classes must set the LensModelClass that they support, if not already set */
-	virtual void InitializeHandler() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InitializeHandler);
+	UE_API virtual void InitializeHandler() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InitializeHandler);
 
 	/** Use the current distortion state to compute the distortion position of an input UV coordinate */
-	virtual FVector2D ComputeDistortedUV(const FVector2D& InScreenUV) const PURE_VIRTUAL(ULensDistortionModelHandlerBase::ComputeDistortedUV, return FVector2D::ZeroVector;);
+	UE_API virtual FVector2D ComputeDistortedUV(const FVector2D& InScreenUV) const PURE_VIRTUAL(ULensDistortionModelHandlerBase::ComputeDistortedUV, return FVector2D::ZeroVector;);
 
 	/** Use the current distortion state to compute the undistortion position of an input UV coordinate */
-	virtual FVector2D ComputeUndistortedUV(const FVector2D& InScreenUV) const PURE_VIRTUAL(ULensDistortionModelHandlerBase::ComputeUndistortedUV, return FVector2D::ZeroVector;);
+	UE_API virtual FVector2D ComputeUndistortedUV(const FVector2D& InScreenUV) const PURE_VIRTUAL(ULensDistortionModelHandlerBase::ComputeUndistortedUV, return FVector2D::ZeroVector;);
 	
 	/** Create the distortion MIDs */
-	virtual void InitDistortionMaterials() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InitDistortionMaterials);
+	UE_API virtual void InitDistortionMaterials() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InitDistortionMaterials);
 
 	/** Set the material parameters for the displacement map and distortion post-process materials */
-	virtual void UpdateMaterialParameters() PURE_VIRTUAL(ULensDistortionModelHandlerBase::UpdateMaterialParameters);
+	UE_API virtual void UpdateMaterialParameters() PURE_VIRTUAL(ULensDistortionModelHandlerBase::UpdateMaterialParameters);
 
 	/** Convert the generic distortion parameter array into the specific structure of parameters used by the supported lens model */
-	virtual void InterpretDistortionParameters() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InterpretDistortionParameters);
+	UE_API virtual void InterpretDistortionParameters() PURE_VIRTUAL(ULensDistortionModelHandlerBase::InterpretDistortionParameters);
 
 private:
 	/** Tests whether the input material's shaders have been compiled, indicating the material can be used for drawing */
-	bool IsDisplacementMapMaterialReady(UMaterialInstanceDynamic* MID);
+	UE_API bool IsDisplacementMapMaterialReady(UMaterialInstanceDynamic* MID);
 
 protected:
 	/** Lens Model describing how to interpret the distortion parameters */
@@ -197,3 +199,5 @@ private:
 	/** Tracks whether distortion state has been changed */
 	bool bIsDirty = true;
 };
+
+#undef UE_API

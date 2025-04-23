@@ -7,14 +7,16 @@
 #include "ControlRigDefines.h"
 #include "RigUnit_TwoBoneIKFK.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 USTRUCT(meta=(DisplayName="TwoBoneIK/FK", Category="Transforms", Deprecated = "4.23.0"))
-struct CONTROLRIG_API FRigUnit_TwoBoneIKFK : public FRigUnitMutable
+struct FRigUnit_TwoBoneIKFK : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_TwoBoneIKFK()
 		: PoleTarget(ForceInitToZero)
@@ -96,5 +98,7 @@ private:
 	bool bIsInitialized;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

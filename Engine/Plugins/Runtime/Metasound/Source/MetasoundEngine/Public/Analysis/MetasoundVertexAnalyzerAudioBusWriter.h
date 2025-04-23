@@ -6,19 +6,21 @@
 #include "AudioDefines.h"
 #include "Containers/Array.h"
 
+#define UE_API METASOUNDENGINE_API
+
 namespace Metasound::Engine
 {
-	class METASOUNDENGINE_API FVertexAnalyzerAudioBusWriter : public Frontend::FVertexAnalyzerBase
+	class FVertexAnalyzerAudioBusWriter : public Frontend::FVertexAnalyzerBase
 	{
 	public:
 		using FAnalyzerOutput = Frontend::FAnalyzerOutput;
 		using FCreateAnalyzerParams = Frontend::FCreateAnalyzerParams;
 
-		static const FName& GetAnalyzerName();
-		static const FName& GetDataType();
-		static FName GetAnalyzerMemberName(const Audio::FDeviceId InDeviceID, const uint32 InAudioBusID);
+		static UE_API const FName& GetAnalyzerName();
+		static UE_API const FName& GetDataType();
+		static UE_API FName GetAnalyzerMemberName(const Audio::FDeviceId InDeviceID, const uint32 InAudioBusID);
 
-		class METASOUNDENGINE_API FFactory : public Frontend::TVertexAnalyzerFactory<FVertexAnalyzerAudioBusWriter>
+		class FFactory : public Frontend::TVertexAnalyzerFactory<FVertexAnalyzerAudioBusWriter>
 		{
 		public:
 			virtual const TArray<FAnalyzerOutput>& GetAnalyzerOutputs() const override
@@ -28,10 +30,10 @@ namespace Metasound::Engine
 			}
 		};
 
-		FVertexAnalyzerAudioBusWriter(const FCreateAnalyzerParams& InParams);
+		UE_API FVertexAnalyzerAudioBusWriter(const FCreateAnalyzerParams& InParams);
 		virtual ~FVertexAnalyzerAudioBusWriter() = default;
 
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	private:
 		struct FBusAddress
@@ -46,3 +48,5 @@ namespace Metasound::Engine
 		Audio::FPatchInput AudioBusPatchInput;
 	};
 } // namespace Metasound::Engine
+
+#undef UE_API

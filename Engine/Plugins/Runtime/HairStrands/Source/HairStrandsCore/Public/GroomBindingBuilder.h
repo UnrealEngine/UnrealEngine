@@ -11,10 +11,12 @@
 #include "HairStrandsDatas.h"
 #include "GroomBindingAsset.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class ITargetPlatform;
 class UGroomBindingAsset;
 
-struct HAIRSTRANDSCORE_API FGroomBindingBuilder
+struct FGroomBindingBuilder
 {
 	struct FInput
 	{
@@ -40,43 +42,43 @@ struct HAIRSTRANDSCORE_API FGroomBindingBuilder
 		UGeometryCache* TargetGeometryCache = nullptr;
 	};
 
-	static FString GetVersion();
+	static UE_API FString GetVersion();
 
 	// Build binding asset data
 	UE_DEPRECATED(5.4, "Please do not access this funciton; but rather call BindingAsset->CacheDerivedDatas()")
-	static bool BuildBinding(UGroomBindingAsset* BindingAsset, bool bInitResource);
+	static UE_API bool BuildBinding(UGroomBindingAsset* BindingAsset, bool bInitResource);
 
 	// Build binding asset data
 	UE_DEPRECATED(5.4, "Please do not access this funciton; but rather call BindingAsset->CacheDerivedDatas()")
-	static bool BuildBinding(UGroomBindingAsset* BindingAsset, uint32 InGroupIndex);
+	static UE_API bool BuildBinding(UGroomBindingAsset* BindingAsset, uint32 InGroupIndex);
 
 	// Build binding asset data
 	//
 	// The caller must ensure that the referenced mesh LODs stay loaded until this function returns.
-	static bool BuildBinding(
+	static UE_API bool BuildBinding(
 		const FInput& In,
 		uint32 InGroupIndex,
 		const ITargetPlatform* TargetPlatform,
 		UGroomBindingAsset::FHairGroupPlatformData& Out);
 
 	// Extract root data from bulk data
-	static void GetRootData(FHairStrandsRootData& Out, const FHairStrandsRootBulkData& In);
+	static UE_API void GetRootData(FHairStrandsRootData& Out, const FHairStrandsRootBulkData& In);
 };
 
 namespace GroomBinding_RBFWeighting
 {
-	struct HAIRSTRANDSCORE_API FPointsSampler
+	struct FPointsSampler
 	{
-		FPointsSampler(TArray<bool>& ValidPoints, const FVector3f* PointPositions, const int32 NumSamples);
+		UE_API FPointsSampler(TArray<bool>& ValidPoints, const FVector3f* PointPositions, const int32 NumSamples);
 
 		/** Build the sample position from the sample indices */
-		void BuildPositions(const FVector3f* PointPositions);
+		UE_API void BuildPositions(const FVector3f* PointPositions);
 
 		/** Compute the furthest point */
-		void FurthestPoint(const int32 NumPoints, const FVector3f* PointPositions, const uint32 SampleIndex, TArray<bool>& ValidPoints, TArray<float>& PointsDistance);
+		UE_API void FurthestPoint(const int32 NumPoints, const FVector3f* PointPositions, const uint32 SampleIndex, TArray<bool>& ValidPoints, TArray<float>& PointsDistance);
 
 		/** Compute the starting point */
-		int32 StartingPoint(const TArray<bool>& ValidPoints, int32& NumPoints) const;
+		UE_API int32 StartingPoint(const TArray<bool>& ValidPoints, int32& NumPoints) const;
 
 		/** List of sampled points */
 		TArray<uint32> SampleIndices;
@@ -86,13 +88,13 @@ namespace GroomBinding_RBFWeighting
 	};
 
 
-	struct HAIRSTRANDSCORE_API FWeightsBuilder
+	struct FWeightsBuilder
 	{
-		FWeightsBuilder(const uint32 NumRows, const uint32 NumColumns,
+		UE_API FWeightsBuilder(const uint32 NumRows, const uint32 NumColumns,
 			const FVector3f* SourcePositions, const FVector3f* TargetPositions);
 
 		/** Compute the weights by inverting the matrix*/
-		void ComputeWeights(const uint32 NumRows, const uint32 NumColumns);
+		UE_API void ComputeWeights(const uint32 NumRows, const uint32 NumColumns);
 
 		/** Entries in the dense structure */
 		TArray<float> MatrixEntries;
@@ -101,3 +103,5 @@ namespace GroomBinding_RBFWeighting
 		TArray<float> InverseEntries;
 	};
 }
+
+#undef UE_API

@@ -6,10 +6,12 @@
 #include "OnlineSubsystemUtilsPackage.h"
 #include "Net/VoiceConfig.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 #define DEBUG_VOICE_PACKET_ENCODING 0
 
 /** Defines the data involved in a voice packet */
-class ONLINESUBSYSTEMUTILS_API FVoicePacketImpl : public FVoicePacket
+class FVoicePacketImpl : public FVoicePacket
 {
 
 PACKAGE_SCOPE:
@@ -45,16 +47,16 @@ public:
 	 *
 	 * @param Other packet to copy
 	 */
-	FVoicePacketImpl(const FVoicePacketImpl& Other);
+	UE_API FVoicePacketImpl(const FVoicePacketImpl& Other);
 
-	virtual void ResetData();
+	UE_API virtual void ResetData();
 
 	//~ Begin FVoicePacket interface
-	virtual uint16 GetTotalPacketSize() override;
-	virtual uint16 GetBufferSize() override;
-	virtual FUniqueNetIdPtr GetSender() override;
+	UE_API virtual uint16 GetTotalPacketSize() override;
+	UE_API virtual uint16 GetBufferSize() override;
+	UE_API virtual FUniqueNetIdPtr GetSender() override;
 	virtual bool IsReliable() override { return false; }
-	virtual void Serialize(class FArchive& Ar) override;
+	UE_API virtual void Serialize(class FArchive& Ar) override;
 	virtual uint64 GetSampleCounter() const override { return SampleCount; }
 	//~ End FVoicePacket interface
 };
@@ -70,3 +72,5 @@ struct FVoiceDataImpl
 	FVoiceDataImpl() {}
 	~FVoiceDataImpl() {}
 };
+
+#undef UE_API

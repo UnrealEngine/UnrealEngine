@@ -9,6 +9,8 @@
 #include "Misc/Guid.h"
 #include "Templates/PimplPtr.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	// Forward declare private implementation
@@ -25,30 +27,30 @@ namespace Metasound
 
 	/** Streams node classes that have been newly registered or unregistered since last call to Stream()
 	 */
-	class METASOUNDFRONTEND_API FNodeClassRegistrationEvents : public IFrontendQueryStreamStep
+	class FNodeClassRegistrationEvents : public IFrontendQueryStreamStep
 	{
 	public:
-		FNodeClassRegistrationEvents();
-		virtual void Stream(TArray<FFrontendQueryValue>& OutValues) override;
+		UE_API FNodeClassRegistrationEvents();
+		UE_API virtual void Stream(TArray<FFrontendQueryValue>& OutValues) override;
 
 	private:
 		TPimplPtr<FNodeClassRegistrationEventsPimpl> Pimpl;
 	};
 
 	/** Partitions node registration events by their node registration keys. */
-	class METASOUNDFRONTEND_API FMapRegistrationEventsToNodeRegistryKeys : public IFrontendQueryMapStep
+	class FMapRegistrationEventsToNodeRegistryKeys : public IFrontendQueryMapStep
 	{
 	public:
-		virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
+		UE_API virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
 	};
 
 	/** Reduces registration events mapped to the same key by inspecting their add/remove state in
 	 * order to determine their final state. If an item has been added more than it has been removed,
 	 * then it is added to the output. Otherwise, it is omitted. */
-	class METASOUNDFRONTEND_API FReduceRegistrationEventsToCurrentStatus: public IFrontendQueryReduceStep
+	class FReduceRegistrationEventsToCurrentStatus: public IFrontendQueryReduceStep
 	{
 	public:
-		virtual void Reduce(const FFrontendQueryKey& InKey, FFrontendQueryPartition& InOutEntries) const override;
+		UE_API virtual void Reduce(const FFrontendQueryKey& InKey, FFrontendQueryPartition& InOutEntries) const override;
 	private:
 		using FTimeType = Frontend::FNodeRegistryTransaction::FTimeType;
 		static FTimeType GetTransactionTimestamp(const FFrontendQueryEntry& InEntry);
@@ -56,13 +58,13 @@ namespace Metasound
 	};
 
 	/** Transforms a registration event into a FMetasoundFrontendClass. */
-	class METASOUNDFRONTEND_API FTransformRegistrationEventsToClasses : public IFrontendQueryTransformStep
+	class FTransformRegistrationEventsToClasses : public IFrontendQueryTransformStep
 	{
 	public:
-		virtual void Transform(FFrontendQueryEntry::FValue& InValue) const override;
+		UE_API virtual void Transform(FFrontendQueryEntry::FValue& InValue) const override;
 	};
 
-	class METASOUNDFRONTEND_API FFilterClassesByInputVertexDataType : public IFrontendQueryFilterStep
+	class FFilterClassesByInputVertexDataType : public IFrontendQueryFilterStep
 	{
 	public: 
 		template<typename DataType>
@@ -71,15 +73,15 @@ namespace Metasound
 		{
 		}
 
-		FFilterClassesByInputVertexDataType(const FName& InTypeName);
+		UE_API FFilterClassesByInputVertexDataType(const FName& InTypeName);
 
-		virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
+		UE_API virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
 
 	private:
 		FName InputVertexTypeName;
 	};
 
-	class METASOUNDFRONTEND_API FFilterClassesByOutputVertexDataType : public IFrontendQueryFilterStep
+	class FFilterClassesByOutputVertexDataType : public IFrontendQueryFilterStep
 	{
 	public: 
 		template<typename DataType>
@@ -88,47 +90,49 @@ namespace Metasound
 		{
 		}
 
-		FFilterClassesByOutputVertexDataType(const FName& InTypeName);
+		UE_API FFilterClassesByOutputVertexDataType(const FName& InTypeName);
 
-		virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
+		UE_API virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
 
 	private:
 		FName OutputVertexTypeName;
 	};
 
-	class METASOUNDFRONTEND_API FMapClassesToClassName : public IFrontendQueryMapStep
+	class FMapClassesToClassName : public IFrontendQueryMapStep
 	{
 	public: 
-		virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
+		UE_API virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
 
 	};
 
-	class METASOUNDFRONTEND_API FFilterClassesByClassID : public IFrontendQueryFilterStep
+	class FFilterClassesByClassID : public IFrontendQueryFilterStep
 	{
 	public:
-		FFilterClassesByClassID(const FGuid InClassID);
+		UE_API FFilterClassesByClassID(const FGuid InClassID);
 
-		virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
+		UE_API virtual bool Filter(const FFrontendQueryEntry& InEntry) const override;
 
 	private:
 		FGuid ClassID;
 	};
 
-	class METASOUNDFRONTEND_API FMapToFullClassName : public IFrontendQueryMapStep
+	class FMapToFullClassName : public IFrontendQueryMapStep
 	{
 	public:
-		virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
+		UE_API virtual FFrontendQueryKey Map(const FFrontendQueryEntry& InEntry) const override;
 	};
 
-	class METASOUNDFRONTEND_API FReduceClassesToHighestVersion : public IFrontendQueryReduceStep
+	class FReduceClassesToHighestVersion : public IFrontendQueryReduceStep
 	{
 	public:
-		virtual void Reduce(const FFrontendQueryKey& InKey, FFrontendQueryPartition& InOutEntries) const override;
+		UE_API virtual void Reduce(const FFrontendQueryKey& InKey, FFrontendQueryPartition& InOutEntries) const override;
 	};
 
-	class METASOUNDFRONTEND_API FSortClassesByVersion : public IFrontendQuerySortStep
+	class FSortClassesByVersion : public IFrontendQuerySortStep
 	{
 	public:
-		virtual bool Sort(const FFrontendQueryEntry& InEntryLHS, const FFrontendQueryEntry& InEntryRHS) const override;
+		UE_API virtual bool Sort(const FFrontendQueryEntry& InEntryLHS, const FFrontendQueryEntry& InEntryRHS) const override;
 	};
 }
+
+#undef UE_API

@@ -89,7 +89,7 @@ namespace Metasound
 
 		// Struct that indicates whether an input and an output can be connected,
 		// and whether an intermediate node is necessary to connect the two.
-		struct METASOUNDFRONTEND_API FConnectability
+		struct FConnectability
 		{
 			enum class EConnectable
 			{

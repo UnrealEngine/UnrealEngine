@@ -15,6 +15,8 @@
 
 #include "InterchangeGenericAssetsPipelineSharedSettings.generated.h"
 
+#define UE_API INTERCHANGEPIPELINES_API
+
 class UInterchangeSkeletonFactoryNode;
 class USkeleton;
 
@@ -46,8 +48,8 @@ enum class EInterchangeVertexColorImportOption : uint8
 };
 
 
-UCLASS(BlueprintType, hidedropdown)
-class INTERCHANGEPIPELINES_API UInterchangeGenericCommonMeshesProperties : public UInterchangePipelineBase
+UCLASS(MinimalAPI, BlueprintType, hidedropdown)
+class UInterchangeGenericCommonMeshesProperties : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 public:
@@ -155,8 +157,8 @@ public:
 #endif //WITH_EDITOR
 };
 
-UCLASS(BlueprintType, hidedropdown)
-class INTERCHANGEPIPELINES_API UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties : public UInterchangePipelineBase
+UCLASS(MinimalAPI, BlueprintType, hidedropdown)
+class UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 public:
@@ -223,5 +225,7 @@ public:
 	}
 
 	/** Create a UInterchangeSkeletonFactorynode */
-	UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid);
+	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid);
 };
+
+#undef UE_API

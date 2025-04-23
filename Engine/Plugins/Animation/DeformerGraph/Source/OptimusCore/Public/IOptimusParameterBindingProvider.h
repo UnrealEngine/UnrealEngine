@@ -7,8 +7,8 @@
 
 #include "IOptimusParameterBindingProvider.generated.h"
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusParameterBindingProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusParameterBindingProvider :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -17,7 +17,7 @@ class OPTIMUSCORE_API UOptimusParameterBindingProvider :
 /**
 * Interface that provides a mechanism to query information about parameter bindings
 */
-class OPTIMUSCORE_API IOptimusParameterBindingProvider
+class IOptimusParameterBindingProvider
 {
 	GENERATED_BODY()
 

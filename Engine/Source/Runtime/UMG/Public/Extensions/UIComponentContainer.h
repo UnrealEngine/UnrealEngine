@@ -9,6 +9,8 @@
 
 #include "UIComponentContainer.generated.h"
 
+#define UE_API UMG_API
+
 class UUserWidget;
 class UWidget;
 class UUIComponent;
@@ -44,33 +46,35 @@ private:
 /**
  * Class that holds all the UIComponents for a UUserWidget.
  */
-UCLASS(NotBlueprintType, Experimental)
-class UMG_API UUIComponentContainer : public UObject
+UCLASS(MinimalAPI, NotBlueprintType, Experimental)
+class UUIComponentContainer : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	void AddComponent(FName TargetName, UUIComponent* Component);
-	void RemoveComponent(FName TargetName, UUIComponent* Component);
-	void RemoveAllComponentsOfType(const UClass* ComponentClass, FName TargetName);
-	void RemoveAllComponentsFor(FName TargetName);
+	UE_API void AddComponent(FName TargetName, UUIComponent* Component);
+	UE_API void RemoveComponent(FName TargetName, UUIComponent* Component);
+	UE_API void RemoveAllComponentsOfType(const UClass* ComponentClass, FName TargetName);
+	UE_API void RemoveAllComponentsFor(FName TargetName);
 
-	UUIComponent* GetComponent(const UClass* ComponentClass, FName TargetName) const; 
+	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName TargetName) const; 
 	
-	void ForEachComponent(TFunctionRef<void(UUIComponent*)> Predicate) const;
-	void ForEachComponentTarget(TFunctionRef<void(const FUIComponentTarget&)> Predicate) const;
+	UE_API void ForEachComponent(TFunctionRef<void(UUIComponent*)> Predicate) const;
+	UE_API void ForEachComponentTarget(TFunctionRef<void(const FUIComponentTarget&)> Predicate) const;
 
-	void InitializeComponents(const UUserWidget* UserWidget);
+	UE_API void InitializeComponents(const UUserWidget* UserWidget);
 	
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 
-	static FName GetPropertyNameForComponent(const UUIComponent* Component, const FName& TargetName);
+	static UE_API FName GetPropertyNameForComponent(const UUIComponent* Component, const FName& TargetName);
 #ifdef WITH_EDITOR
-	void RenameWidget(const FName& OldName, const FName& NewName);
-	void CleanupUIComponents(const UWidgetTree* WidgetTree);	
+	UE_API void RenameWidget(const FName& OldName, const FName& NewName);
+	UE_API void CleanupUIComponents(const UWidgetTree* WidgetTree);	
 #endif //WITH_EDITOR
 	
 private:
 	UPROPERTY()
 	TArray<FUIComponentTarget> Components;
 };
+
+#undef UE_API

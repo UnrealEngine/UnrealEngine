@@ -6,16 +6,18 @@
 #include "ControlRigDefines.h"
 #include "RigUnit_IsInteracting.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Returns true if the Control Rig is being interacted
  */
 USTRUCT(meta=(DisplayName="Get Interaction", Category="Execution", TitleColor="1 0 0", NodeColor="1 1 1", Keywords="IsInteracting,Gizmo,Manipulation,Interaction,Tracking", Varying))
-struct CONTROLRIG_API FRigUnit_IsInteracting : public FRigUnit
+struct FRigUnit_IsInteracting : public FRigUnit
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// True if there is currently an interaction happening
 	UPROPERTY(EditAnywhere, Transient, DisplayName = "Interacting", Category = "Execution", meta = (Output))
@@ -37,3 +39,5 @@ struct CONTROLRIG_API FRigUnit_IsInteracting : public FRigUnit
 	UPROPERTY(EditAnywhere, Transient, Category = "Execution", meta = (Output))
 	TArray<FRigElementKey> Items;
 };
+
+#undef UE_API

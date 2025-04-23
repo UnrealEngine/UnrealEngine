@@ -10,6 +10,8 @@
 
 #include "MetaHumanComponentBase.generated.h"
 
+#define UE_API METAHUMANSDKRUNTIME_API
+
 class USkeletalMeshComponent;
 class UControlRig;
 class UPhysicsAsset;
@@ -72,36 +74,36 @@ struct FMetaHumanCustomizableBodyPart
 	FString ComponentName;
 };
 
-UCLASS()
-class METAHUMANSDKRUNTIME_API UMetaHumanComponentBase
+UCLASS(MinimalAPI)
+class UMetaHumanComponentBase
 	: public UActorComponent
 {
 	GENERATED_BODY()
 
 protected:
-	UMetaHumanComponentBase();
+	UE_API UMetaHumanComponentBase();
 
 	/** Get the first skeletal mesh component with the given name from the owning actor. */
-	USkeletalMeshComponent* GetSkelMeshComponentByName(const FString& ComponentName) const;
+	UE_API USkeletalMeshComponent* GetSkelMeshComponentByName(const FString& ComponentName) const;
 
 	/** Get skeletal mesh component for the Body (based on the specified name) of the owning actor. */
-	USkeletalMeshComponent* GetBodySkelMeshComponent() const;
+	UE_API USkeletalMeshComponent* GetBodySkelMeshComponent() const;
 
 	/** Run the given AnimBP either on the skeletal mesh asset or on the instance, the component and initialize it afterwards. */
-	void RunAndInitPostAnimBP(USkeletalMeshComponent* SkelMeshComponent, TSubclassOf<UAnimInstance> AnimInstance, bool bRunAsOverridePostAnimBP, bool bReinitAnimInstances = true) const;
+	UE_API void RunAndInitPostAnimBP(USkeletalMeshComponent* SkelMeshComponent, TSubclassOf<UAnimInstance> AnimInstance, bool bRunAsOverridePostAnimBP, bool bReinitAnimInstances = true) const;
 
 	/** Load and run AnimBP on the given skeletal mesh component. */
-	void LoadAndRunAnimBP(TSoftClassPtr<UAnimInstance> AnimBlueprint, TWeakObjectPtr<USkeletalMeshComponent> SkelMeshComponent, bool bIsPostProcessingAnimBP, bool bRunAsOverridePostAnimBP = false);
+	UE_API void LoadAndRunAnimBP(TSoftClassPtr<UAnimInstance> AnimBlueprint, TWeakObjectPtr<USkeletalMeshComponent> SkelMeshComponent, bool bIsPostProcessingAnimBP, bool bRunAsOverridePostAnimBP = false);
 
 	/** Post-loading callback to be used to connect AnimBP variables. */
-	virtual void PostInitAnimBP(USkeletalMeshComponent* SkeletalMeshComponent, UAnimInstance* AnimInstance) const;
+	UE_API virtual void PostInitAnimBP(USkeletalMeshComponent* SkeletalMeshComponent, UAnimInstance* AnimInstance) const;
 
-	void PostConnectAnimBPVariables(const FMetaHumanCustomizableBodyPart& BodyPart, USkeletalMeshComponent* SkeletalMeshComponent, UAnimInstance* AnimInstance) const;
+	UE_API void PostConnectAnimBPVariables(const FMetaHumanCustomizableBodyPart& BodyPart, USkeletalMeshComponent* SkeletalMeshComponent, UAnimInstance* AnimInstance) const;
 
 	//////////////////////////////////////////////////////////////////////////////
 	// Body
 	//////////////////////////////////////////////////////////////////////////////
-	void SetFollowBody(USkeletalMeshComponent* SkelMeshComponent) const;
+	UE_API void SetFollowBody(USkeletalMeshComponent* SkelMeshComponent) const;
 
 	UPROPERTY(EditDefaultsOnly, Category = Body, AdvancedDisplay)
 	FString BodyComponentName = "Body";
@@ -175,3 +177,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = BodyParts)
 	FMetaHumanCustomizableBodyPart Feet;
 };
+
+#undef UE_API

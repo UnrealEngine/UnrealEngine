@@ -12,18 +12,20 @@
 #include "Misc/CString.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API LOCALIZATION_API
+
 class FText;
 
 /**
 * Class for handling language codes used in the Portable Object format.
 */
-class LOCALIZATION_API FPortableObjectCulture
+class FPortableObjectCulture
 {
 public:
 	FPortableObjectCulture()
 	{}
 
-	FPortableObjectCulture( const FString& LangCode, const FString& PluralForms = TEXT("") );
+	UE_API FPortableObjectCulture( const FString& LangCode, const FString& PluralForms = TEXT("") );
 
 	/**
 	 * Checks to see if we have a language code and if we were able to match a culture to that code
@@ -33,7 +35,7 @@ public:
 	/**
 	 * Sets the language code
 	 */
-	void SetLanguageCode( const FString& LangCode );
+	UE_API void SetLanguageCode( const FString& LangCode );
 
 	/**
 	 * Retrieves the language code
@@ -48,39 +50,39 @@ public:
 	/**
 	 * Retrieves the language plural forms.
 	 */
-	FString GetPluralForms() const;
+	UE_API FString GetPluralForms() const;
 
 	/**
 	 * Retrieves the two or three letter language code for the culture
 	 */
-	FString Language() const;
+	UE_API FString Language() const;
 
 	/**
 	 * Retrieves the country info of the culture
 	 */
-	FString Country() const;
+	UE_API FString Country() const;
 
 	/**
 	 * Retrieves the variant info for the culture
 	 */
-	FString Variant() const;
+	UE_API FString Variant() const;
 
 	/**
 	 * Retrieves the display name for the language.
 	 */
-	FString DisplayName() const;
+	UE_API FString DisplayName() const;
 
 	/**
 	 * Retrieves the English name for the language.
 	 */
-	FString EnglishName() const;
+	UE_API FString EnglishName() const;
 
 
 private:
 	/**
 	 * Retrieves the language default plural forms.  If no plural forms are provided for this language we use this to pull from a set of defaults if available.
 	 */
-	FString GetDefaultPluralForms() const;
+	UE_API FString GetDefaultPluralForms() const;
 
 	// The language code as it appears in the PO file.
 	FString LanguageCode;
@@ -93,7 +95,7 @@ private:
 /**
 * Class for representing the key of an entry in a Portable Object file(.po) or a Portable Object Template file(.pot).
 */
-class LOCALIZATION_API FPortableObjectEntryKey
+class FPortableObjectEntryKey
 {
 public:
 	FPortableObjectEntryKey()
@@ -136,7 +138,7 @@ public:
 /**
 * Class for representing entries in a Portable Object file(.po) or a Portable Object Template file(.pot).
 */
-class LOCALIZATION_API FPortableObjectEntry : public FPortableObjectEntryKey
+class FPortableObjectEntry : public FPortableObjectEntryKey
 {
 public: 
 	FPortableObjectEntry()
@@ -148,49 +150,49 @@ public:
 	 *
 	 * @param InComment		String representing an extracted comment entry.
 	 */
-	void AddExtractedComment( const FString& InComment );
+	UE_API void AddExtractedComment( const FString& InComment );
 
 	/**
 	 * Helper function that adds to the extracted comments.
 	 *
 	 * @param InComments	String array representing extracted comment entries.
 	 */
-	void AddExtractedComments( const TArray<FString>& InComments );
+	UE_API void AddExtractedComments( const TArray<FString>& InComments );
 
 	/**
 	 * Helper function that adds to the translator comments.
 	 *
 	 * @param InComment		String representing a translator comment entry.
 	 */
-	void AddTranslatorComment(const FString& InComment);
+	UE_API void AddTranslatorComment(const FString& InComment);
 
 	/**
 	 * Helper function that adds to the translator comments.
 	 *
 	 * @param InComments	String array representing the translator's notes.
 	 */
-	void AddTranslatorComments(const TArray<FString>& InComments);
+	UE_API void AddTranslatorComments(const TArray<FString>& InComments);
 
 	/**
 	 * Helper function that adds to the reference comments.
 	 *
 	 * @param InReference	String representing reference comment entries of the following form: "File/path/file.cpp:20 File/path/file.cpp:21 File/path/file2.cpp:5".
 	 */
-	void AddReference( const FString& InReference );
+	UE_API void AddReference( const FString& InReference );
 
 	/**
 	 * Helper function that adds to the reference comments.
 	 *
 	 * @param InReferences	String array representing reference comment entries of the following form: "File/path/file.cpp:20 File/path/file.cpp:21 File/path/file2.cpp:5".
 	 */
-	void AddReferences( const TArray<FString>& InReferences );
+	UE_API void AddReferences( const TArray<FString>& InReferences );
 
 	/**
 	 * Function to convert the entry to a string.
 	 *
 	 * @return	String representing the entry that can be written directly to the .po file.
 	 */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 public:
 	/* Represents the translated text.  This stores the msgstr, msgstr[0], msgstr[1], etc values from Portable Object entries. */
@@ -240,7 +242,7 @@ typedef TMap<FPortableObjectEntryKey, TSharedPtr<FPortableObjectEntry>> FPortabl
 /**
 * Class that stores and manipulates PO and POT file header info.
 */
-class LOCALIZATION_API FPortableObjectHeader
+class FPortableObjectHeader
 {
 public:
 	typedef TPair<FString, FString> FPOHeaderEntry;
@@ -255,7 +257,7 @@ public:
 	 *
 	 * @return	String representing the header that can be written directly to the .po file.
 	 */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	/**
 	 * Parses out header key/value pair entries.
@@ -271,21 +273,21 @@ public:
 	 * @param LocEntry	The Portable Object entry with an empty ID
 	 * @return	Returns true if successful, false otherwise.
 	 */
-	bool FromLocPOEntry( const TSharedRef<const FPortableObjectEntry> LocEntry );
+	UE_API bool FromLocPOEntry( const TSharedRef<const FPortableObjectEntry> LocEntry );
 	
 	/** Checks if a header entry exists with the given key */
-	bool HasEntry ( const FString& EntryKey ) const;
+	UE_API bool HasEntry ( const FString& EntryKey ) const;
 
 	/** Gets the header entry value for the given key or the empty string if the key does not exist */
-	FString GetEntryValue ( const FString& EntryKey ) const;
+	UE_API FString GetEntryValue ( const FString& EntryKey ) const;
 
 	/** Sets a header entry value */
-	void SetEntryValue( const FString& EntryKey, const FString& EntryValue );
+	UE_API void SetEntryValue( const FString& EntryKey, const FString& EntryValue );
 	
 	/**
 	 * Puts the current time into POT-Creation-Date and PO-Revision-Date entries
 	 */
-	void UpdateTimeStamp();
+	UE_API void UpdateTimeStamp();
 
 	/**
 	 * Clears the header entries.
@@ -293,8 +295,8 @@ public:
 	void Clear() { HeaderEntries.Empty(); Comments.Empty(); }
 
 private:
-	FPortableObjectHeader::FPOHeaderEntry* FindEntry( const FString& EntryKey );
-	const FPortableObjectHeader::FPOHeaderEntry* FindEntry( const FString& EntryKey ) const;
+	UE_API FPortableObjectHeader::FPOHeaderEntry* FindEntry( const FString& EntryKey );
+	UE_API const FPortableObjectHeader::FPOHeaderEntry* FindEntry( const FString& EntryKey ) const;
 
 public:
 
@@ -307,7 +309,7 @@ public:
 /**
 * Contains all the info we need to represent files in the Portable Object format.
 */
-class LOCALIZATION_API FPortableObjectFormatDOM
+class FPortableObjectFormatDOM
 {
 public:
 	FPortableObjectFormatDOM()
@@ -328,8 +330,8 @@ public:
 	 *
 	 * @return	String representing the Portable Object that can be written directly to a file.
 	 */
-	FString ToString();
-	void ToString(FString& OutString);
+	UE_API FString ToString();
+	UE_API void ToString(FString& OutString);
 
 	/**
 	 * Parses Portable Object elements from a string.
@@ -338,16 +340,16 @@ public:
 	 * @param OutErrorMsg Optional Text to be filled with error information.
 	 * @return	Returns true if successful, false otherwise.
 	 */
-	bool FromString( const FString& InStr, FText* OutErrorMsg = nullptr );
+	UE_API bool FromString( const FString& InStr, FText* OutErrorMsg = nullptr );
 
 	/** Creates a header entry based on the project and language info. */
-	void CreateNewHeader( const FString& InCopyrightNotice = FString() );
+	UE_API void CreateNewHeader( const FString& InCopyrightNotice = FString() );
 
 	/**
 	 * Sets a header entry value.
 	 * @note Must be called after CreateNewHeader.
 	 */
-	void SetHeaderValue(const FString& EntryKey, const FString& EntryValue);
+	UE_API void SetHeaderValue(const FString& EntryKey, const FString& EntryValue);
 
 	/**
 	 * Sets the language.
@@ -356,7 +358,7 @@ public:
 	 * @param LangPluralForms	Optional plural forms for the language.  If not provided, defaults will be used if found.
 	 * @return	Returns true if the function was able to successfully set the language code and pair it with a known culture, false otherwise.
 	 */
-	bool SetLanguage( const FString& LanguageCode, const FString& LangPluralForms = TEXT("") );
+	UE_API bool SetLanguage( const FString& LanguageCode, const FString& LangPluralForms = TEXT("") );
 
 	/**
 	 * Adds a translation entry to the Portable Object.
@@ -364,13 +366,13 @@ public:
 	 * @param LocEntry	The LocPOEntry to add.
 	 * @return	Returns true if successful, false otherwise.
 	 */
-	bool AddEntry( const TSharedRef<FPortableObjectEntry> LocEntry );
+	UE_API bool AddEntry( const TSharedRef<FPortableObjectEntry> LocEntry );
 
 	/* Returns the Portable Object entry that matches the passed in entry or NULL if not found */
-	TSharedPtr<FPortableObjectEntry> FindEntry( const TSharedRef<const FPortableObjectEntry> LocEntry ) const;
+	UE_API TSharedPtr<FPortableObjectEntry> FindEntry( const TSharedRef<const FPortableObjectEntry> LocEntry ) const;
 
 	/* Returns the Portable Object file entry that matches the passed in parameters or NULL if not found */
-	TSharedPtr<FPortableObjectEntry> FindEntry( const FString& MsgId, const FString& MsgIdPlural, const FString& MsgCtxt ) const;
+	UE_API TSharedPtr<FPortableObjectEntry> FindEntry( const FString& MsgId, const FString& MsgIdPlural, const FString& MsgCtxt ) const;
 
 	/* Sets the project name that will appear in the Project-Id-Version header entry */
 	void SetProjectName( const FString& ProjName ){ ProjectName = ProjName; }
@@ -383,7 +385,7 @@ public:
 		return Entries.CreateConstIterator();
 	}
 
-	void SortEntries();
+	UE_API void SortEntries();
 
 private:
 	FPortableObjectCulture Language;
@@ -391,3 +393,5 @@ private:
 	FString ProjectName;
 	FPortableObjectEntries Entries;
 };
+
+#undef UE_API

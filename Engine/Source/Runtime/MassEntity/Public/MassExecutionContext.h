@@ -139,7 +139,7 @@ private:
 
 public:
 	MASSENTITY_API explicit FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds = 0.f, const bool bInFlushDeferredCommands = true);
-	MASSENTITY_API FMassExecutionContext(FMassExecutionContext&& Other) = default;
+	FMassExecutionContext(FMassExecutionContext&& Other) = default;
 	MASSENTITY_API FMassExecutionContext(const FMassExecutionContext& Other);
 	MASSENTITY_API FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer = {});
 	MASSENTITY_API ~FMassExecutionContext();
@@ -228,7 +228,7 @@ public:
 		}
 
 		MASSENTITY_API FEntityIterator();
-		MASSENTITY_API FEntityIterator(FEntityIterator&&) = default;
+		FEntityIterator(FEntityIterator&&) = default;
 
 		FEntityIterator& operator=(const FEntityIterator&) = delete;
 		FEntityIterator& operator=(FEntityIterator&&) = delete;

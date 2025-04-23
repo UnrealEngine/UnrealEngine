@@ -12,6 +12,8 @@
 
 #include "MetasoundDocumentInterface.generated.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 // Forward Declarations
 struct FMetaSoundFrontendDocumentBuilder;
@@ -20,13 +22,13 @@ struct FMetaSoundFrontendDocumentBuilder;
 // UInterface for all MetaSound UClasses that implement a MetaSound document
 // as a means for accessing data via code, scripting, execution, or node
 // class generation.
-UINTERFACE(BlueprintType, meta = (DisplayName = "MetaSound Document Interface", CannotImplementInterfaceInBlueprint))
-class METASOUNDFRONTEND_API UMetaSoundDocumentInterface : public UInterface
+UINTERFACE(MinimalAPI, BlueprintType, meta = (DisplayName = "MetaSound Document Interface", CannotImplementInterfaceInBlueprint))
+class UMetaSoundDocumentInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class METASOUNDFRONTEND_API IMetaSoundDocumentInterface : public IInterface
+class IMetaSoundDocumentInterface : public IInterface
 {
 	GENERATED_BODY()
 
@@ -72,7 +74,7 @@ private:
 
 namespace Metasound::Frontend
 {
-	class METASOUNDFRONTEND_API IDocumentBuilderRegistry
+	class IDocumentBuilderRegistry
 	{
 	public:
 		virtual ~IDocumentBuilderRegistry() = default;
@@ -123,17 +125,17 @@ namespace Metasound::Frontend
 		// Returns true if valid page was found, false if not.
 		virtual FGuid ResolveTargetPageID(const TArray<FMetasoundFrontendClassInputDefault>& Defaults) const = 0;
 
-		static IDocumentBuilderRegistry* Get();
-		static IDocumentBuilderRegistry& GetChecked();
-		static void Deinitialize();
-		static void Initialize(TUniquePtr<IDocumentBuilderRegistry>&& InBuilderRegistry);
+		static UE_API IDocumentBuilderRegistry* Get();
+		static UE_API IDocumentBuilderRegistry& GetChecked();
+		static UE_API void Deinitialize();
+		static UE_API void Initialize(TUniquePtr<IDocumentBuilderRegistry>&& InBuilderRegistry);
 
 	protected:
 		UE_DEPRECATED(5.5, "Use 'Initialize' instead")
 		static void Set(TUniqueFunction<IDocumentBuilderRegistry&()>&& InGetInstance) { checkNoEntry(); }
 	};
 
-	class METASOUNDFRONTEND_API IMetaSoundDocumentBuilderRegistry : public IDocumentBuilderRegistry
+	class IMetaSoundDocumentBuilderRegistry : public IDocumentBuilderRegistry
 	{
 	public:
 		UE_DEPRECATED(5.5, "Class Renamed: use IDocumentBuilderRegistry instead")
@@ -144,6 +146,8 @@ namespace Metasound::Frontend
 		virtual const FDocumentModifyDelegates* FindModifyDelegates(const FMetasoundFrontendClassName& InClassName) const { return nullptr; }
 
 		UE_DEPRECATED(5.4, "Use 'IDocumentBuilderRegistry' instead")
-		static IMetaSoundDocumentBuilderRegistry& GetChecked();
+		static UE_API IMetaSoundDocumentBuilderRegistry& GetChecked();
 	};
 } // namespace Metasound::Frontend
+
+#undef UE_API

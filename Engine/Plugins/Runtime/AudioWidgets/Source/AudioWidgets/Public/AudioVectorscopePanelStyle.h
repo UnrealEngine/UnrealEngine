@@ -8,6 +8,8 @@
 
 #include "AudioVectorscopePanelStyle.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewValueGridOverlayStyle, FSampledSequenceValueGridOverlayStyle)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewVectorViewerStyle,     FSampledSequenceVectorViewerStyle)
 
@@ -15,7 +17,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewVectorViewerStyle,     FSampledSequenc
 * Represents the appearance of an SAudioVectorscopePanelWidget
 */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioVectorscopePanelStyle : public FSlateWidgetStyle
+struct FAudioVectorscopePanelStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -48,6 +50,8 @@ struct AUDIOWIDGETS_API FAudioVectorscopePanelStyle : public FSlateWidgetStyle
 
 	inline static FName TypeName = FName("FAudioVectorscopePanelStyle");
 
-	inline static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
-	inline static FOnNewVectorViewerStyle     OnNewVectorViewerStyle;
+	UE_API inline static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
+	UE_API inline static FOnNewVectorViewerStyle     OnNewVectorViewerStyle;
 };
+
+#undef UE_API

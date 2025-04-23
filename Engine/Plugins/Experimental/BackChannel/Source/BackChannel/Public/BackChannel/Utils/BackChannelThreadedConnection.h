@@ -6,6 +6,8 @@
 #include "HAL/Runnable.h"
 #include "HAL/ThreadSafeBool.h"
 
+#define UE_API BACKCHANNEL_API
+
 class IBackChannelSocketConnection;
 
 class FSocket;
@@ -15,22 +17,22 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FBackChannelListenerDelegate, TSharedRef<
 /**
  * BackChannelClient implementation.
  */
-class BACKCHANNEL_API FBackChannelThreadedListener : public FRunnable, public TSharedFromThis<FBackChannelThreadedListener>
+class FBackChannelThreadedListener : public FRunnable, public TSharedFromThis<FBackChannelThreadedListener>
 {
 public:
 
-	FBackChannelThreadedListener();
-	~FBackChannelThreadedListener();
+	UE_API FBackChannelThreadedListener();
+	UE_API ~FBackChannelThreadedListener();
 
-	void Start(TSharedRef<IBackChannelSocketConnection> InConnection, FBackChannelListenerDelegate InDelegate);
+	UE_API void Start(TSharedRef<IBackChannelSocketConnection> InConnection, FBackChannelListenerDelegate InDelegate);
 
-	virtual void Stop() override;
+	UE_API virtual void Stop() override;
 
-	bool IsRunning() const;
+	UE_API bool IsRunning() const;
 
 protected:
 
-	virtual uint32 Run() override;
+	UE_API virtual uint32 Run() override;
 
 private:
 
@@ -41,3 +43,5 @@ private:
 	FThreadSafeBool							bIsRunning;
 	FCriticalSection						RunningCS;
 };
+
+#undef UE_API

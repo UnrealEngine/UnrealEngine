@@ -105,7 +105,7 @@ public:
 	 * Unloads an object that has been loaded via a locator.
 	 */
 	UE_DEPRECATED(5.5, "UnloadBoundObject no longer supported")
-	MOVIESCENE_API void UnloadBoundObject(const UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& ObjectId, int32 BindingIndex) {}
+	void UnloadBoundObject(const UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& ObjectId, int32 BindingIndex) {}
 
 
 	/**
@@ -327,9 +327,9 @@ public:
 	MOVIESCENE_API FMovieSceneTimecodeSource GetEarliestTimecodeSource() const;
 
 #if WITH_EDITOR
-	MOVIESCENE_API virtual void IterateDynamicBindings(TFunction<void(const FGuid&, FMovieSceneDynamicBinding&)> InCallback) {}
+	virtual void IterateDynamicBindings(TFunction<void(const FGuid&, FMovieSceneDynamicBinding&)> InCallback) {}
 
-	MOVIESCENE_API virtual const FSlateBrush* GetCustomBrushForBinding(FGuid BindingID) const { return nullptr; }
+	virtual const FSlateBrush* GetCustomBrushForBinding(FGuid BindingID) const { return nullptr; }
 #endif
 
 public:

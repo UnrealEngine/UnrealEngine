@@ -8,6 +8,8 @@
 #include "MetasoundRouter.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 // Forward Declarations
 class FMetasoundAssetBase;
@@ -22,7 +24,7 @@ namespace Metasound
 	{
 		// Pairs an IReceiver with a given AnalyzerAddress, which enables
 		// watching a particular analyzer result on any given thread.
-		class METASOUNDFRONTEND_API FMetasoundAnalyzerView
+		class FMetasoundAnalyzerView
 		{
 			TMap<FName, TSharedPtr<IReceiver>> OutputReceivers;
 
@@ -30,10 +32,10 @@ namespace Metasound
 			const FAnalyzerAddress AnalyzerAddress = { };
 
 			FMetasoundAnalyzerView() = default;
-			FMetasoundAnalyzerView(FAnalyzerAddress&& InAnalyzerAddress);
+			UE_API FMetasoundAnalyzerView(FAnalyzerAddress&& InAnalyzerAddress);
 
-			void BindToAllOutputs(const FOperatorSettings& InOperatorSettings);
-			bool UnbindOutput(FName InOutputName);
+			UE_API void BindToAllOutputs(const FOperatorSettings& InOperatorSettings);
+			UE_API bool UnbindOutput(FName InOutputName);
 
 			template <typename DataType>
 			bool TryGetOutputData(FName InOutputName, DataType& OutValue)
@@ -58,7 +60,9 @@ namespace Metasound
 				FName TypeName;
 			};
 
-			TArray<FBoundOutputDescription> GetBoundOutputDescriptions() const;
+			UE_API TArray<FBoundOutputDescription> GetBoundOutputDescriptions() const;
 		};
 	}
 }
+
+#undef UE_API

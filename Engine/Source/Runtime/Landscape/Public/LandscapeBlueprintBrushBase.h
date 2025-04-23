@@ -86,7 +86,7 @@ public:
 
 	UFUNCTION(BlueprintNativeEvent)
 	LANDSCAPE_API void Initialize(const FTransform& InLandscapeTransform, const FIntPoint& InLandscapeSize, const FIntPoint& InLandscapeRenderTargetSize);
-	LANDSCAPE_API virtual void Initialize_Native(const FTransform& InLandscapeTransform, const FIntPoint& InLandscapeSize, const FIntPoint& InLandscapeRenderTargetSize) {}
+	virtual void Initialize_Native(const FTransform& InLandscapeTransform, const FIntPoint& InLandscapeSize, const FIntPoint& InLandscapeRenderTargetSize) {}
 
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
 	LANDSCAPE_API void RequestLandscapeUpdate(bool bInUserTriggered = false);

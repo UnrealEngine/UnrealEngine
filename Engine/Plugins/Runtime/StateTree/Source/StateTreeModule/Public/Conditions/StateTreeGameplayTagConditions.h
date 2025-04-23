@@ -5,8 +5,10 @@
 #include "StateTreeConditionBase.h"
 #include "StateTreeGameplayTagConditions.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 USTRUCT()
-struct STATETREEMODULE_API FGameplayTagMatchConditionInstanceData
+struct FGameplayTagMatchConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -29,7 +31,7 @@ struct STATETREEMODULE_API FGameplayTagMatchConditionInstanceData
  *		exact match 'true' will FAIL
  */
 USTRUCT(DisplayName="Has Tag", Category="Gameplay Tags")
-struct STATETREEMODULE_API FGameplayTagMatchCondition : public FStateTreeConditionCommonBase
+struct FGameplayTagMatchCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -38,9 +40,9 @@ struct STATETREEMODULE_API FGameplayTagMatchCondition : public FStateTreeConditi
 	FGameplayTagMatchCondition() = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
 		return FName("StateTreeEditorStyle|Node.Tag");
@@ -60,7 +62,7 @@ struct STATETREEMODULE_API FGameplayTagMatchCondition : public FStateTreeConditi
 
 
 USTRUCT()
-struct STATETREEMODULE_API FGameplayTagContainerMatchConditionInstanceData
+struct FGameplayTagContainerMatchConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -100,7 +102,7 @@ struct STATETREEMODULE_API FGameplayTagContainerMatchConditionInstanceData
  *		If TagContainer is empty/invalid it will always SUCCEED, because there were no failed checks.
  */
 USTRUCT(DisplayName="Has Tags", Category="Gameplay Tags")
-struct STATETREEMODULE_API FGameplayTagContainerMatchCondition : public FStateTreeConditionCommonBase
+struct FGameplayTagContainerMatchCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -109,9 +111,9 @@ struct STATETREEMODULE_API FGameplayTagContainerMatchCondition : public FStateTr
 	FGameplayTagContainerMatchCondition() = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
 		return FName("StateTreeEditorStyle|Node.Tag");
@@ -134,7 +136,7 @@ struct STATETREEMODULE_API FGameplayTagContainerMatchCondition : public FStateTr
 
 
 USTRUCT()
-struct STATETREEMODULE_API FGameplayTagQueryConditionInstanceData
+struct FGameplayTagQueryConditionInstanceData
 {
 	GENERATED_BODY()
 
@@ -148,7 +150,7 @@ struct STATETREEMODULE_API FGameplayTagQueryConditionInstanceData
  * Succeeds if the specified tag container matches the given Tag Query.
  */
 USTRUCT(DisplayName="Does Container Match Tag Query", Category="Gameplay Tags")
-struct STATETREEMODULE_API FGameplayTagQueryCondition : public FStateTreeConditionCommonBase
+struct FGameplayTagQueryCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 
@@ -157,9 +159,9 @@ struct STATETREEMODULE_API FGameplayTagQueryCondition : public FStateTreeConditi
 	FGameplayTagQueryCondition() = default;
 	
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
 		return FName("StateTreeEditorStyle|Node.Tag");
@@ -176,3 +178,5 @@ struct STATETREEMODULE_API FGameplayTagQueryCondition : public FStateTreeConditi
 	UPROPERTY(EditAnywhere, Category = Condition)
 	bool bInvert = false;
 };
+
+#undef UE_API

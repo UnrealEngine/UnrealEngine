@@ -7,6 +7,8 @@
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API IMGMEDIA_API
+
 struct FFileChangeData; 
 struct FImgMediaFrame;
 class UImgMediaSettings;
@@ -16,28 +18,28 @@ class UImgMediaSettings;
  *
  * Uses Least Recently Used (LRU).
  */
-class IMGMEDIA_API FImgMediaGlobalCache : public TSharedFromThis<FImgMediaGlobalCache, ESPMode::ThreadSafe>
+class FImgMediaGlobalCache : public TSharedFromThis<FImgMediaGlobalCache, ESPMode::ThreadSafe>
 {
 public:
 	/**
 	 * Constructor.
 	 */
-	FImgMediaGlobalCache();
+	UE_API FImgMediaGlobalCache();
 
 	/**
 	 * Desctructor.
 	  */
-	~FImgMediaGlobalCache();
+	UE_API ~FImgMediaGlobalCache();
 
 	/**
 	 * Initialize the cache.
 	 */
-	void Initialize();
+	UE_API void Initialize();
 
 	/**
 	 * Shut down the cache.
 	 */
-	void Shutdown();
+	UE_API void Shutdown();
 
 	/**
 	 * Adds a frame to the cache.
@@ -48,7 +50,7 @@ public:
 	 * @param	Frame			Actual frame to add.
 	 * @param	bAdjustSizeForMipMaps	Whether this frame needs size adjustments for mip maps in separate folders.
 	 */
-	void AddFrame(const FString& FileName, const FName& Sequence, int32 Index, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame, bool bAdjustSizeForMipMaps = false);
+	UE_API void AddFrame(const FString& FileName, const FName& Sequence, int32 Index, const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>& Frame, bool bAdjustSizeForMipMaps = false);
 
 	/**
 	 * Check whether the entry with the specified sequence and index is present.
@@ -56,7 +58,7 @@ public:
 	 * @param	Sequence		Indentifying name of this sequence.
 	 * @param	Index			Index of frame to touch.
 	 */
-	bool Contains(const FName& Sequence, int32 Index);
+	UE_API bool Contains(const FName& Sequence, int32 Index);
 
 	/**
 	 * Find the entry with the specified sequence and index and mark it as the most recently used.
@@ -64,7 +66,7 @@ public:
 	 * @param	Sequence		Indentifying name of this sequence.
 	 * @param	Index			Index of frame to touch.
 	 */
-	TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* FindAndTouch(const FName& Sequence, int32 Index);
+	UE_API TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* FindAndTouch(const FName& Sequence, int32 Index);
 
 	/**
 	 * Find the indices of all cached entries of a particular sequence.
@@ -72,12 +74,12 @@ public:
 	 * @param	Sequence		Indentifying name of this sequence.
 	 * @param OutIndices Will contain the collection of indices.
 	 */
-	void GetIndices(const FName& Sequence, TArray<int32>& OutIndices) const;
+	UE_API void GetIndices(const FName& Sequence, TArray<int32>& OutIndices) const;
 
 	/**
 	 * Empties the cache.
 	 */
-	void EmptyCache();
+	UE_API void EmptyCache();
 
 	/**
 	 * Get the current size (in bytess).
@@ -165,7 +167,7 @@ private:
 	/**
 	 * Empties the cache until the current size + Extra <= the max size of the cache.
 	 */
-	void EnforceMaxSize(SIZE_T Extra);
+	UE_API void EnforceMaxSize(SIZE_T Extra);
 
 	/**
 	 * Removes an entry from the cache and deletes the entry.
@@ -173,7 +175,7 @@ private:
 	 * @param	Sequence		Indentifying name of this sequence.
 	 * @param	Entry			Entry to remove.
 	 */
-	void Remove(const FName& Sequence, FImgMediaGlobalCacheEntry& Entry);
+	UE_API void Remove(const FName& Sequence, FImgMediaGlobalCacheEntry& Entry);
 
 	/**
 	 * Inserts an entry into the cache as the most recent entry.
@@ -182,7 +184,7 @@ private:
 	 * @param	Sequence		Indentifying name of this sequence.
 	 * @param	Entry			Entry to mark as recent.
 	 */
-	void MarkAsRecent(const FName& Sequence, FImgMediaGlobalCacheEntry& Entry);
+	UE_API void MarkAsRecent(const FName& Sequence, FImgMediaGlobalCacheEntry& Entry);
 
 	/**
 	 * Removes an entry from the cache but does not delete the entry.
@@ -190,27 +192,28 @@ private:
 	 * @param	Sequence		Indentifying name of this sequence.
 	 * @param	Entry			Entry to remove.
 	 */
-	void Unlink(const FName& Sequence, FImgMediaGlobalCacheEntry& Entry);
+	UE_API void Unlink(const FName& Sequence, FImgMediaGlobalCacheEntry& Entry);
 
 	/**
 	 * Empties the cache.
 	 * 
 	 * Assumes CriticalSection is already locked.
 	 */
-	void Empty();
+	UE_API void Empty();
 
 	/** 
 	 * Updates our settings from ImgMediaAsettings. 
 	 */
-	void UpdateSettings(const UImgMediaSettings* Settings);
+	UE_API void UpdateSettings(const UImgMediaSettings* Settings);
 
 #if WITH_EDITOR
 
 	/**
 	 * Called when one of our source files changes.
 	 */
-	void OnDirectoryChanged(const TArray<FFileChangeData>& InFileChanges);
+	UE_API void OnDirectoryChanged(const TArray<FFileChangeData>& InFileChanges);
 
 #endif // WITH_EDITOR
 };
 
+#undef UE_API

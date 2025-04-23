@@ -5,8 +5,10 @@
 #include "NodeHierarchy.h"
 #include "AnimationHierarchy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FConstraintNodeData
+struct FConstraintNodeData
 {
 	GENERATED_BODY()
 
@@ -26,9 +28,9 @@ private:
 public:
 	// returns constraint ptr if found
 	const TArray<FTransformConstraint> GetConstraints() const { return Constraints;  }
-	FTransformConstraint* FindConstraint(const FName& TargetNode);
-	void AddConstraint(const FTransformConstraint& TransformConstraint);
-	void DeleteConstraint(const FName& TargetNode);
+	UE_API FTransformConstraint* FindConstraint(const FName& TargetNode);
+	UE_API void AddConstraint(const FTransformConstraint& TransformConstraint);
+	UE_API void DeleteConstraint(const FName& TargetNode);
 	bool DoesHaveConstraint() const { return Constraints.Num() > 0; }
 };
 
@@ -124,3 +126,5 @@ struct FAnimationHierarchy : public FNodeHierarchyWithUserData
 		}
 	}
 };
+
+#undef UE_API

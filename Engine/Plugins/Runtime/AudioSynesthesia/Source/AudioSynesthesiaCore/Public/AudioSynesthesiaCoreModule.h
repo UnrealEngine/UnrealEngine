@@ -6,7 +6,7 @@
 
 namespace Audio
 {
-	class AUDIOSYNESTHESIACORE_API IAudioSynesthesiaCoreModule : public IModuleInterface
+	class IAudioSynesthesiaCoreModule : public IModuleInterface
 	{
 	};
 }

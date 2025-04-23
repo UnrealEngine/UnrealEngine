@@ -10,6 +10,8 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioTextBox;
 class SAudioMaterialKnob;
 class SVerticalBox;
@@ -18,7 +20,7 @@ class UObject;
 /**
  * Wraps SAudioMaterialKnob and adds Label text that will show a value text.
  */
-class AUDIOWIDGETS_API SAudioMaterialLabeledKnob : public SAudioInputWidget
+class SAudioMaterialLabeledKnob : public SAudioInputWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioMaterialLabeledKnob)
@@ -54,27 +56,27 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Set the Value attribute */
-	void SetValue(float InValueAttribute);
+	UE_API void SetValue(float InValueAttribute);
 
 	//SAudioInputWidget
-	virtual const float GetOutputValue(const float InSliderValue) override;
-	virtual const float GetSliderValue(const float OutputValue) override;
-	virtual const float GetOutputValueForText(const float InSliderValue);
-	virtual const float GetSliderValueForText(const float OutputValue);
+	UE_API virtual const float GetOutputValue(const float InSliderValue) override;
+	UE_API virtual const float GetSliderValue(const float OutputValue) override;
+	UE_API virtual const float GetOutputValueForText(const float InSliderValue);
+	UE_API virtual const float GetSliderValueForText(const float OutputValue);
 
 	/**
 	 * Set the knob's linear (0-1 normalized) value.
 	 */
-	virtual void SetSliderValue(float InSliderValue) override;
-	virtual void SetOutputRange(const FVector2D InRange) override;
-	virtual void SetDesiredSizeOverride(const FVector2D Size) override;
-	virtual void SetLabelBackgroundColor(FSlateColor InColor) override;
-	virtual void SetUnitsText(const FText Units) override;
-	virtual void SetUnitsTextReadOnly(const bool bIsReadOnly) override;
-	virtual void SetShowUnitsText(const bool bShowUnitsText) override;
+	UE_API virtual void SetSliderValue(float InSliderValue) override;
+	UE_API virtual void SetOutputRange(const FVector2D InRange) override;
+	UE_API virtual void SetDesiredSizeOverride(const FVector2D Size) override;
+	UE_API virtual void SetLabelBackgroundColor(FSlateColor InColor) override;
+	UE_API virtual void SetUnitsText(const FText Units) override;
+	UE_API virtual void SetUnitsTextReadOnly(const bool bIsReadOnly) override;
+	UE_API virtual void SetShowUnitsText(const bool bShowUnitsText) override;
 	//~SAudioInputWidget
 
 public:
@@ -94,7 +96,7 @@ public:
 protected:
 
 	//SWidget
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	//~SWidget
 
 private:
@@ -128,3 +130,5 @@ private:
 	TSharedPtr<FAudioUnitProcessor> AudioUnitProcessor;
 
 };
+
+#undef UE_API

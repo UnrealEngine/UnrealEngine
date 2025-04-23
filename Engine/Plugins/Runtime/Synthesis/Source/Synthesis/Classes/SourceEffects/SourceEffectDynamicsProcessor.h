@@ -6,6 +6,8 @@
 #include "DSP/DynamicsProcessor.h"
 #include "SourceEffectDynamicsProcessor.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 UENUM(BlueprintType)
 enum class ESourceEffectDynamicsProcessorType : uint8
 {
@@ -27,7 +29,7 @@ enum class ESourceEffectDynamicsPeakMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectDynamicsProcessorSettings
+struct FSourceEffectDynamicsProcessorSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -91,19 +93,19 @@ struct SYNTHESIS_API FSourceEffectDynamicsProcessorSettings
 	}
 };
 
-class SYNTHESIS_API FSourceEffectDynamicsProcessor : public FSoundEffectSource
+class FSourceEffectDynamicsProcessor : public FSoundEffectSource
 {
 public:
-	FSourceEffectDynamicsProcessor();
+	UE_API FSourceEffectDynamicsProcessor();
 
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 
@@ -113,8 +115,8 @@ protected:
 
 
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectDynamicsProcessorPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectDynamicsProcessorPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -124,8 +126,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(218.0f, 199.0f, 11.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPresets)
-	void SetSettings(const FSourceEffectDynamicsProcessorSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectDynamicsProcessorSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectDynamicsProcessorSettings Settings;
 };
+
+#undef UE_API

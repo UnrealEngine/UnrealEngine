@@ -10,6 +10,8 @@
 
 #include "IKRetargetProfile.generated.h"
 
+#define UE_API IKRIG_API
+
 class UIKRetargeter;
 class URetargetChainSettings;
 struct FIKRetargetOpSettingsBase;
@@ -60,7 +62,7 @@ struct FRetargetOpProfile
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FRetargetProfile
+struct FRetargetProfile
 {
 	GENERATED_BODY()
 	
@@ -101,15 +103,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Retarget Settings", DisplayName="Force All IK Off")
 	bool bForceAllIKOff = false;
 
-	void FillProfileWithAssetSettings(const UIKRetargeter* InAsset);
+	UE_API void FillProfileWithAssetSettings(const UIKRetargeter* InAsset);
 
-	void MergeWithOtherProfile(const FRetargetProfile& OtherProfile);
+	UE_API void MergeWithOtherProfile(const FRetargetProfile& OtherProfile);
 
-	FRetargetOpProfile* FindMatchingOpProfile(const FRetargetOpProfile& OtherOpProfile);
+	UE_API FRetargetOpProfile* FindMatchingOpProfile(const FRetargetOpProfile& OtherOpProfile);
 
-	bool ApplyOpProfilesToOpStruct(FInstancedStruct& InOutOpStruct, const ECopyOpSettingsContext InCopyContext) const;
+	UE_API bool ApplyOpProfilesToOpStruct(FInstancedStruct& InOutOpStruct, const ECopyOpSettingsContext InCopyContext) const;
 
-	FRetargetOpProfile* GetOpProfileByName(const FName InOpName);
+	UE_API FRetargetOpProfile* GetOpProfileByName(const FName InOpName);
 	
 	// search all the op profiles and get an array of all the settings of a particular type
 	template <typename T>
@@ -181,3 +183,5 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Retarget Profile")
 	static UIKRetargetOpControllerBase* GetOpControllerFromRetargetProfile(UPARAM(ref) FRetargetProfile& InRetargetProfile, const FName InRetargetOpName);
 };
+
+#undef UE_API

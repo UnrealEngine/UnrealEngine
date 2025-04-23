@@ -7,6 +7,8 @@
 
 #include "GeometryCache.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 class UGeometryCacheTrack;
 class UMaterialInterface;
 struct FGeometryCacheMeshData;
@@ -17,25 +19,25 @@ DECLARE_LOG_CATEGORY_EXTERN(LogGeometryCache, Log, All);
 * A Geometry Cache is a piece/set of geometry that consists of individual Mesh/Transformation samples.
 * In contrast with Static Meshes they can have their vertices animated in certain ways. * 
 */
-UCLASS(hidecategories = Object, BlueprintType, config = Engine)
-class GEOMETRYCACHE_API UGeometryCache : public UObject, public IInterface_AssetUserData
+UCLASS(MinimalAPI, hidecategories = Object, BlueprintType, config = Engine)
+class UGeometryCache : public UObject, public IInterface_AssetUserData
 {
 	GENERATED_UCLASS_BODY()
 public:
 	//~ Begin UObject Interface.
-	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostInitProperties() override;
-	virtual FString GetDesc() override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual FString GetDesc() override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
-	virtual void BeginDestroy() override;
-	virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual bool IsReadyForFinishDestroy() override;
 #if WITH_EDITOR
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface.
 
@@ -45,10 +47,10 @@ public:
 	* @param Track - GeometryCacheTrack instance that is a part of the GeometryCacheAsset
 	* @return void
 	*/
-	void AddTrack(UGeometryCacheTrack* Track);
+	UE_API void AddTrack(UGeometryCacheTrack* Track);
 		
 	/** Clears all stored data so the reimporting step can fill the instance again*/
-	void ClearForReimporting();	
+	UE_API void ClearForReimporting();	
 
 #if WITH_EDITORONLY_DATA
 	/** Importing data and options used for this Geometry cache object*/
@@ -70,25 +72,25 @@ public:
 	TArray<TObjectPtr<UGeometryCacheTrack>> Tracks;
 
 	/** Set the start and end frames for the GeometryCache */
-	void SetFrameStartEnd(int32 InStartFrame, int32 InEndFrame);
+	UE_API void SetFrameStartEnd(int32 InStartFrame, int32 InEndFrame);
 
 	/** Get the start frame */
-	int32 GetStartFrame() const;
+	UE_API int32 GetStartFrame() const;
 
 	/** Get the end frame */
-	int32 GetEndFrame() const;
+	UE_API int32 GetEndFrame() const;
 	
 	/** Calculate it's duration */
-	float CalculateDuration() const;
+	UE_API float CalculateDuration() const;
 
 	/** Get the Frame at the Specified Time */
-	int32  GetFrameAtTime(const float Time) const;
+	UE_API int32  GetFrameAtTime(const float Time) const;
 
 	/** Get the mesh data at the specified time */
-	void GetMeshDataAtTime(float Time, TArray<FGeometryCacheMeshData>& OutMeshData) const;
+	UE_API void GetMeshDataAtTime(float Time, TArray<FGeometryCacheMeshData>& OutMeshData) const;
 
 	/** Get the hash of the meshes data of the GeometryCache */
-	FString GetHash() const;
+	UE_API FString GetHash() const;
 
 public:
 	/** Array of user data stored with the asset */
@@ -96,10 +98,10 @@ public:
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
 	//~ Begin IInterface_AssetUserData Interface
-	virtual void AddAssetUserData(UAssetUserData* InUserData) override;
-	virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
-	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	UE_API virtual void AddAssetUserData(UAssetUserData* InUserData) override;
+	UE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
 	//~ End IInterface_AssetUserData Interface
 
 	DECLARE_DELEGATE_OneParam(FOnPreSave, UGeometryCache*);
@@ -119,3 +121,5 @@ protected:
 	UPROPERTY()
 	uint64 Hash;
 };
+
+#undef UE_API

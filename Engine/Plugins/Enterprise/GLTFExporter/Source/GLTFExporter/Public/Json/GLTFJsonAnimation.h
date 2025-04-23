@@ -4,7 +4,9 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonAnimationChannelTarget : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonAnimationChannelTarget : IGLTFJsonObject
 {
 	FGLTFJsonNode* Node;
 	EGLTFJsonTargetPath Path;
@@ -15,10 +17,10 @@ struct GLTFEXPORTER_API FGLTFJsonAnimationChannelTarget : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonAnimationChannel : IGLTFJsonObject
+struct FGLTFJsonAnimationChannel : IGLTFJsonObject
 {
 	FGLTFJsonAnimationSampler* Sampler;
 	FGLTFJsonAnimationChannelTarget Target;
@@ -28,17 +30,17 @@ struct GLTFEXPORTER_API FGLTFJsonAnimationChannel : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonAnimationSampler : IGLTFJsonIndexedObject
+struct FGLTFJsonAnimationSampler : IGLTFJsonIndexedObject
 {
 	FGLTFJsonAccessor* Input;
 	FGLTFJsonAccessor* Output;
 
 	EGLTFJsonInterpolation Interpolation;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -53,14 +55,14 @@ protected:
 	}
 };
 
-struct GLTFEXPORTER_API FGLTFJsonAnimation : IGLTFJsonIndexedObject
+struct FGLTFJsonAnimation : IGLTFJsonIndexedObject
 {
 	FString Name;
 
 	TArray<FGLTFJsonAnimationChannel> Channels;
 	TGLTFJsonIndexedObjectArray<FGLTFJsonAnimationSampler> Samplers;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -71,3 +73,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

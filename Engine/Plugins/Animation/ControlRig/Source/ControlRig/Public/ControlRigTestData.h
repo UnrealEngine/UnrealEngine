@@ -6,11 +6,13 @@
 
 #include "ControlRigTestData.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRigTestData;
 class UControlRig;
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FControlRigTestDataFrame
+struct FControlRigTestDataFrame
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -23,10 +25,10 @@ struct CONTROLRIG_API FControlRigTestDataFrame
 		bTestMetadata = true;
 	}
 
-	bool Store(UControlRig* InControlRig, bool bInitial = false);
-	bool Restore(UControlRig* InControlRig, bool bInitial = false) const;
-	bool RestoreVariables(UControlRig* InControlRig) const;
-	bool RestoreMetadata(UControlRig* InControlRig) const;
+	UE_API bool Store(UControlRig* InControlRig, bool bInitial = false);
+	UE_API bool Restore(UControlRig* InControlRig, bool bInitial = false) const;
+	UE_API bool RestoreVariables(UControlRig* InControlRig) const;
+	UE_API bool RestoreMetadata(UControlRig* InControlRig) const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestDataFrame")
 	double AbsoluteTime;
@@ -48,8 +50,8 @@ struct CONTROLRIG_API FControlRigTestDataFrame
 	mutable bool bTestMetadata;
 };
 
-UCLASS(BlueprintType)
-class CONTROLRIG_API UControlRigTestData : public UControlRigReplay
+UCLASS(MinimalAPI, BlueprintType)
+class UControlRigTestData : public UControlRigReplay
 {
 	GENERATED_BODY()
 
@@ -60,19 +62,19 @@ public:
 		, bIsApplyingOutputs(false)
 	{}
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	virtual FVector2D GetTimeRange() const override;
+	UE_API virtual FVector2D GetTimeRange() const override;
 
 	UFUNCTION(BlueprintPure, Category = "ControlRigTestData")
-	int32 GetFrameIndexForTime(double InSeconds, bool bInput = false) const;
+	UE_API int32 GetFrameIndexForTime(double InSeconds, bool bInput = false) const;
 
-	virtual bool StartRecording(UControlRig* InControlRig) override;
-	virtual bool StopRecording() override;
-	virtual bool StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode = EControlRigReplayPlaybackMode::ReplayInputs) override;
-	virtual bool StopReplay() override;
+	UE_API virtual bool StartRecording(UControlRig* InControlRig) override;
+	UE_API virtual bool StopRecording() override;
+	UE_API virtual bool StartReplay(UControlRig* InControlRig, EControlRigReplayPlaybackMode InMode = EControlRigReplayPlaybackMode::ReplayInputs) override;
+	UE_API virtual bool StopReplay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
 	FControlRigTestDataFrame Initial;
@@ -86,12 +88,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
 	TArray<FName> EventQueue;
 
-	virtual bool IsValidForTesting() const override;
+	UE_API virtual bool IsValidForTesting() const override;
 	
-	virtual bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const override;
+	UE_API virtual bool PerformTest(UControlRig* InSubject, TFunction<void(EMessageSeverity::Type, const FString&)> InLogFunction) const override;
 
 protected:
 
 	mutable int32 LastFrameIndex;
 	bool bIsApplyingOutputs;
 };
+
+#undef UE_API

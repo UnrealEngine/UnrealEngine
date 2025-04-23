@@ -148,16 +148,16 @@ class UBTCompositeNode : public UBTNode
 	AIMODULE_API virtual void CleanupMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTMemoryClear::Type CleanupType) const override;
 
 	/** @return child node at given index */
-	AIMODULE_API UBTNode* GetChildNode(int32 Index) const;
+	UBTNode* GetChildNode(int32 Index) const;
 
 	/** @return children count */
-	AIMODULE_API int32 GetChildrenNum() const;
+	int32 GetChildrenNum() const;
 
 	/** @return execution index of child node */
 	AIMODULE_API uint16 GetChildExecutionIndex(int32 Index, EBTChildIndex ChildMode = EBTChildIndex::TaskNode) const;
 
 	/** @return execution index of last node in child branches */
-	AIMODULE_API uint16 GetLastExecutionIndex() const;
+	uint16 GetLastExecutionIndex() const;
 
 	/** set override for next child index */
 	AIMODULE_API virtual void SetChildOverride(FBehaviorTreeSearchData& SearchData, int8 Index) const;
@@ -183,7 +183,7 @@ class UBTCompositeNode : public UBTNode
 	/** is child execution allowed by decorators? */
 	AIMODULE_API bool DoDecoratorsAllowExecution(UBehaviorTreeComponent& OwnerComp, const int32 InstanceIdx, const int32 ChildIdx) const;
 
-	AIMODULE_API bool IsApplyingDecoratorScope() const;
+	bool IsApplyingDecoratorScope() const;
 
 	// Deprecated methods
 	UE_DEPRECATED(5.0, "This function is deprecated. Please use RequestBranchDeactivation instead.")

@@ -11,6 +11,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SBorder;
 class SEditableText;
 
@@ -45,7 +47,7 @@ struct FVariablePrecisionNumericInterface : public TDefaultNumericTypeInterface<
 	}
 };
 
-class AUDIOWIDGETS_API SAudioTextBox
+class SAudioTextBox
 	: public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SAudioTextBox)
@@ -75,15 +77,15 @@ class AUDIOWIDGETS_API SAudioTextBox
 
 	SLATE_END_ARGS()
 public:
-	virtual void Construct(const SAudioTextBox::FArguments& InArgs);
-	void SetLabelBackgroundColor(FSlateColor InColor);
-	void SetUnitsText(const FText Units);
-	void SetValueText(const float OutputValue);
-	void SetUnitsTextReadOnly(const bool bIsReadOnly);
-	void SetValueTextReadOnly(const bool bIsReadOnly);
-	void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
-	void SetShowUnitsText(const bool bShowUnitsText);
-	void UpdateValueTextWidth(const FVector2D OutputRange);
+	UE_API virtual void Construct(const SAudioTextBox::FArguments& InArgs);
+	UE_API void SetLabelBackgroundColor(FSlateColor InColor);
+	UE_API void SetUnitsText(const FText Units);
+	UE_API void SetValueText(const float OutputValue);
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText);
+	UE_API void UpdateValueTextWidth(const FVector2D OutputRange);
 
 protected:
 	const FAudioTextBoxStyle* Style;
@@ -100,5 +102,7 @@ protected:
 	FVector2D OutputRange = FVector2D(0.0f, 1.0f);
 
 	/** Used to convert and format value text strings **/
-	static const FVariablePrecisionNumericInterface NumericInterface;
+	static UE_API const FVariablePrecisionNumericInterface NumericInterface;
 };
+
+#undef UE_API

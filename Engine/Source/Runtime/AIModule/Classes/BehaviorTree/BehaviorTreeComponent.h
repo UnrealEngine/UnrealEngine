@@ -218,25 +218,25 @@ public:
 	AIMODULE_API UBTNode* FindTemplateNode(const UBTNode* Node) const;
 
 	/** @return current tree */
-	AIMODULE_API UBehaviorTree* GetCurrentTree() const;
+	UBehaviorTree* GetCurrentTree() const;
 
 	/** @return tree from top of instance stack */
-	AIMODULE_API UBehaviorTree* GetRootTree() const;
+	UBehaviorTree* GetRootTree() const;
 
 	/** @return active node */
-	AIMODULE_API const UBTNode* GetActiveNode() const;
+	const UBTNode* GetActiveNode() const;
 	
 	/** get index of active instance on stack */
-	AIMODULE_API uint16 GetActiveInstanceIdx() const;
+	uint16 GetActiveInstanceIdx() const;
 
 	/** @return node memory */
 	AIMODULE_API uint8* GetNodeMemory(const UBTNode* Node, int32 InstanceIdx) const;
 
 	/** @return true if ExecutionRequest is switching to higher priority node */
-	AIMODULE_API bool IsRestartPending() const;
+	bool IsRestartPending() const;
 
 	/** @return true if waiting for abort to finish */
-	AIMODULE_API bool IsAbortPending() const;
+	bool IsAbortPending() const;
 
 	/** @return true if active node is one of child nodes of given one */
 	AIMODULE_API bool IsExecutingBranch(const UBTNode* Node, int32 ChildIndex = -1) const;

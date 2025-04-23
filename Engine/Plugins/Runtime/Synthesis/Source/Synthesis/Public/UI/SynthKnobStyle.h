@@ -8,6 +8,8 @@
 #include "Styling/SlateWidgetStyle.h"
 #include "SynthKnobStyle.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 UENUM(BlueprintType)
 enum class ESynthKnobSize : uint8
 {
@@ -20,28 +22,28 @@ enum class ESynthKnobSize : uint8
  * Represents the appearance of an SSynthKnob
  */
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSynthKnobStyle : public FSlateWidgetStyle
+struct FSynthKnobStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FSynthKnobStyle();
+	UE_API FSynthKnobStyle();
 
-	virtual ~FSynthKnobStyle();
+	UE_API virtual ~FSynthKnobStyle();
 
-	static void Initialize();
+	static UE_API void Initialize();
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
+	UE_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
-	static const FSynthKnobStyle& GetDefault();
+	static UE_API const FSynthKnobStyle& GetDefault();
 
 	// Returns the base brush to use
-	const FSlateBrush* GetBaseBrush() const;
+	UE_API const FSlateBrush* GetBaseBrush() const;
 
 	// Returns the overlay brush to represent the given value
-	const FSlateBrush* GetOverlayBrush() const;
+	UE_API const FSlateBrush* GetOverlayBrush() const;
 
 	// Image to use for the large knob
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -73,3 +75,5 @@ struct SYNTHESIS_API FSynthKnobStyle : public FSlateWidgetStyle
 	FSynthKnobStyle& SetKnobSize(const ESynthKnobSize& InKnobSize){ KnobSize = InKnobSize; return *this; }
 
 };
+
+#undef UE_API

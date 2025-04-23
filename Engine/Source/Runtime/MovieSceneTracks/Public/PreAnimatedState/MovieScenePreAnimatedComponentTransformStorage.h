@@ -7,20 +7,22 @@
 #include "MovieSceneTracksComponentTypes.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedPropertyStorage.h"
 
+#define UE_API MOVIESCENETRACKS_API
+
 namespace UE
 {
 namespace MovieScene
 {
 
-struct MOVIESCENETRACKS_API FComponentTransformPreAnimatedTraits : FComponentTransformPropertyTraits
+struct FComponentTransformPreAnimatedTraits : FComponentTransformPropertyTraits
 {
 	using KeyType     = FObjectKey;
 	using StorageType = FIntermediate3DTransform;
 
 	/** These override the functions in FComponentTransformPropertyTraits in order to wrap them with a temporary mobility assignment */
-	static void SetObjectPropertyValue(UObject* InObject, const FCustomPropertyAccessor& BaseCustomAccessor, const FIntermediate3DTransform& CachedTransform);
-	static void SetObjectPropertyValue(UObject* InObject, uint16 PropertyOffset, const FIntermediate3DTransform& CachedTransform);
-	static void SetObjectPropertyValue(UObject* InObject, FTrackInstancePropertyBindings* PropertyBindings, const FIntermediate3DTransform& CachedTransform);
+	static UE_API void SetObjectPropertyValue(UObject* InObject, const FCustomPropertyAccessor& BaseCustomAccessor, const FIntermediate3DTransform& CachedTransform);
+	static UE_API void SetObjectPropertyValue(UObject* InObject, uint16 PropertyOffset, const FIntermediate3DTransform& CachedTransform);
+	static UE_API void SetObjectPropertyValue(UObject* InObject, FTrackInstancePropertyBindings* PropertyBindings, const FIntermediate3DTransform& CachedTransform);
 };
 
 struct FPreAnimatedComponentTransformStorage
@@ -37,3 +39,5 @@ struct FPreAnimatedComponentTransformStorage
 
 } // namespace MovieScene
 } // namespace UE
+
+#undef UE_API

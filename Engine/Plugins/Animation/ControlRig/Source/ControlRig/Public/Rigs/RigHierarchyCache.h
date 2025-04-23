@@ -8,11 +8,13 @@
 
 #include "RigHierarchyCache.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class URigHierarchy;
 struct FModularRigConnections;
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FCachedRigElement
+struct FCachedRigElement
 {
 	GENERATED_BODY()
 
@@ -87,7 +89,7 @@ public:
 		return Key;
 	}
 
-	const FRigElementKey& GetResolvedKey() const;
+	UE_API const FRigElementKey& GetResolvedKey() const;
 
 	const FRigBaseElement* GetElement() const
 	{
@@ -103,16 +105,16 @@ public:
 		return nullptr;
 	}
 
-	bool UpdateCache(const URigHierarchy* InHierarchy);
+	UE_API bool UpdateCache(const URigHierarchy* InHierarchy);
 
-	bool UpdateCache(const FRigElementKey& InKey, const URigHierarchy* InHierarchy);
+	UE_API bool UpdateCache(const FRigElementKey& InKey, const URigHierarchy* InHierarchy);
 
 	friend uint32 GetTypeHash(const FCachedRigElement& Cache)
 	{
 		return GetTypeHash(Cache.Key) * 13 + (uint32)Cache.Index;
 	}
 
-	bool IsIdentical(const FRigElementKey& InKey, const URigHierarchy* InHierarchy);
+	UE_API bool IsIdentical(const FRigElementKey& InKey, const URigHierarchy* InHierarchy);
 
 	bool operator ==(const FCachedRigElement& Other) const
 	{
@@ -164,7 +166,7 @@ public:
 
 private:
 
-	void Set(const FRigBaseElement* InElement, int32 InTopologyHashVersion = INDEX_NONE);
+	UE_API void Set(const FRigBaseElement* InElement, int32 InTopologyHashVersion = INDEX_NONE);
 
 	UPROPERTY()
 	FRigElementKey Key;
@@ -181,7 +183,7 @@ private:
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FCachedRigComponent
+struct FCachedRigComponent
 {
 	GENERATED_BODY()
 
@@ -264,7 +266,7 @@ public:
 		return CachedElement.GetKey();
 	}
 
-	const FRigElementKey& GetResolvedElementKey() const;
+	UE_API const FRigElementKey& GetResolvedElementKey() const;
 
 	FRigComponentKey GetComponentKey() const
 	{
@@ -305,18 +307,18 @@ public:
 		return nullptr;
 	}
 
-	bool UpdateCache(const URigHierarchy* InHierarchy);
+	UE_API bool UpdateCache(const URigHierarchy* InHierarchy);
 
-	bool UpdateCache(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy);
+	UE_API bool UpdateCache(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy);
 
-	bool UpdateCache(const FRigComponentKey& InKey, const URigHierarchy* InHierarchy);
+	UE_API bool UpdateCache(const FRigComponentKey& InKey, const URigHierarchy* InHierarchy);
 
 	friend uint32 GetTypeHash(const FCachedRigComponent& CachedComponent)
 	{
 		return GetTypeHash(CachedComponent.CachedElement) * 17 + (uint32)CachedComponent.Index;
 	}
 
-	bool IsIdentical(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy);
+	UE_API bool IsIdentical(const FRigElementKey& InKey, const FName& InName, const URigHierarchy* InHierarchy);
 
 	bool operator ==(const FCachedRigComponent& Other) const
 	{
@@ -370,7 +372,7 @@ private:
 	const FRigBaseComponent* Component;
 };
 
-class CONTROLRIG_API FRigElementKeyRedirector
+class FRigElementKeyRedirector
 {
 public:
 
@@ -386,25 +388,25 @@ public:
 	typedef TMap<FRigElementKey, FCachedKeyArray> FCachedKeyMap;
 	typedef TPair<FRigElementKey, FCachedKeyArray> FCachedKeyPair;
 
-	FRigElementKeyRedirector(const FKeyMap& InMap, const URigHierarchy* InHierarchy);
-	FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKeyCollection>& InMap, const URigHierarchy* InHierarchy);
-	FRigElementKeyRedirector(const FRigElementKeyRedirector& InOther, const URigHierarchy* InHierarchy);
-	FRigElementKeyRedirector(const FModularRigConnections& InOther, const URigHierarchy* InHierarchy);
+	UE_API FRigElementKeyRedirector(const FKeyMap& InMap, const URigHierarchy* InHierarchy);
+	UE_API FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKeyCollection>& InMap, const URigHierarchy* InHierarchy);
+	UE_API FRigElementKeyRedirector(const FRigElementKeyRedirector& InOther, const URigHierarchy* InHierarchy);
+	UE_API FRigElementKeyRedirector(const FModularRigConnections& InOther, const URigHierarchy* InHierarchy);
 
 	bool Contains(const FRigElementKey& InKey) const { return InternalKeyToExternalKey.Contains(InKey); }
 	const FCachedKeyArray* Find(const FRigElementKey& InKey) const { return InternalKeyToExternalKey.Find(InKey); }
 	const FKeyArray* FindExternalKey(const FRigElementKey& InKey) const { return ExternalKeys.Find(InKey); }
 	FCachedKeyArray* Find(const FRigElementKey& InKey) { return InternalKeyToExternalKey.Find(InKey); }
-	const FRigElementKey* FindReverse(const FRigElementKey& InKey) const;
+	UE_API const FRigElementKey* FindReverse(const FRigElementKey& InKey) const;
 	uint32 GetHash() const { return Hash; }
 
-	static FKeyArray Convert(const FCachedKeyArray& InCachedKeys);
-	static FKeyArray Convert(const TArray<FRigElementKey>& InKeys);
-	static FCachedKeyArray Convert(const FKeyArray& InKeys, const URigHierarchy* InHierarchy, bool bForceStoreKey = false, bool bOnlyValidItems = false);
+	static UE_API FKeyArray Convert(const FCachedKeyArray& InCachedKeys);
+	static UE_API FKeyArray Convert(const TArray<FRigElementKey>& InKeys);
+	static UE_API FCachedKeyArray Convert(const FKeyArray& InKeys, const URigHierarchy* InHierarchy, bool bForceStoreKey = false, bool bOnlyValidItems = false);
 
 private:
 
-	void Add(const FRigElementKey& InSource, const FKeyArray& InTargets, const URigHierarchy* InHierarchy);
+	UE_API void Add(const FRigElementKey& InSource, const FKeyArray& InTargets, const URigHierarchy* InHierarchy);
 
 	template<typename T = FKeyArray>
 	static bool IsValid(const T& InKeys)
@@ -433,3 +435,5 @@ private:
 	friend class UModularRig;
 	friend class FControlRigSchematicModel;
 };
+
+#undef UE_API

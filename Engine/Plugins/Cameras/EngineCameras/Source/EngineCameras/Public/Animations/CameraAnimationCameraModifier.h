@@ -6,6 +6,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "CameraAnimationCameraModifier.generated.h"
 
+#define UE_API ENGINECAMERAS_API
+
 enum class ECameraShakePlaySpace : uint8;
 
 class UCameraAnimationSequence;
@@ -129,17 +131,17 @@ private:
  * Information about an active camera animation inside UCameraAnimationCameraModifier.
  */
 USTRUCT()
-struct ENGINECAMERAS_API FActiveCameraAnimationInfo
+struct FActiveCameraAnimationInfo
 {
 	GENERATED_BODY()
 
-	FActiveCameraAnimationInfo();
+	UE_API FActiveCameraAnimationInfo();
 
 	/** Whether this is a valid, ongoing camera animation */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/** Whether this camera animation's player is valid */
-	bool HasValidPlayer() const;
+	UE_API bool HasValidPlayer() const;
 
 	/** The sequence to use for the animation. */
 	UPROPERTY()
@@ -181,13 +183,13 @@ struct ENGINECAMERAS_API FActiveCameraAnimationInfo
 /**
  * A camera modifier that plays camera animation sequences.
  */
-UCLASS(config=Camera)
-class ENGINECAMERAS_API UCameraAnimationCameraModifier : public UCameraModifier
+UCLASS(MinimalAPI, config=Camera)
+class UCameraAnimationCameraModifier : public UCameraModifier
 {
 	GENERATED_BODY()
 
 public:
-	UCameraAnimationCameraModifier(const FObjectInitializer& ObjectInitializer);
+	UE_API UCameraAnimationCameraModifier(const FObjectInitializer& ObjectInitializer);
 
 	/**
 	 * Play a new camera animation sequence.
@@ -195,7 +197,7 @@ public:
 	 * @param Params		The parameters for the new camera animation instance.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Camera Animation")
-	FCameraAnimationHandle PlayCameraAnimation(UCameraAnimationSequence* Sequence, FCameraAnimationParams Params);
+	UE_API FCameraAnimationHandle PlayCameraAnimation(UCameraAnimationSequence* Sequence, FCameraAnimationParams Params);
 
 	/**
 	 * Returns whether the given camera animation is playing.
@@ -203,7 +205,7 @@ public:
 	 * @return				Whether the corresponding camera animation is playing or not.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Camera Animation")
-	bool IsCameraAnimationActive(const FCameraAnimationHandle& Handle) const;
+	UE_API bool IsCameraAnimationActive(const FCameraAnimationHandle& Handle) const;
 	
 	/** 
 	 * Stops the given camera animation instance.
@@ -211,7 +213,7 @@ public:
 	 * @param bImmediate	True to stop it right now and ignore blend out, false to let it blend out as indicated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Camera Animation")
-	void StopCameraAnimation(const FCameraAnimationHandle& Handle, bool bImmediate = false);
+	UE_API void StopCameraAnimation(const FCameraAnimationHandle& Handle, bool bImmediate = false);
 	
 	/**
 	 * Stop playing all instances of the given camera animation sequence.
@@ -219,41 +221,41 @@ public:
 	 * @param bImmediate	True to stop it right now and ignore blend out, false to let it blend out as indicated.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Camera Animation")
-	void StopAllCameraAnimationsOf(UCameraAnimationSequence* Sequence, bool bImmediate = false);
+	UE_API void StopAllCameraAnimationsOf(UCameraAnimationSequence* Sequence, bool bImmediate = false);
 	
 	/**
 	 * Stop all camera animation instances.
 	 * @param bImmediate	True to stop it right now and ignore blend out, false to let it blend out as indicated.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Camera Animation")
-	virtual void StopAllCameraAnimations(bool bImmediate = false);
+	UE_API virtual void StopAllCameraAnimations(bool bImmediate = false);
 
 	// UCameraModifier interface
-	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
-	virtual void DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos) override;
+	UE_API virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
+	UE_API virtual void DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos) override;
 
 public:
 
 	UFUNCTION(BlueprintPure, Category="Camera Animation", meta=(WorldContext="WorldContextObject"))
-	static UCameraAnimationCameraModifier* GetCameraAnimationCameraModifier(const UObject* WorldContextObject, int32 PlayerIndex);
+	static UE_API UCameraAnimationCameraModifier* GetCameraAnimationCameraModifier(const UObject* WorldContextObject, int32 PlayerIndex);
 
 	UFUNCTION(BlueprintPure, Category="Camera Animation", meta=(WorldContext="WorldContextObject"))
-	static UCameraAnimationCameraModifier* GetCameraAnimationCameraModifierFromID(const UObject* WorldContextObject, int32 ControllerID);
+	static UE_API UCameraAnimationCameraModifier* GetCameraAnimationCameraModifierFromID(const UObject* WorldContextObject, int32 ControllerID);
 
 	UFUNCTION(BlueprintPure, Category="Camera Animation")
-	static UCameraAnimationCameraModifier* GetCameraAnimationCameraModifierFromPlayerController(const APlayerController* PlayerController);
+	static UE_API UCameraAnimationCameraModifier* GetCameraAnimationCameraModifierFromPlayerController(const APlayerController* PlayerController);
 
 protected:
 
-	static float EvaluateEasing(ECameraAnimationEasingType EasingType, float Interp);
+	static UE_API float EvaluateEasing(ECameraAnimationEasingType EasingType, float Interp);
 
-	int32 FindInactiveCameraAnimation();
-	const FActiveCameraAnimationInfo* GetActiveCameraAnimation(const FCameraAnimationHandle& Handle) const;
-	FActiveCameraAnimationInfo* GetActiveCameraAnimation(const FCameraAnimationHandle& Handle);
-	void DeactivateCameraAnimation(int32 Index);
+	UE_API int32 FindInactiveCameraAnimation();
+	UE_API const FActiveCameraAnimationInfo* GetActiveCameraAnimation(const FCameraAnimationHandle& Handle) const;
+	UE_API FActiveCameraAnimationInfo* GetActiveCameraAnimation(const FCameraAnimationHandle& Handle);
+	UE_API void DeactivateCameraAnimation(int32 Index);
 
-	void TickAllAnimations(float DeltaTime, FMinimalViewInfo& InOutPOV);
-	void TickAnimation(FActiveCameraAnimationInfo& CameraAnimation, float DeltaTime, FMinimalViewInfo& InOutPOV);
+	UE_API void TickAllAnimations(float DeltaTime, FMinimalViewInfo& InOutPOV);
+	UE_API void TickAnimation(FActiveCameraAnimationInfo& CameraAnimation, float DeltaTime, FMinimalViewInfo& InOutPOV);
 
 protected:
 
@@ -270,24 +272,26 @@ protected:
  * Blueprint function library for autocasting a player camera manager into the camera animation camera modifier.
  * This prevents breaking Blueprints now that APlayerCameraManager::StartCameraShake returns the base class.
  */
-UCLASS()
-class ENGINECAMERAS_API UEngineCameraAnimationFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UEngineCameraAnimationFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintPure, Category="Camera Animation", meta=(BlueprintAutocast))
-	static UCameraAnimationCameraModifier* Conv_CameraAnimationCameraModifier(APlayerCameraManager* PlayerCameraManager);
+	static UE_API UCameraAnimationCameraModifier* Conv_CameraAnimationCameraModifier(APlayerCameraManager* PlayerCameraManager);
 
 	UFUNCTION(BlueprintPure, Category = "Camera Animation", meta = (BlueprintAutocast))
-	static ECameraShakePlaySpace Conv_CameraShakePlaySpace(ECameraAnimationPlaySpace CameraAnimationPlaySpace);
+	static UE_API ECameraShakePlaySpace Conv_CameraShakePlaySpace(ECameraAnimationPlaySpace CameraAnimationPlaySpace);
 
 	UFUNCTION(BlueprintPure, Category = "Camera Animation", meta = (BlueprintAutocast))
-	static ECameraAnimationPlaySpace Conv_CameraAnimationPlaySpace(ECameraShakePlaySpace CameraShakePlaySpace);
+	static UE_API ECameraAnimationPlaySpace Conv_CameraAnimationPlaySpace(ECameraShakePlaySpace CameraShakePlaySpace);
 };
 
 //UE_DEPRECATED(5.5, "Please use UEngineCameraAnimationFunctionLibrary")
-class ENGINECAMERAS_API UGameplayCamerasFunctionLibrary : public UEngineCameraAnimationFunctionLibrary
+class UGameplayCamerasFunctionLibrary : public UEngineCameraAnimationFunctionLibrary
 {
 };
+
+#undef UE_API

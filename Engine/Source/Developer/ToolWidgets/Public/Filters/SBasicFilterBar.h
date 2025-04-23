@@ -37,8 +37,8 @@ DECLARE_DELEGATE_OneParam(FOnPopulateAddFilterMenu, UToolMenu*)
 DECLARE_DELEGATE_OneParam( FOnExtendAddFilterMenu, UToolMenu* );
 
 /** ToolMenuContext that is used to create the Add Filter Menu */
-UCLASS()
-class TOOLWIDGETS_API UFilterBarContext : public UObject
+UCLASS(MinimalAPI)
+class UFilterBarContext : public UObject
 {
 	GENERATED_BODY()
 

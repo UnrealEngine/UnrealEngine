@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetCurveValue.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetCurveValue is used to retrieve a single float from a Curve
  */
 USTRUCT(meta=(DisplayName="Get Curve Value", Category="Curve", Keywords="GetCurveValue,float", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetCurveValue : public FRigUnit
+struct FRigUnit_GetCurveValue : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ struct CONTROLRIG_API FRigUnit_GetCurveValue : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Curve to retrieve the transform for.
@@ -41,3 +43,5 @@ private:
 	UPROPERTY()
 	FCachedRigElement CachedCurveIndex;
 };
+
+#undef UE_API

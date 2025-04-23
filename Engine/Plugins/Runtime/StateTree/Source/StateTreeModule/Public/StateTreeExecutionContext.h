@@ -12,6 +12,8 @@
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Templates/IsInvocable.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FGameplayTag;
 struct FInstancedPropertyBag;
 struct FStateTreeExecutionContext;
@@ -44,12 +46,12 @@ DECLARE_DELEGATE_RetVal_FourParams(bool, FOnCollectStateTreeExternalData, const 
  * Multiple FStateTreeReadOnlyExecutionContext can coexist on different threads as long no other (minimal, weak, regular) execution context exists.
  * The user is responsible for preventing invalid multithread access.
  */
-struct STATETREEMODULE_API FStateTreeReadOnlyExecutionContext
+struct FStateTreeReadOnlyExecutionContext
 {
 public:
-	explicit FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceData& InInstanceData);
-	explicit FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceStorage& Storage);
-	virtual ~FStateTreeReadOnlyExecutionContext();
+	UE_API explicit FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceData& InInstanceData);
+	UE_API explicit FStateTreeReadOnlyExecutionContext(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> StateTree, FStateTreeInstanceStorage& Storage);
+	UE_API virtual ~FStateTreeReadOnlyExecutionContext();
 
 private:
 	FStateTreeReadOnlyExecutionContext(const FStateTreeReadOnlyExecutionContext&) = delete;
@@ -101,41 +103,41 @@ public:
 	}
 
 	/** @return the delta time for the next execution context tick. */
-	FStateTreeScheduledTick GetNextScheduledTick() const;
+	UE_API FStateTreeScheduledTick GetNextScheduledTick() const;
 
 	/** @return the tree run status. */
-	EStateTreeRunStatus GetStateTreeRunStatus() const;
+	UE_API EStateTreeRunStatus GetStateTreeRunStatus() const;
 
 	/** @return the status of the last tick function */
-	EStateTreeRunStatus GetLastTickStatus() const;
+	UE_API EStateTreeRunStatus GetLastTickStatus() const;
 
 	/** @return reference to the list of currently active frames and states. */
-	TConstArrayView<FStateTreeExecutionFrame> GetActiveFrames() const;
+	UE_API TConstArrayView<FStateTreeExecutionFrame> GetActiveFrames() const;
 
 	/** @return the name of the active state. */
-	FString GetActiveStateName() const;
+	UE_API FString GetActiveStateName() const;
 
 	/** @return the names of all the active state. */
-	TArray<FName> GetActiveStateNames() const;
+	UE_API TArray<FName> GetActiveStateNames() const;
 
 #if WITH_GAMEPLAY_DEBUGGER
 	/** @return Debug string describing the current state of the execution */
-	FString GetDebugInfoString() const;
+	UE_API FString GetDebugInfoString() const;
 #endif // WITH_GAMEPLAY_DEBUGGER
 
 #if WITH_STATETREE_DEBUG
-	int32 GetStateChangeCount() const;
+	UE_API int32 GetStateChangeCount() const;
 
-	void DebugPrintInternalLayout();
+	UE_API void DebugPrintInternalLayout();
 #endif
 
 protected:
 	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
-	FString GetInstanceDescriptionInternal() const;
+	UE_API FString GetInstanceDescriptionInternal() const;
 
 #if WITH_STATETREE_TRACE
 	/** A unique Id used by debugging tools to identify the instance. */
-	FStateTreeInstanceDebugId GetInstanceDebugId() const;
+	UE_API FStateTreeInstanceDebugId GetInstanceDebugId() const;
 #endif
 
 protected:
@@ -154,12 +156,12 @@ protected:
  * A regular execution context requires the context data and external data to be valid to execute all possible operations.
  * The minimal execution context doesn't requires those data but supports only a subset of operations.
  */
-struct STATETREEMODULE_API FStateTreeMinimalExecutionContext : public FStateTreeReadOnlyExecutionContext
+struct FStateTreeMinimalExecutionContext : public FStateTreeReadOnlyExecutionContext
 {
 public:
-	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
-	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
-	virtual ~FStateTreeMinimalExecutionContext();
+	UE_API explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
+	UE_API explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
+	UE_API virtual ~FStateTreeMinimalExecutionContext();
 
 public:
 	/** 
@@ -167,16 +169,16 @@ public:
 	 * The result of GetNextScheduledTick is affected by the request.
 	 * This allows a specific task to control when the tree ticks.
 	 */
-	UE::StateTree::FScheduledTickHandle AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick);
+	UE_API UE::StateTree::FScheduledTickHandle AddScheduledTickRequest(FStateTreeScheduledTick ScheduledTick);
 
 	/** Updates the scheduled tick of a previous request. */
-	void UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick);
+	UE_API void UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick);
 
 	/** Removes a scheduled tick request. */
-	void RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
+	UE_API void RemoveScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle);
 
 	/** Sends event for the StateTree. */
-	void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
+	UE_API void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
 #if WITH_STATETREE_TRACE
 	void SetNodeCustomDebugTraceData(UE::StateTreeTrace::FNodeCustomDebugData&& DebugData)
@@ -199,7 +201,7 @@ protected:
 #endif // WITH_STATETREE_TRACE
 
 	/** Informs the owner when the instance of the tree must woke up from a scheduled tick sleep. */
-	void ScheduleNextTick();
+	UE_API void ScheduleNextTick();
 
 protected:
 	/** The context is processing the tree. We do not need to inform the owner that something changed. */
@@ -261,44 +263,44 @@ protected:
  * In case the State Tree links to other state tree assets, the collect external data might get called
  * multiple times, once for each asset.
  */
-struct STATETREEMODULE_API FStateTreeExecutionContext : public FStateTreeMinimalExecutionContext
+struct FStateTreeExecutionContext : public FStateTreeMinimalExecutionContext
 {
 public:
-	FStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& CollectExternalDataCallback = {}, const EStateTreeRecordTransitions RecordTransitions = EStateTreeRecordTransitions::No);
+	UE_API FStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& CollectExternalDataCallback = {}, const EStateTreeRecordTransitions RecordTransitions = EStateTreeRecordTransitions::No);
 	/** Construct an execution context from a parent context and another tree. Useful to run a subtree from the parent context with the same schema. */
-	FStateTreeExecutionContext(const FStateTreeExecutionContext& InContextToCopy, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData);
-	virtual ~FStateTreeExecutionContext();
+	UE_API FStateTreeExecutionContext(const FStateTreeExecutionContext& InContextToCopy, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData);
+	UE_API virtual ~FStateTreeExecutionContext();
 
 	/** Sets callback used to collect external data views during State Tree execution. */
-	void SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback);
+	UE_API void SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback);
 
 	UE_DEPRECATED(5.6, "Use SetLinkedStateTreeOverrides that creates a copy.")
 	/**
 	 * Overrides for linked State Trees. This table is used to override State Tree references on linked states.
 	 * If a linked state's tag is exact match of the tag specified on the table, the reference from the table is used instead.
 	 */
-	void SetLinkedStateTreeOverrides(const FStateTreeReferenceOverrides* InLinkedStateTreeOverrides);
+	UE_API void SetLinkedStateTreeOverrides(const FStateTreeReferenceOverrides* InLinkedStateTreeOverrides);
 
 	/**
 	 * Overrides for linked State Trees. This table is used to override State Tree references on linked states.
 	 * If a linked state's tag is exact match of the tag specified on the table, the reference from the table is used instead.
 	 */
-	void SetLinkedStateTreeOverrides(FStateTreeReferenceOverrides InLinkedStateTreeOverrides);
+	UE_API void SetLinkedStateTreeOverrides(FStateTreeReferenceOverrides InLinkedStateTreeOverrides);
 
 	/** @return the first state tree reference set by SetLinkedStateTreeOverrides that matches the StateTag. Or null if not found. */
-	const FStateTreeReference* GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const;
+	UE_API const FStateTreeReference* GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const;
 
 	/** Structure to-be-populated and set for any StateTree using any EStateTreeDataSourceType::ExternalGlobalParameterData bindings */
-	struct STATETREEMODULE_API FExternalGlobalParameters
+	struct FExternalGlobalParameters
 	{
 		/* Add memory mapping, this expects InParameterMemory to resolve correctly for the SourceLeafProperty and SourceIndirection */
-		bool Add(const FPropertyBindingCopyInfo& Copy, uint8* InParameterMemory);
-		uint8* Find(const FPropertyBindingCopyInfo& Copy) const;
-		void Reset();
+		UE_API bool Add(const FPropertyBindingCopyInfo& Copy, uint8* InParameterMemory);
+		UE_API uint8* Find(const FPropertyBindingCopyInfo& Copy) const;
+		UE_API void Reset();
 	private:
 		TMap<uint32, uint8*> Mappings;
 	};
-	void SetExternalGlobalParameters(const FExternalGlobalParameters* Parameters);
+	UE_API void SetExternalGlobalParameters(const FExternalGlobalParameters* Parameters);
 
 	/** @return const references to the instance data in use, or nullptr if the context is not valid. */
 	const FStateTreeInstanceData* GetInstanceData() const
@@ -325,13 +327,13 @@ public:
 	}
 
 	/** @return a weak context to interact with the state tree instance data that can be stored for later uses. */
-	FStateTreeWeakExecutionContext MakeWeakExecutionContext() const;
+	UE_API FStateTreeWeakExecutionContext MakeWeakExecutionContext() const;
 	
 	/**
 	 * @return a weak reference for a task that can be stored for later uses.
 	 * @note similar to GetInstanceData, the node needs to be the current processing node.
 	 */
-	FStateTreeWeakTaskRef MakeWeakTaskRef(const FStateTreeTaskBase& Node) const;
+	UE_API FStateTreeWeakTaskRef MakeWeakTaskRef(const FStateTreeTaskBase& Node) const;
 
 	/**
 	 * @return a weak reference for a task that can be stored for later uses.
@@ -376,27 +378,27 @@ public:
 	 * @param RandomSeed Optional override of initial seed for RandomStream. By default FPlatformTime::Cycles() will be used.
 	 * @return Tree execution status after the start.
 	 */
-	EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters = nullptr, int32 RandomSeed = -1);
+	UE_API EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters = nullptr, int32 RandomSeed = -1);
 	
 	/**
 	 * Start executing.
 	 * @return Tree execution status after the start.
 	 */
-	EStateTreeRunStatus Start(FStartParameters Parameter);
+	UE_API EStateTreeRunStatus Start(FStartParameters Parameter);
 	
 	/**
 	 * Stop executing if the tree is running.
 	 * @param CompletionStatus Status (and terminal state) reported in the transition when the tree is stopped.
 	 * @return Tree execution status at stop, can be CompletionStatus, or earlier status if the tree is not running. 
 	 */
-	EStateTreeRunStatus Stop(const EStateTreeRunStatus CompletionStatus = EStateTreeRunStatus::Stopped);
+	UE_API EStateTreeRunStatus Stop(const EStateTreeRunStatus CompletionStatus = EStateTreeRunStatus::Stopped);
 
 	/**
 	 * Tick the state tree logic, updates the tasks and triggers transitions.
 	 * @param DeltaTime time to advance the logic.
 	 * @returns tree run status after the tick.
 	 */
-	EStateTreeRunStatus Tick(const float DeltaTime);
+	UE_API EStateTreeRunStatus Tick(const float DeltaTime);
 
 	/**
 	 * Tick the state tree logic partially, updates the tasks.
@@ -404,38 +406,38 @@ public:
 	 * @param DeltaTime time to advance the logic.
 	 * @returns tree run status after the partial tick.
 	 */
-	EStateTreeRunStatus TickUpdateTasks(const float DeltaTime);
+	UE_API EStateTreeRunStatus TickUpdateTasks(const float DeltaTime);
 	
 	/**
 	 * Tick the state tree logic partially, triggers the transitions.
 	 * For full update TickUpdateTasks() should be called before.
 	 * @returns tree run status after the partial tick.
 	 */
-	EStateTreeRunStatus TickTriggerTransitions();
+	UE_API EStateTreeRunStatus TickTriggerTransitions();
 
 	/**
 	 * Broadcasts the delegate.
 	 * It executes bound delegates immediately and triggers bound transitions (when transitions are evaluated).
 	 */
-	void BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher);
+	UE_API void BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher);
 
 	UE_DEPRECATED(5.6, "Use BindDelegate")
 	/** Adds delegate listener. */
-	bool AddDelegateListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate);
+	UE_API bool AddDelegateListener(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate);
 
 	/**
 	 * Registers the delegate to the listener.
 	 * If the listener was previously registered, then unregister it first before registering it again with the new delegate callback.
 	 * The listener is bound to a dispatcher in the editor.
 	 */
-	void BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate);
+	UE_API void BindDelegate(const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate);
 
 	UE_DEPRECATED(5.6, "Use UnbindDelegate")
 	/** Removes delegate listener. */
-	void RemoveDelegateListener(const FStateTreeDelegateListener& Listener);
+	UE_API void RemoveDelegateListener(const FStateTreeDelegateListener& Listener);
 
 	/** Unregisters the callback bound to the listener. */
-	void UnbindDelegate(const FStateTreeDelegateListener& Listener);
+	UE_API void UnbindDelegate(const FStateTreeDelegateListener& Listener);
 
 	/**
 	 * Iterates over all events.
@@ -532,13 +534,13 @@ public:
 	}
 
 	/** Sets the context data based on name (name is defined in the schema), returns true if data was found */
-	bool SetContextDataByName(const FName Name, FStateTreeDataView DataView);
+	UE_API bool SetContextDataByName(const FName Name, FStateTreeDataView DataView);
 
 	/** @return the context data based on name (name is defined in the schema) */
-	FStateTreeDataView GetContextDataByName(const FName Name) const;
+	UE_API FStateTreeDataView GetContextDataByName(const FName Name) const;
 
 	/** @return True if all context data pointers are set. */ 
-	bool AreContextDataViewsValid() const;
+	UE_API bool AreContextDataViewsValid() const;
 
 	/**
 	 * Returns reference to external data based on provided handle. The return type is deduced from the handle's template type.
@@ -624,7 +626,7 @@ public:
 	 * If called outside the transition handling, the request is buffered and handled at the beginning of next transition processing.
 	 * @param Request The state to transition to.
 	 */
-	void RequestTransition(const FStateTreeTransitionRequest& Request);
+	UE_API void RequestTransition(const FStateTreeTransitionRequest& Request);
 
 	/**
 	 * Requests transition to a state.
@@ -635,7 +637,7 @@ public:
 	 * @param Priority The priority of the transition.
 	 * @param Fallback of the transition if it fails to select the target state.
 	 */
-	void RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
+	UE_API void RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
 
 	/**
 	 * Finishes a task. This fails if the Task is not currently the processed node.
@@ -643,7 +645,7 @@ public:
 	 * If called during tick processing, then the state completes immediately.
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
-	void FinishTask(const FStateTreeTaskBase& Task, EStateTreeFinishTaskType FinishType);
+	UE_API void FinishTask(const FStateTreeTaskBase& Task, EStateTreeFinishTaskType FinishType);
 	
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use the weak context to finish a task async or FinishTask(FStateTreeTaskBase, EStateTreeFinishTaskType) to finish the current task.")
@@ -652,14 +654,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	 * If called during tick processing, then the state completes immediately.
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
-	void FinishTask(const UE::StateTree::FFinishedTask& Task, EStateTreeFinishTaskType FinishType);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API void FinishTask(const UE::StateTree::FFinishedTask& Task, EStateTreeFinishTaskType FinishType);
+UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** @return data view of the specified handle relative to given frame. */
 	static FStateTreeDataView GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
 
 	/** Looks for a frame in provided list of frames. */
-	static const FStateTreeExecutionFrame* FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame);
+	static UE_API const FStateTreeExecutionFrame* FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame);
 
 	UE_DEPRECATED(5.5, "Use GetDataViewFromInstanceStorage instead.")
 	static FStateTreeDataView GetDataView(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, TConstArrayView<FStateTreeDataView> ContextAndExternalDataViews, const FStateTreeDataHandle Handle)
@@ -673,7 +675,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	* @param Recorded state transition to run on the state tree.
 	* @return The new run status for the state tree.
 	*/
-	EStateTreeRunStatus ForceTransition(const FRecordedStateTreeTransitionResult& Transition);
+	UE_API EStateTreeRunStatus ForceTransition(const FRecordedStateTreeTransitionResult& Transition);
 
 	/** Returns the recorded transitions for this context. */
 	TConstArrayView<FRecordedStateTreeTransitionResult> GetRecordedTransitions() const { return RecordedTransitions; }
@@ -743,12 +745,12 @@ protected:
 
 	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
 	UE_DEPRECATED(5.6, "Use FStateTreeExecutionExtension::GetInstanceDescription instead")
-	virtual FString GetInstanceDescription() const final;
+	UE_API virtual FString GetInstanceDescription() const final;
 
 	/** Callback when delayed transition is triggered. Contexts that are event based can use this to trigger a future event. */
 	virtual void BeginDelayedTransition(const FStateTreeTransitionDelayedState& DelayedState) {};
 
-	void UpdateInstanceData(TConstArrayView<FStateTreeExecutionFrame> CurrentActiveFrames, TArrayView<FStateTreeExecutionFrame> NextActiveFrames);
+	UE_API void UpdateInstanceData(TConstArrayView<FStateTreeExecutionFrame> CurrentActiveFrames, TArrayView<FStateTreeExecutionFrame> NextActiveFrames);
 
 	/**
 	 * Handles logic for entering State. EnterState is called on new active Evaluators and Tasks that are part of the re-planned tree.
@@ -756,53 +758,53 @@ protected:
 	 * and still active after the transition will remain intact.
 	 * @return Run status returned by the tasks.
 	 */
-	EStateTreeRunStatus EnterState(FStateTreeTransitionResult& Transition);
+	UE_API EStateTreeRunStatus EnterState(FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Handles logic for exiting State. ExitState is called on current active Evaluators and Tasks that are part of the re-planned tree.
 	 * Re-planned tree is from the transition target up to the leaf state. States that are parent to the transition target state
 	 * and still active after the transition will remain intact.
 	 */
-	void ExitState(const FStateTreeTransitionResult& Transition);
+	UE_API void ExitState(const FStateTreeTransitionResult& Transition);
 
 	/**
 	 * Removes all delegate listeners.
 	 */
-	void RemoveAllDelegateListeners();
+	UE_API void RemoveAllDelegateListeners();
 
 	/**
 	 * Handles logic for signaling State completed. StateCompleted is called on current active Evaluators and Tasks in reverse order (from leaf to root).
 	 */
-	void StateCompleted();
+	UE_API void StateCompleted();
 
 	/**
 	 * Tick evaluators and global tasks by delta time.
 	 */
-	EStateTreeRunStatus TickEvaluatorsAndGlobalTasks(const float DeltaTime, bool bTickGlobalTasks = true);
+	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasks(const float DeltaTime, bool bTickGlobalTasks = true);
 
 	/**
 	 * Tick evaluators and global tasks of a specific frame.
 	 */
-	EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
+	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(const float DeltaTime, const bool bTickGlobalTasks, const int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
 
 	/**
 	 * Starts evaluators and global tasks.
 	 * @return run status returned by the global tasks.
 	 */
-	EStateTreeRunStatus StartEvaluatorsAndGlobalTasks(FStateTreeIndex16& OutLastInitializedTaskIndex);
+	UE_API EStateTreeRunStatus StartEvaluatorsAndGlobalTasks(FStateTreeIndex16& OutLastInitializedTaskIndex);
 
 	/**
 	 * Stops evaluators and global tasks.
 	 */
-	void StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus, const FStateTreeIndex16 LastInitializedTaskIndex = FStateTreeIndex16());
+	UE_API void StopEvaluatorsAndGlobalTasks(const EStateTreeRunStatus CompletionStatus, const FStateTreeIndex16 LastInitializedTaskIndex = FStateTreeIndex16());
 
 	/**
 	 * Stops evaluators and global tasks of the given frame. Expects nodes data to be already bound.
 	 */
-	void CallStopOnEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition, const FStateTreeIndex16 LastInitializedTaskIndex = FStateTreeIndex16());
+	UE_API void CallStopOnEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& Frame, const FStateTreeTransitionResult& Transition, const FStateTreeIndex16 LastInitializedTaskIndex = FStateTreeIndex16());
 
 	/** Starts temporary instances of global evaluators and tasks for a given frame. */
-	EStateTreeRunStatus StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame);
+	UE_API EStateTreeRunStatus StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, FStateTreeExecutionFrame& CurrentFrame);
 
 	UE_DEPRECATED(5.6, "Use the non const version of StartTemporaryEvaluatorsAndGlobalTasks")
 	EStateTreeRunStatus StartTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame)
@@ -811,13 +813,13 @@ protected:
 	}
 
 	/** Stops temporary global evaluators and tasks for the provided frame. */
-	void StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame);
+	UE_API void StopTemporaryEvaluatorsAndGlobalTasks(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame);
 
 	/**
 	 * Ticks tasks of all active states starting from current state by delta time.
 	 * @return Run status returned by the tasks.
 	 */
-	EStateTreeRunStatus TickTasks(const float DeltaTime);
+	UE_API EStateTreeRunStatus TickTasks(const float DeltaTime);
 
 	struct FTickTaskResult
 	{
@@ -838,41 +840,41 @@ protected:
 		bool bShouldTickTasks = true;
 	};
 	/** Ticks tasks and updates the bindings for a specific state or frame. */
-	FTickTaskResult TickTasks(const FTickTaskArguments& Args);
+	UE_API FTickTaskResult TickTasks(const FTickTaskArguments& Args);
 
 	/** Common functionality shared by the tick methods. */
-	EStateTreeRunStatus TickPrelude();
-	EStateTreeRunStatus TickPostlude();
+	UE_API EStateTreeRunStatus TickPrelude();
+	UE_API EStateTreeRunStatus TickPostlude();
 
 	/** Handles task ticking part of the tick. */
-	void TickUpdateTasksInternal(float DeltaTime);
+	UE_API void TickUpdateTasksInternal(float DeltaTime);
 	
 	/** Handles transition triggering part of the tick. */
-	void TickTriggerTransitionsInternal();
+	UE_API void TickTriggerTransitionsInternal();
 
 	/**
 	 * Checks all conditions at given range
 	 * @return True if all conditions pass.
 	 */
-	bool TestAllConditions(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConditionsOffset, const int32 ConditionsNum);
+	UE_API bool TestAllConditions(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConditionsOffset, const int32 ConditionsNum);
 
 	/**
 	 * Calculate the final score of all considerations at given range
 	 * @return the final score
 	 */
-	float EvaluateUtility(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConsiderationsOffset, const int32 ConsiderationsNum, const float StateWeight);
+	UE_API float EvaluateUtility(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const int32 ConsiderationsOffset, const int32 ConsiderationsNum, const float StateWeight);
 
 	/* Evaluate all function at given range. Should be used only on active instances, assumes valid handles and does not consider temporary instances. */
-	void EvaluatePropertyFunctionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
+	UE_API void EvaluatePropertyFunctionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
 
 
 	/* Evaluate all function at given range. This version validates the data handles and looks up temporary instances. */
-	void EvaluatePropertyFunctionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
+	UE_API void EvaluatePropertyFunctionsWithValidation(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum);
 
 	/**
 	 * Requests transition to a specified state with specified priority.
 	 */
-	bool RequestTransition(
+	UE_API bool RequestTransition(
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeStateHandle NextState,
 		const EStateTreeTransitionPriority Priority,
@@ -882,7 +884,7 @@ protected:
 	/**
 	 * Sets up NextTransition based on the provided parameters and the current execution status. 
 	 */
-	void SetupNextTransition(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, const EStateTreeTransitionPriority Priority);
+	UE_API void SetupNextTransition(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle NextState, const EStateTreeTransitionPriority Priority);
 
 	/**
 	 * Triggers transitions based on current run status. CurrentStatus is used to select which transitions events are triggered.
@@ -891,17 +893,17 @@ protected:
 	 * the actual next state returned by the selector.
 	 * @return Transition result describing the source state, state transitioned to, and next selected state.
 	 */
-	bool TriggerTransitions();
+	UE_API bool TriggerTransitions();
 
 	/** Create a new transition result from a recorded transition result. It will fail if the recorded transition is malformed. */
-	TOptional<FStateTreeTransitionResult> MakeTransitionResult(const FRecordedStateTreeTransitionResult& Transition) const;
+	UE_API TOptional<FStateTreeTransitionResult> MakeTransitionResult(const FRecordedStateTreeTransitionResult& Transition) const;
 	/** Create a new recorded transition from a transition result. */
-	FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const;
+	UE_API FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** Confirms that the frame and state ID are valid and the task index is correct. */
-	bool IsFinishedTaskValid(const UE::StateTree::FFinishedTask& Task) const;
+	UE_API bool IsFinishedTaskValid(const UE::StateTree::FFinishedTask& Task) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
@@ -910,20 +912,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * The tree can be in a different state from when a finished task was added to the pending list and the finished task may not be valid.
 	 * @param bMarkTaskProcessed when true, marks the tasks as processed. When false, only used the already marked tasks.
 	 */
-	void UpdateCompletedStateList(bool bMarkTaskProcessed);
+	UE_API void UpdateCompletedStateList(bool bMarkTaskProcessed);
 
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
-	void UpdateCompletedStateList();
+	UE_API void UpdateCompletedStateList();
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** Adds the state to the completed list from a finished task. */
-	void MarkStateCompleted(UE::StateTree::FFinishedTask& FinisedTask);
+	UE_API void MarkStateCompleted(UE::StateTree::FFinishedTask& FinisedTask);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** In the list of completed states, returns the run status when it's completed by a global task. */
-	EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
+	UE_API EStateTreeRunStatus GetGlobalTasksCompletedStatesStatus() const;
 
 	/**
 	 * Runs state selection logic starting at the specified state, walking towards the leaf states.
@@ -937,7 +939,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Fallback selection behavior to execute if it fails to select the desired state
 	 * @return True if succeeded to select new active states.
 	 */
-	bool SelectState(
+	UE_API bool SelectState(
 		const FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeStateHandle NextState,
 		FStateSelectionResult& OutSelectionResult,
@@ -947,7 +949,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Used internally to do the recursive part of the SelectState().
 	 */
-	bool SelectStateInternal(
+	UE_API bool SelectStateInternal(
 		const FStateTreeExecutionFrame* CurrentParentFrame,
 		FStateTreeExecutionFrame& CurrentFrame,
 		const FStateTreeExecutionFrame* CurrentFrameInActiveFrames,
@@ -968,69 +970,69 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Updates the update phase of the statetree execution state. */
-	void SetUpdatePhaseInExecutionState(FStateTreeExecutionState& ExecutionState, EStateTreeUpdatePhase UpdatePhase) const;
+	UE_API void SetUpdatePhaseInExecutionState(FStateTreeExecutionState& ExecutionState, EStateTreeUpdatePhase UpdatePhase) const;
 
 	/** @return String describing state status for logging and debug. */
-	FString GetStateStatusString(const FStateTreeExecutionState& ExecState) const;
+	UE_API FString GetStateStatusString(const FStateTreeExecutionState& ExecState) const;
 
 	/** @return String describing state name for logging and debug. */
-	FString GetSafeStateName(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle State) const;
+	UE_API FString GetSafeStateName(const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeStateHandle State) const;
 
 	/** @return String describing full path of an activate state for logging and debug. */
-	FString DebugGetStatePath(TConstArrayView<FStateTreeExecutionFrame> ActiveFrames, const FStateTreeExecutionFrame* CurrentFrame = nullptr, const int32 ActiveStateIndex = INDEX_NONE) const;
+	UE_API FString DebugGetStatePath(TConstArrayView<FStateTreeExecutionFrame> ActiveFrames, const FStateTreeExecutionFrame* CurrentFrame = nullptr, const int32 ActiveStateIndex = INDEX_NONE) const;
 
 	/** @return String describing all events that are currently being processed  for logging and debug. */
-	FString DebugGetEventsAsString() const;
+	UE_API FString DebugGetEventsAsString() const;
 
 	/** @return data view of the specified handle relative to given frame. */
-	FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
-	FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
+	UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
+	UE_API FStateTreeDataView GetDataView(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
 
 	/** @return true if handle source is valid cified handle relative to given frame. */
-	bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const;
-	bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo) const;
+	UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const;
+	UE_API bool IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo) const;
 
 	/** @return data view of the specified handle relative to the given frame, or tries to find a matching temporary instance. */
-	FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
-	FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
+	UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
+	UE_API FStateTreeDataView GetDataViewOrTemporary(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FPropertyBindingCopyInfo& CopyInfo);
 
 	/**
 	 * Adds a temporary instance that can be located using frame and data handle later.
 	 * @returns view to the newly added instance. If NewInstanceData is Object wrapper, the new object is returned.
 	 */
-	FStateTreeDataView AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData);
+	UE_API FStateTreeDataView AddTemporaryInstance(const FStateTreeExecutionFrame& Frame, const FStateTreeIndex16 OwnerNodeIndex, const FStateTreeDataHandle DataHandle, FConstStructView NewInstanceData);
 
 	/** Copies a batch of properties to the data in TargetView. Should be used only on active instances, assumes valid handles and does not consider temporary instances. */
-	bool CopyBatchOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch);
+	UE_API bool CopyBatchOnActiveInstances(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch);
 
 	/** Copies a batch of properties to the data in TargetView. This version validates the data handles and looks up temporary instances. */
-	bool CopyBatchWithValidation(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch);
+	UE_API bool CopyBatchWithValidation(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch);
 
 	/**
 	 * Collects external data for all StateTrees in active frames.
 	 * @returns true if all external data are set successfully. */
-	bool CollectActiveExternalData();
+	UE_API bool CollectActiveExternalData();
 
 	/**
 	 * Collects external data for specific State Tree asset. If the data is already collected, cached index is returned.
 	 * @returns index in ContextAndExternalDataViews for the first external data.
 	 */
-	FStateTreeIndex16 CollectExternalData(const UStateTree* StateTree);
+	UE_API FStateTreeIndex16 CollectExternalData(const UStateTree* StateTree);
 
 	/**
 	 * Stores copy of provided parameters as State Tree global parameters.
 	 * @param Parameters parameters to copy
 	 * @returns true if successfully set the parameters
 	 */
-	bool SetGlobalParameters(const FInstancedPropertyBag& Parameters);
+	UE_API bool SetGlobalParameters(const FInstancedPropertyBag& Parameters);
 
 	/**
 	 * Captures StateTree events used during the state selection.
 	 */
-	void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
+	UE_API void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
 
 	/** @return a weak reference for a task that can be stored for later uses. */
-	FStateTreeWeakTaskRef MakeWeakTaskRefInternal() const;
+	UE_API FStateTreeWeakTaskRef MakeWeakTaskRefInternal() const;
 
 	/** Instance data used during current tick. */
 	FStateTreeInstanceData& InstanceData;
@@ -1265,11 +1267,11 @@ private:
  *				}
  *			});
  */
-struct STATETREEMODULE_API FStateTreeWeakExecutionContext
+struct FStateTreeWeakExecutionContext
 {
 public:
 	FStateTreeWeakExecutionContext() = default;
-	explicit FStateTreeWeakExecutionContext(const FStateTreeExecutionContext& Context);
+	UE_API explicit FStateTreeWeakExecutionContext(const FStateTreeExecutionContext& Context);
 
 public:
 	/** @return The owner of the context */
@@ -1288,7 +1290,7 @@ public:
 	 * Sends event for the StateTree.
 	 * @return false if the context is not valid and the event could not be sent.
 	 */
-	bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
+	UE_API bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
 
 	/**
 	 * Requests transition to a state.
@@ -1300,14 +1302,14 @@ public:
 	 * @param Fallback of the transition if it fails to select the target state.
 	 * @return false if the context is not valid and the request failed.
 	 */
-	bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const;
+	UE_API bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const;
 
 	/**
 	 * Broadcasts the delegate.
 	 * It executes bound delegates immediately and triggers bound transitions (when transitions are evaluated).
 	 * @return false if the context is not valid and the broadcast failed.
 	 */
-	bool BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const;
+	UE_API bool BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher) const;
 
 	/**
 	 * Registers the delegate to the listener.
@@ -1315,34 +1317,34 @@ public:
 	 * The listener is bound to a dispatcher in the editor.
 	 * @return false if the context is not valid and the bind failed.
 	 */
-	bool BindDelegate(const FStateTreeWeakTaskRef& Task, const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
+	UE_API bool BindDelegate(const FStateTreeWeakTaskRef& Task, const FStateTreeDelegateListener& Listener, FSimpleDelegate Delegate) const;
 
 	UE_DEPRECATED(5.6, "Use UnbindDelegate")
 	/** Removes Delegate Listener. */
-	bool RemoveDelegateListener(const FStateTreeDelegateListener& Listener) const;
+	UE_API bool RemoveDelegateListener(const FStateTreeDelegateListener& Listener) const;
 
 	/** 
 	 * Unregisters the callback bound to the listener.
 	 * @return false if the context is not valid and the unbind failed.
 	 */
-	bool UnbindDelegate(const FStateTreeDelegateListener& Listener) const;
+	UE_API bool UnbindDelegate(const FStateTreeDelegateListener& Listener) const;
 
 	/**
 	 * Finishes a task.
 	 * If called during tick processing, then the state completes immediately.
 	 * If called outside of the tick processing, then the request is buffered and handled on the next tick.
 	 */
-	bool FinishTask(const FStateTreeWeakTaskRef& Task, EStateTreeFinishTaskType FinishType) const;
+	UE_API bool FinishTask(const FStateTreeWeakTaskRef& Task, EStateTreeFinishTaskType FinishType) const;
 	
 	/**
 	 * Updates the scheduled tick of a previous request.
 	 * @return false if the context is not valid.
 	 */
-	bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
+	UE_API bool UpdateScheduledTickRequest(UE::StateTree::FScheduledTickHandle Handle, FStateTreeScheduledTick ScheduledTick) const;
 
 private:
-	static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
-	bool IsFrameOrStateActive(const FStateTreeExecutionState& Exec) const;
+	static UE_API void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
+	UE_API bool IsFrameOrStateActive(const FStateTreeExecutionState& Exec) const;
 
 	TWeakObjectPtr<UObject> Owner;
 	TWeakObjectPtr<const UStateTree> StateTree;
@@ -1351,3 +1353,5 @@ private:
 	UE::StateTree::FActiveFrameID FrameID;
 	UE::StateTree::FActiveStateID StateID;
 };
+
+#undef UE_API

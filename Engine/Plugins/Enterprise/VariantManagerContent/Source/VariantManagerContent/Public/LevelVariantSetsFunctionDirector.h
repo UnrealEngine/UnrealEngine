@@ -4,12 +4,14 @@
 
 #include "LevelVariantSetsFunctionDirector.generated.h"
 
+#define UE_API VARIANTMANAGERCONTENT_API
+
 class ULevelVariantSetsFunctionDirector;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(OnDirectorDestroyed, ULevelVariantSetsFunctionDirector*);
 
-UCLASS(Blueprintable)
-class VARIANTMANAGERCONTENT_API ULevelVariantSetsFunctionDirector : public UObject
+UCLASS(MinimalAPI, Blueprintable)
+class ULevelVariantSetsFunctionDirector : public UObject
 {
 public:
 	GENERATED_BODY()
@@ -29,10 +31,12 @@ public:
 		return OnDestroy;
 	}
 
-	virtual UWorld* GetWorld() const override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	// Called from our destructor
 	// Mainly used by levelvariantsets to keep track of when a director becomes invalid and
 	// we need to create a new one for that world
 	OnDirectorDestroyed OnDestroy;
 };
+
+#undef UE_API

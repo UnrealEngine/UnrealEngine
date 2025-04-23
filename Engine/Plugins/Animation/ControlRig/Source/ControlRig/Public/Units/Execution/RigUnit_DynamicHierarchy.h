@@ -6,19 +6,21 @@
 #include "ControlRigDefines.h" 
 #include "RigUnit_DynamicHierarchy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy"))
-struct CONTROLRIG_API FRigUnit_DynamicHierarchyBase : public FRigUnit
+struct FRigUnit_DynamicHierarchyBase : public FRigUnit
 {
 	GENERATED_BODY()
 
-	static bool IsValidToRunInContext(
+	static UE_API bool IsValidToRunInContext(
 		const FControlRigExecuteContext& InExecuteContext,
 		bool bAllowOnlyConstructionEvent,
 		FString* OutErrorMessage = nullptr);
 };
 
 USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "DynamicHierarchy"))
-struct CONTROLRIG_API FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMutable
+struct FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -30,7 +32,7 @@ struct CONTROLRIG_API FRigUnit_DynamicHierarchyBaseMutable : public FRigUnitMuta
 * If you just want to add a space to a control you can use the 'Add Spaces' node.
 */
 USTRUCT(meta=(DisplayName="Create Parent Relationship", Keywords="Children,Parent,Constraint,Space,AddParent", Varying))
-struct CONTROLRIG_API FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -41,7 +43,7 @@ struct CONTROLRIG_API FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseM
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The child to be parented under the new parent
@@ -66,7 +68,7 @@ struct CONTROLRIG_API FRigUnit_AddParent : public FRigUnit_DynamicHierarchyBaseM
  * Changes the default parent for an item - this removes all other current parents.
  */
 USTRUCT(meta=(DisplayName="Set Default Parent", Keywords="Children,Parent,Constraint,Space,SetParent,AddParent", Varying))
-struct CONTROLRIG_API FRigUnit_SetDefaultParent : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_SetDefaultParent : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -76,7 +78,7 @@ struct CONTROLRIG_API FRigUnit_SetDefaultParent : public FRigUnit_DynamicHierarc
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The child to be parented under the new default parent
@@ -95,7 +97,7 @@ struct CONTROLRIG_API FRigUnit_SetDefaultParent : public FRigUnit_DynamicHierarc
 * Adds available spaces for a given control. This is used for the space switching widget.
 */
 USTRUCT(meta=(DisplayName="Add Spaces", Keywords="Children,AddParent,Constraint,Space", Varying))
-struct CONTROLRIG_API FRigUnit_AddAvailableSpaces : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_AddAvailableSpaces : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -106,7 +108,7 @@ struct CONTROLRIG_API FRigUnit_AddAvailableSpaces : public FRigUnit_DynamicHiera
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The available spaces to add for a given control
@@ -125,7 +127,7 @@ struct CONTROLRIG_API FRigUnit_AddAvailableSpaces : public FRigUnit_DynamicHiera
  * Allows an animation channel to be hosted by multiple controls
  */
 USTRUCT(meta=(DisplayName="Set Channel Hosts", Keywords="Children,Parent,Constraint,Space,SetParent,AddParent,Channel", Varying))
-struct CONTROLRIG_API FRigUnit_SetChannelHosts : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_SetChannelHosts : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -135,7 +137,7 @@ struct CONTROLRIG_API FRigUnit_SetChannelHosts : public FRigUnit_DynamicHierarch
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The channel to receive more hosts
@@ -167,7 +169,7 @@ enum class ERigSwitchParentMode : uint8
 * Switches an element to a new parent.
 */
 USTRUCT(meta=(DisplayName="Switch Parent", Keywords="Children,Parent,Constraint,Space,Switch", Varying))
-struct CONTROLRIG_API FRigUnit_SwitchParent : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_SwitchParent : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -179,7 +181,7 @@ struct CONTROLRIG_API FRigUnit_SwitchParent : public FRigUnit_DynamicHierarchyBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/* Depending on this the child will switch to the world,
 	 * back to its default or to the item provided by the Parent pin
@@ -206,7 +208,7 @@ struct CONTROLRIG_API FRigUnit_SwitchParent : public FRigUnit_DynamicHierarchyBa
 * Returns the item's parents' weights
 */
 USTRUCT(meta=(DisplayName="Get Parent Weights", Keywords="Chain,Parents,Hierarchy", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_HierarchyGetParentWeights : public FRigUnit_DynamicHierarchyBase
+struct FRigUnit_HierarchyGetParentWeights : public FRigUnit_DynamicHierarchyBase
 {
 	GENERATED_BODY()
 
@@ -216,7 +218,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParentWeights : public FRigUnit_Dynam
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The child to retrieve the weights for
@@ -237,14 +239,14 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParentWeights : public FRigUnit_Dynam
 	FRigElementKeyCollection Parents;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
 * Returns the item's parents' weights
 */
 USTRUCT(meta=(DisplayName="Get Parent Weights", Keywords="Chain,Parents,Hierarchy", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyGetParentWeightsArray : public FRigUnit_DynamicHierarchyBase
+struct FRigUnit_HierarchyGetParentWeightsArray : public FRigUnit_DynamicHierarchyBase
 {
 	GENERATED_BODY()
 
@@ -254,7 +256,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParentWeightsArray : public FRigUnit_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The child to retrieve the weights for
@@ -279,7 +281,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParentWeightsArray : public FRigUnit_
 * Sets the item's parents' weights
 */
 USTRUCT(meta=(DisplayName="Set Parent Weights", Keywords="Chain,Parents,Hierarchy", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchySetParentWeights : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_HierarchySetParentWeights : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -289,7 +291,7 @@ struct CONTROLRIG_API FRigUnit_HierarchySetParentWeights : public FRigUnit_Dynam
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The child to set the parents' weights for
@@ -362,7 +364,7 @@ struct FRigUnit_HierarchyImportFromSkeleton : public FRigUnit_DynamicHierarchyBa
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Remove Item", Keywords="Delete,Erase,Joint,Skeleton", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyRemoveElement : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_HierarchyRemoveElement : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -373,7 +375,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyRemoveElement : public FRigUnit_DynamicH
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The item to remove
@@ -389,7 +391,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyRemoveElement : public FRigUnit_DynamicH
 };
 
 USTRUCT(meta=(Abstract))
-struct CONTROLRIG_API FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -425,7 +427,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddElement : public FRigUnit_DynamicHier
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Bone", Keywords="Construction,Create,New,Joint,Skeleton", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddBone : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddBone : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -451,7 +453,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddBone : public FRigUnit_HierarchyAddEl
 	ERigVMTransformSpace Space;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -459,7 +461,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddBone : public FRigUnit_HierarchyAddEl
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Null", Keywords="Construction,Create,New,Locator,Group", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddNull : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddNull : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -485,11 +487,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddNull : public FRigUnit_HierarchyAddEl
 	ERigVMTransformSpace Space;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControl_Settings
+struct FRigUnit_HierarchyAddControl_Settings
 {
 	GENERATED_BODY()
 
@@ -498,15 +500,15 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControl_Settings
 	{}
 	virtual ~FRigUnit_HierarchyAddControl_Settings(){}
 
-	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	virtual void Configure(FRigControlSettings& OutSettings) const;
+	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FName DisplayName;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControl_ShapeSettings
+struct FRigUnit_HierarchyAddControl_ShapeSettings
 {
 	GENERATED_BODY()
 
@@ -517,8 +519,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControl_ShapeSettings
 		, Transform(FTransform::Identity)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bVisible;
@@ -534,7 +536,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControl_ShapeSettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControl_ProxySettings
+struct FRigUnit_HierarchyAddControl_ProxySettings
 {
 	GENERATED_BODY()
 
@@ -543,8 +545,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControl_ProxySettings
 		, ShapeVisibility(ERigControlVisibility::BasedOnSelection)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	bool bIsProxy;
@@ -557,7 +559,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControl_ProxySettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat_LimitSettings
+struct FRigUnit_HierarchyAddControlFloat_LimitSettings
 {
 	GENERATED_BODY();
 	
@@ -568,8 +570,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled Limit;
@@ -585,7 +587,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat_LimitSettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat_Settings : public FRigUnit_HierarchyAddControl_Settings
+struct FRigUnit_HierarchyAddControlFloat_Settings : public FRigUnit_HierarchyAddControl_Settings
 {
 	GENERATED_BODY()
 	
@@ -596,8 +598,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat_Settings : public FRigUn
 	{}
 	virtual ~FRigUnit_HierarchyAddControlFloat_Settings() override {}
 
-	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -619,7 +621,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat_Settings : public FRigUn
  * Adds a new control to the hierarchy
  */
 USTRUCT(meta=(TemplateName="SpawnControl", Keywords="Construction,Create,New,AddControl,NewControl,CreateControl", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlElement : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddControlElement : public FRigUnit_HierarchyAddElement
 {
 public:
 	
@@ -648,7 +650,7 @@ public:
 
 protected:
 	
-	static FTransform ProjectOffsetTransform(const FTransform& InOffsetTransform, ERigVMTransformSpace InOffsetSpace, const FRigElementKey& InParent, const URigHierarchy* InHierarchy);
+	static UE_API FTransform ProjectOffsetTransform(const FTransform& InOffsetTransform, ERigVMTransformSpace InOffsetSpace, const FRigElementKey& InParent, const URigHierarchy* InHierarchy);
 };
 
 /**
@@ -656,7 +658,7 @@ protected:
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Float Control", TemplateName="SpawnControl", Keywords="Construction,Create,New,AddControl,NewControl,CreateControl", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat : public FRigUnit_HierarchyAddControlElement
+struct FRigUnit_HierarchyAddControlFloat : public FRigUnit_HierarchyAddControlElement
 {
 	GENERATED_BODY()
 
@@ -680,11 +682,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlFloat : public FRigUnit_Hierar
 	FRigUnit_HierarchyAddControlFloat_Settings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger_LimitSettings
+struct FRigUnit_HierarchyAddControlInteger_LimitSettings
 {
 	GENERATED_BODY();
 	
@@ -695,8 +697,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled Limit;
@@ -712,7 +714,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger_LimitSettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger_Settings : public FRigUnit_HierarchyAddControl_Settings
+struct FRigUnit_HierarchyAddControlInteger_Settings : public FRigUnit_HierarchyAddControl_Settings
 {
 	GENERATED_BODY()
 	
@@ -722,8 +724,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger_Settings : public FRig
 	{}
 	virtual ~FRigUnit_HierarchyAddControlInteger_Settings() override {}
 
-	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -746,7 +748,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger_Settings : public FRig
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Integer Control", TemplateName="SpawnControl", Keywords="Construction,Create,New,AddControl,NewControl,CreateControl", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger : public FRigUnit_HierarchyAddControlElement
+struct FRigUnit_HierarchyAddControlInteger : public FRigUnit_HierarchyAddControlElement
 {
 	GENERATED_BODY()
 
@@ -770,11 +772,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlInteger : public FRigUnit_Hier
 	FRigUnit_HierarchyAddControlInteger_Settings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D_LimitSettings
+struct FRigUnit_HierarchyAddControlVector2D_LimitSettings
 {
 	GENERATED_BODY();
 	
@@ -786,8 +788,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitX;
@@ -806,7 +808,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D_LimitSettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D_Settings : public FRigUnit_HierarchyAddControl_Settings
+struct FRigUnit_HierarchyAddControlVector2D_Settings : public FRigUnit_HierarchyAddControl_Settings
 {
 	GENERATED_BODY()
 	
@@ -818,8 +820,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D_Settings : public FRi
 	}
 	virtual ~FRigUnit_HierarchyAddControlVector2D_Settings() override {}
 
-	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigControlAxis PrimaryAxis;
@@ -842,7 +844,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D_Settings : public FRi
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Vector2D Control", TemplateName="SpawnControl", Keywords="Construction,Create,New,AddControl,NewControl,CreateControl", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D : public FRigUnit_HierarchyAddControlElement
+struct FRigUnit_HierarchyAddControlVector2D : public FRigUnit_HierarchyAddControlElement
 {
 	GENERATED_BODY()
 
@@ -866,11 +868,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector2D : public FRigUnit_Hie
 	FRigUnit_HierarchyAddControlVector2D_Settings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector_LimitSettings
+struct FRigUnit_HierarchyAddControlVector_LimitSettings
 {
 	GENERATED_BODY();
 	
@@ -883,8 +885,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitX;
@@ -906,7 +908,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector_LimitSettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector_Settings : public FRigUnit_HierarchyAddControl_Settings
+struct FRigUnit_HierarchyAddControlVector_Settings : public FRigUnit_HierarchyAddControl_Settings
 {
 	GENERATED_BODY()
 	
@@ -919,8 +921,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector_Settings : public FRigU
 	}
 	virtual ~FRigUnit_HierarchyAddControlVector_Settings() override {}
 
-	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -946,7 +948,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector_Settings : public FRigU
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Vector Control", TemplateName="SpawnControl", Keywords="Construction,Create,New,AddControl,NewControl,CreateControl", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector : public FRigUnit_HierarchyAddControlElement
+struct FRigUnit_HierarchyAddControlVector : public FRigUnit_HierarchyAddControlElement
 {
 	GENERATED_BODY()
 
@@ -973,11 +975,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlVector : public FRigUnit_Hiera
 	FRigUnit_HierarchyAddControlVector_Settings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_LimitSettings
+struct FRigUnit_HierarchyAddControlRotator_LimitSettings
 {
 	GENERATED_BODY();
 	
@@ -990,8 +992,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitPitch;
@@ -1013,7 +1015,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_LimitSettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_Settings : public FRigUnit_HierarchyAddControl_Settings
+struct FRigUnit_HierarchyAddControlRotator_Settings : public FRigUnit_HierarchyAddControl_Settings
 {
 	GENERATED_BODY()
 	
@@ -1027,8 +1029,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_Settings : public FRig
 	}
 	virtual ~FRigUnit_HierarchyAddControlRotator_Settings() override {}
 
-	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -1057,7 +1059,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator_Settings : public FRig
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Rotator Control", TemplateName="SpawnControl", Keywords="Construction,Create,New,AddControl,NewControl,CreateControl,Rotation", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator : public FRigUnit_HierarchyAddControlElement
+struct FRigUnit_HierarchyAddControlRotator : public FRigUnit_HierarchyAddControlElement
 {
 	GENERATED_BODY()
 
@@ -1081,11 +1083,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlRotator : public FRigUnit_Hier
 	FRigUnit_HierarchyAddControlRotator_Settings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform_LimitSettings
+struct FRigUnit_HierarchyAddControlTransform_LimitSettings
 {
 	GENERATED_BODY();
 	
@@ -1104,8 +1106,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform_LimitSettings
 		, bDrawLimits(true)
 	{}
 
-	void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
-	void Configure(FRigControlSettings& OutSettings) const;
+	UE_API void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings);
+	UE_API void Configure(FRigControlSettings& OutSettings) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FRigControlLimitEnabled LimitTranslationX;
@@ -1146,7 +1148,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform_LimitSettings
 
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform_Settings : public FRigUnit_HierarchyAddControl_Settings
+struct FRigUnit_HierarchyAddControlTransform_Settings : public FRigUnit_HierarchyAddControl_Settings
 {
 	GENERATED_BODY()
 	
@@ -1160,8 +1162,8 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform_Settings : public FR
 	}
 	virtual ~FRigUnit_HierarchyAddControlTransform_Settings() override {}
 
-	virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
-	virtual void Configure(FRigControlSettings& OutSettings) const override;
+	UE_API virtual void ConfigureFrom(const FRigControlElement* InControlElement, const FRigControlSettings& InSettings) override;
+	UE_API virtual void Configure(FRigControlSettings& OutSettings) const override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERigVMTransformSpace InitialSpace;
@@ -1191,7 +1193,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform_Settings : public FR
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Transform Control", TemplateName="SpawnControl", Keywords="Construction,Create,New,AddControl,NewControl,CreateControl", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform : public FRigUnit_HierarchyAddControlElement
+struct FRigUnit_HierarchyAddControlTransform : public FRigUnit_HierarchyAddControlElement
 {
 	GENERATED_BODY()
 
@@ -1215,11 +1217,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddControlTransform : public FRigUnit_Hi
 	FRigUnit_HierarchyAddControlTransform_Settings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
+struct FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
 {
 	GENERATED_BODY();
 	
@@ -1232,7 +1234,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Bool Animation Channel", TemplateName="SpawnAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelBool : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1269,11 +1271,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelBool : public FRigUni
 	FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings LimitsEnabled;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
+struct FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
 {
 	GENERATED_BODY();
 	
@@ -1290,7 +1292,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings :
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Float Animation Channel", TemplateName="SpawnAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1327,7 +1329,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUn
 	FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings LimitsEnabled;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -1335,7 +1337,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelFloat : public FRigUn
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Scale Float Animation Channel", TemplateName="SpawnScaleAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelScaleFloat : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1372,7 +1374,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelScaleFloat : public F
 	FRigUnit_HierarchyAddAnimationChannelSingleLimitSettings LimitsEnabled;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -1380,7 +1382,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelScaleFloat : public F
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Integer Animation Channel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelInteger : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1423,11 +1425,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelInteger : public FRig
 	TObjectPtr<UEnum> ControlEnum;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannel2DLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
+struct FRigUnit_HierarchyAddAnimationChannel2DLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
 {
 	GENERATED_BODY();
 	
@@ -1448,7 +1450,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannel2DLimitSettings : pub
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Vector2D Animation Channel", TemplateName="SpawnAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelVector2D : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1485,11 +1487,11 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelVector2D : public FRi
 	FRigUnit_HierarchyAddAnimationChannel2DLimitSettings LimitsEnabled;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
+struct FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
 {
 	GENERATED_BODY();
 	
@@ -1514,7 +1516,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings :
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Vector Animation Channel", TemplateName="SpawnAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelVector : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1551,7 +1553,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelVector : public FRigU
 	FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings LimitsEnabled;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -1559,7 +1561,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelVector : public FRigU
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Vector Animation Channel", TemplateName="SpawnScaleAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelScaleVector : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1596,12 +1598,12 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelScaleVector : public 
 	FRigUnit_HierarchyAddAnimationChannelVectorLimitSettings LimitsEnabled;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
+struct FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings : public FRigUnit_HierarchyAddAnimationChannelEmptyLimitSettings
 {
 	GENERATED_BODY();
 	
@@ -1626,7 +1628,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings 
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Rotator Animation Channel", TemplateName="SpawnAnimationChannel", Keywords="Construction,Create,New,AddAnimationChannel,NewAnimationChannel,CreateAnimationChannel,AddChannel,NewChannel,CreateChannel,SpawnChannel", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddAnimationChannelRotator : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1663,14 +1665,14 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddAnimationChannelRotator : public FRig
 	FRigUnit_HierarchyAddAnimationChannelRotatorLimitSettings LimitsEnabled;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Retrieves the shape settings of a control
  */
 USTRUCT(meta=(DisplayName="Get Shape Settings", Keywords="Construction,Create,New,Control", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyGetShapeSettings : public FRigUnit_DynamicHierarchyBase
+struct FRigUnit_HierarchyGetShapeSettings : public FRigUnit_DynamicHierarchyBase
 {
 	GENERATED_BODY()
 
@@ -1692,7 +1694,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetShapeSettings : public FRigUnit_Dynam
 	FRigUnit_HierarchyAddControl_ShapeSettings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -1700,7 +1702,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetShapeSettings : public FRigUnit_Dynam
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Set Shape Settings", Keywords="Construction,Create,New,Control", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchySetShapeSettings : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_HierarchySetShapeSettings : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -1722,7 +1724,7 @@ struct CONTROLRIG_API FRigUnit_HierarchySetShapeSettings : public FRigUnit_Dynam
 	FRigUnit_HierarchyAddControl_ShapeSettings Settings;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
@@ -1730,7 +1732,7 @@ struct CONTROLRIG_API FRigUnit_HierarchySetShapeSettings : public FRigUnit_Dynam
  * Note: This node only runs as part of the construction event.
  */
 USTRUCT(meta=(DisplayName="Spawn Socket", Keywords="Construction,Create,New,Locator,Group", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyAddSocket : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddSocket : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -1770,5 +1772,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddSocket : public FRigUnit_HierarchyAdd
 	FString Description;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
+
+#undef UE_API

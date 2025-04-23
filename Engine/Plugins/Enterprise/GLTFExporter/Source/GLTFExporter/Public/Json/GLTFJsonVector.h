@@ -6,6 +6,8 @@
 #include "Json/GLTFJsonArray.h"
 #include "Json/GLTFJsonWriter.h"
 
+#define UE_API GLTFEXPORTER_API
+
 template <typename BaseType>
 struct TGLTFJsonVector : BaseType, IGLTFJsonArray
 {
@@ -60,29 +62,31 @@ struct TGLTFJsonVector : BaseType, IGLTFJsonArray
 	}
 };
 
-struct GLTFEXPORTER_API FGLTFJsonVector2 : TGLTFJsonVector<FGLTFVector2>
+struct FGLTFJsonVector2 : TGLTFJsonVector<FGLTFVector2>
 {
-	static const FGLTFJsonVector2 Zero;
-	static const FGLTFJsonVector2 One;
+	static UE_API const FGLTFJsonVector2 Zero;
+	static UE_API const FGLTFJsonVector2 One;
 
 	using TGLTFJsonVector::TGLTFJsonVector;
 	using TGLTFJsonVector::operator=;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonVector3 : TGLTFJsonVector<FGLTFVector3>
+struct FGLTFJsonVector3 : TGLTFJsonVector<FGLTFVector3>
 {
-	static const FGLTFJsonVector3 Zero;
-	static const FGLTFJsonVector3 One;
+	static UE_API const FGLTFJsonVector3 Zero;
+	static UE_API const FGLTFJsonVector3 One;
 
 	using TGLTFJsonVector::TGLTFJsonVector;
 	using TGLTFJsonVector::operator=;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonVector4 : TGLTFJsonVector<FGLTFVector4>
+struct FGLTFJsonVector4 : TGLTFJsonVector<FGLTFVector4>
 {
-	static const FGLTFJsonVector4 Zero;
-	static const FGLTFJsonVector4 One;
+	static UE_API const FGLTFJsonVector4 Zero;
+	static UE_API const FGLTFJsonVector4 One;
 
 	using TGLTFJsonVector::TGLTFJsonVector;
 	using TGLTFJsonVector::operator=;
 };
+
+#undef UE_API

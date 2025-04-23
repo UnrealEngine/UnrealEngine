@@ -439,7 +439,7 @@ struct FMeshRenderBufferSetConversionUtil
 	/**
 	* Get the overlay color the FColor,  respecting the ColorSpaceTransformMode utilizing the VertexColorRemappingFunc if requested. 
 	*/ 
-	GEOMETRYFRAMEWORK_API FColor GetOverlayColorAsFColor( const FDynamicMeshColorOverlay* ColorOverlay,
+	FColor GetOverlayColorAsFColor( const FDynamicMeshColorOverlay* ColorOverlay,
 		                                                  int32 ElementID)
 	{
 		checkSlow(ColorOverlay);

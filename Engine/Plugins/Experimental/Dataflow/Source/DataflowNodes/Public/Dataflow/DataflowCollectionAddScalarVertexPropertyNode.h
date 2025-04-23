@@ -9,6 +9,8 @@
 
 #include "DataflowCollectionAddScalarVertexPropertyNode.generated.h"
 
+#define UE_API DATAFLOWNODES_API
+
 
 class IDataflowAddScalarVertexPropertyCallbacks
 {
@@ -80,12 +82,12 @@ enum class EDataflowWeightMapOverrideType : uint8
 
 /** Scalar vertex properties. */
 USTRUCT(Meta = (DataflowCollection))
-struct DATAFLOWNODES_API FDataflowCollectionAddScalarVertexPropertyNode : public FDataflowNode
+struct FDataflowCollectionAddScalarVertexPropertyNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCollectionAddScalarVertexPropertyNode, "PaintWeightMap", "Collection", "Paint a weight map and save it to collection")
 
-	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
+	UE_API virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const override;
 
 	
 public:
@@ -110,24 +112,26 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Weight Map")
 	EDataflowWeightMapOverrideType OverrideType = EDataflowWeightMapOverrideType::ReplaceAll;
 
-	FDataflowCollectionAddScalarVertexPropertyNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	UE_API FDataflowCollectionAddScalarVertexPropertyNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	/** Report the vertex weights back onto the property ones */
-	void ReportVertexWeights(const TArray<float>& SetupWeights, const TArray<float>& FinalWeights);
+	UE_API void ReportVertexWeights(const TArray<float>& SetupWeights, const TArray<float>& FinalWeights);
 
 	/** Extract the vertex weights back from the property ones */
-	void ExtractVertexWeights(const TArray<float>& SetupWeights, TArrayView<float> FinalWeights) const;
+	UE_API void ExtractVertexWeights(const TArray<float>& SetupWeights, TArrayView<float> FinalWeights) const;
 
 	/** Fill the weight attribute values from the collection */
-	bool FillAttributeWeights(const TSharedPtr<const FManagedArrayCollection> SelectedCollection, const FCollectionAttributeKey& InAttributeKey, TArray<float>& OutAttributeValues) const;
+	UE_API bool FillAttributeWeights(const TSharedPtr<const FManagedArrayCollection> SelectedCollection, const FCollectionAttributeKey& InAttributeKey, TArray<float>& OutAttributeValues) const;
 
 	/** Get the weights attribute key to retrieve/set the weight values*/
-	FCollectionAttributeKey GetWeightAttributeKey(UE::Dataflow::FContext& Context) const;
+	UE_API FCollectionAttributeKey GetWeightAttributeKey(UE::Dataflow::FContext& Context) const;
 
 private:
 
 	/** Pass through value to skip replacing the weight map value if nothing has changed */
 	static constexpr float ReplaceChangedPassthroughValue = UE_BIG_NUMBER;
 	
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
+
+#undef UE_API

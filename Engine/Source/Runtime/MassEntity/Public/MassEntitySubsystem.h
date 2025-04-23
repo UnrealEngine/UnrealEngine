@@ -6,28 +6,30 @@
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.generated.h"
 
+#define UE_API MASSENTITY_API
+
 
 /** 
  * The sole responsibility of this world subsystem class is to host the default instance of FMassEntityManager
  * for a given UWorld. All the gameplay-related use cases of Mass (found in MassGameplay and related plugins) 
  * use this by default. 
  */
-UCLASS()
-class MASSENTITY_API UMassEntitySubsystem : public UMassSubsystemBase
+UCLASS(MinimalAPI)
+class UMassEntitySubsystem : public UMassSubsystemBase
 {
 	GENERATED_BODY()
 
 	//~USubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void PostInitialize() override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void PostInitialize() override;
+	UE_API virtual void Deinitialize() override;
 	//~End of USubsystem interface
 
 public:
-	UMassEntitySubsystem();
+	UE_API UMassEntitySubsystem();
 
 	//~UObject interface
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~End of UObject interface
 
 	const FMassEntityManager& GetEntityManager() const { check(EntityManager); return *EntityManager.Get(); }
@@ -36,3 +38,5 @@ public:
 protected:
 	TSharedPtr<FMassEntityManager> EntityManager;
 };
+
+#undef UE_API

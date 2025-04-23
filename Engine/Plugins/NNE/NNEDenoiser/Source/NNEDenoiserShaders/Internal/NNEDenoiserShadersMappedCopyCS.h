@@ -6,6 +6,8 @@
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
 
+#define UE_API NNEDENOISERSHADERS_API
+
 namespace UE::NNEDenoiserShaders::Internal
 {
 
@@ -29,9 +31,9 @@ namespace UE::NNEDenoiserShaders::Internal
 
 	// Note: The shader also supports Texture/Texture and Buffer/Buffer mapped copy, just add the Shader class.
 	
-	class NNEDENOISERSHADERS_API FTextureBufferMappedCopyCS : public FGlobalShader
+	class FTextureBufferMappedCopyCS : public FGlobalShader
 	{
-		DECLARE_GLOBAL_SHADER(FTextureBufferMappedCopyCS);
+		DECLARE_EXPORTED_GLOBAL_SHADER(FTextureBufferMappedCopyCS, UE_API);
 		SHADER_USE_PARAMETER_STRUCT(FTextureBufferMappedCopyCS, FGlobalShader)
 
 		class FInputDataType : SHADER_PERMUTATION_ENUM_CLASS("INPUT_DATA_TYPE_INDEX", EDataType);
@@ -49,13 +51,13 @@ namespace UE::NNEDenoiserShaders::Internal
 			SHADER_PARAMETER_ARRAY(FIntVector4, OutputChannel_InputChannel_Unused_Unused, [FMappedCopyConstants::MAX_NUM_MAPPED_CHANNELS])
 		END_SHADER_PARAMETER_STRUCT()
 
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+		static UE_API void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+		static UE_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	};
 
-	class NNEDENOISERSHADERS_API FBufferTextureMappedCopyCS : public FGlobalShader
+	class FBufferTextureMappedCopyCS : public FGlobalShader
 	{
-		DECLARE_GLOBAL_SHADER(FBufferTextureMappedCopyCS);
+		DECLARE_EXPORTED_GLOBAL_SHADER(FBufferTextureMappedCopyCS, UE_API);
 		SHADER_USE_PARAMETER_STRUCT(FBufferTextureMappedCopyCS, FGlobalShader)
 
 		class FInputDataType : SHADER_PERMUTATION_ENUM_CLASS("INPUT_DATA_TYPE_INDEX", EDataType);
@@ -73,8 +75,10 @@ namespace UE::NNEDenoiserShaders::Internal
 			SHADER_PARAMETER_ARRAY(FIntVector4, OutputChannel_InputChannel_Unused_Unused, [FMappedCopyConstants::MAX_NUM_MAPPED_CHANNELS])
 		END_SHADER_PARAMETER_STRUCT()
 
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+		static UE_API void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+		static UE_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	};
 
 } // namespace UE::NNEDenoiser::Private
+
+#undef UE_API

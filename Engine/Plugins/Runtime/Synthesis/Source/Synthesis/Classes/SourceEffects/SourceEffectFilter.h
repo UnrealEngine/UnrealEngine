@@ -8,6 +8,8 @@
 #include "DSP/EnvelopeFollower.h"
 #include "SourceEffectFilter.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 class UAudioBus;
 
 UENUM(BlueprintType)
@@ -38,7 +40,7 @@ enum class ESourceEffectFilterParam : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectFilterAudioBusModulationSettings
+struct FSourceEffectFilterAudioBusModulationSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -80,7 +82,7 @@ struct SYNTHESIS_API FSourceEffectFilterAudioBusModulationSettings
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectFilterSettings
+struct FSourceEffectFilterSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -105,23 +107,23 @@ struct SYNTHESIS_API FSourceEffectFilterSettings
 	TArray<FSourceEffectFilterAudioBusModulationSettings> AudioBusModulation;
 };
 
-class SYNTHESIS_API FSourceEffectFilter : public FSoundEffectSource
+class FSourceEffectFilter : public FSoundEffectSource
 {
 public:
-	FSourceEffectFilter();
-	virtual ~FSourceEffectFilter();
+	UE_API FSourceEffectFilter();
+	UE_API virtual ~FSourceEffectFilter();
 
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
-	void UpdateFilter();
+	UE_API void UpdateFilter();
 
 	Audio::FStateVariableFilter StateVariableFilter;
 	Audio::FLadderFilter LadderFilter;
@@ -159,8 +161,8 @@ protected:
 	uint32 AudioDeviceId;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, AutoExpandCategories = (SourceEffect), meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectFilterPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, AutoExpandCategories = (SourceEffect), meta = (BlueprintSpawnableComponent))
+class USourceEffectFilterPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -170,8 +172,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(139.0f, 152.0f, 98.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectFilterSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectFilterSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectFilterSettings Settings;
 };
+
+#undef UE_API

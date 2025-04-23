@@ -9,17 +9,19 @@
 
 #include "AudioCurveSourceComponent.generated.h"
 
+#define UE_API FACIALANIMATION_API
+
 class UCurveTable;
 class USoundWave;
 
 /** An audio component that also provides curves to drive animation */
-UCLASS(ClassGroup = Audio, Experimental, meta = (BlueprintSpawnableComponent))
-class FACIALANIMATION_API UAudioCurveSourceComponent : public UAudioComponent, public ICurveSourceInterface
+UCLASS(MinimalAPI, ClassGroup = Audio, Experimental, meta = (BlueprintSpawnableComponent))
+class UAudioCurveSourceComponent : public UAudioComponent, public ICurveSourceInterface
 {
 	GENERATED_BODY()
 
 public:
-	UAudioCurveSourceComponent();
+	UE_API UAudioCurveSourceComponent();
 
 	/** 
 	 * Get the name that this curve source can be bound to by.
@@ -34,19 +36,19 @@ public:
 
 public:
 	/** UActorComponent interface */
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 
 	/** UAudioComponent interface */
-	virtual void FadeIn(float FadeInDuration, float FadeVolumeLevel = 1.0f, float StartTime = 0.0f, const EAudioFaderCurve FadeType = EAudioFaderCurve::Linear) override;
-	virtual	void FadeOut(float FadeOutDuration, float FadeVolumeLevel, const EAudioFaderCurve FadeType = EAudioFaderCurve::Linear) override;
-	virtual void Play(float StartTime = 0.0f) override;
-	virtual void Stop() override;
-	virtual bool IsPlaying() const override;
+	UE_API virtual void FadeIn(float FadeInDuration, float FadeVolumeLevel = 1.0f, float StartTime = 0.0f, const EAudioFaderCurve FadeType = EAudioFaderCurve::Linear) override;
+	UE_API virtual	void FadeOut(float FadeOutDuration, float FadeVolumeLevel, const EAudioFaderCurve FadeType = EAudioFaderCurve::Linear) override;
+	UE_API virtual void Play(float StartTime = 0.0f) override;
+	UE_API virtual void Stop() override;
+	UE_API virtual bool IsPlaying() const override;
 
 	/** ICurveSourceInterface interface */
-	virtual FName GetBindingName_Implementation() const override;
-	virtual float GetCurveValue_Implementation(FName CurveName) const override;
-	virtual void GetCurves_Implementation(TArray<FNamedCurveValue>& OutCurve) const override;
+	UE_API virtual FName GetBindingName_Implementation() const override;
+	UE_API virtual float GetCurveValue_Implementation(FName CurveName) const override;
+	UE_API virtual void GetCurves_Implementation(TArray<FNamedCurveValue>& OutCurve) const override;
 
 private:
 	/** Cache the curve parameters when playing back */
@@ -86,3 +88,5 @@ private:
 	/** Cached param for PlayInternal */
 	EAudioFaderCurve CachedFadeType;
 };
+
+#undef UE_API

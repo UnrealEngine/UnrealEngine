@@ -8,6 +8,8 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API TOOLWIDGETS_API
+
 class FExtender;
 class FSidebarDrawer;
 class ISidebarDrawerContent;
@@ -47,7 +49,7 @@ DECLARE_DELEGATE_OneParam(FOnSidebarStateChanged, const FSidebarState& /*InNewSt
  * to a single sidebar and each drawer can have its own sections, each of which can be displayed single, in combination,
  * or all together through buttons at the top of the drawer.
  */
-class TOOLWIDGETS_API SSidebar : public SCompoundWidget
+class SSidebar : public SCompoundWidget
 {
 public:
 	friend class SSidebarContainer;
@@ -80,7 +82,7 @@ public:
 		SLATE_EVENT(FOnSidebarStateChanged, OnStateChanged)
 	SLATE_END_ARGS()
 
-	virtual ~SSidebar() override;
+	UE_API virtual ~SSidebar() override;
 
 	/**
 	 * Constructs the sidebar widget.
@@ -89,7 +91,7 @@ public:
 	 * @param InContainerWidget Container widget used to manage the drawer sidebar widgets
 	 * @param InDockLocation Parent widget that will contain the drawer content widget when docked
 	 */
-	void Construct(const FArguments& InArgs, const TSharedRef<SSidebarContainer>& InContainerWidget);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<SSidebarContainer>& InContainerWidget);
 
 	/**
 	 * Registers and displays a new drawer in the sidebar.
@@ -98,7 +100,7 @@ public:
 	 * 
 	 * @return True if the new drawer registration was successful.
 	 */
-	bool RegisterDrawer(FSidebarDrawerConfig&& InDrawerConfig);
+	UE_API bool RegisterDrawer(FSidebarDrawerConfig&& InDrawerConfig);
 
 	/**
 	 * Unregisters and removes a drawer from the sidebar.
@@ -107,7 +109,7 @@ public:
 	 * 
 	 * @return True if the drawer removal was successful.
 	 */
-	bool UnregisterDrawer(const FName InDrawerId);
+	UE_API bool UnregisterDrawer(const FName InDrawerId);
 
 	/**
 	 * Checks if a drawer exists in the sidebar.
@@ -116,10 +118,10 @@ public:
 	 * 
 	 * @return True if the sidebar contains a drawer with the specified Id.
 	 */
-	bool ContainsDrawer(const FName InDrawerId) const;
+	UE_API bool ContainsDrawer(const FName InDrawerId) const;
 
 	/** @return The number of drawers that exist in the sidebar. */
-	int32 GetDrawerCount() const;
+	UE_API int32 GetDrawerCount() const;
 
 	/**
 	 * Registers and displays a new drawer section in the sidebar.
@@ -129,7 +131,7 @@ public:
 	 * 
 	 * @return True if the new drawer section registration was successful.
 	 */
-	bool RegisterDrawerSection(const FName InDrawerId, const TSharedPtr<ISidebarDrawerContent>& InSection);
+	UE_API bool RegisterDrawerSection(const FName InDrawerId, const TSharedPtr<ISidebarDrawerContent>& InSection);
 
 	/**
 	 * Unregisters and removes a drawer section from the sidebar.
@@ -139,7 +141,7 @@ public:
 	 * 
 	 * @return True if the drawer removal was successful.
 	 */
-	bool UnregisterDrawerSection(const FName InDrawerId, const FName InSectionId);
+	UE_API bool UnregisterDrawerSection(const FName InDrawerId, const FName InSectionId);
 
 	/**
 	 * Checks if a drawer section exists within a sidebar drawer.
@@ -149,7 +151,7 @@ public:
 	 * 
 	 * @return True if the sidebar contains a drawer with the specified Id.
 	 */
-	bool ContainsDrawerSection(const FName InDrawerId, const FName InSectionId) const;
+	UE_API bool ContainsDrawerSection(const FName InDrawerId, const FName InSectionId) const;
 
 	/**
 	 * Attempt to open a specific drawer in the sidebar.
@@ -158,13 +160,13 @@ public:
 	 * 
 	 * @return True if the drawer exists in this sidebar and was opened.
 	 */
-	bool TryOpenDrawer(const FName InDrawerId);
+	UE_API bool TryOpenDrawer(const FName InDrawerId);
 
 	/** Closes any drawers that are open. */
-	void CloseAllDrawers(const bool bInAnimate = true);
+	UE_API void CloseAllDrawers(const bool bInAnimate = true);
 
 	/** @return True if the sidebar has any drawer that is opened. */
-	bool HasDrawerOpened() const;
+	UE_API bool HasDrawerOpened() const;
 
 	/**
 	 * Checks if a drawer is opened.
@@ -173,13 +175,13 @@ public:
 	 * 
 	 * @return True if the specified drawer is currently opened.
 	 */
-	bool IsDrawerOpened(const FName InDrawerId) const;
+	UE_API bool IsDrawerOpened(const FName InDrawerId) const;
 
 	/** @return The unique drawer Id that is currently open. */
-	FName GetOpenedDrawerId() const;
+	UE_API FName GetOpenedDrawerId() const;
 
 	/** @return True if the sidebar has any drawer that is pinned. */
-	bool HasDrawerPinned() const;
+	UE_API bool HasDrawerPinned() const;
 
 	/**
 	 * Checks if a drawer is pinned.
@@ -188,10 +190,10 @@ public:
 	 * 
 	 * @return True if the specified drawer is currently pinned.
 	 */
-	bool IsDrawerPinned(const FName InDrawerId) const;
+	UE_API bool IsDrawerPinned(const FName InDrawerId) const;
 
 	/** @return List of drawer Ids that are pinned. */
-	TSet<FName> GetPinnedDrawerIds() const;
+	UE_API TSet<FName> GetPinnedDrawerIds() const;
 
 	/**
 	 * Pins a drawer so it stays open even when focus is lost.
@@ -199,16 +201,16 @@ public:
 	 * @param InDrawerId Unique Id of the drawer to pin
 	 * @param bInIsPinned New pin state to set
 	 */
-	void SetDrawerPinned(const FName InDrawerId, const bool bInIsPinned);
+	UE_API void SetDrawerPinned(const FName InDrawerId, const bool bInIsPinned);
 
 	/** @return True if the sidebar has any drawer that is docked. */
-	bool HasDrawerDocked() const;
+	UE_API bool HasDrawerDocked() const;
 
 	/** @return True if the specified drawer Id is docked. */
-	bool IsDrawerDocked(const FName InDrawerId) const;
+	UE_API bool IsDrawerDocked(const FName InDrawerId) const;
 
 	/** @return List of drawer Ids that are docked. */
-	TSet<FName> GetDockedDrawerIds() const;
+	UE_API TSet<FName> GetDockedDrawerIds() const;
 
 	/**
 	 * Docks a drawer so it embeds itself into the content.
@@ -216,52 +218,52 @@ public:
 	 * @param InDrawerId Unique Id of the drawer to dock
 	 * @param bInIsDocked New dock state to set
 	 */
-	void SetDrawerDocked(const FName InDrawerId, const bool bInIsDocked);
+	UE_API void SetDrawerDocked(const FName InDrawerId, const bool bInIsDocked);
 
 	/** Undocks any drawers that are docked. */
-	void UndockAllDrawers();
+	UE_API void UndockAllDrawers();
 
 	/** Unpins any drawers that are pinned. */
-	void UnpinAllDrawers();
+	UE_API void UnpinAllDrawers();
 
 	/** @return True if the sidebar is set to animate horizontally. */
-	bool IsHorizontal() const;
+	UE_API bool IsHorizontal() const;
 
 	/** @return True if the sidebar is set to animate vertically. */
-	bool IsVertical() const;
+	UE_API bool IsVertical() const;
 
 	/** @return The current state of the sidebar to save/restore. */
-	FSidebarState GetState() const;
+	UE_API FSidebarState GetState() const;
 
 	/** @return The location of the sidebar (left, right, top, bottom). */
-	ESidebarTabLocation GetTabLocation() const;
+	UE_API ESidebarTabLocation GetTabLocation() const;
 
-	TSharedRef<SWidget> GetMainContent() const;
+	UE_API TSharedRef<SWidget> GetMainContent() const;
 
 	/** Rebuilds a drawer's content (unless it has been overriden). */
-	void RebuildDrawer(const FName InDrawerId, const bool bInOnlyIfOpen = true);
+	UE_API void RebuildDrawer(const FName InDrawerId, const bool bInOnlyIfOpen = true);
 
 private:
-	void OnTabDrawerButtonPressed(const TSharedRef<FSidebarDrawer>& InDrawer);
-	void OnDrawerTabPinToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsPinned);
-	void OnDrawerTabDockToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsDocked);
+	UE_API void OnTabDrawerButtonPressed(const TSharedRef<FSidebarDrawer>& InDrawer);
+	UE_API void OnDrawerTabPinToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsPinned);
+	UE_API void OnDrawerTabDockToggled(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bIsDocked);
 
-	TSharedRef<SWidget> OnGetTabDrawerContextMenuWidget(TSharedRef<FSidebarDrawer> InDrawer);
-	void BuildOptionsMenu(UToolMenu* const InMenu);
+	UE_API TSharedRef<SWidget> OnGetTabDrawerContextMenuWidget(TSharedRef<FSidebarDrawer> InDrawer);
+	UE_API void BuildOptionsMenu(UToolMenu* const InMenu);
 
 	/** Removes a single drawer for a specified tab from this sidebar. Removal is done instantly not waiting for any close animation. */
-	void RemoveDrawer(const TSharedRef<FSidebarDrawer>& InDrawer);
+	UE_API void RemoveDrawer(const TSharedRef<FSidebarDrawer>& InDrawer);
 
 	/** Removes all drawers instantly (including drawers for pinned tabs). */
-	void RemoveAllDrawers();
+	UE_API void RemoveAllDrawers();
 
-	TSharedPtr<FSidebarDrawer> FindDrawer(const FName InDrawerId) const;
+	UE_API TSharedPtr<FSidebarDrawer> FindDrawer(const FName InDrawerId) const;
 
-	void SetWidgetDrawerSize(const TSharedRef<FSidebarDrawer>& InDrawer);
+	UE_API void SetWidgetDrawerSize(const TSharedRef<FSidebarDrawer>& InDrawer);
 
-	bool AreAllDrawersDocked() const;
+	UE_API bool AreAllDrawersDocked() const;
 
-	const TArray<TSharedRef<FSidebarDrawer>>& GetAllDrawers() const;
+	UE_API const TArray<TSharedRef<FSidebarDrawer>>& GetAllDrawers() const;
 
 	TWeakPtr<SSidebarContainer> ContainerWidgetWeak;
 
@@ -277,3 +279,5 @@ private:
 
 	TArray<TSharedRef<FSidebarDrawer>> Drawers;
 };
+
+#undef UE_API

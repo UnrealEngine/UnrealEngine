@@ -6,14 +6,16 @@
 #include "ControlRigDefines.h" 
 #include "RigUnit_Hierarchy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta = (Abstract, NodeColor="0.462745, 1,0, 0.329412", Category = "Hierarchy"))
-struct CONTROLRIG_API FRigUnit_HierarchyBase : public FRigUnit
+struct FRigUnit_HierarchyBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta = (Abstract, NodeColor="0.462745, 1,0, 0.329412", Category = "Hierarchy"))
-struct CONTROLRIG_API FRigUnit_HierarchyBaseMutable : public FRigUnitMutable
+struct FRigUnit_HierarchyBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -22,7 +24,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyBaseMutable : public FRigUnitMutable
  * Returns the item's parent
  */
 USTRUCT(meta=(DisplayName="Get Parent", Keywords="Child,Parent,Root,Up,Top", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyGetParent : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetParent : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -34,7 +36,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParent : public FRigUnit_HierarchyBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -59,7 +61,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParent : public FRigUnit_HierarchyBas
  * Returns the item's parents
  */
 USTRUCT(meta=(DisplayName="Get Parents", Keywords="Chain,Parents,Hierarchy", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_HierarchyGetParents : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetParents : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -73,7 +75,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParents : public FRigUnit_HierarchyBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -96,14 +98,14 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParents : public FRigUnit_HierarchyBa
 	FRigElementKeyCollection CachedParents;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns the item's parents
  */
 USTRUCT(meta=(DisplayName="Get Parents", Keywords="Chain,Parents,Hierarchy", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyGetParentsItemArray : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetParentsItemArray : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -118,7 +120,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParentsItemArray : public FRigUnit_Hi
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -149,7 +151,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetParentsItemArray : public FRigUnit_Hi
  * Returns the item's children
  */
 USTRUCT(meta=(DisplayName="Get Children", Keywords="Chain,Children,Hierarchy", Deprecated = "4.25.0", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyGetChildren : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetChildren : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -163,7 +165,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetChildren : public FRigUnit_HierarchyB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Parent;
@@ -186,14 +188,14 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetChildren : public FRigUnit_HierarchyB
 	FRigElementKeyCollection CachedChildren;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns the item's siblings
  */
 USTRUCT(meta=(DisplayName="Get Siblings", Keywords="Chain,Siblings,Hierarchy", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_HierarchyGetSiblings : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetSiblings : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -206,7 +208,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetSiblings : public FRigUnit_HierarchyB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Item;
@@ -226,14 +228,14 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetSiblings : public FRigUnit_HierarchyB
 	FRigElementKeyCollection CachedSiblings;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns the item's siblings
  */
 USTRUCT(meta=(DisplayName="Get Siblings", Keywords="Chain,Siblings,Hierarchy", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyGetSiblingsItemArray : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetSiblingsItemArray : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -247,7 +249,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetSiblingsItemArray : public FRigUnit_H
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Item;
@@ -276,7 +278,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetSiblingsItemArray : public FRigUnit_H
  * Returns a chain between two items
  */
 USTRUCT(meta=(DisplayName="Get Chain", Keywords="Chain,Siblings,Hierarchy", Varying))
-struct CONTROLRIG_API FRigUnit_HierarchyGetChainItemArray : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetChainItemArray : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -290,7 +292,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetChainItemArray : public FRigUnit_Hier
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Start;
@@ -327,7 +329,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetChainItemArray : public FRigUnit_Hier
  * Returns the hierarchy's pose
  */
 USTRUCT(meta=(DisplayName="Get Pose Cache", Keywords="Hierarchy,Pose,State", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_HierarchyGetPose : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetPose : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -340,7 +342,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetPose : public FRigUnit_HierarchyBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	bool Initial;
@@ -356,14 +358,14 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetPose : public FRigUnit_HierarchyBase
 	FRigPose Pose;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Returns the hierarchy's pose
  */
 USTRUCT(meta=(DisplayName="Get Pose Cache", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_HierarchyGetPoseItemArray : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyGetPoseItemArray : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -375,7 +377,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetPoseItemArray : public FRigUnit_Hiera
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	bool Initial;
@@ -396,7 +398,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyGetPoseItemArray : public FRigUnit_Hiera
  * Sets the hierarchy's pose
  */
 USTRUCT(meta=(DisplayName="Apply Pose Cache", Keywords="Hierarchy,Pose,State", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_HierarchySetPose : public FRigUnit_HierarchyBaseMutable
+struct FRigUnit_HierarchySetPose : public FRigUnit_HierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -410,7 +412,7 @@ struct CONTROLRIG_API FRigUnit_HierarchySetPose : public FRigUnit_HierarchyBaseM
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -429,14 +431,14 @@ struct CONTROLRIG_API FRigUnit_HierarchySetPose : public FRigUnit_HierarchyBaseM
 	float Weight;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Sets the hierarchy's pose
  */
 USTRUCT(meta=(DisplayName="Apply Pose Cache", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_HierarchySetPoseItemArray : public FRigUnit_HierarchyBaseMutable
+struct FRigUnit_HierarchySetPoseItemArray : public FRigUnit_HierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -449,7 +451,7 @@ struct CONTROLRIG_API FRigUnit_HierarchySetPoseItemArray : public FRigUnit_Hiera
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -472,7 +474,7 @@ struct CONTROLRIG_API FRigUnit_HierarchySetPoseItemArray : public FRigUnit_Hiera
 * Returns true if the hierarchy pose is empty (has no items)
 */
 USTRUCT(meta=(DisplayName="Is Pose Cache Empty", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_PoseIsEmpty : public FRigUnit_HierarchyBase
+struct FRigUnit_PoseIsEmpty : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -483,7 +485,7 @@ struct CONTROLRIG_API FRigUnit_PoseIsEmpty : public FRigUnit_HierarchyBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -496,7 +498,7 @@ struct CONTROLRIG_API FRigUnit_PoseIsEmpty : public FRigUnit_HierarchyBase
 * Returns the items in the hierarchy pose
 */
 USTRUCT(meta=(DisplayName="Get Pose Cache Items", Keywords="Hierarchy,Pose,State", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_PoseGetItems : public FRigUnit_HierarchyBase
+struct FRigUnit_PoseGetItems : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -508,7 +510,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetItems : public FRigUnit_HierarchyBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -520,14 +522,14 @@ struct CONTROLRIG_API FRigUnit_PoseGetItems : public FRigUnit_HierarchyBase
 	FRigElementKeyCollection Items;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
 * Returns the items in the hierarchy pose
 */
 USTRUCT(meta=(DisplayName="Get Pose Cache Items", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_PoseGetItemsItemArray : public FRigUnit_HierarchyBase
+struct FRigUnit_PoseGetItemsItemArray : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -538,7 +540,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetItemsItemArray : public FRigUnit_Hierarchy
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -554,7 +556,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetItemsItemArray : public FRigUnit_Hierarchy
 * Compares two pose caches and compares their values.
 */
 USTRUCT(meta=(DisplayName="Get Pose Cache Delta", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
+struct FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -570,7 +572,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose PoseA;
@@ -611,7 +613,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 	UPROPERTY(meta = (Output))
 	FRigElementKeyCollection ItemsWithDelta;
 
-	static bool ArePoseElementsEqual(
+	static UE_API bool ArePoseElementsEqual(
 		const FRigPoseElement& A,
 		const FRigPoseElement& B,
 		ERigVMTransformSpace Space,
@@ -620,14 +622,14 @@ struct CONTROLRIG_API FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 		float ScaleU,
 		float CurveU);
 
-	static bool AreTransformsEqual(
+	static UE_API bool AreTransformsEqual(
 		const FTransform& A,
 		const FTransform& B,
 		float PositionU,
 		float RotationU,
 		float ScaleU);
 
-	static bool AreCurvesEqual(
+	static UE_API bool AreCurvesEqual(
 		float A,
 		float B,
 		float CurveU);
@@ -637,7 +639,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetDelta : public FRigUnit_HierarchyBase
 * Returns the hierarchy's pose transform
 */
 USTRUCT(meta=(DisplayName="Get Pose Cache Transform", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_PoseGetTransform : public FRigUnit_HierarchyBase
+struct FRigUnit_PoseGetTransform : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -653,7 +655,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetTransform : public FRigUnit_HierarchyBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -687,7 +689,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetTransform : public FRigUnit_HierarchyBase
 * Returns an array of transforms from a given hierarchy pose
 */
 USTRUCT(meta=(DisplayName="Get Pose Cache Transform Array", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_PoseGetTransformArray : public FRigUnit_HierarchyBase
+struct FRigUnit_PoseGetTransformArray : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -700,7 +702,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetTransformArray : public FRigUnit_Hierarchy
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -722,7 +724,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetTransformArray : public FRigUnit_Hierarchy
 * Returns the hierarchy's pose curve value
 */
 USTRUCT(meta=(DisplayName="Get Pose Cache Curve", Keywords="Hierarchy,Pose,State", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_PoseGetCurve : public FRigUnit_HierarchyBase
+struct FRigUnit_PoseGetCurve : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -736,7 +738,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetCurve : public FRigUnit_HierarchyBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigPose Pose;
@@ -761,7 +763,7 @@ struct CONTROLRIG_API FRigUnit_PoseGetCurve : public FRigUnit_HierarchyBase
 * Given a pose, execute iteratively across all items in the pose
 */
 USTRUCT(meta=(DisplayName="For Each Pose Cache Element", Keywords="Collection,Loop,Iterate", Icon="EditorStyle|GraphEditor.Macro.ForEach_16x", Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_PoseLoop : public FRigUnit_HierarchyBaseMutable
+struct FRigUnit_PoseLoop : public FRigUnit_HierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -787,7 +789,7 @@ struct CONTROLRIG_API FRigUnit_PoseLoop : public FRigUnit_HierarchyBaseMutable
 	virtual int32 GetNumSlices() const override { return Count; }
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Singleton))
 	FName BlockToRun;
@@ -867,7 +869,7 @@ struct FRigUnit_HierarchyCreatePoseItemArray_Entry
  * Creates the hierarchy's pose
  */
 USTRUCT(meta=(DisplayName="Create Pose Cache", Keywords="Hierarchy,Pose,State,MakePoseCache,NewPoseCache,EmptyPoseCache", Varying, Category = "Pose Cache"))
-struct CONTROLRIG_API FRigUnit_HierarchyCreatePoseItemArray : public FRigUnit_HierarchyBase
+struct FRigUnit_HierarchyCreatePoseItemArray : public FRigUnit_HierarchyBase
 {
 	GENERATED_BODY()
 
@@ -877,7 +879,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyCreatePoseItemArray : public FRigUnit_Hi
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The entries to create
 	UPROPERTY(meta = (Input))
@@ -886,3 +888,5 @@ struct CONTROLRIG_API FRigUnit_HierarchyCreatePoseItemArray : public FRigUnit_Hi
 	UPROPERTY(meta = (Output))
 	FRigPose Pose;
 };
+
+#undef UE_API

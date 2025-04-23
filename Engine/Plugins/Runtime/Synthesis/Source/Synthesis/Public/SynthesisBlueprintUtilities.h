@@ -8,8 +8,8 @@
 /** Synthesis Utilities Blueprint Function Library
 *  A library of synthesis related functions for use in Blueprints
 */
-UCLASS()
-class SYNTHESIS_API USynthesisUtilitiesBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class USynthesisUtilitiesBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

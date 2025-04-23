@@ -6,6 +6,8 @@
 #include "MovieSceneSequencePlayer.h"
 #include "ActorSequenceComponent.generated.h"
 
+#define UE_API ACTORSEQUENCE_API
+
 
 class UActorSequence;
 class UActorSequencePlayer;
@@ -14,14 +16,14 @@ class UActorSequencePlayer;
 /**
  * Movie scene animation embedded within an actor.
  */
-UCLASS(Blueprintable, Experimental, ClassGroup=Sequence, hidecategories=(Collision, Cooking, Activation), meta=(BlueprintSpawnableComponent))
-class ACTORSEQUENCE_API UActorSequenceComponent
+UCLASS(MinimalAPI, Blueprintable, Experimental, ClassGroup=Sequence, hidecategories=(Collision, Cooking, Activation), meta=(BlueprintSpawnableComponent))
+class UActorSequenceComponent
 	: public UActorComponent
 {
 public:
 	GENERATED_BODY()
 
-	UActorSequenceComponent(const FObjectInitializer& Init);
+	UE_API UActorSequenceComponent(const FObjectInitializer& Init);
 
 	UActorSequence* GetSequence() const
 	{
@@ -35,24 +37,24 @@ public:
 
 	/** Calls the Play function on the SequencePlayer if its valid. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void PlaySequence();
+	UE_API void PlaySequence();
 
 	/** Calls the Pause function on the SequencePlayer if its valid. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void PauseSequence();
+	UE_API void PauseSequence();
 
 	/** Calls the Stop function on the SequencePlayer if its valid. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void StopSequence();
+	UE_API void StopSequence();
 	
 	// UActorComponent interface
-	virtual void PostInitProperties() override;
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 
 	// UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 protected:
 
@@ -66,3 +68,5 @@ protected:
 	UPROPERTY(transient, BlueprintReadOnly, Category=Animation)
 	TObjectPtr<UActorSequencePlayer> SequencePlayer;
 };
+
+#undef UE_API

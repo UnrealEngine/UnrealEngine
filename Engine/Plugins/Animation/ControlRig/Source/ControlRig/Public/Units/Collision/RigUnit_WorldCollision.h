@@ -6,8 +6,10 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_WorldCollision.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SphereTrace_WorkData
+struct FRigUnit_SphereTrace_WorkData
 {
 	GENERATED_BODY()
 
@@ -41,7 +43,7 @@ struct CONTROLRIG_API FRigUnit_SphereTrace_WorkData
  * Sweeps a sphere against the world and return the first blocking hit using a specific channel
  */
 USTRUCT(meta=(DisplayName="Sphere Trace", Category="Collision", DocumentationPolicy = "Strict", Keywords="Sweep,Raytrace,Collision,Collide,Trace", Varying, NodeColor = "0.2 0.4 0.7", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_SphereTraceWorld : public FRigUnit
+struct FRigUnit_SphereTraceWorld : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -58,7 +60,7 @@ struct CONTROLRIG_API FRigUnit_SphereTraceWorld : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** Start of the trace in rig / global space */
 	UPROPERTY(meta = (Input))
@@ -93,7 +95,7 @@ struct CONTROLRIG_API FRigUnit_SphereTraceWorld : public FRigUnit
 	FRigUnit_SphereTrace_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -101,7 +103,7 @@ struct CONTROLRIG_API FRigUnit_SphereTraceWorld : public FRigUnit
  * You can create custom trace channels in Project Setting - Collision. 
  */
 USTRUCT(meta = (DisplayName = "Sphere Trace By Trace Channel", Category = "Collision", DocumentationPolicy = "Strict", Keywords = "Sweep,Raytrace,Collision,Collide,Trace", Varying, NodeColor = "0.2 0.4 0.7"))
-struct CONTROLRIG_API FRigUnit_SphereTraceByTraceChannel : public FRigUnit
+struct FRigUnit_SphereTraceByTraceChannel : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -118,7 +120,7 @@ struct CONTROLRIG_API FRigUnit_SphereTraceByTraceChannel : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** Start of the trace in rig / global space */
 	UPROPERTY(meta = (Input))
@@ -158,7 +160,7 @@ struct CONTROLRIG_API FRigUnit_SphereTraceByTraceChannel : public FRigUnit
  * You can create custom object types in Project Setting - Collision
  */
 USTRUCT(meta = (DisplayName = "Sphere Trace By Object Types", Category = "Collision", DocumentationPolicy = "Strict", Keywords = "Sweep,Raytrace,Collision,Collide,Trace", Varying, NodeColor = "0.2 0.4 0.7"))
-struct CONTROLRIG_API FRigUnit_SphereTraceByObjectTypes : public FRigUnit
+struct FRigUnit_SphereTraceByObjectTypes : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -175,7 +177,7 @@ struct CONTROLRIG_API FRigUnit_SphereTraceByObjectTypes : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** Start of the trace in rig / global space */
 	UPROPERTY(meta = (Input))
@@ -209,3 +211,5 @@ struct CONTROLRIG_API FRigUnit_SphereTraceByObjectTypes : public FRigUnit
 	UPROPERTY()
 	FRigUnit_SphereTrace_WorkData WorkData;
 };
+
+#undef UE_API

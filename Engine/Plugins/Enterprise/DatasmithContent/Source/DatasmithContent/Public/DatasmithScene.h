@@ -9,6 +9,8 @@
 
 #include "DatasmithScene.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 class ULevelSequence;
 class ULevelVariantSets;
 class UMaterialFunction;
@@ -17,15 +19,15 @@ class UStaticMesh;
 class UTexture;
 class UWorld;
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithScene : public UObject, public IInterface_AssetUserData
+UCLASS(MinimalAPI)
+class UDatasmithScene : public UObject, public IInterface_AssetUserData
 {
 	GENERATED_BODY()
 
 public:
-	UDatasmithScene();
+	UE_API UDatasmithScene();
 
-	virtual ~UDatasmithScene();
+	UE_API virtual ~UDatasmithScene();
 
 #if WITH_EDITORONLY_DATA
 	/** Importing data and options used for this Datasmith scene */
@@ -72,19 +74,19 @@ public:
 #endif // #if WITH_EDITORONLY_DATA
 
 	//~ Begin UObject Interface
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	//~ End UObject Interface
 
 	/** Register the DatasmithScene to the PreWorldRename callback as needed*/
-	void RegisterPreWorldRenameCallback();
+	UE_API void RegisterPreWorldRenameCallback();
 
 	//~ Begin IInterface_AssetUserData Interface
-	virtual void AddAssetUserData( UAssetUserData* InUserData ) override;
-	virtual void RemoveUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
-	virtual UAssetUserData* GetAssetUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
-	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	UE_API virtual void AddAssetUserData( UAssetUserData* InUserData ) override;
+	UE_API virtual void RemoveUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
+	UE_API virtual UAssetUserData* GetAssetUserDataOfClass( TSubclassOf<UAssetUserData> InUserDataClass ) override;
+	UE_API virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
 	//~ End IInterface_AssetUserData Interface
 
 #if WITH_EDITOR
@@ -96,5 +98,7 @@ private:
 #endif
 
 public:
-	virtual void Serialize( FArchive& Archive ) override;
+	UE_API virtual void Serialize( FArchive& Archive ) override;
 };
+
+#undef UE_API

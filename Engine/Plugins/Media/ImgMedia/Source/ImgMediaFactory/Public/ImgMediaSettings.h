@@ -10,12 +10,14 @@
 
 #include "ImgMediaSettings.generated.h"
 
+#define UE_API IMGMEDIAFACTORY_API
+
 
 /**
  * Settings for the ImgMedia module.
  */
-UCLASS(config=Engine)
-class IMGMEDIAFACTORY_API UImgMediaSettings
+UCLASS(MinimalAPI, config=Engine)
+class UImgMediaSettings
 	: public UObject
 {
 	GENERATED_BODY()
@@ -65,7 +67,7 @@ public:
 public:
 	 
 	/** Default constructor. */
-	UImgMediaSettings();
+	UE_API UImgMediaSettings();
 
 public:
 
@@ -84,19 +86,19 @@ public:
 		return FString();
 	}
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnImgMediaSettingsChanged, const UImgMediaSettings*);
 
 	/** Gets a multicast delegate which is called whenever one of the parameters in this settings object changes. */
-	static FOnImgMediaSettingsChanged& OnSettingsChanged();
+	static UE_API FOnImgMediaSettingsChanged& OnSettingsChanged();
 
 protected:
-	static FOnImgMediaSettingsChanged SettingsChangedDelegate;
+	static UE_API FOnImgMediaSettingsChanged SettingsChangedDelegate;
 #endif
 
 private:
@@ -150,5 +152,7 @@ private:
 	/**
 	 * Ensures the settings are valid, and will change them if not.
 	 */
-	void ValidateSettings();
+	UE_API void ValidateSettings();
 };
+
+#undef UE_API

@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetControlTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * SetControlBool is used to perform a change in the hierarchy by setting a single control's bool value.
  */
 USTRUCT(meta=(DisplayName="Set Control Bool", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlBool,SetGizmoBool", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlBool : public FRigUnitMutable
+struct FRigUnit_SetControlBool : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_SetControlBool : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the bool for.
@@ -39,7 +41,7 @@ struct CONTROLRIG_API FRigUnit_SetControlBool : public FRigUnitMutable
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SetMultiControlBool_Entry
+struct FRigUnit_SetMultiControlBool_Entry
 {
 	GENERATED_BODY()
 
@@ -62,7 +64,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlBool_Entry
  * SetMultiControlBool is used to perform a change in the hierarchy by setting multiple controls' bool value.
  */
 USTRUCT(meta = (DisplayName = "Set Multiple Controls Bool", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetMultipleControlsBool,SetControlBool,SetGizmoBool", TemplateName="SetMultiControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetMultiControlBool : public FRigUnitMutable
+struct FRigUnit_SetMultiControlBool : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -72,7 +74,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlBool : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The array of control-Bool pairs to be processed
@@ -89,7 +91,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlBool : public FRigUnitMutable
  * SetControlFloat is used to perform a change in the hierarchy by setting a single control's float value.
  */
 USTRUCT(meta=(DisplayName="Set Control Float", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlFloat,SetGizmoFloat", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlFloat : public FRigUnitMutable
+struct FRigUnit_SetControlFloat : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -100,7 +102,7 @@ struct CONTROLRIG_API FRigUnit_SetControlFloat : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -126,7 +128,7 @@ struct CONTROLRIG_API FRigUnit_SetControlFloat : public FRigUnitMutable
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SetMultiControlFloat_Entry
+struct FRigUnit_SetMultiControlFloat_Entry
 { 
 	GENERATED_BODY()
 
@@ -150,7 +152,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlFloat_Entry
  * SetMultiControlFloat is used to perform a change in the hierarchy by setting multiple controls' float value.
  */
 USTRUCT(meta = (DisplayName = "Set Multiple Controls Float", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetMultipleControlsFloat,SetControlFloat,SetGizmoFloat", TemplateName="SetMultiControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetMultiControlFloat : public FRigUnitMutable
+struct FRigUnit_SetMultiControlFloat : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -161,7 +163,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlFloat : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The array of control-float pairs to be processed
@@ -186,7 +188,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlFloat : public FRigUnitMutable
  * SetControlInteger is used to perform a change in the hierarchy by setting a single control's int32 value.
  */
 USTRUCT(meta=(DisplayName="Set Control Integer", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlInteger,SetGizmoInteger", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlInteger : public FRigUnitMutable
+struct FRigUnit_SetControlInteger : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -197,7 +199,7 @@ struct CONTROLRIG_API FRigUnit_SetControlInteger : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -223,7 +225,7 @@ struct CONTROLRIG_API FRigUnit_SetControlInteger : public FRigUnitMutable
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SetMultiControlInteger_Entry
+struct FRigUnit_SetMultiControlInteger_Entry
 {
 	GENERATED_BODY()
 
@@ -247,7 +249,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlInteger_Entry
  * SetMultiControlInteger is used to perform a change in the hierarchy by setting multiple controls' integer value.
  */
 USTRUCT(meta = (DisplayName = "Set Multiple Controls Integer", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetMultipleControlsInteger,SetControlInteger,SetGizmoInteger", TemplateName="SetMultiControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetMultiControlInteger : public FRigUnitMutable
+struct FRigUnit_SetMultiControlInteger : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -258,7 +260,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlInteger : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The array of control-integer pairs to be processed
@@ -281,7 +283,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlInteger : public FRigUnitMutable
  * SetControlVector2D is used to perform a change in the hierarchy by setting a single control's Vector2D value.
  */
 USTRUCT(meta=(DisplayName="Set Control Vector2D", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlVector2D,SetGizmoVector2D", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlVector2D : public FRigUnitMutable
+struct FRigUnit_SetControlVector2D : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -292,7 +294,7 @@ struct CONTROLRIG_API FRigUnit_SetControlVector2D : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -318,7 +320,7 @@ struct CONTROLRIG_API FRigUnit_SetControlVector2D : public FRigUnitMutable
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SetMultiControlVector2D_Entry
+struct FRigUnit_SetMultiControlVector2D_Entry
 {
 	GENERATED_BODY()
 
@@ -343,7 +345,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlVector2D_Entry
  * SetMultiControlVector2D is used to perform a change in the hierarchy by setting multiple controls' vector2D value.
  */
 USTRUCT(meta = (DisplayName = "Set Multiple Controls Vector2D", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetMultipleControlsVector2D,SetControlVector2D,SetGizmoVector2D", TemplateName="SetMultiControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetMultiControlVector2D : public FRigUnitMutable
+struct FRigUnit_SetMultiControlVector2D : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -354,7 +356,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlVector2D : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The array of control-vector2D pairs to be processed
@@ -377,7 +379,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlVector2D : public FRigUnitMutable
  * SetControlVector is used to perform a change in the hierarchy by setting a single control's Vector value.
  */
 USTRUCT(meta=(DisplayName="Set Control Vector", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlVector,SetGizmoVector", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlVector : public FRigUnitMutable
+struct FRigUnit_SetControlVector : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -389,7 +391,7 @@ struct CONTROLRIG_API FRigUnit_SetControlVector : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -425,7 +427,7 @@ struct CONTROLRIG_API FRigUnit_SetControlVector : public FRigUnitMutable
  * SetControlRotator is used to perform a change in the hierarchy by setting a single control's Rotator value.
  */
 USTRUCT(meta=(DisplayName="Set Control Rotator", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlRotator,SetGizmoRotator", TemplateName="SetControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlRotator : public FRigUnitMutable
+struct FRigUnit_SetControlRotator : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -437,7 +439,7 @@ struct CONTROLRIG_API FRigUnit_SetControlRotator : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -470,7 +472,7 @@ struct CONTROLRIG_API FRigUnit_SetControlRotator : public FRigUnitMutable
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SetMultiControlRotator_Entry
+struct FRigUnit_SetMultiControlRotator_Entry
 {
 	GENERATED_BODY()
 
@@ -504,7 +506,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlRotator_Entry
  * SetMultiControlRotator is used to perform a change in the hierarchy by setting multiple controls' rotator value.
  */
 USTRUCT(meta = (DisplayName = "Set Multiple Controls Rotator", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetMultipleControlsRotator,SetControlRotator,SetGizmoRotator", TemplateName="SetMultiControlValue", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetMultiControlRotator : public FRigUnitMutable
+struct FRigUnit_SetMultiControlRotator : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -515,7 +517,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlRotator : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The array of control-rotator pairs to be processed
@@ -538,7 +540,7 @@ struct CONTROLRIG_API FRigUnit_SetMultiControlRotator : public FRigUnitMutable
  * SetControlTransform is used to perform a change in the hierarchy by setting a single control's transform.
  */
 USTRUCT(meta=(DisplayName="Set Control Transform", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlTransform,SetGizmoTransform", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_SetControlTransform : public FRigUnitMutable
+struct FRigUnit_SetControlTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -549,7 +551,7 @@ struct CONTROLRIG_API FRigUnit_SetControlTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -581,5 +583,7 @@ struct CONTROLRIG_API FRigUnit_SetControlTransform : public FRigUnitMutable
 	FCachedRigElement CachedControlIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

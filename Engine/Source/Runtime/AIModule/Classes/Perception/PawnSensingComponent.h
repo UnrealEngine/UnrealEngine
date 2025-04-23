@@ -65,10 +65,10 @@ public:
 	AIMODULE_API virtual void SetPeripheralVisionAngle(const float NewPeripheralVisionAngle);
 
 	UFUNCTION(BlueprintCallable, Category="AI|Components|PawnSensing")
-	AIMODULE_API float GetPeripheralVisionAngle() const;
+	float GetPeripheralVisionAngle() const;
 
 	UFUNCTION(BlueprintCallable, Category="AI|Components|PawnSensing")
-	AIMODULE_API float GetPeripheralVisionCosine() const;
+	float GetPeripheralVisionCosine() const;
 
 	/** If true, component will perform sensing updates. At runtime change this using SetSensingUpdatesEnabled(). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=AI)

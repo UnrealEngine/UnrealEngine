@@ -8,12 +8,14 @@
 
 #include "DatasmithAssetImportData.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 /**
  * Structure that fill the same role as FAssetImportInfo, but for SourceUri.
  * Eventually, the SourceUri should be directly added to FAssetImportInfo and replace the "RelativeFilename".
  */
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithImportInfo
+struct FDatasmithImportInfo
 {
 	GENERATED_BODY()
 
@@ -42,14 +44,14 @@ struct DATASMITHCONTENT_API FDatasmithImportInfo
 	UPROPERTY()
 	FString SourceHash;
 
-	void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
+	UE_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
 	UE_DEPRECATED(5.4, "Call the version that takes FAssetRegistryTagsContext instead.")
-	void GetAssetRegistryTags(TArray<UObject::FAssetRegistryTag>& OutTags) const;
+	UE_API void GetAssetRegistryTags(TArray<UObject::FAssetRegistryTag>& OutTags) const;
 #endif // WITH_EDITORONLY_DATA
 };
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithAssetImportData : public UAssetImportData
+UCLASS(MinimalAPI)
+class UDatasmithAssetImportData : public UAssetImportData
 {
 	GENERATED_BODY()
 
@@ -66,8 +68,8 @@ public:
 #endif		// WITH_EDITORONLY_DATA
 };
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithStaticMeshImportData : public UDatasmithAssetImportData
+UCLASS(MinimalAPI)
+class UDatasmithStaticMeshImportData : public UDatasmithAssetImportData
 {
 	GENERATED_BODY()
 
@@ -78,13 +80,13 @@ public:
 
 public:
 	typedef TPair< FDatasmithStaticMeshImportOptions, FDatasmithAssetImportOptions > DefaultOptionsPair;
-	static UDatasmithStaticMeshImportData* GetImportDataForStaticMesh( UStaticMesh* StaticMesh, TOptional< DefaultOptionsPair > DefaultImportOptions = TOptional< DefaultOptionsPair >() );
+	static UE_API UDatasmithStaticMeshImportData* GetImportDataForStaticMesh( UStaticMesh* StaticMesh, TOptional< DefaultOptionsPair > DefaultImportOptions = TOptional< DefaultOptionsPair >() );
 
 #endif		// WITH_EDITORONLY_DATA
 };
 
-UCLASS(HideCategories = (InternalProperty))
-class DATASMITHCONTENT_API UDatasmithStaticMeshCADImportData : public UDatasmithStaticMeshImportData
+UCLASS(MinimalAPI, HideCategories = (InternalProperty))
+class UDatasmithStaticMeshCADImportData : public UDatasmithStaticMeshImportData
 {
 	GENERATED_BODY()
 
@@ -111,22 +113,22 @@ protected:
 
 public:
 	typedef TTuple<FDatasmithTessellationOptions, FDatasmithStaticMeshImportOptions, FDatasmithAssetImportOptions> DefaultOptionsTuple;
-	static UDatasmithStaticMeshCADImportData* GetCADImportDataForStaticMesh( UStaticMesh* StaticMesh, TOptional< DefaultOptionsTuple > DefaultImportOptions = TOptional< DefaultOptionsTuple >() );
+	static UE_API UDatasmithStaticMeshCADImportData* GetCADImportDataForStaticMesh( UStaticMesh* StaticMesh, TOptional< DefaultOptionsTuple > DefaultImportOptions = TOptional< DefaultOptionsTuple >() );
 
-	void SetResourcePath(const FString& FilePath);
-	const FString& GetResourcePath();
+	UE_API void SetResourcePath(const FString& FilePath);
+	UE_API const FString& GetResourcePath();
 #endif		// WITH_EDITORONLY_DATA
 
 protected:
 	/** Overridden serialize function to read in/write out the unexposed data */
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 };
 
 /**
  * Base class for import data and options used when importing any asset from Datasmith
  */
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithSceneImportData : public UAssetImportData
+UCLASS(MinimalAPI)
+class UDatasmithSceneImportData : public UAssetImportData
 {
 	GENERATED_BODY()
 
@@ -140,7 +142,7 @@ public:
 
 	//~ UObject interface
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif //WITH_EDITOR
 	//~ End UObject interface
 
@@ -150,8 +152,8 @@ public:
 /**
  * Import data and options specific to Datasmith scenes imported through the translator system
  */
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithTranslatedSceneImportData : public UDatasmithSceneImportData
+UCLASS(MinimalAPI)
+class UDatasmithTranslatedSceneImportData : public UDatasmithSceneImportData
 {
 	GENERATED_BODY()
 
@@ -165,8 +167,8 @@ public:
 /**
  * Import data and options specific to tessellated Datasmith scenes
  */
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithCADImportSceneData : public UDatasmithSceneImportData
+UCLASS(MinimalAPI)
+class UDatasmithCADImportSceneData : public UDatasmithSceneImportData
 {
 	GENERATED_BODY()
 
@@ -177,14 +179,14 @@ public:
 #endif		// WITH_EDITORONLY_DATA
 };
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithMDLSceneImportData : public UDatasmithSceneImportData
+UCLASS(MinimalAPI)
+class UDatasmithMDLSceneImportData : public UDatasmithSceneImportData
 {
 	GENERATED_BODY()
 };
 
-UCLASS(EditInlineNew)
-class DATASMITHCONTENT_API UDatasmithGLTFSceneImportData : public UDatasmithSceneImportData
+UCLASS(MinimalAPI, EditInlineNew)
+class UDatasmithGLTFSceneImportData : public UDatasmithSceneImportData
 {
 	GENERATED_BODY()
  public:
@@ -204,8 +206,8 @@ class DATASMITHCONTENT_API UDatasmithGLTFSceneImportData : public UDatasmithScen
 	FString Source;
 };
 
-UCLASS(EditInlineNew)
-class DATASMITHCONTENT_API UDatasmithStaticMeshGLTFImportData : public UDatasmithStaticMeshImportData
+UCLASS(MinimalAPI, EditInlineNew)
+class UDatasmithStaticMeshGLTFImportData : public UDatasmithStaticMeshImportData
 {
 	GENERATED_BODY()
 
@@ -214,8 +216,8 @@ public:
 	FString SourceMeshName;
 };
 
-UCLASS(EditInlineNew)
-class DATASMITHCONTENT_API UDatasmithFBXSceneImportData : public UDatasmithSceneImportData
+UCLASS(MinimalAPI, EditInlineNew)
+class UDatasmithFBXSceneImportData : public UDatasmithSceneImportData
 {
 	GENERATED_BODY()
 
@@ -234,14 +236,14 @@ public:
 	bool bColorizeMaterials;
 };
 
-UCLASS(EditInlineNew)
-class DATASMITHCONTENT_API UDatasmithDeltaGenAssetImportData : public UDatasmithAssetImportData
+UCLASS(MinimalAPI, EditInlineNew)
+class UDatasmithDeltaGenAssetImportData : public UDatasmithAssetImportData
 {
 	GENERATED_BODY()
 };
 
-UCLASS(EditInlineNew)
-class DATASMITHCONTENT_API UDatasmithDeltaGenSceneImportData : public UDatasmithFBXSceneImportData
+UCLASS(MinimalAPI, EditInlineNew)
+class UDatasmithDeltaGenSceneImportData : public UDatasmithFBXSceneImportData
 {
 	GENERATED_BODY()
 
@@ -277,14 +279,14 @@ public:
 	FString TmlPath;
 };
 
-UCLASS(EditInlineNew)
-class DATASMITHCONTENT_API UDatasmithVREDAssetImportData : public UDatasmithAssetImportData
+UCLASS(MinimalAPI, EditInlineNew)
+class UDatasmithVREDAssetImportData : public UDatasmithAssetImportData
 {
 	GENERATED_BODY()
 };
 
-UCLASS(EditInlineNew)
-class DATASMITHCONTENT_API UDatasmithVREDSceneImportData : public UDatasmithFBXSceneImportData
+UCLASS(MinimalAPI, EditInlineNew)
+class UDatasmithVREDSceneImportData : public UDatasmithFBXSceneImportData
 {
 	GENERATED_BODY()
 
@@ -327,3 +329,5 @@ namespace Datasmith
 {
 	DATASMITHCONTENT_API UAssetImportData* GetAssetImportData(UObject* Asset);
 }
+
+#undef UE_API

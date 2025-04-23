@@ -5,18 +5,20 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneGeometryCacheSection.generated.h"
 
+#define UE_API GEOMETRYCACHETRACKS_API
+
 class UGeometryCache;
 struct FQualifiedFrameTime;
 
 USTRUCT(BlueprintType)
- struct GEOMETRYCACHETRACKS_API FMovieSceneGeometryCacheParams
+ struct FMovieSceneGeometryCacheParams
 {
 	GENERATED_BODY()
 
-	FMovieSceneGeometryCacheParams();
+	UE_API FMovieSceneGeometryCacheParams();
 
 	/** Gets the animation sequence length, not modified by play rate */
-	 float GetSequenceLength() const;
+	 UE_API float GetSequenceLength() const;
 	/** The animation this section plays */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "GeometryCache", DisplayName = "Geometry Cache")
 	TObjectPtr<UGeometryCache> GeometryCacheAsset;
@@ -96,3 +98,5 @@ public:
 #endif
 
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "MetasoundVertex.h"
 #include <type_traits>
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	namespace MetasoundFacadePrivate
@@ -86,18 +88,18 @@ namespace Metasound
 	 * The type of the concrete IOperator class to instantiate is defined in the
 	 * FNodeFacade constructors TFacadeOperatorClass<>.
 	 */
-	class METASOUNDGRAPHCORE_API FNodeFacade : public FBasicNode
+	class FNodeFacade : public FBasicNode
 	{
 		// Factory class for create an IOperator by using a TFunction matching
 		// the signature of the CreateOperator function.
-		class METASOUNDGRAPHCORE_API FFactory : public IOperatorFactory
+		class FFactory : public IOperatorFactory
 		{
 			using FCreateOperatorFunction = TFunction<TUniquePtr<IOperator>(const FBuildOperatorParams& InParams, FBuildResults& OutResults)>;
 
 			public:
-				FFactory(FCreateOperatorFunction InCreateFunc);
+				UE_API FFactory(FCreateOperatorFunction InCreateFunc);
 
-				virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override;
+				UE_API virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override;
 
 			private:
 
@@ -138,7 +140,7 @@ namespace Metasound
 		virtual ~FNodeFacade() = default;
 
 		/** Return a reference to the default operator factory. */
-		virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
+		UE_API virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
 
 	private:
 
@@ -174,3 +176,5 @@ namespace Metasound
 		}
 	};
 }
+
+#undef UE_API

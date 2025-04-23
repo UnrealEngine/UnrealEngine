@@ -7,6 +7,8 @@
 
 #include "IKRigDataTypes.generated.h"
 
+#define UE_API IKRIG_API
+
 struct FIKRigProcessor;
 
 UENUM(BlueprintType)
@@ -26,7 +28,7 @@ enum class EIKRigGoalTransformSource : uint8
 };
 
 USTRUCT(Blueprintable)
-struct IKRIG_API FIKRigGoal
+struct FIKRigGoal
 {
 	GENERATED_BODY()
 	
@@ -143,7 +145,7 @@ struct IKRIG_API FIKRigGoal
 inline uint32 GetTypeHash(FIKRigGoal ObjectRef) { return GetTypeHash(ObjectRef.Name); }
 
 USTRUCT()
-struct IKRIG_API FIKRigGoalContainer
+struct FIKRigGoalContainer
 {
 	GENERATED_BODY()
 
@@ -151,17 +153,17 @@ public:
 
 	/** Set an IK goal to go to a specific location and rotation (in the specified space) blended by alpha.
 	 * Will ADD the goal if none exist with the input name. */
-	void SetIKGoal(const FIKRigGoal& InGoal);
+	UE_API void SetIKGoal(const FIKRigGoal& InGoal);
 
 	/** Set an IK goal to go to a specific location and rotation (in the specified space) blended by alpha.
 	* Will ADD the goal if none exist with the input name. */
-	void SetIKGoal(const UIKRigEffectorGoal* InEffectorGoal);
+	UE_API void SetIKGoal(const UIKRigEffectorGoal* InEffectorGoal);
 
 	/** Get an IK goal with the given name. Returns nullptr if no Goal is found in the container with the name. */
-	const FIKRigGoal* FindGoalByName(const FName& GoalName) const;
+	UE_API const FIKRigGoal* FindGoalByName(const FName& GoalName) const;
 	
 	/** Get an IK goal with the given name. Returns nullptr if no Goal is found in the container with the name. */
-	FIKRigGoal* FindGoalByName(const FName& GoalName);
+	UE_API FIKRigGoal* FindGoalByName(const FName& GoalName);
 
 	/** Clear out all Goals in container. */
 	void Empty() { Goals.Empty(); bRigNeedsInitialized = true; };
@@ -177,7 +179,7 @@ public:
 	TArray<FIKRigGoal>& GetGoalArray() { return Goals; };
 
 	/** Fill this contain with all the goals in the input array */
-	const void FillWithGoalArray(const TArray<UIKRigEffectorGoal*>& InGoals);
+	UE_API const void FillWithGoalArray(const TArray<UIKRigEffectorGoal*>& InGoals);
 	
 private:
 
@@ -186,10 +188,12 @@ private:
 	 * 2. a goal has it's enabled flag toggled */
 	bool bRigNeedsInitialized = true;
 
-	FIKRigGoal* FindGoalWriteable(const FName& GoalName) const;
+	UE_API FIKRigGoal* FindGoalWriteable(const FName& GoalName) const;
 	
 	/** Array of Goals. Cannot contain duplicates (name is key). */
 	TArray<FIKRigGoal> Goals;
 
 	friend FIKRigProcessor;
 };
+
+#undef UE_API

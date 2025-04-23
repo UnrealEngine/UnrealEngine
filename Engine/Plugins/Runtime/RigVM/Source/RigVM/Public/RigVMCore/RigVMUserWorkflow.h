@@ -20,6 +20,8 @@
 
 #include "RigVMUserWorkflow.generated.h"
 
+#define UE_API RIGVM_API
+
 class FProperty;
 class URigVMUserWorkflowOptions;
 struct FFrame;
@@ -41,7 +43,7 @@ enum class ERigVMUserWorkflowType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMUserWorkflow
+struct FRigVMUserWorkflow
 {
 	GENERATED_BODY()
 
@@ -79,11 +81,11 @@ public:
 	ERigVMUserWorkflowType GetType() const { return Type; }
 	UClass* GetOptionsClass() const { return OptionsClass; }
 
-	bool Perform(const URigVMUserWorkflowOptions* InOptions, UObject* InController) const;
+	UE_API bool Perform(const URigVMUserWorkflowOptions* InOptions, UObject* InController) const;
 
 protected:
 
-	bool ValidateOptions(const URigVMUserWorkflowOptions* InOptions) const;
+	UE_API bool ValidateOptions(const URigVMUserWorkflowOptions* InOptions) const;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Workflow, meta = (AllowPrivateAccess = true))
 	FString Title;
@@ -103,8 +105,8 @@ protected:
 	TObjectPtr<UClass> OptionsClass;
 };
 
-UCLASS(BlueprintType)
-class RIGVM_API URigVMUserWorkflowOptions : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMUserWorkflowOptions : public UObject
 {
 	GENERATED_BODY()
 
@@ -114,7 +116,7 @@ public:
 	bool IsValid() const { return Subject != nullptr; }
 	
 	UFUNCTION(BlueprintCallable, Category=Options)
-	bool RequiresDialog() const;
+	UE_API bool RequiresDialog() const;
 
 	template<typename T = UObject>
 	T* GetSubject() const { return Cast<T>(Subject.Get()); }
@@ -131,7 +133,7 @@ public:
 
 	const FRigVMUserWorkflow& GetWorkflow() const { return Workflow; }
 
-	void Report(EMessageSeverity::Type InSeverity, const FString& InMessage) const;
+	UE_API void Report(EMessageSeverity::Type InSeverity, const FString& InMessage) const;
 
 	template <typename... Types>
 	void Reportf(EMessageSeverity::Type InSeverity, UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
@@ -159,7 +161,7 @@ public:
 
 protected:
 
-	virtual bool RequiresDialog(const FProperty* InProperty) const;
+	UE_API virtual bool RequiresDialog(const FProperty* InProperty) const;
 
 	UPROPERTY(BlueprintReadOnly, EditDefaultsOnly, Category = Options, meta = (AllowPrivateAccess = true))
 	TObjectPtr<UObject> Subject;
@@ -171,3 +173,5 @@ protected:
 
 	friend class URigVMController;
 };
+
+#undef UE_API

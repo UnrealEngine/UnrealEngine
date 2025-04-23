@@ -26,46 +26,46 @@ enum class EOptimusDeformerExecutionPhase : uint8
 /** 
  * Enables composition of multiple deformer instances dynamically
  */
-UCLASS()
-class OPTIMUSCORE_API UOptimusDeformerDynamicInstanceManager : public UMeshDeformerInstance
+UCLASS(MinimalAPI)
+class UOptimusDeformerDynamicInstanceManager : public UMeshDeformerInstance
 {
 	GENERATED_BODY()
 
 public:
 	/** Called to allocate any persistent render resources */
-	void AllocateResources() override;;
+	OPTIMUSCORE_API void AllocateResources() override;;
 
 	/** Called when persistent render resources should be released */
-	void ReleaseResources() override;
+	OPTIMUSCORE_API void ReleaseResources() override;
 
 	/** Enqueue the mesh deformer workload on a scene. */
-	void EnqueueWork(FEnqueueWorkDesc const& InDesc) override;
+	OPTIMUSCORE_API void EnqueueWork(FEnqueueWorkDesc const& InDesc) override;
 
 	/** Return the buffers that this deformer can potentially write to */
-	EMeshDeformerOutputBuffer GetOutputBuffers() const override;
+	OPTIMUSCORE_API EMeshDeformerOutputBuffer GetOutputBuffers() const override;
 
 #if WITH_EDITORONLY_DATA
 	/** Readback the deformed geometry as mesh description */
-	bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) override;
+	OPTIMUSCORE_API bool RequestReadbackDeformerGeometry(TUniquePtr<FMeshDeformerGeometryReadbackRequest> InRequest) override;
 #endif // WITH_EDITORONLY_DATA
 	
 	/** InstanceManager is an intermediate instance, call this function to get the instance for the deformer that created this instance manager */
-	UMeshDeformerInstance* GetInstanceForSourceDeformer() override;
+	OPTIMUSCORE_API UMeshDeformerInstance* GetInstanceForSourceDeformer() override;
 
 	/** Begin destroying the managaer */
-	void BeginDestroy() override;
+	OPTIMUSCORE_API void BeginDestroy() override;
 
 	/** Remove associated deformer instances when the object is removed */
-	void OnObjectBeginDestroy(IMeshDeformerProducer* InObject);
+	OPTIMUSCORE_API void OnObjectBeginDestroy(IMeshDeformerProducer* InObject);
 
 	/** Add a producer defomer to the manager (from game thread) */
-	void AddProducerDeformer(IMeshDeformerProducer* InProducer, FGuid InInstanceGuid, UOptimusDeformer* InDeformer);
+	OPTIMUSCORE_API void AddProducerDeformer(IMeshDeformerProducer* InProducer, FGuid InInstanceGuid, UOptimusDeformer* InDeformer);
 
 	/** Get the object deformer given a guid */
-	UOptimusDeformerInstance* GetDeformerInstance(FGuid InInstanceGuid);
+	OPTIMUSCORE_API UOptimusDeformerInstance* GetDeformerInstance(FGuid InInstanceGuid);
 	
 	/** Enqueue an object deformer instance to be executed later (from anim/physics... threads )*/
-	void EnqueueProducerDeformer(FGuid InInstanceGuid, EOptimusDeformerExecutionPhase InExecutionPhase, int32 InExecutionGroup);
+	OPTIMUSCORE_API void EnqueueProducerDeformer(FGuid InInstanceGuid, EOptimusDeformerExecutionPhase InExecutionPhase, int32 InExecutionGroup);
 
 	UPROPERTY()
 	TObjectPtr<UOptimusDeformerInstance> DefaultInstance;

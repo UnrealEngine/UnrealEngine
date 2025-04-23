@@ -9,12 +9,14 @@
 
 #include "InterchangeSkeletalMeshActorFactory.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class AActor;
 class ASkeletalMeshActor;
 class UInterchangeActorFactoryNode;
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeSkeletalMeshActorFactory : public UInterchangeActorFactory
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSkeletalMeshActorFactory : public UInterchangeActorFactory
 {
 	GENERATED_BODY()
 public:
@@ -22,9 +24,9 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 
-	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
@@ -33,10 +35,11 @@ protected:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange actor factory interface begin
 
-	virtual UObject* ProcessActor(class AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params) override;
+	UE_API virtual UObject* ProcessActor(class AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params) override;
 
 	// Interchange actor factory interface end
 	//////////////////////////////////////////////////////////////////////////
 };
 
 
+#undef UE_API

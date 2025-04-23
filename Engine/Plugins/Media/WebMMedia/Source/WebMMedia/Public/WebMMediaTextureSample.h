@@ -8,38 +8,40 @@
 #include "RHI.h"
 #include "RHIUtilities.h"
 
+#define UE_API WEBMMEDIA_API
+
 class FRHITexture;
 
-class WEBMMEDIA_API FWebMMediaTextureSample
+class FWebMMediaTextureSample
 	: public IMediaTextureSample
 	, public IMediaPoolable
 {
 public:
-	FWebMMediaTextureSample();
+	UE_API FWebMMediaTextureSample();
 
 public:
-	void Initialize(FIntPoint InDisplaySize, FIntPoint InTotalSize, FTimespan InTime, FTimespan InDuration);
-	void CreateTexture();
+	UE_API void Initialize(FIntPoint InDisplaySize, FIntPoint InTotalSize, FTimespan InTime, FTimespan InDuration);
+	UE_API void CreateTexture();
 
 public:
 	//~ IMediaTextureSample interface
-	virtual const void* GetBuffer() override;
-	virtual FIntPoint GetDim() const override;
-	virtual FTimespan GetDuration() const override;
-	virtual EMediaTextureSampleFormat GetFormat() const override;
-	virtual FIntPoint GetOutputDim() const override;
-	virtual uint32 GetStride() const override;
-	virtual FRHITexture* GetTexture() const override;
-	virtual FMediaTimeStamp GetTime() const override;
-	virtual bool IsCacheable() const override;
-	virtual bool IsOutputSrgb() const override;
+	UE_API virtual const void* GetBuffer() override;
+	UE_API virtual FIntPoint GetDim() const override;
+	UE_API virtual FTimespan GetDuration() const override;
+	UE_API virtual EMediaTextureSampleFormat GetFormat() const override;
+	UE_API virtual FIntPoint GetOutputDim() const override;
+	UE_API virtual uint32 GetStride() const override;
+	UE_API virtual FRHITexture* GetTexture() const override;
+	UE_API virtual FMediaTimeStamp GetTime() const override;
+	UE_API virtual bool IsCacheable() const override;
+	UE_API virtual bool IsOutputSrgb() const override;
 
 public:
 	//~ IMediaPoolable interface
-	virtual void ShutdownPoolable() override;
+	UE_API virtual void ShutdownPoolable() override;
 
 public:
-	TRefCountPtr<FRHITexture> GetTextureRef() const;
+	UE_API TRefCountPtr<FRHITexture> GetTextureRef() const;
 
 private:
 	TRefCountPtr<FRHITexture> Texture;
@@ -50,3 +52,5 @@ private:
 };
 
 class FWebMMediaTextureSamplePool : public TMediaObjectPool<FWebMMediaTextureSample> { };
+
+#undef UE_API

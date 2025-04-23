@@ -4,9 +4,13 @@
 
 #include "CoreMinimal.h"
 
-class CONTROLRIG_API FCRSimUtils
+#define UE_API CONTROLRIG_API
+
+class FCRSimUtils
 {
 public:
 
-	static void ComputeWeightsFromMass(float MassA, float MassB, float& OutWeightA, float& OutWeightB);
+	static UE_API void ComputeWeightsFromMass(float MassA, float MassB, float& OutWeightA, float& OutWeightB);
 };
+
+#undef UE_API

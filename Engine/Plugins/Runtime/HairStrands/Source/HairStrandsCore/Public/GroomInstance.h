@@ -12,6 +12,8 @@
 #include "HairStrandsDefinitions.h"
 #include "PrimitiveSceneInfo.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class UMeshComponent;
 class UGroomComponent;
 class FHairCardsVertexFactory;
@@ -77,9 +79,9 @@ enum class EHairViewRayTracingMask
 ENUM_CLASS_FLAGS(EHairViewRayTracingMask);
 
 // Represent/Describe data & resources of a hair group belonging to a groom
-struct HAIRSTRANDSCORE_API FHairGroupInstance : public FHairStrandsInstance
+struct FHairGroupInstance : public FHairStrandsInstance
 {
-	virtual ~FHairGroupInstance();
+	UE_API virtual ~FHairGroupInstance();
 
 	//////////////////////////////////////////////////////////////////////////////////////////
 	// Simulation
@@ -321,5 +323,7 @@ struct HAIRSTRANDSCORE_API FHairGroupInstance : public FHairStrandsInstance
 															 Debug.RigidPreviousLocalToWorld;
 	}
 
-	FHairStrandsVertexFactoryUniformShaderParameters GetHairStandsUniformShaderParameters(EGroomViewMode ViewMode) const;
+	UE_API FHairStrandsVertexFactoryUniformShaderParameters GetHairStandsUniformShaderParameters(EGroomViewMode ViewMode) const;
 };
+
+#undef UE_API

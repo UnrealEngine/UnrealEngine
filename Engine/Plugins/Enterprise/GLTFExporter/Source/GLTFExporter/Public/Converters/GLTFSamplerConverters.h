@@ -7,9 +7,11 @@
 #include "Converters/GLTFBuilderContext.h"
 #include "Engine/TextureDefines.h"
 
+#define UE_API GLTFEXPORTER_API
+
 typedef TGLTFConverter<FGLTFJsonSampler*, TextureAddress, TextureAddress, TextureFilter, TextureGroup> IGLTFSamplerConverter;
 
-class GLTFEXPORTER_API FGLTFSamplerConverter : public FGLTFBuilderContext, public IGLTFSamplerConverter
+class FGLTFSamplerConverter : public FGLTFBuilderContext, public IGLTFSamplerConverter
 {
 public:
 
@@ -17,7 +19,9 @@ public:
 
 protected:
 
-	virtual void Sanitize(TextureAddress& AddressX, TextureAddress& AddressY, TextureFilter& Filter, TextureGroup& LODGroup) override;
+	UE_API virtual void Sanitize(TextureAddress& AddressX, TextureAddress& AddressY, TextureFilter& Filter, TextureGroup& LODGroup) override;
 
-	virtual FGLTFJsonSampler* Convert(TextureAddress AddressX, TextureAddress AddressY, TextureFilter Filter, TextureGroup LODGroup) override;
+	UE_API virtual FGLTFJsonSampler* Convert(TextureAddress AddressX, TextureAddress AddressY, TextureFilter Filter, TextureGroup LODGroup) override;
 };
+
+#undef UE_API

@@ -19,7 +19,7 @@ using FNiagaraDataChannelDataPtr = TSharedPtr<FNiagaraDataChannelData>;
 using FNiagaraDataChannelLayoutInfoPtr = TSharedPtr<FNiagaraDataChannelLayoutInfo>;
 
 USTRUCT(BlueprintType)
-struct NIAGARA_API FNiagaraDataChannelUpdateContext
+struct FNiagaraDataChannelUpdateContext
 {
 	GENERATED_BODY();
 
@@ -139,7 +139,7 @@ struct FNiagaraDataChannelSearchParameters
 	}
 	
 	NIAGARA_API FVector GetLocation()const;
-	NIAGARA_API USceneComponent* GetOwner()const { return OwningComponent; }
+	USceneComponent* GetOwner()const { return OwningComponent; }
 
 	/** In cases where there is an owning component such as an object spawning from itself etc, then we pass that component in. Some handlers may only use it's location but others may make use of more data. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")

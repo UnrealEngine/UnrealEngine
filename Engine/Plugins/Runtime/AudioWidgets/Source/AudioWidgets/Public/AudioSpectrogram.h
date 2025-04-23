@@ -7,12 +7,14 @@
 
 #include "AudioSpectrogram.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 namespace AudioWidgets
 {
 	/**
 	 * Constructor parameters for the analyzer.
 	 */
-	struct AUDIOWIDGETS_API FAudioSpectrogramParams
+	struct FAudioSpectrogramParams
 	{
 		int32 NumChannels = 1;
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
@@ -39,19 +41,19 @@ namespace AudioWidgets
 	 * Owns an analyzer and a corresponding Slate widget for displaying the resulting spectra.
 	 * Can either create an Audio Bus to analyze, or analyze the given Bus.
 	 */
-	class AUDIOWIDGETS_API FAudioSpectrogram : public IAudioAnalyzerRackUnit
+	class FAudioSpectrogram : public IAudioAnalyzerRackUnit
 	{
 	public:
-		static const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
+		static UE_API const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
 		
-		FAudioSpectrogram(const FAudioSpectrogramParams& Params);
-		~FAudioSpectrogram();
+		UE_API FAudioSpectrogram(const FAudioSpectrogramParams& Params);
+		UE_API ~FAudioSpectrogram();
 
-		UAudioBus* GetAudioBus() const;
+		UE_API UAudioBus* GetAudioBus() const;
 
-		TSharedRef<SWidget> GetWidget() const;
+		UE_API TSharedRef<SWidget> GetWidget() const;
 
-		void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
+		UE_API void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
 
 		// Begin IAudioAnalyzerRackUnit overrides.
 		virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override
@@ -59,32 +61,32 @@ namespace AudioWidgets
 			Init(AudioBusInfo.AudioBus->GetNumChannels(), AudioBusInfo.AudioDeviceId, AudioBusInfo.AudioBus);
 		}
 
-		virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
+		UE_API virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
 		// End IAudioAnalyzerRackUnit overrides.
 
 	protected:
-		void StartAnalyzing(const EAudioSpectrumAnalyzerType InAnalyzerType);
-		void StopAnalyzing();
+		UE_API void StartAnalyzing(const EAudioSpectrumAnalyzerType InAnalyzerType);
+		UE_API void StopAnalyzing();
 
-		void OnSpectrumResults(USynesthesiaSpectrumAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FSynesthesiaSpectrumResults>& InSpectrumResultsArray);
-		void OnConstantQResults(UConstantQAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FConstantQResults>& InSpectrumResultsArray);
+		UE_API void OnSpectrumResults(USynesthesiaSpectrumAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FSynesthesiaSpectrumResults>& InSpectrumResultsArray);
+		UE_API void OnConstantQResults(UConstantQAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FConstantQResults>& InSpectrumResultsArray);
 
-		void ExtendSpectrumPlotContextMenu(FMenuBuilder& MenuBuilder);
-		void BuildAnalyzerTypeSubMenu(FMenuBuilder& SubMenu);
-		void BuildFFTSizeSubMenu(FMenuBuilder& SubMenu);
+		UE_API void ExtendSpectrumPlotContextMenu(FMenuBuilder& MenuBuilder);
+		UE_API void BuildAnalyzerTypeSubMenu(FMenuBuilder& SubMenu);
+		UE_API void BuildFFTSizeSubMenu(FMenuBuilder& SubMenu);
 
-		EActiveTimerReturnType Update(double InCurrentTime, float InDeltaTime);
+		UE_API EActiveTimerReturnType Update(double InCurrentTime, float InDeltaTime);
 
 	private:
-		static TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
+		static UE_API TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
 
-		void CreateSynesthesiaSpectrumAnalyzer();
-		void ReleaseSynesthesiaSpectrumAnalyzer();
+		UE_API void CreateSynesthesiaSpectrumAnalyzer();
+		UE_API void ReleaseSynesthesiaSpectrumAnalyzer();
 
-		void CreateConstantQAnalyzer();
-		void ReleaseConstantQAnalyzer();
+		UE_API void CreateConstantQAnalyzer();
+		UE_API void ReleaseConstantQAnalyzer();
 
-		void Teardown();
+		UE_API void Teardown();
 
 		/** Audio analyzer objects. */
 		TStrongObjectPtr<USynesthesiaSpectrumAnalyzer> SpectrumAnalyzer;
@@ -146,3 +148,5 @@ struct FSpectrogramRackUnitSettings
 	UPROPERTY(EditAnywhere, config, Category = Spectrogram)
 	TEnumAsByte<EOrientation> Orientation = EOrientation::Orient_Horizontal;
 };
+
+#undef UE_API

@@ -5,13 +5,15 @@
 #include "Algo/Count.h"
 #include "Math/Box.h"
 
+#define UE_API FRACTUREENGINE_API
+
 class FGeometryCollection;
 
 
-class FRACTUREENGINE_API FVoronoiPartitioner
+class FVoronoiPartitioner
 {
 public:
-	FVoronoiPartitioner(const FGeometryCollection* GeometryCollection, int32 ClusterIndex);
+	UE_API FVoronoiPartitioner(const FGeometryCollection* GeometryCollection, int32 ClusterIndex);
 
 	/** 
 	 * Cluster bodies into k partitions using K-Means. Connectivity is ignored: only spatial proximity is considered. 
@@ -19,16 +21,16 @@ public:
 	 * @param MaxIterations		Maximum iterations of refinement of partitions. In many cases, K-Means will converge and stop early if MaxIterations is large.
 	 * @param InitialCenters	If non-empty, these positions will be used to initialize the partition locations. The target partition count will then be the length of this array.
 	 */
-	void KMeansPartition(int32 InPartitionCount, int32 MaxIterations = 500, TArrayView<const FVector> InitialCenters = TArrayView<const FVector>());
+	UE_API void KMeansPartition(int32 InPartitionCount, int32 MaxIterations = 500, TArrayView<const FVector> InitialCenters = TArrayView<const FVector>());
 
 	/** Split any partition islands into their own partition. This will possbily increase number of partitions to exceed desired count. */
-	void SplitDisconnectedPartitions(FGeometryCollection* GeometryCollection);
+	UE_API void SplitDisconnectedPartitions(FGeometryCollection* GeometryCollection);
 
 	/** Merge any partitions w/ only 1 body into a connected, neighboring partition (if any).  This can decrease the number of partitions below the desired count. */
-	void MergeSingleElementPartitions(FGeometryCollection* GeometryCollection);
+	UE_API void MergeSingleElementPartitions(FGeometryCollection* GeometryCollection);
 
 	/** Merge any too-small partitions into a connected, neighboring partition (if any).  This can decrease the number of partitions below the desired count. */
-	void MergeSmallPartitions(FGeometryCollection* GeometryCollection, float PartitionSizeThreshold);
+	UE_API void MergeSmallPartitions(FGeometryCollection* GeometryCollection, float PartitionSizeThreshold);
 
 	int32 GetPartitionCount() const { return PartitionCount; }
 
@@ -43,19 +45,19 @@ public:
 	}
 
 	/** return the GeometryCollection TranformIndices within the partition. */
-	TArray<int32> GetPartition(int32 PartitionIndex) const;
+	UE_API TArray<int32> GetPartition(int32 PartitionIndex) const;
 
-	static FBox GenerateBounds(const FGeometryCollection* GeometryCollection, int32 TransformIndex);
+	static UE_API FBox GenerateBounds(const FGeometryCollection* GeometryCollection, int32 TransformIndex);
 
 private:
-	void GenerateConnectivity(const FGeometryCollection* GeometryCollection);
-	void CollectConnections(const FGeometryCollection* GeometryCollection, int32 Index, int32 OperatingLevel, TSet<int32>& OutConnections) const;
-	void GenerateCentroids(const FGeometryCollection* GeometryCollection);
-	FVector GenerateCentroid(const FGeometryCollection* GeometryCollection, int32 TransformIndex) const;
-	void InitializePartitions(TArrayView<const FVector> InitialCenters = TArrayView<const FVector>());
-	bool Refine();
-	int32 FindClosestPartitionCenter(const FVector& Location) const;
-	void MarkVisited(int32 Index, int32 PartitionIndex);
+	UE_API void GenerateConnectivity(const FGeometryCollection* GeometryCollection);
+	UE_API void CollectConnections(const FGeometryCollection* GeometryCollection, int32 Index, int32 OperatingLevel, TSet<int32>& OutConnections) const;
+	UE_API void GenerateCentroids(const FGeometryCollection* GeometryCollection);
+	UE_API FVector GenerateCentroid(const FGeometryCollection* GeometryCollection, int32 TransformIndex) const;
+	UE_API void InitializePartitions(TArrayView<const FVector> InitialCenters = TArrayView<const FVector>());
+	UE_API bool Refine();
+	UE_API int32 FindClosestPartitionCenter(const FVector& Location) const;
+	UE_API void MarkVisited(int32 Index, int32 PartitionIndex);
 
 private:
 	TArray<int32> TransformIndices;
@@ -82,11 +84,11 @@ enum class EFractureEngineClusterSizeMethod : uint8
 	ByGrid,
 };
 
-class FRACTUREENGINE_API FFractureEngineClustering
+class FFractureEngineClustering
 {
 public:
 
-	static void AutoCluster(FGeometryCollection& GeometryCollection,
+	static UE_API void AutoCluster(FGeometryCollection& GeometryCollection,
 		const TArray<int32>& BoneIndices,
 		const EFractureEngineClusterSizeMethod ClusterSizeMethod,
 		const uint32 SiteCount,
@@ -103,7 +105,7 @@ public:
 		const bool bPreferConvexity = false,
 		const float ConcavityErrorTolerance = 0);
 
-	static void AutoCluster(FGeometryCollection& GeometryCollection,
+	static UE_API void AutoCluster(FGeometryCollection& GeometryCollection,
 		const int32 ClusterIndex,
 		const EFractureEngineClusterSizeMethod ClusterSizeMethod,
 		const uint32 SiteCount,
@@ -121,21 +123,21 @@ public:
 		const float ConcavityErrorTolerance = 0);
 
 	// Autoclustering that favors convex-shaped clusters
-	static void ConvexityBasedCluster(FGeometryCollection& GeometryCollection,
+	static UE_API void ConvexityBasedCluster(FGeometryCollection& GeometryCollection,
 		int32 ClusterIndex,
 		uint32 SiteCount,
 		bool bEnforceConnectivity,
 		bool bAvoidIsolated,
 		float ConcavityErrorTolerance);
 
-	static TArray<FVector> GenerateGridSites(
+	static UE_API TArray<FVector> GenerateGridSites(
 		const FGeometryCollection& GeometryCollection,
 		const TArray<int32>& BoneIndices,
 		const int32 GridX,
 		const int32 GridY,
 		const int32 GridZ);
 
-	static TArray<FVector> GenerateGridSites(
+	static UE_API TArray<FVector> GenerateGridSites(
 		const FGeometryCollection& GeometryCollection,
 		const int32 ClusterIndex,
 		const int32 GridX,
@@ -145,22 +147,24 @@ public:
 
 	// Cluster the chosen transform indices (and update the selection array to remove any that were not clustered, i.e. invalid or root transforms)
 	// @return true if the GeometryCollection was updated
-	static bool ClusterSelected(
+	static UE_API bool ClusterSelected(
 		FGeometryCollection& GeometryCollection,
 		TArray<int32>& InOutSelection
 	);
 
 	// Merge selected clusters. Non-clusters in the selection are converted to the closest (parent) clusters.
 	// On success, returns true and InOutSelection holds the index of the cluster to which the selection was merged.
-	static bool MergeSelectedClusters(
+	static UE_API bool MergeSelectedClusters(
 		FGeometryCollection& GeometryCollection,
 		TArray<int32>& InOutSelection
 	);
 
 	// Merge neighbors, and neighbors of neighbors (out to the Iterations number) to the selected clusters.
-	static bool ClusterMagnet(
+	static UE_API bool ClusterMagnet(
 		FGeometryCollection& GeometryCollection,
 		TArray<int32>& InOutSelection,
 		int32 Iterations
 	);
 };
+
+#undef UE_API

@@ -6,24 +6,28 @@
 
 #include "GlobalNamingTokens.generated.h"
 
+#define UE_API NAMINGTOKENS_API
+
 /**
  * Default global tokens accessed project wide.
  */
-UCLASS()
-class NAMINGTOKENS_API UGlobalNamingTokens : public UNamingTokens
+UCLASS(MinimalAPI)
+class UGlobalNamingTokens : public UNamingTokens
 {
 	GENERATED_BODY()
 
 public:
-	UGlobalNamingTokens();
+	UE_API UGlobalNamingTokens();
 
 	static const FString& GetGlobalNamespace() { return GlobalNamespace; }
 	
 protected:
 	/** Define any default tokens. */
-	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
+	UE_API virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens) override;
 
 private:
 	/** The global namespace to register this naming token as. */
-	static FString GlobalNamespace;
+	static UE_API FString GlobalNamespace;
 };
+
+#undef UE_API

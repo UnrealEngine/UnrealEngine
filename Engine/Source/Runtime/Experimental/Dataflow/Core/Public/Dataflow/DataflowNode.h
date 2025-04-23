@@ -131,17 +131,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	/** Override if DebugDraw has been implemented.*/
-	DATAFLOWCORE_API virtual bool CanDebugDraw() const
+	virtual bool CanDebugDraw() const
 	{
 		return false;
 	}
 	/** Specify whether or not DebugDraw supports this ViewMode */
-	DATAFLOWCORE_API virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const
 	{
 		return false;
 	}
 	/** Debug drawing callback. This will only be called for nodes which CanDebugDrawViewMode for the current view mode.*/
-	DATAFLOWCORE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
+	virtual void DebugDraw(UE::Dataflow::FContext& Context,
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const {}
 #endif
@@ -703,25 +703,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOWCORE_API virtual void ValidateProperties();
 
 	// return true if the node supports a specific type of asset to be assign to it 
-	DATAFLOWCORE_API virtual bool SupportsAssetProperty(UObject* Asset) const { return false; }
+	virtual bool SupportsAssetProperty(UObject* Asset) const { return false; }
 
 	// Set an asset property on this node ( called when SupportsAssetProperty returns true )
-	DATAFLOWCORE_API virtual void SetAssetProperty(UObject* Asset) {};
+	virtual void SetAssetProperty(UObject* Asset) {};
 
 	// Called when UPROPERTY members of the dataflow node have been changed in the editor
-	DATAFLOWCORE_API virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) {}
+	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) {}
 
 	// check if the node support dropped connections
-	DATAFLOWCORE_API virtual bool SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const { return false; }
+	virtual bool SupportsDropConnectionOnNode(FName TypeName, UE::Dataflow::FPin::EDirection Direction) const { return false; }
 
 	// called when a dragged pin is dropped on the node 
 	// if the node creates a connection, returns its pointer
-	DATAFLOWCORE_API virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) { return nullptr; }
+	virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) { return nullptr; }
 
-	DATAFLOWCORE_API virtual bool ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const { return true; };
+	virtual bool ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const { return true; };
 
 	// returns true to disable node properties in its detail view when the corresponding input is connected ( default is true )
-	DATAFLOWCORE_API virtual bool MakeConnectedPropertiesReadOnly() const { return true; }
+	virtual bool MakeConnectedPropertiesReadOnly() const { return true; }
 
 	bool HasValidConnections() const { return bHasValidConnections; }
 
@@ -771,8 +771,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Check if any connection matching a specific type dependency group are connected */
 	DATAFLOWCORE_API bool IsAnytypeDependencyConnected(FName DependencyGroup, const FDataflowConnection* IgnoreConnection = nullptr) const;
 
-	DATAFLOWCORE_API bool IsAsyncEvaluating() const { return bIsAsyncEvaluating; }
-	DATAFLOWCORE_API void SetAsyncEvaluating(bool bValue) const { bIsAsyncEvaluating = bValue; }
+	bool IsAsyncEvaluating() const { return bIsAsyncEvaluating; }
+	void SetAsyncEvaluating(bool bValue) const { bIsAsyncEvaluating = bValue; }
 
 protected:
 	bool OnConnectionTypeChanged(const FDataflowConnection& Connection);

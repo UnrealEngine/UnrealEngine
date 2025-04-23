@@ -6,6 +6,8 @@
 #include "Units/Highlevel/RigUnit_HighlevelBase.h"
 #include "RigUnit_ModifyTransforms.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 UENUM()
 enum class EControlRigModifyBoneMode : uint8
 {
@@ -32,7 +34,7 @@ enum class EControlRigModifyBoneMode : uint8
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ModifyTransforms_PerItem
+struct FRigUnit_ModifyTransforms_PerItem
 {
 	GENERATED_BODY()
 
@@ -55,7 +57,7 @@ struct CONTROLRIG_API FRigUnit_ModifyTransforms_PerItem
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ModifyTransforms_WorkData
+struct FRigUnit_ModifyTransforms_WorkData
 {
 	GENERATED_BODY()
 
@@ -67,7 +69,7 @@ struct CONTROLRIG_API FRigUnit_ModifyTransforms_WorkData
  * Modify Transforms is used to perform a change in the hierarchy by setting one or more bones' transforms
  */
 USTRUCT(meta=(DisplayName="Modify Transforms", Category="Transforms", DocumentationPolicy="Strict", Keywords = "ModifyBone"))
-struct CONTROLRIG_API FRigUnit_ModifyTransforms : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_ModifyTransforms : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -82,15 +84,15 @@ struct CONTROLRIG_API FRigUnit_ModifyTransforms : public FRigUnit_HighlevelBaseM
 	}
 
 #if WITH_EDITOR
-	virtual bool GetDirectManipulationTargets(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, URigHierarchy* InHierarchy, TArray<FRigDirectManipulationTarget>& InOutTargets, FString* OutFailureReason) const override;
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual TArray<const URigVMPin*> GetPinsForDirectManipulation(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const override;
-	int32 GetIndexFromTarget(const FString& InTarget) const;
+	UE_API virtual bool GetDirectManipulationTargets(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, URigHierarchy* InHierarchy, TArray<FRigDirectManipulationTarget>& InOutTargets, FString* OutFailureReason) const override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual TArray<const URigVMPin*> GetPinsForDirectManipulation(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const override;
+	UE_API int32 GetIndexFromTarget(const FString& InTarget) const;
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The items to modify.
@@ -128,3 +130,4 @@ struct CONTROLRIG_API FRigUnit_ModifyTransforms : public FRigUnit_HighlevelBaseM
 	FRigUnit_ModifyTransforms_WorkData WorkData;
 };
 
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Json/GLTFJsonArray.h"
 #include "Json/GLTFJsonWriter.h"
 
+#define UE_API GLTFEXPORTER_API
+
 template <typename BaseType>
 struct TGLTFJsonMatrix : BaseType, IGLTFJsonArray
 {
@@ -60,26 +62,28 @@ struct TGLTFJsonMatrix : BaseType, IGLTFJsonArray
 	}
 };
 
-struct GLTFEXPORTER_API FGLTFJsonMatrix2 : TGLTFJsonMatrix<FGLTFMatrix2>
+struct FGLTFJsonMatrix2 : TGLTFJsonMatrix<FGLTFMatrix2>
 {
-	static const FGLTFJsonMatrix2 Identity;
+	static UE_API const FGLTFJsonMatrix2 Identity;
 
 	using TGLTFJsonMatrix::TGLTFJsonMatrix;
 	using TGLTFJsonMatrix::operator=;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonMatrix3 : TGLTFJsonMatrix<FGLTFMatrix3>
+struct FGLTFJsonMatrix3 : TGLTFJsonMatrix<FGLTFMatrix3>
 {
-	static const FGLTFJsonMatrix3 Identity;
+	static UE_API const FGLTFJsonMatrix3 Identity;
 
 	using TGLTFJsonMatrix::TGLTFJsonMatrix;
 	using TGLTFJsonMatrix::operator=;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonMatrix4 : TGLTFJsonMatrix<FGLTFMatrix4>
+struct FGLTFJsonMatrix4 : TGLTFJsonMatrix<FGLTFMatrix4>
 {
-	static const FGLTFJsonMatrix4 Identity;
+	static UE_API const FGLTFJsonMatrix4 Identity;
 
 	using TGLTFJsonMatrix::TGLTFJsonMatrix;
 	using TGLTFJsonMatrix::operator=;
 };
+
+#undef UE_API

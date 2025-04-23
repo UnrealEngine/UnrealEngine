@@ -6,42 +6,44 @@
 #include "Misc/FrameRate.h"
 #include "Math/IntPoint.h"
 
+#define UE_API OPENEXRWRAPPER_API
+
 class FString;
 
 
-class OPENEXRWRAPPER_API FOpenExr
+class FOpenExr
 {
 public:
 
-	static void SetGlobalThreadCount(uint16 ThreadCount);
+	static UE_API void SetGlobalThreadCount(uint16 ThreadCount);
 };
 
 
-class OPENEXRWRAPPER_API FRgbaInputFile
+class FRgbaInputFile
 {
 public:
 
-	FRgbaInputFile(const FString& FilePath);
-	FRgbaInputFile(const FString& FilePath, uint16 ThreadCount);
-	~FRgbaInputFile();
+	UE_API FRgbaInputFile(const FString& FilePath);
+	UE_API FRgbaInputFile(const FString& FilePath, uint16 ThreadCount);
+	UE_API ~FRgbaInputFile();
 
 public:
 
-	const TCHAR* GetCompressionName() const;
-	FIntPoint GetDataWindow() const;
-	FIntRect GetDataWindowRect() const;
-	FIntRect GetDisplayWindow() const;
-	FFrameRate GetFrameRate(const FFrameRate& DefaultValue) const;
-	int32 GetUncompressedSize() const;
-	int32 GetNumChannels() const;
+	UE_API const TCHAR* GetCompressionName() const;
+	UE_API FIntPoint GetDataWindow() const;
+	UE_API FIntRect GetDataWindowRect() const;
+	UE_API FIntRect GetDisplayWindow() const;
+	UE_API FFrameRate GetFrameRate(const FFrameRate& DefaultValue) const;
+	UE_API int32 GetUncompressedSize() const;
+	UE_API int32 GetNumChannels() const;
 
 	// Gets tile dimensions. Returns false if image has no tiles.
-	bool GetTileSize(FIntPoint& OutTileSize) const;
+	UE_API bool GetTileSize(FIntPoint& OutTileSize) const;
 
-	bool IsComplete() const;
-	bool HasInputFile() const;
-	void ReadPixels(int32 StartY, int32 EndY);
-	void SetFrameBuffer(void* Buffer, const FIntPoint& Stride);
+	UE_API bool IsComplete() const;
+	UE_API bool HasInputFile() const;
+	UE_API void ReadPixels(int32 StartY, int32 EndY);
+	UE_API void SetFrameBuffer(void* Buffer, const FIntPoint& Stride);
 
 	/**
 	 * Get an attribute from the image.
@@ -51,38 +53,38 @@ public:
 	 *					Will NOT be set if the attribute is not found.
 	 * @return			True if the attribute was found, false otherwise.
 	 */
-	bool GetIntAttribute(const FString& Name, int32& Value);
+	UE_API bool GetIntAttribute(const FString& Name, int32& Value);
 
 private:
 
 	void* InputFile;
 };
 
-class OPENEXRWRAPPER_API FOpenExrHeaderReader
+class FOpenExrHeaderReader
 {
 public:
 
-	FOpenExrHeaderReader(const FString& FilePath);
-	~FOpenExrHeaderReader();
+	UE_API FOpenExrHeaderReader(const FString& FilePath);
+	UE_API ~FOpenExrHeaderReader();
 
 public:
 
-	const TCHAR* GetCompressionName() const;
-	FIntPoint GetDataWindow() const;
-	FFrameRate GetFrameRate(const FFrameRate& DefaultValue) const;
-	int32 GetUncompressedSize() const;
-	int32 GetNumChannels() const;
-	int32 GetPixelSize() const;
-	bool ContainsMips() const;
-	int32 CalculateNumMipLevels(const FIntPoint& NumTiles) const;
+	UE_API const TCHAR* GetCompressionName() const;
+	UE_API FIntPoint GetDataWindow() const;
+	UE_API FFrameRate GetFrameRate(const FFrameRate& DefaultValue) const;
+	UE_API int32 GetUncompressedSize() const;
+	UE_API int32 GetNumChannels() const;
+	UE_API int32 GetPixelSize() const;
+	UE_API bool ContainsMips() const;
+	UE_API int32 CalculateNumMipLevels(const FIntPoint& NumTiles) const;
 
 	/** Determines if Gpu reader can be utilized. */
-	bool IsOptimizedForGpu() const;
+	UE_API bool IsOptimizedForGpu() const;
 
 	/** Gets tile dimensions. Returns false if image has no tiles. */
-	bool GetTileSize(FIntPoint& OutTileSize) const;
+	UE_API bool GetTileSize(FIntPoint& OutTileSize) const;
 
-	bool HasInputFile() const;
+	UE_API bool HasInputFile() const;
 
 	/**
 	 * Get an attribute from the image.
@@ -92,7 +94,7 @@ public:
 	 *					Will NOT be set if the attribute is not found.
 	 * @return			True if the attribute was found, false otherwise.
 	 */
-	bool GetIntAttribute(const FString& Name, int32& Value);
+	UE_API bool GetIntAttribute(const FString& Name, int32& Value);
 
 private:
 	TSharedPtr<void> FileContext;
@@ -101,7 +103,7 @@ private:
 /**
  * Base class for our classes that output EXR files.
  */
-class OPENEXRWRAPPER_API FBaseOutputFile
+class FBaseOutputFile
 {
 public:
 	/**
@@ -112,7 +114,7 @@ public:
 	 * @param DataWindowMin			Normally (0, 0).
 	 * @param DataWindowMax			Normally (width - 1, height - 1).
 	 */
-	FBaseOutputFile(
+	UE_API FBaseOutputFile(
 		const FIntPoint& DisplayWindowMin,
 		const FIntPoint& DisplayWindowMax,
 		const FIntPoint& DataWindowMin,
@@ -121,7 +123,7 @@ public:
 	/**
 	 * Destructor.
 	 */
-	virtual ~FBaseOutputFile();
+	UE_API virtual ~FBaseOutputFile();
 
 	/**
 	 * Call this to add an attribute to the EXR file.
@@ -130,7 +132,7 @@ public:
 	 * @param Name		Name for this attribute.
 	 * @param Value		Value for this attribute.
 	 */
-	void AddIntAttribute(const FString& Name, int32 Value);
+	UE_API void AddIntAttribute(const FString& Name, int32 Value);
 
 	/**
 	 * Call this to get the number of mipmap levels.
@@ -151,7 +153,7 @@ protected:
  * Then you can call CreateOutputFile.
  * After that, you can write out data to the file.
  */
-class OPENEXRWRAPPER_API FTiledRgbaOutputFile : public FBaseOutputFile
+class FTiledRgbaOutputFile : public FBaseOutputFile
 {
 public:
 	/**
@@ -162,7 +164,7 @@ public:
 	 * @param DataWindowMin			Normally (0, 0).
 	 * @param DataWindowMax			Normally (width - 1, height - 1).
 	 */
-	FTiledRgbaOutputFile(
+	UE_API FTiledRgbaOutputFile(
 		const FIntPoint& DisplayWindowMin,
 		const FIntPoint& DisplayWindowMax,
 		const FIntPoint& DataWindowMin,
@@ -177,7 +179,7 @@ public:
 	 * @param NumChannels		Number of channels out write out.
 	 * @param bIsMipsEnabled	True to enable mip mapping.
 	 */
-	void CreateOutputFile(const FString& FilePath,
+	UE_API void CreateOutputFile(const FString& FilePath,
 		int32 TileWidth, int32 TileHeight, int32 NumChannels, bool bIsMipsEnabled);
 
 	/**
@@ -186,7 +188,7 @@ public:
 	 * @param Buffer		Source of data.
 	 * @param Stride		A pixels location is calculated by Buffer + x * StrideX + y * StrideY.
 	 */
-	void SetFrameBuffer(void* Buffer, const FIntPoint& Stride);
+	UE_API void SetFrameBuffer(void* Buffer, const FIntPoint& Stride);
 
 	/**
 	 * Call this to write data to a specific tile.
@@ -195,10 +197,10 @@ public:
 	 * @param TileY			Y coordinate of tile.
 	 * @param MipLevel		Mipmap level of tile.
 	 */
-	void WriteTile(int32 TileX, int32 TileY, int32 MipLevel);
+	UE_API void WriteTile(int32 TileX, int32 TileY, int32 MipLevel);
 
 	//~ FBaseOutputFile interface.
-	virtual int32 GetNumberOfMipLevels() override;
+	UE_API virtual int32 GetNumberOfMipLevels() override;
 };
 
 /**
@@ -209,7 +211,7 @@ public:
  * Then you can call AddFrameBufferChannel for each channel, and then SetFrameBuffer.
  * After that, you can write out data to the file.
  */
-class OPENEXRWRAPPER_API FTiledOutputFile : public FBaseOutputFile
+class FTiledOutputFile : public FBaseOutputFile
 {
 public:
 	/**
@@ -221,7 +223,7 @@ public:
 	 * @param DataWindowMax			Normally (width - 1, height - 1).
 	 * @param bInIsTiled			True if you want tiles.
 	 */
-	FTiledOutputFile(
+	UE_API FTiledOutputFile(
 		const FIntPoint& DisplayWindowMin,
 		const FIntPoint& DisplayWindowMax,
 		const FIntPoint& DataWindowMin,
@@ -231,14 +233,14 @@ public:
 	/**
 	 * Destructor.
 	 */
-	virtual ~FTiledOutputFile();
+	UE_API virtual ~FTiledOutputFile();
 
 	/**
 	 * Call this before CreateOutputFile for each channel in the image.
 	 *
 	 * @param Name		Name of channel (e.g. R, G, B, or A). 
 	 */
-	void AddChannel(const FString& Name);
+	UE_API void AddChannel(const FString& Name);
 
 	/**
 	 * Call this after adding any attributes or channels BUT before doing anything else.
@@ -249,28 +251,28 @@ public:
 	 * @param bIsMipsEnabled	True to enable mip mapping.
 	 * @param NumThreads		Number of threads for EXR to use.
 	 */
-	void CreateOutputFile(const FString& FilePath,
+	UE_API void CreateOutputFile(const FString& FilePath,
 		int32 TileWidth, int32 TileHeight, bool bIsMipsEnabled, int32 NumThreads);
 
 	/**
 	 * Get the width of a mip level.
 	 */
-	int32 GetMipWidth(int32 MipLevel);
+	UE_API int32 GetMipWidth(int32 MipLevel);
 
 	/**
 	 * Get the height of a mip level.
 	 */
-	int32 GetMipHeight(int32 MipLevel);
+	UE_API int32 GetMipHeight(int32 MipLevel);
 
 	/**
 	 * Get number of horizontal tiles for a mip level.
 	 */
-	int32 GetNumXTiles(int32 MipLevel);
+	UE_API int32 GetNumXTiles(int32 MipLevel);
 
 	/**
 	 * Get number of vertical tiles for a mip level.
 	 */
-	int32 GetNumYTiles(int32 MipLevel);
+	UE_API int32 GetNumYTiles(int32 MipLevel);
 
 	/**
 	 * Call this before SetFrameBuffer for each channel in the frame buffer.
@@ -279,7 +281,7 @@ public:
 	 * @param Base			Address of the start of the data.
 	 * @param Stride		A pixels location is calculated by Base + x * StrideX + y * StrideY.
 	 */
-	void AddFrameBufferChannel(const FString& Name, void* Base,
+	UE_API void AddFrameBufferChannel(const FString& Name, void* Base,
 		const FIntPoint& Stride);
 
 	/**
@@ -289,7 +291,7 @@ public:
 	 * @param Base			Address of the start of the data.
 	 * @param Stride		A pixels location is calculated by Base + x * StrideX + y * StrideY.
 	 */
-	void UpdateFrameBufferChannel(const FString& Name, void* Base,
+	UE_API void UpdateFrameBufferChannel(const FString& Name, void* Base,
 		const FIntPoint& Stride);
 
 	/**
@@ -298,7 +300,7 @@ public:
 	 * @param Buffer		Source of data.
 	 * @param Stride		A pixels location is calculated by Buffer + x * StrideX + y * StrideY.
 	 */
-	void SetFrameBuffer();
+	UE_API void SetFrameBuffer();
 
 	/**
 	 * Call this to write data to a specific tile.
@@ -308,7 +310,7 @@ public:
 	 * @param TileY			Y coordinate of tile.
 	 * @param MipLevel		Mipmap level of tile.
 	 */
-	void WriteTile(int32 TileX, int32 TileY, int32 MipLevel);
+	UE_API void WriteTile(int32 TileX, int32 TileY, int32 MipLevel);
 
 	/**
 	 * Call this to write data to some tiles.
@@ -320,10 +322,10 @@ public:
 	 * @param TileY2		Y coordinate of last tile.
 	 * @param MipLevel		Mipmap level of tile.
 	 */
-	void WriteTiles(int32 TileX1, int32 TileX2, int32 TileY1, int32 TileY2, int32 MipLevel);
+	UE_API void WriteTiles(int32 TileX1, int32 TileX2, int32 TileY1, int32 TileY2, int32 MipLevel);
 
 	//~ FBaseOutputFile interface.
-	virtual int32 GetNumberOfMipLevels() override;
+	UE_API virtual int32 GetNumberOfMipLevels() override;
 
 private:
 
@@ -333,3 +335,4 @@ private:
 	bool bIsTiled;
 };
 
+#undef UE_API

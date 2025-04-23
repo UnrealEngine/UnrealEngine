@@ -13,6 +13,8 @@
 
 #include "AudioOscilloscopeUMG.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 namespace AudioWidgets { class FWaveformAudioSamplesDataProvider; }
 class UAudioBus;
 class UWorld;
@@ -23,8 +25,8 @@ class UWorld;
  * Supports displaying waveforms from incoming audio samples.
  * 
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioOscilloscope: public UWidget
+UCLASS(MinimalAPI)
+class UAudioOscilloscope: public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -32,20 +34,20 @@ public:
 	DECLARE_DYNAMIC_DELEGATE_RetVal(TArray<float>, FGetOscilloscopeAudioSamples);
 
 	// UWidget overrides
-	virtual void SynchronizeProperties() override;
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void SynchronizeProperties() override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 	/** Starts the oscilloscope processing. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Oscilloscope")
-	void StartProcessing();
+	UE_API void StartProcessing();
 
 	/** Stops the oscilloscope processing. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Oscilloscope")
-	void StopProcessing();
+	UE_API void StopProcessing();
 
 	/** The oscilloscope panel style */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Style", meta=(DisplayName="Style"))
@@ -109,7 +111,7 @@ private:
 	void CreateOscilloscopeWidget();
 
 	// UWidget overrides
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	
 	UFUNCTION()
 	bool CanTriggeringBeSet();
@@ -130,3 +132,5 @@ private:
 	TArray<float> DummyAudioSamples;
 	FFixedSampledSequenceView DummyDataView;
 };
+
+#undef UE_API

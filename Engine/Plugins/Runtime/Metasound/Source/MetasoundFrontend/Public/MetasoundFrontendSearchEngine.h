@@ -6,6 +6,8 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundNodeInterface.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 namespace Metasound::Frontend
 {
@@ -13,11 +15,11 @@ namespace Metasound::Frontend
 		* a simple interface for common frontend queries. It also serves as an
 		* opportunity to cache queries to reduce CPU load. 
 		*/
-	class METASOUNDFRONTEND_API ISearchEngine
+	class ISearchEngine
 	{
 		public:
 			/** Return an instance of a search engine. */
-			static ISearchEngine& Get();
+			static UE_API ISearchEngine& Get();
 
 			virtual ~ISearchEngine() = default;
 
@@ -61,3 +63,5 @@ namespace Metasound::Frontend
 			ISearchEngine() = default;
 	};
 } // namespace Metasound::Frontend
+
+#undef UE_API

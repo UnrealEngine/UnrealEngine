@@ -26,8 +26,8 @@ enum class EStrandsTexturesMeshType : uint8
 	Skeletal = 1 UMETA(DisplatName = "Use skeletal mesh")
 };
 
-UCLASS(BlueprintType, config = EditorPerProjectUserSettings, HideCategories = ("Hidden"))
-class HAIRSTRANDSCORE_API UGroomCreateStrandsTexturesOptions : public UObject
+UCLASS(MinimalAPI, BlueprintType, config = EditorPerProjectUserSettings, HideCategories = ("Hidden"))
+class UGroomCreateStrandsTexturesOptions : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

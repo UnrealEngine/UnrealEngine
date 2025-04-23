@@ -7,12 +7,14 @@
 
 #include "DatasmithStaticMeshTemplate.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 struct FMeshSectionInfo;
 struct FMeshSectionInfoMap;
 struct FStaticMaterial;
 
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithMeshBuildSettingsTemplate
+struct FDatasmithMeshBuildSettingsTemplate
 {
 	GENERATED_BODY()
 
@@ -48,20 +50,20 @@ public:
 	int32 DstLightmapIndex;
 
 public:
-	FDatasmithMeshBuildSettingsTemplate();
+	UE_API FDatasmithMeshBuildSettingsTemplate();
 
-	void Apply( FMeshBuildSettings* Destination, FDatasmithMeshBuildSettingsTemplate* PreviousTemplate );
-	void Load( const FMeshBuildSettings& Source );
-	bool Equals( const FDatasmithMeshBuildSettingsTemplate& Other ) const;
+	UE_API void Apply( FMeshBuildSettings* Destination, FDatasmithMeshBuildSettingsTemplate* PreviousTemplate );
+	UE_API void Load( const FMeshBuildSettings& Source );
+	UE_API bool Equals( const FDatasmithMeshBuildSettingsTemplate& Other ) const;
 };
 
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithStaticMaterialTemplate
+struct FDatasmithStaticMaterialTemplate
 {
 	GENERATED_BODY()
 
 public:
-	FDatasmithStaticMaterialTemplate();
+	UE_API FDatasmithStaticMaterialTemplate();
 
 	UPROPERTY()
 	FName MaterialSlotName;
@@ -69,49 +71,49 @@ public:
 	UPROPERTY()
 	TObjectPtr<class UMaterialInterface> MaterialInterface;
 
-	void Apply( FStaticMaterial* Destination, FDatasmithStaticMaterialTemplate* PreviousTemplate );
-	void Load( const FStaticMaterial& Source );
-	bool Equals( const FDatasmithStaticMaterialTemplate& Other ) const;
+	UE_API void Apply( FStaticMaterial* Destination, FDatasmithStaticMaterialTemplate* PreviousTemplate );
+	UE_API void Load( const FStaticMaterial& Source );
+	UE_API bool Equals( const FDatasmithStaticMaterialTemplate& Other ) const;
 };
 
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithMeshSectionInfoTemplate
+struct FDatasmithMeshSectionInfoTemplate
 {
 	GENERATED_BODY()
 
 public:
-	FDatasmithMeshSectionInfoTemplate();
+	UE_API FDatasmithMeshSectionInfoTemplate();
 
 	UPROPERTY()
 	int32 MaterialIndex;
 
-	void Apply( FMeshSectionInfo* Destination, FDatasmithMeshSectionInfoTemplate* PreviousTemplate );
-	void Load( const FMeshSectionInfo& Source );
-	bool Equals( const FDatasmithMeshSectionInfoTemplate& Other ) const;
+	UE_API void Apply( FMeshSectionInfo* Destination, FDatasmithMeshSectionInfoTemplate* PreviousTemplate );
+	UE_API void Load( const FMeshSectionInfo& Source );
+	UE_API bool Equals( const FDatasmithMeshSectionInfoTemplate& Other ) const;
 };
 
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithMeshSectionInfoMapTemplate
+struct FDatasmithMeshSectionInfoMapTemplate
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
 	TMap< uint32, FDatasmithMeshSectionInfoTemplate > Map;
 
-	void Apply( FMeshSectionInfoMap* Destination, FDatasmithMeshSectionInfoMapTemplate* PreviousTemplate );
-	void Load( const FMeshSectionInfoMap& Source );
-	bool Equals( const FDatasmithMeshSectionInfoMapTemplate& Other ) const;
+	UE_API void Apply( FMeshSectionInfoMap* Destination, FDatasmithMeshSectionInfoMapTemplate* PreviousTemplate );
+	UE_API void Load( const FMeshSectionInfoMap& Source );
+	UE_API bool Equals( const FDatasmithMeshSectionInfoMapTemplate& Other ) const;
 };
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithStaticMeshTemplate : public UDatasmithObjectTemplate
+UCLASS(MinimalAPI)
+class UDatasmithStaticMeshTemplate : public UDatasmithObjectTemplate
 {
 	GENERATED_BODY()
 
 public:
-	virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
-	virtual void Load( const UObject* Source ) override;
-	virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
+	UE_API virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
+	UE_API virtual void Load( const UObject* Source ) override;
+	UE_API virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
 
 	UPROPERTY( VisibleAnywhere, Category = StaticMesh )
 	FDatasmithMeshSectionInfoMapTemplate SectionInfoMap;
@@ -128,3 +130,5 @@ public:
 	UPROPERTY( VisibleAnywhere, Category = StaticMesh )
 	TArray< FDatasmithStaticMaterialTemplate > StaticMaterials;
 };
+
+#undef UE_API

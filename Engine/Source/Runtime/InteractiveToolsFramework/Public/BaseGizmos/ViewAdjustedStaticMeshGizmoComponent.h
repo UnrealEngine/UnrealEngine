@@ -7,6 +7,8 @@
 
 #include "ViewAdjustedStaticMeshGizmoComponent.generated.h"
 
+#define UE_API INTERACTIVETOOLSFRAMEWORK_API
+
 class UGizmoViewContext;
 namespace UE::GizmoRenderingUtil
 {
@@ -18,8 +20,8 @@ namespace UE::GizmoRenderingUtil
  * Version of a static mesh component that only takes the dynamic draw path and has the ability to
  * adjust the transform based on view information.
  */
-UCLASS(Blueprintable, BlueprintType, ClassGroup = Gizmos, meta = (BlueprintSpawnableComponent))
-class INTERACTIVETOOLSFRAMEWORK_API UViewAdjustedStaticMeshGizmoComponent : public UStaticMeshComponent
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, ClassGroup = Gizmos, meta = (BlueprintSpawnableComponent))
+class UViewAdjustedStaticMeshGizmoComponent : public UStaticMeshComponent
 	, public IGizmoBaseComponentInterface
 {
 	GENERATED_BODY()
@@ -30,7 +32,7 @@ public:
 	 */
 	void SetGizmoViewContext(UGizmoViewContext* GizmoViewContextIn) { GizmoViewContext = GizmoViewContextIn; }
 	
-	void SetTransformAdjuster(TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> Adjuster);
+	UE_API void SetTransformAdjuster(TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> Adjuster);
 	TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> GetTransformAdjuster() const { return TransformAdjuster; }
 
 	/**
@@ -38,19 +40,19 @@ public:
 	 *  information (for instance to hide an arrow gizmo when looking directly down the arrow). It must 
 	 *  be callable from both the game and the render threads (for line traces and rendering).
 	 */
-	void SetRenderVisibilityFunction(TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View, 
+	UE_API void SetRenderVisibilityFunction(TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View, 
 		const FTransform& ComponentToWorld)> RenderVisibilityFunc);
 	TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View, 
 		const FTransform& ComponentToWorld)> GetRenderVisibilityFunction() const { return RenderVisibilityFunc; }
 	
 	/** Helper method that just sets the same material in all slots. Does not include hover override material. */
-	void SetAllMaterials(UMaterialInterface* Material);
+	UE_API void SetAllMaterials(UMaterialInterface* Material);
 
 	/**
 	 * Sets a material that will override all material slots whenever the component is told that is being
 	 *  hovered (via UpdateHoverState).
 	 */
-	void SetHoverOverrideMaterial(UMaterialInterface* Material);
+	UE_API void SetHoverOverrideMaterial(UMaterialInterface* Material);
 
 	UMaterialInterface* GetHoverOverrideMaterial() { return HoverOverrideMaterial; }
 	bool IsBeingHovered() { return bHovered; }
@@ -59,23 +61,23 @@ public:
 	 * Sets a mesh that is swapped in while the component is being interacted with. This is done by not rendering this 
 	 *  component and making the substitute component visible.
 	 */
-	void SetSubstituteInteractionComponent(UPrimitiveComponent* Component, const FTransform& RelativeTransform = FTransform::Identity);
+	UE_API void SetSubstituteInteractionComponent(UPrimitiveComponent* Component, const FTransform& RelativeTransform = FTransform::Identity);
 	
 	bool IsHiddenByInteraction() { return bInteracted && SubstituteInteractionComponent; }
 
 	// IGizmoBaseComponentInterface
-	virtual void UpdateHoverState(bool bHoveringIn) override;
-	virtual void UpdateWorldLocalState(bool bWorldIn) override;
-	virtual void UpdateInteractingState(bool bInteracting) override;
+	UE_API virtual void UpdateHoverState(bool bHoveringIn) override;
+	UE_API virtual void UpdateWorldLocalState(bool bWorldIn) override;
+	UE_API virtual void UpdateInteractingState(bool bInteracting) override;
 
 	// UMeshComponent
-	virtual FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const override;
+	UE_API virtual FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const override;
 
 	// UPrimitiveComponent
-	virtual bool LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params) override;
+	UE_API virtual bool LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params) override;
 
 	// USceneComponent
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 	// UActorComponent
 	virtual bool IsHLODRelevant() const override { return false; }
@@ -85,7 +87,7 @@ public:
 
 protected:
 	// UStaticMeshComponent
-	virtual FPrimitiveSceneProxy* CreateStaticMeshSceneProxy(Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite) override;
+	UE_API virtual FPrimitiveSceneProxy* CreateStaticMeshSceneProxy(Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite) override;
 
 private:
 		
@@ -107,3 +109,5 @@ private:
 	TFunction<bool(const UE::GizmoRenderingUtil::ISceneViewInterface& View, 
 		const FTransform& ComponentToWorld)> RenderVisibilityFunc = nullptr;
 };
+
+#undef UE_API

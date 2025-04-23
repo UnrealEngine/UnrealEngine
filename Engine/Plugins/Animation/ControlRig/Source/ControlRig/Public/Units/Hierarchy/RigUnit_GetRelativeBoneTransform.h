@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetRelativeBoneTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetBoneTransform is used to retrieve a single transform from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Relative Transform", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords = "GetRelativeBoneTransform", Deprecated = "4.25", Varying))
-struct CONTROLRIG_API FRigUnit_GetRelativeBoneTransform : public FRigUnit
+struct FRigUnit_GetRelativeBoneTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_GetRelativeBoneTransform : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone to retrieve the transform for.
@@ -46,5 +48,7 @@ struct CONTROLRIG_API FRigUnit_GetRelativeBoneTransform : public FRigUnit
 	FCachedRigElement CachedSpace;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

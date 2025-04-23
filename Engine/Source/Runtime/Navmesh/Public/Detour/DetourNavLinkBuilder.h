@@ -29,7 +29,7 @@ struct dtLinkBuilderConfig
 struct rcHeightfield;
 struct rcCompactHeightfield;
 
-struct NAVMESH_API dtLinkBuilderData
+struct dtLinkBuilderData
 {
 	bool generatingLinks = false;
 };
@@ -113,7 +113,7 @@ private:
 	};
 	
 public:
-	struct NAVMESH_API EdgeSampler
+	struct EdgeSampler
 	{
 		Trajectory2D trajectory;
 	

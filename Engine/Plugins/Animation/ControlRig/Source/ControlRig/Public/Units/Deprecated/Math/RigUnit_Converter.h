@@ -6,8 +6,10 @@
 #include "EulerTransform.h"
 #include "RigUnit_Converter.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta = (DisplayName = "ConvertToEulerTransform", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertTransform : public FRigUnit
+struct FRigUnit_ConvertTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -18,14 +20,14 @@ struct CONTROLRIG_API FRigUnit_ConvertTransform : public FRigUnit
 	FEulerTransform Result;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ConvertToTransform", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertEulerTransform : public FRigUnit
+struct FRigUnit_ConvertEulerTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -36,14 +38,14 @@ struct CONTROLRIG_API FRigUnit_ConvertEulerTransform : public FRigUnit
 	FTransform Result;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ConvertToQuaternion", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertRotation : public FRigUnit
+struct FRigUnit_ConvertRotation : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -54,20 +56,20 @@ struct CONTROLRIG_API FRigUnit_ConvertRotation : public FRigUnit
 	FQuat	Result = FQuat::Identity;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ConvertToQuaternionDeprecated", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertVectorRotation : public FRigUnit_ConvertRotation
+struct FRigUnit_ConvertVectorRotation : public FRigUnit_ConvertRotation
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta = (DisplayName = "ConvertToRotation", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertQuaternion: public FRigUnit
+struct FRigUnit_ConvertQuaternion: public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -78,14 +80,14 @@ struct CONTROLRIG_API FRigUnit_ConvertQuaternion: public FRigUnit
 	FRotator	Result = FRotator(0.f);
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ConvertVectorToRotation", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertVectorToRotation: public FRigUnit
+struct FRigUnit_ConvertVectorToRotation: public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -96,14 +98,14 @@ struct CONTROLRIG_API FRigUnit_ConvertVectorToRotation: public FRigUnit
 	FRotator	Result = FRotator(0.f);
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ConvertVectorToQuaternion", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertVectorToQuaternion: public FRigUnit
+struct FRigUnit_ConvertVectorToQuaternion: public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -114,14 +116,14 @@ struct CONTROLRIG_API FRigUnit_ConvertVectorToQuaternion: public FRigUnit
 	FQuat	Result = FQuat::Identity;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ConvertRotationToVector", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertRotationToVector: public FRigUnit
+struct FRigUnit_ConvertRotationToVector: public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -132,14 +134,14 @@ struct CONTROLRIG_API FRigUnit_ConvertRotationToVector: public FRigUnit
 	FVector Result = FVector(0.f);
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ConvertQuaternionToVector", Category = "Math|Convert", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ConvertQuaternionToVector: public FRigUnit
+struct FRigUnit_ConvertQuaternionToVector: public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -150,14 +152,14 @@ struct CONTROLRIG_API FRigUnit_ConvertQuaternionToVector: public FRigUnit
 	FVector Result = FVector(0.f);
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "ToSwingAndTwist", Category = "Math|Transform", NodeColor = "0.1 0.1 0.7", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_ToSwingAndTwist : public FRigUnit
+struct FRigUnit_ToSwingAndTwist : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -182,8 +184,10 @@ struct CONTROLRIG_API FRigUnit_ToSwingAndTwist : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

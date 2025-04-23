@@ -7,25 +7,27 @@
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API RUNTIMETELEMETRY_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogRuntimeTelemetry, Log, All);
 
 /**
  * 
  */
-class RUNTIMETELEMETRY_API FRuntimeTelemetry
+class FRuntimeTelemetry
 {
 public:
 	FRuntimeTelemetry() = default;
 	~FRuntimeTelemetry() = default;
 
-	static FRuntimeTelemetry& Get();
+	static UE_API FRuntimeTelemetry& Get();
 
-	void StartSession();
-	void EndSession();
+	UE_API void StartSession();
+	UE_API void EndSession();
 
 	/** Useful event recording functions */
-	void RecordEvent_IoStoreOnDemand(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	void RecordEvent_MemoryLLM(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_IoStoreOnDemand(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	UE_API void RecordEvent_MemoryLLM(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
 	
 private:	
 
@@ -33,3 +35,4 @@ private:
 
 
 
+#undef UE_API

@@ -9,6 +9,8 @@
 
 #include "OptimusComputeDataInterface.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 
 class UActorComponent;
 class UOptimusNode;
@@ -141,8 +143,8 @@ struct FOptimusCDIPropertyPinDefinition
 	FOptimusDataTypeRef DataType; 
 };
 
-UCLASS(Abstract, Const)
-class OPTIMUSCORE_API UOptimusComputeDataInterface : public UComputeDataInterface
+UCLASS(MinimalAPI, Abstract, Const)
+class UOptimusComputeDataInterface : public UComputeDataInterface
 {
 	GENERATED_BODY()
 	
@@ -150,21 +152,21 @@ public:
 	DECLARE_DELEGATE_TwoParams(FOnPinDefinitionRenamed, FName /* Old */ , FName /* New */);
 	DECLARE_DELEGATE(FOnPinDefinitionChanged);
 	
-	struct OPTIMUSCORE_API CategoryName
+	struct CategoryName
 	{
-		static const FName DataInterfaces;
-		static const FName ExecutionDataInterfaces;
-		static const FName OutputDataInterfaces;
+		static UE_API const FName DataInterfaces;
+		static UE_API const FName ExecutionDataInterfaces;
+		static UE_API const FName OutputDataInterfaces;
 	};
 
 	/// Returns the name to show on the node that will proxy this interface in the graph view.
-	virtual FString GetDisplayName() const PURE_VIRTUAL(UOptimusComputeDataInterface::GetDisplayName, return {};)
+	UE_API virtual FString GetDisplayName() const PURE_VIRTUAL(UOptimusComputeDataInterface::GetDisplayName, return {};)
 
 	/// Returns the category for the node.
 	virtual FName GetCategory() const { return CategoryName::DataInterfaces; }
 
 	/// Returns the list of pins that will map to the shader functions provided by this data interface.
-	virtual TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const PURE_VIRTUAL(UOptimusComputeDataInterface::GetPinDefinitions, return {};)
+	UE_API virtual TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const PURE_VIRTUAL(UOptimusComputeDataInterface::GetPinDefinitions, return {};)
 
 	/// Returns the list of pins that are related to the properties of the data interface.
 	virtual TArray<FOptimusCDIPropertyPinDefinition> GetPropertyPinDefinitions() const { return {}; }
@@ -172,8 +174,8 @@ public:
 	/// Data interface can use this to set default values/pins
 	virtual void Initialize() {};
 
-	virtual void ExportState(FArchive& Ar);
-	virtual void ImportState(FArchive& Ar);
+	UE_API virtual void ExportState(FArchive& Ar);
+	UE_API virtual void ImportState(FArchive& Ar);
 	
 	/// Whether the data interface allow users to add / remove pins
 	virtual bool CanPinDefinitionChange() { return false; };
@@ -184,7 +186,7 @@ public:
 	/**
 	 * @return Returns the component type that this data interface operates on.
 	 */
-	virtual TSubclassOf<UActorComponent> GetRequiredComponentClass() const PURE_VIRTUAL(UOptimusComputeDataInterface::GetRequiredComponent, return nullptr;)
+	UE_API virtual TSubclassOf<UActorComponent> GetRequiredComponentClass() const PURE_VIRTUAL(UOptimusComputeDataInterface::GetRequiredComponent, return nullptr;)
 
 	virtual void OnDataTypeChanged(FName InTypeName) {};
 	
@@ -196,7 +198,7 @@ public:
 	/// Returns the list of top-level contexts from this data interface. These can be used to
 	/// define driver contexts and resource contexts on a kernel. Each nested context will be
 	/// non-empty.
-	TSet<TArray<FName>> GetUniqueNestedContexts() const;
+	UE_API TSet<TArray<FName>> GetUniqueNestedContexts() const;
 	
 	virtual bool IsVisible() const
 	{
@@ -206,12 +208,14 @@ public:
 	virtual TOptional<FText> ValidateForCompile() const { return{}; };
 
 	/// Returns all known UOptimusComputeDataInterface-derived classes.
-	static TArray<TSubclassOf<UOptimusComputeDataInterface>> GetAllComputeDataInterfaceClasses();
+	static UE_API TArray<TSubclassOf<UOptimusComputeDataInterface>> GetAllComputeDataInterfaceClasses();
 
 	/// Returns the list of all nested contexts from all known data interfaces. These can be 
 	/// used to define input/output pin contexts on a kernel.
-	static TSet<TArray<FName>> GetUniqueDomainDimensions();
+	static UE_API TSet<TArray<FName>> GetUniqueDomainDimensions();
 
 	// Registers types for all known data interfaces.
-	static void RegisterAllTypes();
+	static UE_API void RegisterAllTypes();
 };
+
+#undef UE_API

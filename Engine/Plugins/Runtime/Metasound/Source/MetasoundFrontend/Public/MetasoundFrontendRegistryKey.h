@@ -7,13 +7,15 @@
 #include "UObject/NoExportTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 struct FMetaSoundAssetKey;
 
 namespace Metasound::Frontend
 {
 	/** FNodeClassInfo contains a minimal set of information needed to find and query node classes. */
-	struct METASOUNDFRONTEND_API FNodeClassInfo
+	struct FNodeClassInfo
 	{
 		// ClassName of the given class
 		FMetasoundFrontendClassName ClassName;
@@ -41,40 +43,40 @@ namespace Metasound::Frontend
 		bool bIsPreset;
 #endif // WITH_EDITORONLY_DATA
 
-		FNodeClassInfo();
+		UE_API FNodeClassInfo();
 
 		// Constructor used to generate NodeClassInfo from a class' Metadata.
 		// (Does not cache AssetPath and thus may not support loading asset
 		// should the class originate from one).
-		FNodeClassInfo(const FMetasoundFrontendClassMetadata& InMetadata);
+		UE_API FNodeClassInfo(const FMetasoundFrontendClassMetadata& InMetadata);
 
 		// Constructor used to generate NodeClassInfo from a graph class
-		FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass);
+		UE_API FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass);
 
 		UE_DEPRECATED(5.6, "Asset data no longer contained on NodeClassInfo, see AssetClass Info")
-		FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FTopLevelAssetPath& InAssetPath);
+		UE_API FNodeClassInfo(const FMetasoundFrontendGraphClass& InClass, const FTopLevelAssetPath& InAssetPath);
 
-		FNodeClassInfo(const FNodeClassInfo& Other);
-		FNodeClassInfo(FNodeClassInfo&& Other);
+		UE_API FNodeClassInfo(const FNodeClassInfo& Other);
+		UE_API FNodeClassInfo(FNodeClassInfo&& Other);
 
-		FNodeClassInfo& operator=(const FNodeClassInfo& Other);
-		FNodeClassInfo& operator=(FNodeClassInfo&& Other);
+		UE_API FNodeClassInfo& operator=(const FNodeClassInfo& Other);
+		UE_API FNodeClassInfo& operator=(FNodeClassInfo&& Other);
 	};
 
-	struct METASOUNDFRONTEND_API FNodeClassRegistryKey
+	struct FNodeClassRegistryKey
 	{
 		EMetasoundFrontendClassType Type = EMetasoundFrontendClassType::Invalid;
 		FMetasoundFrontendClassName ClassName;
 		FMetasoundFrontendVersionNumber Version;
 
 		FNodeClassRegistryKey() = default;
-		FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion);
-		FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion);
-		FNodeClassRegistryKey(const FNodeClassMetadata& InNodeMetadata);
-		FNodeClassRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata);
-		FNodeClassRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass);
-		FNodeClassRegistryKey(const FNodeClassInfo& InClassInfo);
-		FNodeClassRegistryKey(const FMetaSoundAssetKey& AssetKey);
+		UE_API FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion);
+		UE_API FNodeClassRegistryKey(EMetasoundFrontendClassType InType, const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InVersion);
+		UE_API FNodeClassRegistryKey(const FNodeClassMetadata& InNodeMetadata);
+		UE_API FNodeClassRegistryKey(const FMetasoundFrontendClassMetadata& InNodeMetadata);
+		UE_API FNodeClassRegistryKey(const FMetasoundFrontendGraphClass& InGraphClass);
+		UE_API FNodeClassRegistryKey(const FNodeClassInfo& InClassInfo);
+		UE_API FNodeClassRegistryKey(const FMetaSoundAssetKey& AssetKey);
 
 		FORCEINLINE friend bool operator==(const FNodeClassRegistryKey& InLHS, const FNodeClassRegistryKey& InRHS)
 		{
@@ -103,37 +105,37 @@ namespace Metasound::Frontend
 		}
 
 		// Returns invalid (default constructed) key
-		static const FNodeClassRegistryKey& GetInvalid();
+		static UE_API const FNodeClassRegistryKey& GetInvalid();
 
 		// Returns whether or not instance is valid or not
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 
 		// Resets the key back to an invalid default state
-		void Reset();
+		UE_API void Reset();
 
 		// Returns string representation of key
-		FString ToString() const;
+		UE_API FString ToString() const;
 
 		// Convenience function to convert to a string representation of the given key with a scope header (primarily for tracing).
-		FString ToString(const FString& InScopeHeader) const;
+		UE_API FString ToString(const FString& InScopeHeader) const;
 
 		// Parses string representation of key into registry key.  For debug and deserialization use only.
 		// Returns true if parsed successfully.
-		static bool Parse(const FString& InKeyString, FNodeClassRegistryKey& OutKey);
+		static UE_API bool Parse(const FString& InKeyString, FNodeClassRegistryKey& OutKey);
 	};
 	using FNodeRegistryKey = FNodeClassRegistryKey;
 
-	struct METASOUNDFRONTEND_API FGraphClassRegistryKey
+	struct FGraphClassRegistryKey
 	{
 		FNodeClassRegistryKey NodeKey;
 		FTopLevelAssetPath AssetPath;
 
-		FString ToString() const;
+		UE_API FString ToString() const;
 
 		// Convenience function to convert to a string representation of the given key with a scope header (primarily for tracing).
-		FString ToString(const FString& InScopeHeader) const;
+		UE_API FString ToString(const FString& InScopeHeader) const;
 
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 
 		FORCEINLINE friend bool operator==(const FGraphClassRegistryKey& InLHS, const FGraphClassRegistryKey& InRHS)
 		{
@@ -148,3 +150,5 @@ namespace Metasound::Frontend
 	};
 	using FGraphRegistryKey = FGraphClassRegistryKey;
 } // namespace Metasound::Frontend
+
+#undef UE_API

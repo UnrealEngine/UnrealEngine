@@ -7,6 +7,8 @@
 #include "Curves/CurveFloat.h"
 #include "GroomAssetPhysics.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class UNiagaraSystem;
 
 /** List of niagara solvers */
@@ -42,11 +44,11 @@ enum class EGroomInterpolationType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairSolverSettings
+struct FHairSolverSettings
 {
 	GENERATED_BODY()
 
-	FHairSolverSettings();
+	UE_API FHairSolverSettings();
 	
 	/** Use deformer for simulation  */
 	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Use deformer for the groom solver", DisplayName = "Enable Deformer Simulation"))
@@ -80,15 +82,15 @@ struct HAIRSTRANDSCORE_API FHairSolverSettings
 	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Force the Niagara solver component to be visible"))
 	bool bForceVisible;
 
-	bool operator==(const FHairSolverSettings& A) const;
+	UE_API bool operator==(const FHairSolverSettings& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairExternalForces
+struct FHairExternalForces
 {
 	GENERATED_BODY()
 
-	FHairExternalForces();
+	UE_API FHairExternalForces();
 
 	/** Acceleration vector in cm/s2 to be used for the gravity*/
 	UPROPERTY(EditAnywhere, Category = "ExternalForces", meta = (ToolTip = "Acceleration vector in cm/s2 to be used for the gravity"))
@@ -102,15 +104,15 @@ struct HAIRSTRANDSCORE_API FHairExternalForces
 	UPROPERTY(EditAnywhere, Category = "ExternalForces", meta = (ToolTip = "Velocity of the surrounding air in cm/s"))
 	FVector AirVelocity;
 
-	bool operator==(const FHairExternalForces& A) const;
+	UE_API bool operator==(const FHairExternalForces& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairBendConstraint
+struct FHairBendConstraint
 {
 	GENERATED_BODY()
 
-	FHairBendConstraint();
+	UE_API FHairBendConstraint();
 
 	/** Enable the solve of the bend constraint during the xpbd loop */
 	UPROPERTY(EditAnywhere, Category = "BendConstraint", meta = (ToolTip = "Enable the solve of the bend constraint during the xpbd loop"))
@@ -132,16 +134,16 @@ struct HAIRSTRANDSCORE_API FHairBendConstraint
 	UPROPERTY(EditAnywhere, Category = "BendConstraint", meta = (DisplayName = "Stiffness Scale", ViewMinInput = "0.0", ViewMaxInput = "1.0", ViewMinOutput = "0.0", ViewMaxOutput = "1.0", TimeLineLength = "1.0", XAxisName = "Strand Coordinate (0,1)", YAxisName = "Bend Scale", ToolTip = "This curve determines how much the bend stiffness will be scaled along each strand. \n The X axis range is [0,1], 0 mapping the root and 1 the tip"))
 	FRuntimeFloatCurve BendScale;
 
-	bool operator==(const FHairBendConstraint& A) const;
+	UE_API bool operator==(const FHairBendConstraint& A) const;
 };
 
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairStretchConstraint
+struct FHairStretchConstraint
 {
 	GENERATED_BODY()
 
-	FHairStretchConstraint();
+	UE_API FHairStretchConstraint();
 
 	/** Enable the solve of the stretch constraint during the xpbd loop */
 	UPROPERTY(EditAnywhere, Category = "StretchConstraint", meta = (ToolTip = "Enable the solve of the stretch constraint during the xpbd loop"))
@@ -163,15 +165,15 @@ struct HAIRSTRANDSCORE_API FHairStretchConstraint
 	UPROPERTY(EditAnywhere, Category = "StretchConstraint", meta = (DisplayName = "Stiffness Scale", ViewMinInput = "0.0", ViewMaxInput = "1.0", ViewMinOutput = "0.0", ViewMaxOutput = "1.0", TimeLineLength = "1.0", XAxisName = "Strand Coordinate (0,1)", YAxisName = "Stretch Scale", ToolTip = "This curve determines how much the stretch stiffness will be scaled along each strand. \n The X axis range is [0,1], 0 mapping the root and 1 the tip"))
 	FRuntimeFloatCurve StretchScale;
 
-	bool operator==(const FHairStretchConstraint& A) const;
+	UE_API bool operator==(const FHairStretchConstraint& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairCollisionConstraint
+struct FHairCollisionConstraint
 {
 	GENERATED_BODY()
 
-	FHairCollisionConstraint();
+	UE_API FHairCollisionConstraint();
 
 	/** Enable the solve of the collision constraint during the xpbd loop  */
 	UPROPERTY(EditAnywhere, Category = "CollisionConstraint", meta = (ToolTip = "Enable the solve of the collision constraint during the xpbd loop"))
@@ -205,16 +207,16 @@ struct HAIRSTRANDSCORE_API FHairCollisionConstraint
 	UPROPERTY(EditAnywhere, Category = "CollisionConstraint", meta = (ViewMinInput = "0.0", ViewMaxInput = "1.0", ViewMinOutput = "0.0", ViewMaxOutput = "1.0", TimeLineLength = "1.0", XAxisName = "Strand Coordinate (0,1)", YAxisName = "Collision Radius", ToolTip = "This curve determines how much the collision radius will be scaled along each strand. \n The X axis range is [0,1], 0 mapping the root and 1 the tip"))
 	FRuntimeFloatCurve RadiusScale;
 
-	bool operator==(const FHairCollisionConstraint& A) const;
+	UE_API bool operator==(const FHairCollisionConstraint& A) const;
 };
 
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairMaterialConstraints
+struct FHairMaterialConstraints
 {
 	GENERATED_BODY()
 
-	FHairMaterialConstraints();
+	UE_API FHairMaterialConstraints();
 
 	/** Radius scale along the strand */
 	UPROPERTY(EditAnywhere, Category = "MaterialConstraints", meta = (ToolTip = "Bend constraint settings to be applied to the hair strands"))
@@ -228,15 +230,15 @@ struct HAIRSTRANDSCORE_API FHairMaterialConstraints
 	UPROPERTY(EditAnywhere, Category = "MaterialConstraints", meta = (ToolTip = "Collision constraint settings to be applied to the hair strands"))
 	FHairCollisionConstraint CollisionConstraint;
 
-	bool operator==(const FHairMaterialConstraints& A) const;
+	UE_API bool operator==(const FHairMaterialConstraints& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairStrandsParameters
+struct FHairStrandsParameters
 {
 	GENERATED_BODY()
 
-	FHairStrandsParameters();
+	UE_API FHairStrandsParameters();
 
 	/** Number of particles per guide that will be used for simulation*/
 	UPROPERTY(EditAnywhere, Category = "StrandsParameters", meta = (ToolTip = "Number of particles per guide that will be used for simulation"))
@@ -258,15 +260,15 @@ struct HAIRSTRANDSCORE_API FHairStrandsParameters
 	UPROPERTY(EditAnywhere, Category = "StrandsParameters", meta = (ViewMinInput = "0.0", ViewMaxInput = "1.0", ViewMinOutput = "0.0", ViewMaxOutput = "1.0", TimeLineLength = "1.0", XAxisName = "Strand Coordinate (0,1)", YAxisName = "Strands Thickness", ToolTip = "This curve determines how much the strands thickness will be scaled along each strand. \n The X axis range is [0,1], 0 mapping the root and 1 the tip"))
 	FRuntimeFloatCurve ThicknessScale;
 
-	bool operator==(const FHairStrandsParameters& A) const;
+	UE_API bool operator==(const FHairStrandsParameters& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupsPhysics
+struct FHairGroupsPhysics
 {
 	GENERATED_BODY()
 
-	FHairGroupsPhysics();
+	UE_API FHairGroupsPhysics();
 
 	/** Enable the simulation for the group */
 	UPROPERTY(EditAnywhere, Category = "GroupsPhysics", meta = (ToolTip = "Solver Settings for the hair physics"))
@@ -284,11 +286,11 @@ struct HAIRSTRANDSCORE_API FHairGroupsPhysics
 	UPROPERTY(EditAnywhere, Category = "GroupsPhysics", meta = (ToolTip = "Strands Parameters for the hair physics"))
 	FHairStrandsParameters StrandsParameters;
 
-	bool operator==(const FHairGroupsPhysics& A) const;
+	UE_API bool operator==(const FHairGroupsPhysics& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairSimulationSolver
+struct FHairSimulationSolver
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -298,7 +300,7 @@ struct HAIRSTRANDSCORE_API FHairSimulationSolver
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairSimulationForces
+struct FHairSimulationForces
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -316,7 +318,7 @@ struct HAIRSTRANDSCORE_API FHairSimulationForces
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairSimulationConstraints
+struct FHairSimulationConstraints
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -354,7 +356,7 @@ struct HAIRSTRANDSCORE_API FHairSimulationConstraints
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairSimulationSetup
+struct FHairSimulationSetup
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -388,7 +390,7 @@ struct HAIRSTRANDSCORE_API FHairSimulationSetup
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairSimulationSettings
+struct FHairSimulationSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -412,3 +414,5 @@ struct HAIRSTRANDSCORE_API FHairSimulationSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "GroupsPhysics", meta = (ToolTip = "Material Constraints for the hair physics", EditCondition = "bOverrideSettings"))
 	FHairSimulationConstraints MaterialConstraints;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "Misc/Guid.h"
 #include "IPAddress.h"
 
+#define UE_API ONLINEBASE_API
+
 namespace NboSerializer
 {
 	template <typename T>
@@ -14,10 +16,10 @@ namespace NboSerializer
 /**
  * Serializes data in network byte order form into a buffer
  */
-class ONLINEBASE_API FNboSerializeToBuffer
+class FNboSerializeToBuffer
 {
 	/** Hidden on purpose */
-	FNboSerializeToBuffer(void);
+	UE_API FNboSerializeToBuffer(void);
 
 protected:
 	/**
@@ -411,7 +413,7 @@ MSVC_PRAGMA(warning(disable : 4700))
 /**
  * Class used to read data from a NBO data buffer
  */
-class ONLINEBASE_API FNboSerializeFromBuffer
+class FNboSerializeFromBuffer
 {
 protected:
 	/** Pointer to the data this reader is attached to */
@@ -424,7 +426,7 @@ protected:
 	bool bHasOverflowed;
 
 	/** Hidden on purpose */
-	FNboSerializeFromBuffer(void);
+	UE_API FNboSerializeFromBuffer(void);
 
 public:
 	/**
@@ -739,3 +741,5 @@ public:
 };
 
 MSVC_PRAGMA(warning(pop))
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "MovieSceneSpawnable.h"
 #include "MovieSceneSpawnableBinding.generated.h"
 
+#define UE_API MOVIESCENE_API
+
 namespace UE
 {
 	namespace MovieScene
@@ -25,8 +27,8 @@ struct FSlateBrush;
  * In doing so, they could choose to just override GetSpawnObjectClass, PostSpawnObject, and PreDestroyObject for example to do custom post-spawn setup on a character mesh,
  * or they could choose to fully override SpawnObject and DestroySpawnedObject and do their own custom logic for spawning completely.
  */
-UCLASS(abstract)
-class MOVIESCENE_API UMovieSceneSpawnableBindingBase
+UCLASS(MinimalAPI, abstract)
+class UMovieSceneSpawnableBindingBase
 	: public UMovieSceneCustomBinding
 {
 public:
@@ -36,13 +38,13 @@ public:
 public:
 
 	/* Called by the Movie Scene Spawner for this spawnable binding to spawn its object. */
-	virtual UObject* SpawnObject(const FGuid& BindingId, int32 BindingIndex, UMovieScene& MovieScene, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState);
+	UE_API virtual UObject* SpawnObject(const FGuid& BindingId, int32 BindingIndex, UMovieScene& MovieScene, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState);
 
 	/* Called  by the Movie Scene Spawner right before a spawned object with the specified ID and template ID is destroyed*/
 	virtual void PreDestroyObject(UObject* Object, const FGuid& BindingId, int32 BindingIndex, FMovieSceneSequenceIDRef TemplateID) {}
 
 	/* Called by the Movie Scene Spawner to destroy this previously spawned object */
-	virtual void DestroySpawnedObject(UObject* Object);
+	UE_API virtual void DestroySpawnedObject(UObject* Object);
 
 	// Optional interface functions for spawnables that support object templates.
 
@@ -78,23 +80,23 @@ public:
 
 #if WITH_EDITOR
 	/* UMovieSceneCustomBinding overrides */
-	virtual	void SetupDefaults(UObject* SpawnedObject, FGuid ObjectBindingId, UMovieScene& OwnerMovieScene) override;
-	virtual FSlateIcon GetBindingTrackCustomIconOverlay() const override;
-	virtual FText GetBindingTrackIconTooltip() const override;
+	UE_API virtual	void SetupDefaults(UObject* SpawnedObject, FGuid ObjectBindingId, UMovieScene& OwnerMovieScene) override;
+	UE_API virtual FSlateIcon GetBindingTrackCustomIconOverlay() const override;
+	UE_API virtual FText GetBindingTrackIconTooltip() const override;
 #endif
 protected:
 
 	
 	/* Must be overridden. Handles the actual spawning of the object. Is overridden by UMovieSceneSpawnableActorBindingBase for example to handle actor-specific spawning. */
-	virtual UObject* SpawnObjectInternal(UWorld* WorldContext, FName SpawnName, const FGuid& BindingId, int32 BindingIndex, UMovieScene& MovieScene, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState)  PURE_VIRTUAL(UMovieSceneSpawnableBindingBase::SpawnObjectInternal, return nullptr;);
+	UE_API virtual UObject* SpawnObjectInternal(UWorld* WorldContext, FName SpawnName, const FGuid& BindingId, int32 BindingIndex, UMovieScene& MovieScene, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState)  PURE_VIRTUAL(UMovieSceneSpawnableBindingBase::SpawnObjectInternal, return nullptr;);
 
 	/* Must be overridden. Handles the actual destruction of the object. Is overridden by UMovieSceneSpawnableActorBindingBase for example to handle actor-specific destruction.*/
-	virtual void DestroySpawnedObjectInternal(UObject* Object) PURE_VIRTUAL(UMovieSceneSpawnableBindingBase::DestroySpawnedObjectInternal, return;);
+	UE_API virtual void DestroySpawnedObjectInternal(UObject* Object) PURE_VIRTUAL(UMovieSceneSpawnableBindingBase::DestroySpawnedObjectInternal, return;);
 
 	// Helper functions used by various base implementations- can be overridden to customize spawn behavior.
 
 	/* By default, objects will be spawned in Sequencer's current world context. However, derived classes can override for more specialized behavior*/
-	virtual UWorld* GetWorldContext(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
+	UE_API virtual UWorld* GetWorldContext(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const;
 
 	/* Should returns the name of the object to be spawned if a custom name desired. If not specified, defaults to creating a unique name from the object class. */
 	virtual FName GetSpawnName(const FGuid& BindingId, UMovieScene& MovieScene, FMovieSceneSequenceIDRef TemplateID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const { return NAME_None; }
@@ -110,6 +112,8 @@ private:
 
 	/* UMovieSceneCustomBinding overrides*/
 	bool WillSpawnObject(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override final { return true; }
-	FMovieSceneBindingResolveResult ResolveBinding(const FMovieSceneBindingResolveParams& ResolveParams, int32 BindingIndex, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override final;
-	const UMovieSceneSpawnableBindingBase* AsSpawnable(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override final;
+	UE_API FMovieSceneBindingResolveResult ResolveBinding(const FMovieSceneBindingResolveParams& ResolveParams, int32 BindingIndex, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override final;
+	UE_API const UMovieSceneSpawnableBindingBase* AsSpawnable(TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override final;
 };
+
+#undef UE_API

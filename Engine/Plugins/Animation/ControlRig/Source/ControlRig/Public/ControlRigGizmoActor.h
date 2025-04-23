@@ -10,6 +10,8 @@
 #include "Rigs/RigControlHierarchy.h"
 #include "ControlRigGizmoActor.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 struct FActorSpawnParameters;
 
@@ -51,13 +53,13 @@ struct FControlShapeActorCreationParam
 };
 
 /** An actor used to represent a rig control */
-UCLASS(NotPlaceable, Transient)
-class CONTROLRIG_API AControlRigShapeActor : public AActor, public IViewportSelectableObject
+UCLASS(MinimalAPI, NotPlaceable, Transient)
+class AControlRigShapeActor : public AActor, public IViewportSelectableObject
 {
 	GENERATED_BODY()
 
 public:
-	AControlRigShapeActor(const FObjectInitializer& ObjectInitializer);
+	UE_API AControlRigShapeActor(const FObjectInitializer& ObjectInitializer);
 
 	// this is the one holding transform for the controls
 	UPROPERTY()
@@ -101,26 +103,26 @@ public:
 
 	UFUNCTION(BlueprintSetter)
 	/** Set the control to be selected/unselected */
-	virtual void SetSelected(bool bInSelected);
+	UE_API virtual void SetSelected(bool bInSelected);
 
 	/** Get whether the control is selected/unselected */
 	UFUNCTION(BlueprintGetter)
-	virtual bool IsSelectedInEditor() const;
+	UE_API virtual bool IsSelectedInEditor() const;
 
 	/** Get wether the control is selectable/unselectable */
-	virtual bool IsSelectable() const;
+	UE_API virtual bool IsSelectable() const;
 
 	UFUNCTION(BlueprintSetter)
 	/** Set the control to be selected/unselected */
-	virtual void SetSelectable(bool bInSelectable);
+	UE_API virtual void SetSelectable(bool bInSelectable);
 
 	UFUNCTION(BlueprintSetter)
 	/** Set the control to be hovered */
-	virtual void SetHovered(bool bInHovered);
+	UE_API virtual void SetHovered(bool bInHovered);
 
 	UFUNCTION(BlueprintGetter)
 	/** Get whether the control is hovered */
-	virtual bool IsHovered() const;
+	UE_API virtual bool IsHovered() const;
 
 	/* Returns the key of the control element this shape actor represents */
 	FRigElementKey GetElementKey() const { return FRigElementKey(ControlName, ERigElementType::Control); }
@@ -129,38 +131,38 @@ public:
 	virtual void TickControl() {};
 
 	/** changes the shape color */
-	virtual void SetShapeColor(const FLinearColor& InColor, const bool bForce = false);
+	UE_API virtual void SetShapeColor(const FLinearColor& InColor, const bool bForce = false);
 
 	/** Event called when the transform of this control has changed */
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnTransformChanged(const FTransform& NewTransform);
+	UE_API void OnTransformChanged(const FTransform& NewTransform);
 
 	/** Event called when the enabled state of this control has changed */
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnEnabledChanged(bool bIsEnabled);
+	UE_API void OnEnabledChanged(bool bIsEnabled);
 
 	/** Event called when the selection state of this control has changed */
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnSelectionChanged(bool bIsSelected);
+	UE_API void OnSelectionChanged(bool bIsSelected);
 
 	/** Event called when the hovered state of this control has changed */
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnHoveredChanged(bool bIsSelected);
+	UE_API void OnHoveredChanged(bool bIsSelected);
 
 	/** Event called when the manipulating state of this control has changed */
 	UFUNCTION(BlueprintImplementableEvent)
-	void OnManipulatingChanged(bool bIsManipulating);
+	UE_API void OnManipulatingChanged(bool bIsManipulating);
 
 	// this returns root component transform based on attach
 	// when there is no attach, it is based on 0
 	UFUNCTION(BlueprintCallable, Category = "ControlRig|Shape")
-	void SetGlobalTransform(const FTransform& InTransform);
+	UE_API void SetGlobalTransform(const FTransform& InTransform);
 
 	UFUNCTION(BlueprintPure, Category = "ControlRig|Shape")
-	FTransform GetGlobalTransform() const;
+	UE_API FTransform GetGlobalTransform() const;
 
 	// try to update the actor with the latest settings
-	bool UpdateControlSettings(
+	UE_API bool UpdateControlSettings(
 		ERigHierarchyNotification InNotif,
 		UControlRig* InControlRig,
 		const FRigControlElement* InControlElement,
@@ -198,3 +200,5 @@ namespace FControlRigShapeHelper
 
 	const FActorSpawnParameters& GetDefaultSpawnParameter();
 }
+
+#undef UE_API

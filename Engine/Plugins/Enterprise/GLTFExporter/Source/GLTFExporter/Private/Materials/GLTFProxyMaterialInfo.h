@@ -4,57 +4,61 @@
 
 #include "Materials/GLTFProxyMaterialParameterInfo.h"
 
-class GLTFEXPORTER_API FGLTFProxyMaterialInfo
+#define UE_API GLTFEXPORTER_API
+
+class FGLTFProxyMaterialInfo
 {
 public:
 
-	static const FGLTFProxyMaterialTextureParameterInfo BaseColor;
-	static const TGLTFProxyMaterialParameterInfo<FLinearColor> BaseColorFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo BaseColor;
+	static UE_API const TGLTFProxyMaterialParameterInfo<FLinearColor> BaseColorFactor;
 
-	static const FGLTFProxyMaterialTextureParameterInfo Emissive;
-	static const TGLTFProxyMaterialParameterInfo<FLinearColor> EmissiveFactor;
-	static const TGLTFProxyMaterialParameterInfo<float> EmissiveStrength;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo Emissive;
+	static UE_API const TGLTFProxyMaterialParameterInfo<FLinearColor> EmissiveFactor;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> EmissiveStrength;
 
-	static const FGLTFProxyMaterialTextureParameterInfo MetallicRoughness;
-	static const TGLTFProxyMaterialParameterInfo<float> MetallicFactor;
-	static const TGLTFProxyMaterialParameterInfo<float> RoughnessFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo MetallicRoughness;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> MetallicFactor;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> RoughnessFactor;
 
-	static const FGLTFProxyMaterialTextureParameterInfo Normal;
-	static const TGLTFProxyMaterialParameterInfo<float> NormalScale;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo Normal;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> NormalScale;
 
-	static const FGLTFProxyMaterialTextureParameterInfo Occlusion;
-	static const TGLTFProxyMaterialParameterInfo<float> OcclusionStrength;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo Occlusion;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> OcclusionStrength;
 
-	static const FGLTFProxyMaterialTextureParameterInfo ClearCoat;
-	static const TGLTFProxyMaterialParameterInfo<float> ClearCoatFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo ClearCoat;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> ClearCoatFactor;
 
-	static const FGLTFProxyMaterialTextureParameterInfo ClearCoatRoughness;
-	static const TGLTFProxyMaterialParameterInfo<float> ClearCoatRoughnessFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo ClearCoatRoughness;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> ClearCoatRoughnessFactor;
 
-	static const FGLTFProxyMaterialTextureParameterInfo ClearCoatNormal;
-	static const TGLTFProxyMaterialParameterInfo<float> ClearCoatNormalScale;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo ClearCoatNormal;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> ClearCoatNormalScale;
 	
-	static const TGLTFProxyMaterialParameterInfo<float> SpecularFactor;
-	static const FGLTFProxyMaterialTextureParameterInfo SpecularTexture; //Only using Alpha Channel
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> SpecularFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo SpecularTexture; //Only using Alpha Channel
 
-	static const TGLTFProxyMaterialParameterInfo<float> IOR;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> IOR;
 
-	static const TGLTFProxyMaterialParameterInfo<FLinearColor> SheenColorFactor;
-	static const FGLTFProxyMaterialTextureParameterInfo        SheenColorTexture; //RGB
-	static const TGLTFProxyMaterialParameterInfo<float>        SheenRoughnessFactor;
-	static const FGLTFProxyMaterialTextureParameterInfo        SheenRoughnessTexture; //A
+	static UE_API const TGLTFProxyMaterialParameterInfo<FLinearColor> SheenColorFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo        SheenColorTexture; //RGB
+	static UE_API const TGLTFProxyMaterialParameterInfo<float>        SheenRoughnessFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo        SheenRoughnessTexture; //A
 
-	static const TGLTFProxyMaterialParameterInfo<float> TransmissionFactor;
-	static const FGLTFProxyMaterialTextureParameterInfo TransmissionTexture; //Only using Red Channel
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> TransmissionFactor;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo TransmissionTexture; //Only using Red Channel
 
-	static const TGLTFProxyMaterialParameterInfo<float> IridescenceFactor;
-	static const TGLTFProxyMaterialParameterInfo<float> IridescenceIOR;
-	static const FGLTFProxyMaterialTextureParameterInfo IridescenceTexture;
-	static const TGLTFProxyMaterialParameterInfo<float> IridescenceThicknessMinimum;
-	static const TGLTFProxyMaterialParameterInfo<float> IridescenceThicknessMaximum;
-	static const FGLTFProxyMaterialTextureParameterInfo IridescenceThicknessTexture;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> IridescenceFactor;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> IridescenceIOR;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo IridescenceTexture;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> IridescenceThicknessMinimum;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> IridescenceThicknessMaximum;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo IridescenceThicknessTexture;
 
-	static const TGLTFProxyMaterialParameterInfo<float> AnisotropyStrength;
-	static const TGLTFProxyMaterialParameterInfo<float> AnisotropyRotation;
-	static const FGLTFProxyMaterialTextureParameterInfo AnisotropyTexture;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> AnisotropyStrength;
+	static UE_API const TGLTFProxyMaterialParameterInfo<float> AnisotropyRotation;
+	static UE_API const FGLTFProxyMaterialTextureParameterInfo AnisotropyTexture;
 };
+
+#undef UE_API

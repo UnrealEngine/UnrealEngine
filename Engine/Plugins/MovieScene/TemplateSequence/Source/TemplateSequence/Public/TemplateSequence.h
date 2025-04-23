@@ -5,54 +5,56 @@
 #include "MovieSceneSequence.h"
 #include "TemplateSequence.generated.h"
 
+#define UE_API TEMPLATESEQUENCE_API
+
 class MovieSceneTrack;
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateSequence, Log, All);
 
 /*
  * Movie scene animation that can be instanced multiple times inside a level sequence.
  */
-UCLASS(BlueprintType)
-class TEMPLATESEQUENCE_API UTemplateSequence : public UMovieSceneSequence
+UCLASS(MinimalAPI, BlueprintType)
+class UTemplateSequence : public UMovieSceneSequence
 {
 public:
 	GENERATED_BODY()
 
-	UTemplateSequence(const FObjectInitializer& ObjectInitializer);
+	UE_API UTemplateSequence(const FObjectInitializer& ObjectInitializer);
 
-	void Initialize();
+	UE_API void Initialize();
 
 	/** Gets the object binding that corresponds to the root spawnable that serves as the template. */
-	FGuid GetRootObjectBindingID() const;
+	UE_API FGuid GetRootObjectBindingID() const;
 
 	/** Gets the root spawnable object template. */
-	const UObject* GetRootObjectSpawnableTemplate() const;
+	UE_API const UObject* GetRootObjectSpawnableTemplate() const;
 
 	//~ UMovieSceneSequence interface
-	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override;
-	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override;
-	virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
-	virtual UMovieScene* GetMovieScene() const override;
-	virtual UObject* GetParentObject(UObject* Object) const override;
-	virtual void UnbindPossessableObjects(const FGuid& ObjectId) override;
-	virtual void UnbindObjects(const FGuid& ObjectId, const TArray<UObject*>& InObjects, UObject* Context) override;
-	virtual void UnbindInvalidObjects(const FGuid& ObjectId, UObject* Context) override;
+	UE_API virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override;
+	UE_API virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override;
+	UE_API virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
+	UE_API virtual UMovieScene* GetMovieScene() const override;
+	UE_API virtual UObject* GetParentObject(UObject* Object) const override;
+	UE_API virtual void UnbindPossessableObjects(const FGuid& ObjectId) override;
+	UE_API virtual void UnbindObjects(const FGuid& ObjectId, const TArray<UObject*>& InObjects, UObject* Context) override;
+	UE_API virtual void UnbindInvalidObjects(const FGuid& ObjectId, UObject* Context) override;
 
-	virtual FGuid CreatePossessable(UObject* ObjectToPossess) override;
-	virtual bool AllowsSpawnableObjects() const override;
+	UE_API virtual FGuid CreatePossessable(UObject* ObjectToPossess) override;
+	UE_API virtual bool AllowsSpawnableObjects() const override;
 
-	virtual UObject* MakeSpawnableTemplateFromInstance(UObject& InSourceObject, FName ObjectName) override;
+	UE_API virtual UObject* MakeSpawnableTemplateFromInstance(UObject& InSourceObject, FName ObjectName) override;
 
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDisplayName() const override;
+	UE_API virtual FText GetDisplayName() const override;
 
-	virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const override;
-	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+	UE_API virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const override;
+	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 protected:
-	virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const;
+	UE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const;
 #endif
 
 private:
@@ -70,3 +72,5 @@ public:
 	UPROPERTY()
 	TMap<FGuid, FName> BoundActorComponents;
 };
+
+#undef UE_API

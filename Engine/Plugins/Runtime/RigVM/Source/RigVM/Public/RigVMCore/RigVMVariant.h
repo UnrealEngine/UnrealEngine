@@ -12,7 +12,7 @@ extern RIGVM_API TAutoConsoleVariable<bool> CVarRigVMEnableVariants;
 
 // User applied tag
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMTag
+struct FRigVMTag
 {
 	GENERATED_BODY()
 
@@ -108,7 +108,7 @@ struct RIGVM_API FRigVMTag
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMVariant
+struct FRigVMVariant
 {
 	GENERATED_BODY()
 
@@ -156,7 +156,7 @@ struct RIGVM_API FRigVMVariant
 // This struct should not be serialized.
 // It is generated on demand.
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMVariantRef
+struct FRigVMVariantRef
 {
 	GENERATED_BODY()
 	

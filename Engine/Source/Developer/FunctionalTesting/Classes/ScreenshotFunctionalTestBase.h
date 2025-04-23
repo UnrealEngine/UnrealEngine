@@ -10,6 +10,8 @@
 
 #include "ScreenshotFunctionalTestBase.generated.h"
 
+#define UE_API FUNCTIONALTESTING_API
+
 DEFINE_LOG_CATEGORY_STATIC(LogScreenshotFunctionalTest, Log, Log)
 
 class FAutomationTestScreenshotEnvSetup;
@@ -17,54 +19,54 @@ class FAutomationTestScreenshotEnvSetup;
 /**
 * Base class for screenshot functional test
 */
-UCLASS(Blueprintable, abstract)
-class FUNCTIONALTESTING_API AScreenshotFunctionalTestBase : public AFunctionalTest
+UCLASS(MinimalAPI, Blueprintable, abstract)
+class AScreenshotFunctionalTestBase : public AFunctionalTest
 {
 	GENERATED_BODY()
 
 public:
-	AScreenshotFunctionalTestBase(const FObjectInitializer& ObjectInitializer);
+	UE_API AScreenshotFunctionalTestBase(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	virtual void FinishTest(EFunctionalTestResult TestResult, const FString& Message) override;
+	UE_API virtual void FinishTest(EFunctionalTestResult TestResult, const FString& Message) override;
 
 protected:
 	// Set player view target to screenshot camera and call PrepareForScreenshot
-	virtual void PrepareTest() override;
+	UE_API virtual void PrepareTest() override;
 
 	// Handle screenshot delay
-	virtual bool IsReady_Implementation() override;
+	UE_API virtual bool IsReady_Implementation() override;
 
 	// Register OnScreenshotTakenAndCompared and call RequestScreenshot
-	virtual void StartTest() override;
+	UE_API virtual void StartTest() override;
 
 	// Call RestoreViewport and finish this test
-	virtual void OnScreenshotTakenAndCompared();
+	UE_API virtual void OnScreenshotTakenAndCompared();
 
 	// Resize viewport to screenshot size (if possible) and set up screenshot environment (disable AA, etc.)
-	void PrepareForScreenshot();
+	UE_API void PrepareForScreenshot();
 
 	// Doesn't actually request in base class. It simply register OnScreenshotCaptured
-	virtual void RequestScreenshot();
+	UE_API virtual void RequestScreenshot();
 
 	// Pass screenshot pixels and meta data to FAutomationTestFramework. Register
 	// OnComparisonComplete which will be called the automation test system when
 	// screenshot comparison is complete
-	virtual void OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData);
+	UE_API virtual void OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData);
 
 	// Do some logging and trigger OnScreenshotTakenAndCompared
-	void OnComparisonComplete(const FAutomationScreenshotCompareResults& CompareResults);
+	UE_API void OnComparisonComplete(const FAutomationScreenshotCompareResults& CompareResults);
 
 	// Restore viewport size and original environment settings
-	void RestoreViewSettings();
+	UE_API void RestoreViewSettings();
 
-	virtual void OnTimeout() override;
+	UE_API virtual void OnTimeout() override;
 
 protected:
 
@@ -88,3 +90,5 @@ private:
 	bool bNeedsViewportRestore;
 	bool bScreenshotCompleted;
 };
+
+#undef UE_API

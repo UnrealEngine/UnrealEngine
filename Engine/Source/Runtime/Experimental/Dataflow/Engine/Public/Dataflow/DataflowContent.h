@@ -8,6 +8,8 @@
 #include "GameFramework/Actor.h"
 #include "DataflowContent.generated.h"
 
+#define UE_API DATAFLOWENGINE_API
+
 
 class FDataflowEditorToolkit;
 class USkeletalMesh;
@@ -34,14 +36,14 @@ class UDataflowContentOwner : public UInterface
 /** 
  * Dataflow interface for any content owner
  */
-class DATAFLOWENGINE_API IDataflowContentOwner
+class IDataflowContentOwner
 {
 public:
 
 	GENERATED_BODY()
 
 	/** Function to build the dataflow content */
-	TObjectPtr<UDataflowBaseContent> BuildDataflowContent();
+	UE_API TObjectPtr<UDataflowBaseContent> BuildDataflowContent();
 
 	/** Notification when owner changed */
 	DECLARE_MULTICAST_DELEGATE(FOnContentOwnerChanged);
@@ -70,53 +72,53 @@ protected :
 /** 
  * Dataflow content owning dataflow asset that that will be used to evaluate the graph
  */
-UCLASS()
-class DATAFLOWENGINE_API UDataflowBaseContent : public UDataflowContextObject
+UCLASS(MinimalAPI)
+class UDataflowBaseContent : public UDataflowContextObject
 {
 	GENERATED_BODY()
 
 public:
-	UDataflowBaseContent();
-	~UDataflowBaseContent();
+	UE_API UDataflowBaseContent();
+	UE_API ~UDataflowBaseContent();
 
 	/** 
 	*	Dirty - State Invalidation
 	*   Check if non-graph specific data has been changed, this usually requires a re-render 
 	*/
 	bool IsConstructionDirty() const { return bIsConstructionDirty; }
-	void SetConstructionDirty(bool InDirty);
+	UE_API void SetConstructionDirty(bool InDirty);
 	
 	bool IsSimulationDirty() const { return bIsSimulationDirty; }
-	void SetSimulationDirty(bool InDirty);
+	UE_API void SetSimulationDirty(bool InDirty);
 
 	/** 
 	*	LastModifiedTimestamp - State Invalidation 
 	*   Dataflow timestamp accessors can be used to see if the EvaluationContext has been invalidated. 
 	*/
-	void SetLastModifiedTimestamp(UE::Dataflow::FTimestamp InTimestamp, bool bMakeDirty =true);
+	UE_API void SetLastModifiedTimestamp(UE::Dataflow::FTimestamp InTimestamp, bool bMakeDirty =true);
 	const UE::Dataflow::FTimestamp& GetLastModifiedTimestamp() const { return LastModifiedTimestamp; }
 
 	/**  
 	*	Context - Dataflow Evaluation State
 	*   Dataflow context stores the evaluated state of the graph. 
 	*/
-	virtual void SetDataflowContext(const TSharedPtr<UE::Dataflow::FEngineContext>& InContext) override;
+	UE_API virtual void SetDataflowContext(const TSharedPtr<UE::Dataflow::FEngineContext>& InContext) override;
  
 	/** Rebuild the owner dependent datas  */
-	void UpdateContentDatas();
+	UE_API void UpdateContentDatas();
 
 	/** Collect reference objects for GC */
 	virtual void AddContentObjects(FReferenceCollector& Collector) {}
 
 	/** Set all the preview actor exposed properties */
-	virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const;
+	UE_API virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const;
 	
 	/** Data flow owner accessors (through the context) */
-	void SetDataflowOwner(const TObjectPtr<UObject>& InOwner);
-	TObjectPtr<UObject> GetDataflowOwner() const;
+	UE_API void SetDataflowOwner(const TObjectPtr<UObject>& InOwner);
+	UE_API TObjectPtr<UObject> GetDataflowOwner() const;
 	
 	/** Data flow asset accessors (through the context) */
-	virtual void SetDataflowAsset(const TObjectPtr<UDataflow>& InAsset) override;
+	UE_API virtual void SetDataflowAsset(const TObjectPtr<UDataflow>& InAsset) override;
 
 	/** Data flow terminal accessors */
 	void SetDataflowTerminal(const FString& InPath) { DataflowTerminal = InPath;  SetConstructionDirty(true); SetSimulationDirty(true);}
@@ -131,17 +133,17 @@ public:
 	const TSubclassOf<AActor>& GetPreviewClass() const { return PreviewClass;}
 
 	/** Content Serialization */
-	virtual void Serialize(FArchive& Ar);
+	UE_API virtual void Serialize(FArchive& Ar);
 
 	/* Context cache saving */
 	bool IsSaved() const { return bIsSaved; }
 	void SetIsSaved(bool bInSaved) { bIsSaved = bInSaved; }
 
 	//~ UObject interface
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //if WITH_EDITOR
 
 protected:
@@ -172,7 +174,7 @@ protected:
 	TSubclassOf<AActor> PreviewClass = nullptr;
 
 	/** override actor properties from BP */
-	static void OverrideActorProperty(const TObjectPtr<AActor>& PreviewActor, TObjectPtr<UObject> PropertyValue, const FName& PropertyName);
+	static UE_API void OverrideActorProperty(const TObjectPtr<AActor>& PreviewActor, TObjectPtr<UObject> PropertyValue, const FName& PropertyName);
 
 	/** override struct properties from BP */
 	template<typename StructType>
@@ -203,36 +205,36 @@ void UDataflowBaseContent::OverrideStructProperty(const TObjectPtr<AActor>& Prev
 /** 
  * Dataflow content owning dataflow and skelmesh assets that that will be used to evaluate the graph
  */
-UCLASS()
-class DATAFLOWENGINE_API  UDataflowSkeletalContent : public UDataflowBaseContent
+UCLASS(MinimalAPI)
+class  UDataflowSkeletalContent : public UDataflowBaseContent
 {
 	GENERATED_BODY()
 
 public:
-	UDataflowSkeletalContent();
+	UE_API UDataflowSkeletalContent();
 	virtual ~UDataflowSkeletalContent() override{}
 	
 #if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif //if WITH_EDITOR
 
 	/** Collect reference objects for GC */
-	virtual void AddContentObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void AddContentObjects(FReferenceCollector& Collector) override;
 
 	/** Data flow skeletal mesh accessors */
-	void SetSkeletalMesh(const TObjectPtr<USkeletalMesh>& InMesh, const bool bHideAsset = false);
+	UE_API void SetSkeletalMesh(const TObjectPtr<USkeletalMesh>& InMesh, const bool bHideAsset = false);
 	const TObjectPtr<USkeletalMesh>& GetSkeletalMesh() const { return SkeletalMesh; }
 
 	/** Data flow animation asset accessors */
-	void SetAnimationAsset(const TObjectPtr<UAnimationAsset>& InAnimation, const bool bHideAsset = false);
+	UE_API void SetAnimationAsset(const TObjectPtr<UAnimationAsset>& InAnimation, const bool bHideAsset = false);
 	const TObjectPtr<UAnimationAsset>& GetAnimationAsset() const { return AnimationAsset; }
 
 	//~ UObject interface
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	/** Set all the preview actor exposed properties */
-	virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const override;
+	UE_API virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const override;
 
 protected:
 
@@ -251,3 +253,4 @@ protected:
 	bool bHideAnimationAsset = false;
 };
 
+#undef UE_API

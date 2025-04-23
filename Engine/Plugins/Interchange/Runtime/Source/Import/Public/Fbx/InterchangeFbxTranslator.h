@@ -45,28 +45,28 @@ public:
 	bool bKeepFbxNamespace = false;
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeFbxTranslator : public UInterchangeTranslatorBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeFbxTranslator : public UInterchangeTranslatorBase
 , public IInterchangeTexturePayloadInterface
 , public IInterchangeMeshPayloadInterface
 , public IInterchangeAnimationPayloadInterface
 {
 	GENERATED_BODY()
 public:
-	UInterchangeFbxTranslator();
+	INTERCHANGEIMPORT_API UInterchangeFbxTranslator();
 
-	static void CleanUpTemporaryFolder();
+	static INTERCHANGEIMPORT_API void CleanUpTemporaryFolder();
 
 	/** Begin UInterchangeTranslatorBase API*/
-	virtual bool IsThreadSafe() const override;
-	virtual EInterchangeTranslatorType GetTranslatorType() const override;
-	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
-	virtual TArray<FString> GetSupportedFormats() const override;
-	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
-	virtual void ReleaseSource() override;
-	virtual void ImportFinish() override;
-	virtual UInterchangeTranslatorSettings* GetSettings() const override;
-	virtual void SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings) override;
+	INTERCHANGEIMPORT_API virtual bool IsThreadSafe() const override;
+	INTERCHANGEIMPORT_API virtual EInterchangeTranslatorType GetTranslatorType() const override;
+	INTERCHANGEIMPORT_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
+	INTERCHANGEIMPORT_API virtual TArray<FString> GetSupportedFormats() const override;
+	INTERCHANGEIMPORT_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
+	INTERCHANGEIMPORT_API virtual void ReleaseSource() override;
+	INTERCHANGEIMPORT_API virtual void ImportFinish() override;
+	INTERCHANGEIMPORT_API virtual UInterchangeTranslatorSettings* GetSettings() const override;
+	INTERCHANGEIMPORT_API virtual void SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings) override;
 	/** End UInterchangeTranslatorBase API*/
 
 
@@ -81,7 +81,7 @@ public:
 	 * @param PayloadKey - The key to retrieve the a particular payload contain into the specified source data.
 	 * @return a PayloadData containing the imported data. The TOptional will not be set if there is an error.
 	 */
-	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
+	INTERCHANGEIMPORT_API virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
 
 	/* IInterchangeTexturePayloadInterface End */
 
@@ -105,7 +105,7 @@ public:
 		Attributes.RegisterAttribute(UE::Interchange::FAttributeKey{ MeshPayload::Attributes::MeshGlobalTransform }, MeshGlobalTransform);
 		return GetMeshPayloadData(PayLoadKey, Attributes);
 	}
-	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
+	INTERCHANGEIMPORT_API virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
 	///* IInterchangeMeshPayloadInterface End */
 
 	//////////////////////////////////////////////////////////////////////////
@@ -116,17 +116,17 @@ public:
 		return true;
 	}
 
-	virtual TArray<UE::Interchange::FAnimationPayloadData> GetAnimationPayloadData(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries) const override;
+	INTERCHANGEIMPORT_API virtual TArray<UE::Interchange::FAnimationPayloadData> GetAnimationPayloadData(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries) const override;
 	
 	/* IInterchangeAnimationPayloadInterface End */
 private:
-	FString CreateLoadFbxFileCommand(const FString& FbxFilePath, const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, const bool bKeepFbxNamespace) const;
+	INTERCHANGEIMPORT_API FString CreateLoadFbxFileCommand(const FString& FbxFilePath, const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, const bool bKeepFbxNamespace) const;
 
-	FString CreateFetchMeshPayloadFbxCommand(const FString& FbxPayloadKey, const FTransform& MeshGlobalTransform) const;
+	INTERCHANGEIMPORT_API FString CreateFetchMeshPayloadFbxCommand(const FString& FbxPayloadKey, const FTransform& MeshGlobalTransform) const;
 
-	FString CreateFetchPayloadFbxCommand(const FString& FbxPayloadKey) const;
+	INTERCHANGEIMPORT_API FString CreateFetchPayloadFbxCommand(const FString& FbxPayloadKey) const;
 
-	FString CreateFetchAnimationBakeTransformPayloadFbxCommand(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries) const;
+	INTERCHANGEIMPORT_API FString CreateFetchAnimationBakeTransformPayloadFbxCommand(const TArray<UE::Interchange::FAnimationPayloadQuery>& PayloadQueries) const;
 	
 	//Dispatcher is mutable since it is create during the Translate operation
 	//We do not want to allocate the dispatcher and start the InterchangeWorker process

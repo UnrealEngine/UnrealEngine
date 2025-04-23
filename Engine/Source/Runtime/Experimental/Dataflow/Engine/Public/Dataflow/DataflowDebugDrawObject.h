@@ -9,10 +9,12 @@
 
 #include "DataflowDebugDrawObject.generated.h"
 
+#define UE_API DATAFLOWENGINE_API
+
 class FPrimitiveDrawInterface;
 
 /** Dataflow object debug draw parent class */
-struct DATAFLOWENGINE_API FDataflowDebugDrawBaseObject : public IDataflowDebugDrawObject
+struct FDataflowDebugDrawBaseObject : public IDataflowDebugDrawObject
 {
 	using Super = IDataflowDebugDrawObject;
 	
@@ -59,9 +61,9 @@ FORCEINLINE TRefCountPtr<ObjectType> MakeDebugDrawObject(Args&& ... args)
 }
 
 /** Dataflow hit proxy for viewport selection */
-struct DATAFLOWENGINE_API HDataflowElementHitProxy : public HHitProxy
+struct HDataflowElementHitProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY()
+	DECLARE_HIT_PROXY( UE_API )
 
 	HDataflowElementHitProxy(int32 InElementIndex, FName InElementName)
 		: HHitProxy(HPP_Foreground)
@@ -104,3 +106,4 @@ struct FDataflowProxyElement : public FDataflowBaseElement
 	}
 };
 
+#undef UE_API

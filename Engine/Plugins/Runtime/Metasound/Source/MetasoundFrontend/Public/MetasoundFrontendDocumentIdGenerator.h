@@ -5,6 +5,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/Guid.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	namespace Frontend
@@ -43,34 +45,34 @@ namespace Metasound
 		 * }
 		 *
 		 */
-		class METASOUNDFRONTEND_API FDocumentIDGenerator
+		class FDocumentIDGenerator
 		{
 		public:
-			class METASOUNDFRONTEND_API FScopeDeterminism final
+			class FScopeDeterminism final
 			{
 			public:
-				FScopeDeterminism(bool bInIsDeterministic);
-				bool GetDeterminism() const;
-				~FScopeDeterminism();
+				UE_API FScopeDeterminism(bool bInIsDeterministic);
+				UE_API bool GetDeterminism() const;
+				UE_API ~FScopeDeterminism();
 
 			private:
 				bool bOriginalValue = false;
 			};
 
-			static FDocumentIDGenerator& Get();
+			static UE_API FDocumentIDGenerator& Get();
 
-			FGuid CreateNodeID(const FMetasoundFrontendDocument& InDocument) const;
-			FGuid CreateVertexID(const FMetasoundFrontendDocument& InDocument) const;
-			FGuid CreateClassID(const FMetasoundFrontendDocument& InDocument) const;
+			UE_API FGuid CreateNodeID(const FMetasoundFrontendDocument& InDocument) const;
+			UE_API FGuid CreateVertexID(const FMetasoundFrontendDocument& InDocument) const;
+			UE_API FGuid CreateClassID(const FMetasoundFrontendDocument& InDocument) const;
 
-			FGuid CreateIDFromDocument(const FMetasoundFrontendDocument& InDocument) const;
+			UE_API FGuid CreateIDFromDocument(const FMetasoundFrontendDocument& InDocument) const;
 
 		private:
 			FDocumentIDGenerator() = default;
 
 			friend class FScopeDeterminism;
-			void SetDeterminism(bool bInIsDeterministic);
-			bool GetDeterminism() const;
+			UE_API void SetDeterminism(bool bInIsDeterministic);
+			UE_API bool GetDeterminism() const;
 
 			bool bIsDeterministic = false;
 		};
@@ -95,3 +97,5 @@ namespace Metasound
 		METASOUNDFRONTEND_API FGuid CreateLocallyUniqueId();
 	}
 }
+
+#undef UE_API

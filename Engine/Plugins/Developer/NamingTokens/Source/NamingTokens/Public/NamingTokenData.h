@@ -7,6 +7,8 @@
 
 #include "NamingTokenData.generated.h"
 
+#define UE_API NAMINGTOKENS_API
+
 class UNamingTokens;
 
 USTRUCT(BlueprintType)
@@ -30,7 +32,7 @@ struct FNamingTokenValueData
 
 /** Evaluated results from a template file string. */
 USTRUCT(BlueprintType)
-struct NAMINGTOKENS_API FNamingTokenResultData
+struct FNamingTokenResultData
 {
 	GENERATED_BODY()
 	
@@ -46,7 +48,7 @@ struct NAMINGTOKENS_API FNamingTokenResultData
 };
 
 USTRUCT(BlueprintType)
-struct NAMINGTOKENS_API FNamingTokenData
+struct FNamingTokenData
 {
 	GENERATED_BODY()
 
@@ -55,9 +57,9 @@ public:
 
 	DECLARE_DELEGATE_RetVal(FText, FTokenProcessorDelegateNative);
 
-	explicit FNamingTokenData(const FString& InTokenKey);
-	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName, const FTokenProcessorDelegateNative& InTokenProcessor);
-	FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName,
+	UE_API explicit FNamingTokenData(const FString& InTokenKey);
+	UE_API FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName, const FTokenProcessorDelegateNative& InTokenProcessor);
+	UE_API FNamingTokenData(const FString& InTokenKey, const FText& InTokenDisplayName,
 	                 const FText& InTokenDescription, const FTokenProcessorDelegateNative& InTokenProcessor);
 
 	/** The key of the token to use. This is what the text must match in order to be evaluated. Brackets are automatically added and do not need to be included. */
@@ -79,7 +81,7 @@ public:
 	/** The native delegate to execute to evaluate the function. If FunctionName is set then this is not used. */
 	FTokenProcessorDelegateNative TokenProcessorNative;
 
-	bool operator==(const FNamingTokenData& Other) const;
+	UE_API bool operator==(const FNamingTokenData& Other) const;
 
 	friend FORCEINLINE uint32 GetTypeHash(const FNamingTokenData& Item)
 	{
@@ -87,3 +89,5 @@ public:
 		return Hash;
 	}
 };
+
+#undef UE_API

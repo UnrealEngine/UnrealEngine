@@ -7,8 +7,8 @@
 #include "IOptimusNodeFunctionLibraryOwner.generated.h"
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusNodeFunctionLibraryOwner :
+UINTERFACE(MinimalAPI)
+class UOptimusNodeFunctionLibraryOwner :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -17,7 +17,7 @@ class OPTIMUSCORE_API UOptimusNodeFunctionLibraryOwner :
 /**
   * Interface that provides a mechanism to identify and work with node function library owners
   */
-class OPTIMUSCORE_API IOptimusNodeFunctionLibraryOwner
+class IOptimusNodeFunctionLibraryOwner
 {
 	GENERATED_BODY()
 

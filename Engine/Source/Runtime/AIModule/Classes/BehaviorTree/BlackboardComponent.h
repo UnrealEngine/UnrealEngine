@@ -67,7 +67,7 @@ public:
 	AIMODULE_API int32 GetNumKeys() const;
 
 	/** @return true if blackboard have valid data asset */
-	AIMODULE_API bool HasValidAsset() const;
+	bool HasValidAsset() const;
 
 	/** register observer for blackboard key */
 	AIMODULE_API FDelegateHandle RegisterObserver(FBlackboard::FKey KeyID, const UObject* NotifyOwner, FOnBlackboardChangeNotification ObserverDelegate);

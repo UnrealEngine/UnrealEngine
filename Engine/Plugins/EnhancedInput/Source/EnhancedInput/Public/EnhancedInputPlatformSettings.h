@@ -6,6 +6,8 @@
 #include "Engine/PlatformSettingsManager.h"
 #include "EnhancedInputPlatformSettings.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 class UInputMappingContext;
 
 /**
@@ -13,8 +15,8 @@ class UInputMappingContext;
  * 
  * Make a subclass of this to add some additional options for per-platform settings 
  */
-UCLASS(Abstract, Blueprintable, ClassGroup = Input, meta = (Category = "EnhancedInput"))
-class ENHANCEDINPUT_API UEnhancedInputPlatformData : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, ClassGroup = Input, meta = (Category = "EnhancedInput"))
+class UEnhancedInputPlatformData : public UObject
 {
 	GENERATED_BODY()
 
@@ -22,13 +24,13 @@ public:
 
 	//~ UObject interface
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 	//~ End UObject interface
 	
 	/** Returns a pointer to the desired redirect mapping context. If there isn't one, then this returns InContext. */
 	UFUNCTION(BlueprintCallable, Category = "EnhancedInput")
-	const UInputMappingContext* GetContextRedirect(UInputMappingContext* InContext) const;
+	UE_API const UInputMappingContext* GetContextRedirect(UInputMappingContext* InContext) const;
 
 	/** Return the map of all Context Redirects in this platform data. */
 	const TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>& GetMappingContextRedirects() const { return MappingContextRedirects; }
@@ -44,8 +46,8 @@ protected:
 };
 
 /** Settings for Enhanced Input that can be set per-platform */
-UCLASS(config = Input, defaultconfig)
-class ENHANCEDINPUT_API UEnhancedInputPlatformSettings : public UPlatformSettings
+UCLASS(MinimalAPI, config = Input, defaultconfig)
+class UEnhancedInputPlatformSettings : public UPlatformSettings
 {
 	GENERATED_BODY()
 
@@ -57,9 +59,9 @@ public:
 	}
 
 	//~ UObject interface
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject interface
 
@@ -67,10 +69,10 @@ public:
 	const TArray<TSoftClassPtr<UEnhancedInputPlatformData>>& GetInputData() const { return InputData; }
 
 	/** Populates the given map with all mapping context redirects in the current platform's InputData. */
-	void GetAllMappingContextRedirects(OUT TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>& OutRedirects);
+	UE_API void GetAllMappingContextRedirects(OUT TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>& OutRedirects);
 
 	/** Iterates each valid UEnhancedInputPlatformData that is on this platform. */
-	void ForEachInputData(TFunctionRef<void(const UEnhancedInputPlatformData&)> Predicate);
+	UE_API void ForEachInputData(TFunctionRef<void(const UEnhancedInputPlatformData&)> Predicate);
 
 	/** Returns true if this platform has specified that it should log what mapping context redirects occur */
 	bool ShouldLogMappingContextRedirects() const { return bShouldLogMappingContextRedirects; }
@@ -78,7 +80,7 @@ public:
 protected:
 
 	/** Load the input data subclasses and cache them for later use in the InputDataClasses array. */
-	void LoadInputDataClasses();
+	UE_API void LoadInputDataClasses();
 	
 	/** Input data that can be populated with Enhanced Input Platform Data blueprints */
 	UPROPERTY(config, EditAnywhere, Category = "Default")
@@ -95,3 +97,5 @@ protected:
 	UPROPERTY(Config, EditAnywhere, Category = "Default")
 	bool bShouldLogMappingContextRedirects = false;
 };
+
+#undef UE_API

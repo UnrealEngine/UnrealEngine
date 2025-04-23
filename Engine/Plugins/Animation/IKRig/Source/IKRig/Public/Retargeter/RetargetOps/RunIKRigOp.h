@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetChainMapping.h"
@@ -7,10 +7,12 @@
 
 #include "RunIKRigOp.generated.h"
 
+#define UE_API IKRIG_API
+
 #define LOCTEXT_NAMESPACE "RunIKRigOp"
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Solve IK Goal Settings"))
-struct IKRIG_API FIKRetargetRunIKRigOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetRunIKRigOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -38,9 +40,9 @@ struct IKRIG_API FIKRetargetRunIKRigOpSettings : public FIKRetargetOpSettingsBas
 	UPROPERTY(EditAnywhere, Category = Debug)
 	double GoalDrawThickness = 1.0;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 #if WITH_EDITOR
@@ -53,38 +55,38 @@ struct FRunIKRigOpGoalDebugData
 #endif
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Run IK Rig"))
-struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
+struct FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
-	virtual void Run(
+	UE_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 	
 	virtual bool CanHaveChildOps() const override { return true; };
 
-	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
+	UE_API virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
 
-	virtual FRetargetChainMapping* GetChainMapping() override;
+	UE_API virtual FRetargetChainMapping* GetChainMapping() override;
 	
-	virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
+	UE_API virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 	UPROPERTY()
 	FIKRetargetRunIKRigOpSettings Settings;
@@ -94,18 +96,18 @@ struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 	FRetargetChainMapping ChainMapping;
 
 #if WITH_EDITOR
-	virtual void DebugDraw(
+	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
-	void SaveInitialGoalTransformsIntoDebugData(const FIKRetargetProcessor& InProcessor, const TArray<FTransform>& InTargetGlobalPose);
-	void SaveCurrentGoalTransformsIntoDebugData();
+	UE_API void SaveInitialGoalTransformsIntoDebugData(const FIKRetargetProcessor& InProcessor, const TArray<FTransform>& InTargetGlobalPose);
+	UE_API void SaveCurrentGoalTransformsIntoDebugData();
 	TArray<FRunIKRigOpGoalDebugData> GoalDebugData;
-	static FCriticalSection DebugDataMutex;
+	static UE_API FCriticalSection DebugDataMutex;
 #endif
 
-	TArray<FName> GetRequiredTargetChains() const;
+	UE_API TArray<FName> GetRequiredTargetChains() const;
 	
 private:
 
@@ -114,8 +116,8 @@ private:
 };
 
 /* The blueprint/python API for editing a Run IK Rig Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetRunIKRigController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetRunIKRigController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -123,12 +125,14 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetRunIKRigOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetRunIKRigOpSettings GetSettings();
+	UE_API FIKRetargetRunIKRigOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetRunIKRigOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetRunIKRigOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetRunIKRigOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

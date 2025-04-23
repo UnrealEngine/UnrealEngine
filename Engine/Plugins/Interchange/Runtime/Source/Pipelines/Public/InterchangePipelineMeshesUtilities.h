@@ -12,6 +12,8 @@
 
 #include "InterchangePipelineMeshesUtilities.generated.h"
 
+#define UE_API INTERCHANGEPIPELINES_API
+
 class UInterchangeBaseNodeContainer;
 class UInterchangeMeshNode;
 class UInterchangeSceneNode;
@@ -185,8 +187,8 @@ struct FInterchangePipelineMeshesUtilitiesContext
 };
 
 /**/
-UCLASS(BlueprintType)
-class INTERCHANGEPIPELINES_API UInterchangePipelineMeshesUtilities : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangePipelineMeshesUtilities : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -194,165 +196,165 @@ public:
 	* Create an instance of UInterchangePipelineMeshesUtilities.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	static UInterchangePipelineMeshesUtilities* CreateInterchangePipelineMeshesUtilities(UInterchangeBaseNodeContainer* BaseNodeContainer);
+	static UE_API UInterchangePipelineMeshesUtilities* CreateInterchangePipelineMeshesUtilities(UInterchangeBaseNodeContainer* BaseNodeContainer);
 
 	/**
 	* Get the unique IDs of all mesh instances.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllMeshInstanceUids(TArray<FString>& MeshInstanceUids) const;
+	UE_API void GetAllMeshInstanceUids(TArray<FString>& MeshInstanceUids) const;
 
 	/**
 	* Iterate over all mesh instances.
 	*/
-	void IterateAllMeshInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
+	UE_API void IterateAllMeshInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all skinned mesh instances.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllSkinnedMeshInstance(TArray<FString>& MeshInstanceUids) const;
+	UE_API void GetAllSkinnedMeshInstance(TArray<FString>& MeshInstanceUids) const;
 
 	/**
 	* Iterate over all skinned mesh instances.
 	*/
-	void IterateAllSkinnedMeshInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
+	UE_API void IterateAllSkinnedMeshInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all static mesh instances.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllStaticMeshInstance(TArray<FString>& MeshInstanceUids) const;
+	UE_API void GetAllStaticMeshInstance(TArray<FString>& MeshInstanceUids) const;
 
 	/**
 	* Iterate over all static mesh instances.
 	*/
-	void IterateAllStaticMeshInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
+	UE_API void IterateAllStaticMeshInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all geometry cache instances.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllGeometryCacheInstance(TArray<FString>& MeshInstanceUids) const;
+	UE_API void GetAllGeometryCacheInstance(TArray<FString>& MeshInstanceUids) const;
 
 	/**
 	* Iterate over all geometry cache instances.
 	*/
-	void IterateAllGeometryCacheInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
+	UE_API void IterateAllGeometryCacheInstance(TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all mesh geometry.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllMeshGeometry(TArray<FString>& MeshGeometryUids) const;
+	UE_API void GetAllMeshGeometry(TArray<FString>& MeshGeometryUids) const;
 		
 	/**
 	* Iterate over all mesh geometry.
 	*/
-	void IterateAllMeshGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
+	UE_API void IterateAllMeshGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all skinned mesh geometry.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllSkinnedMeshGeometry(TArray<FString>& MeshGeometryUids) const;
+	UE_API void GetAllSkinnedMeshGeometry(TArray<FString>& MeshGeometryUids) const;
 
 	/**
 	* Iterate over all skinned mesh geometry.
 	*/
-	void IterateAllSkinnedMeshGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
+	UE_API void IterateAllSkinnedMeshGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all static mesh geometry.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllStaticMeshGeometry(TArray<FString>& MeshGeometryUids) const;
+	UE_API void GetAllStaticMeshGeometry(TArray<FString>& MeshGeometryUids) const;
 
 	/**
 	* Iterate over all static mesh geometry.
 	*/
-	void IterateAllStaticMeshGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
+	UE_API void IterateAllStaticMeshGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all geometry cache geometry.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllGeometryCacheGeometry(TArray<FString>& MeshGeometryUids) const;
+	UE_API void GetAllGeometryCacheGeometry(TArray<FString>& MeshGeometryUids) const;
 
 	/**
 	* Iterate over all geometry cache geometry.
 	*/
-	void IterateAllGeometryCacheGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
+	UE_API void IterateAllGeometryCacheGeometry(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
 
 	/**
 	* Get the unique IDs of all non-instanced mesh geometry.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllMeshGeometryNotInstanced(TArray<FString>& MeshGeometryUids) const;
+	UE_API void GetAllMeshGeometryNotInstanced(TArray<FString>& MeshGeometryUids) const;
 
 	/**
 	* Iterate over all non-instanced mesh geometry.
 	*/
-	void IterateAllMeshGeometryNotIntanced(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
+	UE_API void IterateAllMeshGeometryNotIntanced(TFunctionRef<void(const FInterchangeMeshGeometry&)> IterationLambda) const;
 
 	/**
 	* Return true if there is an existing FInterchangeMeshInstance that matches the MeshInstanceUid key.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	bool IsValidMeshInstanceUid(const FString& MeshInstanceUid) const;
+	UE_API bool IsValidMeshInstanceUid(const FString& MeshInstanceUid) const;
 
 	/**
 	* Get the instanced mesh from the unique ID.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	const FInterchangeMeshInstance& GetMeshInstanceByUid(const FString& MeshInstanceUid) const;
+	UE_API const FInterchangeMeshInstance& GetMeshInstanceByUid(const FString& MeshInstanceUid) const;
 
 	/**
 	* Return true if there is an existing FInterchangeMeshGeometry that matches the MeshInstanceUid key.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	bool IsValidMeshGeometryUid(const FString& MeshGeometryUid) const;
+	UE_API bool IsValidMeshGeometryUid(const FString& MeshGeometryUid) const;
 
 	/**
 	* Get the geometry mesh from the unique ID.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	const FInterchangeMeshGeometry& GetMeshGeometryByUid(const FString& MeshGeometryUid) const;
+	UE_API const FInterchangeMeshGeometry& GetMeshGeometryByUid(const FString& MeshGeometryUid) const;
 
 	/**
 	* Get all instanced mesh UIDs that use the mesh geometry unique ID.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	void GetAllMeshInstanceUidsUsingMeshGeometryUid(const FString& MeshGeometryUid, TArray<FString>& MeshInstanceUids) const;
+	UE_API void GetAllMeshInstanceUidsUsingMeshGeometryUid(const FString& MeshGeometryUid, TArray<FString>& MeshInstanceUids) const;
 
 	/**
 	* Iterate over all instanced mesh UIDs that use the mesh geometry unique ID.
 	*/
-	void IterateAllMeshInstanceUsingMeshGeometry(const FString& MeshGeometryUid, TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
+	UE_API void IterateAllMeshInstanceUsingMeshGeometry(const FString& MeshGeometryUid, TFunctionRef<void(const FInterchangeMeshInstance&)> IterationLambda) const;
 
 	/**
 	* Return a list of skinned FInterchangeMeshInstance UIDs that can be combined together.
 	* We cannot create a skinned mesh that has multiple skeleton root nodes. This function returns a combined MeshInstance per skeleton roots.
 	*/
-	void GetCombinedSkinnedMeshInstances(TMap<FString, TArray<FString>>& OutMeshInstanceUidsPerSkeletonRootUid) const;
+	UE_API void GetCombinedSkinnedMeshInstances(TMap<FString, TArray<FString>>& OutMeshInstanceUidsPerSkeletonRootUid) const;
 	
 	/**
 	* Return the skeleton root node UID. This is the UID for a UInterchangeSceneNode that has a "Joint" specialized type.
 	* Return an empty string if the MeshInstanceUid parameter points to nothing.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	FString GetMeshInstanceSkeletonRootUid(const FString& MeshInstanceUid) const;
+	UE_API FString GetMeshInstanceSkeletonRootUid(const FString& MeshInstanceUid) const;
 
-	FString GetMeshInstanceSkeletonRootUid(const FInterchangeMeshInstance& MeshInstance) const;
+	UE_API FString GetMeshInstanceSkeletonRootUid(const FInterchangeMeshInstance& MeshInstance) const;
 
 	/**
 	* Return the skeleton root node UID. This is the UID for a UInterchangeSceneNode that has a "Joint" specialized type.
 	* Return an empty string if the MeshGeometryUid parameter points to nothing.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	FString GetMeshGeometrySkeletonRootUid(const FString& MeshGeometryUid) const;
+	UE_API FString GetMeshGeometrySkeletonRootUid(const FString& MeshGeometryUid) const;
 
-	FString GetMeshGeometrySkeletonRootUid(const FInterchangeMeshGeometry& MeshGeometry) const;
+	UE_API FString GetMeshGeometrySkeletonRootUid(const FInterchangeMeshGeometry& MeshGeometry) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
 	void SetContext(const FInterchangePipelineMeshesUtilitiesContext& Context) const
@@ -507,3 +509,5 @@ namespace UE::Interchange::MeshesUtilities
 		}
 	}
 }
+
+#undef UE_API

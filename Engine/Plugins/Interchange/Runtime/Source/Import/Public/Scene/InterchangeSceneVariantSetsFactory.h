@@ -11,11 +11,13 @@
 
 #include "InterchangeSceneVariantSetsFactory.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class ULevelVariantSets;
 class UVariantObjectBinding;
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeSceneVariantSetsFactory : public UInterchangeFactoryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSceneVariantSetsFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 public:
@@ -23,10 +25,10 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual UClass* GetFactoryClass() const override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
 	
-	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
@@ -37,3 +39,4 @@ private:
 };
 
 
+#undef UE_API

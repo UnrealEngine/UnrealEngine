@@ -4,9 +4,13 @@
 
 #include "Json/GLTFJsonValue.h"
 
-struct GLTFEXPORTER_API IGLTFJsonObject : IGLTFJsonValue
+#define UE_API GLTFEXPORTER_API
+
+struct IGLTFJsonObject : IGLTFJsonValue
 {
-	virtual void WriteValue(IGLTFJsonWriter& Writer) const override final;
+	UE_API virtual void WriteValue(IGLTFJsonWriter& Writer) const override final;
 
 	virtual void WriteObject(IGLTFJsonWriter& Writer) const = 0;
 };
+
+#undef UE_API

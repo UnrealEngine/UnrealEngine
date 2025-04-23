@@ -12,8 +12,8 @@ class UOptimusComponentSourceBinding;
 class UOptimusNodePin;
 struct FOptimusPinTraversalContext;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusNodeSubGraphReferencer :
+UINTERFACE(MinimalAPI)
+class UOptimusNodeSubGraphReferencer :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -22,7 +22,7 @@ class OPTIMUSCORE_API UOptimusNodeSubGraphReferencer :
 /**
 * Interface that provides a mechanism to get a node graph to display
 */
-class OPTIMUSCORE_API IOptimusNodeSubGraphReferencer
+class IOptimusNodeSubGraphReferencer
 {
 	GENERATED_BODY()
 

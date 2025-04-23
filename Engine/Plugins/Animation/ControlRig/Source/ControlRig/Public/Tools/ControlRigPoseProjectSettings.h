@@ -8,18 +8,20 @@
 #include "Engine/EngineTypes.h"
 #include "ControlRigPoseProjectSettings.generated.h"
 
+#define UE_API CONTROLRIG_API
 
-UCLASS(config = EditorPerProjectUserSettings)
-class CONTROLRIG_API UControlRigPoseProjectSettings : public UObject
+
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UControlRigPoseProjectSettings : public UObject
 {
 
 public:
 	GENERATED_BODY()
 
-	UControlRigPoseProjectSettings();
+	UE_API UControlRigPoseProjectSettings();
 
 	/** The pose asset path  */
-	TArray<FString> GetAssetPaths() const;
+	UE_API TArray<FString> GetAssetPaths() const;
 
 	/** The root of the directory in which to save poses */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Control Rig Poses", meta = (ContentDir))
@@ -33,3 +35,5 @@ public:
 	bool bFilterSelectionSets;
 	*/
 };
+
+#undef UE_API

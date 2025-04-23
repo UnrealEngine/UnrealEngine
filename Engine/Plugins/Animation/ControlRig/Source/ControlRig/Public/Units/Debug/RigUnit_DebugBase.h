@@ -7,7 +7,7 @@
 #include "RigUnit_DebugBase.generated.h"
 
 USTRUCT(meta=(Abstract, Category="Debug", NodeColor = "0.83077 0.846873 0.049707"))
-struct CONTROLRIG_API FRigUnit_DebugBase : public FRigUnit
+struct FRigUnit_DebugBase : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -16,7 +16,7 @@ struct CONTROLRIG_API FRigUnit_DebugBase : public FRigUnit
 };
 
 USTRUCT(meta=(Abstract, Category="Debug", NodeColor = "0.83077 0.846873 0.049707"))
-struct CONTROLRIG_API FRigUnit_DebugBaseMutable : public FRigUnitMutable
+struct FRigUnit_DebugBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 

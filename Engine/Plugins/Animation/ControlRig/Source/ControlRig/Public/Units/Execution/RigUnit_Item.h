@@ -6,14 +6,16 @@
 #include "ControlRigDefines.h" 
 #include "RigUnit_Item.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta = (Abstract, NodeColor = "0.7 0.05 0.5", Category = "Items"))
-struct CONTROLRIG_API FRigUnit_ItemBase : public FRigUnit
+struct FRigUnit_ItemBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta = (Abstract, NodeColor = "0.7 0.05 0.5", Category = "Items"))
-struct CONTROLRIG_API FRigUnit_ItemBaseMutable : public FRigUnitMutable
+struct FRigUnit_ItemBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -22,7 +24,7 @@ struct CONTROLRIG_API FRigUnit_ItemBaseMutable : public FRigUnitMutable
  * Returns true or false if a given item exists
  */
 USTRUCT(meta=(DisplayName="Item Exists", Keywords=""))
-struct CONTROLRIG_API FRigUnit_ItemExists : public FRigUnit_ItemBase
+struct FRigUnit_ItemExists : public FRigUnit_ItemBase
 {
 	GENERATED_BODY()
 
@@ -34,7 +36,7 @@ struct CONTROLRIG_API FRigUnit_ItemExists : public FRigUnit_ItemBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Item;
@@ -51,7 +53,7 @@ struct CONTROLRIG_API FRigUnit_ItemExists : public FRigUnit_ItemBase
  * Replaces the text within the name of the item
  */
 USTRUCT(meta=(DisplayName="Item Replace", Keywords="Replace,Name"))
-struct CONTROLRIG_API FRigUnit_ItemReplace : public FRigUnit_ItemBase
+struct FRigUnit_ItemReplace : public FRigUnit_ItemBase
 {
 	GENERATED_BODY()
 
@@ -62,7 +64,7 @@ struct CONTROLRIG_API FRigUnit_ItemReplace : public FRigUnit_ItemBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigElementKey Item;
@@ -81,7 +83,7 @@ struct CONTROLRIG_API FRigUnit_ItemReplace : public FRigUnit_ItemBase
 * Returns true if the two items are equal
 */
 USTRUCT(meta=(DisplayName="Item Equals", Keywords="", Deprecated="5.1"))
-struct CONTROLRIG_API FRigUnit_ItemEquals : public FRigUnit_ItemBase
+struct FRigUnit_ItemEquals : public FRigUnit_ItemBase
 {
 	GENERATED_BODY()
 
@@ -92,7 +94,7 @@ struct CONTROLRIG_API FRigUnit_ItemEquals : public FRigUnit_ItemBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey A;
@@ -104,14 +106,14 @@ struct CONTROLRIG_API FRigUnit_ItemEquals : public FRigUnit_ItemBase
 	bool Result;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
 * Returns true if the two items are not equal
 */
 USTRUCT(meta=(DisplayName="Item Not Equals", Keywords="", Deprecated="5.1"))
-struct CONTROLRIG_API FRigUnit_ItemNotEquals : public FRigUnit_ItemBase
+struct FRigUnit_ItemNotEquals : public FRigUnit_ItemBase
 {
 	GENERATED_BODY()
 
@@ -122,7 +124,7 @@ struct CONTROLRIG_API FRigUnit_ItemNotEquals : public FRigUnit_ItemBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey A;
@@ -134,14 +136,14 @@ struct CONTROLRIG_API FRigUnit_ItemNotEquals : public FRigUnit_ItemBase
 	bool Result;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
 * Returns true if the two items' types are equal
 */
 USTRUCT(meta=(DisplayName="Item Type Equals", Keywords=""))
-struct CONTROLRIG_API FRigUnit_ItemTypeEquals : public FRigUnit_ItemBase
+struct FRigUnit_ItemTypeEquals : public FRigUnit_ItemBase
 {
 	GENERATED_BODY()
 
@@ -152,7 +154,7 @@ struct CONTROLRIG_API FRigUnit_ItemTypeEquals : public FRigUnit_ItemBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey A;
@@ -168,7 +170,7 @@ struct CONTROLRIG_API FRigUnit_ItemTypeEquals : public FRigUnit_ItemBase
 * Returns true if the two items's types are not equal
 */
 USTRUCT(meta=(DisplayName="Item Type Not Equals", Keywords=""))
-struct CONTROLRIG_API FRigUnit_ItemTypeNotEquals : public FRigUnit_ItemBase
+struct FRigUnit_ItemTypeNotEquals : public FRigUnit_ItemBase
 {
 	GENERATED_BODY()
 
@@ -179,7 +181,7 @@ struct CONTROLRIG_API FRigUnit_ItemTypeNotEquals : public FRigUnit_ItemBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey A;
@@ -195,7 +197,7 @@ struct CONTROLRIG_API FRigUnit_ItemTypeNotEquals : public FRigUnit_ItemBase
  * Casts the provided item key to its name
  */
 USTRUCT(meta=(DisplayName="To Name", Keywords="", TemplateName="Cast", ExecuteContext="FRigVMExecuteContext"))
-struct CONTROLRIG_API FRigUnit_ItemToName : public FRigUnit_ItemBase
+struct FRigUnit_ItemToName : public FRigUnit_ItemBase
 {
 	GENERATED_BODY()
 
@@ -206,7 +208,7 @@ struct CONTROLRIG_API FRigUnit_ItemToName : public FRigUnit_ItemBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Value;
@@ -214,3 +216,5 @@ struct CONTROLRIG_API FRigUnit_ItemToName : public FRigUnit_ItemBase
 	UPROPERTY(meta = (Output))
 	FName Result;
 };
+
+#undef UE_API

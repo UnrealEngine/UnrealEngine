@@ -5,14 +5,16 @@
 #include "CoreMinimal.h"
 #include "RigVMTemplate.h"
 
+#define UE_API RIGVM_API
+
 struct FRigVMStruct;
 
 /** Structure used to upgrade to a new implementation of a node */
-struct RIGVM_API FRigVMStructUpgradeInfo
+struct FRigVMStructUpgradeInfo
 {
 public:
 	
-	FRigVMStructUpgradeInfo();
+	UE_API FRigVMStructUpgradeInfo();
 
 	template<typename Old, typename New>
 	FRigVMStructUpgradeInfo(const Old& InOld, const New& InNew)
@@ -32,10 +34,10 @@ public:
 		NewDispatchFunction = InNewDispatchFunction;
 	}
 
-	static FRigVMStructUpgradeInfo MakeFromStructToFactory(UScriptStruct* InRigVMStruct, UScriptStruct* InFactoryStruct);
+	static UE_API FRigVMStructUpgradeInfo MakeFromStructToFactory(UScriptStruct* InRigVMStruct, UScriptStruct* InFactoryStruct);
 
 	// returns true if this upgrade info can be applied
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	// returns the old struct trying to be upgraded
 	UScriptStruct* GetOldStruct() const { return OldStruct; }
@@ -47,25 +49,25 @@ public:
 	const TMap<FName, FString>& GetDefaultValues() const { return DefaultValues; }
 
 	// returns the default value for a given pin
-	const FString& GetDefaultValueForPin(const FName& InPinName) const;
+	UE_API const FString& GetDefaultValueForPin(const FName& InPinName) const;
 
 	// sets the default value for a given pin
-	void SetDefaultValueForPin(const FName& InPinName, const FString& InDefaultValue);
+	UE_API void SetDefaultValueForPin(const FName& InPinName, const FString& InDefaultValue);
 
 	// adds a pin to be remapped
-	void AddRemappedPin(const FString& InOldPinPath, const FString& InNewPinPath, bool bAsInput = true, bool bAsOutput = true);
+	UE_API void AddRemappedPin(const FString& InOldPinPath, const FString& InNewPinPath, bool bAsInput = true, bool bAsOutput = true);
 
 	// remaps a pin path based on our internals
-	FString RemapPin(const FString& InPinPath, bool bIsInput, bool bContainsNodeName) const;
+	UE_API FString RemapPin(const FString& InPinPath, bool bIsInput, bool bContainsNodeName) const;
 
 	// adds a new aggregate pin
-	FString AddAggregatePin(FString InPinName = FString());
+	UE_API FString AddAggregatePin(FString InPinName = FString());
 
 	// returns the aggregate pins to add
 	const TArray<FString>& GetAggregatePins() const { return AggregatePins; }
 
 	// returns a type map representing the struct members
-	static FRigVMTemplateTypeMap GetTypeMapFromStruct(UScriptStruct* InScriptStruct);
+	static UE_API FRigVMTemplateTypeMap GetTypeMapFromStruct(UScriptStruct* InScriptStruct);
 
 private:
 	
@@ -100,7 +102,9 @@ private:
 	TArray<FString> AggregatePins;
 
 	// sets the default values from the new struct.
-	void SetDefaultValues(const FRigVMStruct* InNewStructMemory);
+	UE_API void SetDefaultValues(const FRigVMStruct* InNewStructMemory);
 
 	friend class URigVMController;
 };
+
+#undef UE_API

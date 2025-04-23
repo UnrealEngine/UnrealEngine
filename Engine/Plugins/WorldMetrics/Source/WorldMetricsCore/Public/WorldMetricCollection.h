@@ -29,7 +29,7 @@ struct FWorldMetricCollection
 	GENERATED_BODY()
 
 public:
-	WORLDMETRICSCORE_API FWorldMetricCollection() = default;
+	FWorldMetricCollection() = default;
 	WORLDMETRICSCORE_API ~FWorldMetricCollection();
 
 	[[nodiscard]] const UWorldMetricInterface* operator[](int32 Index) const

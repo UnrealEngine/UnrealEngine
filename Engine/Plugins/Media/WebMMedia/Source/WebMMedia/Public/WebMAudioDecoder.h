@@ -6,22 +6,24 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API WEBMMEDIA_API
+
 class IWebMSamplesSink;
 class FWebMMediaAudioSample;
 class FWebMMediaAudioSamplePool;
 struct FWebMFrame;
 struct OpusDecoder;
 
-class WEBMMEDIA_API FWebMAudioDecoder
+class FWebMAudioDecoder
 {
 public:
-	FWebMAudioDecoder(IWebMSamplesSink& InSamples);
-	~FWebMAudioDecoder();
+	UE_API FWebMAudioDecoder(IWebMSamplesSink& InSamples);
+	UE_API ~FWebMAudioDecoder();
 
 public:
-	bool Initialize(const char* InCodec, int32 InSampleRate, int32 InChannels, const uint8* CodecPrivateData, size_t CodecPrivateDataSize);
-	void DecodeAudioFramesAsync(const TArray<TSharedPtr<FWebMFrame>>& AudioFrames);
-	bool IsBusy() const;
+	UE_API bool Initialize(const char* InCodec, int32 InSampleRate, int32 InChannels, const uint8* CodecPrivateData, size_t CodecPrivateDataSize);
+	UE_API void DecodeAudioFramesAsync(const TArray<TSharedPtr<FWebMFrame>>& AudioFrames);
+	UE_API bool IsBusy() const;
 
 private:
 	enum ESupportedCodecs
@@ -48,3 +50,5 @@ private:
 	int32 DecodeOpus(const TSharedPtr<FWebMFrame>& AudioFrame);
 	int32 DecodeVorbis(const TSharedPtr<FWebMFrame>& AudioFrame);
 };
+
+#undef UE_API

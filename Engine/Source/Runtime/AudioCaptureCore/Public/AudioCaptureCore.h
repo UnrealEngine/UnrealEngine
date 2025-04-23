@@ -12,6 +12,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API AUDIOCAPTURECORE_API
+
 namespace Audio
 {
 	// Various hardware-accelerated features that an input device can have.
@@ -23,61 +25,61 @@ namespace Audio
 	};
 
 	// Class which handles audio capture internally, implemented with a back-end per platform
-	class AUDIOCAPTURECORE_API FAudioCapture
+	class FAudioCapture
 	{
 	public:
 
-		FAudioCapture();
-		~FAudioCapture();
+		UE_API FAudioCapture();
+		UE_API ~FAudioCapture();
 
 		// Returns the total amount of audio devices.
-		int32 GetCaptureDevicesAvailable(TArray<FCaptureDeviceInfo>& OutDevices);
+		UE_API int32 GetCaptureDevicesAvailable(TArray<FCaptureDeviceInfo>& OutDevices);
 
 		// Adds a user to the system so we can use its devices.
-		bool RegisterUser(const TCHAR* UserId);
+		UE_API bool RegisterUser(const TCHAR* UserId);
 
 		// Removes a user added with RegisterUser.
-		bool UnregisterUser(const TCHAR* UserId);
+		UE_API bool UnregisterUser(const TCHAR* UserId);
 
 		// Returns the audio capture device information at the given Id.
-		bool GetCaptureDeviceInfo(FCaptureDeviceInfo& OutInfo, int32 DeviceIndex = INDEX_NONE);
+		UE_API bool GetCaptureDeviceInfo(FCaptureDeviceInfo& OutInfo, int32 DeviceIndex = INDEX_NONE);
 
 		// Opens the audio capture stream with the given parameters
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE_DEPRECATED(5.3, "OpenCaptureStream is deprecated, please use OpenAudioCaptureStream instead.")
-		bool OpenCaptureStream(const FAudioCaptureDeviceParams& InParams, FOnCaptureFunction OnCapture, uint32 NumFramesDesired);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		UE_API bool OpenCaptureStream(const FAudioCaptureDeviceParams& InParams, FOnCaptureFunction OnCapture, uint32 NumFramesDesired);
+		UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Opens the audio capture stream with the given parameters
 		bool OpenAudioCaptureStream(const FAudioCaptureDeviceParams& InParams, FOnAudioCaptureFunction OnCapture, uint32 NumFramesDesired);
 
 		// Closes the audio capture stream
-		bool CloseStream();
+		UE_API bool CloseStream();
 
 		// Start the audio capture stream
-		bool StartStream();
+		UE_API bool StartStream();
 
 		// Stop the audio capture stream
-		bool StopStream();
+		UE_API bool StopStream();
 
 		// Abort the audio capture stream (stop and close)
-		bool AbortStream();
+		UE_API bool AbortStream();
 
 		// Get the stream time of the audio capture stream
-		bool GetStreamTime(double& OutStreamTime) const;
+		UE_API bool GetStreamTime(double& OutStreamTime) const;
 
 		// Get the sample rate in use by the stream.
-		int32 GetSampleRate() const;
+		UE_API int32 GetSampleRate() const;
 
 		// Returns if the audio capture stream has been opened.
-		bool IsStreamOpen() const;
+		UE_API bool IsStreamOpen() const;
 
 		// Returns true if the audio capture stream is currently capturing audio
-		bool IsCapturing() const;
+		UE_API bool IsCapturing() const;
 
-		bool GetIfHardwareFeatureIsSupported(EHardwareInputFeature FeatureType);
+		UE_API bool GetIfHardwareFeatureIsSupported(EHardwareInputFeature FeatureType);
 
-		void SetHardwareFeatureEnabled(EHardwareInputFeature FeatureType, bool bIsEnabled);
+		UE_API void SetHardwareFeatureEnabled(EHardwareInputFeature FeatureType, bool bIsEnabled);
 
 	private:
 
@@ -86,39 +88,39 @@ namespace Audio
 	};
 
 	/** Class which contains an FAudioCapture object and performs analysis on the audio stream, only outputing audio if it matches a detection criteria. */
-	class AUDIOCAPTURECORE_API FAudioCaptureSynth
+	class FAudioCaptureSynth
 	{
 	public:
-		FAudioCaptureSynth();
-		virtual ~FAudioCaptureSynth();
+		UE_API FAudioCaptureSynth();
+		UE_API virtual ~FAudioCaptureSynth();
 
 		// Gets the default capture device info
-		bool GetDefaultCaptureDeviceInfo(FCaptureDeviceInfo& OutInfo);
+		UE_API bool GetDefaultCaptureDeviceInfo(FCaptureDeviceInfo& OutInfo);
 
 		// Opens up a stream to the default capture device
-		bool OpenDefaultStream();
+		UE_API bool OpenDefaultStream();
 
 		// Starts capturing audio
-		bool StartCapturing();
+		UE_API bool StartCapturing();
 
 		// Stops capturing audio
-		void StopCapturing();
+		UE_API void StopCapturing();
 
 		// Immediately stop capturing audio
-		void AbortCapturing();
+		UE_API void AbortCapturing();
 
 		// Returned if the capture synth is closed
-		bool IsStreamOpen() const;
+		UE_API bool IsStreamOpen() const;
 
 		// Returns true if the capture synth is capturing audio
-		bool IsCapturing() const;
+		UE_API bool IsCapturing() const;
 
 		// Retrieves audio data from the capture synth.
 		// This returns audio only if there was non-zero audio since this function was last called.
-		bool GetAudioData(TArray<float>& OutAudioData);
+		UE_API bool GetAudioData(TArray<float>& OutAudioData);
 
 		// Returns the number of samples enqueued in the capture synth
-		int32 GetNumSamplesEnqueued();
+		UE_API int32 GetNumSamplesEnqueued();
 
 	private:
 
@@ -146,3 +148,5 @@ namespace Audio
 	};
 
 } // namespace Audio
+
+#undef UE_API

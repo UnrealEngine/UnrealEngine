@@ -4,9 +4,11 @@
 
 #include "DSP/EnvelopeFollower.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio
 {
-	struct AUDIOSYNESTHESIACORE_API FMeterAnalyzerSettings
+	struct FMeterAnalyzerSettings
 	{	
 		// Envelope follower mode
 		EPeakMode::Type MeterPeakMode = EPeakMode::RootMeanSquared;
@@ -25,7 +27,7 @@ namespace Audio
 	};
 
 	// Per-channel analyzer results
-	struct AUDIOSYNESTHESIACORE_API FMeterAnalyzerResults
+	struct FMeterAnalyzerResults
 	{
 		float TimeSec = 0.0f;
 		TArray<float> MeterValues;
@@ -34,22 +36,22 @@ namespace Audio
 		TArray<int32> NumSamplesClipping;
 	};
 
-	class AUDIOSYNESTHESIACORE_API FMeterAnalyzer
+	class FMeterAnalyzer
 	{
 	public:
 
 		/** Construct analyzer */
-		FMeterAnalyzer(float InSampleRate, int32 NumChannels, const FMeterAnalyzerSettings& InSettings);
+		UE_API FMeterAnalyzer(float InSampleRate, int32 NumChannels, const FMeterAnalyzerSettings& InSettings);
 
 		/**
 		 * Calculate the meter results for the input samples.  Will return the current meter and the current peak value of the analyzer.
 		 */
-		FMeterAnalyzerResults ProcessAudio(TArrayView<const float> InSampleView);
+		UE_API FMeterAnalyzerResults ProcessAudio(TArrayView<const float> InSampleView);
 
 		/**
 		 * Return const reference to settings used inside this analyzer.
 		 */
-		const FMeterAnalyzerSettings& GetSettings() const;
+		UE_API const FMeterAnalyzerSettings& GetSettings() const;
 
 	protected:
 		// Envelope follower per channel
@@ -88,3 +90,4 @@ namespace Audio
 	};
 }
 
+#undef UE_API

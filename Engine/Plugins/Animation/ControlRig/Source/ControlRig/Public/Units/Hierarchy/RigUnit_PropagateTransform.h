@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_PropagateTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Propagate Transform can be used to force a recalculation of a bone's global transform
  * from its local - as well as propagating that change onto the children.
  */
 USTRUCT(meta=(DisplayName="Propagate Transform", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords = "PropagateToChildren,RecomputeGlobal,RecalculateGlobal", Varying, Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_PropagateTransform : public FRigUnitMutable
+struct FRigUnit_PropagateTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -23,7 +25,7 @@ struct CONTROLRIG_API FRigUnit_PropagateTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to offset the transform for
@@ -51,5 +53,7 @@ struct CONTROLRIG_API FRigUnit_PropagateTransform : public FRigUnitMutable
 	FCachedRigElement CachedIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

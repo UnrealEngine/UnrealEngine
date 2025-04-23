@@ -10,6 +10,8 @@
 #include "Delegates/Delegate.h"
 #include "AudioMaterialMeter.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioMaterialMeter;
 
 /**
@@ -17,14 +19,14 @@ class SAudioMaterialMeter;
  *
  * * No Children
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioMaterialMeter : public UWidget
+UCLASS(MinimalAPI)
+class UAudioMaterialMeter : public UWidget
 {
 	GENERATED_BODY()
 
 public:
 
-	UAudioMaterialMeter();
+	UE_API UAudioMaterialMeter();
 
 	/** The meter's style */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style", meta = (DisplayName = "Style", ShowOnlyInnerProperties))
@@ -37,24 +39,24 @@ public:
 public:
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 	// UWidget
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget
 
 	// UVisual
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual
 
 	/** Gets the current linear values of the meter. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Meter")
-	TArray<FMeterChannelInfo> GetMeterChannelInfo() const;
+	UE_API TArray<FMeterChannelInfo> GetMeterChannelInfo() const;
 
 	/** Sets the current meter values. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Meter")
-	void SetMeterChannelInfo(const TArray<FMeterChannelInfo>& InMeterChannelInfo);
+	UE_API void SetMeterChannelInfo(const TArray<FMeterChannelInfo>& InMeterChannelInfo);
 
 public:
 
@@ -67,7 +69,7 @@ public:
 protected:
 
 	// UWidget
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget
 
 	PROPERTY_BINDING_IMPLEMENTATION(TArray<FMeterChannelInfo>, MeterChannelInfo);
@@ -82,3 +84,5 @@ private:
 	TArray<FMeterChannelInfo> MeterChannelInfo;
 
 };
+
+#undef UE_API

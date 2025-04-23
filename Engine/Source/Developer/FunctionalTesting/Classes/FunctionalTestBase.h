@@ -89,12 +89,12 @@ public:
 	/**
 	 * Returns the name of the running functional test. Empty if no test is running
 	 */
-	FUNCTIONALTESTING_API static FString GetRunningTestName() { return ActiveTestName; }
+	static FString GetRunningTestName() { return ActiveTestName; }
 
 	/**
 	 * Returns true if a functional test is running (does not include map setup)
 	 */
-	FUNCTIONALTESTING_API static bool IsFunctionalTestRunning() { return bIsFunctionalTestRunning; }
+	static bool IsFunctionalTestRunning() { return bIsFunctionalTestRunning; }
 
 protected:
 

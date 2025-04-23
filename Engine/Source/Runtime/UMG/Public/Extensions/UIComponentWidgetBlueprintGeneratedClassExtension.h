@@ -7,6 +7,8 @@
 
 #include "UIComponentWidgetBlueprintGeneratedClassExtension.generated.h"
 
+#define UE_API UMG_API
+
 class UUserWidget;
 class UWidget;
 class UUIComponent;
@@ -15,17 +17,17 @@ class UUIComponentContainer;
 /**
  *  Class that hold the archetype version of the Components to be duplicated.
  */
-UCLASS()
-class UMG_API UUIComponentWidgetBlueprintGeneratedClassExtension : public UWidgetBlueprintGeneratedClassExtension
+UCLASS(MinimalAPI)
+class UUIComponentWidgetBlueprintGeneratedClassExtension : public UWidgetBlueprintGeneratedClassExtension
 {
 	GENERATED_BODY()
 public:
-	void InitializeContainer(UUIComponentContainer* InComponentContainer);
+	UE_API void InitializeContainer(UUIComponentContainer* InComponentContainer);
 
-	virtual void PreConstruct(UUserWidget* UserWidget, bool IsDesignTime) override;
+	UE_API virtual void PreConstruct(UUserWidget* UserWidget, bool IsDesignTime) override;
 
 #if WITH_EDITOR
-	bool VerifyAllWidgetsExists(const UWidgetTree* WidgetTree) const;
+	UE_API bool VerifyAllWidgetsExists(const UWidgetTree* WidgetTree) const;
 #endif // WITH_EDITOR
 	
 private:
@@ -35,3 +37,5 @@ private:
 	UPROPERTY(DuplicateTransient)
 	TObjectPtr<UUIComponentContainer> ComponentContainer;
 };
+
+#undef UE_API

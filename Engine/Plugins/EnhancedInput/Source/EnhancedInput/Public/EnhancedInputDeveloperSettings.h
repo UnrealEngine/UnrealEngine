@@ -8,6 +8,8 @@
 
 #include "EnhancedInputDeveloperSettings.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 class UInputMappingContext;
 class UEnhancedInputUserSettings;
 class UEnhancedPlayerMappableKeyProfile;
@@ -37,13 +39,13 @@ struct FDefaultContextSetting
 };
 
 /** Developer settings for Enhanced Input */
-UCLASS(config = Input, defaultconfig, meta = (DisplayName = "Enhanced Input"))
-class ENHANCEDINPUT_API UEnhancedInputDeveloperSettings : public UDeveloperSettingsBackedByCVars
+UCLASS(MinimalAPI, config = Input, defaultconfig, meta = (DisplayName = "Enhanced Input"))
+class UEnhancedInputDeveloperSettings : public UDeveloperSettingsBackedByCVars
 {
 	GENERATED_BODY()
 public:
 	
-	UEnhancedInputDeveloperSettings(const FObjectInitializer& Initializer);
+	UE_API UEnhancedInputDeveloperSettings(const FObjectInitializer& Initializer);
 
 	/**
 	 * Array of any input mapping contexts that you want to be applied by default to the Enhanced Input local player subsystem.
@@ -160,3 +162,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input|Input Modes", meta = (EditCondition="bEnableInputModeFiltering"))
 	FGameplayTagContainer DefaultInputMode;
 };
+
+#undef UE_API

@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
 
 #include "AlignPoleVectorOp.generated.h"
+
+#define UE_API IKRIG_API
 
 #define LOCTEXT_NAMESPACE "AlignPoleVectorOp"
 
@@ -55,7 +57,7 @@ private:
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FRetargetPoleVectorSettings
+struct FRetargetPoleVectorSettings
 {
 	GENERATED_BODY()
 
@@ -84,11 +86,11 @@ struct IKRIG_API FRetargetPoleVectorSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector", meta = (EditCondition = "bEnabled"))
 	bool MaintainOffset = false;
 	
-	bool operator==(const FRetargetPoleVectorSettings& Other) const;
+	UE_API bool operator==(const FRetargetPoleVectorSettings& Other) const;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Alignment Settings"))
-struct IKRIG_API FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -99,52 +101,52 @@ struct IKRIG_API FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSett
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Op Settings")
 	TArray<FRetargetPoleVectorSettings> ChainsToAlign;
 
-	void MergePoleVectorSettings(const FRetargetPoleVectorSettings& InSettingsToMerge);
+	UE_API void MergePoleVectorSettings(const FRetargetPoleVectorSettings& InSettingsToMerge);
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 	
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Alignment"))
-struct IKRIG_API FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
+struct FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
-	virtual void Run(
+	UE_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 	
-	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
+	UE_API virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
 
-	virtual FRetargetChainMapping* GetChainMapping() override;
+	UE_API virtual FRetargetChainMapping* GetChainMapping() override;
 
-	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+	UE_API virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
 	
-	virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
+	UE_API virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 #if WITH_EDITOR
-	virtual FText GetWarningMessage() const override;
+	UE_API virtual FText GetWarningMessage() const override;
 
-	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
-	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
+	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
 	UPROPERTY()
@@ -162,8 +164,8 @@ private:
 };
 
 /* The blueprint/python API for editing an Align Pole Vector Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetAlignPoleVectorController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetAlignPoleVectorController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -171,12 +173,14 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetAlignPoleVectorOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetAlignPoleVectorOpSettings GetSettings();
+	UE_API FIKRetargetAlignPoleVectorOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetAlignPoleVectorOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetAlignPoleVectorOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetAlignPoleVectorOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

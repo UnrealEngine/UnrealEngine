@@ -5,6 +5,8 @@
 #include "StateTreeNodeBase.h"
 #include "StateTreeEvaluatorBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 struct FStateTreeReadOnlyExecutionContext;
 
@@ -13,7 +15,7 @@ struct FStateTreeReadOnlyExecutionContext;
  * Evaluators calculate and expose data to be used for decision making in a StateTree.
  */
 USTRUCT(meta = (Hidden))
-struct STATETREEMODULE_API FStateTreeEvaluatorBase : public FStateTreeNodeBase
+struct FStateTreeEvaluatorBase : public FStateTreeNodeBase
 {
 	GENERATED_BODY()
 	
@@ -37,10 +39,10 @@ struct STATETREEMODULE_API FStateTreeEvaluatorBase : public FStateTreeNodeBase
 	virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const {}
 
 #if WITH_GAMEPLAY_DEBUGGER
-	virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
+	UE_API virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
 
 	UE_DEPRECATED(5.6, "Use the version with the FStateTreeReadOnlyExecutionContext.")
-	virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const;
+	UE_API virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const;
 #endif // WITH_GAMEPLAY_DEBUGGER
 };
 
@@ -49,7 +51,9 @@ struct STATETREEMODULE_API FStateTreeEvaluatorBase : public FStateTreeNodeBase
 * This allows schemas to safely include all Evaluators child of this struct. 
 */
 USTRUCT(Meta=(Hidden))
-struct STATETREEMODULE_API FStateTreeEvaluatorCommonBase : public FStateTreeEvaluatorBase
+struct FStateTreeEvaluatorCommonBase : public FStateTreeEvaluatorBase
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

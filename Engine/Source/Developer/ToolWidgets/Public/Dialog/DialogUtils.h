@@ -4,6 +4,8 @@
 
 #include "Internationalization/Text.h"
 
+#define UE_API TOOLWIDGETS_API
+
 enum class EAppMsgCategory : uint8;
 struct FSlateBrush;
 
@@ -28,9 +30,11 @@ private:
 	FDialogButtonTexts();
 };
 
-class TOOLWIDGETS_API FDialogUtils
+class FDialogUtils
 {
 public:
 	/** Returns the Slate brush corresponding to the provided message category */
-	static const FSlateBrush* GetMessageCategoryIcon(const EAppMsgCategory MessageCategory);
+	static UE_API const FSlateBrush* GetMessageCategoryIcon(const EAppMsgCategory MessageCategory);
 };
+
+#undef UE_API

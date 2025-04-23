@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_OffsetTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Offset Transform is used to add an offset to an existing transform in the hierarchy. The offset is post multiplied.
  */
 USTRUCT(meta=(DisplayName="Offset Transform", Category="Transforms", DocumentationPolicy = "Strict", Keywords = "Offset,Relative,AddBoneTransform", NodeColor="0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_OffsetTransformForItem : public FRigUnitMutable
+struct FRigUnit_OffsetTransformForItem : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -22,12 +24,12 @@ struct CONTROLRIG_API FRigUnit_OffsetTransformForItem : public FRigUnitMutable
 	{}
 
 #if WITH_EDITOR
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to offset the transform for
@@ -52,3 +54,5 @@ struct CONTROLRIG_API FRigUnit_OffsetTransformForItem : public FRigUnitMutable
 	UPROPERTY()
 	FCachedRigElement CachedIndex;
 };
+
+#undef UE_API

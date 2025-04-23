@@ -21,7 +21,7 @@ public:
 	GENERATED_BODY()
 
 	/* MovieSceneCustomBinding overrides- todo?*/
-	MOVIESCENETRACKS_API UClass* GetBoundObjectClass() const override { return UObject::StaticClass(); }
+	UClass* GetBoundObjectClass() const override { return UObject::StaticClass(); }
 
 	// Director Blueprint defined binding info
 	UPROPERTY(EditAnywhere, Category="Sequencer")

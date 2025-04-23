@@ -56,8 +56,8 @@ struct FOptimus_KernelConnection
 using FOptimus_KernelInputMap = TMap<const UOptimusNodePin*, FOptimus_KernelConnection>;
 using FOptimus_KernelOutputMap = TMap<const UOptimusNodePin*, TArray<FOptimus_KernelConnection>>;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusComputeKernelProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusComputeKernelProvider :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -66,7 +66,7 @@ class OPTIMUSCORE_API UOptimusComputeKernelProvider :
 /**
  * Interface that provides a mechanism to identify and work with node graph owners.
  */
-class OPTIMUSCORE_API IOptimusComputeKernelProvider
+class IOptimusComputeKernelProvider
 {
 	GENERATED_BODY()
 

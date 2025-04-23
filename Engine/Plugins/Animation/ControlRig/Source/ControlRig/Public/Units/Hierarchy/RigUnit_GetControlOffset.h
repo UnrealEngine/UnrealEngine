@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetControlOffset.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetControlOffset is used to perform a change in the hierarchy by setting a single control's transform.
  * This is typically only used during the Construction Event.
  */
 USTRUCT(meta=(DisplayName="Get Control Offset", Category="Controls", DocumentationPolicy="Strict", Keywords = "GetControlOffset,Initial,InitialTransform,GetInitialTransform,GetInitialControlTransform", NodeColor="0, 0.364706, 1.0"))
-struct CONTROLRIG_API FRigUnit_GetControlOffset : public FRigUnit
+struct FRigUnit_GetControlOffset : public FRigUnit
 {
 
 	GENERATED_BODY()
@@ -23,7 +25,7 @@ struct CONTROLRIG_API FRigUnit_GetControlOffset : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -45,3 +47,5 @@ struct CONTROLRIG_API FRigUnit_GetControlOffset : public FRigUnit
 	UPROPERTY()
 	FCachedRigElement CachedIndex;
 };
+
+#undef UE_API

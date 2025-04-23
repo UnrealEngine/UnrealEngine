@@ -9,6 +9,8 @@
 #include "HairStrandsInterface.h"
 #include "GroomAssetCards.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class UTexture2D;
 class UGroomAsset;
 class USkeletalMesh;
@@ -56,21 +58,23 @@ struct FStrandsTexturesOutput
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct HAIRSTRANDSCORE_API FGroomTextureBuilder
+struct FGroomTextureBuilder
 {
 	// Follicle texture
 #if WITH_EDITOR
-	static UTexture2D* CreateGroomFollicleMaskTexture(const UGroomAsset* GroomAsset, uint32 Resolution);
+	static UE_API UTexture2D* CreateGroomFollicleMaskTexture(const UGroomAsset* GroomAsset, uint32 Resolution);
 #endif
-	static void AllocateFollicleTextureResources(UTexture2D* OuTexture);
-	static void AllocateFollicleTextureResources(UTexture2D* OuTexture, const FIntPoint& Resolution, uint32 MipCount);
-	static void BuildFollicleTexture(const TArray<FFollicleInfo>& InInfos, UTexture2D* OutFollicleTexture, bool bUseGPU);
+	static UE_API void AllocateFollicleTextureResources(UTexture2D* OuTexture);
+	static UE_API void AllocateFollicleTextureResources(UTexture2D* OuTexture, const FIntPoint& Resolution, uint32 MipCount);
+	static UE_API void BuildFollicleTexture(const TArray<FFollicleInfo>& InInfos, UTexture2D* OutFollicleTexture, bool bUseGPU);
 
 	// Strands textures
 #if WITH_EDITOR
-	static FStrandsTexturesOutput CreateGroomStrandsTexturesTexture(const UGroomAsset* GroomAsset, uint32 Resolution, EHairTextureLayout InLayout);
-	static void BuildStrandsTextures(const FStrandsTexturesInfo& InInfo, const FStrandsTexturesOutput& Output);
+	static UE_API FStrandsTexturesOutput CreateGroomStrandsTexturesTexture(const UGroomAsset* GroomAsset, uint32 Resolution, EHairTextureLayout InLayout);
+	static UE_API void BuildStrandsTextures(const FStrandsTexturesInfo& InInfo, const FStrandsTexturesOutput& Output);
 #endif
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#undef UE_API

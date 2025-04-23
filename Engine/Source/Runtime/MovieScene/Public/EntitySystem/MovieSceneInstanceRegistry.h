@@ -13,6 +13,8 @@
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "MovieSceneSequenceID.h"
 
+#define UE_API MOVIESCENE_API
+
 
 class UMovieSceneCompiledDataManager;
 class UMovieSceneEntitySystemLinker;
@@ -134,10 +136,10 @@ private:
  * Defines a scope during which a given sequence hierarchy will not be recompiled when changed
  * even if it was set to volatile.
  */
-struct MOVIESCENE_API FScopedVolatilityManagerSuppression
+struct FScopedVolatilityManagerSuppression
 {
-	FScopedVolatilityManagerSuppression(TSharedPtr<FSharedPlaybackState> PlaybackState);
-	~FScopedVolatilityManagerSuppression();
+	UE_API FScopedVolatilityManagerSuppression(TSharedPtr<FSharedPlaybackState> PlaybackState);
+	UE_API ~FScopedVolatilityManagerSuppression();
 
 private:
 	TWeakPtr<FSharedPlaybackState> WeakPlaybackState;
@@ -146,3 +148,5 @@ private:
 
 } // namespace MovieScene
 } // namespace UE
+
+#undef UE_API

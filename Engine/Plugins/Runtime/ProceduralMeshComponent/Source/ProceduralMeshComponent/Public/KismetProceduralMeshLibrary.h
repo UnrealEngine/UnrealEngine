@@ -5,6 +5,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "KismetProceduralMeshLibrary.generated.h"
 
+#define UE_API PROCEDURALMESHCOMPONENT_API
+
 class UMaterialInterface;
 class UProceduralMeshComponent;
 struct FProcMeshTangent;
@@ -24,26 +26,26 @@ enum class EProcMeshSliceCapOption : uint8
 	UseLastSectionForCap
 };
 
-UCLASS(meta=(ScriptName="ProceduralMeshLibrary"))
-class PROCEDURALMESHCOMPONENT_API UKismetProceduralMeshLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta=(ScriptName="ProceduralMeshLibrary"))
+class UKismetProceduralMeshLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	/** Generate vertex and index buffer for a simple box, given the supplied dimensions. Normals, UVs and tangents are also generated for each vertex. */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void GenerateBoxMesh(FVector BoxRadius, TArray<FVector>& Vertices, TArray<int32>& Triangles, TArray<FVector>& Normals, TArray<FVector2D>& UVs, TArray<FProcMeshTangent>& Tangents);
+	static UE_API void GenerateBoxMesh(FVector BoxRadius, TArray<FVector>& Vertices, TArray<int32>& Triangles, TArray<FVector>& Normals, TArray<FVector2D>& UVs, TArray<FProcMeshTangent>& Tangents);
 
 	/** 
 	 *	Automatically generate normals and tangent vectors for a mesh
 	 *	UVs are required for correct tangent generation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh", meta=(AutoCreateRefTerm = "SmoothingGroups,UVs" ))
-	static void CalculateTangentsForMesh(const TArray<FVector>& Vertices, const TArray<int32>& Triangles, const TArray<FVector2D>& UVs, TArray<FVector>& Normals, TArray<FProcMeshTangent>& Tangents);
+	static UE_API void CalculateTangentsForMesh(const TArray<FVector>& Vertices, const TArray<int32>& Triangles, const TArray<FVector2D>& UVs, TArray<FVector>& Normals, TArray<FProcMeshTangent>& Tangents);
 
 	/** Add a quad, specified by four indices, to a triangle index buffer as two triangles. */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void ConvertQuadToTriangles(UPARAM(ref) TArray<int32>& Triangles, int32 Vert0, int32 Vert1, int32 Vert2, int32 Vert3);
+	static UE_API void ConvertQuadToTriangles(UPARAM(ref) TArray<int32>& Triangles, int32 Vert0, int32 Vert1, int32 Vert2, int32 Vert3);
 
 	/** 
 	 *	Generate an index buffer for a grid of quads. 
@@ -53,7 +55,7 @@ public:
 	 *	@out	Triangles		Output index buffer
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void CreateGridMeshTriangles(int32 NumX, int32 NumY, bool bWinding, TArray<int32>& Triangles);
+	static UE_API void CreateGridMeshTriangles(int32 NumX, int32 NumY, bool bWinding, TArray<int32>& Triangles);
 
 	/**
 	*	Generate a vertex buffer, index buffer and UVs for a tessellated grid mesh.
@@ -65,7 +67,7 @@ public:
 	*	@param	GridSpacing		Size of each quad in world units
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void CreateGridMeshWelded(int32 NumX, int32 NumY, TArray<int32>& Triangles, TArray<FVector>& Vertices, TArray<FVector2D>& UVs, float GridSpacing = 16.0f);
+	static UE_API void CreateGridMeshWelded(int32 NumX, int32 NumY, TArray<int32>& Triangles, TArray<FVector>& Vertices, TArray<FVector2D>& UVs, float GridSpacing = 16.0f);
 
 	/**
 	*	Generate a vertex buffer, index buffer and UVs for a grid mesh where each quad is split, with standard 0-1 UVs on UV0 and point sampled texel center UVs for UV1.
@@ -78,19 +80,19 @@ public:
 	*	@param	GridSpacing		Size of each quad in world units
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void CreateGridMeshSplit(int32 NumX, int32 NumY, TArray<int32>& Triangles, TArray<FVector>& Vertices, TArray<FVector2D>& UVs, TArray<FVector2D>& UV1s, float GridSpacing = 16.0f);
+	static UE_API void CreateGridMeshSplit(int32 NumX, int32 NumY, TArray<int32>& Triangles, TArray<FVector>& Vertices, TArray<FVector2D>& UVs, TArray<FVector2D>& UV1s, float GridSpacing = 16.0f);
 
 	/** Grab geometry data from a StaticMesh asset. */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void GetSectionFromStaticMesh(UStaticMesh* InMesh, int32 LODIndex, int32 SectionIndex, TArray<FVector>& Vertices, TArray<int32>& Triangles, TArray<FVector>& Normals, TArray<FVector2D>& UVs, TArray<FProcMeshTangent>& Tangents);
+	static UE_API void GetSectionFromStaticMesh(UStaticMesh* InMesh, int32 LODIndex, int32 SectionIndex, TArray<FVector>& Vertices, TArray<int32>& Triangles, TArray<FVector>& Normals, TArray<FVector2D>& UVs, TArray<FProcMeshTangent>& Tangents);
 
 	/** Copy materials from StaticMeshComponent to ProceduralMeshComponent. */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void CopyProceduralMeshFromStaticMeshComponent(UStaticMeshComponent* StaticMeshComponent, int32 LODIndex, UProceduralMeshComponent* ProcMeshComponent, bool bCreateCollision);
+	static UE_API void CopyProceduralMeshFromStaticMeshComponent(UStaticMeshComponent* StaticMeshComponent, int32 LODIndex, UProceduralMeshComponent* ProcMeshComponent, bool bCreateCollision);
 
 	/** Grab geometry data from a ProceduralMeshComponent. */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void GetSectionFromProceduralMesh(UProceduralMeshComponent* InProcMesh, int32 SectionIndex, TArray<FVector>& Vertices, TArray<int32>& Triangles, TArray<FVector>& Normals, TArray<FVector2D>& UVs, TArray<FProcMeshTangent>& Tangents);
+	static UE_API void GetSectionFromProceduralMesh(UProceduralMeshComponent* InProcMesh, int32 SectionIndex, TArray<FVector>& Vertices, TArray<int32>& Triangles, TArray<FVector>& Normals, TArray<FVector2D>& UVs, TArray<FProcMeshTangent>& Tangents);
 
 
 	/** 
@@ -104,5 +106,7 @@ public:
 	 *	@param	CapMaterial				If creating a new section for the cap, assign this material to that section
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Components|ProceduralMesh")
-	static void SliceProceduralMesh(UProceduralMeshComponent* InProcMesh, FVector PlanePosition, FVector PlaneNormal, bool bCreateOtherHalf, UProceduralMeshComponent*& OutOtherHalfProcMesh, EProcMeshSliceCapOption CapOption, UMaterialInterface* CapMaterial);
+	static UE_API void SliceProceduralMesh(UProceduralMeshComponent* InProcMesh, FVector PlanePosition, FVector PlaneNormal, bool bCreateOtherHalf, UProceduralMeshComponent*& OutOtherHalfProcMesh, EProcMeshSliceCapOption CapOption, UMaterialInterface* CapMaterial);
 };
+
+#undef UE_API

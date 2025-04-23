@@ -21,7 +21,7 @@ class UBTTask_WaitBlackboardTime : public UBTTask_Wait
 	AIMODULE_API virtual void InitializeFromAsset(UBehaviorTree& Asset) override;
 
 	/** get name of selected blackboard key */
-	AIMODULE_API FName GetSelectedBlackboardKey() const;
+	FName GetSelectedBlackboardKey() const;
 
 
 protected:

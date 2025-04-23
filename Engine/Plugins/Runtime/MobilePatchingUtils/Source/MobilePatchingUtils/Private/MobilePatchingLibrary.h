@@ -7,22 +7,24 @@
 #include "Interfaces/IBuildManifest.h"
 #include "MobilePatchingLibrary.generated.h"
 
+#define UE_API MOBILEPATCHINGUTILS_API
+
 DECLARE_DYNAMIC_DELEGATE(FOnContentInstallSucceeded);
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnContentInstallFailed, FText, ErrorText, int32, ErrorCode);
 
-UCLASS(BlueprintType)
-class MOBILEPATCHINGUTILS_API UMobileInstalledContent : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMobileInstalledContent : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Get the disk free space in megabytes where content is installed  */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	float GetDiskFreeSpace();
+	UE_API float GetDiskFreeSpace();
 
 	/** Get the installed content size in megabytes */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	float GetInstalledContentSize();
+	UE_API float GetInstalledContentSize();
 
 	/** 
 	 * Mount installed content
@@ -30,7 +32,7 @@ public:
 	 * @param	MountPoint : Path to mount the pak at
 	 */
 	UFUNCTION(BlueprintCallable, Category="Mobile Patching", meta=(AdvancedDisplay="PakOrder,MountPoint", PakOrder="1"))
-	bool Mount(int32 PakOrder, const FString& MountPoint);
+	UE_API bool Mount(int32 PakOrder, const FString& MountPoint);
 
 public:	
 	// User specified directory where content should be/already installed
@@ -39,36 +41,36 @@ public:
 	IBuildManifestPtr InstalledManifest;
 };
 
-UCLASS(BlueprintType)
-class MOBILEPATCHINGUTILS_API UMobilePendingContent : public UMobileInstalledContent
+UCLASS(MinimalAPI, BlueprintType)
+class UMobilePendingContent : public UMobileInstalledContent
 {
 	GENERATED_BODY()
 
 public:	
 	/** Get the total download size for this content installation */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	float GetDownloadSize();
+	UE_API float GetDownloadSize();
 	
 	/** Get the required disk space in megabytes for this content installation */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	float GetRequiredDiskSpace();
+	UE_API float GetRequiredDiskSpace();
 
 	/** Get the total downloaded size in megabytes. Valid during installation */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching|Progress")
-	float GetTotalDownloadedSize();
+	UE_API float GetTotalDownloadedSize();
 
 	/** Get the current download speed in megabytes per second. Valid during installation */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching|Progress")
-	float GetDownloadSpeed();
+	UE_API float GetDownloadSpeed();
 
 	/** DEPRECATED. GetDownloadStatusText has been deprecated. It will no longer be supported in the future */
 	UE_DEPRECATED(4.21, "GetDownloadStatusText has been deprecated.  It will no longer be supported in the future.")
 	UFUNCTION(BlueprintPure, Category="Mobile Patching|Progress")
-	FText GetDownloadStatusText();
+	UE_API FText GetDownloadStatusText();
 	
 	/** Get the current installation progress. Between 0 and 1 for known progress, or less than 0 for unknown progress */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching|Progress")
-	float GetInstallProgress();
+	UE_API float GetInstallProgress();
 	
 	 /** 
 	 * Attempt to download and install remote content.
@@ -77,10 +79,10 @@ public:
 	 * @param	OnFailed: Callback on installation fail. Will return error message text and error integer code
 	 */
 	UFUNCTION(BlueprintCallable, Category="Mobile Patching")
-	void StartInstall(FOnContentInstallSucceeded OnSucceeded, FOnContentInstallFailed OnFailed);
+	UE_API void StartInstall(FOnContentInstallSucceeded OnSucceeded, FOnContentInstallFailed OnFailed);
 
 	//~ Begin UObject Interface
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface.
 
 public:
@@ -108,8 +110,8 @@ enum class ERequestContentError
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnRequestContentSucceeded, UMobilePendingContent*, MobilePendingContent);
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnRequestContentFailed, FText, ErrorText, int32, ErrorCode);
 
-UCLASS()
-class MOBILEPATCHINGUTILS_API UMobilePatchingLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UMobilePatchingLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -119,7 +121,7 @@ public:
 	 * User can choose to mount installed content into the game
 	 */
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	static UMobileInstalledContent* GetInstalledContent(const FString& InstallDirectory);
+	static UE_API UMobileInstalledContent* GetInstalledContent(const FString& InstallDirectory);
 	
 	/** 
 	 * Attempt to download manifest file using specified manifest URL. 
@@ -132,18 +134,19 @@ public:
 	 * @param	OnFailed: Callback on manifest download fail. Will return error message text and error integer code
 	 */
 	UFUNCTION(BlueprintCallable, Category="Mobile Patching")
-	static void RequestContent(const FString& RemoteManifestURL, const FString& CloudURL, const FString& InstallDirectory, FOnRequestContentSucceeded OnSucceeded, FOnRequestContentFailed OnFailed);
+	static UE_API void RequestContent(const FString& RemoteManifestURL, const FString& CloudURL, const FString& InstallDirectory, FOnRequestContentSucceeded OnSucceeded, FOnRequestContentFailed OnFailed);
 
 	// Whether WiFi connection is currently available
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	static bool HasActiveWiFiConnection();
+	static UE_API bool HasActiveWiFiConnection();
 
 	// Get the name of currently selected device profile name
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	static FString GetActiveDeviceProfileName();
+	static UE_API FString GetActiveDeviceProfileName();
 	
 	// Get the list of supported platform names on this device. Example: Android_ETC2, Android_ASTC
 	UFUNCTION(BlueprintPure, Category="Mobile Patching")
-	static TArray<FString> GetSupportedPlatformNames();
+	static UE_API TArray<FString> GetSupportedPlatformNames();
 };
 
+#undef UE_API

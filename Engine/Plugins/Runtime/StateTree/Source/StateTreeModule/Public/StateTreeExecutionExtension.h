@@ -13,7 +13,7 @@ struct FStateTreeReferenceOverrides;
 
 /** Used by the execution context or a weak execution context to extend their functionalities. */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeExecutionExtension
+struct FStateTreeExecutionExtension
 {
 	GENERATED_BODY()
 

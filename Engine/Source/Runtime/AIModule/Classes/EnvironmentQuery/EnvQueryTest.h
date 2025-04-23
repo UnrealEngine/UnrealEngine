@@ -172,7 +172,7 @@ public:
 	virtual void RunTest(FEnvQueryInstance& QueryInstance) const { checkNoEntry(); }
 
 	/** check if test supports item type */
-	AIMODULE_API bool IsSupportedItem(TSubclassOf<UEnvQueryItemType> ItemType) const;
+	bool IsSupportedItem(TSubclassOf<UEnvQueryItemType> ItemType) const;
 
 	/** check if context needs to be updated for every item */
 	AIMODULE_API bool IsContextPerItem(TSubclassOf<UEnvQueryContext> CheckContext) const;

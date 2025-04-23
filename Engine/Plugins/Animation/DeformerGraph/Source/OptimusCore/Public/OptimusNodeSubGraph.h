@@ -6,11 +6,13 @@
 #include "OptimusBindingTypes.h"
 #include "OptimusNodeSubGraph.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class UOptimusNode_GraphTerminal;
 enum class EOptimusTerminalType;
 
-UCLASS()
-class OPTIMUSCORE_API UOptimusNodeSubGraph :
+UCLASS(MinimalAPI)
+class UOptimusNodeSubGraph :
 	public UOptimusNodeGraph,
 	public IOptimusParameterBindingProvider
 {
@@ -19,21 +21,21 @@ class OPTIMUSCORE_API UOptimusNodeSubGraph :
 
 public:
 
-	static FName GraphDefaultComponentPinName;
-	static FName InputBindingsPropertyName;
-	static FName OutputBindingsPropertyName;
+	static UE_API FName GraphDefaultComponentPinName;
+	static UE_API FName InputBindingsPropertyName;
+	static UE_API FName OutputBindingsPropertyName;
 
-	UOptimusNodeSubGraph();
+	UE_API UOptimusNodeSubGraph();
 	
 	// IOptimusParameterBindingProvider 
-	FString GetBindingDeclaration(FName BindingName) const override;
-	bool GetBindingSupportAtomicCheckBoxVisibility(FName BindingName) const override;
-	bool GetBindingSupportReadCheckBoxVisibility(FName BindingName) const override;
-	EOptimusDataTypeUsageFlags GetTypeUsageFlags(const FOptimusDataDomain& InDataDomain) const override;
+	UE_API FString GetBindingDeclaration(FName BindingName) const override;
+	UE_API bool GetBindingSupportAtomicCheckBoxVisibility(FName BindingName) const override;
+	UE_API bool GetBindingSupportReadCheckBoxVisibility(FName BindingName) const override;
+	UE_API EOptimusDataTypeUsageFlags GetTypeUsageFlags(const FOptimusDataDomain& InDataDomain) const override;
 
-	UOptimusComponentSourceBinding* GetDefaultComponentBinding(const FOptimusPinTraversalContext& InTraversalContext) const;
+	UE_API UOptimusComponentSourceBinding* GetDefaultComponentBinding(const FOptimusPinTraversalContext& InTraversalContext) const;
 
-	UOptimusNode_GraphTerminal* GetTerminalNode(EOptimusTerminalType InTerminalType) const;
+	UE_API UOptimusNode_GraphTerminal* GetTerminalNode(EOptimusTerminalType InTerminalType) const;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBindingArrayPasted, FName);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBindingValueChanged, FName);
@@ -51,7 +53,7 @@ public:
 	
 #if WITH_EDITOR
 	// UObject overrides
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	UPROPERTY(EditAnywhere, Category=Bindings, meta=(AllowParameters))
@@ -64,17 +66,17 @@ public:
 
 private:
 
-	void SanitizeBinding(FOptimusParameterBinding& InOutBinding, FName InOldName, bool bInAllowParameter);
-	FName GetSanitizedBindingName(FName InNewName, FName InOldName);
+	UE_API void SanitizeBinding(FOptimusParameterBinding& InOutBinding, FName InOldName, bool bInAllowParameter);
+	UE_API FName GetSanitizedBindingName(FName InNewName, FName InOldName);
 	
 
 #if WITH_EDITOR
-	void PropertyArrayPasted(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayItemAdded(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayItemRemoved(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayCleared(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayItemMoved(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayPasted(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayItemAdded(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayItemRemoved(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayCleared(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayItemMoved(const FPropertyChangedEvent& InPropertyChangedEvent);
 #endif
 	
 	FOnBindingArrayPasted OnBindingArrayPastedDelegate;
@@ -85,3 +87,5 @@ private:
 	FOnBindingArrayItemMoved OnBindingArrayItemMovedDelegate;
 
 };
+
+#undef UE_API

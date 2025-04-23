@@ -9,6 +9,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API TOOLWIDGETS_API
+
 enum class ECheckBoxState : uint8;
 class ITableRow;
 class SCheckBox;
@@ -25,7 +27,7 @@ namespace CheckBoxList
 DECLARE_DELEGATE_OneParam( FOnCheckListItemStateChanged, int );
 
 /** A widget that can be used inside a CustomDialog to display a list of checkboxes */
-class TOOLWIDGETS_API SCheckBoxList: public SCompoundWidget
+class SCheckBoxList: public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SCheckBoxList)
 		: _CheckBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Checkbox"))
@@ -42,18 +44,18 @@ class TOOLWIDGETS_API SCheckBoxList: public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& Arguments);
-	void Construct(const FArguments& Arguments, const TArray<FText>& Items, bool bIsChecked);
-	void Construct(const FArguments& Arguments, const TArray<TSharedRef<SWidget>>& Items, bool bIsChecked);
+	UE_API void Construct(const FArguments& Arguments);
+	UE_API void Construct(const FArguments& Arguments, const TArray<FText>& Items, bool bIsChecked);
+	UE_API void Construct(const FArguments& Arguments, const TArray<TSharedRef<SWidget>>& Items, bool bIsChecked);
 
-	int32 AddItem(const FText& Text, bool bIsChecked);
-	int32 AddItem(TSharedRef<SWidget> Widget, bool bIsChecked);
-	void RemoveAll();
-	void RemoveItem(int32 Index);
-	bool IsItemChecked(int32 Index) const;
+	UE_API int32 AddItem(const FText& Text, bool bIsChecked);
+	UE_API int32 AddItem(TSharedRef<SWidget> Widget, bool bIsChecked);
+	UE_API void RemoveAll();
+	UE_API void RemoveItem(int32 Index);
+	UE_API bool IsItemChecked(int32 Index) const;
 
-	TArray<bool> GetValues() const;
-	int32 GetNumCheckboxes() const;
+	UE_API TArray<bool> GetValues() const;
+	UE_API int32 GetNumCheckboxes() const;
 
 private:
 	void UpdateAllChecked();
@@ -71,3 +73,5 @@ private:
 
 	FOnCheckListItemStateChanged OnItemCheckStateChanged;
 };
+
+#undef UE_API

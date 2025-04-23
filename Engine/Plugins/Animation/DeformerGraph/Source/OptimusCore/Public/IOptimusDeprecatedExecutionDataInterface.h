@@ -8,8 +8,8 @@
 
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusDeprecatedExecutionDataInterface:
+UINTERFACE(MinimalAPI)
+class UOptimusDeprecatedExecutionDataInterface:
 	public UInterface
 {
 	GENERATED_BODY()

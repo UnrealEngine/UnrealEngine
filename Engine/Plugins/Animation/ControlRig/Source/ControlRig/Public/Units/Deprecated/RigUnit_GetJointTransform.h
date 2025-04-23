@@ -8,8 +8,10 @@
 #include "ControlRigDefines.h"
 #include "RigUnit_GetJointTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(DisplayName="Get Joint Transform", Category="Transforms", Deprecated = "4.23.0"))
-struct CONTROLRIG_API FRigUnit_GetJointTransform : public FRigUnitMutable
+struct FRigUnit_GetJointTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_GetJointTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName Joint;
@@ -43,5 +45,7 @@ struct CONTROLRIG_API FRigUnit_GetJointTransform : public FRigUnitMutable
 	FTransform Output;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

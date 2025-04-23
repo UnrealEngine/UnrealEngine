@@ -5,8 +5,10 @@
 #include "RigUnit_DebugBase.h"
 #include "RigUnit_DebugPrimitives.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(DisplayName="Draw Rectangle", Keywords="Draw Square", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_DebugRectangle : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugRectangle : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ struct CONTROLRIG_API FRigUnit_DebugRectangle : public FRigUnit_DebugBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -45,14 +47,14 @@ struct CONTROLRIG_API FRigUnit_DebugRectangle : public FRigUnit_DebugBaseMutable
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Draws a rectangle in the viewport given a transform
  */
 USTRUCT(meta=(DisplayName="Draw Rectangle", Keywords="Draw Square", Deprecated = "5.2"))
-struct CONTROLRIG_API FRigUnit_DebugRectangleItemSpace : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugRectangleItemSpace : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -68,7 +70,7 @@ struct CONTROLRIG_API FRigUnit_DebugRectangleItemSpace : public FRigUnit_DebugBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -92,12 +94,12 @@ struct CONTROLRIG_API FRigUnit_DebugRectangleItemSpace : public FRigUnit_DebugBa
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 
 USTRUCT(meta=(DisplayName="Draw Arc", Keywords="Draw Ellipse, Draw Circle", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_DebugArc : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugArc : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -114,7 +116,7 @@ struct CONTROLRIG_API FRigUnit_DebugArc : public FRigUnit_DebugBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -147,14 +149,14 @@ struct CONTROLRIG_API FRigUnit_DebugArc : public FRigUnit_DebugBaseMutable
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Draws an arc in the viewport, can take in different min and max degrees
  */
 USTRUCT(meta=(DisplayName="Draw Arc", Keywords="Draw Ellipse, Draw Circle", Deprecated = "5.2"))
-struct CONTROLRIG_API FRigUnit_DebugArcItemSpace : public FRigUnit_DebugBaseMutable
+struct FRigUnit_DebugArcItemSpace : public FRigUnit_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -172,7 +174,7 @@ struct CONTROLRIG_API FRigUnit_DebugArcItemSpace : public FRigUnit_DebugBaseMuta
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -205,5 +207,7 @@ struct CONTROLRIG_API FRigUnit_DebugArcItemSpace : public FRigUnit_DebugBaseMuta
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

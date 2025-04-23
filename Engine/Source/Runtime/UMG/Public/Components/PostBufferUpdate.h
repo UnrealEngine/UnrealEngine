@@ -20,7 +20,7 @@ class FSlateRHIPostBufferProcessorProxy;
  * Struct containing info needed to update a particular buffer
  */
 USTRUCT()
-struct UMG_API FSlatePostBufferUpdateInfo
+struct FSlatePostBufferUpdateInfo
 {
 	GENERATED_BODY()
 

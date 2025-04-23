@@ -11,6 +11,8 @@
 #include "FixedSampledSequenceView.h"
 #include "IFixedSampledSequenceViewProvider.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 namespace Audio
 {
 	class FMixerDevice;
@@ -24,44 +26,44 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDataViewGenerated, FFixedSampledSequence
 
 namespace AudioWidgets
 {
-	class AUDIOWIDGETS_API FWaveformAudioSamplesDataProvider : public IFixedSampledSequenceViewProvider, 
+	class FWaveformAudioSamplesDataProvider : public IFixedSampledSequenceViewProvider, 
 															   public TSharedFromThis<FWaveformAudioSamplesDataProvider>
 	{
 	public:
-		FWaveformAudioSamplesDataProvider(const Audio::FDeviceId InAudioDeviceId,
+		UE_API FWaveformAudioSamplesDataProvider(const Audio::FDeviceId InAudioDeviceId,
 			UAudioBus* InAudioBus, 
 			const uint32 InNumChannelToProvide, 
 			const float InTimeWindowMs, 
 			const float InMaxTimeWindowMs, 
 			const float InAnalysisPeriodMs);
 
-		virtual ~FWaveformAudioSamplesDataProvider();
+		UE_API virtual ~FWaveformAudioSamplesDataProvider();
 
-		void ResetAudioBuffers();
+		UE_API void ResetAudioBuffers();
 
-		void StartProcessing();
-		void StopProcessing();
+		UE_API void StartProcessing();
+		UE_API void StopProcessing();
 
 		FFixedSampledSequenceView GetDataView() const { return DataView; };
 		uint32 GetNumChannels() const { return NumChannels; }
 		const UAudioBus* GetAudioBus() const { return AudioBus; }
 
 		float GetMaxTimeWindowMs() const { return MaxTimeWindowMs; }
-		void SetMaxTimeWindowMs(const float InMaxTimeWindowMs);
+		UE_API void SetMaxTimeWindowMs(const float InMaxTimeWindowMs);
 
-		void SetChannelToAnalyze(const int32 InChannel);
-		void SetTriggerMode(const EAudioOscilloscopeTriggerMode InTriggerMode);
-		void SetTriggerThreshold(const float InTriggerThreshold);
-		void SetTimeWindow(const float InTimeWindowMs);
-		void SetAnalysisPeriod(const float InAnalysisPeriodMs);
+		UE_API void SetChannelToAnalyze(const int32 InChannel);
+		UE_API void SetTriggerMode(const EAudioOscilloscopeTriggerMode InTriggerMode);
+		UE_API void SetTriggerThreshold(const float InTriggerThreshold);
+		UE_API void SetTimeWindow(const float InTimeWindowMs);
+		UE_API void SetAnalysisPeriod(const float InAnalysisPeriodMs);
 
-		virtual FFixedSampledSequenceView RequestSequenceView(const TRange<double> DataRatioRange) override;
+		UE_API virtual FFixedSampledSequenceView RequestSequenceView(const TRange<double> DataRatioRange) override;
 
 		FOnDataViewGenerated OnDataViewGenerated;
 
 	private:
-		void PushAudioSamplesToCircularBuffer();
-		bool Tick(float DeltaTime);
+		UE_API void PushAudioSamplesToCircularBuffer();
+		UE_API bool Tick(float DeltaTime);
 
 		FTSTicker::FDelegateHandle TickerHandle = nullptr;
 
@@ -95,3 +97,5 @@ namespace AudioWidgets
 		uint32 NumSamplesPushedToCircularBuffer = 0;
 	};
 } // namespace AudioWidgets
+
+#undef UE_API

@@ -7,30 +7,30 @@
 #include "PropertyHandle.h"
 
 /** Convenience wrapper for an IPropertyHandle that lets us track when we're using this handle to set the property's vector value. */
-class ADVANCEDWIDGETS_API FTrackedVector4PropertyHandle
+class FTrackedVector4PropertyHandle
 {
 public:
-	FTrackedVector4PropertyHandle();
-	FTrackedVector4PropertyHandle(TWeakPtr<IPropertyHandle> InHandle);
+	ADVANCEDWIDGETS_API FTrackedVector4PropertyHandle();
+	ADVANCEDWIDGETS_API FTrackedVector4PropertyHandle(TWeakPtr<IPropertyHandle> InHandle);
 
 	/** Get the underlying property handle. */
-	TSharedPtr<IPropertyHandle> GetHandle() const;
+	ADVANCEDWIDGETS_API TSharedPtr<IPropertyHandle> GetHandle() const;
 
 	/** Set the property's vector value */
-	FPropertyAccess::Result SetValue(const FVector4& InValue, EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags);
+	ADVANCEDWIDGETS_API FPropertyAccess::Result SetValue(const FVector4& InValue, EPropertyValueSetFlags::Type Flags = EPropertyValueSetFlags::DefaultFlags);
 
 	/** Get the property's vector value */
-	FPropertyAccess::Result GetValue(FVector4& OutValue) const;
+	ADVANCEDWIDGETS_API FPropertyAccess::Result GetValue(FVector4& OutValue) const;
 
 	/**
 	 * @return Whether we're currently inside a call to SetValue
 	 */
-	bool IsSettingValue() const;
+	ADVANCEDWIDGETS_API bool IsSettingValue() const;
 
 	/**
 	 * @return Whether or not the handle points to a valid property node. This can be true but GetProperty may still return null
 	 */
-	bool IsValidHandle() const;
+	ADVANCEDWIDGETS_API bool IsValidHandle() const;
 
 private:
 	/** The underlying handle to the property */

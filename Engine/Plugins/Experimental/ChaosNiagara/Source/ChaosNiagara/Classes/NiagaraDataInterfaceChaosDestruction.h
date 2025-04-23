@@ -8,6 +8,8 @@
 #include "RenderGraphFwd.h"
 #include "NiagaraDataInterfaceChaosDestruction.generated.h"
 
+#define UE_API CHAOSNIAGARA_API
+
 class AChaosSolverActor;
 class FPhysScene_Chaos;
 class UGeometryCollectionComponent;
@@ -347,8 +349,8 @@ enum class ELocationZToSpawnEnum : uint8
 };
 
 /** Data Interface allowing sampling of Chaos Destruction data. */
-UCLASS(EditInlineNew, Category = "Chaos Niagara", meta = (DisplayName = "Chaos Destruction Data"))
-class CHAOSNIAGARA_API UNiagaraDataInterfaceChaosDestruction : public UNiagaraDataInterface
+UCLASS(MinimalAPI, EditInlineNew, Category = "Chaos Niagara", meta = (DisplayName = "Chaos Destruction Data"))
+class UNiagaraDataInterfaceChaosDestruction : public UNiagaraDataInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -538,34 +540,34 @@ public:
 
 	//----------------------------------------------------------------------------
 	// UObject Interface
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	//----------------------------------------------------------------------------
 	// UNiagaraDataInterface Interface
-	virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
-	virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
-	virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
-	virtual int32 PerInstanceDataSize() const override;
+	UE_API virtual bool InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
+	UE_API virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
+	UE_API virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
+	UE_API virtual int32 PerInstanceDataSize() const override;
 
-	virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) override;
-	virtual bool Equals(const UNiagaraDataInterface* Other) const override;
+	UE_API virtual void GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc) override;
+	UE_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target) const override { return true || (Target == ENiagaraSimTarget::CPUSim); }
 
 	virtual bool HasPreSimulateTick() const override { return true; }
 	//----------------------------------------------------------------------------
 	// GPU sim functionality
 #if WITH_EDITORONLY_DATA
-	virtual bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const override;
-	virtual void GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL) override;
-	virtual bool GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL) override;
+	UE_API virtual bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const override;
+	UE_API virtual void GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL) override;
+	UE_API virtual bool GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL) override;
 #endif
-	virtual void BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const override;
-	virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
+	UE_API virtual void BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const override;
+	UE_API virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
 
 	//----------------------------------------------------------------------------
 	// EXPOSED FUNCTIONS
@@ -684,65 +686,65 @@ public:
 		return SolverTime;
 	}
 
-	virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
+	UE_API virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
 protected:
 
 #if WITH_EDITORONLY_DATA
-	virtual void GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const override;
+	UE_API virtual void GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const override;
 #endif
 
-	void RegisterWithSolverEventManager(Chaos::FPhysicsSolver* Solver);
-	virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
+	UE_API void RegisterWithSolverEventManager(Chaos::FPhysicsSolver* Solver);
+	UE_API virtual bool CopyToInternal(UNiagaraDataInterface* Destination) const override;
 
-	void ResetInstData(FNDIChaosDestruction_InstanceData* InstData);
+	UE_API void ResetInstData(FNDIChaosDestruction_InstanceData* InstData);
 
-	void HandleCollisionEvents(const Chaos::FCollisionEventData& Event);
-	void FilterAllCollisions(TArray<Chaos::FCollidingDataExt>& AllCollisionsArray);
+	UE_API void HandleCollisionEvents(const Chaos::FCollisionEventData& Event);
+	UE_API void FilterAllCollisions(TArray<Chaos::FCollidingDataExt>& AllCollisionsArray);
 
-	void SortCollisions(TArray<Chaos::FCollidingDataExt>& CollisionsArray);
+	UE_API void SortCollisions(TArray<Chaos::FCollidingDataExt>& CollisionsArray);
 
-	void GetCollisionsToSpawnFromCollisions(TArray<Chaos::FCollidingDataExt>& AllCollisionsArray,
+	UE_API void GetCollisionsToSpawnFromCollisions(TArray<Chaos::FCollidingDataExt>& AllCollisionsArray,
 							 			    TArray<Chaos::FCollidingDataExt>& CollisionsToSpawnArray);
 
-	int32 SpawnParticlesFromCollision(FSolverData SolverData,
+	UE_API int32 SpawnParticlesFromCollision(FSolverData SolverData,
 									  Chaos::FCollidingDataExt& Collision,
 									  FNDIChaosDestruction_InstanceData* InstData,
 									  float TimeData_MapsCreated,
 									  int32 IdxSolver);
 	
-	void HandleBreakingEvents(const Chaos::FBreakingEventData& Event);
-	void FilterAllBreakings(TArray<Chaos::FBreakingDataExt>& AllBreakingsArray);
+	UE_API void HandleBreakingEvents(const Chaos::FBreakingEventData& Event);
+	UE_API void FilterAllBreakings(TArray<Chaos::FBreakingDataExt>& AllBreakingsArray);
 
-	void SortBreakings(TArray<Chaos::FBreakingDataExt>& BreakingsArray);
+	UE_API void SortBreakings(TArray<Chaos::FBreakingDataExt>& BreakingsArray);
 
-	void GetBreakingsToSpawnFromBreakings(TArray<Chaos::FBreakingDataExt>& AllBreakingsArray,
+	UE_API void GetBreakingsToSpawnFromBreakings(TArray<Chaos::FBreakingDataExt>& AllBreakingsArray,
 										  TArray<Chaos::FBreakingDataExt>& BreakingsToSpawnArray);
 
-	int32 SpawnParticlesFromBreaking(FSolverData SolverData,
+	UE_API int32 SpawnParticlesFromBreaking(FSolverData SolverData,
 									 Chaos::FBreakingDataExt& Breaking,
 									 FNDIChaosDestruction_InstanceData* InstData,
 									 float TimeData_MapsCreated,
 									 int32 IdxSolver);
 	   	  
-	void HandleTrailingEvents(const Chaos::FTrailingEventData& Event);
-	void FilterAllTrailings(TArray<Chaos::FTrailingDataExt>& AllTrailingsArray);
+	UE_API void HandleTrailingEvents(const Chaos::FTrailingEventData& Event);
+	UE_API void FilterAllTrailings(TArray<Chaos::FTrailingDataExt>& AllTrailingsArray);
 
-	void SortTrailings(TArray<Chaos::FTrailingDataExt>& TrailingsArray);
+	UE_API void SortTrailings(TArray<Chaos::FTrailingDataExt>& TrailingsArray);
 
-	void GetTrailingsToSpawnFromTrailings(TArray<Chaos::FTrailingDataExt>& AllTrailingsArray,
+	UE_API void GetTrailingsToSpawnFromTrailings(TArray<Chaos::FTrailingDataExt>& AllTrailingsArray,
 										  TArray<Chaos::FTrailingDataExt>& TrailingsToSpawnArray);
 
-	int32 SpawnParticlesFromTrailing(FSolverData SolverData,
+	UE_API int32 SpawnParticlesFromTrailing(FSolverData SolverData,
 									 Chaos::FTrailingDataExt& Trailing,
 									 FNDIChaosDestruction_InstanceData* InstData,
 									 float TimeData_MapsCreated,
 									 int32 IdxSolver);
 	   	  
-	bool CollisionCallback(FNDIChaosDestruction_InstanceData* InstData);
-	bool BreakingCallback(FNDIChaosDestruction_InstanceData* InstData);
-	bool TrailingCallback(FNDIChaosDestruction_InstanceData* InstData);
+	UE_API bool CollisionCallback(FNDIChaosDestruction_InstanceData* InstData);
+	UE_API bool BreakingCallback(FNDIChaosDestruction_InstanceData* InstData);
+	UE_API bool TrailingCallback(FNDIChaosDestruction_InstanceData* InstData);
 
-	virtual void PushToRenderThreadImpl() override;
+	UE_API virtual void PushToRenderThreadImpl() override;
 
 	UPROPERTY()
 	int32 LastSpawnedPointID;
@@ -786,3 +788,5 @@ struct FNiagaraDataInterfaceProxyChaosDestruction : public FNiagaraDataInterface
 
 	TMap<FNiagaraSystemInstanceID, FNiagaraDIChaosDestruction_GPUData> SystemsToGPUInstanceData;
 };
+
+#undef UE_API

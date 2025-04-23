@@ -43,7 +43,7 @@ namespace FAITestHelpers
 	uint64 FramesCounter();
 }
 
-struct AITESTSUITE_API FAITestBase
+struct FAITestBase
 {
 private:
 	// internals
@@ -64,8 +64,8 @@ protected:
 		return ObjectInstance;
 	}
 
-	void AddAutoDestroyObject(UObject& ObjectRef);
-	virtual UWorld& GetWorld() const;
+	AITESTSUITE_API void AddAutoDestroyObject(UObject& ObjectRef);
+	AITESTSUITE_API virtual UWorld& GetWorld() const;
 
 	FAutomationTestBase& GetTestRunner() const { check(TestRunner); return *TestRunner; }
 
@@ -74,7 +74,7 @@ public:
 	virtual void SetTestRunner(FAutomationTestBase& AutomationTestInstance) { TestRunner = &AutomationTestInstance; }
 
 	// interface
-	virtual ~FAITestBase();
+	AITESTSUITE_API virtual ~FAITestBase();
 	/** @return true if setup was completed successfully, false otherwise (which will result in failing the test instance). */
 	virtual bool SetUp() { return true; }
 	/** @return true to indicate that the test is done. */
@@ -84,7 +84,7 @@ public:
 	/** @return false to indicate an issue with test execution. Will signal to automation framework this test instance failed. */
 	virtual bool InstantTest() { return false;}
 	// it's essential that overriding functions call the super-implementation. Otherwise, the check in ~FAITestBase will fail.
-	virtual void TearDown();
+	AITESTSUITE_API virtual void TearDown();
 };
 
 DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(AITESTSUITE_API, FAITestCommand_SetUpTest, FAITestBase*, AITest);

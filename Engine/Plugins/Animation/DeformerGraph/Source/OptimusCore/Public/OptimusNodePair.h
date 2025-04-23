@@ -6,10 +6,12 @@
 
 #include "OptimusNodePair.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class UOptimusNode;
 
-UCLASS()
-class OPTIMUSCORE_API UOptimusNodePair : public UObject
+UCLASS(MinimalAPI)
+class UOptimusNodePair : public UObject
 {
 	GENERATED_BODY()
 
@@ -22,11 +24,11 @@ public:
 	/** Returns the input pin on the node that this link connects to. */
 	UOptimusNode* GetSecond() const { return Second; }
 
-	bool Contains(const UOptimusNode* InFirst, const UOptimusNode* InSecond) const;
+	UE_API bool Contains(const UOptimusNode* InFirst, const UOptimusNode* InSecond) const;
 
-	bool Contains(const UOptimusNode* InNode) const;
+	UE_API bool Contains(const UOptimusNode* InNode) const;
 
-	UOptimusNode* GetNodeCounterpart(const UOptimusNode* InNode) const;
+	UE_API UOptimusNode* GetNodeCounterpart(const UOptimusNode* InNode) const;
 
 	
 protected:
@@ -38,3 +40,5 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UOptimusNode> Second;
 };
+
+#undef UE_API

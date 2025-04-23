@@ -101,7 +101,7 @@ struct FRigTransformStackEntry
 };
 
 template<typename T>
-class CONTROLRIG_API THierarchyCache
+class THierarchyCache
 {
 public:
 
@@ -159,8 +159,8 @@ private:
 	TOptional<T> Value;
 };
 
-UCLASS(BlueprintType)
-class CONTROLRIG_API URigHierarchy : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class URigHierarchy : public UObject
 {
 	GENERATED_BODY()
 
@@ -177,40 +177,40 @@ public:
 	inline static const FLazyName NameSpaceMetadataName_Deprecated = TEXT("NameSpace");
 	inline static const FLazyName ShortNameMetadataName_Deprecated = TEXT("ShortName");
 
-	URigHierarchy();
+	CONTROLRIG_API URigHierarchy();
 
 	// UObject interface
-	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-	void Save(FArchive& Ar);
-	void Load(FArchive& Ar);
-	virtual void PostLoad() override;
+	CONTROLRIG_API virtual void BeginDestroy() override;
+	CONTROLRIG_API virtual void Serialize(FArchive& Ar) override;
+	static CONTROLRIG_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	CONTROLRIG_API void Save(FArchive& Ar);
+	CONTROLRIG_API void Load(FArchive& Ar);
+	CONTROLRIG_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static CONTROLRIG_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 #if WITH_EDITOR
-	virtual void PostEditUndo() override;
+	CONTROLRIG_API virtual void PostEditUndo() override;
 #endif
 
 	/**
 	 * Clears the whole hierarchy and removes all elements.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	void Reset();
+	CONTROLRIG_API void Reset();
 
 	/**
 	 * Resets the hierarchy to the state of its default. This refers to the
 	 * hierarchy on the default object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	void ResetToDefault();
+	CONTROLRIG_API void ResetToDefault();
 
 	/**
 	 * Copies the contents of a hierarchy onto this one
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	void CopyHierarchy(URigHierarchy* InHierarchy);
+	CONTROLRIG_API void CopyHierarchy(URigHierarchy* InHierarchy);
 
 	bool IsCopyingHierarchy() const { return bIsCopyingHierarchy; }
 
@@ -223,38 +223,38 @@ public:
 	 * Returns a hash for the hierarchy representing all names
 	 * as well as the topology version.
 	 */
-	uint32 GetNameHash() const;
+	CONTROLRIG_API uint32 GetNameHash() const;
 
 	/**
 	 * Returns a hash representing the topological state of the hierarchy
 	 */
-	uint32 GetTopologyHash(bool bIncludeTopologyVersion = true, bool bIncludeTransientControls = false) const;
+	CONTROLRIG_API uint32 GetTopologyHash(bool bIncludeTopologyVersion = true, bool bIncludeTransientControls = false) const;
 
 #if WITH_EDITOR
 	/**
 	 * Returns true if this hierarchy has unique short names for a given element type.
 	 */
-	bool HasOnlyUniqueShortNames(ERigElementType InElementType) const;
+	CONTROLRIG_API bool HasOnlyUniqueShortNames(ERigElementType InElementType) const;
 
 	/**
 	 * Returns true if in this hierarchy a given short name is unique
 	 */
-	bool HasUniqueShortName(ERigElementType InElementType, const FRigName& InName) const;
-	bool HasUniqueShortName(ERigElementType InElementType, const FString& InName) const;
-	bool HasUniqueShortName(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API bool HasUniqueShortName(ERigElementType InElementType, const FRigName& InName) const;
+	CONTROLRIG_API bool HasUniqueShortName(ERigElementType InElementType, const FString& InName) const;
+	CONTROLRIG_API bool HasUniqueShortName(const FRigBaseElement* InElement) const;
 	
 	/**
 	* Add dependent hierarchies that listens to changes made to this hierarchy
 	* Note: By default, only changes to the initial states of this hierarchy is mirrored to the listening hierarchies
 	*/	
-	void RegisterListeningHierarchy(URigHierarchy* InHierarchy);
+	CONTROLRIG_API void RegisterListeningHierarchy(URigHierarchy* InHierarchy);
 	
 	/**
 	* Remove dependent hierarchies that listens to changes made to this hierarchy
 	*/	
-	void UnregisterListeningHierarchy(URigHierarchy* InHierarchy);
+	CONTROLRIG_API void UnregisterListeningHierarchy(URigHierarchy* InHierarchy);
 	
-	void ClearListeningHierarchy();
+	CONTROLRIG_API void ClearListeningHierarchy();
 #endif
 
 	/**
@@ -267,18 +267,18 @@ public:
 	 * Copies the contents of a hierarchy onto this one
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	void CopyPose(URigHierarchy* InHierarchy, bool bCurrent, bool bInitial, bool bWeights, bool bMatchPoseInGlobalIfNeeded = false);
+	CONTROLRIG_API void CopyPose(URigHierarchy* InHierarchy, bool bCurrent, bool bInitial, bool bWeights, bool bMatchPoseInGlobalIfNeeded = false);
 
 	/**
 	 * Update all elements that depend on external references
 	 */
-	void UpdateReferences(const FRigVMExecuteContext* InContext);
+	CONTROLRIG_API void UpdateReferences(const FRigVMExecuteContext* InContext);
 
 	/**
 	 * Resets the current pose of a filtered list of elements to the initial / ref pose.
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	void ResetPoseToInitial(ERigElementType InTypeFilter);
+	CONTROLRIG_API void ResetPoseToInitial(ERigElementType InTypeFilter);
 
 	/**
 	 * Resets the current pose of all elements to the initial / ref pose.
@@ -292,22 +292,22 @@ public:
 	 * Resets all curves to 0.0
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-    void ResetCurveValues();
+    CONTROLRIG_API void ResetCurveValues();
 
 	/**
 	 * Resets all curves to be unset (defaulting to 0.0)
 	 */
-	void UnsetCurveValues(bool bSetupUndo = false);
+	CONTROLRIG_API void UnsetCurveValues(bool bSetupUndo = false);
 
 	/**
 	 * Returns all changed curve values
 	 */
-	const TArray<int32>& GetChangedCurveIndices() const;
+	CONTROLRIG_API const TArray<int32>& GetChangedCurveIndices() const;
 
 	/**
 	 * Returns all changed curve values
 	 */
-	void ResetChangedCurveIndices();
+	CONTROLRIG_API void ResetChangedCurveIndices();
 
 	/**
 	 * Returns the flag used decide if we should be recording curve changes
@@ -329,7 +329,7 @@ public:
 	 * @param InElementType The type filter to apply
 	 * @return The number of elements in the Hierarchy
 	 */
-    int32 Num(ERigElementType InElementType) const;
+    CONTROLRIG_API int32 Num(ERigElementType InElementType) const;
 
 	// iterators
 	TArray<FRigBaseElement*>::RangedForIteratorType      begin() { return Elements.begin(); }
@@ -418,35 +418,35 @@ public:
 	 * @return Returns true if the element is procedural
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	bool IsProcedural(const FRigElementKey& InKey) const;
+	CONTROLRIG_API bool IsProcedural(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns true if the provided element is procedural.
 	 * @param InElement The element to check
 	 * @return Returns true if the element is procedural
 	 */
-	bool IsProcedural(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API bool IsProcedural(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Returns true if the provided component is procedural.
 	 * @param InKey The key to validate
 	 * @return Returns true if the component is procedural
 	 */
-	bool IsProcedural(const FRigComponentKey& InKey) const;
+	CONTROLRIG_API bool IsProcedural(const FRigComponentKey& InKey) const;
 
 	/**
 	 * Returns true if the provided component is procedural.
 	 * @param InComponent The component to check
 	 * @return Returns true if the component is procedural
 	 */
-	bool IsProcedural(const FRigBaseComponent* InComponent) const;
+	CONTROLRIG_API bool IsProcedural(const FRigBaseComponent* InComponent) const;
 
 	/**
 	 * Returns true if the provided component or element is procedural.
 	 * @param InKey The key to validate
 	 * @return Returns true if the component or element is procedural
 	 */
-	bool IsProcedural(const FRigHierarchyKey& InKey) const;
+	CONTROLRIG_API bool IsProcedural(const FRigHierarchyKey& InKey) const;
 
 	/**
 	 * Returns the index of an element given its key
@@ -464,7 +464,7 @@ public:
 	 * @param InKey The key of the element to retrieve the index for
 	 * @return The index of the element or INDEX_NONE
 	 */
-	int32 GetIndex(const FRigElementKey& InKey) const;
+	CONTROLRIG_API int32 GetIndex(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns the key and index pair of an element given its key
@@ -726,14 +726,14 @@ public:
 	 * @param InKey The key of the component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	const FRigBaseComponent* FindComponent(const FRigComponentKey& InKey) const;
+	CONTROLRIG_API const FRigBaseComponent* FindComponent(const FRigComponentKey& InKey) const;
 
 	/**
 	 * Returns a component for a given key or nullptr.
 	 * @param InKey The key of the component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	FRigBaseComponent* FindComponent(const FRigComponentKey& InKey);
+	CONTROLRIG_API FRigBaseComponent* FindComponent(const FRigComponentKey& InKey);
 
 	/**
 	 * Returns the index of a component or INDEX_NONE
@@ -741,21 +741,21 @@ public:
 	 * @param bFollowRedirector If True the element key will be resolved using the element redirector
 	 * @return The index of the component
 	 */
-	int32 GetComponentIndex(const FRigComponentKey& InComponentKey, bool bFollowRedirector = true) const;
+	CONTROLRIG_API int32 GetComponentIndex(const FRigComponentKey& InComponentKey, bool bFollowRedirector = true) const;
 
 	/**
 	 * Returns a component at a given index or nullptr.
 	 * @param InIndex The index of the component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	const FRigBaseComponent* GetComponent(int32 InIndex) const;
+	CONTROLRIG_API const FRigBaseComponent* GetComponent(int32 InIndex) const;
 
 	/**
 	 * Returns a component at a given index or nullptr.
 	 * @param InIndex The index of the component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	FRigBaseComponent* GetComponent(int32 InIndex);
+	CONTROLRIG_API FRigBaseComponent* GetComponent(int32 InIndex);
 
 	/**
 	 * Returns a component at a given index or nullptr.
@@ -814,7 +814,7 @@ public:
 	 * @param InComponentStruct The component type to look up
 	 * @return All components of type InComponentStruct
 	 */
-	TArray<const FRigBaseComponent*> GetComponents(const UScriptStruct* InComponentStruct) const;
+	CONTROLRIG_API TArray<const FRigBaseComponent*> GetComponents(const UScriptStruct* InComponentStruct) const;
 
 	/**
 	 * Returns all components of the template type
@@ -835,28 +835,28 @@ public:
 	 * @param InName The name of the component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	const FRigBaseComponent* FindTopLevelComponent(const FName& InName) const;
+	CONTROLRIG_API const FRigBaseComponent* FindTopLevelComponent(const FName& InName) const;
 
 	/**
 	 * Returns a component for given top level name
 	 * @param InName The name of the component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	FRigBaseComponent* FindTopLevelComponent(const FName& InName);
+	CONTROLRIG_API FRigBaseComponent* FindTopLevelComponent(const FName& InName);
 
 	/**
 	 * Returns a component at a given index or nullptr.
 	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	const FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex) const;
+	CONTROLRIG_API const FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex) const;
 
 	/**
 	 * Returns a component at a given index or nullptr.
 	 * @param InTopLevelComponentIndex The index of the top level component to retrieve.
 	 * @return The retrieved component or nullptr.
 	 */
-	FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex);
+	CONTROLRIG_API FRigBaseComponent* GetTopLevelComponent(int32 InTopLevelComponentIndex);
 
 	/**
 	 * Returns a component at a given index or nullptr.
@@ -914,14 +914,14 @@ public:
 	 * Returns the count of all components
 	 * @return The count of all components
 	 */
-	int32 NumComponents() const;
+	CONTROLRIG_API int32 NumComponents() const;
 
 	/**
 	 * Returns the count of all components of a given type
 	 * @param InComponentStruct The component type to look up
 	 * @return The count of all components of type InComponentStruct
 	 */
-	int32 NumComponents(const UScriptStruct* InComponentStruct) const;
+	CONTROLRIG_API int32 NumComponents(const UScriptStruct* InComponentStruct) const;
 
 	/**
 	 * Returns the count of all components of the template type
@@ -934,48 +934,48 @@ public:
 	}
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	int32 NumComponents(FRigElementKey InElement) const;
+	CONTROLRIG_API int32 NumComponents(FRigElementKey InElement) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	TArray<FRigComponentKey> GetAllComponentKeys() const;
+	CONTROLRIG_API TArray<FRigComponentKey> GetAllComponentKeys() const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	TArray<FRigComponentKey> GetComponentKeys(FRigElementKey InElement) const;
+	CONTROLRIG_API TArray<FRigComponentKey> GetComponentKeys(FRigElementKey InElement) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FRigComponentKey GetComponentKey(FRigElementKey InElement, int32 InComponentIndex) const;
+	CONTROLRIG_API FRigComponentKey GetComponentKey(FRigElementKey InElement, int32 InComponentIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FName GetComponentName(FRigElementKey InElement, int32 InComponentIndex) const;
+	CONTROLRIG_API FName GetComponentName(FRigElementKey InElement, int32 InComponentIndex) const;
 	
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	UScriptStruct* GetComponentType(FRigElementKey InElement, int32 InComponentIndex) const;
+	CONTROLRIG_API UScriptStruct* GetComponentType(FRigElementKey InElement, int32 InComponentIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FString GetComponentContent(FRigElementKey InElement, int32 InComponentIndex) const;
+	CONTROLRIG_API FString GetComponentContent(FRigElementKey InElement, int32 InComponentIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	int32 NumTopLevelComponents() const;
+	CONTROLRIG_API int32 NumTopLevelComponents() const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	TArray<FRigComponentKey> GetTopLevelComponentKeys() const;
+	CONTROLRIG_API TArray<FRigComponentKey> GetTopLevelComponentKeys() const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FRigComponentKey GetTopLevelComponentKey(int32 InTopLevelComponentIndex) const;
+	CONTROLRIG_API FRigComponentKey GetTopLevelComponentKey(int32 InTopLevelComponentIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FName GetTopLevelComponentName(int32 InTopLevelComponentIndex) const;
+	CONTROLRIG_API FName GetTopLevelComponentName(int32 InTopLevelComponentIndex) const;
 	
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	UScriptStruct* GetTopLevelComponentType(int32 InTopLevelComponentIndex) const;
+	CONTROLRIG_API UScriptStruct* GetTopLevelComponentType(int32 InTopLevelComponentIndex) const;
 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FString GetTopLevelComponentContent(int32 InTopLevelComponentIndex) const;
+	CONTROLRIG_API FString GetTopLevelComponentContent(int32 InTopLevelComponentIndex) const;
 
-	bool CanAddComponent(FRigElementKey InElementKey, const UScriptStruct* InComponentStruct, FString* OutFailureReason = nullptr) const;
-	bool CanAddComponent(FRigElementKey InElementKey, const FRigBaseComponent* InComponent, FString* OutFailureReason = nullptr) const;
+	CONTROLRIG_API bool CanAddComponent(FRigElementKey InElementKey, const UScriptStruct* InComponentStruct, FString* OutFailureReason = nullptr) const;
+	CONTROLRIG_API bool CanAddComponent(FRigElementKey InElementKey, const FRigBaseComponent* InComponent, FString* OutFailureReason = nullptr) const;
 
-	static const FRigElementKey& GetTopLevelComponentElementKey();
+	static CONTROLRIG_API const FRigElementKey& GetTopLevelComponentElementKey();
 
 private:
 	/**
@@ -1295,25 +1295,25 @@ public:
 	 * Returns all of the sockets' state
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	TArray<FRigSocketState> GetSocketStates() const;
+	CONTROLRIG_API TArray<FRigSocketState> GetSocketStates() const;
 
 	/**
 	 * Try to restore the sockets from the state structs
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	TArray<FRigElementKey> RestoreSocketsFromStates(TArray<FRigSocketState> InStates, bool bSetupUndoRedo = false);
+	CONTROLRIG_API TArray<FRigElementKey> RestoreSocketsFromStates(TArray<FRigSocketState> InStates, bool bSetupUndoRedo = false);
 
 	/**
 	 * Returns all of the connectors' state
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	TArray<FRigConnectorState> GetConnectorStates() const;
+	CONTROLRIG_API TArray<FRigConnectorState> GetConnectorStates() const;
 
 	/**
 	 * Try to restore the connectors from the state structs
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	TArray<FRigElementKey> RestoreConnectorsFromStates(TArray<FRigConnectorState> InStates, bool bSetupUndoRedo = false);
+	CONTROLRIG_API TArray<FRigElementKey> RestoreConnectorsFromStates(TArray<FRigConnectorState> InStates, bool bSetupUndoRedo = false);
 
 	/**
 	 * Returns all Socket elements
@@ -1362,7 +1362,7 @@ public:
 	 * @param InItem The element key to return the metadata keys for
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	TArray<FName> GetMetadataNames(FRigElementKey InItem) const;
+	CONTROLRIG_API TArray<FName> GetMetadataNames(FRigElementKey InItem) const;
 
 	/**
 	 * Returns the type of metadata given its name the item it is stored under
@@ -1370,7 +1370,7 @@ public:
 	 * @param InMetadataName The name of the metadata to return the type for
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	ERigMetadataType GetMetadataType(FRigElementKey InItem, FName InMetadataName) const;
+	CONTROLRIG_API ERigMetadataType GetMetadataType(FRigElementKey InItem, FName InMetadataName) const;
 
 	/**
 	 * Removes the metadata under a given element 
@@ -1378,14 +1378,14 @@ public:
 	 * @param InMetadataName The name of the metadata to remove
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	bool RemoveMetadata(FRigElementKey InItem, FName InMetadataName);
+	CONTROLRIG_API bool RemoveMetadata(FRigElementKey InItem, FName InMetadataName);
 
 	/**
      * Removes all of the metadata under a given item 
 	 * @param InItem The element key to search under
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	bool RemoveAllMetadata(FRigElementKey InItem);
+	CONTROLRIG_API bool RemoveAllMetadata(FRigElementKey InItem);
 
 	/**
 	 * Queries and returns the value of bool metadata
@@ -1882,49 +1882,49 @@ public:
 	 * @return The path the element belongs to (or NAME_None)
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleFName() instead."))
-	FName GetModulePathFName(FRigElementKey InItem) const;
+	CONTROLRIG_API FName GetModulePathFName(FRigElementKey InItem) const;
 	
 	/**
 	 * Returns the path of the module an element belong to (or an empty string in case the element doesn't belong to a module)
 	 * @return The path the element belongs to (or empty string)
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleName() instead."))
-	FString GetModulePath(FRigElementKey InItem) const;
+	CONTROLRIG_API FString GetModulePath(FRigElementKey InItem) const;
 
 	/**
 	 * Returns the name of the module an element belong to (or NAME_None in case the element doesn't belong to a module)
 	 * @return The name the element belongs to (or NAME_None)
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FName GetModuleFName(FRigElementKey InItem) const;
+	CONTROLRIG_API FName GetModuleFName(FRigElementKey InItem) const;
 	
 	/**
 	 * Returns the name of the module an element belong to (or an empty string in case the element doesn't belong to a module)
 	 * @return The name the element belongs to (or empty string)
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FString GetModuleName(FRigElementKey InItem) const;
+	CONTROLRIG_API FString GetModuleName(FRigElementKey InItem) const;
 
 	/**
 	 * Returns the prefix of the module an element belong to (or an empty string in case the element doesn't belong to a module)
 	 * @return The prefix the element belongs to (or empty string)
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	FString GetModulePrefix(FRigElementKey InItem) const;
+	CONTROLRIG_API FString GetModulePrefix(FRigElementKey InItem) const;
 
 	/**
 	 * Returns the namespace of an element belong to (or NAME_None in case the element doesn't belong to a module / namespace)
 	 * @return The namespace the element belongs to (or NAME_None)
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleFName() instead."))
-	FName GetNameSpaceFName(FRigElementKey InItem) const;
+	CONTROLRIG_API FName GetNameSpaceFName(FRigElementKey InItem) const;
 	
 	/**
 	 * Returns the namespace of an element belong to (or an empty string in case the element doesn't belong to a module / namespace)
 	 * @return The namespace the element belongs to (or empty string)
 	 */
 	UFUNCTION(BlueprintPure, Category = URigHierarchy, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated. Please use GetModuleName() instead."))
-	FString GetNameSpace(FRigElementKey InItem) const;
+	CONTROLRIG_API FString GetNameSpace(FRigElementKey InItem) const;
 
 	/*
 	 * Returns the tags for a given item
@@ -1965,13 +1965,13 @@ public:
 	 * @InTypeFilter The types to retrieve the selection for
 	 * @return An array of the currently selected elements
 	 */
-	TArray<const FRigBaseElement*> GetSelectedElements(ERigElementType InTypeFilter = ERigElementType::All) const;
+	CONTROLRIG_API TArray<const FRigBaseElement*> GetSelectedElements(ERigElementType InTypeFilter = ERigElementType::All) const;
 
 	/**
 	 * Returns the selected components
 	 * @return An array of the currently selected components
 	 */
-	TArray<const FRigBaseComponent*> GetSelectedComponents() const;
+	CONTROLRIG_API TArray<const FRigBaseComponent*> GetSelectedComponents() const;
 
 	/**
 	 * Returns the keys of selected elements
@@ -1979,7 +1979,7 @@ public:
 	 * @return An array of the currently selected elements
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	TArray<FRigElementKey> GetSelectedKeys(ERigElementType InTypeFilter = ERigElementType::All) const;
+	CONTROLRIG_API TArray<FRigElementKey> GetSelectedKeys(ERigElementType InTypeFilter = ERigElementType::All) const;
 
 	/**
 	 * Returns the keys of selected elements and components
@@ -1991,21 +1991,21 @@ public:
 		return GetSelectedHierarchyKeys();
 	}
 
-	const TArray<FRigHierarchyKey>& GetSelectedHierarchyKeys() const;
+	CONTROLRIG_API const TArray<FRigHierarchyKey>& GetSelectedHierarchyKeys() const;
 
 	/**
 	 * Returns true if any element is selected and respects the provided predicate 
 	 * @InPredicate A function that should return true when the element is desirable
 	 * @return true if any element is selected and respects the provided predicate
 	 */
-	bool HasAnythingSelectedByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const;
+	CONTROLRIG_API bool HasAnythingSelectedByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const;
 
 	/**
 	 * Returns the keys of selected elements respecting the provided predicate 
 	 * @InPredicate A function that should return true when the element is desirable
 	 * @return An array of any selected element respecting the provided predicate
 	 */
-	TArray<FRigElementKey> GetSelectedKeysByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const;
+	CONTROLRIG_API TArray<FRigElementKey> GetSelectedKeysByPredicate(TFunctionRef<bool(const FRigElementKey&)> InPredicate) const;
 
 	/**
 	 * Returns true if a given element is selected
@@ -2081,16 +2081,16 @@ public:
 	/**
 	 * Returns the two name sections with the right namespace separator
 	 */
-	static FString JoinNameSpace_Deprecated(const FString& InLeft, const FString& InRight);
-	static FRigName JoinNameSpace_Deprecated(const FRigName& InLeft, const FRigName& InRight);
+	static CONTROLRIG_API FString JoinNameSpace_Deprecated(const FString& InLeft, const FString& InRight);
+	static CONTROLRIG_API FRigName JoinNameSpace_Deprecated(const FRigName& InLeft, const FRigName& InRight);
 
 	/**
 	 * Returns the two name sections with the right namespace separator
 	 */
-	static TPair<FString, FString> SplitNameSpace_Deprecated(const FString& InNameSpacedPath, bool bFromEnd = true);
-	static TPair<FRigName, FRigName> SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, bool bFromEnd = true);
-	static bool SplitNameSpace_Deprecated(const FString& InNameSpacedPath, FString* OutNameSpace, FString* OutName, bool bFromEnd = true);
-	static bool SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, FRigName* OutNameSpace, FRigName* OutName, bool bFromEnd = true);
+	static CONTROLRIG_API TPair<FString, FString> SplitNameSpace_Deprecated(const FString& InNameSpacedPath, bool bFromEnd = true);
+	static CONTROLRIG_API TPair<FRigName, FRigName> SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, bool bFromEnd = true);
+	static CONTROLRIG_API bool SplitNameSpace_Deprecated(const FString& InNameSpacedPath, FString* OutNameSpace, FString* OutName, bool bFromEnd = true);
+	static CONTROLRIG_API bool SplitNameSpace_Deprecated(const FRigName& InNameSpacedPath, FRigName* OutNameSpace, FRigName* OutName, bool bFromEnd = true);
 
 	/**
 	 * Returns the max allowed length for a name within the hierarchy.
@@ -2102,14 +2102,14 @@ public:
 	 * Sanitizes a name by removing invalid characters.
 	 * @param InOutName The name to sanitize in place.
 	 */
-	static void SanitizeName(FRigName& InOutName, bool bAllowNameSpaces = true);
+	static CONTROLRIG_API void SanitizeName(FRigName& InOutName, bool bAllowNameSpaces = true);
 
 	/**
 	 * Sanitizes a name by removing invalid characters.
 	 * @param InName The name to sanitize.
 	 * @return The sanitized name.
  	 */
-	static FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces = true);
+	static CONTROLRIG_API FRigName GetSanitizedName(const FRigName& InName, bool bAllowNameSpaces = true);
 
 	/**
 	 * Returns true if a given name is available.
@@ -2118,7 +2118,7 @@ public:
 	 * @param OutErrorMessage An optional pointer to return a potential error message 
 	 * @return Returns true if the name is available.
 	 */
-	bool IsNameAvailable(const FRigName& InPotentialNewName, ERigElementType InType, FString* OutErrorMessage = nullptr) const;
+	CONTROLRIG_API bool IsNameAvailable(const FRigName& InPotentialNewName, ERigElementType InType, FString* OutErrorMessage = nullptr) const;
 
 	/**
 	 * Returns true if a given display name is available.
@@ -2127,7 +2127,7 @@ public:
 	 * @param OutErrorMessage An optional pointer to return a potential error message 
 	 * @return Returns true if the name is available.
 	 */
-	bool IsDisplayNameAvailable(const FRigElementKey& InParentElement, const FRigName& InPotentialNewDisplayName, FString* OutErrorMessage = nullptr) const;
+	CONTROLRIG_API bool IsDisplayNameAvailable(const FRigElementKey& InParentElement, const FRigName& InPotentialNewDisplayName, FString* OutErrorMessage = nullptr) const;
 
 	/**
 	 * Returns true if a given component name is available.
@@ -2136,7 +2136,7 @@ public:
 	 * @param OutErrorMessage An optional pointer to return a potential error message 
 	 * @return Returns true if the name is available.
 	 */
-	bool IsComponentNameAvailable(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName, FString* OutErrorMessage = nullptr) const;
+	CONTROLRIG_API bool IsComponentNameAvailable(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName, FString* OutErrorMessage = nullptr) const;
 
 	/**
 	 * Returns a valid new name for a to-be-added element.
@@ -2145,7 +2145,7 @@ public:
 	 * @param bAllowNameSpace If true the name will be allowed to contain namespaces
 	 * @return Returns the name to use for the to-be-added element.
 	 */
-	FRigName GetSafeNewName(const FRigName& InPotentialNewName, ERigElementType InType, bool bAllowNameSpace = false) const;
+	CONTROLRIG_API FRigName GetSafeNewName(const FRigName& InPotentialNewName, ERigElementType InType, bool bAllowNameSpace = false) const;
 
 	/**
 	 * Returns a valid new display name for a control
@@ -2153,7 +2153,7 @@ public:
 	 * @param InPotentialNewDisplayName The name to be sanitized and adjusted for availability
 	 * @return Returns the name to use for the to-be-added element.
 	 */
-	FRigName GetSafeNewDisplayName(const FRigElementKey& InParentElement, const FRigName& InPotentialNewDisplayName) const;
+	CONTROLRIG_API FRigName GetSafeNewDisplayName(const FRigElementKey& InParentElement, const FRigName& InPotentialNewDisplayName) const;
 
 	/**
 	 * Returns a valid new name for a to-be-added element.
@@ -2161,13 +2161,13 @@ public:
 	 * @param InPotentialNewName The name to be sanitized and adjusted for availability
 	 * @return Returns the name to use for the to-be-added element.
 	 */
-	FRigName GetSafeNewComponentName(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName) const;
+	CONTROLRIG_API FRigName GetSafeNewComponentName(const FRigElementKey& InElementKey, const FRigName& InPotentialNewName) const;
 
 	/**
 	 * Returns the display label for an element to be used for the UI
 	 */
-	FText GetDisplayNameForUI(const FRigBaseElement* InElement, EElementNameDisplayMode InNameMode = EElementNameDisplayMode::AssetDefault) const;
-	FText GetDisplayNameForUI(const FRigElementKey& InKey, EElementNameDisplayMode InNameMode = EElementNameDisplayMode::AssetDefault) const;
+	CONTROLRIG_API FText GetDisplayNameForUI(const FRigBaseElement* InElement, EElementNameDisplayMode InNameMode = EElementNameDisplayMode::AssetDefault) const;
+	CONTROLRIG_API FText GetDisplayNameForUI(const FRigElementKey& InKey, EElementNameDisplayMode InNameMode = EElementNameDisplayMode::AssetDefault) const;
 
 	/**
 	 * Returns the modified event, which can be used to 
@@ -2388,13 +2388,13 @@ public:
 	 * can use this to compare your previous "knowledge" of the pose - and see
 	 * if anybody has changed it during your last access.
 	 */
-	int32 GetPoseVersion(const FRigElementKey& InKey) const;
+	CONTROLRIG_API int32 GetPoseVersion(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns the version of the transform / pose on the given element.
 	 * see int32 GetPoseVersion(const FRigElementKey& InKey) const for more info.
 	 */
-	int32 GetPoseVersion(const FRigTransformElement* InTransformElement) const;
+	CONTROLRIG_API int32 GetPoseVersion(const FRigTransformElement* InTransformElement) const;
 
 	/**
 	 * Returns the global offset transform for a given control element.
@@ -2921,7 +2921,7 @@ public:
 		}
 	}
 
-	void SetControlPreferredEulerAngles(FRigControlElement* InControlElement, const FTransform& InTransform, bool bIsInitial = false);
+	CONTROLRIG_API void SetControlPreferredEulerAngles(FRigControlElement* InControlElement, const FTransform& InTransform, bool bIsInitial = false);
 
 	FQuat GetControlQuaternion(const FRigControlElement* InControlElement, const FVector& InEulerAngle) const
 	{
@@ -2965,7 +2965,7 @@ public:
 	 * @param InControlElement The control to return the pin type for
 	 * @return The pin type
 	 */
-	FEdGraphPinType GetControlPinType(FRigControlElement* InControlElement) const;
+	CONTROLRIG_API FEdGraphPinType GetControlPinType(FRigControlElement* InControlElement) const;
 
 	/**
 	 * Returns the default value to use for a pin for a control
@@ -2974,7 +2974,7 @@ public:
 	 * @param InValueType The type of value to return
 	 * @return The pin default value
 	 */
-	FString GetControlPinDefaultValue(FRigControlElement* InControlElement, bool bForEdGraph, ERigControlValueType InValueType = ERigControlValueType::Initial) const;
+	CONTROLRIG_API FString GetControlPinDefaultValue(FRigControlElement* InControlElement, bool bForEdGraph, ERigControlValueType InValueType = ERigControlValueType::Initial) const;
 
 	/**
 	 * Sets a control's current value given its key
@@ -3393,7 +3393,7 @@ public:
 	 * @return Returns the child elements
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	TArray<FRigElementKey> GetChildren(FRigElementKey InKey, bool bRecursive = false) const;
+	CONTROLRIG_API TArray<FRigElementKey> GetChildren(FRigElementKey InKey, bool bRecursive = false) const;
 
 	/**
 	 * Returns the child elements of a given element key
@@ -3401,7 +3401,7 @@ public:
 	 * @param bRecursive If set to true grand-children will also be returned etc
 	 * @return Returns the child elements
 	 */
-	FRigBaseElementChildrenArray GetActiveChildren(const FRigBaseElement* InElement, bool bRecursive = false) const;
+	CONTROLRIG_API FRigBaseElementChildrenArray GetActiveChildren(const FRigBaseElement* InElement, bool bRecursive = false) const;
 
 	/**
 	 * Returns the child elements of a given element index
@@ -3409,15 +3409,15 @@ public:
 	 * @param bRecursive If set to true grand-children will also be returned etc
 	 * @return Returns the child elements' indices
 	 */
-    TArray<int32> GetChildren(int32 InIndex, bool bRecursive = false) const;
+    CONTROLRIG_API TArray<int32> GetChildren(int32 InIndex, bool bRecursive = false) const;
 
 	/**
 	 * Returns the child elements of a given element
 	 * @param InElement The element to retrieve the children for
 	 * @return Returns the child elements
 	 */
-	TConstArrayView<FRigBaseElement*> GetChildren(const FRigBaseElement* InElement) const;
-	TArrayView<FRigBaseElement*> GetChildren(const FRigBaseElement* InElement);
+	CONTROLRIG_API TConstArrayView<FRigBaseElement*> GetChildren(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API TArrayView<FRigBaseElement*> GetChildren(const FRigBaseElement* InElement);
 
 	/**
 	 * Returns the child elements of a given element
@@ -3425,7 +3425,7 @@ public:
 	 * @param bRecursive If set to true grand-children will also be returned etc
 	 * @return Returns the child elements
 	 */
-	FRigBaseElementChildrenArray GetChildren(const FRigBaseElement* InElement, bool bRecursive) const;
+	CONTROLRIG_API FRigBaseElementChildrenArray GetChildren(const FRigBaseElement* InElement, bool bRecursive) const;
 
 	/**
 	 * Returns the parent elements of a given element key
@@ -3434,7 +3434,7 @@ public:
 	 * @return Returns the parent elements
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-    TArray<FRigElementKey> GetParents(FRigElementKey InKey, bool bRecursive = false) const;
+    CONTROLRIG_API TArray<FRigElementKey> GetParents(FRigElementKey InKey, bool bRecursive = false) const;
 
 	/**
 	 * Returns the parent elements of a given element index
@@ -3442,7 +3442,7 @@ public:
 	 * @param bRecursive If set to true parents of parents will also be returned
 	 * @return Returns the parent elements' indices
 	 */
-    TArray<int32> GetParents(int32 InIndex, bool bRecursive = false) const;
+    CONTROLRIG_API TArray<int32> GetParents(int32 InIndex, bool bRecursive = false) const;
 
 	/**
 	 * Returns the parent elements of a given element
@@ -3450,7 +3450,7 @@ public:
 	 * @param bRecursive If set to true parents of parents will also be returned
 	 * @return Returns the parent elements
 	 */
-	FRigBaseElementParentArray GetParents(const FRigBaseElement* InElement, bool bRecursive = false) const;
+	CONTROLRIG_API FRigBaseElementParentArray GetParents(const FRigBaseElement* InElement, bool bRecursive = false) const;
 
 	/**
 	 * Returns the default parent element's key of a given child key
@@ -3458,7 +3458,7 @@ public:
 	 * @return Returns the default parent element key
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	FRigElementKey GetDefaultParent(FRigElementKey InKey) const;
+	CONTROLRIG_API FRigElementKey GetDefaultParent(FRigElementKey InKey) const;
 
 	/**
 	 * Returns the first parent element of a given element key
@@ -3466,21 +3466,21 @@ public:
 	 * @return Returns the first parent element
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-    FRigElementKey GetFirstParent(FRigElementKey InKey) const;
+    CONTROLRIG_API FRigElementKey GetFirstParent(FRigElementKey InKey) const;
 
 	/**
 	 * Returns the first parent element of a given element index
 	 * @param InIndex The index of the element to retrieve the parent for
 	 * @return Returns the first parent index (or INDEX_NONE)
 	 */
-    int32 GetFirstParent(int32 InIndex) const;
+    CONTROLRIG_API int32 GetFirstParent(int32 InIndex) const;
 
 	/**
 	 * Returns the first parent element of a given element
 	 * @param InElement The element to retrieve the parents for
 	 * @return Returns the first parent element
 	 */
-	FRigBaseElement* GetFirstParent(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API FRigBaseElement* GetFirstParent(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Returns the number of parents of an element
@@ -3488,21 +3488,21 @@ public:
 	 * @return Returns the number of parents of an element
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-    int32 GetNumberOfParents(FRigElementKey InKey) const;
+    CONTROLRIG_API int32 GetNumberOfParents(FRigElementKey InKey) const;
 
 	/**
 	 * Returns the number of parents of an element
 	 * @param InIndex The index of the element to retrieve the number of parents for
 	 * @return Returns the number of parents of an element
 	 */
-    int32 GetNumberOfParents(int32 InIndex) const;
+    CONTROLRIG_API int32 GetNumberOfParents(int32 InIndex) const;
 
 	/**
 	 * Returns the number of parents of an element
 	 * @param InElement The element to retrieve the number of parents for
 	 * @return Returns the number of parents of an element
 	 */
-	int32 GetNumberOfParents(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API int32 GetNumberOfParents(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Returns the weight of a parent below a multi parent element
@@ -3512,7 +3512,7 @@ public:
 	 * @return Returns the weight of a parent below a multi parent element, or FLT_MAX if the parent is invalid
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-    FRigElementWeight GetParentWeight(FRigElementKey InChild, FRigElementKey InParent, bool bInitial = false) const;
+    CONTROLRIG_API FRigElementWeight GetParentWeight(FRigElementKey InChild, FRigElementKey InParent, bool bInitial = false) const;
 
 	/**
 	 * Returns the weight of a parent below a multi parent element
@@ -3521,7 +3521,7 @@ public:
 	 * @param bInitial If true the initial weights will be used
 	 * @return Returns the weight of a parent below a multi parent element, or FLT_MAX if the parent is invalid
 	 */
-    FRigElementWeight GetParentWeight(const FRigBaseElement* InChild, const FRigBaseElement* InParent, bool bInitial = false) const;
+    CONTROLRIG_API FRigElementWeight GetParentWeight(const FRigBaseElement* InChild, const FRigBaseElement* InParent, bool bInitial = false) const;
 
 	/**
 	 * Returns the weight of a parent below a multi parent element
@@ -3530,7 +3530,7 @@ public:
 	 * @param bInitial If true the initial weights will be used
 	 * @return Returns the weight of a parent below a multi parent element, or FLT_MAX if the parent is invalid
 	 */
-	FRigElementWeight GetParentWeight(const FRigBaseElement* InChild, int32 InParentIndex, bool bInitial = false) const;
+	CONTROLRIG_API FRigElementWeight GetParentWeight(const FRigBaseElement* InChild, int32 InParentIndex, bool bInitial = false) const;
 
 	/**
 	 * Returns the weights of all parents below a multi parent element
@@ -3539,7 +3539,7 @@ public:
 	 * @return Returns the weight of a parent below a multi parent element, or FLT_MAX if the parent is invalid
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	TArray<FRigElementWeight> GetParentWeightArray(FRigElementKey InChild, bool bInitial = false) const;
+	CONTROLRIG_API TArray<FRigElementWeight> GetParentWeightArray(FRigElementKey InChild, bool bInitial = false) const;
 
 	/**
 	 * Returns the weights of all parents below a multi parent element
@@ -3547,7 +3547,7 @@ public:
 	 * @param bInitial If true the initial weights will be used
 	 * @return Returns the weight of a parent below a multi parent element, or FLT_MAX if the parent is invalid
 	 */
-	TArray<FRigElementWeight> GetParentWeightArray(const FRigBaseElement* InChild, bool bInitial = false) const;
+	CONTROLRIG_API TArray<FRigElementWeight> GetParentWeightArray(const FRigBaseElement* InChild, bool bInitial = false) const;
 
 	/**
 	 * Get the current active parent for the passed in key. This is only valid when only one parent has a weight value and the other parents have zero weights
@@ -3555,21 +3555,21 @@ public:
 	 * @param bReferenceKey Whether or not to return a reference key
 	 * @return Returns the first parent with a non-zero weight
 	 */
-	FRigElementKey GetActiveParent(const FRigElementKey& InKey, bool bReferenceKey = true) const;
+	CONTROLRIG_API FRigElementKey GetActiveParent(const FRigElementKey& InKey, bool bReferenceKey = true) const;
 
 	/**
 	 * Get the current active parent for a given element index. This is only valid when only one parent has a weight value and the other parents have zero weights
 	 * @param InIndex The index of the element to retrieve the parent for
 	 * @return Returns the first parent index (or INDEX_NONE) with a non-zero weight
 	 */
-	int32 GetActiveParent(int32 InIndex) const;
+	CONTROLRIG_API int32 GetActiveParent(int32 InIndex) const;
 
 	/**
 	 * Get the current active parent for the passed in key. This is only valid when only one parent has a weight value and the other parents have zero weights
 	 * @param InElement The element to retrieve the parents for
 	 * @return Returns the first parent with a non-zero weight
 	 */
-	FRigBaseElement* GetActiveParent(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API FRigBaseElement* GetActiveParent(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Returns the display label to use for the space given a parent key
@@ -3577,7 +3577,7 @@ public:
 	 * @param InParentKey The key of the parent to look up the display label for
 	 * @return The display label to use for the user interface for a given parent space
 	 */
-	FName GetDisplayLabelForParent(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey) const;
+	CONTROLRIG_API FName GetDisplayLabelForParent(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey) const;
 
 	/**
 	 * Sets the weight of a parent below a multi parent element
@@ -3589,7 +3589,7 @@ public:
 	 * @return Returns true if changing the weight was successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-    bool SetParentWeight(FRigElementKey InChild, FRigElementKey InParent, FRigElementWeight InWeight, bool bInitial = false, bool bAffectChildren = true);
+    CONTROLRIG_API bool SetParentWeight(FRigElementKey InChild, FRigElementKey InParent, FRigElementWeight InWeight, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Sets the weight of a parent below a multi parent element
@@ -3600,7 +3600,7 @@ public:
 	 * @param bAffectChildren If set to false children will not move (maintain global).
 	 * @return Returns true if changing the weight was successful
 	 */
-	bool SetParentWeight(FRigBaseElement* InChild, const FRigBaseElement* InParent, FRigElementWeight InWeight, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SetParentWeight(FRigBaseElement* InChild, const FRigBaseElement* InParent, FRigElementWeight InWeight, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Sets the weight of a parent below a multi parent element
@@ -3611,7 +3611,7 @@ public:
 	 * @param bAffectChildren If set to false children will not move (maintain global).
 	 * @return Returns true if changing the weight was successful
 	 */
-	bool SetParentWeight(FRigBaseElement* InChild, int32 InParentIndex, FRigElementWeight InWeight, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SetParentWeight(FRigBaseElement* InChild, int32 InParentIndex, FRigElementWeight InWeight, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Sets the all of the weights of the parents of a multi parent element
@@ -3622,7 +3622,7 @@ public:
 	 * @return Returns true if changing the weight was successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	bool SetParentWeightArray(FRigElementKey InChild, TArray<FRigElementWeight> InWeights, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SetParentWeightArray(FRigElementKey InChild, TArray<FRigElementWeight> InWeights, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Sets the all of the weights of the parents of a multi parent element
@@ -3632,7 +3632,7 @@ public:
 	 * @param bAffectChildren If set to false children will not move (maintain global).
 	 * @return Returns true if changing the weight was successful
 	 */
-	bool SetParentWeightArray(FRigBaseElement* InChild,  const TArray<FRigElementWeight>& InWeights, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SetParentWeightArray(FRigBaseElement* InChild,  const TArray<FRigElementWeight>& InWeights, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	* Sets the all of the weights of the parents of a multi parent element
@@ -3642,7 +3642,7 @@ public:
 	* @param bAffectChildren If set to false children will not move (maintain global).
 	* @return Returns true if changing the weight was successful
 	*/
-	bool SetParentWeightArray(FRigBaseElement* InChild,  const TArrayView<const FRigElementWeight>& InWeights, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SetParentWeightArray(FRigBaseElement* InChild,  const TArrayView<const FRigElementWeight>& InWeights, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	* Determines if the element can be switched to a provided parent
@@ -3652,7 +3652,7 @@ public:
 	* @param OutFailureReason An optional pointer to retrieve the reason for failure
 	* @return Returns true if changing the weight was successful
 	*/
-	bool CanSwitchToParent(
+	CONTROLRIG_API bool CanSwitchToParent(
 		FRigElementKey InChild,
 		FRigElementKey InParent,
 		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
@@ -3674,7 +3674,7 @@ public:
 		return SwitchToParent(InChild, InParent, bInitial, bAffectChildren, FNoDependenciesProvider(), nullptr);
 	}
 
-	bool SwitchToParent(FRigElementKey InChild,
+	CONTROLRIG_API bool SwitchToParent(FRigElementKey InChild,
 		FRigElementKey InParent,
 		bool bInitial,
 		bool bAffectChildren,
@@ -3693,7 +3693,7 @@ public:
 	 * @param OutFailureReason An optional pointer to retrieve the reason for failure
 	 * @return Returns true if changing the weight was successful
 	 */
-	bool SwitchToParent(FRigBaseElement* InChild,
+	CONTROLRIG_API bool SwitchToParent(FRigBaseElement* InChild,
 		FRigBaseElement* InParent,
 		bool bInitial = false,
 		bool bAffectChildren = true,
@@ -3710,7 +3710,7 @@ public:
 	 * @param bAffectChildren If set to false children will not move (maintain global).
 	 * @return Returns true if changing the weight was successful
 	 */
-	bool SwitchToParent(FRigBaseElement* InChild, int32 InParentIndex, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SwitchToParent(FRigBaseElement* InChild, int32 InParentIndex, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Switches a multi parent element to its first parent
@@ -3720,7 +3720,7 @@ public:
 	 * @return Returns true if changing the weight was successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	bool SwitchToDefaultParent(FRigElementKey InChild, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SwitchToDefaultParent(FRigElementKey InChild, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Switches a multi parent element to its first parent
@@ -3731,7 +3731,7 @@ public:
 	 * @param bAffectChildren If set to false children will not move (maintain global).
 	 * @return Returns true if changing the weight was successful
 	 */
-	bool SwitchToDefaultParent(FRigBaseElement* InChild, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SwitchToDefaultParent(FRigBaseElement* InChild, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Switches a multi parent element to world space.
@@ -3742,7 +3742,7 @@ public:
 	 * @return Returns true if changing the weight was successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	bool SwitchToWorldSpace(FRigElementKey InChild, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SwitchToWorldSpace(FRigElementKey InChild, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	* Switches a multi parent element to world space.
@@ -3752,15 +3752,15 @@ public:
 	* @param bAffectChildren If set to false children will not move (maintain global).
 	* @return Returns true if changing the weight was successful
 	*/
-	bool SwitchToWorldSpace(FRigBaseElement* InChild, bool bInitial = false, bool bAffectChildren = true);
+	CONTROLRIG_API bool SwitchToWorldSpace(FRigBaseElement* InChild, bool bInitial = false, bool bAffectChildren = true);
 
 	/**
 	 * Adds the world space reference or returns it
 	 */
-	FRigElementKey GetOrAddWorldSpaceReference();
+	CONTROLRIG_API FRigElementKey GetOrAddWorldSpaceReference();
 	
-	static FRigElementKey GetDefaultParentKey();
-	static FRigElementKey GetWorldSpaceReferenceKey();
+	static CONTROLRIG_API FRigElementKey GetDefaultParentKey();
+	static CONTROLRIG_API FRigElementKey GetWorldSpaceReferenceKey();
 	static inline const FLazyName DefaultParentKeyLabel = TEXT("Parent");
 	static inline const FLazyName WorldSpaceKeyLabel = TEXT("World");
 
@@ -3798,7 +3798,7 @@ public:
 	 * @param bOnlyDirectChildren If set to false also animation channels with secondary parenting relationships will be retrieved
 	 * @return Returns the animation channels' indices
 	 */
-	TArray<FRigElementKey> GetAnimationChannels(FRigElementKey InKey, bool bOnlyDirectChildren = true) const;
+	CONTROLRIG_API TArray<FRigElementKey> GetAnimationChannels(FRigElementKey InKey, bool bOnlyDirectChildren = true) const;
 
 	/**
 	 * Returns the animation channels of a given element index
@@ -3806,7 +3806,7 @@ public:
 	 * @param bOnlyDirectChildren If set to false also animation channels with secondary parenting relationships will be retrieved
 	 * @return Returns the animation channels' indices
 	 */
-	TArray<int32> GetAnimationChannels(int32 InIndex, bool bOnlyDirectChildren = true) const;
+	CONTROLRIG_API TArray<int32> GetAnimationChannels(int32 InIndex, bool bOnlyDirectChildren = true) const;
 
 	/**
 	 * Returns the animation channels of a given element
@@ -3814,7 +3814,7 @@ public:
 	 * @param bOnlyDirectChildren If set to false also animation channels with secondary parenting relationships will be retrieved
 	 * @return Returns the animation channels
 	 */
-	TArray<FRigControlElement*> GetAnimationChannels(const FRigControlElement* InElement, bool bOnlyDirectChildren = true) const;
+	CONTROLRIG_API TArray<FRigControlElement*> GetAnimationChannels(const FRigControlElement* InElement, bool bOnlyDirectChildren = true) const;
 
 	/**
 	 * Returns all element keys of this hierarchy
@@ -3822,7 +3822,7 @@ public:
 	 * @param InElementType The type filter to apply
 	 * @return The keys of all elements
 	 */
-	TArray<FRigElementKey> GetAllKeys(bool bTraverse = false, ERigElementType InElementType = ERigElementType::All) const;
+	CONTROLRIG_API TArray<FRigElementKey> GetAllKeys(bool bTraverse = false, ERigElementType InElementType = ERigElementType::All) const;
 
 	/**
 	 * Returns element keys of this hierarchy, filtered by a predicate.
@@ -3831,7 +3831,7 @@ public:
 	 * @param bInTraverse If set to true the keys will be returned by depth first traversal
 	 * @return The keys of all elements
 	 */
-	TArray<FRigElementKey> GetKeysByPredicate(TFunctionRef<bool(const FRigBaseElement&)> InPredicateFunc, bool bInTraverse = false) const;
+	CONTROLRIG_API TArray<FRigElementKey> GetKeysByPredicate(TFunctionRef<bool(const FRigBaseElement&)> InPredicateFunc, bool bInTraverse = false) const;
 
 	/**
 	 * Returns all element keys of this hierarchy
@@ -3850,34 +3850,34 @@ public:
 	 * @param bTowardsChildren If set to true the traverser walks downwards (towards the children), otherwise upwards (towards the parents)
 	 * @param PerElementFunction The function to call for each visited element
 	 */
-	void Traverse(FRigBaseElement* InElement, bool bTowardsChildren, TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction) const;
+	CONTROLRIG_API void Traverse(FRigBaseElement* InElement, bool bTowardsChildren, TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction) const;
 
 	/**
 	 * Helper function to traverse the hierarchy from the root
 	 * @param PerElementFunction The function to call for each visited element
 	 * @param bTowardsChildren If set to true the traverser walks downwards (towards the children), otherwise upwards (towards the parents)
 	 */
-	void Traverse(TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bTowardsChildren = true) const;
+	CONTROLRIG_API void Traverse(TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bTowardsChildren = true) const;
 
 	/**
 	 * Returns the first currently resolved target for given connector key
 	 */
-	const FRigElementKey& GetResolvedTarget(const FRigElementKey& InConnectorKey) const;
+	CONTROLRIG_API const FRigElementKey& GetResolvedTarget(const FRigElementKey& InConnectorKey) const;
 
 	/**
 	 * Returns all currently resolved targets for given connector key
 	 */
-	TArray<FRigElementKey> GetResolvedTargets(const FRigElementKey& InConnectorKey) const;
+	CONTROLRIG_API TArray<FRigElementKey> GetResolvedTargets(const FRigElementKey& InConnectorKey) const;
 
 	/**
 	 * Performs undo for one transform change
 	 */
-	bool Undo();
+	CONTROLRIG_API bool Undo();
 
 	/**
 	 * Performs redo for one transform change
 	 */
-	bool Redo();
+	CONTROLRIG_API bool Redo();
 
 	/**
 	 * Returns the event fired during undo / redo
@@ -3910,7 +3910,7 @@ public:
 	 * @param InEvent The event to send
 	 * @param bAsynchronous If set to true the event will go on a thread safe queue
 	 */
-	void SendEvent(const FRigEventContext& InEvent, bool bAsynchronous = true);
+	CONTROLRIG_API void SendEvent(const FRigEventContext& InEvent, bool bAsynchronous = true);
 
 	/**
 	* Sends an autokey event from the hierarchy to the world
@@ -3919,7 +3919,7 @@ public:
 	* @param bAsynchronous If set to true the event will go on a thread safe queue
 	*/
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	void SendAutoKeyEvent(FRigElementKey InElement, float InOffsetInSeconds = 0.f, bool bAsynchronous = true);
+	CONTROLRIG_API void SendAutoKeyEvent(FRigElementKey InElement, float InOffsetInSeconds = 0.f, bool bAsynchronous = true);
 
 	/**
 	 * Returns the delegate to listen to for events coming from this hierarchy
@@ -3933,7 +3933,7 @@ public:
 	 * If the controller is not available then GetController() will return nullptr.
 	 */ 
 	UFUNCTION(BlueprintPure, Category = URigHierarchy)
-	bool IsControllerAvailable() const;
+	CONTROLRIG_API bool IsControllerAvailable() const;
 
 	/**
 	 * Returns a controller for this hierarchy.
@@ -3944,7 +3944,7 @@ public:
 	 * @return The Controller for this hierarchy
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	URigHierarchyController* GetController(bool bCreateIfNeeded = true);
+	CONTROLRIG_API URigHierarchyController* GetController(bool bCreateIfNeeded = true);
 
 	/**
 	 * Returns a rule manager for this hierarchy
@@ -3954,7 +3954,7 @@ public:
 	 * @return The Controller for this hierarchy
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	UModularRigRuleManager* GetRuleManager(bool bCreateIfNeeded = true);
+	CONTROLRIG_API UModularRigRuleManager* GetRuleManager(bool bCreateIfNeeded = true);
 
 	/**
 	 * Returns the topology version of this hierarchy
@@ -3979,7 +3979,7 @@ public:
 	/**
 	 * Increments the topology version
 	 */
-	void IncrementTopologyVersion();
+	CONTROLRIG_API void IncrementTopologyVersion();
 
 	/**
 	 * Returns the metadata version of this hierarchy
@@ -4014,7 +4014,7 @@ public:
 	 * @param bIncludeTransientControls If true the transient controls will be included in the pose
 	 * @return The pose of the hierarchy
 	 */
-	FRigPose GetPose(
+	CONTROLRIG_API FRigPose GetPose(
 		bool bInitial,
 		ERigElementType InElementType,
 		const FRigElementKeyCollection& InItems ,
@@ -4029,7 +4029,7 @@ public:
 	 * @param bIncludeTransientControls If true the transient controls will be included in the pose
 	 * @return The pose of the hierarchy
 	 */
-	FRigPose GetPose(
+	CONTROLRIG_API FRigPose GetPose(
 		bool bInitial,
 		ERigElementType InElementType,
 		const TArrayView<const FRigElementKey>& InItems,
@@ -4057,7 +4057,7 @@ public:
 	 * @param InItems An optional list of items to set
 	 * @param InWeight A weight to define how much the pose needs to be mixed in
 	 */
-	void SetPose(
+	CONTROLRIG_API void SetPose(
 		const FRigPose& InPose,
 		ERigTransformType::Type InTransformType,
 		ERigElementType InElementType,
@@ -4073,7 +4073,7 @@ public:
 	 * @param InItems An optional list of items to set
 	 * @param InWeight A weight to define how much the pose needs to be mixed in
 	 */
-	void SetPose(
+	CONTROLRIG_API void SetPose(
 		const FRigPose& InPose,
 		ERigTransformType::Type InTransformType,
 		ERigElementType InElementType,
@@ -4095,7 +4095,7 @@ public:
 	 * Sets the pose adapter used for storage of pose data
 	 * @param InPoseAdapter The pose adapter to set on the hierarchy
 	 */
-	void LinkPoseAdapter(TSharedPtr<FRigHierarchyPoseAdapter> InPoseAdapter);
+	CONTROLRIG_API void LinkPoseAdapter(TSharedPtr<FRigHierarchyPoseAdapter> InPoseAdapter);
 
 	/**
 	 * Clears the pose adapter used for storage of pose data
@@ -4308,7 +4308,7 @@ private:
 
 public:
 
-	void Notify(ERigHierarchyNotification InNotifType, const FRigNotificationSubject& InSubject);
+	CONTROLRIG_API void Notify(ERigHierarchyNotification InNotifType, const FRigNotificationSubject& InSubject);
 
 	/**
 	 * Returns a transform based on a given transform type
@@ -4316,7 +4316,7 @@ public:
 	 * @param InTransformType The type of transform to retrieve
 	 * @return The local current or initial transform's value.
 	 */
-	FTransform GetTransform(FRigTransformElement* InTransformElement, const ERigTransformType::Type InTransformType) const;
+	CONTROLRIG_API FTransform GetTransform(FRigTransformElement* InTransformElement, const ERigTransformType::Type InTransformType) const;
 
 	/**
 	 * Returns a transform for a given element's parent based on the transform type
@@ -4325,7 +4325,7 @@ public:
 	 * @param InTransformType The type of transform to retrieve
 	 * @return The element's parent's transform
 	 */
-	FTransform GetParentTransform(FRigBaseElement* InElement, const ERigTransformType::Type InTransformType) const;
+	CONTROLRIG_API FTransform GetParentTransform(FRigBaseElement* InElement, const ERigTransformType::Type InTransformType) const;
 
 	/**
 	 * Sets a transform for a given element based on the transform type
@@ -4336,7 +4336,7 @@ public:
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 * @param bForce Set the transform even if it is the same as the previously set one
 	 */
-	void SetTransform(FRigTransformElement* InTransformElement, const FTransform& InTransform, const ERigTransformType::Type InTransformType, bool bAffectChildren, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
+	CONTROLRIG_API void SetTransform(FRigTransformElement* InTransformElement, const FTransform& InTransform, const ERigTransformType::Type InTransformType, bool bAffectChildren, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
 
 	/**
 	 * Returns the global offset transform for a given control element.
@@ -4344,7 +4344,7 @@ public:
 	 * @param InTransformType The type of transform to set
 	 * @return The global offset transform
 	 */
-	FTransform GetControlOffsetTransform(FRigControlElement* InControlElement, const ERigTransformType::Type InTransformType) const;
+	CONTROLRIG_API FTransform GetControlOffsetTransform(FRigControlElement* InControlElement, const ERigTransformType::Type InTransformType) const;
 
 	/**
 	 * Sets the offset transform for a given control element
@@ -4355,7 +4355,7 @@ public:
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 * @param bForce Set the transform even if it is the same as the previously set one
 	 */
-	void SetControlOffsetTransform(FRigControlElement* InControlElement, const FTransform& InTransform, const ERigTransformType::Type InTransformType, bool bAffectChildren, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
+	CONTROLRIG_API void SetControlOffsetTransform(FRigControlElement* InControlElement, const FTransform& InTransform, const ERigTransformType::Type InTransformType, bool bAffectChildren, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
 
 	/**
 	 * Returns the global shape transform for a given control element.
@@ -4363,7 +4363,7 @@ public:
 	 * @param InTransformType The type of transform to set
 	 * @return The global shape transform
 	 */
-	FTransform GetControlShapeTransform(FRigControlElement* InControlElement, const ERigTransformType::Type InTransformType) const;
+	CONTROLRIG_API FTransform GetControlShapeTransform(FRigControlElement* InControlElement, const ERigTransformType::Type InTransformType) const;
 
 	/**
 	 * Sets the shape transform for a given control element
@@ -4373,7 +4373,7 @@ public:
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 * @param bForce Set the transform even if it is the same as the previously set one
 	 */
-	void SetControlShapeTransform(FRigControlElement* InControlElement, const FTransform& InTransform, const ERigTransformType::Type InTransformType, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
+	CONTROLRIG_API void SetControlShapeTransform(FRigControlElement* InControlElement, const FTransform& InTransform, const ERigTransformType::Type InTransformType, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
 
 	/**
 	 * Sets the control settings for a given control element
@@ -4381,7 +4381,7 @@ public:
 	 * @param InSettings The new control settings value to set
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 */
-	void SetControlSettings(FRigControlElement* InControlElement, FRigControlSettings InSettings, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
+	CONTROLRIG_API void SetControlSettings(FRigControlElement* InControlElement, FRigControlSettings InSettings, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
 
 	/**
 	 * Returns a control's current value
@@ -4390,7 +4390,7 @@ public:
 	 * @param bUsePreferredAngles When true will use euler preferred angles to compute the value
 	 * @return Returns the current value of the control
 	 */
-	FRigControlValue GetControlValue(FRigControlElement* InControlElement, ERigControlValueType InValueType, bool bUsePreferredAngles = true) const;
+	CONTROLRIG_API FRigControlValue GetControlValue(FRigControlElement* InControlElement, ERigControlValueType InValueType, bool bUsePreferredAngles = true) const;
 
 	/**
 	 * Sets a control's preferred euler angle.
@@ -4399,7 +4399,7 @@ public:
 	 * @param InValueType The type of value to set
 	 * @param bFixEulerFlips If true the angle will use the shortest path
 	 */
-	void SetPreferredEulerAnglesFromValue(FRigControlElement* InControlElement,
+	CONTROLRIG_API void SetPreferredEulerAnglesFromValue(FRigControlElement* InControlElement,
 		const FRigControlValue& InValue,
 		const ERigControlValueType& InValueType,
 		bool bFixEulerFlips) const;
@@ -4418,7 +4418,7 @@ public:
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 * @param bForce Set the transform even if it is the same as the previously set one
 	 */
-	void SetControlValue(FRigControlElement* InControlElement, const FRigControlValue& InValue, ERigControlValueType InValueType, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false, bool bFixEulerFlips = false);
+	CONTROLRIG_API void SetControlValue(FRigControlElement* InControlElement, const FRigControlValue& InValue, ERigControlValueType InValueType, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false, bool bFixEulerFlips = false);
 
 	template<typename T>
 	void SetControlValue(FRigControlElement* InControlElement, const T& InValue, ERigControlValueType InValueType, bool bSetupUndo = false, bool bForce = false) const
@@ -4431,7 +4431,7 @@ public:
 	 * @param InControlElement The element to set the visibility for
 	 * @param bVisibility The new visibility for the control
 	 */
-	void SetControlVisibility(FRigControlElement* InControlElement, bool bVisibility);
+	CONTROLRIG_API void SetControlVisibility(FRigControlElement* InControlElement, bool bVisibility);
 
 	/**
 	 * Sets the connector settings for a given connector element
@@ -4439,21 +4439,21 @@ public:
 	 * @param InSettings The new connector settings value to set
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 */
-	void SetConnectorSettings(FRigConnectorElement* InConnectorElement, FRigConnectorSettings InSettings, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
+	CONTROLRIG_API void SetConnectorSettings(FRigConnectorElement* InConnectorElement, FRigConnectorSettings InSettings, bool bSetupUndo = false, bool bForce = false, bool bPrintPythonCommands = false);
 
 	/**
 	 * Returns a curve's value. If the curve value is not set, returns 
 	 * @param InCurveElement The element to retrieve the value for
 	 * @return Returns the value of the curve
 	 */
-	float GetCurveValue(FRigCurveElement* InCurveElement) const;
+	CONTROLRIG_API float GetCurveValue(FRigCurveElement* InCurveElement) const;
 
 	/**
 	 * Returns whether a curve's value is set. If the curve value is not set, returns false. 
 	 * @param InCurveElement The element to retrieve the value for
 	 * @return Returns true if the value is set, false otherwise.
 	 */
-	bool IsCurveValueSet(FRigCurveElement* InCurveElement) const;
+	CONTROLRIG_API bool IsCurveValueSet(FRigCurveElement* InCurveElement) const;
 
 	/**
 	 * Sets a curve's value
@@ -4462,7 +4462,7 @@ public:
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 * @param bForce Set the transform even if it is the same as the previously set one
 	 */
-	void SetCurveValue(FRigCurveElement* InCurveElement, float InValue, bool bSetupUndo = false, bool bForce = false);
+	CONTROLRIG_API void SetCurveValue(FRigCurveElement* InCurveElement, float InValue, bool bSetupUndo = false, bool bForce = false);
 
 	/**
 	 * Unsets a curve's value. Basically the curve's value becomes meaningless.
@@ -4470,21 +4470,21 @@ public:
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 * @param bForce Unset the curve even if it was already unset.
 	 */
-	void UnsetCurveValue(FRigCurveElement* InCurveElement, bool bSetupUndo = false, bool bForce = false);
+	CONTROLRIG_API void UnsetCurveValue(FRigCurveElement* InCurveElement, bool bSetupUndo = false, bool bForce = false);
 
 	/**
 	 * Returns the previous name of an element prior to a rename operation
 	 * @param InKey The key of the element to request the old name for
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	FName GetPreviousName(const FRigElementKey& InKey) const;
+	CONTROLRIG_API FName GetPreviousName(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns the previous name of an element or a component prior to a rename operation
 	 * @param InKey The key to request the old name for
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	FName GetPreviousHierarchyName(const FRigHierarchyKey& InKey) const;
+	CONTROLRIG_API FName GetPreviousHierarchyName(const FRigHierarchyKey& InKey) const;
 
 	/**
 	 * Returns the previous name map used by this hierarchy
@@ -4497,14 +4497,14 @@ public:
 	 * @param InKey The key of the element to request the old parent  for
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	FRigElementKey GetPreviousParent(const FRigElementKey& InKey) const;
+	CONTROLRIG_API FRigElementKey GetPreviousParent(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns the previous parent of an element or a component prior to a reparent operation
 	 * @param InKey The key to request the old parent  for
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
-	FRigHierarchyKey GetPreviousHierarchyParent(const FRigHierarchyKey& InKey) const;
+	CONTROLRIG_API FRigHierarchyKey GetPreviousHierarchyParent(const FRigHierarchyKey& InKey) const;
 
 	/**
 	 * Returns true if an element is parented to another element
@@ -4513,7 +4513,7 @@ public:
 	 * @param InDependencyProvider An additional object providing dependencies to respect
 	 * @return True if the given parent and given child have a parent-child relationship
 	 */
-	bool IsParentedTo(FRigBaseElement* InChild,
+	CONTROLRIG_API bool IsParentedTo(FRigBaseElement* InChild,
 		FRigBaseElement* InParent,
 		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider()) const;
 
@@ -4526,7 +4526,7 @@ private:
 	 * @param bIsOnActualTopology Indicates that the passed dependent and dependency are expected to be on the current topology (if false they are provided with the dependency map)
 	 * @return True if the given dependent is affected by the given dependency 
 	 */
-	bool IsDependentOn(FRigBaseElement* InDependent,
+	CONTROLRIG_API bool IsDependentOn(FRigBaseElement* InDependent,
 		FRigBaseElement* InDependency,
 		const IDependenciesProvider& InDependencyProvider = FNoDependenciesProvider(),
 		bool bIsOnActualTopology = true) const;
@@ -4537,7 +4537,7 @@ public:
 	 * @param InElement The element to retrieve the index for
 	 * @return The index of the element or INDEX_NONE
 	 */
-	int32 GetLocalIndex(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API int32 GetLocalIndex(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Returns a reference to the suspend notifications flag
@@ -4548,54 +4548,54 @@ public:
 	 * Returns true if a hierarchy will record any change.
 	 * This is used for debugging purposes.
 	 */
-	bool IsTracingChanges() const;
+	CONTROLRIG_API bool IsTracingChanges() const;
 
 	/**
 	 * Returns true if the control is animatable
 	 */
-	bool IsAnimatable(const FRigElementKey& InKey) const;
+	CONTROLRIG_API bool IsAnimatable(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns true if the control is animatable
 	 */
-	bool IsAnimatable(const FRigControlElement* InControlElement) const;
+	CONTROLRIG_API bool IsAnimatable(const FRigControlElement* InControlElement) const;
 
 	/**
 	 * Returns true if the control should be grouped in editor
 	 */
-	bool ShouldBeGrouped(const FRigElementKey& InKey) const;
+	CONTROLRIG_API bool ShouldBeGrouped(const FRigElementKey& InKey) const;
 
 	/**
 	 * Returns true if the control should be grouped in editor
 	 */
-	bool ShouldBeGrouped(const FRigControlElement* InControlElement) const;
+	CONTROLRIG_API bool ShouldBeGrouped(const FRigControlElement* InControlElement) const;
 
 #if WITH_EDITOR
 
 	/**
 	 * Clears the undo / redo stack of this hierarchy
 	 */
-	void ResetTransformStack();
+	CONTROLRIG_API void ResetTransformStack();
 
 	/**
 	 * Stores the current pose for tracing
 	 */
-	void StorePoseForTrace(const FString& InPrefix);
+	CONTROLRIG_API void StorePoseForTrace(const FString& InPrefix);
 
 	/**
 	 * Updates the format for trace floating point numbers
 	 */
-	static void CheckTraceFormatIfRequired();
+	static CONTROLRIG_API void CheckTraceFormatIfRequired();
 	
 	/**
 	 * Dumps the content of the transform stack to a string
 	 */
-	void DumpTransformStackToFile(FString* OutFilePath = nullptr);
+	CONTROLRIG_API void DumpTransformStackToFile(FString* OutFilePath = nullptr);
 
 	/**
 	 * Tells this hierarchy to trace a series of frames
 	 */
-	void TraceFrames(int32 InNumFramesToTrace);
+	CONTROLRIG_API void TraceFrames(int32 InNumFramesToTrace);
 	
 #endif
 
@@ -4606,38 +4606,38 @@ private:
 	 * @param InElement The element to check
 	 * @return true if a given element is selected
 	 */
-    bool IsSelected(const FRigBaseElement* InElement) const;
+    CONTROLRIG_API bool IsSelected(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Returns true if a given component is selected
 	 * @param InComponent The component to check
 	 * @return true if a given component is selected
 	 */
-	bool IsComponentSelected(const FRigBaseComponent* InComponent) const;
+	CONTROLRIG_API bool IsComponentSelected(const FRigBaseComponent* InComponent) const;
 
 	/**
 	 * Updates the transient cached children table if the topology version is out of date with the one
 	 * stored with the cached table.
 	 * @return Returns true if a change was performed
 	 */
-	void EnsureCachedChildrenAreCurrent() const;
+	CONTROLRIG_API void EnsureCachedChildrenAreCurrent() const;
 
-	void UpdateCachedChildren();
+	CONTROLRIG_API void UpdateCachedChildren();
 	
 	/**
 	 * Corrects a parent element key for space switching
 	 */
-	FRigElementKey PreprocessParentElementKeyForSpaceSwitching(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey);
+	CONTROLRIG_API FRigElementKey PreprocessParentElementKeyForSpaceSwitching(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey);
 
 	/*
 	 * Helper function to create an element for a given type
 	 */
-	FRigBaseElement* MakeElement(ERigElementType InElementType, int32 InCount = 1, int32* OutStructureSize = nullptr); 
+	CONTROLRIG_API FRigBaseElement* MakeElement(ERigElementType InElementType, int32 InCount = 1, int32* OutStructureSize = nullptr); 
 
 	/*
 	* Helper function to destroy an element
 	*/
-	void DestroyElement(FRigBaseElement*& InElement, bool bDestroyComponents = true, bool bDestroyElementStorage = true, bool bDestroyMetadata = true);
+	CONTROLRIG_API void DestroyElement(FRigBaseElement*& InElement, bool bDestroyComponents = true, bool bDestroyElementStorage = true, bool bDestroyMetadata = true);
 
 	/*
 	 * Templated helper function to create an element
@@ -4661,22 +4661,22 @@ private:
 		return NewElements;
 	}
 
-	FRigBaseComponent* MakeComponent(const UScriptStruct* InComponentStruct, const FName& InName, FRigBaseElement* InElement); 
+	CONTROLRIG_API FRigBaseComponent* MakeComponent(const UScriptStruct* InComponentStruct, const FName& InName, FRigBaseElement* InElement); 
 
 	/*
 	 * Helper function to destroy a component
 	 */
-	void DestroyComponent(FRigBaseComponent*& InComponent);
+	CONTROLRIG_API void DestroyComponent(FRigBaseComponent*& InComponent);
 
 	/*
 	 * Helper function to destroy all components of an element
 	 */
-	void DestroyComponents(FRigBaseElement* InElement);
+	CONTROLRIG_API void DestroyComponents(FRigBaseElement* InElement);
 
 	/*
 	 * Helper function to shrink component memory
 	 */
-	void ShrinkComponentStorage();
+	CONTROLRIG_API void ShrinkComponentStorage();
 
 	/*
 	 * Templated helper function to create an element
@@ -4693,7 +4693,7 @@ private:
 	 * @param bInitial If true the initial transform will be dirtied
 	 * @param bAffectChildren If set to false children will not move (maintain global).
 	 */
-	void PropagateDirtyFlags(FRigTransformElement* InTransformElement, bool bInitial, bool bAffectChildren, bool bComputeOpposed = true, bool bMarkDirty = true) const;
+	CONTROLRIG_API void PropagateDirtyFlags(FRigTransformElement* InTransformElement, bool bInitial, bool bAffectChildren, bool bComputeOpposed = true, bool bMarkDirty = true) const;
 
 public:
 
@@ -4714,7 +4714,7 @@ public:
 	/*
 	 * Cleans up caches after load
 	 */
-	void CleanupInvalidCaches();
+	CONTROLRIG_API void CleanupInvalidCaches();
 
 private:
 	
@@ -4803,34 +4803,34 @@ private:
 	TArray<TTuple<int32, int32>> ElementTransformRanges;
 
 	// Allocates the default element storage for an element
-	void AllocateDefaultElementStorage(FRigBaseElement* InElement, bool bUpdateAllElements);
+	CONTROLRIG_API void AllocateDefaultElementStorage(FRigBaseElement* InElement, bool bUpdateAllElements);
 
 	// Deallocates the default element storage for an element
-	void DeallocateElementStorage(FRigBaseElement* InElement);
+	CONTROLRIG_API void DeallocateElementStorage(FRigBaseElement* InElement);
 
 	// Updates all storage pointers of the elements for poses and dirty states
-	void UpdateElementStorage();
+	CONTROLRIG_API void UpdateElementStorage();
 
 	// Orders the element storage by storing first initial, then current,
 	// within each first local, then global, and within each of those lists
 	// we'll place bones, nulls, controls etc in that order
-	bool SortElementStorage();
+	CONTROLRIG_API bool SortElementStorage();
 
 	// Compacts the element storage
-	bool ShrinkElementStorage();
+	CONTROLRIG_API bool ShrinkElementStorage();
 
 	// Helper function to iterate all transform element storage
-	void ForEachTransformElementStorage(TFunction<void(FRigTransformElement*,ERigTransformType::Type,ERigTransformStorageType::Type,FRigComputedTransform*,FRigTransformDirtyState*)> InCallback);
+	CONTROLRIG_API void ForEachTransformElementStorage(TFunction<void(FRigTransformElement*,ERigTransformType::Type,ERigTransformStorageType::Type,FRigComputedTransform*,FRigTransformDirtyState*)> InCallback);
 
 	// Returns the computed transform and dirty state for a given element
-	TTuple<FRigComputedTransform*,FRigTransformDirtyState*> GetElementTransformStorage(
+	CONTROLRIG_API TTuple<FRigComputedTransform*,FRigTransformDirtyState*> GetElementTransformStorage(
 		const FRigElementKeyAndIndex& InKey,
 		ERigTransformType::Type InTransformType,
 		ERigTransformStorageType::Type InStorageType = ERigTransformStorageType::Pose);
 
 	// Returns the range of the element transform / dirty state storage for a given
 	// transform type. this is only valid if the element storage has been sorted. 
-	TOptional<TTuple<int32,int32>> GetElementStorageRange(ERigTransformType::Type InTransformType) const;
+	CONTROLRIG_API TOptional<TTuple<int32,int32>> GetElementStorageRange(ERigTransformType::Type InTransformType) const;
 
 	// Element metadata storage. Storage is defined here rather than on the elements
 	// to reduce memory consumption. Only elements created by MakeElement point to
@@ -4894,12 +4894,12 @@ private:
 	 * Sets the transform stack index - which in turns performs a series of undos / redos
 	 * @param InTransformStackIndex The new index for the transform stack
 	 */
-	bool SetTransformStackIndex(int32 InTransformStackIndex);
+	CONTROLRIG_API bool SetTransformStackIndex(int32 InTransformStackIndex);
 
 	/**
 	 * Stores a transform on the stack
 	 */
-	void PushTransformToStack(
+	CONTROLRIG_API void PushTransformToStack(
 			const FRigElementKey& InKey,
             ERigTransformStackEntryType InEntryType,
             ERigTransformType::Type InTransformType,
@@ -4911,7 +4911,7 @@ private:
 	/**
 	 * Stores a curve value on the stack
 	 */
-	void PushCurveToStack(
+	CONTROLRIG_API void PushCurveToStack(
             const FRigElementKey& InKey,
             float InOldCurveValue,
             float InNewCurveValue,
@@ -4922,12 +4922,12 @@ private:
 	/**
 	 * Restores a transform on the stack
 	 */
-	bool ApplyTransformFromStack(const FRigTransformStackEntry& InEntry, bool bUndo);
+	CONTROLRIG_API bool ApplyTransformFromStack(const FRigTransformStackEntry& InEntry, bool bUndo);
 
 	/**
 	 * Computes all parts of the pose
 	 */
-	void ComputeAllTransforms();
+	CONTROLRIG_API void ComputeAllTransforms();
 
 	/**
 	 * Manages merging transform actions into one during an interaction
@@ -5137,7 +5137,7 @@ private:
 	
 	mutable TMap<uint32, FRigElementKeyCollection> KeyCollectionCache;
 
-	FTransform GetWorldTransformForReference(const FRigVMExecuteContext* InContext, const FRigElementKey& InKey, bool bInitial);
+	CONTROLRIG_API FTransform GetWorldTransformForReference(const FRigVMExecuteContext* InContext, const FRigElementKey& InKey, bool bInitial);
 	
 	static float GetWeightForLerp(const float WeightA, const float WeightB)
 	{
@@ -5171,12 +5171,12 @@ private:
 		{}
 	};
 
-	FTransform ComputeLocalControlValue(
+	CONTROLRIG_API FTransform ComputeLocalControlValue(
 		FRigControlElement* ControlElement,
 		const FTransform& InGlobalTransform,
 		ERigTransformType::Type InTransformType) const;
 	
-	FTransform SolveParentConstraints(
+	CONTROLRIG_API FTransform SolveParentConstraints(
 		const FRigElementParentConstraintArray& InConstraints,
 		const ERigTransformType::Type InTransformType,
 		const FTransform& InLocalOffsetTransform,
@@ -5184,13 +5184,13 @@ private:
 		const FTransform& InLocalPoseTransform,
 		bool bApplyLocalPoseTransform) const;
 
-	FTransform InverseSolveParentConstraints(
+	CONTROLRIG_API FTransform InverseSolveParentConstraints(
 		const FTransform& InGlobalTransform,
 		const FRigElementParentConstraintArray& InConstraints,
 		const ERigTransformType::Type InTransformType,
 		const FTransform& InLocalOffsetTransform) const;
 
-	FTransform LazilyComputeParentConstraint(
+	CONTROLRIG_API FTransform LazilyComputeParentConstraint(
 		const FRigElementParentConstraintArray& Constraints,
 		int32 InIndex,
 		const ERigTransformType::Type InTransformType,
@@ -5199,7 +5199,7 @@ private:
 		const FTransform& InLocalPoseTransform,
 		bool bApplyLocalPoseTransform) const;
 
-	static void ComputeParentConstraintIndices(
+	static CONTROLRIG_API void ComputeParentConstraintIndices(
 		const FRigElementParentConstraintArray& InConstraints,
 		ERigTransformType::Type InTransformType,
 		FConstraintIndex& OutFirstConstraint,
@@ -5208,13 +5208,13 @@ private:
 		FRigElementWeight& OutTotalWeight
 	);
 
-	static void IntegrateParentConstraintVector(
+	static CONTROLRIG_API void IntegrateParentConstraintVector(
 		FVector& OutVector,
 		const FTransform& InTransform,
 		float InWeight,
 		bool bIsLocation);
 
-	static void IntegrateParentConstraintQuat(
+	static CONTROLRIG_API void IntegrateParentConstraintQuat(
 		int32& OutNumMixedRotations,
 		FQuat& OutFirstRotation,
 		FQuat& OutMixedRotation,
@@ -5222,8 +5222,8 @@ private:
 		float InWeight);
 
 #if WITH_EDITOR
-	static TArray<FString> ControlSettingsToPythonCommands(const FRigControlSettings& Settings, const FString& NameSettings);
-	static TArray<FString> ConnectorSettingsToPythonCommands(const FRigConnectorSettings& Settings, const FString& NameSettings);
+	static CONTROLRIG_API TArray<FString> ControlSettingsToPythonCommands(const FRigControlSettings& Settings, const FString& NameSettings);
+	static CONTROLRIG_API TArray<FString> ConnectorSettingsToPythonCommands(const FRigConnectorSettings& Settings, const FString& NameSettings);
 #endif
 
 	template<typename T>
@@ -5292,48 +5292,48 @@ private:
 
 public:
 	
-	void PropagateMetadata(const FRigElementKey& InKey, const FName& InName, bool bNotify = true);
-	void PropagateMetadata(const FRigBaseElement* InElement, const FName& InName, bool bNotify = true);
+	CONTROLRIG_API void PropagateMetadata(const FRigElementKey& InKey, const FName& InName, bool bNotify = true);
+	CONTROLRIG_API void PropagateMetadata(const FRigBaseElement* InElement, const FName& InName, bool bNotify = true);
 
 
-	TMap<FRigElementKey, URigHierarchy::FMetadataStorage> CopyMetadata() const;
-	bool SetMetadata(const TMap<FRigElementKey, URigHierarchy::FMetadataStorage>& InMetadata);
+	CONTROLRIG_API TMap<FRigElementKey, URigHierarchy::FMetadataStorage> CopyMetadata() const;
+	CONTROLRIG_API bool SetMetadata(const TMap<FRigElementKey, URigHierarchy::FMetadataStorage>& InMetadata);
 	
 private:
 	
-	void OnMetadataChanged(const FRigElementKey& InKey, const FName& InName);
-	void OnMetadataTagChanged(const FRigElementKey& InKey, const FName& InTag, bool bAdded);
+	CONTROLRIG_API void OnMetadataChanged(const FRigElementKey& InKey, const FName& InName);
+	CONTROLRIG_API void OnMetadataTagChanged(const FRigElementKey& InKey, const FName& InTag, bool bAdded);
 
 public:
 	/** Returns a metadata ptr to the given element's metadata. If the meta data, with the same name, doesn't exist already a new entry
 	    is created for that element. If the name matches but the type differs, the existing metadata is destroyed and a new one with the
 	    matching type is created instead.
 	    */
-	FRigBaseMetadata* GetMetadataForElement(FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType, bool bInNotify);
+	CONTROLRIG_API FRigBaseMetadata* GetMetadataForElement(FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType, bool bInNotify);
 	
 	/** Attempts to find element's metadata of the given name and type. If either the element doesnt exist, the name doesn't exist or the
 	    type doesn't match, then \c nullptr is returned.
 	    */ 
-	FRigBaseMetadata* FindMetadataForElement(const FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType);
-	const FRigBaseMetadata* FindMetadataForElement(const FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType) const;
+	CONTROLRIG_API FRigBaseMetadata* FindMetadataForElement(const FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType);
+	CONTROLRIG_API const FRigBaseMetadata* FindMetadataForElement(const FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType) const;
 
 	/** Attempts to find if the element has any metadata.
 		*/ 
-	bool HasMetadata(const FRigBaseElement* InElement) const;
+	CONTROLRIG_API bool HasMetadata(const FRigBaseElement* InElement) const;
 	
 	/** Removes the named meta data for the given element, regardless of type. If the element doesn't exist, or it doesn't have any
 	    metadata of the given name, this function does nothing and returns \c false.
 		*/
-	bool RemoveMetadataForElement(FRigBaseElement* InElement, const FName& InName);
-	bool RemoveAllMetadataForElement(FRigBaseElement* InElement);
-	bool RemoveAllMetadata();
+	CONTROLRIG_API bool RemoveMetadataForElement(FRigBaseElement* InElement, const FName& InName);
+	CONTROLRIG_API bool RemoveAllMetadataForElement(FRigBaseElement* InElement);
+	CONTROLRIG_API bool RemoveAllMetadata();
 	
-	void CopyAllMetadataFromElement(FRigBaseElement* InTargetElement, const FRigBaseElement* InSourceElement);
+	CONTROLRIG_API void CopyAllMetadataFromElement(FRigBaseElement* InTargetElement, const FRigBaseElement* InSourceElement);
 	
 protected:
 	bool bEnableCacheValidityCheck;
 
-	static bool bEnableValidityCheckbyDefault;
+	static CONTROLRIG_API bool bEnableValidityCheckbyDefault;
 
 	UPROPERTY(transient)
 	TObjectPtr<URigHierarchy> HierarchyForCacheValidation;
@@ -5349,9 +5349,9 @@ public:
 
 private:
 	
-	void EnsureCacheValidityImpl();
+	CONTROLRIG_API void EnsureCacheValidityImpl();
 
-	static FName GetUniqueName(const FName& InName, TFunction<bool(const FName&)> IsNameAvailablePredicate);
+	static CONTROLRIG_API FName GetUniqueName(const FName& InName, TFunction<bool(const FName&)> IsNameAvailablePredicate);
 
 	// NOTE: it is not safe to read or write the execute context without locking it first as the
 	// FRigHierarchyExecuteContextBracket can change the context from the main thread (from sequencer for example)
@@ -5365,7 +5365,7 @@ private:
 	mutable TArray<TInstructionSliceElement> WrittenTransformsAtRuntime;
 public:
 
-	TElementDependencyMap GetDependenciesForVM(const URigVM* InVM, FName InEventName = NAME_None) const;
+	CONTROLRIG_API TElementDependencyMap GetDependenciesForVM(const URigVM* InVM, FName InEventName = NAME_None) const;
 
 private:
 
@@ -5392,9 +5392,9 @@ private:
 
 	FRigElementKeyRedirector* ElementKeyRedirector;
 
-	void UpdateVisibilityOnProxyControls();
+	CONTROLRIG_API void UpdateVisibilityOnProxyControls();
 
-	static const TArray<FString>& GetTransformTypeStrings();
+	static CONTROLRIG_API const TArray<FString>& GetTransformTypeStrings();
 
 	struct FQueuedNotification
 	{
@@ -5409,18 +5409,18 @@ private:
 	};
 	TQueue<FQueuedNotification, EQueueMode::SingleThreaded> QueuedNotifications;
 
-	void QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject);
-	void SendQueuedNotifications();
-	void Reset_Impl(bool bResetElements);
+	CONTROLRIG_API void QueueNotification(ERigHierarchyNotification InNotification, const FRigNotificationSubject& InSubject);
+	CONTROLRIG_API void SendQueuedNotifications();
+	CONTROLRIG_API void Reset_Impl(bool bResetElements);
 #if WITH_EDITOR
-	void ForEachListeningHierarchy(TFunctionRef<void(const FRigHierarchyListener&)> PerListeningHierarchyFunction);
+	CONTROLRIG_API void ForEachListeningHierarchy(TFunctionRef<void(const FRigHierarchyListener&)> PerListeningHierarchyFunction);
 #endif
 
 public:
 
-	FRigElementKey PatchElementKeyInLookup(const FRigElementKey& InKey, const TMap<FRigHierarchyModulePath, FName>* InModulePathToName = nullptr) const;
-	void PatchElementMetadata(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
-	void PatchModularRigComponentKeys(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
+	CONTROLRIG_API FRigElementKey PatchElementKeyInLookup(const FRigElementKey& InKey, const TMap<FRigHierarchyModulePath, FName>* InModulePathToName = nullptr) const;
+	CONTROLRIG_API void PatchElementMetadata(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
+	CONTROLRIG_API void PatchModularRigComponentKeys(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
 
 	template<typename RangeType>
 	static void ConvertElementsToKeys(RangeType InElements, TArray<FRigElementKey>& OutKeys)
@@ -5513,7 +5513,7 @@ private:
 	friend class FRigHierarchyPoseAdapter;
 };
 
-struct CONTROLRIG_API FRigHierarchyInteractionBracket
+struct FRigHierarchyInteractionBracket
 {
 public:
 	
@@ -5534,7 +5534,7 @@ private:
 	URigHierarchy* Hierarchy;
 };
 
-struct CONTROLRIG_API FRigHierarchyEnableControllerBracket
+struct FRigHierarchyEnableControllerBracket
 {
 private:
 	FRigHierarchyEnableControllerBracket(URigHierarchy* InHierarchy, bool bEnable)
@@ -5557,7 +5557,7 @@ private:
 	TGuardValue<bool> GuardIsControllerAvailable;
 };
 
-struct CONTROLRIG_API FRigHierarchyExecuteContextBracket
+struct FRigHierarchyExecuteContextBracket
 {
 private:
 
@@ -5584,7 +5584,7 @@ private:
 	friend class UControlRigBlueprint;
 };
 
-struct CONTROLRIG_API FRigHierarchyValidityBracket
+struct FRigHierarchyValidityBracket
 {
 	public:
 	FRigHierarchyValidityBracket(URigHierarchy* InHierarchy)
@@ -5615,7 +5615,7 @@ struct CONTROLRIG_API FRigHierarchyValidityBracket
 	TWeakObjectPtr<URigHierarchy> HierarchyPtr;
 };
 
-struct CONTROLRIG_API FRigHierarchyGlobalValidityBracket
+struct FRigHierarchyGlobalValidityBracket
 {
 public:
 	FRigHierarchyGlobalValidityBracket(bool bEnable = true)
@@ -5634,7 +5634,7 @@ private:
 	bool bPreviousValue;
 };
 
-struct CONTROLRIG_API FRigHierarchyRedirectorGuard
+struct FRigHierarchyRedirectorGuard
 {
 public:
 	FRigHierarchyRedirectorGuard(URigHierarchy* InHierarchy, FRigElementKeyRedirector& InRedirector)
@@ -5642,7 +5642,7 @@ public:
 	{
 	}
 
-	FRigHierarchyRedirectorGuard(UControlRig* InControlRig);
+	CONTROLRIG_API FRigHierarchyRedirectorGuard(UControlRig* InControlRig);
 
 private:
 	TGuardValue<FRigElementKeyRedirector*> Guard;
@@ -5757,13 +5757,13 @@ private:
 
 #endif
 
-UINTERFACE()
-class CONTROLRIG_API URigHierarchyProvider : public UInterface
+UINTERFACE(MinimalAPI)
+class URigHierarchyProvider : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class CONTROLRIG_API IRigHierarchyProvider
+class IRigHierarchyProvider
 {
 	GENERATED_BODY()
 
@@ -5772,28 +5772,28 @@ public:
 	virtual URigHierarchy* GetHierarchy() const = 0;
 };
 
-class CONTROLRIG_API FRigHierarchyMemoryWriter : public FMemoryWriter
+class FRigHierarchyMemoryWriter : public FMemoryWriter
 {
 public:
 	FRigHierarchyMemoryWriter() = delete;
-	FRigHierarchyMemoryWriter(TArray<uint8>& InOutBuffer, TArray<FName>& InOutNames, bool bIsPersistent = false);
+	CONTROLRIG_API FRigHierarchyMemoryWriter(TArray<uint8>& InOutBuffer, TArray<FName>& InOutNames, bool bIsPersistent = false);
 	using FMemoryWriter::operator<<; // For visibility of the overloads we don't override
-	virtual FArchive& operator<<(FName& Value) override;
-	virtual FArchive& operator<<(FText& Value) override;
+	CONTROLRIG_API virtual FArchive& operator<<(FName& Value) override;
+	CONTROLRIG_API virtual FArchive& operator<<(FText& Value) override;
 
 protected:
 	TArray<FName>& Names;
 	TMap<FName,int32> NameToIndex;
 };
 
-class CONTROLRIG_API FRigHierarchyMemoryReader : public FMemoryReader
+class FRigHierarchyMemoryReader : public FMemoryReader
 {
 public:
 	FRigHierarchyMemoryReader() = delete;
-	FRigHierarchyMemoryReader(TArray<uint8>& InOutBuffer, TArray<FName>& InOutNames, bool bIsPersistent = false);
+	CONTROLRIG_API FRigHierarchyMemoryReader(TArray<uint8>& InOutBuffer, TArray<FName>& InOutNames, bool bIsPersistent = false);
 	using FMemoryReader::operator<<; // For visibility of the overloads we don't override
-	virtual FArchive& operator<<(FName& Value) override;
-	virtual FArchive& operator<<(FText& Value) override;
+	CONTROLRIG_API virtual FArchive& operator<<(FName& Value) override;
+	CONTROLRIG_API virtual FArchive& operator<<(FText& Value) override;
 
 protected:
 	TArray<FName>& Names;

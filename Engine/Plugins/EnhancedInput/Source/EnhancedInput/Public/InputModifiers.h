@@ -5,13 +5,15 @@
 #include "InputActionValue.h"
 #include "InputModifiers.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 class UEnhancedPlayerInput;
 
 /**
 Base class for building modifiers.
 */
-UCLASS(Abstract, Blueprintable, EditInlineNew, CollapseCategories, Config = Input, defaultconfig, configdonotcheckdefaults)
-class ENHANCEDINPUT_API UInputModifier : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew, CollapseCategories, Config = Input, defaultconfig, configdonotcheckdefaults)
+class UInputModifier : public UObject
 {
 	GENERATED_BODY()
 
@@ -41,7 +43,7 @@ public:
 	 * @param CurrentValue - The modified value returned by the previous modifier in the chain, or the base raw value if this is the first modifier in the chain.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Modifier")
-	FInputActionValue ModifyRaw(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) const;
+	UE_API FInputActionValue ModifyRaw(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) const;
 
 	/**
 	 * Helper to allow debug visualization of the modifier.
@@ -49,7 +51,7 @@ public:
 	 * @param FinalValue - The post-modification input action value for the provided SampleValue.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Modifier")
-	FLinearColor GetVisualizationColor(FInputActionValue SampleValue, FInputActionValue FinalValue) const;
+	UE_API FLinearColor GetVisualizationColor(FInputActionValue SampleValue, FInputActionValue FinalValue) const;
 };
 
 /** Behavior options for how the value is calculated in UInputModifierSmoothDelta. */
@@ -390,3 +392,5 @@ protected:
 	virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
 	virtual FLinearColor GetVisualizationColor_Implementation(FInputActionValue SampleValue, FInputActionValue FinalValue) const override;
 };
+
+#undef UE_API

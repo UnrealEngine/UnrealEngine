@@ -7,38 +7,40 @@
 
 #include "OptimusDataInterfaceSkeleton.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class FSkeletalMeshObject;
 class FSkeletonDataInterfaceParameters;
 class USkinnedMeshComponent;
 
 /** Compute Framework Data Interface for skeletal data. (Outdated)*/
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusSkeletonDataInterface : public UOptimusComputeDataInterface
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusSkeletonDataInterface : public UOptimusComputeDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
-	TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
+	UE_API FString GetDisplayName() const override;
+	UE_API TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
 	// UOptimusAdvancedSkeletonDataInterface is now a better version of this data interface
 	bool IsVisible() const override {return false;};
-	TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
+	UE_API TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
 	//~ End UOptimusComputeDataInterface Interface
 	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("Skeleton"); }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
-	TCHAR const* GetShaderVirtualPath() const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
+	UE_API TCHAR const* GetShaderVirtualPath() const override;
+	UE_API void GetShaderHash(FString& InOutKey) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 private:
-	static TCHAR const* TemplateFilePath;
+	static UE_API TCHAR const* TemplateFilePath;
 };
 
 /** Compute Framework Data Provider for reading skeletal mesh. */
@@ -73,3 +75,5 @@ private:
 	FSkeletalMeshObject* SkeletalMeshObject;
 	uint32 BoneRevisionNumber = 0;
 };
+
+#undef UE_API

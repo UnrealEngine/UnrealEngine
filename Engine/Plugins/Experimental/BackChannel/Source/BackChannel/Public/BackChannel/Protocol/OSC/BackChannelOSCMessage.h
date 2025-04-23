@@ -7,6 +7,8 @@
 #include "BackChannel/Types.h"
 #include "Misc/ByteSwap.h"
 
+#define UE_API BACKCHANNEL_API
+
 
 /**
  *	Representation of an OSC message. Data can be read/written using the explicit
@@ -16,33 +18,33 @@
  *	Any failed Reads() will result in the default value of the type (e.g. 0, 0.0, false, "")
  *	being returned.
  */
-class BACKCHANNEL_API FBackChannelOSCMessage : public FBackChannelOSCPacket, public IBackChannelPacket
+class FBackChannelOSCMessage : public FBackChannelOSCPacket, public IBackChannelPacket
 {
 public:
 
-	FBackChannelOSCMessage(OSCPacketMode InMode);
+	UE_API FBackChannelOSCMessage(OSCPacketMode InMode);
 
-	FBackChannelOSCMessage(const TCHAR* Address);
+	UE_API FBackChannelOSCMessage(const TCHAR* Address);
 
-	virtual ~FBackChannelOSCMessage();
+	UE_API virtual ~FBackChannelOSCMessage();
 
 	/* Move constructor */
-	FBackChannelOSCMessage(FBackChannelOSCMessage&& RHS);
+	UE_API FBackChannelOSCMessage(FBackChannelOSCMessage&& RHS);
 
 	/* Move operator */
-	FBackChannelOSCMessage& operator=(FBackChannelOSCMessage&& RHS);
+	UE_API FBackChannelOSCMessage& operator=(FBackChannelOSCMessage&& RHS);
 
 	/* Return our type */
 	virtual OSCPacketType GetType() const override { return OSCPacketType::Message; }
 
 	/* Return our size (plus any necessary padding) */
-	virtual int32 GetSize() const override;
+	UE_API virtual int32 GetSize() const override;
 
 	/* Returns a buffer with the contents of this message. Data is padded per OSC requirements */
-	virtual TArray<uint8> WriteToBuffer() const override;
+	UE_API virtual TArray<uint8> WriteToBuffer() const override;
 	
 	/* Writes this message into the provided buffer at an offset of Buffer.Num() */
-	virtual void WriteToBuffer(TArray<uint8>& Buffer) const override;
+	UE_API virtual void WriteToBuffer(TArray<uint8>& Buffer) const override;
 
 	/* Helper to check our read/write status */
 	bool IsWriting() const { return Mode == OSCPacketMode::Write; }
@@ -81,10 +83,10 @@ public:
 	}
 
 	/* Set our destination address */
-	int SetPath(const TCHAR* Address);
+	UE_API int SetPath(const TCHAR* Address);
 
 	/* Reset us for reading. The next argument read will be our first argument */
-	void	ResetRead();
+	UE_API void	ResetRead();
 
 	virtual FBackChannelPacketType GetProtocolID() const { return FBackChannelPacketType('B','O','S','C'); }
 
@@ -237,12 +239,12 @@ public:
 	}
 
 	/* Read a string from our arguments.  */
-	virtual int Read(const TCHAR* InName, FString& OutValue) override;
+	UE_API virtual int Read(const TCHAR* InName, FString& OutValue) override;
 
 	//! Raw data blobs
 
 	/* Read a blob of data from our arguments */
-	virtual int Read(const TCHAR* InName, void* InBlob, int32 MaxBlobSize, int32& OutBlobSize) override;	
+	UE_API virtual int Read(const TCHAR* InName, void* InBlob, int32 MaxBlobSize, int32& OutBlobSize) override;	
 
 	/* 
 		Read data from the message into a TArray. It must have been serialized by the Read form for TArray(!). 
@@ -325,7 +327,7 @@ public:
 		return ((ArgSize + 3) / 4) * 4;
 	}
 
-	static TSharedPtr<FBackChannelOSCMessage> CreateFromBuffer(const void* Data, int32 DataLength);
+	static UE_API TSharedPtr<FBackChannelOSCMessage> CreateFromBuffer(const void* Data, int32 DataLength);
 
 	static void SetLegacyMode(const bool bEnable) { bIsLegacyConnection  = bEnable; }
 	static bool IsLegacyConnection() { return bIsLegacyConnection; }
@@ -333,17 +335,17 @@ public:
 protected:
 
 	/* Return our sizes for each item (plus any necessary padding) */
-	void GetComponentSizes(int32& OutAddressSize, int32& OutTagSize, int32& OutBufferSize) const;
+	UE_API void GetComponentSizes(int32& OutAddressSize, int32& OutTagSize, int32& OutBufferSize) const;
 
-	int Serialize(const TCHAR Code, void* InData, int32 InSize);
+	UE_API int Serialize(const TCHAR Code, void* InData, int32 InSize);
 
-	TCHAR ReadTag(const TCHAR ExpectedTag, bool SuppressWarning=false);
-	int ReadData(void* InData, int32 InSize);
-	int ReadTagAndData(const TCHAR ExpectedTag, void* InData, int32 InSize);
+	UE_API TCHAR ReadTag(const TCHAR ExpectedTag, bool SuppressWarning=false);
+	UE_API int ReadData(void* InData, int32 InSize);
+	UE_API int ReadTagAndData(const TCHAR ExpectedTag, void* InData, int32 InSize);
 
-	int WriteTag(const TCHAR Code);
-	int WriteTagAndData(const TCHAR Code, const void* InData, int32 InSize);
-	int WriteData(const void* InData, int32 InSize);
+	UE_API int WriteTag(const TCHAR Code);
+	UE_API int WriteTagAndData(const TCHAR Code, const void* InData, int32 InSize);
+	UE_API int WriteData(const void* InData, int32 InSize);
 
 protected:
 
@@ -354,7 +356,7 @@ protected:
 	int					BufferIndex;
 	TArray<uint8>		Buffer;
 
-	static bool bIsLegacyConnection;
+	static UE_API bool bIsLegacyConnection;
 };
 
 /*
@@ -392,3 +394,5 @@ FBackChannelOSCMessage& SerializeOut(FBackChannelOSCMessage& Msg, const T& Value
 	return Msg;
 }
 */
+
+#undef UE_API

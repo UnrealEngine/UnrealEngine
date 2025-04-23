@@ -8,6 +8,8 @@
 #include "OnlineDelegateMacros.h"
 #include "OnlineSubsystemNames.h" // IWYU pragma: keep
 
+#define UE_API ONLINESUBSYSTEM_API
+
 class IModuleInterface;
 
 class FOnlineNotificationHandler;
@@ -145,7 +147,7 @@ typedef FOnConfigChanged::FDelegate FOnConfigChangedDelegate;
 /**
  *	OnlineSubsystem - Series of interfaces to support communicating with various web/platform layer services
  */
-class ONLINESUBSYSTEM_API IOnlineSubsystem
+class IOnlineSubsystem
 {
 protected:
 	/** Hidden on purpose */
@@ -267,7 +269,7 @@ public:
 	 * @param SubsystemName - Name of the requested online service
 	 * @return true if the subsystem is enabled by config
 	 */
-	static bool IsEnabled(const FName& SubsystemName, const FName& InstanceName = NAME_None);
+	static UE_API bool IsEnabled(const FName& SubsystemName, const FName& InstanceName = NAME_None);
 
 	/**
 	 * Return the name of the subsystem @see OnlineSubsystemNames.h
@@ -290,7 +292,7 @@ public:
 	 * @see OnlineSubsystemNames.h OSS_PLATFORM_NAME_*
 	 * @return string representation of online platform name
 	 */
-	static FString GetLocalPlatformName();
+	static UE_API FString GetLocalPlatformName();
 
 	/** @return true if the subsystem is enabled, false otherwise */
 	virtual bool IsEnabled() const = 0;
@@ -644,7 +646,7 @@ typedef TSharedPtr<IOnlineSubsystem, ESPMode::ThreadSafe> IOnlineSubsystemPtr;
  * Interface for creating the actual online subsystem instance for a given platform
  * all modules must implement this
  */
-class ONLINESUBSYSTEM_API IOnlineFactory
+class IOnlineFactory
 {
 public:
 
@@ -698,3 +700,5 @@ ONLINESUBSYSTEM_API int32 GetBeaconPortFromSessionSettings(const class FOnlineSe
 
 /** Temp solution for some hardcoded access to logged in user 0, please avoid using this */
 ONLINESUBSYSTEM_API FUniqueNetIdPtr GetFirstSignedInUser(IOnlineIdentityPtr IdentityInt);
+
+#undef UE_API

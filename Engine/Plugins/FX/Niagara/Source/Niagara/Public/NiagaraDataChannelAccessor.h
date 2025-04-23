@@ -6,6 +6,8 @@
 #include "NiagaraDataChannel.h"
 #include "NiagaraDataChannelAccessor.generated.h"
 
+#define UE_API NIAGARA_API
+
 class UNiagaraDataChannelHandler;
 struct FNiagaraSpawnInfo;
 struct FNiagaraVariableBase;
@@ -260,7 +262,7 @@ protected:
 
 public:
 
-	NIAGARA_API bool IsInitialized()const { return CachedLayout.IsValid() && !CachedLayout.IsUnique(); }
+	bool IsInitialized()const { return CachedLayout.IsValid() && !CachedLayout.IsUnique(); }
 
 	//Initialize the writer and update cached layout information.
 	NIAGARA_API void Init(const UNiagaraDataChannel* DataChannel);
@@ -286,7 +288,7 @@ public:
 
 	NIAGARA_API FNDCVarAccessorBase(FNDCAccessorBase& Owner, FNiagaraVariableBase InVariable, bool bInIsRequired);
 	NIAGARA_API void Init(const UNiagaraDataChannel* DataChannel);
-	NIAGARA_API bool IsValid()const { return VarOffset != INDEX_NONE; }
+	bool IsValid()const { return VarOffset != INDEX_NONE; }
 
 #if DEBUG_NDC_ACCESS
 	FNiagaraDataChannelLayoutInfoPtr DebugCachedLayout;
@@ -318,7 +320,7 @@ public:
 };
 
 /** Base class for NDC Reader Utility classes. See full description above. */
-struct NIAGARA_API FNDCWriterBase : public FNDCAccessorBase
+struct FNDCWriterBase : public FNDCAccessorBase
 {
 protected:
 	//Current NDC target data we're accessing.
@@ -335,10 +337,10 @@ public:
 	//Finds the correct target NDC data using the current SearchParameters.
 	//Allocates enough space in the target NDC data.
 	//Refreshes internal layout info if needed.
-	bool BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
+	UE_API bool BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU);
 
 	//Finalizes the write and free/reset any data.
-	void EndWrite();
+	UE_API void EndWrite();
 
 	// Debug string that can be used to track the source of data in a data channel 
 	FString DebugSource;
@@ -357,7 +359,7 @@ public:
 };
 
 /** Base class for NDC Reader Utility classes. See full description above. */
-struct NIAGARA_API FNDCReaderBase : public FNDCAccessorBase
+struct FNDCReaderBase : public FNDCAccessorBase
 {
 protected:
 	FNiagaraDataChannelGameDataPtr Data;
@@ -366,12 +368,12 @@ protected:
 public:
 
 	//Finds the correct source NDC data using the current SearchParameters.
-	bool BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, bool bInPreviousFrame);
+	UE_API bool BeginRead(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, const FNiagaraDataChannelSearchParameters& SearchParams, bool bInPreviousFrame);
 
 	//Finalizes the read and free/reset any data.
-	void EndRead();
+	UE_API void EndRead();
 
-	int32 Num()const;
+	UE_API int32 Num()const;
 
 };
 
@@ -446,3 +448,5 @@ const FNDCVarReader<VarType>& Get##VarName##Reader()const { return VarName##Read
 FNDCVarReader<VarType> VarName##Reader = FNDCVarReader<VarType>(*this, #VarName, false);\
 bool Read##VarName(int32 Index, TNiagaraTypeHelper<VarType>::TLWCType& OutData){ return VarName##Reader.Read(Data, Index, OutData, bPreviousFrame); }\
 const FNDCVarReader<VarType>& Get##VarName##Reader()const { return VarName##Reader; }
+
+#undef UE_API

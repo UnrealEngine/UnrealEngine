@@ -5,22 +5,24 @@
 #include "Math/Range.h"
 #include "GeometryCacheTrack.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 struct FResourceSizeEx;
 
 struct FGeometryCacheMeshData;
 struct FGeometryCacheTrackSampleInfo;
 
 /** Base class for GeometryCache tracks, stores matrix animation data and implements functionality for it */
-UCLASS(collapsecategories, hidecategories = Object, BlueprintType, config = Engine)
-class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, BlueprintType, config = Engine)
+class UGeometryCacheTrack : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~UGeometryCacheTrack();
+	UE_API virtual ~UGeometryCacheTrack();
 	
 	//~ Begin UObject Interface.
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject Interface
 			
 	/**
@@ -32,7 +34,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 * @param OutWorldMatrix - Will hold the new WorldMatrix if the SampleIndex changed
 	 * @return const bool
 	 */
-	virtual const bool UpdateMatrixData(const float Time, const bool bLooping, int32& InOutMatrixSampleIndex, FMatrix& OutWorldMatrix);
+	UE_API virtual const bool UpdateMatrixData(const float Time, const bool bLooping, int32& InOutMatrixSampleIndex, FMatrix& OutWorldMatrix);
 
 	/**
 	 * UpdateBoundsData
@@ -45,7 +47,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 * @param OutBounds - Will hold the new bounding box if the SampleIndex changed
 	 * @return const bool
 	 */
-	virtual const bool UpdateBoundsData(const float Time, const bool bLooping, const bool bIsPlayingBackward, int32& InOutBoundsSampleIndex, FBox& OutBounds);
+	UE_API virtual const bool UpdateBoundsData(const float Time, const bool bLooping, const bool bIsPlayingBackward, int32& InOutBoundsSampleIndex, FBox& OutBounds);
 
 	/**
 	 * UpdateMeshData
@@ -56,7 +58,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 * @param OutVertices - Will hold the new VertexData if the SampleIndex changed
 	 * @return const bool
 	 */
-	virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData );
+	UE_API virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData );
 
 	/**
 	 * SetMatrixSamples, Set the Matrix animation Samples 
@@ -65,7 +67,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 * @param SampleTimes - Array of SampleTimes
 	 * @return void
 	 */
-	virtual void SetMatrixSamples(const TArray<FMatrix>& Matrices, const TArray<float>& SampleTimes);
+	UE_API virtual void SetMatrixSamples(const TArray<FMatrix>& Matrices, const TArray<float>& SampleTimes);
 
 	/**
 	 * AddMatrixSample, Adds a single matrix animation sample (recalculates duration according to SampleTime)
@@ -74,7 +76,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 * @param SampleTime - Time for this sample
 	 * @return void
 	 */
-	virtual void AddMatrixSample(const FMatrix& Matrix, const float SampleTime);
+	UE_API virtual void AddMatrixSample(const FMatrix& Matrix, const float SampleTime);
 
 	/**
 	 * Set the duration property.
@@ -82,14 +84,14 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 * @param NewDuration - Duration to set
 	 * @return void
 	 */
-	virtual void SetDuration(float NewDuration);
+	UE_API virtual void SetDuration(float NewDuration);
 
 	/**
 	 * Get the value of the duration property.
 	 *
 	 * @return The value of the Duration property
 	 */
-	virtual float GetDuration();
+	UE_API virtual float GetDuration();
 
 	/**
 	 * GetMaxSampleTime, returns the time for the last sample
@@ -97,7 +99,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 *
 	 * @return const float
 	 */
-	virtual const float GetMaxSampleTime() const;
+	UE_API virtual const float GetMaxSampleTime() const;
 	
 	/**
 	 * GetNumMaterials, total number of materials inside this track (depends on batches)
@@ -112,7 +114,7 @@ class GEOMETRYCACHE_API UGeometryCacheTrack : public UObject
 	 * @param Time - (Elapsed)Time to check against
 	 * @param bLooping - Whether or not the animation is being played in a loop
 	 */
-	virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping);
+	UE_API virtual const FGeometryCacheTrackSampleInfo& GetSampleInfo(float Time, const bool bLooping);
 
 	/**
 	 * Get the mesh data for the specified time
@@ -158,7 +160,7 @@ protected:
 	 * @param bLooping - Whether or not we should fmod Time according to the last entry in SampleTimes
 	 * @return const uint32
 	 */
-	const uint32 FindSampleIndexFromTime(const TArray<float>& SampleTimes, const float Time, const bool bLooping);
+	UE_API const uint32 FindSampleIndexFromTime(const TArray<float>& SampleTimes, const float Time, const bool bLooping);
 
 	/** Matrix sample data, both FMatrix and time*/
 	TArray<FMatrix> MatrixSamples;	
@@ -171,7 +173,7 @@ protected:
 /**
  Info stored per sample that is always resident in memory
  */
-struct GEOMETRYCACHE_API FGeometryCacheTrackSampleInfo
+struct FGeometryCacheTrackSampleInfo
 {
 	float SampleTime;
 	FBox BoundingBox;
@@ -183,13 +185,13 @@ struct GEOMETRYCACHE_API FGeometryCacheTrackSampleInfo
 	FGeometryCacheTrackSampleInfo(float SetSampleTime, FBox SetBoundingBox, int32 SetNumVertices, int32 SetNumIndices) :
 		SampleTime(SetSampleTime), BoundingBox(SetBoundingBox), NumVertices(SetNumVertices), NumIndices(SetNumIndices) {}
 
-	static const FGeometryCacheTrackSampleInfo EmptySampleInfo;
+	static UE_API const FGeometryCacheTrackSampleInfo EmptySampleInfo;
 };
 
 /*
 Hold the visibility state for a given time range
 */
-struct GEOMETRYCACHE_API FVisibilitySample
+struct FVisibilitySample
 {
 	FVisibilitySample() = default;
 
@@ -202,6 +204,8 @@ struct GEOMETRYCACHE_API FVisibilitySample
 
 	friend FArchive& operator<<(FArchive& Ar, FVisibilitySample& Range);
 
-	static const FVisibilitySample VisibleSample;
-	static const FVisibilitySample InvisibleSample;
+	static UE_API const FVisibilitySample VisibleSample;
+	static UE_API const FVisibilitySample InvisibleSample;
 };
+
+#undef UE_API

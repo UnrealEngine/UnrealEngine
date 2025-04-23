@@ -19,7 +19,7 @@ struct FRigDirectManipulationInfo;
 
 #if WITH_EDITOR
 
-struct CONTROLRIG_API FRigDirectManipulationTarget
+struct FRigDirectManipulationTarget
 {
 	FRigDirectManipulationTarget()
 		: Name()
@@ -56,7 +56,7 @@ struct CONTROLRIG_API FRigDirectManipulationTarget
 
 /** Base class for all rig units */
 USTRUCT(BlueprintType, meta=(Abstract, NodeColor = "0.1 0.1 0.1", ExecuteContext="FControlRigExecuteContext"))
-struct CONTROLRIG_API FRigUnit : public FRigVMStruct
+struct FRigUnit : public FRigVMStruct
 {
 	GENERATED_BODY()
 
@@ -81,33 +81,33 @@ public:
 
 #if WITH_EDITOR
 	/** Returns the targets for viewport posing */
-	virtual bool GetDirectManipulationTargets(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, URigHierarchy* InHierarchy, TArray<FRigDirectManipulationTarget>& InOutTargets, FString* OutFailureReason) const;
+	CONTROLRIG_API virtual bool GetDirectManipulationTargets(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, URigHierarchy* InHierarchy, TArray<FRigDirectManipulationTarget>& InOutTargets, FString* OutFailureReason) const;
 
 	/** Optionally configures a control's settings and value for a given target */
-	virtual void ConfigureDirectManipulationControl(const URigVMUnitNode* InNode, TSharedPtr<FRigDirectManipulationInfo> InInfo, FRigControlSettings& InOutSettings, FRigControlValue& InOutValue) const;
+	CONTROLRIG_API virtual void ConfigureDirectManipulationControl(const URigVMUnitNode* InNode, TSharedPtr<FRigDirectManipulationInfo> InInfo, FRigControlSettings& InOutSettings, FRigControlValue& InOutValue) const;
 
 	/** Sets a control's pose to represent this viewport pose target */ 
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo);
+	CONTROLRIG_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo);
 
 	/** Sets the values on this node based on a viewport pose */
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo);
+	CONTROLRIG_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo);
 
 	/** returns a list of pins affected by the viewport pose */
-	virtual TArray<const URigVMPin*> GetPinsForDirectManipulation(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const;
+	CONTROLRIG_API virtual TArray<const URigVMPin*> GetPinsForDirectManipulation(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const;
 
 	/** Allows the node to draw debug drawing during a manipulation */
-	virtual void PerformDebugDrawingForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) const;
+	CONTROLRIG_API virtual void PerformDebugDrawingForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) const;
 
 private:
 	
-	static bool AddDirectManipulationTarget_Internal(TArray<FRigDirectManipulationTarget>& InOutTargets, const URigVMPin* InPin, const UScriptStruct* InScriptStruct);
-	static TTuple<const FStructProperty*, uint8*> FindStructPropertyAndTargetMemory(TSharedPtr<FStructOnScope> InInstance, const UScriptStruct* InStruct, const FString& InPinPath); 
+	static CONTROLRIG_API bool AddDirectManipulationTarget_Internal(TArray<FRigDirectManipulationTarget>& InOutTargets, const URigVMPin* InPin, const UScriptStruct* InScriptStruct);
+	static CONTROLRIG_API TTuple<const FStructProperty*, uint8*> FindStructPropertyAndTargetMemory(TSharedPtr<FStructOnScope> InInstance, const UScriptStruct* InStruct, const FString& InPinPath); 
 #endif
 };
 
 /** Base class for all rig units that can change data */
 USTRUCT(BlueprintType, meta = (Abstract))
-struct CONTROLRIG_API FRigUnitMutable : public FRigUnit
+struct FRigUnitMutable : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -124,7 +124,7 @@ struct CONTROLRIG_API FRigUnitMutable : public FRigUnit
 
 #if WITH_EDITOR
 
-struct CONTROLRIG_API FRigDirectManipulationInfo
+struct FRigDirectManipulationInfo
 {
 	FRigDirectManipulationInfo()
 		: bInitialized(false)

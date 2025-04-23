@@ -6,13 +6,15 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API TOOLWIDGETS_API
+
 class FPaintArgs;
 class FSlateWindowElementList;
 class FTimeSliderController;
 
 
 // a timeline view which renders a block for in the timeline where the object exists
-class TOOLWIDGETS_API SSegmentedTimelineView : public SCompoundWidget
+class SSegmentedTimelineView : public SCompoundWidget
 {
 public:
 	struct FSegmentData
@@ -48,14 +50,14 @@ public:
 	 * 
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
 protected:
 	// SWidget interface
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 	
-	int32 PaintBlock(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const;
+	UE_API int32 PaintBlock(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const;
 	
 	TAttribute<TRange<double>> ViewRange;
 	TAttribute<TSharedPtr<FSegmentData>> SegmentData;
@@ -65,3 +67,4 @@ protected:
 	const FSlateBrush* WhiteBrush;
 };
 
+#undef UE_API

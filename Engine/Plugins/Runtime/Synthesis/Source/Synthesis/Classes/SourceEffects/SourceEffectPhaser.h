@@ -6,6 +6,8 @@
 #include "DSP/Phaser.h"
 #include "SourceEffectPhaser.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 UENUM(BlueprintType)
 enum class EPhaserLFOType : uint8
 {
@@ -20,7 +22,7 @@ enum class EPhaserLFOType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectPhaserSettings
+struct FSourceEffectPhaserSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -45,24 +47,24 @@ struct SYNTHESIS_API FSourceEffectPhaserSettings
 	bool UseQuadraturePhase = false;
 };
 
-class SYNTHESIS_API FSourceEffectPhaser : public FSoundEffectSource
+class FSourceEffectPhaser : public FSoundEffectSource
 {
 public:
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 	Audio::FPhaser Phaser;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectPhaserPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectPhaserPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -72,9 +74,11 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(140.0f, 4.0f, 4.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectPhaserSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectPhaserSettings& InSettings);
 
 	// The depth of the chorus effect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectPhaserSettings Settings;
 };
+
+#undef UE_API

@@ -7,10 +7,12 @@
 #include "Framework/Commands/InputChord.h"
 #include "InputDebugKeyDelegateBinding.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 class UInputComponent;
 
 USTRUCT()
-struct ENHANCEDINPUT_API FBlueprintInputDebugKeyDelegateBinding
+struct FBlueprintInputDebugKeyDelegateBinding
 {
 	GENERATED_BODY()
 
@@ -29,8 +31,8 @@ struct ENHANCEDINPUT_API FBlueprintInputDebugKeyDelegateBinding
 	// TODO: bConsumeInput?
 };
 
-UCLASS()
-class ENHANCEDINPUT_API UInputDebugKeyDelegateBinding : public UInputDelegateBinding
+UCLASS(MinimalAPI)
+class UInputDebugKeyDelegateBinding : public UInputDelegateBinding
 {
 	GENERATED_BODY()
 
@@ -39,6 +41,8 @@ public:
 	TArray<FBlueprintInputDebugKeyDelegateBinding> InputDebugKeyDelegateBindings;
 
 	//~ Begin UInputDelegateBinding Interface
-	virtual void BindToInputComponent(UInputComponent* InputComponent, UObject* ObjectToBindTo) const override;
+	UE_API virtual void BindToInputComponent(UInputComponent* InputComponent, UObject* ObjectToBindTo) const override;
 	//~ End UInputDelegateBinding Interface
 };
+
+#undef UE_API

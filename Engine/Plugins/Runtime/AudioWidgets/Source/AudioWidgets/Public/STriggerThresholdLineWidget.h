@@ -10,9 +10,11 @@
 #include "TriggerThresholdLineStyle.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 struct FTriggerThresholdLineStyle;
 
-class AUDIOWIDGETS_API STriggerThresholdLineWidget : public SLeafWidget
+class STriggerThresholdLineWidget : public SLeafWidget
 {
 public:
     SLATE_BEGIN_ARGS(STriggerThresholdLineWidget)
@@ -26,9 +28,9 @@ public:
 
     SLATE_END_ARGS()
 
-    void Construct(const FArguments& InArgs);
+    UE_API void Construct(const FArguments& InArgs);
 
-    virtual int32 OnPaint(const FPaintArgs& Args, 
+    UE_API virtual int32 OnPaint(const FPaintArgs& Args, 
 		const FGeometry& AllottedGeometry, 
 		const FSlateRect& MyCullingRect, 
 		FSlateWindowElementList& OutDrawElements, 
@@ -36,11 +38,11 @@ public:
 		const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override;
 
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
-	void OnStyleUpdated(const FTriggerThresholdLineStyle UpdatedStyle);
+	UE_API void OnStyleUpdated(const FTriggerThresholdLineStyle UpdatedStyle);
 
-	void SetTriggerThreshold(float InTriggerThreshold);
+	UE_API void SetTriggerThreshold(float InTriggerThreshold);
 
 private:
     float TriggerThreshold;
@@ -48,3 +50,5 @@ private:
 	SampledSequenceDrawingUtils::FSampledSequenceDrawingParams DrawingParams;
 	const FTriggerThresholdLineStyle* Style = nullptr;
 };
+
+#undef UE_API

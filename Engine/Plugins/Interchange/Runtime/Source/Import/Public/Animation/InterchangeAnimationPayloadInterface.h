@@ -12,8 +12,8 @@
 
 #include "InterchangeAnimationPayloadInterface.generated.h"
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeAnimationPayloadInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class UInterchangeAnimationPayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -21,7 +21,7 @@ class INTERCHANGEIMPORT_API UInterchangeAnimationPayloadInterface : public UInte
 /**
  * Animation payload interface. Derive from this interface if your payload can import skeletal mesh
  */
-class INTERCHANGEIMPORT_API IInterchangeAnimationPayloadInterface
+class IInterchangeAnimationPayloadInterface
 {
 	GENERATED_BODY()
 public:

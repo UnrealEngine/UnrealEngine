@@ -16,12 +16,14 @@
 #include "AudioCapture.h"
 #include "AudioCaptureBlueprintLibrary.generated.h"
 
+#define UE_API AUDIOCAPTURE_API
+
 
 /**
  * Platform audio input device info, in a Blueprint-readable format
  */
 USTRUCT(BlueprintType)
-struct AUDIOCAPTURE_API FAudioInputDeviceInfo
+struct FAudioInputDeviceInfo
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -33,7 +35,7 @@ struct AUDIOCAPTURE_API FAudioInputDeviceInfo
 		bSupportsHardwareAEC(true) 
 	{};
 
-	FAudioInputDeviceInfo(const Audio::FCaptureDeviceInfo& InDeviceInfo);
+	UE_API FAudioInputDeviceInfo(const Audio::FCaptureDeviceInfo& InDeviceInfo);
 
 	/** The name of the audio device */
 	UPROPERTY(BlueprintReadOnly, Category = "Audio")
@@ -61,8 +63,8 @@ struct AUDIOCAPTURE_API FAudioInputDeviceInfo
  */
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnAudioInputDevicesObtained, const TArray<FAudioInputDeviceInfo>&, AvailableDevices);
 
-UCLASS(meta = (ScriptName = "AudioCaptureLibrary"))
-class AUDIOCAPTURE_API UAudioCaptureBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "AudioCaptureLibrary"))
+class UAudioCaptureBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -74,12 +76,14 @@ class AUDIOCAPTURE_API UAudioCaptureBlueprintLibrary : public UBlueprintFunction
 	 * @return The data in a string format
 	 */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Audio Input Device Info To String", CompactNodeTitle = "To String", BlueprintAutocast), Category = "Audio")
-	static FString Conv_AudioInputDeviceInfoToString(const FAudioInputDeviceInfo& info);
+	static UE_API FString Conv_AudioInputDeviceInfoToString(const FAudioInputDeviceInfo& info);
 
 	/**
 	 * Gets information about all audio output devices available in the system
 	 * @param OnObtainDevicesEvent - the event to fire when the audio endpoint devices have been retrieved
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
-	static void GetAvailableAudioInputDevices(const UObject* WorldContextObject, const FOnAudioInputDevicesObtained& OnObtainDevicesEvent);
+	static UE_API void GetAvailableAudioInputDevices(const UObject* WorldContextObject, const FOnAudioInputDevicesObtained& OnObtainDevicesEvent);
 };
+
+#undef UE_API

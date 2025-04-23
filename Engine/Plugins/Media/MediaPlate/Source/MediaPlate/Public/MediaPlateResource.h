@@ -40,7 +40,7 @@ public:
 	/**
 	 * Returns the current external media path, if any
 	 */
-	MEDIAPLATE_API FStringView GetExternalMediaPath() const { return ExternalMediaPath; }
+	FStringView GetExternalMediaPath() const { return ExternalMediaPath; }
 
 	/**
 	 * Returns the current asset-based Media Source, if any
@@ -50,7 +50,7 @@ public:
 	/**
 	 * Return current resource type
 	 */
-	MEDIAPLATE_API EMediaPlateResourceType GetResourceType() const { return Type; }
+	EMediaPlateResourceType GetResourceType() const { return Type; }
 
 	/**
 	 * Set current resource type

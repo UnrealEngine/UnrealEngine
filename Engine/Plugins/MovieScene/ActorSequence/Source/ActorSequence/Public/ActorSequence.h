@@ -7,44 +7,46 @@
 #include "ActorSequenceObjectReference.h"
 #include "ActorSequence.generated.h"
 
+#define UE_API ACTORSEQUENCE_API
+
 /**
  * Movie scene animation embedded within an actor.
  */
-UCLASS(BlueprintType, Experimental, DefaultToInstanced)
-class ACTORSEQUENCE_API UActorSequence
+UCLASS(MinimalAPI, BlueprintType, Experimental, DefaultToInstanced)
+class UActorSequence
 	: public UMovieSceneSequence
 {
 public:
 	GENERATED_BODY()
 
-	UActorSequence(const FObjectInitializer& ObjectInitializer);
+	UE_API UActorSequence(const FObjectInitializer& ObjectInitializer);
 
 	//~ UMovieSceneSequence interface
-	virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override;
-	virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override;
-	virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
-	virtual UMovieScene* GetMovieScene() const override;
-	virtual UObject* GetParentObject(UObject* Object) const override;
-	virtual void UnbindPossessableObjects(const FGuid& ObjectId) override;
+	UE_API virtual void BindPossessableObject(const FGuid& ObjectId, UObject& PossessedObject, UObject* Context) override;
+	UE_API virtual bool CanPossessObject(UObject& Object, UObject* InPlaybackContext) const override;
+	UE_API virtual void LocateBoundObjects(const FGuid& ObjectId, UObject* Context, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
+	UE_API virtual UMovieScene* GetMovieScene() const override;
+	UE_API virtual UObject* GetParentObject(UObject* Object) const override;
+	UE_API virtual void UnbindPossessableObjects(const FGuid& ObjectId) override;
 	virtual void UnbindObjects(const FGuid& ObjectId, const TArray<UObject*>& InObjects, UObject* Context) override {}
 	virtual void UnbindInvalidObjects(const FGuid& ObjectId, UObject* Context) override {}
-	virtual UObject* CreateDirectorInstance(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, FMovieSceneSequenceID SequenceID) override;
+	UE_API virtual UObject* CreateDirectorInstance(TSharedRef<const FSharedPlaybackState> SharedPlaybackState, FMovieSceneSequenceID SequenceID) override;
 
 #if WITH_EDITOR
-	virtual FText GetDisplayName() const override;
-	virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const override;
 #endif
 
 #if WITH_EDITORONLY_DATA
-	UBlueprint* GetParentBlueprint() const;
+	UE_API UBlueprint* GetParentBlueprint() const;
 #endif
 
-	bool IsEditable() const;
+	UE_API bool IsEditable() const;
 	
 private:
 
 	//~ UObject interface
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 private:
 	
@@ -64,7 +66,7 @@ public:
 	static FOnInitialize& OnInitializeSequence() { return OnInitializeSequenceEvent; }
 
 private:
-	static FOnInitialize OnInitializeSequenceEvent;
+	static UE_API FOnInitialize OnInitializeSequenceEvent;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -73,3 +75,5 @@ private:
 	bool bHasBeenInitialized;
 #endif
 };
+
+#undef UE_API

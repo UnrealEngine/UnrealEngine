@@ -48,22 +48,22 @@ namespace UE::Interchange
 			}
 		}
 
-		INTERCHANGECORE_API uint64 GetTaskId() const
+		uint64 GetTaskId() const
 		{
 			return TaskId;
 		}
 
-		INTERCHANGECORE_API virtual EInterchangeTaskThread GetTaskThread() const
+		virtual EInterchangeTaskThread GetTaskThread() const
 		{
 			return EInterchangeTaskThread::GameThread;
 		}
 
-		INTERCHANGECORE_API const TArray<uint64>& GetPrerequisiteTasks() const
+		const TArray<uint64>& GetPrerequisiteTasks() const
 		{
 			return PrerequisiteTasks;
 		}
 
-		INTERCHANGECORE_API EInterchangeTaskStatus GetTaskStatus() const
+		EInterchangeTaskStatus GetTaskStatus() const
 		{
 			FScopeLock TaskStatusLock(&TaskStatusCriticalSection);
 			return TaskStatus;
@@ -76,7 +76,7 @@ namespace UE::Interchange
 		 * this function, It must set the task status to Waiting and the task will be
 		 * re-execute later on another tick. This is the best way to implement a async wait.
 		 */
-		INTERCHANGECORE_API virtual void Execute() = 0;
+		virtual void Execute() = 0;
 
 		/**
 		 * Wait can be call only on game thread. Async thread wait can create dead lock by using all the thread resources.
@@ -195,7 +195,7 @@ namespace UE::Interchange
 		 */
 		INTERCHANGECORE_API void WaitUntilTasksComplete(const TArray<uint64>& TasksToComplete);
 
-		INTERCHANGECORE_API FOnInterchangeTaskSystemTick& OnTaskSystemTickDelegate()
+		FOnInterchangeTaskSystemTick& OnTaskSystemTickDelegate()
 		{
 			return OnTaskSystemTick;
 		}

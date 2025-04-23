@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 class URigHierarchy;
 class UNodeMappingContainer;
@@ -20,13 +22,13 @@ class TAutoConsoleVariable;
 
 extern TAutoConsoleVariable<int32> CVarControlRigEnableAnimNodePerformanceOptimizations;
 
-struct CONTROLRIG_API FControlRigHierarchyMappings
+struct FControlRigHierarchyMappings
 {
 	FControlRigHierarchyMappings() = default;
 
-	void InitializeInstance();
+	UE_API void InitializeInstance();
 
-	void LinkToHierarchy(URigHierarchy* InHierarchy);
+	UE_API void LinkToHierarchy(URigHierarchy* InHierarchy);
 
 	bool CanExecute() const
 	{
@@ -43,14 +45,14 @@ struct CONTROLRIG_API FControlRigHierarchyMappings
 		RefPoseSetterHash.Reset();
 	}
 
-	void UpdateControlRigRefPoseIfNeeded(UControlRig* ControlRig
+	UE_API void UpdateControlRigRefPoseIfNeeded(UControlRig* ControlRig
 		, const UObject* InstanceObject
 		, const USkeletalMeshComponent* SkeletalMeshComponent
 		, const FBoneContainer& RequiredBones
 		, bool bInSetRefPoseFromSkeleton
 		, bool bIncludePoseInHash);
 
-	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
+	UE_API void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
 		, const FBoneContainer& InRequiredBones
 		, const TArray<FBoneReference>& InInputBonesToTransfer
@@ -59,7 +61,7 @@ struct CONTROLRIG_API FControlRigHierarchyMappings
 		, bool bInTransferPoseInGlobalSpace
 		, bool bResetInputPoseToInitial);
 
-	void UpdateInput(UControlRig* ControlRig
+	UE_API void UpdateInput(UControlRig* ControlRig
 		, FPoseContext& InOutput
 		, const FControlRigIOSettings& InInputSettings
 		, const FControlRigIOSettings& InOutputSettings
@@ -70,7 +72,7 @@ struct CONTROLRIG_API FControlRigHierarchyMappings
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInTransferInputCurves);
 
-	void UpdateOutput(UControlRig* ControlRig
+	UE_API void UpdateOutput(UControlRig* ControlRig
 		, FPoseContext& InOutput
 		, const FControlRigIOSettings& InOutputSettings
 		, TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
@@ -97,9 +99,9 @@ struct CONTROLRIG_API FControlRigHierarchyMappings
 		return ControlRigBoneOutputMappingByName;
 	}
 
-	bool CheckPoseAdapter() const;
-	bool IsUpdateToDate(const URigHierarchy* InHierarchy) const;
-	void PerformUpdateToDate(UControlRig* ControlRig
+	UE_API bool CheckPoseAdapter() const;
+	UE_API bool IsUpdateToDate(const URigHierarchy* InHierarchy) const;
+	UE_API void PerformUpdateToDate(UControlRig* ControlRig
 		, URigHierarchy* InHierarchy
 		, const FBoneContainer& InRequiredBones
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
@@ -107,10 +109,10 @@ struct CONTROLRIG_API FControlRigHierarchyMappings
 		, bool bInResetInputPoseToInitial);
 
 private:
-	void SetEnablePoseAdapter(bool bInEnablePoseAdapter);
+	UE_API void SetEnablePoseAdapter(bool bInEnablePoseAdapter);
 
 	// Update IO whithout PoseAdapter
-	void UpdateInputOutputMappingIfRequiredImpl(UControlRig* InControlRig
+	UE_API void UpdateInputOutputMappingIfRequiredImpl(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
 		, const FBoneContainer& InRequiredBones
 		, const TArray<FBoneReference>& InInputBonesToTransfer
@@ -140,3 +142,5 @@ private:
 
 	bool bEnablePoseAdapter = false;
 };
+
+#undef UE_API

@@ -88,7 +88,7 @@ class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 	AIMODULE_API void InitializeExecutionOrder(UBTNode* NextNode);
 
 	/** @return next node in execution order */
-	AIMODULE_API UBTNode* GetNextNode() const;
+	UBTNode* GetNextNode() const;
 #endif
 
 	template<typename T>
@@ -117,37 +117,37 @@ class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 	T* GetSpecialNodeMemory(uint8* NodeMemory) const;
 
 	/** @return parent node */
-	AIMODULE_API UBTCompositeNode* GetParentNode() const;
+	UBTCompositeNode* GetParentNode() const;
 
 	/** @return name of node */
 	AIMODULE_API FString GetNodeName() const;
 
 	/** @return execution index */
-	AIMODULE_API uint16 GetExecutionIndex() const;
+	uint16 GetExecutionIndex() const;
 
 	/** @return memory offset */
-	AIMODULE_API uint16 GetMemoryOffset() const;
+	uint16 GetMemoryOffset() const;
 
 	/** @return depth in tree */
-	AIMODULE_API uint8 GetTreeDepth() const;
+	uint8 GetTreeDepth() const;
 
 	/** sets bIsInjected flag, do NOT call this function unless you really know what you are doing! */
-	AIMODULE_API void MarkInjectedNode();
+	void MarkInjectedNode();
 
 	/** @return true if node was injected by subtree */
-	AIMODULE_API bool IsInjected() const;
+	bool IsInjected() const;
 
 	/** sets bCreateNodeInstance flag, do NOT call this function on already pushed tree instance! */
-	AIMODULE_API void ForceInstancing(bool bEnable);
+	void ForceInstancing(bool bEnable);
 
 	/** @return true if node wants to be instanced */
-	AIMODULE_API bool HasInstance() const;
+	bool HasInstance() const;
 
 	/** @return true if this object is instanced node */
-	AIMODULE_API bool IsInstanced() const;
+	bool IsInstanced() const;
 
 	/** @return tree asset */
-	AIMODULE_API UBehaviorTree* GetTreeAsset() const;
+	UBehaviorTree* GetTreeAsset() const;
 
 	/** @return blackboard asset */
 	AIMODULE_API UBlackboardData* GetBlackboardAsset() const;

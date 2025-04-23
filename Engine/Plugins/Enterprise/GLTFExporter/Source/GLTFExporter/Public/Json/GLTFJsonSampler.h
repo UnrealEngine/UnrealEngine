@@ -4,7 +4,9 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonSampler : IGLTFJsonIndexedObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonSampler : IGLTFJsonIndexedObject
 {
 	FString Name;
 
@@ -14,7 +16,7 @@ struct GLTFEXPORTER_API FGLTFJsonSampler : IGLTFJsonIndexedObject
 	EGLTFJsonTextureWrap WrapS;
 	EGLTFJsonTextureWrap WrapT;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -29,3 +31,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

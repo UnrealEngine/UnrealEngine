@@ -1,8 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "EditorSequenceNavigationDefs.generated.h"
+
+#define UE_API MOVIESCENE_API
 
 UENUM()
 enum class ENavigationToolItemFlags : uint8
@@ -18,7 +20,7 @@ enum class ENavigationToolItemFlags : uint8
 ENUM_CLASS_FLAGS(ENavigationToolItemFlags);
 
 USTRUCT()
-struct MOVIESCENE_API FNavigationToolSerializedItem
+struct FNavigationToolSerializedItem
 {
 	GENERATED_BODY()
 
@@ -50,7 +52,7 @@ private:
 };
 
 USTRUCT()
-struct MOVIESCENE_API FNavigationToolSerializedTreeNode
+struct FNavigationToolSerializedTreeNode
 {
 	GENERATED_BODY()
 
@@ -62,13 +64,13 @@ struct MOVIESCENE_API FNavigationToolSerializedTreeNode
 
 	TConstArrayView<int32> GetChildrenIndices() const { return ChildrenIndices; }
 
-	const FNavigationToolSerializedTreeNode* GetParentTreeNode() const;
+	UE_API const FNavigationToolSerializedTreeNode* GetParentTreeNode() const;
 
-	int32 CalculateHeight() const;
+	UE_API int32 CalculateHeight() const;
 
-	TArray<const FNavigationToolSerializedTreeNode*> FindPath(const TArray<const FNavigationToolSerializedTreeNode*>& InItems) const;
+	UE_API TArray<const FNavigationToolSerializedTreeNode*> FindPath(const TArray<const FNavigationToolSerializedTreeNode*>& InItems) const;
 
-	void Reset();
+	UE_API void Reset();
 
 private:
 	/** Index of this tree node relative to the parent node children items. Can be used as means of ordering. */
@@ -92,32 +94,32 @@ private:
 };
 
 USTRUCT()
-struct MOVIESCENE_API FNavigationToolSerializedTree
+struct FNavigationToolSerializedTree
 {
 	GENERATED_BODY()
 
-	FNavigationToolSerializedTree();
+	UE_API FNavigationToolSerializedTree();
 
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 	FNavigationToolSerializedTreeNode& GetRootNode() { return RootNode; }
 	const FNavigationToolSerializedTreeNode& GetRootNode() const { return RootNode; }
 
-	FNavigationToolSerializedTreeNode* FindTreeNode(const FNavigationToolSerializedItem& InItem);
-	const FNavigationToolSerializedTreeNode* FindTreeNode(const FNavigationToolSerializedItem& InItem) const;
+	UE_API FNavigationToolSerializedTreeNode* FindTreeNode(const FNavigationToolSerializedItem& InItem);
+	UE_API const FNavigationToolSerializedTreeNode* FindTreeNode(const FNavigationToolSerializedItem& InItem) const;
 
-	const FNavigationToolSerializedItem* GetItemAtIndex(int32 InIndex) const;
+	UE_API const FNavigationToolSerializedItem* GetItemAtIndex(int32 InIndex) const;
 
-	FNavigationToolSerializedTreeNode& GetOrAddTreeNode(const FNavigationToolSerializedItem& InItem, const FNavigationToolSerializedItem& InParentItem);
+	UE_API FNavigationToolSerializedTreeNode& GetOrAddTreeNode(const FNavigationToolSerializedItem& InItem, const FNavigationToolSerializedItem& InParentItem);
 
-	static const FNavigationToolSerializedTreeNode* FindLowestCommonAncestor(const TArray<const FNavigationToolSerializedTreeNode*>& InItems);
+	static UE_API const FNavigationToolSerializedTreeNode* FindLowestCommonAncestor(const TArray<const FNavigationToolSerializedTreeNode*>& InItems);
 
-	static bool CompareTreeItemOrder(const FNavigationToolSerializedTreeNode* InA, const FNavigationToolSerializedTreeNode* InB);
+	static UE_API bool CompareTreeItemOrder(const FNavigationToolSerializedTreeNode* InA, const FNavigationToolSerializedTreeNode* InB);
 
-	void Reset();
+	UE_API void Reset();
 
 private:
-	void UpdateTreeNodes();
+	UE_API void UpdateTreeNodes();
 
 	UPROPERTY()
 	FNavigationToolSerializedTreeNode RootNode;
@@ -130,7 +132,7 @@ private:
 };
 
 USTRUCT()
-struct MOVIESCENE_API FNavigationToolViewColumnSaveState
+struct FNavigationToolViewColumnSaveState
 {
 	GENERATED_BODY()
 
@@ -142,7 +144,7 @@ struct MOVIESCENE_API FNavigationToolViewColumnSaveState
 };
 
 USTRUCT()
-struct MOVIESCENE_API FNavigationToolViewSaveState
+struct FNavigationToolViewSaveState
 {
 	GENERATED_BODY()
 
@@ -160,7 +162,7 @@ struct MOVIESCENE_API FNavigationToolViewSaveState
 };
 
 USTRUCT()
-struct MOVIESCENE_API FNavigationToolSaveState
+struct FNavigationToolSaveState
 {
 	GENERATED_BODY()
 
@@ -185,3 +187,5 @@ struct TStructOpsTypeTraits<FNavigationToolSerializedTree> : TStructOpsTypeTrait
 		WithPostSerialize = true,
 	};
 };
+
+#undef UE_API

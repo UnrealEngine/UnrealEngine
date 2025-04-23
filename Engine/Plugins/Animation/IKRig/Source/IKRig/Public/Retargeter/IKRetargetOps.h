@@ -4,6 +4,8 @@
 
 #include "IKRetargetOps.generated.h"
 
+#define UE_API IKRIG_API
+
 class UIKRigDefinition;
 struct FIKRetargetProcessor;
 struct FRetargetSkeleton;
@@ -35,7 +37,7 @@ struct FIKRetargetDebugDrawState;
  * the runtime Op will get the latest values automatically.
  */
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRetargetOpSettingsBase
+struct FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -46,16 +48,16 @@ struct IKRIG_API FIKRetargetOpSettingsBase
 	
 	/** (optional, but recommended) provide a custom controller type (deriving from UIKRetargetOpControllerBase) as an API for editing the op
 	 * NOTE: this type will automatically be lazy instantiated when/if the user calls GetController() on the op. */
-	virtual const UClass* GetControllerType() const;
+	UE_API virtual const UClass* GetControllerType() const;
 	
 	/** provide a scripting object to edit your custom settings type in the editor via BP/Python
 	* NOTE: this returns an instance of whatever type is returned by GetControllerType(). This can be custom per op. */
-	UIKRetargetOpControllerBase* GetController(UObject* Outer);
+	UE_API UIKRetargetOpControllerBase* GetController(UObject* Outer);
 
 private:
 
 	// helper function for settings structs to instantiate their own controller
-	UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
+	UE_API UIKRetargetOpControllerBase* CreateControllerIfNeeded(UObject* Outer);
 	
 	// the controller used to edit this op by script/blueprint (lazy instantiated when needed)
 	TStrongObjectPtr<UIKRetargetOpControllerBase> Controller = nullptr;
@@ -83,7 +85,7 @@ public:
  * This ensures that the settings are user editable in the details panel with full undo/redo support and serialization.
 */ 
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRetargetOpBase
+struct FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
@@ -135,7 +137,7 @@ public:
 	 * to copy only those settings which are safe to be updated while the op is running.
 	 * The default implementation uses CopySettingsAtRuntime() which must be implemented on the settings type.
 	 * @param InSettings - pointer to the settings to copy, can be safely cast to the type returned by GetSettingsType() */ 
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings);
+	UE_API virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings);
 	
 	/** (required) override and return the type used to house the settings for this operation */
 	virtual const UScriptStruct* GetSettingsType() const { checkNoEntry(); return nullptr; };
@@ -192,10 +194,10 @@ public:
 #if WITH_EDITOR
 	
 	/** get the nice name to display in the viewport (defaults to "DisplayName" UStruct metadata) */
-	FName GetDefaultName() const;
+	UE_API FName GetDefaultName() const;
 
 	/** (optional) override to display a warning message in the op stack */
-	virtual FText GetWarningMessage() const;
+	UE_API virtual FText GetWarningMessage() const;
 
 	/** (optional) override to draw debug info into the editor viewport when the Op is selected */
 	virtual void DebugDraw(
@@ -212,27 +214,27 @@ public:
 #endif
 
 	/** Get the name of this op (may be customized by user) */
-	FName GetName() const;
+	UE_API FName GetName() const;
 
 	/** Set the name of this op
 	 * NOTE: InName is assumed to be unique in the stack (this constraint is enforced when setting the name from the controller) */
-	void SetName(const FName InName);
+	UE_API void SetName(const FName InName);
 	
 	/** Set the name of the op this op is "parented" to. This enforces execution order.
 	 * NOTE: InName is assumed to refer to an op that exists.
 	 * NOTE: Renaming the parent op through the controller will auto-update this. */
-	void SetParentOpName(const FName InName);
+	UE_API void SetParentOpName(const FName InName);
 
 	/** Get the name of the op this op is parented to (None for root level ops)*/
-	FName GetParentOpName() const;
+	UE_API FName GetParentOpName() const;
 
 	/** wholesale copy all settings from the input settings into this op.
 	 * NOTE: InSettings is assumed to be castable to the type returned by GetSettingsType()
 	 * NOTE: be careful calling this on an initialized op as it may invalidate it's runtime state (use SetSettings instead) */
-	void CopySettingsRaw(const FIKRetargetOpSettingsBase* InSettings, const TArray<FName>& InPropertiesToIgnore);
+	UE_API void CopySettingsRaw(const FIKRetargetOpSettingsBase* InSettings, const TArray<FName>& InPropertiesToIgnore);
 
 	/** a convenience function to copy all properties from one struct to another while ignoring some */
-	static void CopyStructProperties(
+	static UE_API void CopyStructProperties(
 		const UStruct* InStructType,
 		const void* InSrcStruct,
 		void* InOutDestStruct,
@@ -269,8 +271,8 @@ protected:
  *
  * NOTE: these controllers are necessary because the op UStructs do not support UFunctions
 */ 
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetOpControllerBase : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetOpControllerBase : public UObject
 {
 	GENERATED_BODY()
 	
@@ -286,8 +288,8 @@ public:
 //
 
 // NOTE: This type has been replaced by FRetargetOpBase. URetargetOpBase-based ops no longer work, please refactor into the new FRetargetOpBase struct.
-UCLASS()
-class IKRIG_API URetargetOpBase : public UObject
+UCLASS(MinimalAPI)
+class URetargetOpBase : public UObject
 {
 	GENERATED_BODY()
 	
@@ -320,8 +322,8 @@ class IKRIG_API URetargetOpBase : public UObject
 };
 
 // NOTE: This type is no longer in use except to load old stacks of UObject-based ops.
-UCLASS()
-class IKRIG_API URetargetOpStack : public UObject
+UCLASS(MinimalAPI)
+class URetargetOpStack : public UObject
 {
 	GENERATED_BODY()
 	
@@ -334,3 +336,5 @@ public:
 //
 // END LEGACY OP BASE
 //
+
+#undef UE_API

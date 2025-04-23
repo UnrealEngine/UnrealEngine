@@ -6,11 +6,13 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class USkeletalMesh;
 
 typedef TGLTFConverter<FGLTFJsonSkin*, FGLTFJsonNode*, const USkeletalMesh*> IGLTFSkinConverter;
 
-class GLTFEXPORTER_API FGLTFSkinConverter : public FGLTFBuilderContext, public IGLTFSkinConverter
+class FGLTFSkinConverter : public FGLTFBuilderContext, public IGLTFSkinConverter
 {
 public:
 
@@ -18,5 +20,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonSkin* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh) override;
+	UE_API virtual FGLTFJsonSkin* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh) override;
 };
+
+#undef UE_API

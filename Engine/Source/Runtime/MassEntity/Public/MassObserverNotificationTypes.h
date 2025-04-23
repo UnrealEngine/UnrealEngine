@@ -7,6 +7,8 @@
 #include "MassEntityCollection.h"
 #include "MassEntityTypes.h"
 
+#define UE_API MASSENTITY_API
+
 #define UE_CHECK_OWNER_THREADID() checkf(OwnerThreadId == FPlatformTLS::GetCurrentThreadId(), TEXT("%hs: all FObserverLock operations are expected to be run in a single thread"), __FUNCTION__)
 
 struct FMassObserverManager;
@@ -214,10 +216,10 @@ namespace UE::Mass
 		 * 
 		 * There's a special path for freshly created entities, see FCreationContext for more details.
 		 */
-		struct MASSENTITY_API FObserverLock
+		struct FObserverLock
 		{
 			FObserverLock() = default;
-			~FObserverLock();
+			UE_API ~FObserverLock();
 
 			TWeakPtr<FMassEntityManager> GetWeakEntityManager() const
 			{
@@ -240,7 +242,7 @@ namespace UE::Mass
 			}
 
 		private:
-			explicit FObserverLock(FMassObserverManager& ObserverManager);
+			UE_API explicit FObserverLock(FMassObserverManager& ObserverManager);
 
 			int32 GetOrCreateCreationNotification()
 			{
@@ -371,7 +373,7 @@ namespace UE::Mass
 
 			friend FMassObserverManager;
 			/** To be called in case of processor forking. */
-			void ForceUpdateCurrentThreadID();
+			UE_API void ForceUpdateCurrentThreadID();
 
 			/**
 			 * Identifies the thread where given FObserverLock instance was created. All subsequent operations are 
@@ -397,31 +399,31 @@ namespace UE::Mass
 		 * A dedicated structure for ensuring the "on entities creation" observers get notified only once all other 
 		 * initialization operations are done and this creation context instance gets released. 
 		 */
-		struct MASSENTITY_API FCreationContext
+		struct FCreationContext
 		{
-			TArray<FMassArchetypeEntityCollection> GetEntityCollections(const FMassEntityManager& EntityManager) const;
+			UE_API TArray<FMassArchetypeEntityCollection> GetEntityCollections(const FMassEntityManager& EntityManager) const;
 
 			/** Function for debugging/testing purposes. We don't expect users to ever call it, always get collections via GetEntityCollections */
-			bool DebugAreEntityCollectionsUpToDate() const;
+			UE_API bool DebugAreEntityCollectionsUpToDate() const;
 
-			~FCreationContext();
+			UE_API ~FCreationContext();
 
-			static TSharedRef<FCreationContext> DebugCreateDummyCreationContext();
+			static UE_API TSharedRef<FCreationContext> DebugCreateDummyCreationContext();
 
 			UE_DEPRECATED(5.6, "Use the other GetEntityCollections flavor insteand")
-			TConstArrayView<FMassArchetypeEntityCollection> GetEntityCollections() const;
+			UE_API TConstArrayView<FMassArchetypeEntityCollection> GetEntityCollections() const;
 			UE_DEPRECATED(5.6, "Functionality no longer available")
-			int32 GetSpawnedNum() const;
+			UE_API int32 GetSpawnedNum() const;
 			UE_DEPRECATED(5.6, "Do not use, internal use only")
-			bool IsDirty() const;
+			UE_API bool IsDirty() const;
 			UE_DEPRECATED(5.6, "Manually adding entities directly to the creation context is not longer supported and is not taking place automatically")
-			void AppendEntities(const TConstArrayView<FMassEntityHandle>);
+			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>);
 			UE_DEPRECATED(5.6, "Manually adding entities directly to the creation context is not longer supported and is not taking place automatically")
-			void AppendEntities(const TConstArrayView<FMassEntityHandle>, FMassArchetypeEntityCollection&&);
+			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>, FMassArchetypeEntityCollection&&);
 			UE_DEPRECATED(5.5, "This constructor is now deprecated and defunct. Use one of the others instead.")
-			explicit FCreationContext(const int32);
+			UE_API explicit FCreationContext(const int32);
 			UE_DEPRECATED(5.5, "This function is now deprecated since FEntityCreationContext can contain more than a single collection now. Use GetEntityCollections instead.")
-			const FMassArchetypeEntityCollection& GetEntityCollection() const;
+			UE_API const FMassArchetypeEntityCollection& GetEntityCollection() const;
 			
 			/**
 			 *	Called in response to composition mutating operation - these operations invalidate stored collections
@@ -433,7 +435,7 @@ namespace UE::Mass
 			}
 
 		private:
-			FCreationContext();
+			UE_API FCreationContext();
 
 			FCreationContext(TSharedRef<FObserverLock>&& InLock)
 				: Lock(Forward<TSharedRef<FObserverLock>>(InLock))
@@ -462,3 +464,5 @@ namespace UE::Mass
 } // namespace UE::Mass
 
 #undef UE_CHECK_OWNER_THREADID
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "AudioSpectrumAnalyzer.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class UWorld;
 
 UENUM(BlueprintType)
@@ -35,7 +37,7 @@ namespace AudioWidgets
 	/**
 	 * Constructor parameters for the analyzer.
 	 */
-	struct AUDIOWIDGETS_API FAudioSpectrumAnalyzerParams
+	struct FAudioSpectrumAnalyzerParams
 	{
 		int32 NumChannels = 1;
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
@@ -69,20 +71,20 @@ namespace AudioWidgets
 	 * Exponential time-smoothing is applied to the spectrum.
 	 * Can either create an Audio Bus to analyze, or analyze the given Bus.
 	 */
-	class AUDIOWIDGETS_API FAudioSpectrumAnalyzer : public IAudioAnalyzerRackUnit
+	class FAudioSpectrumAnalyzer : public IAudioAnalyzerRackUnit
 	{
 	public:
-		static const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
+		static UE_API const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
 
-		FAudioSpectrumAnalyzer(const FAudioSpectrumAnalyzerParams& Params);
-		FAudioSpectrumAnalyzer(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
-		~FAudioSpectrumAnalyzer();
+		UE_API FAudioSpectrumAnalyzer(const FAudioSpectrumAnalyzerParams& Params);
+		UE_API FAudioSpectrumAnalyzer(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
+		UE_API ~FAudioSpectrumAnalyzer();
 
-		UAudioBus* GetAudioBus() const;
+		UE_API UAudioBus* GetAudioBus() const;
 
-		TSharedRef<SWidget> GetWidget() const;
+		UE_API TSharedRef<SWidget> GetWidget() const;
 
-		void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
+		UE_API void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId, TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
 
 		// Begin IAudioAnalyzerRackUnit overrides.
 		virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override
@@ -90,36 +92,36 @@ namespace AudioWidgets
 			Init(AudioBusInfo.AudioBus->GetNumChannels(), AudioBusInfo.AudioDeviceId, AudioBusInfo.AudioBus);
 		}
 
-		virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
+		UE_API virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
 		// End IAudioAnalyzerRackUnit overrides.
 
 	protected:
-		void StartAnalyzing(const EAudioSpectrumAnalyzerType InAnalyzerType);
-		void StopAnalyzing();
+		UE_API void StartAnalyzing(const EAudioSpectrumAnalyzerType InAnalyzerType);
+		UE_API void StopAnalyzing();
 
-		void OnSpectrumResults(USynesthesiaSpectrumAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FSynesthesiaSpectrumResults>& InSpectrumResultsArray);
-		void OnConstantQResults(UConstantQAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FConstantQResults>& InSpectrumResultsArray);
-		void UpdateARSmoothing(const float TimeStamp, TConstArrayView<float> SquaredMagnitudes);
+		UE_API void OnSpectrumResults(USynesthesiaSpectrumAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FSynesthesiaSpectrumResults>& InSpectrumResultsArray);
+		UE_API void OnConstantQResults(UConstantQAnalyzer* InSpectrumAnalyzer, int32 ChannelIndex, const TArray<FConstantQResults>& InSpectrumResultsArray);
+		UE_API void UpdateARSmoothing(const float TimeStamp, TConstArrayView<float> SquaredMagnitudes);
 
-		FAudioPowerSpectrumData GetAudioSpectrumData();
+		UE_API FAudioPowerSpectrumData GetAudioSpectrumData();
 
-		void ExtendSpectrumPlotContextMenu(FMenuBuilder& MenuBuilder);
-		void BuildBallisticsSubMenu(FMenuBuilder& SubMenu);
-		void BuildAnalyzerTypeSubMenu(FMenuBuilder& SubMenu);
-		void BuildFFTSizeSubMenu(FMenuBuilder& SubMenu);
+		UE_API void ExtendSpectrumPlotContextMenu(FMenuBuilder& MenuBuilder);
+		UE_API void BuildBallisticsSubMenu(FMenuBuilder& SubMenu);
+		UE_API void BuildAnalyzerTypeSubMenu(FMenuBuilder& SubMenu);
+		UE_API void BuildFFTSizeSubMenu(FMenuBuilder& SubMenu);
 
-		void UpdateAnalyzerSettings();
+		UE_API void UpdateAnalyzerSettings();
 
 	private:
-		static TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
+		static UE_API TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(const FAudioAnalyzerRackUnitConstructParams& Params);
 
-		void CreateSynesthesiaSpectrumAnalyzer();
-		void ReleaseSynesthesiaSpectrumAnalyzer();
+		UE_API void CreateSynesthesiaSpectrumAnalyzer();
+		UE_API void ReleaseSynesthesiaSpectrumAnalyzer();
 			
-		void CreateConstantQAnalyzer();
-		void ReleaseConstantQAnalyzer();
+		UE_API void CreateConstantQAnalyzer();
+		UE_API void ReleaseConstantQAnalyzer();
 
-		void Teardown();
+		UE_API void Teardown();
 
 		/** Audio analyzer objects. */
 		TStrongObjectPtr<USynesthesiaSpectrumAnalyzer> SpectrumAnalyzer;
@@ -198,3 +200,5 @@ struct FSpectrumAnalyzerRackUnitSettings
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer)
 	bool bDisplaySoundLevelAxisLabels = false;
 };
+
+#undef UE_API

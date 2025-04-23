@@ -249,7 +249,7 @@ typedef int (*RtAudioCallback)( void *outputBuffer, void *inputBuffer,
 */
 /************************************************************************/
 
-class AUDIOCAPTURERTAUDIO_API RtAudioError : public std::runtime_error
+class RtAudioError : public std::runtime_error
 {
  public:
   //! Defined RtAudioError types.
@@ -309,7 +309,7 @@ typedef void (*RtAudioErrorCallback)( RtAudioError::Type type, const std::string
 
 class RtApi;
 
-class AUDIOCAPTURERTAUDIO_API RtAudio
+class RtAudio
 {
  public:
 
@@ -427,7 +427,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
   };
 
   //! A static function to determine the current RtAudio version.
-  static std::string getVersion( void );
+  static AUDIOCAPTURERTAUDIO_API std::string getVersion( void );
 
   //! A static function to determine the available compiled audio APIs.
   /*!
@@ -435,7 +435,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     the enumerated list values.  Note that there can be more than one
     API compiled for certain operating systems.
   */
-  static void getCompiledApi( std::vector<RtAudio::Api> &apis );
+  static AUDIOCAPTURERTAUDIO_API void getCompiledApi( std::vector<RtAudio::Api> &apis );
 
   //! The class constructor.
   /*!
@@ -446,17 +446,17 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     compiled, the default order of use is JACK, ALSA, OSS (Linux
     systems) and ASIO, DS (Windows systems).
   */
-  RtAudio( RtAudio::Api api=UNSPECIFIED );
+  AUDIOCAPTURERTAUDIO_API RtAudio( RtAudio::Api api=UNSPECIFIED );
 
   //! The destructor.
   /*!
     If a stream is running or open, it will be stopped and closed
     automatically.
   */
-  ~RtAudio();
+  AUDIOCAPTURERTAUDIO_API ~RtAudio();
 
   //! Returns the audio API specifier for the current instance of RtAudio.
-  RtAudio::Api getCurrentApi( void );
+  AUDIOCAPTURERTAUDIO_API RtAudio::Api getCurrentApi( void );
 
   //! A public function that queries for the number of audio devices available.
   /*!
@@ -464,7 +464,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     is called, thus supporting devices connected \e after instantiation. If
     a system error occurs during processing, a warning will be issued. 
   */
-  unsigned int getDeviceCount( void );
+  AUDIOCAPTURERTAUDIO_API unsigned int getDeviceCount( void );
 
   //! Return an RtAudio::DeviceInfo structure for a specified device number.
   /*!
@@ -477,7 +477,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     current default input or output device, the corresponding
     "isDefault" member will have a value of "true".
   */
-  RtAudio::DeviceInfo getDeviceInfo( unsigned int device );
+  AUDIOCAPTURERTAUDIO_API RtAudio::DeviceInfo getDeviceInfo( unsigned int device );
 
   //! A function that returns the index of the default output device.
   /*!
@@ -487,7 +487,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     client's responsibility to verify that a device is available
     before attempting to open a stream.
   */
-  unsigned int getDefaultOutputDevice( void );
+  AUDIOCAPTURERTAUDIO_API unsigned int getDefaultOutputDevice( void );
 
   //! A function that returns the index of the default input device.
   /*!
@@ -497,7 +497,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     client's responsibility to verify that a device is available
     before attempting to open a stream.
   */
-  unsigned int getDefaultInputDevice( void );
+  AUDIOCAPTURERTAUDIO_API unsigned int getDefaultInputDevice( void );
 
   //! A public function for opening a stream with the specified parameters.
   /*!
@@ -539,7 +539,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     \param errorCallback A client-defined function that will be invoked
            when an error has occured.
   */
-  void openStream( RtAudio::StreamParameters *outputParameters,
+  AUDIOCAPTURERTAUDIO_API void openStream( RtAudio::StreamParameters *outputParameters,
                    RtAudio::StreamParameters *inputParameters,
                    RtAudioFormat format, unsigned int sampleRate,
                    unsigned int *bufferFrames, RtAudioCallback callback,
@@ -550,7 +550,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     If a stream is not open, this function issues a warning and
     returns (no exception is thrown).
   */
-  void closeStream( void );
+  AUDIOCAPTURERTAUDIO_API void closeStream( void );
 
   //! A function that starts a stream.
   /*!
@@ -559,7 +559,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     stream is not open.  A warning is issued if the stream is already
     running.
   */
-  void startStream( void );
+  AUDIOCAPTURERTAUDIO_API void startStream( void );
 
   //! Stop a stream, allowing any samples remaining in the output queue to be played.
   /*!
@@ -568,7 +568,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     stream is not open.  A warning is issued if the stream is already
     stopped.
   */
-  void stopStream( void );
+  AUDIOCAPTURERTAUDIO_API void stopStream( void );
 
   //! Stop a stream, discarding any samples remaining in the input/output queue.
   /*!
@@ -577,25 +577,25 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     stream is not open.  A warning is issued if the stream is already
     stopped.
   */
-  void abortStream( void );
+  AUDIOCAPTURERTAUDIO_API void abortStream( void );
 
   //! Returns true if a stream is open and false if not.
-  bool isStreamOpen( void ) const;
+  AUDIOCAPTURERTAUDIO_API bool isStreamOpen( void ) const;
 
   //! Returns true if the stream is running and false if it is stopped or not open.
-  bool isStreamRunning( void ) const;
+  AUDIOCAPTURERTAUDIO_API bool isStreamRunning( void ) const;
 
   //! Returns the number of elapsed seconds since the stream was started.
   /*!
     If a stream is not open, an RtAudioError (type = INVALID_USE) will be thrown.
   */
-  double getStreamTime( void );
+  AUDIOCAPTURERTAUDIO_API double getStreamTime( void );
 
   //! Set the stream time to a time in seconds greater than or equal to 0.0.
   /*!
     If a stream is not open, an RtAudioError (type = INVALID_USE) will be thrown.
   */
-  void setStreamTime( double time );
+  AUDIOCAPTURERTAUDIO_API void setStreamTime( double time );
 
   //! Returns the internal stream latency in sample frames.
   /*!
@@ -606,7 +606,7 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
     RtAudioError (type = INVALID_USE) will be thrown.  If the API does not
     report latency, the return value will be zero.
   */
-  long getStreamLatency( void );
+  AUDIOCAPTURERTAUDIO_API long getStreamLatency( void );
 
  //! Returns actual sample rate in use by the stream.
  /*!
@@ -614,14 +614,14 @@ class AUDIOCAPTURERTAUDIO_API RtAudio
    than that specified in the stream parameters.  If a stream is not
    open, an RtAudioError (type = INVALID_USE) will be thrown.
  */
-  unsigned int getStreamSampleRate( void );
+  AUDIOCAPTURERTAUDIO_API unsigned int getStreamSampleRate( void );
 
   //! Specify whether warning messages should be printed to stderr.
-  void showWarnings( bool value = true );
+  AUDIOCAPTURERTAUDIO_API void showWarnings( bool value = true );
 
  protected:
 
-  void openRtApi( RtAudio::Api api );
+  AUDIOCAPTURERTAUDIO_API void openRtApi( RtAudio::Api api );
   RtApi *rtapi_;
 };
 
@@ -721,31 +721,31 @@ class S24 {
 
 #include <sstream>
 
-class AUDIOCAPTURERTAUDIO_API RtApi
+class RtApi
 {
 public:
 
-  RtApi();
-  virtual ~RtApi();
+  AUDIOCAPTURERTAUDIO_API RtApi();
+  AUDIOCAPTURERTAUDIO_API virtual ~RtApi();
   virtual RtAudio::Api getCurrentApi( void ) = 0;
   virtual unsigned int getDeviceCount( void ) = 0;
   virtual RtAudio::DeviceInfo getDeviceInfo( unsigned int device ) = 0;
-  virtual unsigned int getDefaultInputDevice( void );
-  virtual unsigned int getDefaultOutputDevice( void );
-  void openStream( RtAudio::StreamParameters *outputParameters,
+  AUDIOCAPTURERTAUDIO_API virtual unsigned int getDefaultInputDevice( void );
+  AUDIOCAPTURERTAUDIO_API virtual unsigned int getDefaultOutputDevice( void );
+  AUDIOCAPTURERTAUDIO_API void openStream( RtAudio::StreamParameters *outputParameters,
                    RtAudio::StreamParameters *inputParameters,
                    RtAudioFormat format, unsigned int sampleRate,
                    unsigned int *bufferFrames, RtAudioCallback callback,
                    void *userData, RtAudio::StreamOptions *options,
                    RtAudioErrorCallback errorCallback );
-  virtual void closeStream( void );
+  AUDIOCAPTURERTAUDIO_API virtual void closeStream( void );
   virtual void startStream( void ) = 0;
   virtual void stopStream( void ) = 0;
   virtual void abortStream( void ) = 0;
-  long getStreamLatency( void );
-  unsigned int getStreamSampleRate( void );
-  virtual double getStreamTime( void );
-  virtual void setStreamTime( double time );
+  AUDIOCAPTURERTAUDIO_API long getStreamLatency( void );
+  AUDIOCAPTURERTAUDIO_API unsigned int getStreamSampleRate( void );
+  AUDIOCAPTURERTAUDIO_API virtual double getStreamTime( void );
+  AUDIOCAPTURERTAUDIO_API virtual void setStreamTime( double time );
   bool isStreamOpen( void ) const { return stream_.state != STREAM_CLOSED; }
   bool isStreamRunning( void ) const { return stream_.state == STREAM_RUNNING; }
   void showWarnings( bool value ) { showWarnings_ = value; }
@@ -753,8 +753,8 @@ public:
 
 protected:
 
-  static const unsigned int MAX_SAMPLE_RATES;
-  static const unsigned int SAMPLE_RATES[];
+  static AUDIOCAPTURERTAUDIO_API const unsigned int MAX_SAMPLE_RATES;
+  static AUDIOCAPTURERTAUDIO_API const unsigned int SAMPLE_RATES[];
 
   enum { FAILURE, SUCCESS };
 
@@ -834,40 +834,40 @@ protected:
     "warning" message is reported and FAILURE is returned. A
     successful probe is indicated by a return value of SUCCESS.
   */
-  virtual bool probeDeviceOpen( unsigned int device, StreamMode mode, unsigned int channels, 
+  AUDIOCAPTURERTAUDIO_API virtual bool probeDeviceOpen( unsigned int device, StreamMode mode, unsigned int channels, 
                                 unsigned int firstChannel, unsigned int sampleRate,
                                 RtAudioFormat format, unsigned int *bufferSize,
                                 RtAudio::StreamOptions *options );
 
   //! A protected function used to increment the stream time.
-  void tickStreamTime( void );
+  AUDIOCAPTURERTAUDIO_API void tickStreamTime( void );
 
   //! Protected common method to clear an RtApiStream structure.
-  void clearStreamInfo();
+  AUDIOCAPTURERTAUDIO_API void clearStreamInfo();
 
   /*!
     Protected common method that throws an RtAudioError (type =
     INVALID_USE) if a stream is not open.
   */
-  void verifyStream( void );
+  AUDIOCAPTURERTAUDIO_API void verifyStream( void );
 
   //! Protected common error method to allow global control over error handling.
-  void error( RtAudioError::Type type );
+  AUDIOCAPTURERTAUDIO_API void error( RtAudioError::Type type );
 
   /*!
     Protected method used to perform format, channel number, and/or interleaving
     conversions between the user and device buffers.
   */
-  void convertBuffer( char *outBuffer, char *inBuffer, ConvertInfo &info );
+  AUDIOCAPTURERTAUDIO_API void convertBuffer( char *outBuffer, char *inBuffer, ConvertInfo &info );
 
   //! Protected common method used to perform byte-swapping on buffers.
-  void byteSwapBuffer( char *buffer, unsigned int samples, RtAudioFormat format );
+  AUDIOCAPTURERTAUDIO_API void byteSwapBuffer( char *buffer, unsigned int samples, RtAudioFormat format );
 
   //! Protected common method that returns the number of bytes for a given format.
-  unsigned int formatBytes( RtAudioFormat format );
+  AUDIOCAPTURERTAUDIO_API unsigned int formatBytes( RtAudioFormat format );
 
   //! Protected common method that sets up the parameters for buffer conversion.
-  void setConvertInfo( StreamMode mode, unsigned int firstChannel );
+  AUDIOCAPTURERTAUDIO_API void setConvertInfo( StreamMode mode, unsigned int firstChannel );
 };
 
 // **************************************************************** //

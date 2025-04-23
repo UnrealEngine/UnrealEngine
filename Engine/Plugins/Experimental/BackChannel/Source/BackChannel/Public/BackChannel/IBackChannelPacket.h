@@ -10,7 +10,7 @@ struct FBackChannelPacketType;
 /**
  * Declares the interface for a BackChannel packet
  */
-class BACKCHANNEL_API IBackChannelPacket
+class IBackChannelPacket
 {
 public:
 

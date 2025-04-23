@@ -4,7 +4,9 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonOrthographic : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonOrthographic : IGLTFJsonObject
 {
 	float XMag; // horizontal magnification of the view
 	float YMag; // vertical magnification of the view
@@ -19,10 +21,10 @@ struct GLTFEXPORTER_API FGLTFJsonOrthographic : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonPerspective : IGLTFJsonObject
+struct FGLTFJsonPerspective : IGLTFJsonObject
 {
 	float AspectRatio; // aspect ratio of the field of view
 	float YFov; // vertical field of view in radians
@@ -37,10 +39,10 @@ struct GLTFEXPORTER_API FGLTFJsonPerspective : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonCamera : IGLTFJsonIndexedObject
+struct FGLTFJsonCamera : IGLTFJsonIndexedObject
 {
 	FString Name;
 
@@ -48,7 +50,7 @@ struct GLTFEXPORTER_API FGLTFJsonCamera : IGLTFJsonIndexedObject
 	FGLTFJsonOrthographic Orthographic;
 	FGLTFJsonPerspective  Perspective;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -60,3 +62,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

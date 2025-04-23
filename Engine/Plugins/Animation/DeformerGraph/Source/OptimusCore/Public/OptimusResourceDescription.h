@@ -11,14 +11,16 @@
 
 #include "OptimusResourceDescription.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 
 class UOptimusComponentSourceBinding;
 class UOptimusDeformer;
 class UOptimusPersistentBufferDataInterface;
 
 
-UCLASS(BlueprintType)
-class OPTIMUSCORE_API UOptimusResourceDescription :
+UCLASS(MinimalAPI, BlueprintType)
+class UOptimusResourceDescription :
 	public UObject
 {
 	GENERATED_BODY()
@@ -28,10 +30,10 @@ public:
 
 	/** Returns the owning deformer to operate on this resource */
 	// FIXME: Move to interface-based system.
-	UOptimusDeformer* GetOwningDeformer() const;
+	UE_API UOptimusDeformer* GetOwningDeformer() const;
 
 	/** Returns the index of the variable within the container */ 
-	int32 GetIndex() const;
+	UE_API int32 GetIndex() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ResourceDescription)
 	FName ResourceName;
@@ -52,18 +54,20 @@ public:
 	TObjectPtr<UOptimusPersistentBufferDataInterface> DataInterface;
 
 	// UObject overrides
-	void PostLoad() override;
+	UE_API void PostLoad() override;
 #if WITH_EDITOR
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	void PreEditUndo() override;
-	void PostEditUndo() override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PreEditUndo() override;
+	UE_API void PostEditUndo() override;
 #endif
 
-	bool IsValidComponentBinding() const;
-	FOptimusDataDomain GetDataDomainFromComponentBinding() const;
+	UE_API bool IsValidComponentBinding() const;
+	UE_API FOptimusDataDomain GetDataDomainFromComponentBinding() const;
 
 private:
 #if WITH_EDITORONLY_DATA
 	FName ResourceNameForUndo;
 #endif
 };
+
+#undef UE_API

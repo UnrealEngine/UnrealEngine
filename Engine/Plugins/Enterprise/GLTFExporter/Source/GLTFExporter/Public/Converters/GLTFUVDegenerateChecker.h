@@ -6,16 +6,20 @@
 #include "Converters/GLTFMeshAttributesArray.h"
 #include "Containers/StaticArray.h"
 
+#define UE_API GLTFEXPORTER_API
+
 struct FMeshDescription;
 
-class GLTFEXPORTER_API FGLTFUVDegenerateChecker : public TGLTFConverter<float, const FMeshDescription*, FGLTFIndexArray, int32>
+class FGLTFUVDegenerateChecker : public TGLTFConverter<float, const FMeshDescription*, FGLTFIndexArray, int32>
 {
 protected:
 
-	virtual float Convert(const FMeshDescription* Description, FGLTFIndexArray SectionIndices, int32 TexCoord) override;
+	UE_API virtual float Convert(const FMeshDescription* Description, FGLTFIndexArray SectionIndices, int32 TexCoord) override;
 
 private:
 
 	static bool IsDegenerateTriangle(const TStaticArray<FVector2f, 3>& Points);
 	static bool IsDegenerateTriangle(const TStaticArray<FVector3f, 3>& Points);
 };
+
+#undef UE_API

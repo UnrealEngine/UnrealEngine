@@ -10,6 +10,8 @@
 #include "MetasoundVertexData.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	// Forward declare
@@ -18,7 +20,7 @@ namespace Metasound
 		struct FStaticGraphOperatorData;
 	}
 
-	class METASOUNDGRAPHCORE_API FGraphOperator : public TExecutableOperator<FGraphOperator>
+	class FGraphOperator : public TExecutableOperator<FGraphOperator>
 	{
 		public:
 			using FOperatorPtr = TUniquePtr<IOperator>;
@@ -27,33 +29,33 @@ namespace Metasound
 			using FResetParams = IOperator::FResetParams;
 
 			FGraphOperator() = default;
-			FGraphOperator(TUniquePtr<DirectedGraphAlgo::FStaticGraphOperatorData> InOperatorData);
+			UE_API FGraphOperator(TUniquePtr<DirectedGraphAlgo::FStaticGraphOperatorData> InOperatorData);
 
 			virtual ~FGraphOperator() = default;
 
 			// Add an operator to the end of the executation stack.
-			void AppendOperator(FOperatorPtr InOperator);
+			UE_API void AppendOperator(FOperatorPtr InOperator);
 
 			// Set the vertex interface data. This data will be copied to output 
 			// during calls to Bind(InOutVertexData).
-			void SetVertexInterfaceData(FVertexInterfaceData&& InVertexData);
+			UE_API void SetVertexInterfaceData(FVertexInterfaceData&& InVertexData);
 
 			// Bind the graph's interface data references to FVertexInterfaceData.
-			virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
-			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
+			UE_API virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override;
+			UE_API virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override;
 
-			virtual IOperator::FPostExecuteFunction GetPostExecuteFunction() override;
+			UE_API virtual IOperator::FPostExecuteFunction GetPostExecuteFunction() override;
 
-			void Execute();
-			void PostExecute();
-			void Reset(const FResetParams& InParams);
+			UE_API void Execute();
+			UE_API void PostExecute();
+			UE_API void Reset(const FResetParams& InParams);
 
 		private:
 			// Delete copy operator because underlying types cannot be copied. 
 			FGraphOperator& operator=(const FGraphOperator&) = delete;
 			FGraphOperator(const FGraphOperator&) = delete;
 
-			static void StaticPostExecute(IOperator* Operator);
+			static UE_API void StaticPostExecute(IOperator* Operator);
 
 			struct FExecuteEntry
 			{
@@ -89,3 +91,5 @@ namespace Metasound
 			FVertexInterfaceData VertexData;
 	};
 }
+
+#undef UE_API

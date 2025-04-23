@@ -6,6 +6,8 @@
 #include "Conditions/MovieSceneCondition.h"
 #include "MovieSceneScalabilityCondition.generated.h"
 
+#define UE_API MOVIESCENETRACKS_API
+
 namespace UE
 {
 	namespace MovieScene
@@ -61,8 +63,8 @@ enum class EMovieSceneScalabilityConditionLevel : uint8
 /**
  * Condition on whether the current engine scalability settings fulfill a given constraint.
  */
-UCLASS(DisplayName="Scalability Condition")
-class MOVIESCENETRACKS_API UMovieSceneScalabilityCondition
+UCLASS(MinimalAPI, DisplayName="Scalability Condition")
+class UMovieSceneScalabilityCondition
 	: public UMovieSceneCondition
 {
 	GENERATED_BODY()
@@ -83,10 +85,12 @@ protected:
 	/*
 	* UMovieSceneCondition overrides 
 	*/
-	virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
+	UE_API virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
 	
 	virtual EMovieSceneConditionScope GetScopeInternal() const override { return EMovieSceneConditionScope::Global; }
 	
 	virtual EMovieSceneConditionCheckFrequency GetCheckFrequencyInternal() const override { return EMovieSceneConditionCheckFrequency::Once; }
 
 };
+
+#undef UE_API

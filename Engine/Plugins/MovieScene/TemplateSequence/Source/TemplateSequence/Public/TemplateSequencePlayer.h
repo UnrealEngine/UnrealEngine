@@ -5,32 +5,34 @@
 #include "MovieSceneSequencePlayer.h"
 #include "TemplateSequencePlayer.generated.h"
 
+#define UE_API TEMPLATESEQUENCE_API
+
 struct FMovieSceneSequencePlaybackSettings;
 
 class ATemplateSequenceActor;
 class UTemplateSequence;
 class UMovieSceneSpawnableBindingBase;
 
-UCLASS(BlueprintType)
-class TEMPLATESEQUENCE_API UTemplateSequencePlayer : public UMovieSceneSequencePlayer
+UCLASS(MinimalAPI, BlueprintType)
+class UTemplateSequencePlayer : public UMovieSceneSequencePlayer
 {
 public:
 
 	GENERATED_BODY()
 
-	UTemplateSequencePlayer(const FObjectInitializer&);
+	UE_API UTemplateSequencePlayer(const FObjectInitializer&);
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player", meta = (WorldContext = "WorldContextObject", DynamicOutputParam = "OutActor"))
-	static UTemplateSequencePlayer* CreateTemplateSequencePlayer(UObject* WorldContextObject, UTemplateSequence* TemplateSequence, FMovieSceneSequencePlaybackSettings Settings, ATemplateSequenceActor*& OutActor);
+	static UE_API UTemplateSequencePlayer* CreateTemplateSequencePlayer(UObject* WorldContextObject, UTemplateSequence* TemplateSequence, FMovieSceneSequencePlaybackSettings Settings, ATemplateSequenceActor*& OutActor);
 
 public:
 
-	void Initialize(UMovieSceneSequence* InSequence, UWorld* InWorld, const FMovieSceneSequencePlaybackSettings& InSettings);
+	UE_API void Initialize(UMovieSceneSequence* InSequence, UWorld* InWorld, const FMovieSceneSequencePlaybackSettings& InSettings);
 
 	// IMovieScenePlayer interface
-	virtual UObject* GetPlaybackContext() const override;
+	UE_API virtual UObject* GetPlaybackContext() const override;
 
 private:
 
@@ -56,3 +58,5 @@ public:
 private:
 	FWeakObjectPtr SpawnedObject;
 };
+
+#undef UE_API

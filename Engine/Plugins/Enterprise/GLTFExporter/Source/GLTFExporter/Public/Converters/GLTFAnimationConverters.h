@@ -6,6 +6,8 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class ALevelSequenceActor;
 class UAnimSequence;
 class ULevel;
@@ -18,7 +20,7 @@ typedef TGLTFConverter<FGLTFJsonAnimation*, FGLTFJsonNode*, const USkeletalMeshC
 typedef TGLTFConverter<FGLTFJsonAnimation*, const ULevel*, const ULevelSequence*> IGLTFLevelSequenceConverter;
 typedef TGLTFConverter<FGLTFJsonAnimation*, const ALevelSequenceActor*> IGLTFLevelSequenceDataConverter;
 
-class GLTFEXPORTER_API FGLTFAnimationConverter : public FGLTFBuilderContext, public IGLTFAnimationConverter
+class FGLTFAnimationConverter : public FGLTFBuilderContext, public IGLTFAnimationConverter
 {
 public:
 
@@ -26,10 +28,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAnimation* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh, const UAnimSequence* AnimSequence) override;
+	UE_API virtual FGLTFJsonAnimation* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh, const UAnimSequence* AnimSequence) override;
 };
 
-class GLTFEXPORTER_API FGLTFAnimationDataConverter : public FGLTFBuilderContext, public IGLTFAnimationDataConverter
+class FGLTFAnimationDataConverter : public FGLTFBuilderContext, public IGLTFAnimationDataConverter
 {
 public:
 
@@ -37,10 +39,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAnimation* Convert(FGLTFJsonNode* RootNode, const USkeletalMeshComponent* SkeletalMeshComponent) override;
+	UE_API virtual FGLTFJsonAnimation* Convert(FGLTFJsonNode* RootNode, const USkeletalMeshComponent* SkeletalMeshComponent) override;
 };
 
-class GLTFEXPORTER_API FGLTFLevelSequenceConverter : public FGLTFBuilderContext, public IGLTFLevelSequenceConverter
+class FGLTFLevelSequenceConverter : public FGLTFBuilderContext, public IGLTFLevelSequenceConverter
 {
 public:
 
@@ -48,10 +50,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAnimation* Convert(const ULevel* Level, const ULevelSequence*) override;
+	UE_API virtual FGLTFJsonAnimation* Convert(const ULevel* Level, const ULevelSequence*) override;
 };
 
-class GLTFEXPORTER_API FGLTFLevelSequenceDataConverter : public FGLTFBuilderContext, public IGLTFLevelSequenceDataConverter
+class FGLTFLevelSequenceDataConverter : public FGLTFBuilderContext, public IGLTFLevelSequenceDataConverter
 {
 public:
 
@@ -59,5 +61,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAnimation* Convert(const ALevelSequenceActor* LevelSequenceActor) override;
+	UE_API virtual FGLTFJsonAnimation* Convert(const ALevelSequenceActor* LevelSequenceActor) override;
 };
+
+#undef UE_API

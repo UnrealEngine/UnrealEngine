@@ -9,8 +9,10 @@
 
 #include "RigVMProfilingInfo.generated.h"
 
+#define UE_API RIGVM_API
+
 USTRUCT()
-struct RIGVM_API FRigVMInstructionVisitInfo
+struct FRigVMInstructionVisitInfo
 {
 	GENERATED_BODY()
 
@@ -44,7 +46,7 @@ struct RIGVM_API FRigVMInstructionVisitInfo
 	inline const void SetFirstEntryEventInEventQueue(const FName& InFirstEventName) { FirstEntryEventInQueue = InFirstEventName; }
 	inline const FName& GetFirstEntryEventInEventQueue() const { return FirstEntryEventInQueue; }
 
-	void SetupInstructionTracking(int32 InInstructionCount);
+	UE_API void SetupInstructionTracking(int32 InInstructionCount);
 
 private:
 
@@ -60,7 +62,7 @@ private:
 	friend struct FFirstEntryEventGuard;
 };
 
-struct RIGVM_API FFirstEntryEventGuard
+struct FFirstEntryEventGuard
 {
 public:
 	FFirstEntryEventGuard(FRigVMInstructionVisitInfo* InVisitInfo, const FName& InFirstEvent)
@@ -80,7 +82,7 @@ public:
 };
 
 USTRUCT()
-struct RIGVM_API FRigVMProfilingInfo
+struct FRigVMProfilingInfo
 {
 	GENERATED_BODY()
 
@@ -130,13 +132,13 @@ struct RIGVM_API FRigVMProfilingInfo
 		}
 	}
 
-	void SetupInstructionTracking(int32 InInstructionCount, bool bEnableProfiling);
+	UE_API void SetupInstructionTracking(int32 InInstructionCount, bool bEnableProfiling);
 
 	double GetLastExecutionMicroSeconds() const { return LastExecutionMicroSeconds; }
 	void SetLastExecutionMicroSeconds(double InLastExecutionMicroSeconds) { LastExecutionMicroSeconds = InLastExecutionMicroSeconds; }
 
-	void StartProfiling(bool bEnableProfiling);
-	void StopProfiling();
+	UE_API void StartProfiling(bool bEnableProfiling);
+	UE_API void StopProfiling();
 
 private:
 
@@ -148,3 +150,5 @@ private:
 
 	double LastExecutionMicroSeconds = 0.0;
 };
+
+#undef UE_API

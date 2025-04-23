@@ -1,12 +1,14 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "SidebarState.generated.h"
 
+#define UE_API TOOLWIDGETS_API
+
 /** Represents the state of a sidebar drawer to be saved/restored to/from config. */
 USTRUCT()
-struct TOOLWIDGETS_API FSidebarDrawerState
+struct FSidebarDrawerState
 {
 	GENERATED_BODY()
 
@@ -32,7 +34,7 @@ struct TOOLWIDGETS_API FSidebarDrawerState
 
 /** Represents the state of a sidebar to be saved/restored to/from config. */
 USTRUCT()
-struct TOOLWIDGETS_API FSidebarState
+struct FSidebarState
 {
 	GENERATED_BODY()
 
@@ -43,27 +45,27 @@ public:
 	static constexpr float AutoDockThresholdSize = 0.05f;
 
 	/** @return True if any property has been changed from default */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
-	bool IsHidden() const;
-	bool IsVisible() const;
+	UE_API bool IsHidden() const;
+	UE_API bool IsVisible() const;
 
-	void SetHidden(const bool bInHidden);
-	void SetVisible(const bool bInVisible);
+	UE_API void SetHidden(const bool bInHidden);
+	UE_API void SetVisible(const bool bInVisible);
 
-	float GetDrawerSize() const;
-	void SetDrawerSize(const float InSize);
+	UE_API float GetDrawerSize() const;
+	UE_API void SetDrawerSize(const float InSize);
 
-	void GetDrawerSizes(float& OutDrawerSize, float& OutContentSize) const;
-	void SetDrawerSizes(const float InDrawerSize, const float InContentSize);
+	UE_API void GetDrawerSizes(float& OutDrawerSize, float& OutContentSize) const;
+	UE_API void SetDrawerSizes(const float InDrawerSize, const float InContentSize);
 
-	const TArray<FSidebarDrawerState>& GetDrawerStates() const;
+	UE_API const TArray<FSidebarDrawerState>& GetDrawerStates() const;
 
-	FSidebarDrawerState& FindOrAddDrawerState(const FSidebarDrawerState& InDrawerState);
-	const FSidebarDrawerState* FindDrawerState(const FSidebarDrawerState& InDrawerState);
+	UE_API FSidebarDrawerState& FindOrAddDrawerState(const FSidebarDrawerState& InDrawerState);
+	UE_API const FSidebarDrawerState* FindDrawerState(const FSidebarDrawerState& InDrawerState);
 
 	/** Saves the state of a drawer. If the drawers state already exists in config, it will be replaced. */
-	void SaveDrawerState(const FSidebarDrawerState& InState);
+	UE_API void SaveDrawerState(const FSidebarDrawerState& InState);
 
 protected:
 	UPROPERTY()
@@ -79,3 +81,5 @@ protected:
 	UPROPERTY()
 	TArray<FSidebarDrawerState> DrawerStates;
 };
+
+#undef UE_API

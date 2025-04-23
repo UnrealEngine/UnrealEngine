@@ -7,7 +7,9 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SLeafWidget.h"
 
-class AUDIOWIDGETS_API SPlayheadOverlay : public SLeafWidget
+#define UE_API AUDIOWIDGETS_API
+
+class SPlayheadOverlay : public SLeafWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SPlayheadOverlay)
@@ -18,13 +20,13 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	void SetPlayheadPosition(const float InNewPosition);
-	void OnStyleUpdated(const FPlayheadOverlayStyle UpdatedStyle);
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API void SetPlayheadPosition(const float InNewPosition);
+	UE_API void OnStyleUpdated(const FPlayheadOverlayStyle UpdatedStyle);
 
 private:
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
 	int32 DrawPlayhead(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
@@ -37,3 +39,5 @@ private:
 
 	float PlayheadPosition = 0.f;
 };
+
+#undef UE_API

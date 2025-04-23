@@ -6,6 +6,8 @@
 #include "Exporters/Exporter.h"
 #include "GLTFExporter.generated.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class FGLTFContainerBuilder;
 class UGLTFExportOptions;
 
@@ -24,16 +26,16 @@ struct FGLTFExportMessages
 	TArray<FString> Errors;
 };
 
-UCLASS(Abstract)
-class GLTFEXPORTER_API UGLTFExporter : public UExporter
+UCLASS(MinimalAPI, Abstract)
+class UGLTFExporter : public UExporter
 {
 public:
 
 	GENERATED_BODY()
 
-	explicit UGLTFExporter(const FObjectInitializer& ObjectInitializer);
+	UE_API explicit UGLTFExporter(const FObjectInitializer& ObjectInitializer);
 
-	virtual bool ExportBinary(UObject* Object, const TCHAR* Type, FArchive& Archive, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags) override;
+	UE_API virtual bool ExportBinary(UObject* Object, const TCHAR* Type, FArchive& Archive, FFeedbackContext* Warn, int32 FileIndex, uint32 PortFlags) override;
 
 	/**
 	 * Export the specified object to a glTF file (.gltf or .glb)
@@ -47,7 +49,7 @@ public:
 	 * @return true if the object was successfully exported
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Miscellaneous", meta=(AutoCreateRefTerm="SelectedActors"))
-	static bool ExportToGLTF(UObject* Object, const FString& FilePath, const UGLTFExportOptions* Options, const TSet<AActor*>& SelectedActors, FGLTFExportMessages& OutMessages);
+	static UE_API bool ExportToGLTF(UObject* Object, const FString& FilePath, const UGLTFExportOptions* Options, const TSet<AActor*>& SelectedActors, FGLTFExportMessages& OutMessages);
 
 	/**
 	 * Export the specified object to a glTF file (.gltf or .glb)
@@ -59,11 +61,11 @@ public:
 	 *
 	 * @return true if the object was successfully exported
 	 */
-	static bool ExportToGLTF(UObject* Object, const FString& FilePath, const UGLTFExportOptions* Options = nullptr, const TSet<AActor*>& SelectedActors = {});
+	static UE_API bool ExportToGLTF(UObject* Object, const FString& FilePath, const UGLTFExportOptions* Options = nullptr, const TSet<AActor*>& SelectedActors = {});
 
 protected:
 
-	virtual bool AddObject(FGLTFContainerBuilder& Builder, const UObject* Object);
+	UE_API virtual bool AddObject(FGLTFContainerBuilder& Builder, const UObject* Object);
 
 private:
 
@@ -72,3 +74,5 @@ private:
 	FString GetFilePath() const;
 	bool IsAutomated() const;
 };
+
+#undef UE_API

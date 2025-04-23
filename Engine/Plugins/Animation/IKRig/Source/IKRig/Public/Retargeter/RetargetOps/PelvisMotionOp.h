@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
@@ -13,7 +13,7 @@
 #define LOCTEXT_NAMESPACE "PelvisMotionOp"
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pelvis Motion Settings"))
-struct IKRIG_API FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -87,13 +87,13 @@ struct IKRIG_API FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSetting
 	UPROPERTY(EditAnywhere, Category=Debug)
 	double DebugDrawThickness = 5.0f;
 
-	virtual const UClass* GetControllerType() const override;
+	IKRIG_API virtual const UClass* GetControllerType() const override;
 	
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	IKRIG_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 	/** FBoneReference needs a skeleton for the UI widget. */
 #if WITH_EDITOR
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+	IKRIG_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
 };
 
@@ -122,40 +122,40 @@ struct FPelvisTarget
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pelvis Motion"))
-struct IKRIG_API FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
+struct FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	virtual bool Initialize(
+	IKRIG_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
-	virtual void Run(
+	IKRIG_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	IKRIG_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	IKRIG_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	IKRIG_API virtual const UScriptStruct* GetSettingsType() const override;
 
-	virtual const UScriptStruct* GetType() const override;
+	IKRIG_API virtual const UScriptStruct* GetType() const override;
 	
-	virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
+	IKRIG_API virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
 
-	FName GetPelvisBoneName(ERetargetSourceOrTarget SourceOrTarget) const;
+	IKRIG_API FName GetPelvisBoneName(ERetargetSourceOrTarget SourceOrTarget) const;
 	
-	FVector GetGlobalScaleVector() const;
+	IKRIG_API FVector GetGlobalScaleVector() const;
 
-	FVector GetAffectIKWeightAsVector() const;
+	IKRIG_API FVector GetAffectIKWeightAsVector() const;
 
-	FVector GetPelvisTranslationOffset() const;
+	IKRIG_API FVector GetPelvisTranslationOffset() const;
 
 	UPROPERTY()
 	FIKRetargetPelvisMotionOpSettings Settings;
@@ -185,20 +185,20 @@ private:
 	
 #if WITH_EDITOR
 public:
-	virtual FText GetWarningMessage() const override;
-	virtual void DebugDraw(
+	IKRIG_API virtual FText GetWarningMessage() const override;
+	IKRIG_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 	FTransform DebugPelvisTransform;
-	static FCriticalSection DebugDataMutex;
+	static IKRIG_API FCriticalSection DebugDataMutex;
 #endif
 };
 
 /* The blueprint/python API for editing a Pelvis Motion Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetPelvisMotionController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetPelvisMotionController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -206,32 +206,32 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetPelvisMotionOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetPelvisMotionOpSettings GetSettings();
+	IKRIG_API FIKRetargetPelvisMotionOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetPelvisMotionOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetPelvisMotionOpSettings InSettings);
+	IKRIG_API void SetSettings(FIKRetargetPelvisMotionOpSettings InSettings);
 
 	/* Set the pelvis bone for the source.
 	 * @param InSourcePelvisBone the name of the pelvis bone on the source skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSourcePelvisBone(const FName InSourcePelvisBone);
+	IKRIG_API void SetSourcePelvisBone(const FName InSourcePelvisBone);
 
 	/* Get the pelvis bone for the source.
 	 * @return the name of the pelvis bone on the source skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FName GetSourcePelvisBone();
+	IKRIG_API FName GetSourcePelvisBone();
 
 	/* Set the pelvis bone for the target.
 	 * @param InTargetPelvisBone the name of the pelvis bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetTargetPelvisBone(const FName InTargetPelvisBone);
+	IKRIG_API void SetTargetPelvisBone(const FName InTargetPelvisBone);
 
 	/* Get the pelvis bone for the target.
 	 * @return the name of the pelvis bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FName GetTargetPelvisBone();
+	IKRIG_API FName GetTargetPelvisBone();
 
 private:
 
@@ -240,9 +240,9 @@ private:
 
 #if WITH_EDITOR
 // select root control to edit root settings
-struct IKRIG_API HIKRetargetEditorRootProxy : public HHitProxy
+struct HIKRetargetEditorRootProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( IKRIG_API );
 	
 	HIKRetargetEditorRootProxy()
 		: HHitProxy(HPP_World){}

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetChainMapping.h"
@@ -111,7 +111,7 @@ enum class EFKChainRotationMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FRetargetFKChainSettings
+struct FRetargetFKChainSettings
 {
 	GENERATED_BODY()
 
@@ -159,11 +159,11 @@ struct IKRIG_API FRetargetFKChainSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FK Chain Retarget", meta = (UIMin = "0.0", UIMax = "1.0"))
 	double TranslationAlpha = 1.0f;
 
-	bool operator==(const FRetargetFKChainSettings& Other) const;
+	IKRIG_API bool operator==(const FRetargetFKChainSettings& Other) const;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget Chains Settings"))
-struct IKRIG_API FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -191,9 +191,9 @@ struct IKRIG_API FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBas
 	UPROPERTY(EditAnywhere, Category = Debug)
 	double ChainDrawSize = 1.0f;
 
-	virtual const UClass* GetControllerType() const override;
+	IKRIG_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	IKRIG_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 #if WITH_EDITOR
@@ -207,45 +207,45 @@ struct FFKChainDebugData
 #endif
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget FK Chains"))
-struct IKRIG_API FIKRetargetFKChainsOp : public FIKRetargetOpBase
+struct FIKRetargetFKChainsOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	virtual bool Initialize(
+	IKRIG_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
-	virtual void Run(
+	IKRIG_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void PostInitialize(const FIKRetargetProcessor& Processor,
+	IKRIG_API virtual void PostInitialize(const FIKRetargetProcessor& Processor,
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
 		FIKRigLogger& Log) override;
 
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	IKRIG_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 	
-	virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
+	IKRIG_API virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	IKRIG_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	IKRIG_API virtual const UScriptStruct* GetSettingsType() const override;
 
-	virtual const UScriptStruct* GetType() const override;
+	IKRIG_API virtual const UScriptStruct* GetType() const override;
 
-	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
+	IKRIG_API virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
 
-	virtual FRetargetChainMapping* GetChainMapping() override;
+	IKRIG_API virtual FRetargetChainMapping* GetChainMapping() override;
 
-	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+	IKRIG_API virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
 
-	virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
+	IKRIG_API virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 	UPROPERTY()
 	FIKRetargetFKChainsOpSettings Settings;
@@ -257,18 +257,18 @@ struct IKRIG_API FIKRetargetFKChainsOp : public FIKRetargetOpBase
 #if WITH_EDITOR
 public:
 	
-	virtual void DebugDraw(
+	IKRIG_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 	
-	void SaveDebugData(const TArray<FTransform>& OutTargetGlobalPose);
+	IKRIG_API void SaveDebugData(const TArray<FTransform>& OutTargetGlobalPose);
 	TArray<FFKChainDebugData> AllChainsDebugData;
-	static FCriticalSection DebugDataMutex;
+	static IKRIG_API FCriticalSection DebugDataMutex;
 
-	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
-	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	IKRIG_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
+	IKRIG_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
 private:
@@ -280,8 +280,8 @@ private:
 };
 
 /* The blueprint/python API for editing a FK Chains Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetFKChainsController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetFKChainsController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -289,19 +289,19 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetFKChainsOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetFKChainsOpSettings GetSettings();
+	IKRIG_API FIKRetargetFKChainsOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetFKChainsOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetFKChainsOpSettings InSettings);
+	IKRIG_API void SetSettings(FIKRetargetFKChainsOpSettings InSettings);
 };
 
 #if WITH_EDITOR
 // select chains/goals to edit chain settings
-struct IKRIG_API HIKRetargetEditorChainProxy : public HHitProxy
+struct HIKRetargetEditorChainProxy : public HHitProxy
 {
-	DECLARE_HIT_PROXY();
+	DECLARE_HIT_PROXY( IKRIG_API );
 
 	FName TargetChainName;
 	

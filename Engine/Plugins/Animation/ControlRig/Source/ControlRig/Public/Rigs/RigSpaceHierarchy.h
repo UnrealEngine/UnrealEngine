@@ -7,6 +7,8 @@
 #include "RigHierarchyPose.h"
 #include "RigSpaceHierarchy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 struct FRigHierarchyContainer;
 
@@ -27,7 +29,7 @@ enum class ERigSpaceType : uint8
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigSpace : public FRigElement
+struct FRigSpace : public FRigElement
 {
 	GENERATED_BODY()
 
@@ -88,18 +90,18 @@ struct CONTROLRIG_API FRigSpace : public FRigElement
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigSpaceHierarchy
+struct FRigSpaceHierarchy
 {
 	GENERATED_BODY()
 
-	FRigSpaceHierarchy();
+	UE_API FRigSpaceHierarchy();
 
 	TArray<FRigSpace>::RangedForIteratorType      begin()       { return Spaces.begin(); }
 	TArray<FRigSpace>::RangedForConstIteratorType begin() const { return Spaces.begin(); }
 	TArray<FRigSpace>::RangedForIteratorType      end()         { return Spaces.end();   }
 	TArray<FRigSpace>::RangedForConstIteratorType end() const   { return Spaces.end();   }
 
-	FRigSpace& Add(const FName& InNewName, ERigSpaceType InSpaceType, const FName& InParentName, const FTransform& InTransform);
+	UE_API FRigSpace& Add(const FName& InNewName, ERigSpaceType InSpaceType, const FName& InParentName, const FTransform& InTransform);
 
 	// Pretty weird that this type is copy/move assignable (needed for USTRUCTs) but not copy/move constructible
 	FRigSpaceHierarchy(FRigSpaceHierarchy&& InOther) = delete;
@@ -116,3 +118,5 @@ private:
 	friend class UControlRigHierarchyModifier;
 	friend class UControlRig;
 };
+
+#undef UE_API

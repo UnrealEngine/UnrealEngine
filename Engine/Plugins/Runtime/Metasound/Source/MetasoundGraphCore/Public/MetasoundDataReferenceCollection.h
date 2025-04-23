@@ -7,12 +7,14 @@
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundVertex.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	template<typename VertexType>
 	class TVertexInterfaceGroupData;
 
-	class METASOUNDGRAPHCORE_API FDataReferenceCollection
+	class FDataReferenceCollection
 	{
 		using FDataReferenceMap = TMap<FVertexName, FAnyDataReference>;
 
@@ -58,7 +60,7 @@ namespace Metasound
 			}
 
 			/** Add a data reference to this collection. */
-			void AddDataReference(const FVertexName& InName, FAnyDataReference&& InDataReference);
+			UE_API void AddDataReference(const FVertexName& InName, FAnyDataReference&& InDataReference);
 
 			/** Add a readable data reference from another collection.
 			 *
@@ -69,7 +71,7 @@ namespace Metasound
 			 *
 			 * @return True if the data was successfully added. False otherwise. 
 			 */
-			bool AddDataReadReferenceFrom(const FVertexName& InLocalName, const FDataReferenceCollection& InOtherCollection, const FVertexName& InOtherName, const FName& InOtherTypeName);
+			UE_API bool AddDataReadReferenceFrom(const FVertexName& InLocalName, const FDataReferenceCollection& InOtherCollection, const FVertexName& InOtherName, const FName& InOtherTypeName);
 
 			/** Add a writable data reference from another collection.
 			 *
@@ -80,7 +82,7 @@ namespace Metasound
 			 *
 			 * @return True if the data was successfully added. False otherwise. 
 			 */
-			bool AddDataWriteReferenceFrom(const FVertexName& InLocalName, const FDataReferenceCollection& InOtherCollection, const FVertexName& InOtherName, const FName& InOtherTypeName);
+			UE_API bool AddDataWriteReferenceFrom(const FVertexName& InLocalName, const FDataReferenceCollection& InOtherCollection, const FVertexName& InOtherName, const FName& InOtherTypeName);
 
 			/** Query whether a readable data reference is within the collection. 
 			 *
@@ -89,7 +91,7 @@ namespace Metasound
 			 *
 			 * @return True if the data exists in the collection. False otherwise. 
 			 */
-			bool ContainsDataReadReference(const FVertexName& InName, const FName& InTypeName) const;
+			UE_API bool ContainsDataReadReference(const FVertexName& InName, const FName& InTypeName) const;
 
 			/** Query whether a writable data reference is within the collection. 
 			 *
@@ -98,13 +100,13 @@ namespace Metasound
 			 *
 			 * @return True if the data exists in the collection. False otherwise. 
 			 */
-			bool ContainsDataWriteReference(const FVertexName& InName, const FName& InTypeName) const;
+			UE_API bool ContainsDataWriteReference(const FVertexName& InName, const FName& InTypeName) const;
 
 			/** Returns pointer to data reference if it exists for a given vertex name.
 			 *
 			 * If no data reference exists for the given vertex name, a nullptr is returned. 
 			 */
-			const FAnyDataReference* FindDataReference(const FVertexName& InName) const;
+			UE_API const FAnyDataReference* FindDataReference(const FVertexName& InName) const;
 
 			/** Query whether a readable data reference is within the collection. 
 			 *
@@ -261,3 +263,5 @@ namespace Metasound
 			FDataReferenceMap DataRefMap;
 	};
 }
+
+#undef UE_API

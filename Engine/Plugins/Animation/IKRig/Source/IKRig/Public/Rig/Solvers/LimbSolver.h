@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,7 +7,7 @@
 #include "LimbSolver.generated.h"
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FLimbSolverSettings : public FIKRigSolverSettingsBase
+struct FLimbSolverSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()
 

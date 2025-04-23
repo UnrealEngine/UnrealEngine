@@ -5,6 +5,8 @@
 #include "Math/Transform.h"
 #include "Misc/TVariant.h"
 
+#define UE_API FULLBODYIK_API
+
 enum class EConstraintType : uint8
 {
 	Free,
@@ -332,7 +334,7 @@ struct FRotationLimitConstraint
 	bool ApplyConstraint(TArray<FFBIKLinkData>& InOutLinkData, TArray<FTransform>& InOutLocalTransforms);
 };
 
-struct FULLBODYIK_API FPoleVectorConstraint 
+struct FPoleVectorConstraint 
 {
 	int32 BoneIndex;
 	int32 ParentBoneIndex;
@@ -343,9 +345,11 @@ struct FULLBODYIK_API FPoleVectorConstraint
 	bool	bUseLocalDir = true;
 	FVector PoleVector;
 
-	bool ApplyConstraint(TArray<FFBIKLinkData>& InOutLinkData, TArray<FTransform>& InOutLocalTransforms);
-	FVector CalculateCurrentPoleVectorDir(const FTransform& ParentTransform, const FTransform& BoneTransform, const FTransform& ChildTransform, const FQuat& LocalFrame) const;
+	UE_API bool ApplyConstraint(TArray<FFBIKLinkData>& InOutLinkData, TArray<FTransform>& InOutLocalTransforms);
+	UE_API FVector CalculateCurrentPoleVectorDir(const FTransform& ParentTransform, const FTransform& BoneTransform, const FTransform& ChildTransform, const FQuat& LocalFrame) const;
 };
 
 
 using ConstraintType = TVariant<FRotationLimitConstraint, FPositionLimitConstraint, FPoleVectorConstraint>;
+
+#undef UE_API

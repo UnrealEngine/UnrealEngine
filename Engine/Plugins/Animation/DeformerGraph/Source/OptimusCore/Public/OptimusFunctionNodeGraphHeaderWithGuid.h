@@ -9,7 +9,7 @@
 class UOptimusNode_FunctionReference;
 
 USTRUCT()
-struct OPTIMUSCORE_API FOptimusFunctionNodeGraphHeaderWithGuid
+struct FOptimusFunctionNodeGraphHeaderWithGuid
 {
 	GENERATED_BODY()
 
@@ -24,7 +24,7 @@ struct OPTIMUSCORE_API FOptimusFunctionNodeGraphHeaderWithGuid
 };
 
 USTRUCT()
-struct OPTIMUSCORE_API FOptimusFunctionNodeGraphHeaderWithGuidArray
+struct FOptimusFunctionNodeGraphHeaderWithGuidArray
 {
 	GENERATED_BODY()
 

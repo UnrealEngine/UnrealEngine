@@ -12,16 +12,18 @@
 #include "Rig/IKRigProcessor.h"
 #include "AnimNode_IKRig.generated.h"
 
+#define UE_API IKRIG_API
+
 class IIKGoalCreatorInterface;
 class UIKRigDefinition;
 
 	
 USTRUCT(BlueprintInternalUseOnly)
-struct IKRIG_API FAnimNode_IKRig : public FAnimNode_CustomProperty
+struct FAnimNode_IKRig : public FAnimNode_CustomProperty
 {
 	GENERATED_BODY()
 
-	FAnimNode_IKRig();
+	UE_API FAnimNode_IKRig();
 	
 	/** The input pose to start the IK solve relative to. */
 	UPROPERTY(EditAnywhere, Category = Links)
@@ -80,21 +82,21 @@ struct IKRIG_API FAnimNode_IKRig : public FAnimNode_CustomProperty
 public:
 
 	// FAnimNode_Base interface
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)  override;
-	virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)  override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	virtual bool HasPreUpdate() const override { return true; }
-	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
 	virtual bool NeedsOnInitializeAnimInstance() const override { return true; }
-	virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
 	// End of FAnimNode_Base interface
 
 	// force reinitialization
-	void SetProcessorNeedsInitialized();
+	UE_API void SetProcessorNeedsInitialized();
 	
-	FIKRigProcessor* GetIKRigProcessor();
+	UE_API FIKRigProcessor* GetIKRigProcessor();
 
 private:
 
@@ -114,20 +116,22 @@ private:
 	
 	float ActualAlpha;
 	
-	void CopyInputPoseToSolver(FCompactPose& InputPose);
-	void AssignGoalTargets();
-	void CopyOutputPoseToAnimGraph(FCompactPose& OutputPose);
+	UE_API void CopyInputPoseToSolver(FCompactPose& InputPose);
+	UE_API void AssignGoalTargets();
+	UE_API void CopyOutputPoseToAnimGraph(FCompactPose& OutputPose);
 #if WITH_EDITOR
-	virtual void ConditionalDebugDraw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp) const;
+	UE_API virtual void ConditionalDebugDraw(FPrimitiveDrawInterface* PDI, USkeletalMeshComponent* PreviewSkelMeshComp) const;
 #endif
 
 protected:
 
 	// FAnimNode_CustomProperty interface
 	virtual UClass* GetTargetClass() const override {return nullptr;}
-	virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
-	virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
+	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
+	UE_API virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
 	
 	
 	friend class UAnimGraphNode_IKRig;
 };
+
+#undef UE_API

@@ -60,12 +60,12 @@ struct FFrameSpan
 /**
  * Struct describing a state tree instance for a given StateTree asset
  */
-struct STATETREEMODULE_API FInstanceDescriptor
+struct FInstanceDescriptor
 {
 	FInstanceDescriptor() = default;
-	FInstanceDescriptor(const UStateTree* InStateTree, const FStateTreeInstanceDebugId InId, const FString& InName, const TRange<double> InLifetime);
+	STATETREEMODULE_API FInstanceDescriptor(const UStateTree* InStateTree, const FStateTreeInstanceDebugId InId, const FString& InName, const TRange<double> InLifetime);
 
-	bool IsValid() const;
+	STATETREEMODULE_API bool IsValid() const;
 
 	bool operator==(const FInstanceDescriptor& Other) const
 	{
@@ -100,7 +100,7 @@ struct STATETREEMODULE_API FInstanceDescriptor
 /**
  * Struct holding organized events associated to a given state tree instance.
  */
-struct STATETREEMODULE_API FInstanceEventCollection
+struct FInstanceEventCollection
 {
 	FInstanceEventCollection() = default;
 	explicit FInstanceEventCollection(const FStateTreeInstanceDebugId& InstanceId)
@@ -164,10 +164,10 @@ struct STATETREEMODULE_API FInstanceEventCollection
 	 * An invalid empty collection is returned if there is no selected instance. (IsValid needs to be called).
 	 * @return Event collection associated to the selected instance or an invalid one if not found.
 	 */
-	static const FInstanceEventCollection Invalid;
+	static STATETREEMODULE_API const FInstanceEventCollection Invalid;
 };
 
-struct STATETREEMODULE_API FScrubState
+struct FScrubState
 {
 	explicit FScrubState(const TArray<FInstanceEventCollection>& EventCollections)
 		: EventCollections(EventCollections)
@@ -178,7 +178,7 @@ struct STATETREEMODULE_API FScrubState
 	int32 GetEventCollectionIndex() const { return EventCollectionIndex; }
 
 	/** Assigns a new collection index and updates internal indices for current scrub time. */
-	void SetEventCollectionIndex(const int32 InEventCollectionIndex);
+	STATETREEMODULE_API void SetEventCollectionIndex(const int32 InEventCollectionIndex);
 
 	/** @return Index of the span for the currently selected frame; INDEX_NONE if there is no span for the current scrub time. */
 	int32 GetFrameSpanIndex() const { return FrameSpanIndex; }
@@ -193,7 +193,7 @@ struct STATETREEMODULE_API FScrubState
 	 * Updates internal indices based on the new time.
 	 * @return true if values were updated; false otherwise (i.e. no changes)
 	 */
-	bool SetScrubTime(double NewScrubTime);
+	STATETREEMODULE_API bool SetScrubTime(double NewScrubTime);
 
 	/**
 	 * Indicates if the current scrub state points to a valid frame.
@@ -208,51 +208,51 @@ struct STATETREEMODULE_API FScrubState
 	bool IsPointingToValidActiveStates() const { return EventCollectionIndex != INDEX_NONE && ActiveStatesIndex != INDEX_NONE; }
 
 	/** Indicates if there is a frame before with events. */
-	bool HasPreviousFrame() const;
+	STATETREEMODULE_API bool HasPreviousFrame() const;
 	
 	/**
 	 * Set scrubbing info using the previous frame with events.
 	 * HasPreviousFrame must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	double GotoPreviousFrame();
+	STATETREEMODULE_API double GotoPreviousFrame();
 	
 	/** Indicates if there is a frame after with events. */
-	bool HasNextFrame() const;
+	STATETREEMODULE_API bool HasNextFrame() const;
 	
 	/**
 	 * Set scrubbing info using the next frame with events.
 	 * HasPreviousFrame must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	double GotoNextFrame();
+	STATETREEMODULE_API double GotoNextFrame();
 	
 	/** Indicates if there is a frame before where the StateTree has a different list of active states. */
-	bool HasPreviousActiveStates() const;
+	STATETREEMODULE_API bool HasPreviousActiveStates() const;
 	
 	/**
 	 * Set scrubbing info using the previous frame where the StateTree has a different list of active states.
 	 * HasPreviousActiveStates must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	double GotoPreviousActiveStates();
+	STATETREEMODULE_API double GotoPreviousActiveStates();
 	
 	/** Indicates if there is a frame after where the StateTree has a different list of active states. */
-	bool HasNextActiveStates() const;
+	STATETREEMODULE_API bool HasNextActiveStates() const;
 	
 	/**
 	 * Set scrubbing info using the next frame where the StateTree has a different list of active states.
 	 * HasNextActiveStates must be used to validate that this method can be called otherwise some checks might fail.
 	 * @return Adjusted scrub time
 	 */
-	double GotoNextActiveStates();
+	STATETREEMODULE_API double GotoNextActiveStates();
 
 	/**
 	 * Returns the event collection associated to the selected instance.
 	 * An invalid empty collection is returned if there is no selected instance (IsValid needs to be called).
 	 * @return Event collection associated to the selected instance or an invalid one if not found.
 	 */
-	const FInstanceEventCollection& GetEventCollection() const;
+	STATETREEMODULE_API const FInstanceEventCollection& GetEventCollection() const;
 
 private:
 	enum class EScrubTimeBoundState : uint8
@@ -266,9 +266,9 @@ private:
 		AfterHigherBound
 	};
 
-	void SetFrameSpanIndex(int32 NewFrameSpanIndex);
-	void SetActiveStatesIndex(int32 NewActiveStatesIndex);
-	void UpdateActiveStatesIndex(int32 SpanIndex);
+	STATETREEMODULE_API void SetFrameSpanIndex(int32 NewFrameSpanIndex);
+	STATETREEMODULE_API void SetActiveStatesIndex(int32 NewActiveStatesIndex);
+	STATETREEMODULE_API void UpdateActiveStatesIndex(int32 SpanIndex);
 
 	const TArray<FInstanceEventCollection>& EventCollections;
 	double ScrubTime = 0;

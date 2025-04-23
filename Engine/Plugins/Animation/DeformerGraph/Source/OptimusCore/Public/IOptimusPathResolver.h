@@ -16,15 +16,15 @@ class UOptimusResourceDescription;
 class UOptimusVariableDescription;
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusPathResolver :
+UINTERFACE(MinimalAPI)
+class UOptimusPathResolver :
 	public UInterface
 {
 	GENERATED_BODY()
 };
 
 
-class OPTIMUSCORE_API IOptimusPathResolver
+class IOptimusPathResolver
 {
 	GENERATED_BODY()
 

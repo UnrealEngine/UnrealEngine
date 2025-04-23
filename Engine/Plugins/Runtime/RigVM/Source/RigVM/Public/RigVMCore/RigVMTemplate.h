@@ -421,7 +421,7 @@ public:
 	RIGVM_API bool Merge(const FRigVMTemplate& InOther);
 
 	// returns the number of args of this template
-	RIGVM_API int32 NumArguments() const { return Arguments.Num(); }
+	int32 NumArguments() const { return Arguments.Num(); }
 
 	// returns an argument for a given index
 	const FRigVMTemplateArgument* GetArgument(int32 InIndex) const { return &Arguments[InIndex]; }

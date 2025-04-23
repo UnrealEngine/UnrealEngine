@@ -7,8 +7,10 @@
 #include "EpicSynth1.h"
 #include "EpicSynth1Component.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FEpicSynth1Patch
+struct FEpicSynth1Patch
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -22,7 +24,7 @@ struct SYNTHESIS_API FEpicSynth1Patch
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FModularSynthPreset : public FTableRowBase
+struct FModularSynthPreset : public FTableRowBase
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -325,7 +327,7 @@ struct SYNTHESIS_API FModularSynthPreset : public FTableRowBase
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FModularSynthPresetBankEntry
+struct FModularSynthPresetBankEntry
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -341,8 +343,8 @@ struct SYNTHESIS_API FModularSynthPresetBankEntry
 };
 
 
-UCLASS(ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API UModularSynthPresetBank : public UObject
+UCLASS(MinimalAPI, ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
+class UModularSynthPresetBank : public UObject
 {
 	GENERATED_BODY()
 
@@ -352,8 +354,8 @@ public:
  	TArray<FModularSynthPresetBankEntry> Presets;
 };
 
-UCLASS()
-class SYNTHESIS_API UModularSynthLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UModularSynthLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -367,18 +369,18 @@ class SYNTHESIS_API UModularSynthLibrary : public UBlueprintFunctionLibrary
 * UModularSynthComponent
 * Implementation of a USynthComponent.
 */
-UCLASS(ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API UModularSynthComponent : public USynthComponent
+UCLASS(MinimalAPI, ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
+class UModularSynthComponent : public USynthComponent
 {
 	GENERATED_BODY()
 
 	UModularSynthComponent(const FObjectInitializer& ObjectInitializer);
 
 	// Initialize the synth component
-	virtual bool Init(int32& SampleRate) override;
+	UE_API virtual bool Init(int32& SampleRate) override;
 
 	// Called to generate more audio
-	virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+	UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
 
 public:
 
@@ -390,268 +392,270 @@ public:
 
 	// Play a new note. Optionally pass in a duration to automatically turn off the note.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void NoteOn(const float Note, const int32 Velocity, const float Duration = -1.0f);
+	UE_API void NoteOn(const float Note, const int32 Velocity, const float Duration = -1.0f);
 
 	// Stop the note (will only do anything if a voice is playing with that note)
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void NoteOff(const float Note, const bool bAllNotesOff = false, const bool bKillAllNotes = false);
+	UE_API void NoteOff(const float Note, const bool bAllNotesOff = false, const bool bKillAllNotes = false);
 
 	// Sets whether or not to use polyphony for the synthesizer.
 	// @param bEnablePolyphony Whether or not to enable polyphony for the synth.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetEnablePolyphony(bool bEnablePolyphony);
+	UE_API void SetEnablePolyphony(bool bEnablePolyphony);
 
 	// Set the oscillator gain. 
 	// @param OscIndex Which oscillator to set the type for.
 	// @param OscGain The oscillator gain.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscGain(int32 OscIndex, float OscGain);
+	UE_API void SetOscGain(int32 OscIndex, float OscGain);
 
 	// Set the oscillator gain modulation. 
 	// @param OscIndex Which oscillator to set the type for.
 	// @param OscGainMod The oscillator gain modulation to use.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscGainMod(int32 OscIndex, float OscGainMod);
+	UE_API void SetOscGainMod(int32 OscIndex, float OscGainMod);
 
 	// Set the oscillator frequency modulation
 	// @param OscIndex Which oscillator to set the type for.
 	// @param OscFreqMod The oscillator frequency modulation to use.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscFrequencyMod(int32 OscIndex, float OscFreqMod);
+	UE_API void SetOscFrequencyMod(int32 OscIndex, float OscFreqMod);
 
 	// Set the oscillator type. 
 	// @param OscIndex Which oscillator to set the type for.
 	// @param OscType The oscillator type to set.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscType(int32 OscIndex, ESynth1OscType OscType);
+	UE_API void SetOscType(int32 OscIndex, ESynth1OscType OscType);
 
 	// Sets the oscillator octaves
 	// @param OscIndex Which oscillator to set the type for.
 	// @param Octave Which octave to set the oscillator to (relative to base frequency/pitch).
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscOctave(int32 OscIndex, float Octave);
+	UE_API void SetOscOctave(int32 OscIndex, float Octave);
 
 	// Sets the oscillator semitones.
 	// @param OscIndex Which oscillator to set the type for.
 	// @param Semitones The amount of semitones to set the oscillator to (relative to base frequency/pitch).
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscSemitones(int32 OscIndex, float Semitones);
+	UE_API void SetOscSemitones(int32 OscIndex, float Semitones);
 
 	// Sets the oscillator cents.
 	// @param OscIndex Which oscillator to set the type for.
 	// @param Cents The amount of cents to set the oscillator to (relative to base frequency/pitch)..
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscCents(int32 OscIndex, float Cents);
+	UE_API void SetOscCents(int32 OscIndex, float Cents);
 
 	// Sets the synth pitch bend amount.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetPitchBend(float PitchBend);
+	UE_API void SetPitchBend(float PitchBend);
 
 	// Sets the synth portamento [0.0, 1.0]
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetPortamento(float Portamento);
+	UE_API void SetPortamento(float Portamento);
 
 	// Sets the square wave pulsewidth [0.0, 1.0]
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscPulsewidth(int32 OscIndex, float Pulsewidth);
+	UE_API void SetOscPulsewidth(int32 OscIndex, float Pulsewidth);
 
 	// Sets whether or not the synth is in unison mode (i.e. no spread)
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetEnableUnison(bool EnableUnison);
+	UE_API void SetEnableUnison(bool EnableUnison);
 
 	// Set whether or not to follow the phase of osc2 to osc1
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetOscSync(const bool bIsSynced);
+	UE_API void SetOscSync(const bool bIsSynced);
 
 	// Sets the pan of the synth [-1.0, 1.0].
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetPan(float Pan);
+	UE_API void SetPan(float Pan);
 
 	// Sets the amount of spread of the oscillators. [0.0, 1.0]
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetSpread(float Spread);
+	UE_API void SetSpread(float Spread);
 
 	// Sets the LFO frequency in hz
 	// @param LFOIndex Which LFO to set the frequency for.
 	// @param FrequencyHz The LFO frequency to use.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetLFOFrequency(int32 LFOIndex, float FrequencyHz);
+	UE_API void SetLFOFrequency(int32 LFOIndex, float FrequencyHz);
 
 	// Sets the LFO frequency modulation in hz
 	// @param LFOIndex Which LFO to set the frequency for.
 	// @param FrequencyModHz The LFO frequency to use.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetLFOFrequencyMod(int32 LFOIndex, float FrequencyModHz);
+	UE_API void SetLFOFrequencyMod(int32 LFOIndex, float FrequencyModHz);
 
 	// Sets the LFO gain factor
 	// @param LFOIndex Which LFO to set the frequency for.
 	// @param Gain The gain factor to use for the LFO.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetLFOGain(int32 LFOIndex, float Gain);
+	UE_API void SetLFOGain(int32 LFOIndex, float Gain);
 
 	// Sets the LFO gain mod factor (external modulation)
 	// @param LFOIndex Which LFO to set the frequency for.
 	// @param Gain The gain factor to use for the LFO.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetLFOGainMod(int32 LFOIndex, float GainMod);
+	UE_API void SetLFOGainMod(int32 LFOIndex, float GainMod);
 
 	// Sets the LFO type
 	// @param LFOIndex Which LFO to set the frequency for.
 	// @param LFOType The LFO type to use.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetLFOType(int32 LFOIndex, ESynthLFOType LFOType);
+	UE_API void SetLFOType(int32 LFOIndex, ESynthLFOType LFOType);
 
 	// Sets the LFO type
 	// @param LFOIndex Which LFO to set the frequency for.
 	// @param LFOMode The LFO mode to use.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetLFOMode(int32 LFOIndex, ESynthLFOMode LFOMode);
+	UE_API void SetLFOMode(int32 LFOIndex, ESynthLFOMode LFOMode);
 
 	// Sets the LFO patch type. LFO patch determines what parameter is modulated by the LFO.
 	// @param LFOIndex Which LFO to set the frequency for.
 	// @param LFOPatchType The LFO patch type to use.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetLFOPatch(int32 LFOIndex, ESynthLFOPatchType LFOPatchType);
+	UE_API void SetLFOPatch(int32 LFOIndex, ESynthLFOPatchType LFOPatchType);
 
 	// Sets the synth gain in decibels.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio", meta = (DisplayName = "Set Gain (dB)"))
-	void SetGainDb(float GainDb);
+	UE_API void SetGainDb(float GainDb);
 
 	// Sets the envelope attack time in msec.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetAttackTime(float AttackTimeMsec);
+	UE_API void SetAttackTime(float AttackTimeMsec);
 
 	// Sets the envelope decay time in msec.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetDecayTime(float DecayTimeMsec);
+	UE_API void SetDecayTime(float DecayTimeMsec);
 
 	// Sets the envelope sustain gain value.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetSustainGain(float SustainGain);
+	UE_API void SetSustainGain(float SustainGain);
 
 	// Sets the envelope release time in msec.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetReleaseTime(float ReleaseTimeMsec);
+	UE_API void SetReleaseTime(float ReleaseTimeMsec);
 
 	// Sets whether or not to modulate a param based on the envelope. Uses bias envelope output (offset from sustain gain).
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvPatch(const ESynthModEnvPatch InPatchType);
+	UE_API void SetModEnvPatch(const ESynthModEnvPatch InPatchType);
 	
 	// Sets whether or not to modulate a param based on the envelope. Uses bias envelope output (offset from sustain gain).
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvBiasPatch(const ESynthModEnvBiasPatch InPatchType);
+	UE_API void SetModEnvBiasPatch(const ESynthModEnvBiasPatch InPatchType);
 
 	// Sets whether or not to invert the envelope modulator.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvInvert(const bool bInvert);
+	UE_API void SetModEnvInvert(const bool bInvert);
 
 	// Sets whether or not to invert the bias output of the envelope modulator.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvBiasInvert(const bool bInvert);
+	UE_API void SetModEnvBiasInvert(const bool bInvert);
 
 	// Sets the envelope modulator depth (amount to apply the output modulation)
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvDepth(const float Depth);
+	UE_API void SetModEnvDepth(const float Depth);
 
 	// Sets the envelope modulator attack time in msec
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvAttackTime(const float AttackTimeMsec);
+	UE_API void SetModEnvAttackTime(const float AttackTimeMsec);
 
 	// Sets the envelope modulator attack time in msec
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvDecayTime(const float DecayTimeMsec);
+	UE_API void SetModEnvDecayTime(const float DecayTimeMsec);
 
 	// Sets the envelope modulator sustain gain
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvSustainGain(const float SustainGain);
+	UE_API void SetModEnvSustainGain(const float SustainGain);
 
 	// Sets the envelope modulator release
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetModEnvReleaseTime(const float Release);
+	UE_API void SetModEnvReleaseTime(const float Release);
 
 	// Sets whether or not to use legato for the synthesizer.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetEnableLegato(bool LegatoEnabled);
+	UE_API void SetEnableLegato(bool LegatoEnabled);
 
 	// Sets whether or not to retrigger envelope per note on.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetEnableRetrigger(bool RetriggerEnabled);
+	UE_API void SetEnableRetrigger(bool RetriggerEnabled);
 
 	// Sets the filter cutoff frequency in hz.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetFilterFrequency(float FilterFrequencyHz);
+	UE_API void SetFilterFrequency(float FilterFrequencyHz);
 
 	// Sets the filter cutoff frequency in hz.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetFilterFrequencyMod(float FilterFrequencyHz);
+	UE_API void SetFilterFrequencyMod(float FilterFrequencyHz);
 
 	// Sets the filter Q (resonance)
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetFilterQ(float FilterQ);
+	UE_API void SetFilterQ(float FilterQ);
 
 	// Sets a modulated filter Q (resonance)
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetFilterQMod(float FilterQ);
+	UE_API void SetFilterQMod(float FilterQ);
 
 	// Sets the filter type.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetFilterType(ESynthFilterType FilterType);
+	UE_API void SetFilterType(ESynthFilterType FilterType);
 
 	// Sets the filter algorithm.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetFilterAlgorithm(ESynthFilterAlgorithm FilterAlgorithm);
+	UE_API void SetFilterAlgorithm(ESynthFilterAlgorithm FilterAlgorithm);
 
 	// Sets whether not stereo delay is enabled.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetStereoDelayIsEnabled(bool StereoDelayEnabled);
+	UE_API void SetStereoDelayIsEnabled(bool StereoDelayEnabled);
 
 	// Sets whether not stereo delay is enabled.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetStereoDelayMode(ESynthStereoDelayMode StereoDelayMode);
+	UE_API void SetStereoDelayMode(ESynthStereoDelayMode StereoDelayMode);
 
 	// Sets the amount of stereo delay time in msec.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetStereoDelayTime(float DelayTimeMsec);
+	UE_API void SetStereoDelayTime(float DelayTimeMsec);
 
 	// Sets the amount of stereo delay feedback [0.0, 1.0]
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetStereoDelayFeedback(float DelayFeedback);
+	UE_API void SetStereoDelayFeedback(float DelayFeedback);
 
 	// Sets the amount of stereo delay wetlevel [0.0, 1.0]
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetStereoDelayWetlevel(float DelayWetlevel);
+	UE_API void SetStereoDelayWetlevel(float DelayWetlevel);
 
 	// Sets the amount of stereo delay ratio between left and right delay lines [0.0, 1.0]
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetStereoDelayRatio(float DelayRatio);
+	UE_API void SetStereoDelayRatio(float DelayRatio);
 
 	// Sets whether or not chorus is enabled.
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetChorusEnabled(bool EnableChorus);
+	UE_API void SetChorusEnabled(bool EnableChorus);
 
 	// Sets the chorus depth
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetChorusDepth(float Depth);
+	UE_API void SetChorusDepth(float Depth);
 
 	// Sets the chorus feedback
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetChorusFeedback(float Feedback);
+	UE_API void SetChorusFeedback(float Feedback);
 
 	// Sets the chorus frequency
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetChorusFrequency(float Frequency);
+	UE_API void SetChorusFrequency(float Frequency);
 
 	// Sets the preset struct for the synth
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetSynthPreset(const FModularSynthPreset& SynthPreset);
+	UE_API void SetSynthPreset(const FModularSynthPreset& SynthPreset);
 
 	// Creates a new modular synth patch between a modulation source and a set of modulation destinations
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	FPatchId CreatePatch(const ESynth1PatchSource PatchSource, const TArray<FSynth1PatchCable>& PatchCables, const bool bEnableByDefault);
+	UE_API FPatchId CreatePatch(const ESynth1PatchSource PatchSource, const TArray<FSynth1PatchCable>& PatchCables, const bool bEnableByDefault);
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	bool SetEnablePatch(const FPatchId PatchId, const bool bIsEnabled);
+	UE_API bool SetEnablePatch(const FPatchId PatchId, const bool bIsEnabled);
 
 protected:
 	Audio::FEpicSynth1 EpicSynth1;
 };
+
+#undef UE_API

@@ -498,7 +498,7 @@ public:
 	NIAGARA_API FNiagaraLwcStructConverter GetStructConverter(const FNiagaraVariable& Parameter) const;
 
 	UE_DEPRECATED(5.4, "FindVariable has been replaced by FindVariableFromDataInterface.")
-	NIAGARA_API const FNiagaraVariableBase* FindVariable(const UNiagaraDataInterface* Interface) const { return FindVariableFromDataInterface(Interface); }
+	const FNiagaraVariableBase* FindVariable(const UNiagaraDataInterface* Interface) const { return FindVariableFromDataInterface(Interface); }
 
 	/** Returns the associated FNiagaraVariable for the passed data interface index if it exists in the store. Null if not.*/
 	NIAGARA_API const FNiagaraVariableBase* FindVariableFromDataInterfaceIndex(int32 DataInterfaceIndex) const;

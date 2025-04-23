@@ -6,6 +6,8 @@
 #include "ControlRigDefines.h"
 #include "ControlRigSplineTypes.generated.h"
 
+#define UE_API CONTROLRIGSPLINE_API
+
 class UControlRig;
 
 UENUM()
@@ -87,7 +89,7 @@ public:
 
 
 USTRUCT()
-struct CONTROLRIGSPLINE_API FControlRigSplineImpl
+struct FControlRigSplineImpl
 {
 	GENERATED_BODY()
 
@@ -99,7 +101,7 @@ struct CONTROLRIGSPLINE_API FControlRigSplineImpl
 		SamplesPerSegment = 16;
 	}
 
-	virtual ~FControlRigSplineImpl();
+	UE_API virtual ~FControlRigSplineImpl();
 
 	// Spline type
 	ESplineType SplineMode;
@@ -132,26 +134,26 @@ struct CONTROLRIGSPLINE_API FControlRigSplineImpl
 	TArray<float> AccumulatedLenth;
 
 	// Returns a reference to the control points that were used to create this spline 
-	TArray<FVector>& GetControlPoints();
+	UE_API TArray<FVector>& GetControlPoints();
 
 	// Returns a reference to the control transforms that were used to create this spline 
-	TArray<FTransform>& GetControlTransforms();
+	UE_API TArray<FTransform>& GetControlTransforms();
 
 	// Returns the control points that were used to create this spline, removing the duplicates in case of a closed spline
-	TArray<FVector> GetControlPointsWithoutDuplicates();
+	UE_API TArray<FVector> GetControlPointsWithoutDuplicates();
 	
 	// Returns the control transforms that were used to create this spline, removing the duplicates in case of a closed spline
-	TArray<FTransform> GetControlTransformsWithoutDuplicates();
+	UE_API TArray<FTransform> GetControlTransformsWithoutDuplicates();
 
 	// Returns the degree of the curve
-	uint8 GetDegree() const;
+	UE_API uint8 GetDegree() const;
 
 	// Returns the total number of samples cached
-	uint16 NumSamples() const;
+	UE_API uint16 NumSamples() const;
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIGSPLINE_API FControlRigSpline 
+struct FControlRigSpline 
 {
 	GENERATED_BODY()
 
@@ -159,8 +161,8 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 
 	virtual ~FControlRigSpline() {}
 
-	FControlRigSpline(const FControlRigSpline& InOther);
-	FControlRigSpline& operator =(const FControlRigSpline& InOther);
+	UE_API FControlRigSpline(const FControlRigSpline& InOther);
+	UE_API FControlRigSpline& operator =(const FControlRigSpline& InOther);
 
 	TSharedPtr<FControlRigSplineImpl> SplineData;
 
@@ -169,7 +171,7 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 	*
 	* @return			The degree of the spline.
 	*/
-	uint8 GetDegree() const;
+	UE_API uint8 GetDegree() const;
 
 	/**
 	* Sets the control points in the spline. It will build the spline if needed, 
@@ -183,7 +185,7 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 	* @param Compression The allowed length compression (1.f being do not allow compression`). If 0, no restriction wil be applied.
 	* @param Stretch The allowed length stretch (1.f being do not allow stretch). If 0, no restriction wil be applied.
 	*/
-	void SetControlPoints(const TArrayView<const FVector>& InPoints, const ESplineType SplineMode = ESplineType::BSpline, const bool bInClosed = false, const int32 SamplesPerSegment = 16, const float Compression = 1.f, const float Stretch = 1.f);
+	UE_API void SetControlPoints(const TArrayView<const FVector>& InPoints, const ESplineType SplineMode = ESplineType::BSpline, const bool bInClosed = false, const int32 SamplesPerSegment = 16, const float Compression = 1.f, const float Stretch = 1.f);
 
 	/**
 	* Sets the control transforms in the spline. It will build the spline if needed, 
@@ -197,7 +199,7 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 	* @param Compression The allowed length compression (1.f being do not allow compression`). If 0, no restriction wil be applied.
 	* @param Stretch The allowed length stretch (1.f being do not allow stretch). If 0, no restriction wil be applied.
 	*/
-	void SetControlTransforms(const TArrayView<const FTransform>& InTransforms, const ESplineType SplineMode = ESplineType::BSpline, const bool bInClosed = false, const int32 SamplesPerSegment = 16, const float Compression = 1.f, const float Stretch = 1.f);
+	UE_API void SetControlTransforms(const TArrayView<const FTransform>& InTransforms, const ESplineType SplineMode = ESplineType::BSpline, const bool bInClosed = false, const int32 SamplesPerSegment = 16, const float Compression = 1.f, const float Stretch = 1.f);
 
 	/**
 	* Given an InParam float in [0, 1], will return the position of the spline at that point.
@@ -205,7 +207,7 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 	* @param InParam	The parameter between [0, 1] to query.
 	* @return			The position in the spline.
 	*/
-	FVector PositionAtParam(const float InParam) const;
+	UE_API FVector PositionAtParam(const float InParam) const;
 	
 	/**
 	* Given an InParam float in [0, 1], will return the transform of the spline at that point.
@@ -213,7 +215,7 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 	* @param InParam	The parameter between [0, 1] to query.
 	* @return			The transform in the spline.
 	*/
-	FTransform TransformAtParam(const float InParam) const;
+	UE_API FTransform TransformAtParam(const float InParam) const;
 
 	/**
 	* Given an InParam float in [0, 1], will return the tangent vector of the spline at that point. 
@@ -222,7 +224,7 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 	* @param InParam	The parameter between [0, 1] to query.
 	* @return			The tangent of the spline at InParam.
 	*/
-	FVector TangentAtParam(const float InParam) const;
+	UE_API FVector TangentAtParam(const float InParam) const;
 
 	/**
 	* Given an InParam float in [0, 1], will return the length of the spline at that point. 
@@ -230,5 +232,7 @@ struct CONTROLRIGSPLINE_API FControlRigSpline
 	* @param InParam	The parameter between [0, 1] to query.
 	* @return			The length of the spline at InParam.
 	*/
-	float LengthAtParam(const float InParam) const;
+	UE_API float LengthAtParam(const float InParam) const;
 };
+
+#undef UE_API

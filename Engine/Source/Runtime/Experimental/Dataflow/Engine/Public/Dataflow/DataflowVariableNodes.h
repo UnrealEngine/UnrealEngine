@@ -24,7 +24,7 @@ public:
 	DATAFLOWENGINE_API void SetVariable(UDataflow* DataflowAsset, FName VariableName);
 	DATAFLOWENGINE_API bool TryAddVariableToDataflowAsset(UDataflow& DataflowAsset);
 
-	DATAFLOWENGINE_API FName GetVariableName() const { return VariableName; }
+	FName GetVariableName() const { return VariableName; }
 
 private:
 	UPROPERTY(meta=(DataflowOutput))

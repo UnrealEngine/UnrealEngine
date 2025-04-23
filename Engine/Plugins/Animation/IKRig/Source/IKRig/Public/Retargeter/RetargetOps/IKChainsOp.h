@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 
 #include "Retargeter/IKRetargetOps.h"
 #include "IKChainsOp.generated.h"
+
+#define UE_API IKRIG_API
 
 #define LOCTEXT_NAMESPACE "IKChainOp"
 
@@ -84,7 +86,7 @@ private:
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FRetargetIKChainSettings
+struct FRetargetIKChainSettings
 {
 	GENERATED_BODY()
 
@@ -149,11 +151,11 @@ struct IKRIG_API FRetargetIKChainSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scale Length", meta = (ClampMin = "0.0", ClampMax = "5.0", UIMin = "0.1", UIMax = "2.0"))
 	double Extension = 1.0f;
 
-	bool operator==(const FRetargetIKChainSettings& Other) const;
+	UE_API bool operator==(const FRetargetIKChainSettings& Other) const;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals Settings"))
-struct IKRIG_API FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -176,9 +178,9 @@ struct IKRIG_API FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBas
 	UPROPERTY(EditAnywhere, Category = Debug)
 	double GoalDrawThickness = 1.0;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 #if WITH_EDITOR
@@ -193,59 +195,59 @@ struct FChainDebugData
 #endif
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals"))
-struct IKRIG_API FIKRetargetIKChainsOp : public FIKRetargetOpBase
+struct FIKRetargetIKChainsOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
-	virtual void Run(
+	UE_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
+	UE_API virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 
-	virtual const UScriptStruct* GetParentOpType() const override;
+	UE_API virtual const UScriptStruct* GetParentOpType() const override;
 
-	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+	UE_API virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
 
-	virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
+	UE_API virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 	UPROPERTY()
 	FIKRetargetIKChainsOpSettings Settings;
 
 #if WITH_EDITOR
 public:
-	virtual void DebugDraw(
+	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
-	void SaveDebugData(
+	UE_API void SaveDebugData(
 		const FIKRetargetProcessor& InProcessor,
 		const TArray<FTransform>& InSourceGlobalPose,
 		const TArray<FTransform>& OutTargetGlobalPose);
 	TArray<FChainDebugData> AllChainsDebugData;
 	FVector DebugRootModification;
-	static FCriticalSection DebugDataMutex;
+	static UE_API FCriticalSection DebugDataMutex;
 
-	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
-	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
+	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
 private:
@@ -256,8 +258,8 @@ private:
 };
 
 /* The blueprint/python API for editing a IK Chains Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetIKChainsController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetIKChainsController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -265,12 +267,14 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetIKChainsOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetIKChainsOpSettings GetSettings();
+	UE_API FIKRetargetIKChainsOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetIKChainsOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetIKChainsOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetIKChainsOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

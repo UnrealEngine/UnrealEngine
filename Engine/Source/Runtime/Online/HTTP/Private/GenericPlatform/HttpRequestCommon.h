@@ -39,7 +39,7 @@ public:
 	HTTP_API virtual const FHttpResponsePtr GetResponse() const override;
 
 	// Can be called on game thread or http thread depend on the delegate thread policy
-	HTTP_API virtual void FinishRequest() = 0;
+	virtual void FinishRequest() = 0;
 
 	HTTP_API virtual void CancelRequest() override;
 
@@ -51,9 +51,9 @@ public:
 
 	HTTP_API virtual float GetElapsedTime() const override;
 
-	HTTP_API virtual bool IsThreadedRequestComplete() = 0;
-	HTTP_API virtual bool StartThreadedRequest() = 0;
-	HTTP_API virtual void TickThreadedRequest(float DeltaSeconds) = 0;
+	virtual bool IsThreadedRequestComplete() = 0;
+	virtual bool StartThreadedRequest() = 0;
+	virtual void TickThreadedRequest(float DeltaSeconds) = 0;
 
 	HTTP_API void StartWaitingInQueue();
 	HTTP_API float GetTimeStartedWaitingInQueue() const;
@@ -68,7 +68,7 @@ protected:
 	HTTP_API bool PreProcess();
 	HTTP_API void PostProcess();
 	HTTP_API void PopulateUserAgentHeader();
-	HTTP_API virtual bool SetupRequest() = 0;
+	virtual bool SetupRequest() = 0;
 	HTTP_API bool PreCheck() const;
 	HTTP_API virtual void ClearInCaseOfRetry();
 
@@ -92,9 +92,9 @@ protected:
 	HTTP_API void StopTotalTimeoutTimer();
 	HTTP_API void OnTotalTimeoutTimerTaskTrigger();
 
-	HTTP_API virtual void AbortRequest() = 0;
+	virtual void AbortRequest() = 0;
 
-	HTTP_API virtual void CleanupRequest() = 0;
+	virtual void CleanupRequest() = 0;
 
 	HTTP_API void HandleStatusCodeReceived(int32 StatusCode);
 	HTTP_API void TriggerStatusCodeReceivedDelegate(int32 StatusCode);
@@ -116,9 +116,9 @@ protected:
 
 	HTTP_API void InitResponse();
 
-	HTTP_API virtual FHttpResponsePtr CreateResponse() = 0;
+	virtual FHttpResponsePtr CreateResponse() = 0;
 	// The function for each impl to make sure when mocking response code, the internal state is valid for finishing request successfully
-	HTTP_API virtual void MockResponseData() = 0;
+	virtual void MockResponseData() = 0;
 
 	void OnFinishRequest(bool bSucceeded);
 

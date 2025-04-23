@@ -4,7 +4,7 @@
 
 #include "Math/Range.h"
 
-class AUDIOWIDGETS_API ISparseSampledSequenceTransportCoordinator
+class ISparseSampledSequenceTransportCoordinator
 {
 public:
 	virtual ~ISparseSampledSequenceTransportCoordinator() = default;

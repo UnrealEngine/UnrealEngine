@@ -102,7 +102,7 @@ struct FNavigationOctreeController
 
 private:
 	UE_DEPRECATED(5.5, "This method will no be longer be used by the navigation system.")
-	static NAVIGATIONSYSTEM_API uint32 HashObject(const UObject& Object);
+	static uint32 HashObject(const UObject& Object);
 
 	/** Map of all elements that are tied to indexed navigation parent */
 	TMultiMap<FNavigationElementHandle, const TSharedRef<const FNavigationElement>> OctreeParentChildNodesMap;

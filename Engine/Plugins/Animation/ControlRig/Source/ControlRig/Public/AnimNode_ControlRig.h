@@ -9,44 +9,46 @@
 #include "Tools/ControlRigVariableMappings.h"
 #include "AnimNode_ControlRig.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UNodeMappingContainer;
 
 /**
  * Animation node that allows animation ControlRig output to be used in an animation graph
  */
 USTRUCT()
-struct CONTROLRIG_API FAnimNode_ControlRig : public FAnimNode_ControlRigBase
+struct FAnimNode_ControlRig : public FAnimNode_ControlRigBase
 {
 	GENERATED_BODY()
 
 public:
 
-	FAnimNode_ControlRig();
-	~FAnimNode_ControlRig();
+	UE_API FAnimNode_ControlRig();
+	UE_API ~FAnimNode_ControlRig();
 
 	virtual UControlRig* GetControlRig() const override { return ControlRig; }
 	virtual TSubclassOf<UControlRig> GetControlRigClass() const override { return ControlRigClass; }
 
 	// FAnimNode_Base interface
-	virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
-	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
-	virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
-	virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
-	virtual void Evaluate_AnyThread(FPoseContext & Output) override;
+	UE_API virtual void OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance) override;
+	UE_API virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	UE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
+	UE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
+	UE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
+	UE_API virtual void Evaluate_AnyThread(FPoseContext & Output) override;
 	virtual int32 GetLODThreshold() const override { return LODThreshold; }
 
 	//void SetIOMapping(bool bInput, const FName& SourceProperty, const FName& TargetCurve);
 	//FName GetIOMapping(bool bInput, const FName& SourceProperty) const;
 
-	virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
-	virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
-	void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
+	UE_API virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
+	UE_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
 
 private:
-	void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);
+	UE_API void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);
 #if WITH_EDITOR
-	virtual void HandleObjectsReinstanced_Impl(UObject* InSourceObject, UObject* InTargetObject, const TMap<UObject*, UObject*>& OldToNewInstanceMap) override;
+	UE_API virtual void HandleObjectsReinstanced_Impl(UObject* InSourceObject, UObject* InTargetObject, const TMap<UObject*, UObject*>& OldToNewInstanceMap) override;
 #endif
 private:
 
@@ -112,17 +114,17 @@ private:
 	int32 LODThreshold;
 
 protected:
-	virtual UClass* GetTargetClass() const override;
-	virtual void UpdateInput(UControlRig* InControlRig, FPoseContext& InOutput) override;
-	virtual void UpdateOutput(UControlRig* InControlRig, FPoseContext& InOutput) override;
+	UE_API virtual UClass* GetTargetClass() const override;
+	UE_API virtual void UpdateInput(UControlRig* InControlRig, FPoseContext& InOutput) override;
+	UE_API virtual void UpdateOutput(UControlRig* InControlRig, FPoseContext& InOutput) override;
 	
-	bool UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones);
+	UE_API bool UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones);
 
 	FControlRigVariableMappings ControlRigVariableMappings;
 
 public:
 
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 	friend class UAnimGraphNode_ControlRig;
 	friend class UAnimNodeControlRigLibrary;
@@ -136,3 +138,5 @@ struct TStructOpsTypeTraits<FAnimNode_ControlRig> : public TStructOpsTypeTraitsB
 		WithPostSerialize = true,
 	};
 };
+
+#undef UE_API

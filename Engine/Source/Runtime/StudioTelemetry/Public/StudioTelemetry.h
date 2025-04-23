@@ -28,7 +28,7 @@ public:
 	typedef TFunction<void(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attrs)> OnRecordEventCallback;
 
 	/** Check whether the module is available*/
-	static STUDIOTELEMETRY_API bool IsAvailable() { return FStudioTelemetry::Get().IsSessionRunning(); }
+	static bool IsAvailable() { return FStudioTelemetry::Get().IsSessionRunning(); }
 
 	/** Access to the module singleton*/
 	static STUDIOTELEMETRY_API FStudioTelemetry& Get();
@@ -86,13 +86,13 @@ public:
 
 	/** Delegates for event callbacks **/
 	DECLARE_MULTICAST_DELEGATE(FOnStartSession);
-	STUDIOTELEMETRY_API FOnStartSession& GetOnStartSession() { return OnStartSession; }
+	FOnStartSession& GetOnStartSession() { return OnStartSession; }
 
 	DECLARE_MULTICAST_DELEGATE(FOnEndSession);
-	STUDIOTELEMETRY_API FOnEndSession& GetOnEndSession() { return OnEndSession; }
+	FOnEndSession& GetOnEndSession() { return OnEndSession; }
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRecordEvent, const FString&, const TArray<FAnalyticsEventAttribute>&);
-	STUDIOTELEMETRY_API FOnRecordEvent& GetOnRecordEvent() { return OnRecordEvent; }
+	FOnRecordEvent& GetOnRecordEvent() { return OnRecordEvent; }
 
 	/** Scoped Span helper class **/
 	class ScopedSpan

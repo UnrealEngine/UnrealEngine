@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "MovieSceneShotMetaData.generated.h"
 
+#define UE_API MOVIESCENE_API
+
 struct FAssetData;
 
 /**
@@ -15,8 +17,8 @@ struct FAssetData;
  * Stored in ULevelSequence as meta  data. 
  * @see ULevelSequenceShotMetaDataLibrary for managing data.
  */
-UCLASS()
-class MOVIESCENE_API UMovieSceneShotMetaData
+UCLASS(MinimalAPI)
+class UMovieSceneShotMetaData
 	: public UObject
 	, public IMovieSceneMetaDataInterface
 {
@@ -24,11 +26,11 @@ class MOVIESCENE_API UMovieSceneShotMetaData
 public:
 
 	/** The asset registry tag that contains whether this shot is good or not */
-	static const FName AssetRegistryTag_bIsNoGood;
+	static UE_API const FName AssetRegistryTag_bIsNoGood;
 	/** The asset registry tag that contains whether this was flagged by a user */
-	static const FName AssetRegistryTag_bIsFlagged;
+	static UE_API const FName AssetRegistryTag_bIsFlagged;
 	/** The asset registry tag that contains its favorite status */
-	static const FName AssetRegistryTag_FavoriteRating;
+	static UE_API const FName AssetRegistryTag_FavoriteRating;
 
 	static TArray<FName> GetAllTags() { return { AssetRegistryTag_bIsNoGood, AssetRegistryTag_bIsFlagged, AssetRegistryTag_FavoriteRating }; }
 
@@ -44,14 +46,14 @@ public:
 	void ClearIsFlagged() { bIsFlagged.Reset(); }
 	void ClearFavoriteRating() { FavoriteRating.Reset(); }
 
-	static bool GetIsNoGoodByAssetData(const FAssetData& InAssetData, bool& bOutNoGood);
-	static bool GetIsFlaggedByAssetData(const FAssetData& InAssetData, bool& bOutIsFlagged);
-	static bool GetFavoriteRatingByAssetData(const FAssetData& InAssetData, int32& OutFavoriteRating); 
+	static UE_API bool GetIsNoGoodByAssetData(const FAssetData& InAssetData, bool& bOutNoGood);
+	static UE_API bool GetIsFlaggedByAssetData(const FAssetData& InAssetData, bool& bOutIsFlagged);
+	static UE_API bool GetFavoriteRatingByAssetData(const FAssetData& InAssetData, int32& OutFavoriteRating); 
 
 	// Begin IMovieSceneMetaDataInterface Interface
-	virtual void ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITOR
-	virtual void ExtendAssetRegistryTagMetaData(TMap<FName, UObject::FAssetRegistryTagMetadata>& OutMetadata) const override;
+	UE_API virtual void ExtendAssetRegistryTagMetaData(TMap<FName, UObject::FAssetRegistryTagMetadata>& OutMetadata) const override;
 #endif
 	// End IMovieSceneMetaDataInterface Interface
 	
@@ -69,3 +71,5 @@ private:
 	UPROPERTY()
 	TOptional<int32> FavoriteRating;
 };
+
+#undef UE_API

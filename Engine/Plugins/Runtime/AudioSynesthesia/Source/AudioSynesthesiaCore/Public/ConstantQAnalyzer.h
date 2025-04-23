@@ -5,6 +5,8 @@
 #include "DSP/AudioFFT.h"
 #include "DSP/ConstantQ.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio { class IFFTAlgorithm; }
 
 namespace Audio
@@ -23,7 +25,7 @@ namespace Audio
 	 *
 	 * 	Settings for the Constant Q Analyzer.
 	 */
-	struct AUDIOSYNESTHESIACORE_API FConstantQAnalyzerSettings : public FPseudoConstantQKernelSettings
+	struct FConstantQAnalyzerSettings : public FPseudoConstantQKernelSettings
 	{
 		/** Size of FFT describe in number of samples */
 		int32 FFTSize;
@@ -52,7 +54,7 @@ namespace Audio
 	 *  intervals (as opposed to the linearly spaced intervals of the FFT). Logarithmically
 	 *  spaced frequency intervals map nicely to musical scales.
 	 */
-	class AUDIOSYNESTHESIACORE_API FConstantQAnalyzer
+	class FConstantQAnalyzer
 	{
 	public:
 
@@ -61,17 +63,17 @@ namespace Audio
 		 * 	InSettings contains the parameters used to configure the analyzer.
 		 * 	InSampleRate is the sample rate of the input audio.
 		 */
-		FConstantQAnalyzer(const FConstantQAnalyzerSettings& InSettings, const float InSampleRate);
+		UE_API FConstantQAnalyzer(const FConstantQAnalyzerSettings& InSettings, const float InSampleRate);
 
 		/** Calcualte Constant Q Transform of input audio.
 		 *
 		 * InSamples is an array of input audio. It must be of length GetSettings().FFTSize.
 		 * OutCQT will be populated with the constants q transform values. It will have GetSettings().NumBands values.
 		 */
-		void CalculateCQT(const float* InSamples, TArray<float>& OutCQT);
+		UE_API void CalculateCQT(const float* InSamples, TArray<float>& OutCQT);
 
 		/** Returns a reference to the settings used in this analyzer */
-		const FConstantQAnalyzerSettings& GetSettings() const;
+		UE_API const FConstantQAnalyzerSettings& GetSettings() const;
 
 	private:
 
@@ -96,3 +98,5 @@ namespace Audio
 		TUniquePtr<FContiguousSparse2DKernelTransform> CQTTransform;
 	};
 }
+
+#undef UE_API

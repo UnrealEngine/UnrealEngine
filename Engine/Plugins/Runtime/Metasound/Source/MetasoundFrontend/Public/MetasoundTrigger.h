@@ -7,6 +7,8 @@
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundTime.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	/** FTrigger supports sample accurate triggering, sample accurate internal tracking,
@@ -18,7 +20,7 @@ namespace Metasound
 	 * Executing audio signal processing on buffers can be performed by calling
 	 * FTrigger::ExecuteBlock or FTrigger::LookAhead.
 	 */
-	class METASOUNDFRONTEND_API FTrigger
+	class FTrigger
 	{
 		public:
 			/** FTrigger constructor. 
@@ -26,44 +28,44 @@ namespace Metasound
 			 * @param InSettings - Operator settings.
 			 * @param bShouldTrigger - If true, triggers first sample.
 			 */
-			explicit FTrigger(const FOperatorSettings& InSettings, bool bShouldTrigger);
+			UE_API explicit FTrigger(const FOperatorSettings& InSettings, bool bShouldTrigger);
 
 			/** FTrigger constructor. 
 			 *
 			 * @param InFrameToTrigger - Set specific frame to trigger.
 			 * @param InSettings - Operator settings.
 			 */
-			explicit FTrigger(const FOperatorSettings& InSettings, int32 InFrameToTrigger);
+			UE_API explicit FTrigger(const FOperatorSettings& InSettings, int32 InFrameToTrigger);
 
 			/** FTrigger constructor. By default it is not triggered.
 			 *
 			 * @param InSettings - Operator settings.
 			 */
-			FTrigger(const FOperatorSettings& InSettings);
+			UE_API FTrigger(const FOperatorSettings& InSettings);
 
 			/** For use when a Trigger request is found in a Parameter Pack
 			 *
 			 * @param ParamPackPayload - A pointer to a bool which should always be 'true'.
 			 */
-			void AssignRawParameter(const void* ParamPackPayload);
+			UE_API void AssignRawParameter(const void* ParamPackPayload);
 
 			/** Trigger a specific frame in the future.
 			 *
 			 * @param InFrameToTrigger - Index of frame to trigger.
 			 */
-			void TriggerFrame(int32 InFrameToTrigger);
+			UE_API void TriggerFrame(int32 InFrameToTrigger);
 
 			/** Advance internal frame counters by block size. */
-			void AdvanceBlock();
+			UE_API void AdvanceBlock();
 
 			/** Advance internal frame counters by specific frame count. */
-			void Advance(int32 InNumFrames);
+			UE_API void Advance(int32 InNumFrames);
 
 			/** Number of triggered frames. */
-			int32 Num() const;
+			UE_API int32 Num() const;
 
 			/** Returns true if there is a trigger in the current block of audio */
-			int32 NumTriggeredInBlock() const;
+			UE_API int32 NumTriggeredInBlock() const;
 
 			/** Returns frame index for a given trigger index. 
 			 *
@@ -71,37 +73,37 @@ namespace Metasound
 			 *
 			 * @return The frame of the trigger.
 			 */
-			int32 operator[](int32 InTriggerIndex) const;
+			UE_API int32 operator[](int32 InTriggerIndex) const;
 
 			/** Returns frame index for the first trigger in the block.
 			 *
 			 * @return The frame of the first trigger in the block or -1 if there is no trigger in the block.
 			 */
-			int32 First() const;
+			UE_API int32 First() const;
 
 			/** Returns frame index for the last trigger in the block.
 			 *
 			 * @return The frame of the last trigger in the block or -1 if there is no trigger in the block.
 			 */
-			int32 Last() const;
+			UE_API int32 Last() const;
 
 			/** Returns true if there are any triggered frames. */
-			bool IsTriggered() const;
+			UE_API bool IsTriggered() const;
 
 			/** Returns true there is a trigger in the current block of audio. */
-			bool IsTriggeredInBlock() const;
+			UE_API bool IsTriggeredInBlock() const;
 
 			/** Implicit conversion of FTrigger into bool by calling IsTriggeredInBlock()
 			 *
 			 * @return Returns true if frame is triggered in current block.
 			 */
-			operator bool() const;
+			UE_API operator bool() const;
 
 			/** Removes all triggered frames. */
-			void Reset();
+			UE_API void Reset();
 
 			/** Removes all triggers which occur after the frame index. */
-			void RemoveAfter(int32 InFrameIndex);
+			UE_API void RemoveAfter(int32 InFrameIndex);
 
 			/** Executes one block of frames and calls underlying InPreTrigger and InOnTrigger
 			 * functions with frame indices.
@@ -149,7 +151,7 @@ namespace Metasound
 			}
 
 		private:
-			void UpdateLastTriggerIndexInBlock();
+			UE_API void UpdateLastTriggerIndexInBlock();
 
 			template<typename PreTriggerType, typename OnTriggerType>
 			void ExecuteFrames(int32 InNumFrames, int32 InLastTriggerIndex, PreTriggerType InPreTrigger, OnTriggerType InOnTrigger) const
@@ -201,3 +203,5 @@ namespace Metasound
 
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FTrigger, METASOUNDFRONTEND_API, FTriggerTypeInfo, FTriggerReadRef, FTriggerWriteRef);
 }
+
+#undef UE_API

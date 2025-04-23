@@ -6,6 +6,8 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
 
+#define UE_API MEDIAPLATE_API
+
 class AMediaPlate;
 class IMediaPlayerProxy;
 class UMaterialInterface;
@@ -22,17 +24,17 @@ DECLARE_LOG_CATEGORY_EXTERN(LogMediaPlate, Log, All);
  */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnMediaPlateApplyMaterial, UMaterialInterface*, AMediaPlate*, bool& /*bCanNodify*/)
 
-class MEDIAPLATE_API FMediaPlateModule : public IModuleInterface
+class FMediaPlateModule : public IModuleInterface
 {
 public:
 	/**
 	 * Call this to get the media player from a media plate object.
 	 */
-	UMediaPlayer* GetMediaPlayer(UObject* Object, UObject*& PlayerProxy);
+	UE_API UMediaPlayer* GetMediaPlayer(UObject* Object, UObject*& PlayerProxy);
 
 	/** IModuleInterface implementation */
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	/** Add to this if you want a callback when a media plate applies a material to itself. */
 	FOnMediaPlateApplyMaterial OnMediaPlateApplyMaterial;
@@ -41,7 +43,7 @@ public:
 	/**
 	* Called when Media playback state changed.
 	*/
-	void OnMediaPlateStateChanged(const TArray<FString>& InActorsPathNames, uint8 InEnumState, bool bRemoteBroadcast);
+	UE_API void OnMediaPlateStateChanged(const TArray<FString>& InActorsPathNames, uint8 InEnumState, bool bRemoteBroadcast);
 #endif
 private:
 	/** ID for our delegate. */
@@ -52,3 +54,5 @@ private:
 	FDelegateHandle OnMediaPlateStateChangedHandle;
 #endif
 };
+
+#undef UE_API

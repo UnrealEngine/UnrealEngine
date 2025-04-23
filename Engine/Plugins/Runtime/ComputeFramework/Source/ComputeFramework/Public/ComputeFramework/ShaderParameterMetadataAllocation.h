@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Containers/ChunkedArray.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 class FShaderParametersMetadata;
 
 /** 
@@ -13,7 +15,7 @@ class FShaderParametersMetadata;
  * This structure tracks the allocations, and should be released only after we are
  * done with the associated FShaderParametersMetadata.
  */
-struct COMPUTEFRAMEWORK_API FShaderParametersMetadataAllocations
+struct FShaderParametersMetadataAllocations
 {
 	/** Allocated metadata. Should include the parent metadata allocation. */
 	TArray<FShaderParametersMetadata*> ShaderParameterMetadatas;
@@ -22,5 +24,7 @@ struct COMPUTEFRAMEWORK_API FShaderParametersMetadataAllocations
 
 	FShaderParametersMetadataAllocations() = default;
 	FShaderParametersMetadataAllocations(FShaderParametersMetadataAllocations& Other) = delete;
-	~FShaderParametersMetadataAllocations();
+	UE_API ~FShaderParametersMetadataAllocations();
 };
+
+#undef UE_API

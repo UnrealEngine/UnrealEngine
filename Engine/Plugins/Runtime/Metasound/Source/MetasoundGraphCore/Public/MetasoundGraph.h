@@ -7,6 +7,8 @@
 #include "MetasoundNodeInterface.h"
 #include "MetasoundVertex.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 
 namespace Metasound
 {
@@ -14,34 +16,34 @@ namespace Metasound
 	 * vertices.  FGraph does not maintain ownership over any node. Nodes used
 	 * within the graph must be valid for the lifetime of the graph. 
 	 */
-	class METASOUNDGRAPHCORE_API FGraph : public IGraph
+	class FGraph : public IGraph
 	{
 		public:
 
-			FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InNodeConfig={});
+			UE_API FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InNodeConfig={});
 
 			virtual ~FGraph() = default;
 
 			/** Return the name of this specific instance of the node class. */
-			virtual const FVertexName& GetInstanceName() const override;
+			UE_API virtual const FVertexName& GetInstanceName() const override;
 
 			/** Return the ID of this specific instance of the node class. */
-			virtual const FGuid& GetInstanceID() const override;
+			UE_API virtual const FGuid& GetInstanceID() const override;
 
 			/** Return metadata about this graph. */
-			virtual const FNodeClassMetadata& GetMetadata() const override;
+			UE_API virtual const FNodeClassMetadata& GetMetadata() const override;
 
 			/** Retrieve all the edges associated with a graph. */
-			virtual const TArray<FDataEdge>& GetDataEdges() const override;
+			UE_API virtual const TArray<FDataEdge>& GetDataEdges() const override;
 
 			/** Return the current vertex interface. */
-			virtual const FVertexInterface& GetVertexInterface() const override;
+			UE_API virtual const FVertexInterface& GetVertexInterface() const override;
 
 			/** Set the default value associated with an input vertex. */
-			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
+			UE_API virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override;
 
 			/** Return the configuration for this graph. */
-			virtual TSharedPtr<const IOperatorData> GetOperatorData() const override;
+			UE_API virtual TSharedPtr<const IOperatorData> GetOperatorData() const override;
 
 			/** Set the vertex interface. If the vertex was successfully changed, returns true. 
 			 *
@@ -50,7 +52,7 @@ namespace Metasound
 			 * @return True on success, false otherwise.
 			 */
 			UE_DEPRECATED(5.6, "FGraphs can only set their interface by adding inputs and outputs.")
-			virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
+			UE_API virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
 
 			/** Expresses whether a specific vertex interface is supported.
 			 *
@@ -59,16 +61,16 @@ namespace Metasound
 			 * @return True if the interface is supported, false otherwise. 
 			 */
 			UE_DEPRECATED(5.6, "This function no longer serves a purpose.")
-			virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
+			UE_API virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
 
 			/** Get vertices which contain input parameters. */
-			virtual const FInputDataDestinationCollection& GetInputDataDestinations() const override;
+			UE_API virtual const FInputDataDestinationCollection& GetInputDataDestinations() const override;
 
 			/** Get vertices which contain output parameters. */
-			virtual const FOutputDataSourceCollection& GetOutputDataSources() const override;
+			UE_API virtual const FOutputDataSourceCollection& GetOutputDataSources() const override;
 
 			/** Add an edge to the graph. */
-			void AddDataEdge(const FDataEdge& InEdge);
+			UE_API void AddDataEdge(const FDataEdge& InEdge);
 
 			/** Add an edge to the graph, connecting two vertices from two 
 			 * nodes. 
@@ -80,13 +82,13 @@ namespace Metasound
 			 *
 			 * @return True if the edge was successfully added. False otherwise.
 			 */
-			bool AddDataEdge(const INode& FromNode, const FVertexName& FromVertexKey, const INode& ToNode, const FVertexName& ToVertexKey);
+			UE_API bool AddDataEdge(const INode& FromNode, const FVertexName& FromVertexKey, const INode& ToNode, const FVertexName& ToVertexKey);
 
 			/** Remove the given data edge. 
 			 *
 			 * @return True on success, false on failure.
 			 */
-			bool RemoveDataEdge(const INode& FromNode, const FVertexName& FromVertexKey, const INode& ToNode, const FVertexName& ToVertexKey);
+			UE_API bool RemoveDataEdge(const INode& FromNode, const FVertexName& FromVertexKey, const INode& ToNode, const FVertexName& ToVertexKey);
 
 			/** Removes all edges for which that predicate returns true.
 			 *
@@ -101,17 +103,17 @@ namespace Metasound
 			}
 
 			/** Removes all edges with connected to the node. */
-			void RemoveDataEdgesWithNode(const INode& InNode);
+			UE_API void RemoveDataEdgesWithNode(const INode& InNode);
 
 			UE_DEPRECATED(5.6, "Use AddNode(...) which accepts a unique ptr")
-			void AddNode(const FGuid& InNodeID, TSharedPtr<const INode> InNode);
+			UE_API void AddNode(const FGuid& InNodeID, TSharedPtr<const INode> InNode);
 
 			/** Store a node on this graph. 
 			 *
 			 * @param InNodeID - A unique ID associated with the node.
 			 * @param InNode - A shared pointer to a node. 
 			 */
-			void AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode);
+			UE_API void AddNode(const FGuid& InNodeID, TUniquePtr<INode> InNode);
 
 			/** Set the input default literal for a node that exists in the graph. 
 			 *
@@ -119,7 +121,7 @@ namespace Metasound
 			 * @param InVertexName - Name of input vertex on the node.
 			 * @param InLiteral - Literal used to construct default input. 
 			 */
-			void SetNodeDefaultInput(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral);
+			UE_API void SetNodeDefaultInput(const FGuid& InNodeID, const FVertexName& InVertexName, const FLiteral& InLiteral);
 
 			/** Add an input node to this graph.
 			 *
@@ -128,7 +130,7 @@ namespace Metasound
 			 * @param InNode - A shared pointer to an input node. 
 			 */
 			UE_DEPRECATED(5.6, "Use AddInputNode(...) which accepts a unique ptr")
-			void AddInputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+			UE_API void AddInputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
 
 			/** Add an input node to this graph.
 			 *
@@ -136,7 +138,7 @@ namespace Metasound
 			 * @param InVertexName - The key for the graph input vertex.
 			 * @param InNode - A unique pointer to an input node. 
 			 */
-			void AddInputNode(FGuid InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InNode);
+			UE_API void AddInputNode(FGuid InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InNode);
 
 			/** Add an output node to this graph.
 			 *
@@ -145,7 +147,7 @@ namespace Metasound
 			 * @param InNode - A shared pointer to an output node. 
 			 */
 			UE_DEPRECATED(5.6, "Use AddOutputNode(...) which accepts a unique ptr")
-			void AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
+			UE_API void AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TSharedPtr<const INode> InNode);
 
 			/** Add an output node to this graph.
 			 *
@@ -153,7 +155,7 @@ namespace Metasound
 			 * @param InVertexName - The key for the graph output vertex.
 			 * @param InNode - A shared pointer to an output node. 
 			 */
-			void AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InNode);
+			UE_API void AddOutputNode(FGuid InNodeID, const FVertexName& InVertexName, TUniquePtr<INode> InNode);
 
 			/** Retrieve node by node ID.
 			 *
@@ -161,7 +163,7 @@ namespace Metasound
 			 *
 			 * @return Pointer to the Node if it is stored on this graph. nullptr otherwise. 
 			 */
-			const INode* FindNode(const FGuid& InNodeID) const;
+			UE_API const INode* FindNode(const FGuid& InNodeID) const;
 
 			/** Populates an array with all nodes which exist in the graph but do not have
 			 * any connections.
@@ -169,7 +171,7 @@ namespace Metasound
 			 * @param OutUnconnectedNodes - Array to populate.
 			 * @return Number of unconnected nodes found.
 			 */
-			int32 FindUnconnectedNodes(TArray<TPair<FGuid, const INode*>>& OutUnconnectedNodes) const;
+			UE_API int32 FindUnconnectedNodes(TArray<TPair<FGuid, const INode*>>& OutUnconnectedNodes) const;
 
 			/** Removes node from graph.
 			 *
@@ -178,7 +180,7 @@ namespace Metasound
 			 *
 			 * @return true if node exists and is removed, false otherwise. 
 			 */
-			bool RemoveNode(const FGuid& InNodeID, bool bInRemoveDataEdgesWithNode = true);
+			UE_API bool RemoveNode(const FGuid& InNodeID, bool bInRemoveDataEdgesWithNode = true);
 
 			/** Add an input data destination to describe how data provided 
 			 * outside this graph should be routed internally.
@@ -189,13 +191,13 @@ namespace Metasound
 			 * @return True if the destination was successfully added. False 
 			 * otherwise.
 			 */
-			bool AddInputDataDestination(const INode& InNode, const FVertexName& InVertexName);
+			UE_API bool AddInputDataDestination(const INode& InNode, const FVertexName& InVertexName);
 
 
 			/** Add an input data destination to describe how data provided 
 			 * outside this graph should be routed internally.
 			 */
-			void AddInputDataDestination(const FInputDataDestination& InDestination);
+			UE_API void AddInputDataDestination(const FInputDataDestination& InDestination);
 
 			/** Remove an input data destination by vertex name
 			 * 
@@ -203,7 +205,7 @@ namespace Metasound
 			 *
 			 * @return True if destination existed and was successfully removed. False otherwise.
 			 */
-			bool RemoveInputDataDestination(const FVertexName& InVertexName);
+			UE_API bool RemoveInputDataDestination(const FVertexName& InVertexName);
 
 			/** Add an output data source which describes routing of data which is 
 			 * owned this graph and exposed externally.
@@ -214,12 +216,12 @@ namespace Metasound
 			 * @return True if the source was successfully added. False 
 			 * otherwise.
 			 */
-			bool AddOutputDataSource(const INode& InNode, const FVertexName& InVertexName);
+			UE_API bool AddOutputDataSource(const INode& InNode, const FVertexName& InVertexName);
 
 			/** Add an output data source which describes routing of data which is 
 			 * owned this graph and exposed externally.
 			 */
-			void AddOutputDataSource(const FOutputDataSource& InSource);
+			UE_API void AddOutputDataSource(const FOutputDataSource& InSource);
 
 			/** Remove an output data source by vertex name
 			 * 
@@ -227,15 +229,15 @@ namespace Metasound
 			 *
 			 * @return True if source existed and was successfully removed. False otherwise.
 			 */
-			bool RemoveOutputDataSource(const FVertexName& InVertexName);
+			UE_API bool RemoveOutputDataSource(const FVertexName& InVertexName);
 
 			/** Return a reference to the default operator factory. */
-			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
+			UE_API virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
 
 		private:
 			// Non-const access to nodes should not be exposed publicly so that
 			// graph edges can be assured to be consistent. 
-			INode* FindMutableNode(const FGuid& InNodeID);
+			UE_API INode* FindMutableNode(const FGuid& InNodeID);
 
 			class FFactory : public IOperatorFactory
 			{
@@ -286,3 +288,5 @@ namespace Metasound
 			FOutputDataSourceCollection OutputSources;
 	};
 }
+
+#undef UE_API

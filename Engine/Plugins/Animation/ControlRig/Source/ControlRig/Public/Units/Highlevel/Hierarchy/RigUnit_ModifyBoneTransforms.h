@@ -7,8 +7,10 @@
 #include "RigUnit_ModifyTransforms.h"
 #include "RigUnit_ModifyBoneTransforms.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ModifyBoneTransforms_PerBone
+struct FRigUnit_ModifyBoneTransforms_PerBone
 {
 	GENERATED_BODY()
 
@@ -31,7 +33,7 @@ struct CONTROLRIG_API FRigUnit_ModifyBoneTransforms_PerBone
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ModifyBoneTransforms_WorkData : public FRigUnit_ModifyTransforms_WorkData
+struct FRigUnit_ModifyBoneTransforms_WorkData : public FRigUnit_ModifyTransforms_WorkData
 {
 	GENERATED_BODY()
 };
@@ -40,7 +42,7 @@ struct CONTROLRIG_API FRigUnit_ModifyBoneTransforms_WorkData : public FRigUnit_M
  * ModifyBonetransforms is used to perform a change in the hierarchy by setting one or more bones' transforms.
  */
 USTRUCT(meta=(DisplayName="Modify Transforms", Category="Hierarchy", DocumentationPolicy="Strict", Keywords = "ModifyBone", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_ModifyBoneTransforms : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_ModifyBoneTransforms : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct CONTROLRIG_API FRigUnit_ModifyBoneTransforms : public FRigUnit_HighlevelB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The bones to modify.
@@ -92,5 +94,7 @@ struct CONTROLRIG_API FRigUnit_ModifyBoneTransforms : public FRigUnit_HighlevelB
 	FRigUnit_ModifyBoneTransforms_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

@@ -8,10 +8,12 @@
 #include "Engine/HitResult.h"
 #include "TraceQueryTestResults.generated.h"
 
+#define UE_API FUNCTIONALTESTING_API
+
 class AFunctionalTest;
 
 USTRUCT(BlueprintType)
-struct FUNCTIONALTESTING_API FTraceChannelTestBatchOptions
+struct FTraceChannelTestBatchOptions
 {
 	GENERATED_BODY()
 
@@ -66,11 +68,11 @@ struct FUNCTIONALTESTING_API FTraceChannelTestBatchOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Utility|Collision")
 	bool bProfileTrace;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 };
 
 USTRUCT(BlueprintType)
-struct FUNCTIONALTESTING_API FTraceQueryTestNames
+struct FTraceQueryTestNames
 {
 	GENERATED_BODY()
 
@@ -83,11 +85,11 @@ struct FUNCTIONALTESTING_API FTraceQueryTestNames
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Utility|Collision")
 	FName ActorName;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 };
 
 USTRUCT(BlueprintType)
-struct FUNCTIONALTESTING_API FTraceQueryTestResultsInnerMost
+struct FTraceQueryTestResultsInnerMost
 {
 	GENERATED_BODY()
 
@@ -115,15 +117,15 @@ struct FUNCTIONALTESTING_API FTraceQueryTestResultsInnerMost
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Utility|Collision")
 	bool bMultiResult = false;
 
-	FString ToString() const;
+	UE_API FString ToString() const;
 
-	void CaptureNames();
+	UE_API void CaptureNames();
 
-	bool AssertEqual(const FTraceQueryTestResultsInnerMost& Expected, const FString& What, const UObject* ContextObject, AFunctionalTest& FunctionalTest) const;
+	UE_API bool AssertEqual(const FTraceQueryTestResultsInnerMost& Expected, const FString& What, const UObject* ContextObject, AFunctionalTest& FunctionalTest) const;
 };
 
 USTRUCT(BlueprintType)
-struct FUNCTIONALTESTING_API FTraceQueryTestResultsInner
+struct FTraceQueryTestResultsInner
 {
 	GENERATED_BODY()
 
@@ -143,15 +145,15 @@ struct FUNCTIONALTESTING_API FTraceQueryTestResultsInner
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Utility|Collision")
 	FTraceQueryTestResultsInnerMost BoxResults;
 	
-	FString ToString(const FTraceChannelTestBatchOptions& BatchOptions) const;
+	UE_API FString ToString(const FTraceChannelTestBatchOptions& BatchOptions) const;
 
-	void CaptureNames();
+	UE_API void CaptureNames();
 
-	bool AssertEqual(const FTraceQueryTestResultsInner& Expected, const FString& What, const UObject* ContextObject, AFunctionalTest& FunctionalTest) const;
+	UE_API bool AssertEqual(const FTraceQueryTestResultsInner& Expected, const FString& What, const UObject* ContextObject, AFunctionalTest& FunctionalTest) const;
 };
 
-UCLASS(BlueprintType)
-class FUNCTIONALTESTING_API UTraceQueryTestResults : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UTraceQueryTestResults : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -172,11 +174,13 @@ public:
 
 	/** Output string value */
 	UFUNCTION(BlueprintCallable, Category = "Utility|Collision")
-		FString ToString();
+		UE_API FString ToString();
 
-	bool AssertEqual(const UTraceQueryTestResults* Expected, const FString& What, const UObject* ContextObject, AFunctionalTest& FunctionalTest) const;
+	UE_API bool AssertEqual(const UTraceQueryTestResults* Expected, const FString& What, const UObject* ContextObject, AFunctionalTest& FunctionalTest) const;
 
-	void CaptureNames();
+	UE_API void CaptureNames();
 
 	
 };
+
+#undef UE_API

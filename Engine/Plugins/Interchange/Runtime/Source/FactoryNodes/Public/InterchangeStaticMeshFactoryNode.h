@@ -17,22 +17,22 @@ namespace UE
 {
 	namespace Interchange
 	{
-		struct INTERCHANGEFACTORYNODES_API FStaticMeshNodeStaticData : public FBaseNodeStaticData
+		struct FStaticMeshNodeStaticData : public FBaseNodeStaticData
 		{
-			static const FAttributeKey& GetLODScreenSizeBaseKey();
-			static const FAttributeKey& GetSocketUidsBaseKey();
+			static INTERCHANGEFACTORYNODES_API const FAttributeKey& GetLODScreenSizeBaseKey();
+			static INTERCHANGEFACTORYNODES_API const FAttributeKey& GetSocketUidsBaseKey();
 		};
 	} // namespace Interchange
 } // namespace UE
 
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeStaticMeshFactoryNode : public UInterchangeMeshFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeStaticMeshFactoryNode : public UInterchangeMeshFactoryNode
 {
 	GENERATED_BODY()
 
 public:
-	UInterchangeStaticMeshFactoryNode();
+	INTERCHANGEFACTORYNODES_API UInterchangeStaticMeshFactoryNode();
 
 	/**
 	 * Initialize node data.
@@ -41,159 +41,159 @@ public:
 	 * @param InAssetClass - The class the StaticMesh factory will create for this node.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	void InitializeStaticMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass);
+	INTERCHANGEFACTORYNODES_API void InitializeStaticMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass);
 
 	/**
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
-	virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
 
 	/** Get the class this node creates. */
-	virtual class UClass* GetObjectClass() const override;
+	INTERCHANGEFACTORYNODES_API virtual class UClass* GetObjectClass() const override;
 
 #if WITH_EDITOR
 
-	virtual FString GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
-	virtual FString GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
 
 #endif //WITH_EDITOR
 
 public:
 	/** Get whether the static mesh factory should auto compute LOD Screen Sizes. Return false if the attribute was not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomAutoComputeLODScreenSizes(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomAutoComputeLODScreenSizes(bool& AttributeValue) const;
 
 	/** Set whether the static mesh factory should auto compute LOD Screen Sizes. Return false if the attribute was not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomAutoComputeLODScreenSizes(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomAutoComputeLODScreenSizes(const bool& AttributeValue);
 
 	/** Returns the number of LOD Screen Sizes the static mesh has.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	int32 GetLODScreenSizeCount() const;
+	INTERCHANGEFACTORYNODES_API int32 GetLODScreenSizeCount() const;
 
 	/** Returns All the LOD Screen Sizes set for the static mesh.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	void GetLODScreenSizes(TArray<float>& OutLODScreenSizes) const;
+	INTERCHANGEFACTORYNODES_API void GetLODScreenSizes(TArray<float>& OutLODScreenSizes) const;
 
 	/** Sets the LOD Screen Sizes for the static mesh.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetLODScreenSizes(const TArray<float>& InLODScreenSizes);
+	INTERCHANGEFACTORYNODES_API bool SetLODScreenSizes(const TArray<float>& InLODScreenSizes);
 
 	/** Get whether the static mesh factory should set the Nanite build setting. Return false if the attribute was not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomBuildNanite(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomBuildNanite(bool& AttributeValue) const;
 
 	/** Set whether the static mesh factory should set the Nanite build setting. Return false if the attribute was not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomBuildNanite(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomBuildNanite(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Return the number of socket UIDs this static mesh has. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	int32 GetSocketUidCount() const;
+	INTERCHANGEFACTORYNODES_API int32 GetSocketUidCount() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	void GetSocketUids(TArray<FString>& OutSocketUids) const;
+	INTERCHANGEFACTORYNODES_API void GetSocketUids(TArray<FString>& OutSocketUids) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool AddSocketUid(const FString& SocketUid);
+	INTERCHANGEFACTORYNODES_API bool AddSocketUid(const FString& SocketUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool AddSocketUids(const TArray<FString>& InSocketUids);
+	INTERCHANGEFACTORYNODES_API bool AddSocketUids(const TArray<FString>& InSocketUids);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool RemoveSocketUd(const FString& SocketUid);
+	INTERCHANGEFACTORYNODES_API bool RemoveSocketUd(const FString& SocketUid);
 
 	/** Get whether the static mesh should build a reversed index buffer. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomBuildReversedIndexBuffer(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomBuildReversedIndexBuffer(bool& AttributeValue) const;
 
 	/** Set whether the static mesh should build a reversed index buffer. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomBuildReversedIndexBuffer(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomBuildReversedIndexBuffer(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Get whether the static mesh should generate lightmap UVs. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomGenerateLightmapUVs(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomGenerateLightmapUVs(bool& AttributeValue) const;
 
 	/** Set whether the static mesh should generate lightmap UVs. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomGenerateLightmapUVs(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomGenerateLightmapUVs(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	/**
 	 * Get whether to generate the distance field by treating every triangle hit as a front face.  
 	 * This prevents the distance field from being discarded due to the mesh being open, but also lowers distance field ambient occlusion quality.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomGenerateDistanceFieldAsIfTwoSided(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomGenerateDistanceFieldAsIfTwoSided(bool& AttributeValue) const;
 
 	/**
 	 * Set whether to generate the distance field by treating every triangle hit as a front face.
 	 * This prevents the distance field from being discarded due to the mesh being open, but also lowers distance field ambient occlusion quality.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomGenerateDistanceFieldAsIfTwoSided(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomGenerateDistanceFieldAsIfTwoSided(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Get whether the static mesh is set up for use with physical material masks. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomSupportFaceRemap(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomSupportFaceRemap(bool& AttributeValue) const;
 
 	/** Set whether the static mesh is set up for use with physical material masks. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomSupportFaceRemap(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomSupportFaceRemap(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Get the amount of padding used to pack UVs for the static mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomMinLightmapResolution(int32& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomMinLightmapResolution(int32& AttributeValue) const;
 
 	/** Set the amount of padding used to pack UVs for the static mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomMinLightmapResolution(const int32& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomMinLightmapResolution(const int32& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Get the index of the UV that is used as the source for generating lightmaps for the static mesh.  */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomSrcLightmapIndex(int32& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomSrcLightmapIndex(int32& AttributeValue) const;
 
 	/** Set the index of the UV that is used as the source for generating lightmaps for the static mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomSrcLightmapIndex(const int32& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomSrcLightmapIndex(const int32& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Get the index of the UV that is used to store generated lightmaps for the static mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomDstLightmapIndex(int32& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomDstLightmapIndex(int32& AttributeValue) const;
 
 	/** Set the index of the UV that is used to store generated lightmaps for the static mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomDstLightmapIndex(const int32& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomDstLightmapIndex(const int32& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Get the local scale that is applied when building the static mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomBuildScale3D(FVector& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomBuildScale3D(FVector& AttributeValue) const;
 
 	/** Set the local scale that is applied when building the static mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomBuildScale3D(const FVector& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomBuildScale3D(const FVector& AttributeValue, bool bAddApplyDelegate = true);
 
 	/**
 	 * Get the scale to apply to the mesh when allocating the distance field volume texture.
 	 * The default scale is 1, which assumes that the mesh will be placed unscaled in the world.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomDistanceFieldResolutionScale(float& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomDistanceFieldResolutionScale(float& AttributeValue) const;
 
 	/**
 	 * Set the scale to apply to the mesh when allocating the distance field volume texture.
 	 * The default scale is 1, which assumes that the mesh will be placed unscaled in the world.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomDistanceFieldResolutionScale(const float& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomDistanceFieldResolutionScale(const float& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Get the static mesh asset whose distance field will be used as the distance field for the imported mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomDistanceFieldReplacementMesh(FSoftObjectPath& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomDistanceFieldReplacementMesh(FSoftObjectPath& AttributeValue) const;
 
 	/** Set the static mesh asset whose distance field will be used as the distance field for the imported mesh. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomDistanceFieldReplacementMesh(const FSoftObjectPath& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomDistanceFieldReplacementMesh(const FSoftObjectPath& AttributeValue, bool bAddApplyDelegate = true);
 
 	/**
 	 * Get the maximum number of Lumen mesh cards to generate for this mesh.
@@ -202,7 +202,7 @@ public:
 	 * The default is 12.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool GetCustomMaxLumenMeshCards(int32& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomMaxLumenMeshCards(int32& AttributeValue) const;
 
 	/**
 	 * Set the maximum number of Lumen mesh cards to generate for this mesh.
@@ -211,11 +211,11 @@ public:
 	 * The default is 12.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
-	bool SetCustomMaxLumenMeshCards(const int32& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomMaxLumenMeshCards(const int32& AttributeValue, bool bAddApplyDelegate = true);
 
 private:
-	virtual void FillAssetClassFromAttribute() override;
-	virtual bool SetNodeClassFromClassAttribute() override;
+	INTERCHANGEFACTORYNODES_API virtual void FillAssetClassFromAttribute() override;
+	INTERCHANGEFACTORYNODES_API virtual bool SetNodeClassFromClassAttribute() override;
 
 	const UE::Interchange::FAttributeKey Macro_CustomBuildReversedIndexBufferKey = UE::Interchange::FAttributeKey(TEXT("BuildReversedIndexBuffer"));
 	const UE::Interchange::FAttributeKey Macro_CustomGenerateLightmapUVsKey = UE::Interchange::FAttributeKey(TEXT("GenerateLightmapUVs"));
@@ -241,28 +241,28 @@ protected:
 	IMPLEMENT_NODE_ATTRIBUTE_DELEGATE_BY_PROPERTYNAME(BuildNanite, bool, UStaticMesh, TEXT("NaniteSettings.bEnabled"));
 #endif
 
-	bool ApplyCustomBuildReversedIndexBufferToAsset(UObject* Asset) const;
-	bool FillCustomBuildReversedIndexBufferFromAsset(UObject* Asset);
-	bool ApplyCustomGenerateLightmapUVsToAsset(UObject* Asset) const;
-	bool FillCustomGenerateLightmapUVsFromAsset(UObject* Asset);
-	bool ApplyCustomGenerateDistanceFieldAsIfTwoSidedToAsset(UObject* Asset) const;
-	bool FillCustomGenerateDistanceFieldAsIfTwoSidedFromAsset(UObject* Asset);
-	bool ApplyCustomSupportFaceRemapToAsset(UObject* Asset) const;
-	bool FillCustomSupportFaceRemapFromAsset(UObject* Asset);
-	bool ApplyCustomMinLightmapResolutionToAsset(UObject* Asset) const;
-	bool FillCustomMinLightmapResolutionFromAsset(UObject* Asset);
-	bool ApplyCustomSrcLightmapIndexToAsset(UObject* Asset) const;
-	bool FillCustomSrcLightmapIndexFromAsset(UObject* Asset);
-	bool ApplyCustomDstLightmapIndexToAsset(UObject* Asset) const;
-	bool FillCustomDstLightmapIndexFromAsset(UObject* Asset);
-	bool ApplyCustomBuildScale3DToAsset(UObject* Asset) const;
-	bool FillCustomBuildScale3DFromAsset(UObject* Asset);
-	bool ApplyCustomDistanceFieldResolutionScaleToAsset(UObject* Asset) const;
-	bool FillCustomDistanceFieldResolutionScaleFromAsset(UObject* Asset);
-	bool ApplyCustomDistanceFieldReplacementMeshToAsset(UObject* Asset) const;
-	bool FillCustomDistanceFieldReplacementMeshFromAsset(UObject* Asset);
-	bool ApplyCustomMaxLumenMeshCardsToAsset(UObject* Asset) const;
-	bool FillCustomMaxLumenMeshCardsFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomBuildReversedIndexBufferToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomBuildReversedIndexBufferFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomGenerateLightmapUVsToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomGenerateLightmapUVsFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomGenerateDistanceFieldAsIfTwoSidedToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomGenerateDistanceFieldAsIfTwoSidedFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomSupportFaceRemapToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomSupportFaceRemapFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomMinLightmapResolutionToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomMinLightmapResolutionFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomSrcLightmapIndexToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomSrcLightmapIndexFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomDstLightmapIndexToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomDstLightmapIndexFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomBuildScale3DToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomBuildScale3DFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomDistanceFieldResolutionScaleToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomDistanceFieldResolutionScaleFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomDistanceFieldReplacementMeshToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomDistanceFieldReplacementMeshFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomMaxLumenMeshCardsToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomMaxLumenMeshCardsFromAsset(UObject* Asset);
 
 #if WITH_ENGINE
 	TSubclassOf<UStaticMesh> AssetClass = nullptr;

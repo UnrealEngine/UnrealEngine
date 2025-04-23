@@ -9,6 +9,8 @@
 
 #include "DNAReader.h"
 
+#define UE_API RIGLOGICMODULE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogDNAToSkelMeshMap, Log, All);
 
 class USkeletalMesh;
@@ -33,7 +35,7 @@ struct FDNABlendShapeTarget
 };
 
 /** An object holding the mappings from DNA to UE indices, needed for updating a character from DNA file */
-class RIGLOGICMODULE_API FDNAToSkelMeshMap
+class FDNAToSkelMeshMap
 {
 public:
 
@@ -43,16 +45,16 @@ public:
 	/** Creates vertex map between source DNA and target SkelMesh, and stores DNAReader
 	  * Enough for updating neutral meshes, but not for updating joints and morphtargets; call the next method for that
 	  * TODO: When ImportedModel is added to runtime, WITH_EDITORONLY_DATA should be removed**/
-	void InitBaseMesh(IDNAReader* InSourceDNAReader, USkeletalMesh* InTargetSkeletalMesh);
+	UE_API void InitBaseMesh(IDNAReader* InSourceDNAReader, USkeletalMesh* InTargetSkeletalMesh);
 	/** Creates map for updating joints; needs to be called before playing animation on the rig **/
-	void MapJoints(IDNAReader* InDNAReader);
+	UE_API void MapJoints(IDNAReader* InDNAReader);
 	/** Creates map for updating morph targets; needs to be called before playing animation on the rig **/
-	void MapMorphTargets(IDNAReader* InDNAReader);
+	UE_API void MapMorphTargets(IDNAReader* InDNAReader);
 #endif //WITH_EDITORONLY_DATA
 	/** Creates mappings between source DNA stored in DNAAsset AssetUserData attached to SkeletalMesh;
 		Uses FSkeletalMeshDNAReader to be able to read geometry which, in this case, is NOT present in the DNAAsset **/
-	bool InitFromDNAAsset(USkeletalMesh* InSkelMesh);
-	void InitVertexMap(IDNAReader* InDNAReader);
+	UE_API bool InitFromDNAAsset(USkeletalMesh* InSkelMesh);
+	UE_API void InitVertexMap(IDNAReader* InDNAReader);
 
 
 	int32 GetUEBoneIndex(int32 InRLJointIndex)
@@ -81,3 +83,5 @@ private:
 	TArray<uint16> DNASkinnedJointIndices;
 
 };
+
+#undef UE_API

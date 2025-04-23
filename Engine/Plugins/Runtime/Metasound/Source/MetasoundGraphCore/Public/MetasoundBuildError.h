@@ -8,6 +8,8 @@
 #include "MetasoundNodeInterface.h"
 #include "MetasoundOperatorInterface.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	/** FBuildErrorBase
@@ -15,49 +17,49 @@ namespace Metasound
 	 * A general build error which contains a error type and human readable 
 	 * error description.
 	 */
-	class METASOUNDGRAPHCORE_API FBuildErrorBase : public IOperatorBuildError
+	class FBuildErrorBase : public IOperatorBuildError
 	{
 		public:
 
-			FBuildErrorBase(const FName& InErrorType, const FText& InErrorDescription);
+			UE_API FBuildErrorBase(const FName& InErrorType, const FText& InErrorDescription);
 
 			virtual ~FBuildErrorBase() = default;
 
 			/** Returns the type of error. */
-			virtual const FName& GetErrorType() const override;
+			UE_API virtual const FName& GetErrorType() const override;
 
 			/** Returns a human readable error description. */
-			virtual const FText& GetErrorDescription() const override;
+			UE_API virtual const FText& GetErrorDescription() const override;
 
 			/** Returns an array of destinations associated with the error. */
-			virtual const TArray<FInputDataDestination>& GetInputDataDestinations() const override;
+			UE_API virtual const TArray<FInputDataDestination>& GetInputDataDestinations() const override;
 			
 			/** Returns an array of sources associated with the error. */
-			virtual const TArray<FOutputDataSource>& GetOutputDataSources() const override;
+			UE_API virtual const TArray<FOutputDataSource>& GetOutputDataSources() const override;
 
 			/** Returns an array of edges associated with the error. */
-			virtual const TArray<FDataEdge>& GetDataEdges() const override;
+			UE_API virtual const TArray<FDataEdge>& GetDataEdges() const override;
 
 			/** Returns an array of Nodes associated with the error. */
-			virtual const TArray<const INode*>& GetNodes() const override;
+			UE_API virtual const TArray<const INode*>& GetNodes() const override;
 
 
 		protected:
 			// Add input destinations to be associated with error.
-			void AddInputDataDestination(const FInputDataDestination& InInputDataDestination);
-			void AddInputDataDestinations(TArrayView<const FInputDataDestination> InInputDataDestinations);
+			UE_API void AddInputDataDestination(const FInputDataDestination& InInputDataDestination);
+			UE_API void AddInputDataDestinations(TArrayView<const FInputDataDestination> InInputDataDestinations);
 
 			// Add input destinations to be associated with error.
-			void AddOutputDataSource(const FOutputDataSource& InOutputDataSource);
-			void AddOutputDataSources(TArrayView<const FOutputDataSource> InOutputDataSources);
+			UE_API void AddOutputDataSource(const FOutputDataSource& InOutputDataSource);
+			UE_API void AddOutputDataSources(TArrayView<const FOutputDataSource> InOutputDataSources);
 
 			// Add edges to be associated with error.
-			void AddDataEdge(const FDataEdge& InEdge);
-			void AddDataEdges(TArrayView<const FDataEdge> InEdges);
+			UE_API void AddDataEdge(const FDataEdge& InEdge);
+			UE_API void AddDataEdges(TArrayView<const FDataEdge> InEdges);
 
 			// Add nodes to be associated with error.
-			void AddNode(const INode& InNode);
-			void AddNodes(TArrayView<INode const* const> InNodes);
+			UE_API void AddNode(const INode& InNode);
+			UE_API void AddNodes(TArrayView<INode const* const> InNodes);
 
 		private:
 
@@ -75,19 +77,19 @@ namespace Metasound
 	 * Caused by FDataEdges, FInputDataDestinations or FOutputDataSources 
 	 * pointing to null nodes.
 	 */
-	class METASOUNDGRAPHCORE_API FDanglingVertexError : public FBuildErrorBase
+	class FDanglingVertexError : public FBuildErrorBase
 	{
 		public:
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 
-			FDanglingVertexError(const FInputDataDestination& InDest);
-			FDanglingVertexError(const FOutputDataSource& InSource);
-			FDanglingVertexError(const FDataEdge& InEdge);
+			UE_API FDanglingVertexError(const FInputDataDestination& InDest);
+			UE_API FDanglingVertexError(const FOutputDataSource& InSource);
+			UE_API FDanglingVertexError(const FDataEdge& InEdge);
 
 			virtual ~FDanglingVertexError() = default;
 		protected:
 
-			FDanglingVertexError();
+			UE_API FDanglingVertexError();
 
 		private:
 	};
@@ -96,13 +98,13 @@ namespace Metasound
 	 *
 	 * Caused by a referenced FDataVertex which does not exist on a node.
 	 */
-	class METASOUNDGRAPHCORE_API FMissingVertexError : public FBuildErrorBase
+	class FMissingVertexError : public FBuildErrorBase
 	{
 		public:
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 
-			FMissingVertexError(const FInputDataDestination& InDestination);
-			FMissingVertexError(const FOutputDataSource& InSource);
+			UE_API FMissingVertexError(const FInputDataDestination& InDestination);
+			UE_API FMissingVertexError(const FOutputDataSource& InSource);
 
 			virtual ~FMissingVertexError() = default;
 
@@ -114,12 +116,12 @@ namespace Metasound
 	 *
 	 * Caused by multiple FDataEdges pointing same FInputDataDestination
 	 */
-	class METASOUNDGRAPHCORE_API FDuplicateInputError : public FBuildErrorBase
+	class FDuplicateInputError : public FBuildErrorBase
 	{
 		public:
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 
-			FDuplicateInputError(const TArrayView<FDataEdge> InEdges);
+			UE_API FDuplicateInputError(const TArrayView<FDataEdge> InEdges);
 
 			virtual ~FDuplicateInputError() = default;
 
@@ -130,12 +132,12 @@ namespace Metasound
 	 *
 	 * Caused by circular paths in graph.
 	 */
-	class METASOUNDGRAPHCORE_API FGraphCycleError : public FBuildErrorBase
+	class FGraphCycleError : public FBuildErrorBase
 	{
 		public:
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 
-			FGraphCycleError(TArrayView<INode const* const> InNodes, const TArray<FDataEdge>& InEdges);
+			UE_API FGraphCycleError(TArrayView<INode const* const> InNodes, const TArray<FDataEdge>& InEdges);
 
 			virtual ~FGraphCycleError() = default;
 
@@ -147,12 +149,12 @@ namespace Metasound
 	 * Caused by nodes which are in the graph but unreachable from the graph's
 	 * inputs and/or outputs.
 	 */
-	class METASOUNDGRAPHCORE_API FNodePrunedError : public FBuildErrorBase
+	class FNodePrunedError : public FBuildErrorBase
 	{
 		public:
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 
-			FNodePrunedError(const INode* InNode);
+			UE_API FNodePrunedError(const INode* InNode);
 
 			virtual ~FNodePrunedError() = default;
 
@@ -163,17 +165,17 @@ namespace Metasound
 	 *
 	 * Caused by internal state or logic errors. 
 	 */
-	class METASOUNDGRAPHCORE_API FInternalError : public FBuildErrorBase
+	class FInternalError : public FBuildErrorBase
 	{
 		public:
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 
-			FInternalError(const FString& InFileName, int32 InLineNumber);
+			UE_API FInternalError(const FString& InFileName, int32 InLineNumber);
 
 			virtual ~FInternalError() = default;
 
-			const FString& GetFileName() const;
-			int32 GetLineNumber() const;
+			UE_API const FString& GetFileName() const;
+			UE_API int32 GetLineNumber() const;
 
 		private:
 			FString FileName;
@@ -185,13 +187,13 @@ namespace Metasound
 	 * Caused by IOperators not exposing expected IDataReferences in their input
 	 * FDataReferenceCollection
 	 */
-	class METASOUNDGRAPHCORE_API FMissingInputDataReferenceError : public FBuildErrorBase
+	class FMissingInputDataReferenceError : public FBuildErrorBase
 	{
 		public:
 
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 			
-			FMissingInputDataReferenceError(const FInputDataDestination& InInputDataDestination);
+			UE_API FMissingInputDataReferenceError(const FInputDataDestination& InInputDataDestination);
 
 			virtual ~FMissingInputDataReferenceError() = default;
 	};
@@ -201,13 +203,13 @@ namespace Metasound
 	 * Caused by IOperators not exposing expected IDataReferences in their output
 	 * FDataReferenceCollection
 	 */
-	class METASOUNDGRAPHCORE_API FMissingOutputDataReferenceError : public FBuildErrorBase
+	class FMissingOutputDataReferenceError : public FBuildErrorBase
 	{
 		public:
 
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 			
-			FMissingOutputDataReferenceError(const FOutputDataSource& InOutputDataSource);
+			UE_API FMissingOutputDataReferenceError(const FOutputDataSource& InOutputDataSource);
 
 			virtual ~FMissingOutputDataReferenceError() = default;
 
@@ -218,13 +220,13 @@ namespace Metasound
 	 * Caused when edges describe a connection between vertices with different
 	 * data types.
 	 */
-	class METASOUNDGRAPHCORE_API FInvalidConnectionDataTypeError  : public FBuildErrorBase
+	class FInvalidConnectionDataTypeError  : public FBuildErrorBase
 	{
 		public:
 
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 
-			FInvalidConnectionDataTypeError(const FDataEdge& InEdge);
+			UE_API FInvalidConnectionDataTypeError(const FDataEdge& InEdge);
 
 			virtual ~FInvalidConnectionDataTypeError() = default;
 	};
@@ -233,14 +235,16 @@ namespace Metasound
 	 *
 	 * Caused by Inputs that are set to enable transmission fail to create a receiver.
 	 */
-	class METASOUNDGRAPHCORE_API FInputReceiverInitializationError : public FBuildErrorBase
+	class FInputReceiverInitializationError : public FBuildErrorBase
 	{
 		public:
 
-			static const FName ErrorType;
+			static UE_API const FName ErrorType;
 			
-			FInputReceiverInitializationError(const INode& InInputNode, const FName& InVertexKey, const FName& InDataType);
+			UE_API FInputReceiverInitializationError(const INode& InInputNode, const FName& InVertexKey, const FName& InDataType);
 
 			virtual ~FInputReceiverInitializationError() = default;
 	};
 } // namespace Metasound
+
+#undef UE_API

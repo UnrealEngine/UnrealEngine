@@ -6,7 +6,7 @@
 
 namespace UE::Interchange
 {
-	struct INTERCHANGEIMPORT_API FImportLightProfile : public FImportImage
+	struct FImportLightProfile : public FImportImage
 	{
 		float Brightness = 0.0f;
 

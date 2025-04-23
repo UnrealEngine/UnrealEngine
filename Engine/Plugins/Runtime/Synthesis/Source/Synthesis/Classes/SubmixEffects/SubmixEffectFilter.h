@@ -6,6 +6,8 @@
 #include "Sound/SoundEffectSubmix.h"
 #include "SubmixEffectFilter.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 UENUM(BlueprintType)
 enum class ESubmixFilterType : uint8
 {
@@ -31,7 +33,7 @@ enum class ESubmixFilterAlgorithm : uint8
 // ========================================================================
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSubmixEffectFilterSettings
+struct FSubmixEffectFilterSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -52,42 +54,42 @@ struct SYNTHESIS_API FSubmixEffectFilterSettings
 	float FilterQ = 2.0f;
 };
 
-class SYNTHESIS_API FSubmixEffectFilter : public FSoundEffectSubmix
+class FSubmixEffectFilter : public FSoundEffectSubmix
 {
 public:
-	FSubmixEffectFilter();
+	UE_API FSubmixEffectFilter();
 	virtual ~FSubmixEffectFilter() = default;
 
 	//~ Begin FSoundEffectSubmix
-	virtual void Init(const FSoundEffectSubmixInitData& InData) override;
-	virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
+	UE_API virtual void Init(const FSoundEffectSubmixInitData& InData) override;
+	UE_API virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
 	//~ End FSoundEffectSubmix
 
 	//~ Begin FSoundEffectBase
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 	//~End FSoundEffectBase
 
 	// Sets the filter type
-	void SetFilterType(ESubmixFilterType InType);
+	UE_API void SetFilterType(ESubmixFilterType InType);
 
 	// Sets the filter algorithm
-	void SetFilterAlgorithm(ESubmixFilterAlgorithm InAlgorithm);
+	UE_API void SetFilterAlgorithm(ESubmixFilterAlgorithm InAlgorithm);
 
 	// Sets the base filter cutoff frequency
-	void SetFilterCutoffFrequency(float InFrequency);
+	UE_API void SetFilterCutoffFrequency(float InFrequency);
 
 	// Sets the mod filter cutoff frequency
-	void SetFilterCutoffFrequencyMod(float InFrequency);
+	UE_API void SetFilterCutoffFrequencyMod(float InFrequency);
 
 	// Sets the filter Q
-	void SetFilterQ(float InQ);
+	UE_API void SetFilterQ(float InQ);
 
 	// Sets the filter Q
-	void SetFilterQMod(float InQ);
+	UE_API void SetFilterQMod(float InQ);
 
 private:
 
-	void InitFilter();
+	UE_API void InitFilter();
 
 	// Sample rate of the submix effect
 	float SampleRate;
@@ -118,8 +120,8 @@ private:
 // Class which processes audio streams and uses parameters defined in the preset class.
 // ========================================================================
 
-UCLASS()
-class SYNTHESIS_API USubmixEffectFilterPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI)
+class USubmixEffectFilterPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
@@ -128,34 +130,36 @@ public:
 
 	// Set all filter effect settings
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Filter")
-	void SetSettings(const FSubmixEffectFilterSettings& InSettings);
+	UE_API void SetSettings(const FSubmixEffectFilterSettings& InSettings);
 
 	// Sets the filter type
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Filter")
-	void SetFilterType(ESubmixFilterType InType);
+	UE_API void SetFilterType(ESubmixFilterType InType);
 
 	// Sets the filter algorithm
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Filter")
-	void SetFilterAlgorithm(ESubmixFilterAlgorithm InAlgorithm);
+	UE_API void SetFilterAlgorithm(ESubmixFilterAlgorithm InAlgorithm);
 
 	// Sets the base filter cutoff frequency
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Filter")
-	void SetFilterCutoffFrequency(float InFrequency);
+	UE_API void SetFilterCutoffFrequency(float InFrequency);
 
 	// Sets the mod filter cutoff frequency
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Filter")
-	void SetFilterCutoffFrequencyMod(float InFrequency);
+	UE_API void SetFilterCutoffFrequencyMod(float InFrequency);
 
 	// Sets the filter Q
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Filter")
-	void SetFilterQ(float InQ);
+	UE_API void SetFilterQ(float InQ);
 
 	// Sets the filter Q
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Filter")
-	void SetFilterQMod(float InQ);
+	UE_API void SetFilterQMod(float InQ);
 
 public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSubmixEffectFilterSettings Settings;
 };
+
+#undef UE_API

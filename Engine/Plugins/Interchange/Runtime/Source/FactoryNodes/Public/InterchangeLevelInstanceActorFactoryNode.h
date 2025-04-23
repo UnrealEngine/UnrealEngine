@@ -9,20 +9,24 @@
 
 #include "InterchangeLevelInstanceActorFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeLevelInstanceActorFactoryNode : public UInterchangeActorFactoryNode
+#define UE_API INTERCHANGEFACTORYNODES_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeLevelInstanceActorFactoryNode : public UInterchangeActorFactoryNode
 {
 	GENERATED_BODY()
 public:
 
 	/** Get the Level this Level instance actor refer to. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelInstanceActor")
-	bool GetCustomLevelReference(FString& AttributeValue) const;
+	UE_API bool GetCustomLevelReference(FString& AttributeValue) const;
 	/** Set the Level this Level instance actor refer to. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelInstanceActor")
-	bool SetCustomLevelReference(const FString& AttributeValue);
+	UE_API bool SetCustomLevelReference(const FString& AttributeValue);
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomParentLevelKey = UE::Interchange::FAttributeKey(TEXT("ParentLevel"));
 	const UE::Interchange::FAttributeKey Macro_CustomLevelReferenceKey = UE::Interchange::FAttributeKey(TEXT("LevelReference"));
 };
+
+#undef UE_API

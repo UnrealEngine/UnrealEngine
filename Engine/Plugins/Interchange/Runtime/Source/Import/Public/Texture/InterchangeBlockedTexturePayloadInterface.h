@@ -13,8 +13,8 @@
 class UInterchangeSourceData;
 class FString;
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeBlockedTexturePayloadInterface : public UInterface
+UINTERFACE(MinimalAPI)
+class UInterchangeBlockedTexturePayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -22,7 +22,7 @@ class INTERCHANGEIMPORT_API UInterchangeBlockedTexturePayloadInterface : public 
 /**
  * Blocked Texture payload interface (Also know as UDIM(s)). Derive from it if your payload can import blocked/UDIMs texture
  */
-class INTERCHANGEIMPORT_API IInterchangeBlockedTexturePayloadInterface
+class IInterchangeBlockedTexturePayloadInterface
 {
 	GENERATED_BODY()
 public:

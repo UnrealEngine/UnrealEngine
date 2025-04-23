@@ -6,16 +6,18 @@
 
 #include "DatasmithSceneActor.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 class UFactory;
 
-UCLASS()
-class DATASMITHCONTENT_API ADatasmithSceneActor : public AActor
+UCLASS(MinimalAPI)
+class ADatasmithSceneActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
 
-	ADatasmithSceneActor();
+	UE_API ADatasmithSceneActor();
 
 	UPROPERTY(VisibleAnywhere, Category="Datasmith")
 	TObjectPtr<class UDatasmithScene> Scene;
@@ -25,7 +27,7 @@ public:
 	TMap< FName, TSoftObjectPtr< AActor > > RelatedActors;
 
 	// Clean up delegates before destruction 
-	void BeginDestroy() override;
+	UE_API void BeginDestroy() override;
 
 private:
 #if WITH_EDITOR
@@ -33,7 +35,7 @@ private:
 	void EnsureDatasmithIdsForRelatedActors();
 
 	// Backward compatibility fix will happen on PostLoad.
-	void PostLoad() override;
+	UE_API void PostLoad() override;
 
 	// We need this to monitor when a sub-level is loaded
 	void OnMapChange(uint32 MapChangeFlags);
@@ -50,3 +52,5 @@ private:
 	FDelegateHandle OnActorDeletedDelegateHandle;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

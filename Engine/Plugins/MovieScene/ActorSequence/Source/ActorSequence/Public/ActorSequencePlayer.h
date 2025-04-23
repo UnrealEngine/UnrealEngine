@@ -7,11 +7,13 @@
 #include "MovieSceneSequencePlayer.h"
 #include "ActorSequencePlayer.generated.h"
 
+#define UE_API ACTORSEQUENCE_API
+
 /**
  * UActorSequencePlayer is used to actually "play" an actor sequence asset at runtime.
  */
-UCLASS(BlueprintType)
-class ACTORSEQUENCE_API UActorSequencePlayer
+UCLASS(MinimalAPI, BlueprintType)
+class UActorSequencePlayer
 	: public UMovieSceneSequencePlayer
 {
 public:
@@ -20,7 +22,8 @@ public:
 protected:
 
 	//~ IMovieScenePlayer interface
-	virtual UObject* GetPlaybackContext() const override;
-	virtual TArray<UObject*> GetEventContexts() const override;
+	UE_API virtual UObject* GetPlaybackContext() const override;
+	UE_API virtual TArray<UObject*> GetEventContexts() const override;
 };
 
+#undef UE_API

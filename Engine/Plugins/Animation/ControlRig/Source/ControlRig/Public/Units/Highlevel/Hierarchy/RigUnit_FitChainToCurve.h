@@ -6,6 +6,8 @@
 #include "Math/ControlRigMathLibrary.h"
 #include "RigUnit_FitChainToCurve.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 UENUM()
 enum class EControlRigCurveAlignment : uint8
 {
@@ -14,7 +16,7 @@ enum class EControlRigCurveAlignment : uint8
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_FitChainToCurve_Rotation
+struct FRigUnit_FitChainToCurve_Rotation
 {
 	GENERATED_BODY()
 
@@ -38,7 +40,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurve_Rotation
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_FitChainToCurve_DebugSettings
+struct FRigUnit_FitChainToCurve_DebugSettings
 {
 	GENERATED_BODY()
 
@@ -83,7 +85,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurve_DebugSettings
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_FitChainToCurve_WorkData
+struct FRigUnit_FitChainToCurve_WorkData
 {
 	GENERATED_BODY()
 
@@ -128,7 +130,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurve_WorkData
  * Additionally provides rotational control matching the features of the Distribute Rotation node.
  */
 USTRUCT(meta=(DisplayName="Fit Chain on Curve", Category="Hierarchy", Keywords="Fit,Resample,Bezier", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_FitChainToCurve : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FitChainToCurve : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -150,7 +152,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurve : public FRigUnit_HighlevelBaseMu
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the first bone to align
@@ -247,7 +249,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurve : public FRigUnit_HighlevelBaseMu
 	FRigUnit_FitChainToCurve_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -255,7 +257,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurve : public FRigUnit_HighlevelBaseMu
  * Additionally provides rotational control matching the features of the Distribute Rotation node.
  */
 USTRUCT(meta=(DisplayName="Fit Chain on Curve", Category="Hierarchy", Keywords="Fit,Resample,Bezier", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_FitChainToCurvePerItem : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FitChainToCurvePerItem : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -276,7 +278,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurvePerItem : public FRigUnit_Highleve
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The items to align
@@ -367,7 +369,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurvePerItem : public FRigUnit_Highleve
 	FRigUnit_FitChainToCurve_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -375,7 +377,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurvePerItem : public FRigUnit_Highleve
  * Additionally provides rotational control matching the features of the Distribute Rotation node.
  */
 USTRUCT(meta=(DisplayName="Fit Chain on Curve", Category="Hierarchy", Keywords="Fit,Resample,Bezier", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_FitChainToCurveItemArray : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FitChainToCurveItemArray : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -396,7 +398,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurveItemArray : public FRigUnit_Highle
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The items to align
@@ -487,5 +489,7 @@ struct CONTROLRIG_API FRigUnit_FitChainToCurveItemArray : public FRigUnit_Highle
 	FRigUnit_FitChainToCurve_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

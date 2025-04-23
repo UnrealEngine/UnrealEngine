@@ -19,6 +19,8 @@
 #include "Containers/SpscQueue.h"
 #include "Sound/SoundGenerator.h"
 
+#define UE_API METASOUNDGENERATOR_API
+
 #ifndef ENABLE_METASOUND_GENERATOR_RENDER_TIMING
 #define ENABLE_METASOUND_GENERATOR_RENDER_TIMING WITH_EDITOR
 #endif // ifndef ENABLE_METASOUND_GENERATOR_RENDER_TIMING
@@ -81,16 +83,16 @@ namespace Metasound
 	}
 
 	/** ID for looking up a operator in the operator pool */
-	struct METASOUNDGENERATOR_API FOperatorPoolEntryID final
+	struct FOperatorPoolEntryID final
 	{
 		/** Construct an ID
 		 *
 		 * InOperatorID - ID of the operator.
 		 * InSettings - Operator settings used to create the operator.
 		 */
-		FOperatorPoolEntryID(FGuid InOperatorID, FOperatorSettings InSettings);
+		UE_API FOperatorPoolEntryID(FGuid InOperatorID, FOperatorSettings InSettings);
 
-		FString ToString() const;
+		UE_API FString ToString() const;
 
 		METASOUNDGENERATOR_API friend bool operator<(const FOperatorPoolEntryID& InLHS, const FOperatorPoolEntryID& InRHS);
 		METASOUNDGENERATOR_API friend bool operator==(const FOperatorPoolEntryID& InLHS, const FOperatorPoolEntryID& InRHS);
@@ -105,7 +107,7 @@ namespace Metasound
 	};
 
 	// Struct needed for building the metasound graph
-	struct METASOUNDGENERATOR_API FMetasoundGeneratorInitParams
+	struct FMetasoundGeneratorInitParams
 	{
 		FOperatorSettings OperatorSettings;
 		FOperatorBuilderSettings BuilderSettings;
@@ -120,7 +122,7 @@ namespace Metasound
 		FName ClassName;
 		FName AssetPath;
 
-		static void Reset(FMetasoundGeneratorInitParams& InParams);
+		static UE_API void Reset(FMetasoundGeneratorInitParams& InParams);
 	};
 
 	enum class EVertexInterfaceChangeType : uint8
@@ -130,7 +132,7 @@ namespace Metasound
 		Removed
 	};
 
-	struct METASOUNDGENERATOR_API FVertexInterfaceChange
+	struct FVertexInterfaceChange
 	{
 		FVertexName VertexName;
 		EMetasoundFrontendClassType VertexType; // Input or Output
@@ -139,7 +141,7 @@ namespace Metasound
 
 	DECLARE_TS_MULTICAST_DELEGATE(FOnSetGraph);
 
-	class METASOUNDGENERATOR_API FMetasoundGenerator : public ISoundGenerator
+	class FMetasoundGenerator : public ISoundGenerator
 	{
 	public:
 		using FOperatorUniquePtr = TUniquePtr<Metasound::IOperator>;
@@ -154,9 +156,9 @@ namespace Metasound
 		 * @param InParams - The generator initialization parameters
 		 */
 
-		explicit FMetasoundGenerator(const FOperatorSettings& InOperatorSettings);
+		UE_API explicit FMetasoundGenerator(const FOperatorSettings& InOperatorSettings);
 
-		virtual ~FMetasoundGenerator();
+		UE_API virtual ~FMetasoundGenerator();
 
 		/** Set the value of a graph's input data using the assignment operator.
 		 *
@@ -186,7 +188,7 @@ namespace Metasound
 			}
 		}
 
-		void QueueParameterPack(TSharedPtr<FMetasoundParameterPackStorage> ParameterPack);
+		UE_API void QueueParameterPack(TSharedPtr<FMetasoundParameterPackStorage> ParameterPack);
 
 		/**
 		 * Get a write reference to one of the generator's inputs, if it exists.
@@ -241,26 +243,26 @@ namespace Metasound
 		 *
 		 * @param AnalyzerAddress - Address information for the analyzer
 		 */
-		void AddOutputVertexAnalyzer(const Frontend::FAnalyzerAddress& AnalyzerAddress);
+		UE_API void AddOutputVertexAnalyzer(const Frontend::FAnalyzerAddress& AnalyzerAddress);
 		
 		/**
 		 * Remove a vertex analyzer for a named output
 		 *
 		 * @param AnalyzerAddress - Address information for the analyzer
 		 */
-		void RemoveOutputVertexAnalyzer(const Frontend::FAnalyzerAddress& AnalyzerAddress);
+		UE_API void RemoveOutputVertexAnalyzer(const Frontend::FAnalyzerAddress& AnalyzerAddress);
 		
 		DECLARE_TS_MULTICAST_DELEGATE_FourParams(FOnOutputChanged, FName, FName, FName, TSharedPtr<IOutputStorage>);
 		FOnOutputChanged OnOutputChanged;
 		
 		/** Return the number of audio channels. */
-		int32 GetNumChannels() const;
+		UE_API int32 GetNumChannels() const;
 
 		//~ Begin FSoundGenerator
-		virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
-		virtual int32 GetDesiredNumSamplesToRenderPerCallback() const override;
-		virtual bool IsFinished() const override;
-		virtual float GetRelativeRenderCost() const override;
+		UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+		UE_API virtual int32 GetDesiredNumSamplesToRenderPerCallback() const override;
+		UE_API virtual bool IsFinished() const override;
+		UE_API virtual float GetRelativeRenderCost() const override;
 		//~ End FSoundGenerator
 
 		/** Enables the performance timing of the metasound rendering process. You
@@ -270,14 +272,14 @@ namespace Metasound
 		void EnableRuntimeRenderTiming(bool Enable) { bDoRuntimeRenderTiming = Enable; }
 
 		/** Fraction of a single CPU core used to render audio on a scale of 0.0 to 1.0 */
-		double GetCPUCoreUtilization() const;
+		UE_API double GetCPUCoreUtilization() const;
 
 		// Called when a new graph has been "compiled" and set up as this generator's graph.
 		// Note: We don't allow direct assignment to the FOnSetGraph delegate
 		// because we want to give the Delegate an initial immediate callback if the generator 
 		// already has a graph. 
-		FDelegateHandle AddGraphSetCallback(FOnSetGraph::FDelegate&& Delegate);
-		bool RemoveGraphSetCallback(const FDelegateHandle& Handle);
+		UE_API FDelegateHandle AddGraphSetCallback(FOnSetGraph::FDelegate&& Delegate);
+		UE_API bool RemoveGraphSetCallback(const FDelegateHandle& Handle);
 
 		// Enqueues a command for this generator to execute when its next buffer is
 		// requested by the mixer.  Enqueued commands are executed before OnGenerateAudio,
@@ -289,15 +291,15 @@ namespace Metasound
 
 	protected:
 
-		void InitBase(FMetasoundGeneratorInitParams& InInitParams);
+		UE_API void InitBase(FMetasoundGeneratorInitParams& InInitParams);
 
 
 		/** SetGraph directly sets graph. Callers must ensure that no race conditions exist. */
-		void SetGraph(TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData>&& InData, bool bTriggerGraph);
+		UE_API void SetGraph(TUniquePtr<MetasoundGeneratorPrivate::FMetasoundGeneratorData>&& InData, bool bTriggerGraph);
 
 
-		virtual TUniquePtr<IOperator> ReleaseGraphOperator();
-		FInputVertexInterfaceData ReleaseInputVertexData();
+		UE_API virtual TUniquePtr<IOperator> ReleaseGraphOperator();
+		UE_API FInputVertexInterfaceData ReleaseInputVertexData();
 #if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
 		FConcurrentInstanceCounter InstanceCounter; 
 #endif // if ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
@@ -305,8 +307,8 @@ namespace Metasound
 		/** Release the graph operator and remove any references to data owned by
 		 * the graph operator.
 		 */
-		void ClearGraph();
-		bool UpdateGraphIfPending();
+		UE_API void ClearGraph();
+		UE_API bool UpdateGraphIfPending();
 
 		UE_DEPRECATED(5.5, "Use VertexInterfaceChangesSinceLastBroadcast to determine if changes have occurred.")
 		std::atomic<bool> bVertexInterfaceHasChanged{ false };
@@ -315,7 +317,7 @@ namespace Metasound
 
 		friend class FAsyncMetaSoundBuilderBase;
 
-		void SetPendingGraphBuildFailed();
+		UE_API void SetPendingGraphBuildFailed();
 
 		/** Update the current graph operator with a new graph operator. The number of channels
 		 * of InGraphOutputAudioRef must match the existing number of channels reported by
@@ -324,18 +326,18 @@ namespace Metasound
 		 * @param InData - Metasound data of built graph.
 		 * @param bTriggerGraph - If true, "OnPlay" will be triggered on the new graph.
 		 */
-		void SetPendingGraph(MetasoundGeneratorPrivate::FMetasoundGeneratorData&& InData, bool bTriggerGraph);
+		UE_API void SetPendingGraph(MetasoundGeneratorPrivate::FMetasoundGeneratorData&& InData, bool bTriggerGraph);
 
 		// Fill OutAudio with data in InBuffer, up to maximum number of samples.
 		// Returns the number of samples used.
-		int32 FillWithBuffer(const Audio::FAlignedFloatBuffer& InBuffer, float* OutAudio, int32 MaxNumOutputSamples);
+		UE_API int32 FillWithBuffer(const Audio::FAlignedFloatBuffer& InBuffer, float* OutAudio, int32 MaxNumOutputSamples);
 
 		// Metasound creates deinterleaved audio while sound generator requires interleaved audio.
-		void InterleaveGeneratedAudio();
+		UE_API void InterleaveGeneratedAudio();
 		
-		void ApplyPendingUpdatesToInputs();
+		UE_API void ApplyPendingUpdatesToInputs();
 
-		void HandleRenderTimingEnableDisable();
+		UE_API void HandleRenderTimingEnableDisable();
 
 		bool bIsGraphBuilding;
 		bool bIsFinishTriggered;
@@ -409,23 +411,23 @@ namespace Metasound
 	/** FMetasoundConstGraphGenerator generates audio from a given metasound IOperator
 	 * which produces a multichannel audio output.
 	 */
-	class METASOUNDGENERATOR_API FMetasoundConstGraphGenerator : public FMetasoundGenerator
+	class FMetasoundConstGraphGenerator : public FMetasoundGenerator
 	{
 	public:
 
-		explicit FMetasoundConstGraphGenerator(FMetasoundGeneratorInitParams&& InParams);
+		UE_API explicit FMetasoundConstGraphGenerator(FMetasoundGeneratorInitParams&& InParams);
 
-		explicit FMetasoundConstGraphGenerator(const FOperatorSettings& InOperatorSettings);
+		UE_API explicit FMetasoundConstGraphGenerator(const FOperatorSettings& InOperatorSettings);
 
-		void Init(FMetasoundGeneratorInitParams&& InParams);
+		UE_API void Init(FMetasoundGeneratorInitParams&& InParams);
 
-		virtual ~FMetasoundConstGraphGenerator() override;
+		UE_API virtual ~FMetasoundConstGraphGenerator() override;
 
 	private:
 		friend class FAsyncMetaSoundBuilder;
-		void BuildGraph(FMetasoundGeneratorInitParams&& InInitParams);
-		bool TryUseCachedOperator(FMetasoundGeneratorInitParams& InParams, bool bTriggerGenerator);
-		void ReleaseOperatorToCache();
+		UE_API void BuildGraph(FMetasoundGeneratorInitParams&& InInitParams);
+		UE_API bool TryUseCachedOperator(FMetasoundGeneratorInitParams& InParams, bool bTriggerGenerator);
+		UE_API void ReleaseOperatorToCache();
 
 		TUniquePtr<FMetasoundEnvironment> EnvironmentPtr;
 		TUniquePtr<FAsyncTaskBase> BuilderTask;
@@ -433,16 +435,16 @@ namespace Metasound
 		bool bUseOperatorPool = false;
 	};
 
-	struct METASOUNDGENERATOR_API FMetasoundDynamicGraphGeneratorInitParams : FMetasoundGeneratorInitParams
+	struct FMetasoundDynamicGraphGeneratorInitParams : FMetasoundGeneratorInitParams
 	{
 		TSharedPtr<TSpscQueue<TUniquePtr<DynamicGraph::IDynamicOperatorTransform>>> TransformQueue;
-		static void Reset(FMetasoundDynamicGraphGeneratorInitParams& InParams);
+		static UE_API void Reset(FMetasoundDynamicGraphGeneratorInitParams& InParams);
 	};
 
 	/** FMetasoundDynamicGraphGenerator generates audio from the given a dynamic operator. It also
 	 * reacts to updates to inputs and outputs of the dynamic operator.
 	 */
-	class METASOUNDGENERATOR_API FMetasoundDynamicGraphGenerator : public FMetasoundGenerator
+	class FMetasoundDynamicGraphGenerator : public FMetasoundGenerator
 	{
 	public:
 
@@ -450,21 +452,21 @@ namespace Metasound
 		 *
 		 * @param InParams - The generator initialization parameters
 		 */
-		explicit FMetasoundDynamicGraphGenerator(const FOperatorSettings& InOperatorSettings);
+		UE_API explicit FMetasoundDynamicGraphGenerator(const FOperatorSettings& InOperatorSettings);
 
-		void Init(FMetasoundDynamicGraphGeneratorInitParams&& InParams);
+		UE_API void Init(FMetasoundDynamicGraphGeneratorInitParams&& InParams);
 
-		virtual ~FMetasoundDynamicGraphGenerator();
+		UE_API virtual ~FMetasoundDynamicGraphGenerator();
 
 		// The callbacks are executed when the equivalent change happens on the owned dynamic operator.
-		void OnInputAdded(const FVertexName& InVertexName, const FInputVertexInterfaceData& InInputData);
-		void OnInputRemoved(const FVertexName& InVertexName, const FInputVertexInterfaceData& InInputData);
-		void OnOutputAdded(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InOutputData);
-		void OnOutputUpdated(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InOutputData);
-		void OnOutputRemoved(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InOutputData);
+		UE_API void OnInputAdded(const FVertexName& InVertexName, const FInputVertexInterfaceData& InInputData);
+		UE_API void OnInputRemoved(const FVertexName& InVertexName, const FInputVertexInterfaceData& InInputData);
+		UE_API void OnOutputAdded(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InOutputData);
+		UE_API void OnOutputUpdated(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InOutputData);
+		UE_API void OnOutputRemoved(const FVertexName& InVertexName, const FOutputVertexInterfaceData& InOutputData);
 
 	protected:
-		virtual TUniquePtr<IOperator> ReleaseGraphOperator() override;
+		UE_API virtual TUniquePtr<IOperator> ReleaseGraphOperator() override;
 
 	private:
 		void BuildGraph(FMetasoundDynamicGraphGeneratorInitParams&& InParams);
@@ -474,3 +476,5 @@ namespace Metasound
 		TUniquePtr<FAsyncTaskBase> BuilderTask;
 	};
 }
+
+#undef UE_API

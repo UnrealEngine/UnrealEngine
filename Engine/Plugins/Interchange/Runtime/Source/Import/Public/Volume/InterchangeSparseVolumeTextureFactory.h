@@ -13,6 +13,8 @@
 
 #include "InterchangeSparseVolumeTextureFactory.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class UInterchangeSparseVolumeTextureFactoryNode;
 class USparseVolumeTexture;
 namespace UE::Interchange
@@ -27,31 +29,31 @@ struct FVolumePayload
 	TOptional<UE::Interchange::FVolumePayloadData> PayloadData;
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeSparseVolumeTextureFactory : public UInterchangeFactoryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSparseVolumeTextureFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 
 public:
 	// Begin UInterchangeFactoryBase interface
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override
 	{
 		return EInterchangeFactoryAssetType::Textures;
 	}
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
-	virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
-	virtual FImportAssetResult EndImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
-	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
-	virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
-	virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const override;
-	virtual void BackupSourceData(const UObject* Object) const override;
-	virtual void ReinstateSourceData(const UObject* Object) const override;
-	virtual void ClearBackupSourceData(const UObject* Object) const override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual FImportAssetResult EndImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
+	UE_API virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const override;
+	UE_API virtual void BackupSourceData(const UObject* Object) const override;
+	UE_API virtual void ReinstateSourceData(const UObject* Object) const override;
+	UE_API virtual void ClearBackupSourceData(const UObject* Object) const override;
 	// End UInterchangeFactoryBase interface
 
 private:
-	bool HasValidPayloads() const;
+	UE_API bool HasValidPayloads() const;
 
 private:
 #if WITH_EDITORONLY_DATA
@@ -67,3 +69,5 @@ private:
 	// some other asset type, like reimporting a material and finding an existing SVT that it wants to use)
 	bool bSkipImport = false;
 };
+
+#undef UE_API

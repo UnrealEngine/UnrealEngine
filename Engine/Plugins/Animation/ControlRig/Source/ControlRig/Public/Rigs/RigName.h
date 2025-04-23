@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 
-struct CONTROLRIG_API FRigName
+#define UE_API CONTROLRIG_API
+
+struct FRigName
 {
 public:
 	FRigName()
@@ -177,6 +179,8 @@ private:
 	mutable TOptional<FName> Name;
 	mutable TOptional<FString> NameString;
 
-	static const FString EmptyString;
-	static const FName EmptyName;
+	static UE_API const FString EmptyString;
+	static UE_API const FName EmptyName;
 };
+
+#undef UE_API

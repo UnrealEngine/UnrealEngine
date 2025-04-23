@@ -233,5 +233,5 @@ private:
 	*  @param GeometryCollectionInOut : GeometryCollection to append to
 	*  @return true if the source was added successfully ( valid object )
 	*/
-	static GEOMETRYCOLLECTIONENGINE_API bool AppendGeometryCollectionSourceNoMaterial(const FGeometryCollectionSource& GeometryCollectionSource, FGeometryCollection& GeometryCollectionInOut, int32 StartMaterialIndex, bool ReindexMaterials = true);
+	static bool AppendGeometryCollectionSourceNoMaterial(const FGeometryCollectionSource& GeometryCollectionSource, FGeometryCollection& GeometryCollectionInOut, int32 StartMaterialIndex, bool ReindexMaterials = true);
 };

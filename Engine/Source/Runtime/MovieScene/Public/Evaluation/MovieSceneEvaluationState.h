@@ -23,6 +23,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MOVIESCENE_API
+
 class IMovieScenePlayer;
 class UMovieSceneSequence;
 class UObject;
@@ -71,11 +73,11 @@ namespace UE::MovieScene
 	/**
 	 * A re-usable implementation of IStaticBindingOverridesPlaybackCapability.
 	 */
-	struct MOVIESCENE_API FStaticBindingOverrides : public IStaticBindingOverridesPlaybackCapability
+	struct FStaticBindingOverrides : public IStaticBindingOverridesPlaybackCapability
 	{
-		virtual FMovieSceneEvaluationOperand* GetBindingOverride(const FMovieSceneEvaluationOperand& InOperand) override;
-		virtual void AddBindingOverride(const FMovieSceneEvaluationOperand& InOperand, const FMovieSceneEvaluationOperand& InOverrideOperand) override;
-		virtual void RemoveBindingOverride(const FMovieSceneEvaluationOperand& InOperand) override;
+		UE_API virtual FMovieSceneEvaluationOperand* GetBindingOverride(const FMovieSceneEvaluationOperand& InOperand) override;
+		UE_API virtual void AddBindingOverride(const FMovieSceneEvaluationOperand& InOperand, const FMovieSceneEvaluationOperand& InOverrideOperand) override;
+		UE_API virtual void RemoveBindingOverride(const FMovieSceneEvaluationOperand& InOperand) override;
 
 	private:
 		TMap<FMovieSceneEvaluationOperand, FMovieSceneEvaluationOperand> BindingOverrides;
@@ -519,3 +521,5 @@ private:
 	/** Current serial number of this collection of caches */
 	uint32 SerialNumber = 0;
 };
+
+#undef UE_API

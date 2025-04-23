@@ -9,7 +9,7 @@ namespace Metasound
 {
 	namespace Frontend
 	{
-		class METASOUNDFRONTEND_API IVertexAnalyzerFactory
+		class IVertexAnalyzerFactory
 		{
 		public:
 			virtual ~IVertexAnalyzerFactory() = default;

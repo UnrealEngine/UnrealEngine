@@ -10,7 +10,7 @@
 /**
  * Holds info on a camera which we can use for mipmap calculations.
  */
-struct IMGMEDIA_API FImgMediaViewInfo
+struct FImgMediaViewInfo
 {
 	/** Position of camera. */
 	FVector Location;
@@ -44,7 +44,7 @@ public:
 	 *
 	 * @return Array of info on each camera.
 	 */
-	IMGMEDIA_API const TArray<FImgMediaViewInfo>& GetViewInfos() const { return CachedViewInfos; };
+	const TArray<FImgMediaViewInfo>& GetViewInfos() const { return CachedViewInfos; };
 
 	/**
 	 * Get the cached camera information array at display resolution for compositing, updated on the game thread by BeginRenderViewFamily.
@@ -52,7 +52,7 @@ public:
 	 *
 	 * @return Array of info on each camera, at display resolution.
 	 */
-	IMGMEDIA_API const TArray<FImgMediaViewInfo>& GetDisplayResolutionViewInfos() const { return DisplayResolutionCachedViewInfos; };
+	const TArray<FImgMediaViewInfo>& GetDisplayResolutionViewInfos() const { return DisplayResolutionCachedViewInfos; };
 
 	void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 	int32 GetPriority() const override;

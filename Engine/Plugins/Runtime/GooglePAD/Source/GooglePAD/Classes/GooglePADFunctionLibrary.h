@@ -167,85 +167,85 @@ enum class EGooglePADConfirmationDialogStatus : uint8
 	AssetPack_CONFIRMATION_DIALOG_CANCELED,
 };
 
-UCLASS()
-class GOOGLEPAD_API UGooglePADFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UGooglePADFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	/** Request information about a set of asset packs */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Request Info"), Category = "GooglePAD")
-	static EGooglePADErrorCode RequestInfo(const TArray<FString> AssetPacks);
+	static GOOGLEPAD_API EGooglePADErrorCode RequestInfo(const TArray<FString> AssetPacks);
 
 	/** Request download of a set of asset packs */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Request Download"), Category = "GooglePAD")
-	static EGooglePADErrorCode RequestDownload(const TArray<FString> AssetPacks);
+	static GOOGLEPAD_API EGooglePADErrorCode RequestDownload(const TArray<FString> AssetPacks);
 
 	/** Cancel download of a set of asset packs */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Cancel Download"), Category = "GooglePAD")
-	static EGooglePADErrorCode CancelDownload(const TArray<FString> AssetPacks);
+	static GOOGLEPAD_API EGooglePADErrorCode CancelDownload(const TArray<FString> AssetPacks);
 
 	/** Get download state handle of an asset pack (release when done) */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Download State"), Category = "GooglePAD")
-	static EGooglePADErrorCode GetDownloadState(const FString& Name, int32& State);
+	static GOOGLEPAD_API EGooglePADErrorCode GetDownloadState(const FString& Name, int32& State);
 
 	/** Release download state resources */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Release Download State"), Category = "GooglePAD")
-	static void ReleaseDownloadState(const int32 State);
+	static GOOGLEPAD_API void ReleaseDownloadState(const int32 State);
 
 	/** Get download status from a download state */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Download Status"), Category = "GooglePAD")
-	static EGooglePADDownloadStatus GetDownloadStatus(const int32 State);
+	static GOOGLEPAD_API EGooglePADDownloadStatus GetDownloadStatus(const int32 State);
 
 	/** Get the number of bytes downloaded from a download state */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Bytes Downloaded"), Category = "GooglePAD")
-	static int32 GetBytesDownloaded(const int32 State);
+	static GOOGLEPAD_API int32 GetBytesDownloaded(const int32 State);
 
 	/** Get the total number of bytes to download from a download state */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Total Bytes To Download"), Category = "GooglePAD")
-	static int32 GetTotalBytesToDownload(const int32 State);
+	static GOOGLEPAD_API int32 GetTotalBytesToDownload(const int32 State);
 
 	/** Request removal of an asset pack */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Request Removal"), Category = "GooglePAD")
-	static EGooglePADErrorCode RequestRemoval(const FString& Name);
+	static GOOGLEPAD_API EGooglePADErrorCode RequestRemoval(const FString& Name);
 
 	/** Show confirmation dialog requesting data download over cellular network (DEPRECIATED) */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Show Cellular Data Confirmation"), Category = "GooglePAD")
-	static EGooglePADErrorCode ShowCellularDataConfirmation();
+	static GOOGLEPAD_API EGooglePADErrorCode ShowCellularDataConfirmation();
 
 	/** Get status of cellular confirmation dialog (DEPRECIATED) */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Cellular Data Confirmation Status"), Category = "GooglePAD")
-	static EGooglePADErrorCode GetShowCellularDataConfirmationStatus(EGooglePADCellularDataConfirmStatus& Status);
+	static GOOGLEPAD_API EGooglePADErrorCode GetShowCellularDataConfirmationStatus(EGooglePADCellularDataConfirmStatus& Status);
 		
 	/** Show confirmation dialog to start all asset pack downloads in either REQUIRES_USER_CONFIRMATION or WAITING_FOR_WIFI state. */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Show Confirmation dialog"), Category = "GooglePAD")
-	static EGooglePADErrorCode ShowConfirmationDialog();
+	static GOOGLEPAD_API EGooglePADErrorCode ShowConfirmationDialog();
 
 	/** Gets the status of confirmation dialog requests */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Cellular Data Confirmation Status"), Category = "GooglePAD")
-	static EGooglePADErrorCode GetShowConfirmationDialogStatus(EGooglePADConfirmationDialogStatus& Status);
+	static GOOGLEPAD_API EGooglePADErrorCode GetShowConfirmationDialogStatus(EGooglePADConfirmationDialogStatus& Status);
 		
 	/** Get location handle of requested asset pack (release when done) */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get AssetPack Location"), Category = "GooglePAD")
-	static EGooglePADErrorCode GetAssetPackLocation(const FString& Name, int32& Location);
+	static GOOGLEPAD_API EGooglePADErrorCode GetAssetPackLocation(const FString& Name, int32& Location);
 
 	/** Release location resources */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Release AssetPack Location"), Category = "GooglePAD")
-	static void ReleaseAssetPackLocation(const int32 Location);
+	static GOOGLEPAD_API void ReleaseAssetPackLocation(const int32 Location);
 
 	/** Get storage method from location  */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Storage Method"), Category = "GooglePAD")
-	static EGooglePADStorageMethod GetStorageMethod(const int32 Location);
+	static GOOGLEPAD_API EGooglePADStorageMethod GetStorageMethod(const int32 Location);
 
 	/** Get asset path from from location  */
 	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Get Assets Path"), Category = "GooglePAD")
-	static FString GetAssetsPath(const int32 Location);
+	static GOOGLEPAD_API FString GetAssetsPath(const int32 Location);
 
 public:
 	/** initialize java objects and cache them for further usage. called when the module is loaded */
-	static void Initialize();
+	static GOOGLEPAD_API void Initialize();
 
 	/** releases resources. called when the module is shut down */
-	static void Shutdown();
+	static GOOGLEPAD_API void Shutdown();
 
 private:
 #if SUPPORTED_PLATFORM

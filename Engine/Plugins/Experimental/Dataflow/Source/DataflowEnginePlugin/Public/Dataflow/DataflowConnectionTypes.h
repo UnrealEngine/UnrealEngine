@@ -7,7 +7,7 @@
 
 
 USTRUCT(BlueprintType)
-struct DATAFLOWENGINEPLUGIN_API FCollectionAttributeKey
+struct FCollectionAttributeKey
 {
 	GENERATED_USTRUCT_BODY()
 public:

@@ -151,7 +151,7 @@ struct FRootPrePullSettings
 };
 
 USTRUCT(BlueprintType)
-struct PBIK_API FPBIKSolverSettings
+struct FPBIKSolverSettings
 {
 	GENERATED_BODY()
 

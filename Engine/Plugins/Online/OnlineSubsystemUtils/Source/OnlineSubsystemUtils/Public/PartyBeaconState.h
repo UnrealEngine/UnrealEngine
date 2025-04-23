@@ -5,6 +5,8 @@
 #include "OnlineBeaconReservation.h"
 #include "PartyBeaconState.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 ONLINESUBSYSTEMUTILS_API DECLARE_LOG_CATEGORY_EXTERN(LogPartyBeacon, Log, All);
 
 /** The result code that will be returned during party reservation */
@@ -172,7 +174,7 @@ namespace ETeamAssignmentMethod
 
 /** A whole party reservation */
 USTRUCT()
-struct ONLINESUBSYSTEMUTILS_API FPartyReservation
+struct FPartyReservation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -195,15 +197,15 @@ struct ONLINESUBSYSTEMUTILS_API FPartyReservation
 	/** Keeping a record of all logged out players from this reservation. */
 	UPROPERTY(Transient)
 	TArray<FPlayerReservation> RemovedPartyMembers;
-	void RemovePartyMemberAtIndex(int32 Idx);
-	int32 RemoveAllPartyMembers(const FPlayerReservation& OtherRes);
+	UE_API void RemovePartyMemberAtIndex(int32 Idx);
+	UE_API int32 RemoveAllPartyMembers(const FPlayerReservation& OtherRes);
 
 	/** Is this data well formed */
-	bool IsValid(bool bIsValidationStrRequired=true) const;
+	UE_API bool IsValid(bool bIsValidationStrRequired=true) const;
 
 	/** Dump this reservation to log */
-	void Dump() const;
-	void DumpUniqueIdsOnly() const;
+	UE_API void Dump() const;
+	UE_API void DumpUniqueIdsOnly() const;
 
 	/**
 	 * Checks if a player from a different reservation can migrate to this reservation
@@ -212,7 +214,7 @@ struct ONLINESUBSYSTEMUTILS_API FPartyReservation
 	 * @param Other the other reservation the player is in
 	 * @return true if the player can migrate, false if not
 	 */
-	bool CanPlayerMigrateFromReservation(const FPartyReservation& Other) const;
+	UE_API bool CanPlayerMigrateFromReservation(const FPartyReservation& Other) const;
 };
 
 /** Platform mapping for crossplay checks */
@@ -234,8 +236,8 @@ struct FPartyBeaconCrossplayPlatformMapping
 /**
  * A beacon host used for taking reservations for an existing game session
  */
-UCLASS(transient, config=Engine)
-class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
+UCLASS(MinimalAPI, transient, config=Engine)
+class UPartyBeaconState : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -250,7 +252,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if successful created, false otherwise
 	 */
-	virtual bool InitState(int32 InTeamCount, int32 InTeamSize, int32 InMaxReservations, FName InSessionName, int32 InForceTeamNum, bool bEnableRemovalRequests);
+	UE_API virtual bool InitState(int32 InTeamCount, int32 InTeamSize, int32 InMaxReservations, FName InSessionName, int32 InForceTeamNum, bool bEnableRemovalRequests);
 
 	/**
 	 * Reconfigures the beacon for a different team/player count configuration
@@ -262,21 +264,21 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 * @param InNumPlayersPerTeam the number of players that are allowed to be on each team
 	 * @param InNumReservations the total number of players to allow to join (if different than team * players)
 	 */
-	virtual bool ReconfigureTeamAndPlayerCount(int32 InNumTeams, int32 InNumPlayersPerTeam, int32 InNumReservations);
+	UE_API virtual bool ReconfigureTeamAndPlayerCount(int32 InNumTeams, int32 InNumPlayersPerTeam, int32 InNumReservations);
 
 	/**
 	 * Competitive integrity represents how "fair" we need to keep the game. So no friends on other teams, no cross team chat, etc.
 	 *
 	 * @param bNewCompetitiveIntegrity New value for Competitive integrity
 	 */
-	virtual void SetCompetitiveIntegrity(bool bNewCompetitiveIntegrity);
+	UE_API virtual void SetCompetitiveIntegrity(bool bNewCompetitiveIntegrity);
 
 	/**
 	 * Define the method for assignment new reservations to teams
 	 * 
 	 * @param NewAssignmentMethod name of the assignment method to use (@see ETeamAssignmentMethod for descriptions)
 	 */
-	virtual void SetTeamAssignmentMethod(FName NewAssignmentMethod);
+	UE_API virtual void SetTeamAssignmentMethod(FName NewAssignmentMethod);
 
 	/**
 	 * Add a reservation to the beacon state, tries to assign a team
@@ -285,7 +287,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if successful, false otherwise
 	 */
-	virtual bool AddReservation(const FPartyReservation& ReservationRequest);
+	UE_API virtual bool AddReservation(const FPartyReservation& ReservationRequest);
 
 	/**
 	 * Remove an entire reservation from this state object
@@ -294,7 +296,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if successful, false if reservation not found
 	 */
-	virtual bool RemoveReservation(const FUniqueNetIdRepl& PartyLeader);
+	UE_API virtual bool RemoveReservation(const FUniqueNetIdRepl& PartyLeader);
 
 	/**
 	 * Register user auth ticket with the reservation system
@@ -303,7 +305,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 * @param InPartyMemberId id of player logging in 
 	 * @param InAuthTicket auth ticket reported by the user
 	 */
-	void RegisterAuthTicket(const FUniqueNetIdRepl& InPartyMemberId, const FString& InAuthTicket);
+	UE_API void RegisterAuthTicket(const FUniqueNetIdRepl& InPartyMemberId, const FString& InAuthTicket);
 
 	/**
 	 * Update party leader for a given player with the reservation beacon
@@ -312,7 +314,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 * @param InPartyMemberId party member making the update
 	 * @param PartyLeaderId id of new leader
 	 */
-	virtual void UpdatePartyLeader(const FUniqueNetIdRepl& InPartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
+	UE_API virtual void UpdatePartyLeader(const FUniqueNetIdRepl& InPartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
 
 	/**
 	 * Swap the parties between teams, parties must be able to fit on other team after swap
@@ -322,7 +324,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 * 
 	 * @return true if successful, false otherwise
 	 */
-	virtual bool SwapTeams(const FUniqueNetIdRepl& PartyLeader, const FUniqueNetIdRepl& OtherPartyLeader);
+	UE_API virtual bool SwapTeams(const FUniqueNetIdRepl& PartyLeader, const FUniqueNetIdRepl& OtherPartyLeader);
 
 	/**
 	 * Place a party on a new team, party must fit and team must exist
@@ -332,7 +334,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if successful, false otherwise
 	 */
-	virtual bool ChangeTeam(const FUniqueNetIdRepl& PartyLeader, int32 NewTeamNum);
+	UE_API virtual bool ChangeTeam(const FUniqueNetIdRepl& PartyLeader, int32 NewTeamNum);
 
 	/**
 	 * Remove a single player from their party's reservation
@@ -341,7 +343,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if player found and removed, false otherwise
 	 */
-	virtual bool RemovePlayer(const FUniqueNetIdRepl& PlayerId);
+	UE_API virtual bool RemovePlayer(const FUniqueNetIdRepl& PlayerId);
 
 	/**
 	 * @return the name of the session associated with this beacon state
@@ -360,7 +362,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return index of reservation, INDEX_NONE otherwise
 	 */
-	virtual int32 GetExistingReservation(const FUniqueNetIdRepl& PartyLeader) const;
+	UE_API virtual int32 GetExistingReservation(const FUniqueNetIdRepl& PartyLeader) const;
 
 	/**
 	 * Get an existing reservation containing a given party member
@@ -369,7 +371,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return index of reservation, INDEX_NONE otherwise
 	 */
-	virtual int32 GetExistingReservationContainingMember(const FUniqueNetIdRepl& PartyMember) const;
+	UE_API virtual int32 GetExistingReservationContainingMember(const FUniqueNetIdRepl& PartyMember) const;
 
 	/**
 	* Get the current reservation count inside the beacon
@@ -401,7 +403,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if reservation can be added to this state, false otherwise
 	 */
-	virtual bool DoesReservationFit(const FPartyReservation& ReservationRequest) const;
+	UE_API virtual bool DoesReservationFit(const FPartyReservation& ReservationRequest) const;
 
 	/**
 	 * Determine if this reservation fits all rules for fitting in the game
@@ -411,7 +413,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if reservation can be modified to fit this state, false otherwise
 	 */
-	virtual bool DoesModifiedReservationFit(const FPartyReservation& ExistingReservation, const TArray<FPlayerReservation>& NewPlayers) const;
+	UE_API virtual bool DoesModifiedReservationFit(const FPartyReservation& ExistingReservation, const TArray<FPlayerReservation>& NewPlayers) const;
 
 	/**
 	 * @return true if the beacon is currently at max capacity
@@ -445,7 +447,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return maximum team size that is currently available
 	 */
-	virtual int32 GetMaxAvailableTeamSize() const;
+	UE_API virtual int32 GetMaxAvailableTeamSize() const;
 
 	/**
 	 * Get the number of current players on a given team.
@@ -454,7 +456,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return The number of teams.
 	 */
-	virtual int32 GetNumPlayersOnTeam(int32 TeamIdx) const;
+	UE_API virtual int32 GetNumPlayersOnTeam(int32 TeamIdx) const;
 
 	/**
 	 * Get the team index for a given player
@@ -463,14 +465,14 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return team index for the given player, INDEX_NONE otherwise
 	 */
-	virtual int32 GetTeamForCurrentPlayer(const FUniqueNetId& PlayerId) const;
+	UE_API virtual int32 GetTeamForCurrentPlayer(const FUniqueNetId& PlayerId) const;
 
 	/**
 	 * Get the amount of teams used by reservations
 	 *
 	 * @return The number of teams that are used by reservations
 	 */
-	virtual int32 GetReservationTeamCount() const;
+	UE_API virtual int32 GetReservationTeamCount() const;
 
 	/**
 	 * Get all the known players on a given team
@@ -480,7 +482,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return number of players on team, 0 if invalid
 	 */
-	int32 GetPlayersOnTeam(int32 TeamIndex, TArray<FUniqueNetIdRepl>& TeamMembers) const;
+	UE_API int32 GetPlayersOnTeam(int32 TeamIndex, TArray<FUniqueNetIdRepl>& TeamMembers) const;
 
 	/**
 	 * Does a given player id have an existing reservation
@@ -489,7 +491,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if a reservation exists, false otherwise
 	 */
-	virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
+	UE_API virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
 
 	/**
 	* Updates the platform on an existing reservation
@@ -500,7 +502,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	*
 	* @return true if a reservation exists, false otherwise
 	*/
-	virtual bool UpdateMemberPlatform(const FUniqueNetIdRepl& PartyMember, const FString& PlatformName);
+	UE_API virtual bool UpdateMemberPlatform(const FUniqueNetIdRepl& PartyMember, const FString& PlatformName);
 	
 	/**
 	 * Obtain player validation string from party reservation entry
@@ -511,7 +513,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 * @return true if reservation exists for player
 	 *
 	 */
-	virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
+	UE_API virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
 
 	/**
 	 * Get the party leader for a given unique id
@@ -521,12 +523,12 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 *
 	 * @return true if a party leader was found for a given user id, false otherwise
 	 */
-	virtual bool GetPartyLeader(const FUniqueNetIdRepl& InPartyMemberId, FUniqueNetIdRepl& OutPartyLeaderId) const;
+	UE_API virtual bool GetPartyLeader(const FUniqueNetIdRepl& InPartyMemberId, FUniqueNetIdRepl& OutPartyLeaderId) const;
 
 	/**
 	 * Randomly assign a team for the reservation configuring the beacon
 	 */
-	virtual void InitTeamArray();
+	UE_API virtual void InitTeamArray();
 
 	/**
 	* Determine if there are any teams that can fit the current party request.
@@ -534,7 +536,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	* @param ReservationRequest reservation request to fit
 	* @return true if there are teams available, false otherwise
 	*/
-	virtual bool AreTeamsAvailable(const FPartyReservation& ReservationRequest) const;
+	UE_API virtual bool AreTeamsAvailable(const FPartyReservation& ReservationRequest) const;
 
 	/**
 	 * Perform a cross play compatible check for the new reservation against existing reservations
@@ -543,12 +545,12 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 * 
 	 * @return true if there are no cross play restrictions, false otherwise
 	 */
-	virtual bool CrossPlayAllowed(const FPartyReservation& ReservationRequest) const;
+	UE_API virtual bool CrossPlayAllowed(const FPartyReservation& ReservationRequest) const;
 
 	/**
 	 * @return true if there are cross play restrictions, false otherwise
 	 */
-	virtual bool HasCrossplayOptOutReservation() const;
+	UE_API virtual bool HasCrossplayOptOutReservation() const;
 
 	/**
 	 * Get a count of all players for a given platform
@@ -558,7 +560,7 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	 * 
 	 * @return number of players for a given platform
 	 */
-	virtual int32 GetReservationPlatformCount(const FString& InPlatform, bool bIncludeMappedPlatforms) const;
+	UE_API virtual int32 GetReservationPlatformCount(const FString& InPlatform, bool bIncludeMappedPlatforms) const;
 
 	/**
 	* Determine the team number for the given party reservation request.
@@ -567,12 +569,12 @@ class ONLINESUBSYSTEMUTILS_API UPartyBeaconState : public UObject
 	* @param PartyRequest the party reservation request received from the client beacon
 	* @return index of the team to assign to all members of this party
 	*/
-	virtual int32 GetTeamAssignment(const FPartyReservation& Party);
+	UE_API virtual int32 GetTeamAssignment(const FPartyReservation& Party);
 
 	/**
 	 * Output current state of reservations to log
 	 */
-	virtual void DumpReservations() const;
+	UE_API virtual void DumpReservations() const;
 
 	/**
 	 * Allows child classes to add extra validation when a new reservation request comes in, 
@@ -636,13 +638,15 @@ protected:
 	 * allowing larger parties to fit into this session
 	 * Since teams change, this shouldn't be used after the teams have been set in the game logic
 	 */
-	virtual void BestFitTeamAssignmentJiggle();
+	UE_API virtual void BestFitTeamAssignmentJiggle();
 
 	/** 
 	 * Check that our reservations are in a good state
 	 * @param bIgnoreEmptyReservations Whether we want to ignore empty reservations or not (because we intend to clean them up later)
 	 */
-	void SanityCheckReservations(const bool bIgnoreEmptyReservations) const;
+	UE_API void SanityCheckReservations(const bool bIgnoreEmptyReservations) const;
 
 	friend class APartyBeaconHost;
 };
+
+#undef UE_API

@@ -55,7 +55,7 @@ class UBTAuxiliaryNode : public UBTNode
 	AIMODULE_API const UBTNode* GetMyNode() const;
 
 	/** @return index of child in parent's array or MAX_uint8 */
-	AIMODULE_API uint8 GetChildIndex() const;
+	uint8 GetChildIndex() const;
 
 	/** Get The next needed deltatime for this node
 	  * @param OwnerComp	The behavior tree owner of this node

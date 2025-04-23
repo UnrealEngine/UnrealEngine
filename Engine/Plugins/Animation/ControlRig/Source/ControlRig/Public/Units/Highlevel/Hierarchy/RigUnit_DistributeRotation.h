@@ -6,8 +6,10 @@
 #include "Math/ControlRigMathLibrary.h"
 #include "RigUnit_DistributeRotation.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_DistributeRotation_Rotation
+struct FRigUnit_DistributeRotation_Rotation
 {
 	GENERATED_BODY()
 
@@ -31,7 +33,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotation_Rotation
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_DistributeRotation_WorkData
+struct FRigUnit_DistributeRotation_WorkData
 {
 	GENERATED_BODY()
 
@@ -57,7 +59,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotation_WorkData
  * Note: This node adds rotation in local space of each bone!
  */
 USTRUCT(meta=(DisplayName="Distribute Rotation", Category="Hierarchy", Keywords="TwistBones", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_DistributeRotation : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_DistributeRotation : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -70,7 +72,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotation : public FRigUnit_HighlevelBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the first bone to align
@@ -114,7 +116,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotation : public FRigUnit_HighlevelBas
 	FRigUnit_DistributeRotation_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -123,7 +125,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotation : public FRigUnit_HighlevelBas
  * Note: This node adds rotation in local space of each item!
  */
 USTRUCT(meta=(DisplayName="Distribute Rotation", Category="Hierarchy", Keywords="TwistBones", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_DistributeRotationForCollection : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_DistributeRotationForCollection : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -134,7 +136,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotationForCollection : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The items to use to distribute the rotation
@@ -164,7 +166,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotationForCollection : public FRigUnit
 	FRigUnit_DistributeRotation_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -173,7 +175,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotationForCollection : public FRigUnit
  * Note: This node adds rotation in local space of each item!
  */
 USTRUCT(meta=(DisplayName="Distribute Rotation", Category="Hierarchy", Keywords="TwistBones"))
-struct CONTROLRIG_API FRigUnit_DistributeRotationForItemArray : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_DistributeRotationForItemArray : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -184,7 +186,7 @@ struct CONTROLRIG_API FRigUnit_DistributeRotationForItemArray : public FRigUnit_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The items to use to distribute the rotation
@@ -213,3 +215,5 @@ struct CONTROLRIG_API FRigUnit_DistributeRotationForItemArray : public FRigUnit_
 	UPROPERTY(transient)
 	FRigUnit_DistributeRotation_WorkData WorkData;
 };
+
+#undef UE_API

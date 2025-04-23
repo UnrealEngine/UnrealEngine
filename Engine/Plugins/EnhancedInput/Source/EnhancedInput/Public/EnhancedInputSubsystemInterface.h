@@ -7,6 +7,8 @@
 
 #include "EnhancedInputSubsystemInterface.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 enum class EMappingQueryIssue : uint8;
 enum class EMappingQueryResult : uint8;
 struct FMappingQueryIssue;
@@ -99,7 +101,7 @@ struct FModifyContextOptions
 };
 
 // Includes native functionality shared between all subsystems
-class ENHANCEDINPUT_API IEnhancedInputSubsystemInterface
+class IEnhancedInputSubsystemInterface
 {
 	friend class FEnhancedInputModule;
 
@@ -110,7 +112,7 @@ public:
 	virtual UEnhancedPlayerInput* GetPlayerInput() const = 0;
 
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(DisplayName="Get Enhanced Input User Settings"))
-	virtual UEnhancedInputUserSettings* GetUserSettings() const;
+	UE_API virtual UEnhancedInputUserSettings* GetUserSettings() const;
 
 protected:
 	
@@ -119,18 +121,18 @@ protected:
 	 *
 	 * Not every enhanced input subsystem needs user settings, so this is an optional feature.
 	 */
-	virtual void InitalizeUserSettings();
+	UE_API virtual void InitalizeUserSettings();
 	
 	/** Binds to any delegates of interest on the UEnhancedInputUserSettings if they are enabled in the developer settings. */
-	virtual void BindUserSettingDelegates();
+	UE_API virtual void BindUserSettingDelegates();
 	
 	/** Callback for when any Enhanced Input user settings have been changed (a new key mapping for example) */
 	UFUNCTION()
-	virtual void OnUserSettingsChanged(UEnhancedInputUserSettings* Settings);
+	UE_API virtual void OnUserSettingsChanged(UEnhancedInputUserSettings* Settings);
 
 	/** A callback for when the user has applied a new mappable key profile. */
 	UFUNCTION()
-	virtual void OnUserKeyProfileChanged(const UEnhancedPlayerMappableKeyProfile* InNewProfile);
+	UE_API virtual void OnUserKeyProfileChanged(const UEnhancedPlayerMappableKeyProfile* InNewProfile);
 
 public:
 	
@@ -144,7 +146,7 @@ public:
 	 * @param Triggers		The triggers to apply to the injected input.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input", meta=(AutoCreateRefTerm="Modifiers,Triggers"))
-	virtual void InjectInputForAction(const UInputAction* Action, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
+	UE_API virtual void InjectInputForAction(const UInputAction* Action, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
 
 	/**
 	 * Input simulation via injection. Runs modifiers and triggers delegates as if the input had come through the underlying input system as FKeys.
@@ -156,7 +158,7 @@ public:
 	 * @param Triggers		The triggers to apply to the injected input.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input", meta=(AutoCreateRefTerm="Modifiers,Triggers"))
-	virtual void InjectInputVectorForAction(const UInputAction* Action, FVector Value, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
+	UE_API virtual void InjectInputVectorForAction(const UInputAction* Action, FVector Value, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
 
 	/**
 	 * Input simulation via injection. Runs modifiers and triggers delegates as if the input had come through the underlying input system as FKeys.
@@ -168,7 +170,7 @@ public:
 	 * @param Triggers			The triggers to apply to the injected input.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input", meta=(AutoCreateRefTerm="Modifiers,Triggers"))
-	virtual void InjectInputForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
+	UE_API virtual void InjectInputForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
 	
 	/**
 	 * Input simulation via injection. Runs modifiers and triggers delegates as if the input had come through the underlying input system as FKeys.
@@ -180,7 +182,7 @@ public:
 	 * @param Triggers			The triggers to apply to the injected input.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input", meta=(AutoCreateRefTerm="Modifiers,Triggers"))
-	virtual void InjectInputVectorForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FVector Value, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
+	UE_API virtual void InjectInputVectorForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FVector Value, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
 
 	/**
 	 * Starts simulation of input via injection. This injects the given input every tick until it is stopped with StopContinuousInputInjectionForAction.
@@ -191,7 +193,7 @@ public:
 	 * @param Triggers		The triggers to apply to the injected input.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input", meta=(AutoCreateRefTerm="Modifiers,Triggers"))
-	virtual void StartContinuousInputInjectionForAction(const UInputAction* Action, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
+	UE_API virtual void StartContinuousInputInjectionForAction(const UInputAction* Action, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
 
 	/**
 	 * Starts simulation of input via injection. This injects the given input every tick until it is stopped with StopContinuousInputInjectionForAction.
@@ -202,7 +204,7 @@ public:
 	 * @param Triggers			The triggers to apply to the injected input.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input", meta=(AutoCreateRefTerm="Modifiers,Triggers"))
-	virtual void StartContinuousInputInjectionForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
+	UE_API virtual void StartContinuousInputInjectionForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers);
 
 	/**
 	 * Update the value of a continuous input injection, preserving the state of triggers and modifiers.
@@ -211,7 +213,7 @@ public:
 	 * @param RawValue	The value to set the action to (the type will be controlled by the Action)
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input")
-	virtual void UpdateValueOfContinuousInputInjectionForAction(const UInputAction* Action, FInputActionValue RawValue);
+	UE_API virtual void UpdateValueOfContinuousInputInjectionForAction(const UInputAction* Action, FInputActionValue RawValue);
 
 	/**
 	 * Update the value of a continuous input injection for the given player mapping name, preserving the state of triggers and modifiers.
@@ -220,7 +222,7 @@ public:
 	 * @param RawValue		The value to set the action to (the type will be controlled by the Action)
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input")
-	virtual void UpdateValueOfContinuousInputInjectionForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FInputActionValue RawValue);
+	UE_API virtual void UpdateValueOfContinuousInputInjectionForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, FInputActionValue RawValue);
 
 	/**
 	 * Stops continuous input injection for the given action.
@@ -228,7 +230,7 @@ public:
 	 * @param Action		The action to stop injecting input for
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input")
-	virtual void StopContinuousInputInjectionForAction(const UInputAction* Action);
+	UE_API virtual void StopContinuousInputInjectionForAction(const UInputAction* Action);
 
 	/**
 	 * Stops continuous input injection for the given player mapping name.
@@ -236,13 +238,13 @@ public:
 	 * @param MappingName		The name of the player mapping that can be used for look up an associated UInputAction object.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Input")
-	virtual void StopContinuousInputInjectionForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName);
+	UE_API virtual void StopContinuousInputInjectionForPlayerMapping(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName);
 	
 	/**
 	 * Remove all applied mapping contexts.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input")
-	virtual void ClearAllMappings();
+	UE_API virtual void ClearAllMappings();
 	
 	/**
 	 * Add a control mapping context.
@@ -251,7 +253,7 @@ public:
 	 * @param Options				Options to consider when adding this mapping context.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options"))
-	virtual void AddMappingContext(const UInputMappingContext* MappingContext, int32 Priority, const FModifyContextOptions& Options = FModifyContextOptions());
+	UE_API virtual void AddMappingContext(const UInputMappingContext* MappingContext, int32 Priority, const FModifyContextOptions& Options = FModifyContextOptions());
 
 	/**
 	* Remove a specific control context. 
@@ -260,7 +262,7 @@ public:
 	* @param Options			Options to consider when removing this input mapping context
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options"))
-	virtual void RemoveMappingContext(const UInputMappingContext* MappingContext, const FModifyContextOptions& Options = FModifyContextOptions());
+	UE_API virtual void RemoveMappingContext(const UInputMappingContext* MappingContext, const FModifyContextOptions& Options = FModifyContextOptions());
 
 	/**
 	 * Returns the current input mode set on Enhanced Input. This mode will control what mappings are 
@@ -268,7 +270,7 @@ public:
 	 * not empty and does not match this tag container, then it's mappings will not be processed.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input")
-	virtual FGameplayTagContainer GetInputMode() const;
+	UE_API virtual FGameplayTagContainer GetInputMode() const;
 
 	/**
 	 * Sets the current input mode on the player and triggers a rebuild of control mappings.
@@ -277,7 +279,7 @@ public:
 	 * @param Options Options for how to treat the control mappings rebuild.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
-	virtual void SetInputMode(const FGameplayTagContainer& NewMode, const FModifyContextOptions& Options = FModifyContextOptions());
+	UE_API virtual void SetInputMode(const FGameplayTagContainer& NewMode, const FModifyContextOptions& Options = FModifyContextOptions());
 
 	/**
 	 * Appends the given "TagsToAdd" to the current input mode tag container and triggers a rebuild of control mappings.
@@ -286,7 +288,7 @@ public:
 	 * @param Options	Options for how to treat the control mappings rebuild
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
-	virtual void AppendTagsToInputMode(const FGameplayTagContainer& TagsToAdd, const FModifyContextOptions& Options = FModifyContextOptions());
+	UE_API virtual void AppendTagsToInputMode(const FGameplayTagContainer& TagsToAdd, const FModifyContextOptions& Options = FModifyContextOptions());
 
 	/**
 	 * Adds the given "TagToAdd" to the current input mode tag container and triggers a rebuild of control mappings.
@@ -295,7 +297,7 @@ public:
 	 * @param Options	Options for how to treat the control mappings rebuild
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
-	virtual void AddTagToInputMode(const FGameplayTag& TagToAdd, const FModifyContextOptions& Options = FModifyContextOptions());
+	UE_API virtual void AddTagToInputMode(const FGameplayTag& TagToAdd, const FModifyContextOptions& Options = FModifyContextOptions());
 	
 	/**
 	 * Removes tags from the current input mode and triggers a rebuild of control mappings.
@@ -304,7 +306,7 @@ public:
 	 * @param Options		Options for how to treat the control mappings rebuild
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
-	virtual void RemoveTagsFromInputMode(const FGameplayTagContainer& TagsToRemove, const FModifyContextOptions& Options = FModifyContextOptions());
+	UE_API virtual void RemoveTagsFromInputMode(const FGameplayTagContainer& TagsToRemove, const FModifyContextOptions& Options = FModifyContextOptions());
 
 	/**
 	 * Removes the given tag from the current input mode and triggers a rebuild of control mappings.
@@ -313,7 +315,7 @@ public:
 	 * @param Options		Options for how to treat the control mappings rebuild 
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options", AdvancedDisplay = "Options"))
-	virtual void RemoveTagFromInputMode(const FGameplayTag& TagToRemove, const FModifyContextOptions& Options = FModifyContextOptions());
+	UE_API virtual void RemoveTagFromInputMode(const FGameplayTag& TagToRemove, const FModifyContextOptions& Options = FModifyContextOptions());
 	
 	/**
 	* Flag player for reapplication of all mapping contexts at the end of this frame.
@@ -322,7 +324,7 @@ public:
 	* @param Options		Options to consider when removing this input mapping context
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input", meta=(AutoCreateRefTerm = "Options"))
-	virtual void RequestRebuildControlMappings(const FModifyContextOptions& Options = FModifyContextOptions(), EInputMappingRebuildType RebuildType = EInputMappingRebuildType::Rebuild);
+	UE_API virtual void RequestRebuildControlMappings(const FModifyContextOptions& Options = FModifyContextOptions(), EInputMappingRebuildType RebuildType = EInputMappingRebuildType::Rebuild);
 
 	/**
 	 * Check if a key mapping is safe to add to a given mapping context within the set of active contexts currently applied to the player controller.
@@ -335,7 +337,7 @@ public:
 	 * @see QueryMapKeyInContextSet
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input|Mapping Queries")
-	virtual EMappingQueryResult QueryMapKeyInActiveContextSet(const UInputMappingContext* InputContext, const UInputAction* Action, FKey Key, TArray<FMappingQueryIssue>& OutIssues, EMappingQueryIssue BlockingIssues/* = DefaultMappingIssues::StandardFatal*/);
+	UE_API virtual EMappingQueryResult QueryMapKeyInActiveContextSet(const UInputMappingContext* InputContext, const UInputAction* Action, FKey Key, TArray<FMappingQueryIssue>& OutIssues, EMappingQueryIssue BlockingIssues/* = DefaultMappingIssues::StandardFatal*/);
 
 	/**
 	 * Check if a key mapping is safe to add to a collection of mapping contexts
@@ -349,12 +351,12 @@ public:
 	 * @see QueryMapKeyInActiveContextSet
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input|Mapping Queries")
-	virtual EMappingQueryResult QueryMapKeyInContextSet(const TArray<UInputMappingContext*>& PrioritizedActiveContexts, const UInputMappingContext* InputContext, const UInputAction* Action, FKey Key, TArray<FMappingQueryIssue>& OutIssues, EMappingQueryIssue BlockingIssues/* = DefaultMappingIssues::StandardFatal*/);
+	UE_API virtual EMappingQueryResult QueryMapKeyInContextSet(const TArray<UInputMappingContext*>& PrioritizedActiveContexts, const UInputMappingContext* InputContext, const UInputAction* Action, FKey Key, TArray<FMappingQueryIssue>& OutIssues, EMappingQueryIssue BlockingIssues/* = DefaultMappingIssues::StandardFatal*/);
 
 	/**
 	 * Check if a mapping context is applied to this subsystem's owner.
 	 */
-	virtual bool HasMappingContext(const UInputMappingContext* MappingContext) const;
+	UE_API virtual bool HasMappingContext(const UInputMappingContext* MappingContext) const;
 
 	/**
 	 * Check if a mapping context is applied to this subsystem's owner.
@@ -364,22 +366,22 @@ public:
 	 * @return	True if the mapping context is applied
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input|Mapping Queries")
-	virtual bool HasMappingContext(const UInputMappingContext* MappingContext, int32& OutFoundPriority) const;
+	UE_API virtual bool HasMappingContext(const UInputMappingContext* MappingContext, int32& OutFoundPriority) const;
 
 	/**
 	 * Returns the keys mapped to the given action in the active input mapping contexts.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input|Mapping Queries")
-	virtual TArray<FKey> QueryKeysMappedToAction(const UInputAction* Action) const;
+	UE_API virtual TArray<FKey> QueryKeysMappedToAction(const UInputAction* Action) const;
 
 	/**
 	 * Get an array of the currently applied key mappings that are marked as Player Mappable.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category = "Input|Mapping Queries")
-	virtual TArray<FEnhancedActionKeyMapping> GetAllPlayerMappableActionKeyMappings() const;
+	UE_API virtual TArray<FEnhancedActionKeyMapping> GetAllPlayerMappableActionKeyMappings() const;
 
 	/** Logs warnings for any currently applied Input Mapping Contexts that have a tracked RegistrationTrackingMode to detect leaks */
-	void ValidateTrackedMappingContextsAreUnregistered() const;
+	UE_API void ValidateTrackedMappingContextsAreUnregistered() const;
 	
 protected:
 
@@ -387,7 +389,7 @@ protected:
 	 * Ticks any forced/injected input to the subsystem's player input. If you want support for ApplyForcedInput
 	 * in a subsytem implementing this interface, then you must call this function.
 	 */
-	void TickForcedInput(float DeltaTime);
+	UE_API void TickForcedInput(float DeltaTime);
 
 	/**
 	 * Called each tick from the Enhanced Input module.
@@ -397,13 +399,13 @@ protected:
 	 * 
 	 * This gives an implementor of this interface an oppurtunity to add in a nice blueprint useable delegate.
 	 */
-	void HandleControlMappingRebuildDelegate();
+	UE_API void HandleControlMappingRebuildDelegate();
 
 	/** Function that will be called when Control Mappings have been rebuilt this tick. */
 	virtual void ControlMappingsRebuiltThisFrame() {}
 
 	// helper function to display debug about mapping context info
-	void ShowMappingContextDebugInfo(UCanvas* Canvas, const UEnhancedPlayerInput* PlayerInput);
+	UE_API void ShowMappingContextDebugInfo(UCanvas* Canvas, const UEnhancedPlayerInput* PlayerInput);
 
 	/**
 	 * Pure-virtual getter for the map of inputs that should be injected every frame. These inputs will be injected when 
@@ -415,13 +417,13 @@ protected:
 private:
 
 	// Forced actions/keys for debug. These will be applied each tick once set even if zeroed, until removed. 
-	void ApplyForcedInput(const UInputAction* Action, FInputActionValue Value);
-	void ApplyForcedInput(FKey Key, FInputActionValue Value);
-	void RemoveForcedInput(const UInputAction* Action);
-	void RemoveForcedInput(FKey Key);
+	UE_API void ApplyForcedInput(const UInputAction* Action, FInputActionValue Value);
+	UE_API void ApplyForcedInput(FKey Key, FInputActionValue Value);
+	UE_API void RemoveForcedInput(const UInputAction* Action);
+	UE_API void RemoveForcedInput(FKey Key);
 
-	void InjectChordBlockers(const TArray<int32>& ChordedMappings);
-	bool HasTriggerWith(TFunctionRef<bool(const class UInputTrigger*)> TestFn, const TArray<class UInputTrigger*>& Triggers);	
+	UE_API void InjectChordBlockers(const TArray<int32>& ChordedMappings);
+	UE_API bool HasTriggerWith(TFunctionRef<bool(const class UInputTrigger*)> TestFn, const TArray<class UInputTrigger*>& Triggers);	
 
 	/**
 	 * Reorder the given UnordedMappings such that chording mappings > chorded mappings > everything else.
@@ -429,15 +431,15 @@ private:
 	 * Populate the DependentChordActions array with any chorded triggers so that we can detect which ones should be triggered
 	 * later. 
 	 */
-	TArray<FEnhancedActionKeyMapping> ReorderMappings(const TArray<FEnhancedActionKeyMapping>& UnorderedMappings, TArray<UEnhancedPlayerInput::FDependentChordTracker>& OUT DependentChordActions);
+	UE_API TArray<FEnhancedActionKeyMapping> ReorderMappings(const TArray<FEnhancedActionKeyMapping>& UnorderedMappings, TArray<UEnhancedPlayerInput::FDependentChordTracker>& OUT DependentChordActions);
 	
 	/**
 	 * Reapply all control mappings to players pending a rebuild
 	 */
-	void RebuildControlMappings();
+	UE_API void RebuildControlMappings();
 
 	/** Convert input settings axis config to modifiers for a given mapping */
-	void ApplyAxisPropertyModifiers(UEnhancedPlayerInput* PlayerInput, struct FEnhancedActionKeyMapping& Mapping) const;
+	UE_API void ApplyAxisPropertyModifiers(UEnhancedPlayerInput* PlayerInput, struct FEnhancedActionKeyMapping& Mapping) const;
 
 	TMap<TWeakObjectPtr<const UInputAction>, FInputActionValue> ForcedActions;
 
@@ -501,11 +503,13 @@ private:
 	bool bControlMappingsRebuiltThisTick = false;
 
 	// Debug visualization for enhanced input local player subsystem
-	virtual void ShowDebugInfo(UCanvas* Canvas);
+	UE_API virtual void ShowDebugInfo(UCanvas* Canvas);
 	
 	// Gather any UInputModifiers on the given Player Input and Instance data that need to be visualized for debugging
-	static void GetAllRelevantInputModifiersForDebug(const UEnhancedPlayerInput* PlayerInput, const FInputActionInstance* InstanceData, OUT TArray<UInputModifier*>& OutModifiers);
+	static UE_API void GetAllRelevantInputModifiersForDebug(const UEnhancedPlayerInput* PlayerInput, const FInputActionInstance* InstanceData, OUT TArray<UInputModifier*>& OutModifiers);
 
-	void ShowDebugActionModifiers(UCanvas* Canvas, const UInputAction* Action);
-	static void PurgeDebugVisualizations();
+	UE_API void ShowDebugActionModifiers(UCanvas* Canvas, const UInputAction* Action);
+	static UE_API void PurgeDebugVisualizations();
 };
+
+#undef UE_API

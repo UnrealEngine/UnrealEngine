@@ -16,7 +16,7 @@ public:
 	static constexpr uint32 ThreadGroupSize = 64;
 
 	NIAGARAVERTEXFACTORIES_API FNiagaraVertexFactoryExportCS(const FMeshMaterialShaderType::CompiledShaderInitializerType& Initializer);
-	NIAGARAVERTEXFACTORIES_API FNiagaraVertexFactoryExportCS() = default;
+	FNiagaraVertexFactoryExportCS() = default;
 
 	NIAGARAVERTEXFACTORIES_API static bool IsEnabled();
 	NIAGARAVERTEXFACTORIES_API static bool SupportsVertexFactoryType(const FVertexFactoryType* VertexFactory);

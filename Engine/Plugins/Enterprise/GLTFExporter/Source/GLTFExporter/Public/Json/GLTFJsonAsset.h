@@ -4,7 +4,9 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonAsset : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonAsset : IGLTFJsonObject
 {
 	FString Version;
 	FString Generator;
@@ -15,5 +17,7 @@ struct GLTFEXPORTER_API FGLTFJsonAsset : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
+
+#undef UE_API

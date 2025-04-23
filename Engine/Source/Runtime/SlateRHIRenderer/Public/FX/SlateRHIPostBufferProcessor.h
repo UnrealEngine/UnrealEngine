@@ -20,7 +20,7 @@ class USlateRHIPostBufferProcessor;
  * This proxy exists because generally speaking usage on UObjects on the renderthread
  * is a race condition due to UObjects being managed / updated by the game thread
  */
-class SLATERHIRENDERER_API FSlateRHIPostBufferProcessorProxy : public TSharedFromThis<FSlateRHIPostBufferProcessorProxy>
+class FSlateRHIPostBufferProcessorProxy : public TSharedFromThis<FSlateRHIPostBufferProcessorProxy>
 {
 
 public:
@@ -70,8 +70,8 @@ protected:
  * Implement 'PostProcess' in your derived class. Additionally, you need to create a renderthread proxy that derives from 'FSlateRHIPostBufferProcessorProxy'
  * For an example see: USlatePostBufferBlur.
  */
-UCLASS(Abstract, Blueprintable, CollapseCategories)
-class SLATERHIRENDERER_API USlateRHIPostBufferProcessor : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, CollapseCategories)
+class USlateRHIPostBufferProcessor : public UObject
 {
 	GENERATED_BODY()
 

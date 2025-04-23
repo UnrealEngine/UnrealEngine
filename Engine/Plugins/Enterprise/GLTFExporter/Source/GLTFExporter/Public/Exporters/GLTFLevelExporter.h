@@ -5,14 +5,18 @@
 #include "Exporters/GLTFExporter.h"
 #include "GLTFLevelExporter.generated.h"
 
-UCLASS()
-class GLTFEXPORTER_API UGLTFLevelExporter : public UGLTFExporter
+#define UE_API GLTFEXPORTER_API
+
+UCLASS(MinimalAPI)
+class UGLTFLevelExporter : public UGLTFExporter
 {
 public:
 
 	GENERATED_BODY()
 
-	explicit UGLTFLevelExporter(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
+	UE_API explicit UGLTFLevelExporter(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
 
-	virtual bool AddObject(FGLTFContainerBuilder& Builder, const UObject* Object) override;
+	UE_API virtual bool AddObject(FGLTFContainerBuilder& Builder, const UObject* Object) override;
 };
+
+#undef UE_API

@@ -6,11 +6,13 @@
 #include "OptimusDataType.h"
 #include "OptimusValueContainer.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 struct FOptimusValueContainerStruct;
 
 // Deprecated
-UCLASS()
-class OPTIMUSCORE_API UOptimusValueContainerGeneratorClass : public UClass
+UCLASS(MinimalAPI)
+class UOptimusValueContainerGeneratorClass : public UClass
 {
 public:
 	GENERATED_BODY()
@@ -26,17 +28,17 @@ public:
 private:
 	friend class UOptimusValueContainer;
 	
-	static FName ValuePropertyName;
+	static UE_API FName ValuePropertyName;
 	
 	// UClass overrides
-	void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	UE_API void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	
-	static UClass *GetClassForType(
+	static UE_API UClass *GetClassForType(
 		UPackage*InPackage,
 		FOptimusDataTypeRef InDataType
 		);
 
-	static UClass *RefreshClassForType(
+	static UE_API UClass *RefreshClassForType(
 		UPackage*InPackage,
 		FOptimusDataTypeRef InDataType
 		);
@@ -46,20 +48,22 @@ private:
 };
 
 // Deprecated
-UCLASS()
-class OPTIMUSCORE_API UOptimusValueContainer : public UObject
+UCLASS(MinimalAPI)
+class UOptimusValueContainer : public UObject
 {
 public:
 	GENERATED_BODY()
 	
 	// Convert to the newer container type
-	FOptimusValueContainerStruct MakeValueContainerStruct();
+	UE_API FOptimusValueContainerStruct MakeValueContainerStruct();
 	
 private:
-	void PostLoad() override;
+	UE_API void PostLoad() override;
 	
 	static UOptimusValueContainer* MakeValueContainer(UObject* InOwner, FOptimusDataTypeRef InDataTypeRef);
 
 	FOptimusDataTypeRef GetValueType() const;
 	FShaderValueContainer GetShaderValue() const;
 };
+
+#undef UE_API

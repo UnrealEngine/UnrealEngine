@@ -11,7 +11,7 @@
 /**
  * The public interface of the EyeTracker module
  */
-class EYETRACKER_API IEyeTrackerModule : public IModuleInterface, public IModularFeature
+class IEyeTrackerModule : public IModuleInterface, public IModularFeature
 {
 public:
 	/** Returns modular feature name for this module */

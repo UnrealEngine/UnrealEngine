@@ -1,26 +1,28 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API IKRIG_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogIKRig, Warning, All);
 
-struct IKRIG_API FIKRigLogger
+struct FIKRigLogger
 {
 	/** Assign an asset for this log to store messages for. */
-	void SetLogTarget(const UObject* InAsset);
+	UE_API void SetLogTarget(const UObject* InAsset);
 	/** Get the name this log is currently outputting to */
-	FName GetLogTarget() const;
+	UE_API FName GetLogTarget() const;
 	/** Log a warning message to display to user. */
-	void LogError(const FText& Message) const;
+	UE_API void LogError(const FText& Message) const;
 	/** Log a warning message to display to user. */
-	void LogWarning(const FText& Message) const;
+	UE_API void LogWarning(const FText& Message) const;
 	/** Log a message to display to editor output log. */
-	void LogInfo(const FText& Message) const;
+	UE_API void LogInfo(const FText& Message) const;
 	/** clear all the stored messages */
-	void Clear() const;
+	UE_API void Clear() const;
 	/** get a list of messages that have been logged since last Clear() */
 	const TArray<FText>& GetErrors() const { return Errors; };
 	const TArray<FText>& GetWarnings() const { return Warnings; };
@@ -39,3 +41,5 @@ private:
 	mutable TArray<FText> Warnings;
 	mutable TArray<FText> Messages;
 };
+
+#undef UE_API

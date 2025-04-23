@@ -21,13 +21,13 @@ enum class EInterchangeSkeletalMeshContentType : uint8
 	MAX,
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeSkeletalMeshFactoryNode : public UInterchangeMeshFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSkeletalMeshFactoryNode : public UInterchangeMeshFactoryNode
 {
 	GENERATED_BODY()
 
 public:
-	UInterchangeSkeletalMeshFactoryNode();
+	INTERCHANGEFACTORYNODES_API UInterchangeSkeletalMeshFactoryNode();
 
 	/**
 	 * Initialize node data.
@@ -36,32 +36,32 @@ public:
 	 * @param InAssetClass - The class the SkeletalMesh factory will create for this node.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	void InitializeSkeletalMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass);
+	INTERCHANGEFACTORYNODES_API void InitializeSkeletalMeshNode(const FString& UniqueID, const FString& DisplayLabel, const FString& InAssetClass);
 
 	/**
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
-	virtual FString GetTypeName() const override;
+	INTERCHANGEFACTORYNODES_API virtual FString GetTypeName() const override;
 
 	/** Get the class this node creates. */
-	virtual class UClass* GetObjectClass() const override;
+	INTERCHANGEFACTORYNODES_API virtual class UClass* GetObjectClass() const override;
 
 public:
 	/** Query the skeletal mesh factory skeleton UObject. Return false if the attribute was not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomSkeletonSoftObjectPath(FSoftObjectPath& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomSkeletonSoftObjectPath(FSoftObjectPath& AttributeValue) const;
 
 	/** Set the skeletal mesh factory skeleton UObject. Return false if the attribute could not be set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomSkeletonSoftObjectPath(const FSoftObjectPath& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomSkeletonSoftObjectPath(const FSoftObjectPath& AttributeValue);
 
 	/** Query whether the skeletal mesh factory should create morph targets. Return false if the attribute was not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomImportMorphTarget(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomImportMorphTarget(bool& AttributeValue) const;
 
 	/** Set whether the skeletal mesh factory should create morph targets. Return false if the attribute could not be set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomImportMorphTarget(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomImportMorphTarget(const bool& AttributeValue);
 
 	/**
 	 * Get the custom attribute AddCurveMetadataToSkeleton. Return false if the attribute is not set.
@@ -69,7 +69,7 @@ public:
 	 * Note - If this setting is disabled, curve metadata will be added to skeletal meshes for morph targets, but no metadata entry will be created for general curves.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
-	bool GetCustomAddCurveMetadataToSkeleton(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomAddCurveMetadataToSkeleton(bool& AttributeValue) const;
 
 	/**
 	 * Set the custom attribute AddCurveMetadataToSkeleton. Return false if the attribute could not be set.
@@ -77,79 +77,79 @@ public:
 	 * Note - If this setting is disabled, curve metadata will be added to skeletal meshes for morph targets, but no metadata entry will be created for general curves.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
-	bool SetCustomAddCurveMetadataToSkeleton(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomAddCurveMetadataToSkeleton(const bool& AttributeValue);
 
 	/** Query whether the skeletal mesh factory should import vertex attributes. Return false if the attribute was not set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomImportVertexAttributes(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomImportVertexAttributes(bool& AttributeValue) const;
 
 	/** Set whether the skeletal mesh factory should import vertex attributes. Return false if the attribute could not be set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomImportVertexAttributes(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomImportVertexAttributes(const bool& AttributeValue);
 
 	/** Query whether the skeletal mesh factory should create a physics asset. Return false if the attribute was not set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomCreatePhysicsAsset(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomCreatePhysicsAsset(bool& AttributeValue) const;
 
 	/** Set whether the skeletal mesh factory should create a physics asset. Return false if the attribute could not be set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomCreatePhysicsAsset(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomCreatePhysicsAsset(const bool& AttributeValue);
 
 	/** Query a physics asset the skeletal mesh factory should use. Return false if the attribute was not set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomPhysicAssetSoftObjectPath(FSoftObjectPath& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomPhysicAssetSoftObjectPath(FSoftObjectPath& AttributeValue) const;
 
 	/** Set a physics asset the skeletal mesh factory should use. Return false if the attribute could not be set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomPhysicAssetSoftObjectPath(const FSoftObjectPath& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomPhysicAssetSoftObjectPath(const FSoftObjectPath& AttributeValue);
 
 	/** Query the skeletal mesh import content type. This content type determines whether the factory imports partial or full translated content. Return false if the attribute was not set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomImportContentType(EInterchangeSkeletalMeshContentType& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomImportContentType(EInterchangeSkeletalMeshContentType& AttributeValue) const;
 
 	/** Set the skeletal mesh import content type. This content type determines whether the factory imports partial or full translated content. Return false if the attribute could not be set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomImportContentType(const EInterchangeSkeletalMeshContentType& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomImportContentType(const EInterchangeSkeletalMeshContentType& AttributeValue);
 
 	/** Query the skeletal mesh UseHighPrecisionSkinWeights setting. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomUseHighPrecisionSkinWeights(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomUseHighPrecisionSkinWeights(bool& AttributeValue) const;
 
 	/** Set the skeletal mesh UseHighPrecisionSkinWeights setting. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomUseHighPrecisionSkinWeights(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomUseHighPrecisionSkinWeights(const bool& AttributeValue, bool bAddApplyDelegate = true);
 		
 	/** Query the skeletal mesh threshold value that is used to decide whether two vertex positions are equal. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomThresholdPosition(float& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomThresholdPosition(float& AttributeValue) const;
 
 	/** Set the skeletal mesh threshold value that is used to decide whether two vertex positions are equal. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomThresholdPosition(const float& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomThresholdPosition(const float& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Query the skeletal mesh threshold value that is used to decide whether two normals, tangents, or bi-normals are equal. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomThresholdTangentNormal(float& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomThresholdTangentNormal(float& AttributeValue) const;
 
 	/** Set the skeletal mesh threshold value that is used to decide whether two normals, tangents, or bi-normals are equal. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomThresholdTangentNormal(const float& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomThresholdTangentNormal(const float& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Query the skeletal mesh threshold value that is used to decide whether two UVs are equal. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomThresholdUV(float& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomThresholdUV(float& AttributeValue) const;
 
 	/** Set the skeletal mesh threshold value that is used to decide whether two UVs are equal. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomThresholdUV(const float& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomThresholdUV(const float& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Query the skeletal mesh threshold value that is used to compare vertex position equality when computing morph target deltas. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomMorphThresholdPosition(float& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomMorphThresholdPosition(float& AttributeValue) const;
 
 	/** Set the skeletal mesh threshold value that is used to compare vertex position equality when computing morph target deltas. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomMorphThresholdPosition(const float& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomMorphThresholdPosition(const float& AttributeValue, bool bAddApplyDelegate = true);
 
 	/**
 	 * Query the maximum number of bone influences to allow each vertex in this mesh to use.
@@ -157,7 +157,7 @@ public:
 	 * If set to 0, the value is taken from the DefaultBoneInfluenceLimit project setting.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomBoneInfluenceLimit(int32& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomBoneInfluenceLimit(int32& AttributeValue) const;
 
 	/**
 	 * Set the maximum number of bone influences to allow each vertex in this mesh to use.
@@ -165,24 +165,24 @@ public:
 	 * If set to 0, the value is taken from the DefaultBoneInfluenceLimit project setting.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomBoneInfluenceLimit(const int32& AttributeValue, bool bAddApplyDelegate = true);
+	INTERCHANGEFACTORYNODES_API bool SetCustomBoneInfluenceLimit(const int32& AttributeValue, bool bAddApplyDelegate = true);
 
 	/** Query whether the skeletal mesh factory should merge morph target shape with the same name under one morph target. Return false if the attribute was not set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomMergeMorphTargetShapeWithSameName(bool& AttributeValue) const;
+	INTERCHANGEFACTORYNODES_API bool GetCustomMergeMorphTargetShapeWithSameName(bool& AttributeValue) const;
 
 	/** Set whether the skeletal mesh factory should merge morph target shape with the same name under one morph target. Return false if the attribute could not be set.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomMergeMorphTargetShapeWithSameName(const bool& AttributeValue);
+	INTERCHANGEFACTORYNODES_API bool SetCustomMergeMorphTargetShapeWithSameName(const bool& AttributeValue);
 
 	/**
 	 * The skeletal mesh thumbnail can have an overlay if the last reimport was geometry only. This thumbnail overlay feature uses the metadata to find out if the last import was geometry only.
 	 */
-	virtual void AppendAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	INTERCHANGEFACTORYNODES_API virtual void AppendAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	INTERCHANGEFACTORYNODES_API virtual void AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
-	virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
+	INTERCHANGEFACTORYNODES_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
 
 	/** Return if the import of the class is allowed at runtime.*/
 	virtual bool IsRuntimeImportAllowed () const override
@@ -191,8 +191,8 @@ public:
 	}
 private:
 
-	virtual void FillAssetClassFromAttribute() override;
-	virtual bool SetNodeClassFromClassAttribute() override;
+	INTERCHANGEFACTORYNODES_API virtual void FillAssetClassFromAttribute() override;
+	INTERCHANGEFACTORYNODES_API virtual bool SetNodeClassFromClassAttribute() override;
 
 	const UE::Interchange::FAttributeKey ClassNameAttributeKey = UE::Interchange::FBaseNodeStaticData::ClassTypeAttributeKey();
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportMorphTarget)
@@ -211,18 +211,18 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(MergeMorphTargetShapeWithSameName)
 	
 
-	bool ApplyCustomUseHighPrecisionSkinWeightsToAsset(UObject* Asset) const;
-	bool FillCustomUseHighPrecisionSkinWeightsFromAsset(UObject* Asset);
-	bool ApplyCustomThresholdPositionToAsset(UObject* Asset) const;
-	bool FillCustomThresholdPositionFromAsset(UObject* Asset);
-	bool ApplyCustomThresholdTangentNormalToAsset(UObject* Asset) const;
-	bool FillCustomThresholdTangentNormalFromAsset(UObject* Asset);
-	bool ApplyCustomThresholdUVToAsset(UObject* Asset) const;
-	bool FillCustomThresholdUVFromAsset(UObject* Asset);
-	bool ApplyCustomMorphThresholdPositionToAsset(UObject* Asset) const;
-	bool FillCustomMorphThresholdPositionFromAsset(UObject* Asset);
-	bool ApplyCustomBoneInfluenceLimitToAsset(UObject* Asset) const;
-	bool FillCustomBoneInfluenceLimitFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomUseHighPrecisionSkinWeightsToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomUseHighPrecisionSkinWeightsFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomThresholdPositionToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomThresholdPositionFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomThresholdTangentNormalToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomThresholdTangentNormalFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomThresholdUVToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomThresholdUVFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomMorphThresholdPositionToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomMorphThresholdPositionFromAsset(UObject* Asset);
+	INTERCHANGEFACTORYNODES_API bool ApplyCustomBoneInfluenceLimitToAsset(UObject* Asset) const;
+	INTERCHANGEFACTORYNODES_API bool FillCustomBoneInfluenceLimitFromAsset(UObject* Asset);
 protected:
 	TSubclassOf<USkeletalMesh> AssetClass = nullptr;
 };

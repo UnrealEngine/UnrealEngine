@@ -5,14 +5,16 @@
 #include "Interfaces/OnlineFriendsInterface.h"
 #include "Misc/AutomationTest.h"
 
-class ONLINESUBSYSTEM_API FOnlineTestCommon
+#define UE_API ONLINESUBSYSTEM_API
+
+class FOnlineTestCommon
 {
 public:
 
 	/**
 	 * Constructor
 	 */
-	FOnlineTestCommon();
+	UE_API FOnlineTestCommon();
 
 private:
 
@@ -65,7 +67,7 @@ public:
 	 *
 	 * @return FOnlineAccountCredentials from the DefaultEngine.ini
 	 */
-	static FOnlineAccountCredentials GetSubsystemTestAccountCredentials(FName Subsystem);
+	static UE_API FOnlineAccountCredentials GetSubsystemTestAccountCredentials(FName Subsystem);
 
 	/**
 	 * Gets valid Friend account credentials to use for testing this subsystem defined in DefaultEngine.ini
@@ -79,7 +81,7 @@ public:
 	 *
 	 * @return FOnlineAccountCredentials from the DefaultEngine.ini
 	 */
-	static FOnlineAccountCredentials GetSubsystemFriendAccountCredentials(FName Subsystem);
+	static UE_API FOnlineAccountCredentials GetSubsystemFriendAccountCredentials(FName Subsystem);
 
 	/**
 	* Gets valid Test account UniqueId to use for testing this subsystem defined in DefaultEngine.ini
@@ -93,7 +95,7 @@ public:
 	*
 	* @return FString version of the account's UniqueId in the DefaultEngine.ini
 	*/
-	static FString GetSubsystemTestAccountUniqueId(FName Subsystem);
+	static UE_API FString GetSubsystemTestAccountUniqueId(FName Subsystem);
 
 	/**
 	* Gets valid Friend account UniqueId to use for testing this subsystem defined in DefaultEngine.ini
@@ -107,7 +109,7 @@ public:
 	*
 	* @return FString version of the account's UniqueId in the DefaultEngine.ini
 	*/
-	static FString GetSubsystemFriendAccountUniqueId(FName Subsystem);
+	static UE_API FString GetSubsystemFriendAccountUniqueId(FName Subsystem);
 
 	/**
 	 * Gets the list of subsystems defined in DefaultEngine.ini
@@ -116,9 +118,9 @@ public:
 	 *	EnabledTestSubsystem=STEAM
 	 *	+EnabledTestSubsystem=PS4
 	 */
-	static TArray<FName> GetEnabledTestSubsystems();
+	static UE_API TArray<FName> GetEnabledTestSubsystems();
 
-	void SendInviteToFriendAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
+	UE_API void SendInviteToFriendAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
 
 	/**
 	 * Logs into the Test account defined in DefaultEngine.ini (TestAccountCredentials) and adds
@@ -129,7 +131,7 @@ public:
 	 * @param ST the subsystem being tested
 	 * @param TestDone the done delegate to fire and complete the test/BeforeEach/AfterEach
 	 */
-	void AddFriendToTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
+	UE_API void AddFriendToTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
 
 	/**
 	 * Logs into the Test account defined in DefaultEngine.ini (TestAccountCredentials) and removes
@@ -140,7 +142,7 @@ public:
 	 * @param ST the subsystem being tested
 	 * @param TestDone the done delegate to fire and complete the test/BeforeEach/AfterEach
 	 */
-	void RemoveFriendFromTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
+	UE_API void RemoveFriendFromTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
 
 	/**
 	 * Logs into the Friend account defined in DefaultEngine.ini (FriendAccountCredentials) and rejects
@@ -151,17 +153,17 @@ public:
 	 * @param ST the subsystem being tested
 	 * @param TestDone the done delegate to fire and complete the test/BeforeEach/AfterEach
 	 */
-	void RejectInviteOnFriendAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
+	UE_API void RejectInviteOnFriendAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
 
-	void BlockFriendOnTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
+	UE_API void BlockFriendOnTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
 
-	void UnblockFriendOnTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
+	UE_API void UnblockFriendOnTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, FName ST, const FDoneDelegate& TestDone);
 
-	void SendMessageToTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, IOnlineMessagePtr OM, FName ST, const FDoneDelegate& TestDone);
+	UE_API void SendMessageToTestAccount(IOnlineIdentityPtr OI, IOnlineFriendsPtr OF, IOnlineMessagePtr OM, FName ST, const FDoneDelegate& TestDone);
 
-	void AddAchievementToTestAccount(IOnlineIdentityPtr OI, IOnlineAchievementsPtr OA, const FDoneDelegate& TestDone);
+	UE_API void AddAchievementToTestAccount(IOnlineIdentityPtr OI, IOnlineAchievementsPtr OA, const FDoneDelegate& TestDone);
 
-	void ResetTestAccountAchievements(IOnlineIdentityPtr OI, IOnlineAchievementsPtr OA, const FDoneDelegate& TestDone);
+	UE_API void ResetTestAccountAchievements(IOnlineIdentityPtr OI, IOnlineAchievementsPtr OA, const FDoneDelegate& TestDone);
 
 public:
 
@@ -183,3 +185,5 @@ public:
 	FDelegateHandle OnUnblockedPlayerCompleteDelegateHandle;
 	FDelegateHandle OnSendMessageCompleteDelegateHandle;
 };
+
+#undef UE_API

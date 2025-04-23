@@ -5,7 +5,9 @@
 #include "Json/GLTFJsonCore.h"
 #include "Json/GLTFJsonTextureTransform.h"
 
-struct GLTFEXPORTER_API FGLTFJsonTextureInfo : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonTextureInfo : IGLTFJsonObject
 {
 	FGLTFJsonTexture* Index;
 	int32 TexCoord;
@@ -18,10 +20,10 @@ struct GLTFEXPORTER_API FGLTFJsonTextureInfo : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonNormalTextureInfo : FGLTFJsonTextureInfo
+struct FGLTFJsonNormalTextureInfo : FGLTFJsonTextureInfo
 {
 	float Scale;
 
@@ -30,10 +32,10 @@ struct GLTFEXPORTER_API FGLTFJsonNormalTextureInfo : FGLTFJsonTextureInfo
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonOcclusionTextureInfo : FGLTFJsonTextureInfo
+struct FGLTFJsonOcclusionTextureInfo : FGLTFJsonTextureInfo
 {
 	float Strength;
 
@@ -42,10 +44,10 @@ struct GLTFEXPORTER_API FGLTFJsonOcclusionTextureInfo : FGLTFJsonTextureInfo
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonPBRMetallicRoughness : IGLTFJsonObject
+struct FGLTFJsonPBRMetallicRoughness : IGLTFJsonObject
 {
 	FGLTFJsonColor4 BaseColorFactor;
 	FGLTFJsonTextureInfo BaseColorTexture;
@@ -61,10 +63,10 @@ struct GLTFEXPORTER_API FGLTFJsonPBRMetallicRoughness : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonClearCoatExtension : IGLTFJsonObject
+struct FGLTFJsonClearCoatExtension : IGLTFJsonObject
 {
 	float ClearCoatFactor;
 	FGLTFJsonTextureInfo ClearCoatTexture;
@@ -80,13 +82,13 @@ struct GLTFEXPORTER_API FGLTFJsonClearCoatExtension : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
 /*
 * Only taking advantage of SpecularFactor and SpecularMaps
 */
-struct GLTFEXPORTER_API FGLTFJsonSpecularExtension : IGLTFJsonObject
+struct FGLTFJsonSpecularExtension : IGLTFJsonObject
 {
 	float Factor; //SpecularFactor
 	FGLTFJsonTextureInfo Texture; //SpecularMap
@@ -99,10 +101,10 @@ struct GLTFEXPORTER_API FGLTFJsonSpecularExtension : IGLTFJsonObject
 	//UE's default Specular value is 0.5, while glTF's is 1.
 	bool HasValue() const { return ((!FMath::IsNearlyEqual(Factor, 0.5f) && !FMath::IsNearlyEqual(Factor, 1.0f)) || Texture.Index != nullptr); }
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonIORExtension : IGLTFJsonObject
+struct FGLTFJsonIORExtension : IGLTFJsonObject
 {
 	float Value;
 
@@ -113,10 +115,10 @@ struct GLTFEXPORTER_API FGLTFJsonIORExtension : IGLTFJsonObject
 
 	bool HasValue() const { return !FMath::IsNearlyEqual(Value, 1.5f); }
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonSheenExtension : IGLTFJsonObject
+struct FGLTFJsonSheenExtension : IGLTFJsonObject
 {
 	FGLTFJsonColor3         ColorFactor;
 	FGLTFJsonTextureInfo    ColorTexture;
@@ -132,10 +134,10 @@ struct GLTFEXPORTER_API FGLTFJsonSheenExtension : IGLTFJsonObject
 
 	bool HasValue() const { return !ColorFactor.IsNearlyEqual(FGLTFJsonColor3::Black) || ColorTexture.Index != nullptr || !FMath::IsNearlyEqual(RoughnessFactor, 0.f) || RoughnessTexture.Index != nullptr; }
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonTransmissionExtension : IGLTFJsonObject
+struct FGLTFJsonTransmissionExtension : IGLTFJsonObject
 {
 	float                   Factor; //transmissionFactor
 	FGLTFJsonTextureInfo    Texture; //transmissionTexture
@@ -147,10 +149,10 @@ struct GLTFEXPORTER_API FGLTFJsonTransmissionExtension : IGLTFJsonObject
 
 	bool HasValue() const { return !FMath::IsNearlyEqual(Factor, 0.f) || Texture.Index != nullptr; }
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonSpecularGlossinessExtension : IGLTFJsonObject
+struct FGLTFJsonSpecularGlossinessExtension : IGLTFJsonObject
 {
 	FGLTFJsonColor4         DiffuseFactor;
 	FGLTFJsonTextureInfo    DiffuseTexture;
@@ -168,10 +170,10 @@ struct GLTFEXPORTER_API FGLTFJsonSpecularGlossinessExtension : IGLTFJsonObject
 
 	bool HasValue() const { return !DiffuseFactor.IsNearlyEqual(FGLTFJsonColor4::White) || DiffuseTexture.Index != nullptr || !SpecularFactor.IsNearlyEqual(FGLTFJsonColor3::White) || !FMath::IsNearlyEqual(GlossinessFactor, 1.0f) || SpecularGlossinessTexture.Index != nullptr; }
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonIridescenceExtension : IGLTFJsonObject
+struct FGLTFJsonIridescenceExtension : IGLTFJsonObject
 {
 	float                   IridescenceFactor;
 	FGLTFJsonTextureInfo    IridescenceTexture;
@@ -193,10 +195,10 @@ struct GLTFEXPORTER_API FGLTFJsonIridescenceExtension : IGLTFJsonObject
 	bool HasValue() const { return !FMath::IsNearlyEqual(IridescenceFactor, 0.f) || IridescenceTexture.Index != nullptr || !FMath::IsNearlyEqual(IridescenceIOR, 1.3f) || 
 		!FMath::IsNearlyEqual(IridescenceThicknessMinimum, 100.f) || !FMath::IsNearlyEqual(IridescenceThicknessMaximum, 400.f) || IridescenceThicknessTexture.Index != nullptr; }
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonAnisotropyExtension : IGLTFJsonObject
+struct FGLTFJsonAnisotropyExtension : IGLTFJsonObject
 {
 	float                AnisotropyStrength = 0.0f;
 	float                AnisotropyRotation = 0.0f;
@@ -204,10 +206,10 @@ struct GLTFEXPORTER_API FGLTFJsonAnisotropyExtension : IGLTFJsonObject
 
 	bool HasValue() const { return !FMath::IsNearlyEqual(AnisotropyStrength, 0.f) || !FMath::IsNearlyEqual(AnisotropyRotation, 0.f) || AnisotropyTexture.Index != nullptr; }
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonMaterial : IGLTFJsonIndexedObject
+struct FGLTFJsonMaterial : IGLTFJsonIndexedObject
 {
 	FString Name;
 
@@ -236,7 +238,7 @@ struct GLTFEXPORTER_API FGLTFJsonMaterial : IGLTFJsonIndexedObject
 	FGLTFJsonIridescenceExtension  Iridescence;
 	FGLTFJsonAnisotropyExtension   Anisotropy;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -253,3 +255,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

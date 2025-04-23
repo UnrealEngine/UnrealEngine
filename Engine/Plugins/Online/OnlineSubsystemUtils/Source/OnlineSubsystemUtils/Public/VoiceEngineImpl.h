@@ -10,6 +10,8 @@
 #include "OnlineSubsystemUtilsPackage.h"
 #include "AudioDevice.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 
 class USoundWaveProcedural;
 class UVOIPTalker;
@@ -51,20 +53,20 @@ struct FVoiceAmplitudeData
 /** 
  * Remote voice data playing on a single client
  */
-class ONLINESUBSYSTEMUTILS_API FRemoteTalkerDataImpl
+class FRemoteTalkerDataImpl
 {
 public:
 
-	FRemoteTalkerDataImpl();
+	UE_API FRemoteTalkerDataImpl();
 	/** Required for TMap FindOrAdd() */
-	FRemoteTalkerDataImpl(const FRemoteTalkerDataImpl& Other);
-	FRemoteTalkerDataImpl(FRemoteTalkerDataImpl&& Other);
-	~FRemoteTalkerDataImpl();
+	UE_API FRemoteTalkerDataImpl(const FRemoteTalkerDataImpl& Other);
+	UE_API FRemoteTalkerDataImpl(FRemoteTalkerDataImpl&& Other);
+	UE_API ~FRemoteTalkerDataImpl();
 
 	/** Reset the talker after long periods of silence */
-	void Reset();
+	UE_API void Reset();
 	/** Cleanup the talker before unregistration */
-	void Cleanup();
+	UE_API void Cleanup();
 
 	/** Maximum size of a single decoded packet */
 	int32 MaxUncompressedDataSize;
@@ -130,7 +132,7 @@ private:
 /**
  * Generic implementation of voice engine, using Voice module for capture/codec
  */
-class ONLINESUBSYSTEMUTILS_API FVoiceEngineImpl : public IVoiceEngine, public FSelfRegisteringExec, public IDeviceChangedListener
+class FVoiceEngineImpl : public IVoiceEngine, public FSelfRegisteringExec, public IDeviceChangedListener
 {
 	class FVoiceSerializeHelper : public FGCObject
 	{
@@ -229,13 +231,13 @@ protected:
 	}
 
 	/** Start capturing voice data */
-	virtual void StartRecording() const;
+	UE_API virtual void StartRecording() const;
 
 	/** Stop capturing voice data */
-	virtual void StopRecording() const;
+	UE_API virtual void StopRecording() const;
 
 	/** Called when "last half second" is over */
-	virtual void StoppedRecording() const;
+	UE_API virtual void StoppedRecording() const;
 
 	/** @return is active recording occurring at the moment */
 	virtual bool IsRecording() const { return bIsCapturing || bPendingFinalCapture; }
@@ -245,7 +247,7 @@ private:
 	 * Update the internal state of the voice capturing state
 	 * Handles possible continuation waiting for capture stop event
 	 */
-	void VoiceCaptureUpdate() const;
+	UE_API void VoiceCaptureUpdate() const;
 
 	/**
 	 * Callback from streaming audio when data is requested for playback
@@ -254,7 +256,7 @@ private:
 	 * @param SamplesRequired number of samples needed for immediate playback
 	 * @param TalkerId id of the remote talker to allocate voice data for
 	 */
-	void GenerateVoiceData(USoundWaveProcedural* InProceduralWave, int32 SamplesRequired, const FUniqueNetId& TalkerId);
+	UE_API void GenerateVoiceData(USoundWaveProcedural* InProceduralWave, int32 SamplesRequired, const FUniqueNetId& TalkerId);
 
 PACKAGE_SCOPE:
 
@@ -262,16 +264,16 @@ PACKAGE_SCOPE:
 	FVoiceEngineImpl();
 
 	// IVoiceEngine
-	virtual bool Init(int32 MaxLocalTalkers, int32 MaxRemoteTalkers) override;
+	UE_API virtual bool Init(int32 MaxLocalTalkers, int32 MaxRemoteTalkers) override;
 
 public:
 
-	FVoiceEngineImpl(IOnlineSubsystem* InSubsystem);
-	virtual ~FVoiceEngineImpl();
+	UE_API FVoiceEngineImpl(IOnlineSubsystem* InSubsystem);
+	UE_API virtual ~FVoiceEngineImpl();
 
 	// IVoiceEngine
-	virtual uint32 StartLocalVoiceProcessing(uint32 LocalUserNum) override;
-	virtual uint32 StopLocalVoiceProcessing(uint32 LocalUserNum) override;
+	UE_API virtual uint32 StartLocalVoiceProcessing(uint32 LocalUserNum) override;
+	UE_API virtual uint32 StopLocalVoiceProcessing(uint32 LocalUserNum) override;
 
 	virtual uint32 StartRemoteVoiceProcessing(const FUniqueNetId& UniqueId) override
 	{
@@ -285,8 +287,8 @@ public:
 		return ONLINE_SUCCESS;
 	}
 
-	virtual uint32 RegisterLocalTalker(uint32 LocalUserNum) override;
-	virtual uint32 UnregisterLocalTalker(uint32 LocalUserNum) override;
+	UE_API virtual uint32 RegisterLocalTalker(uint32 LocalUserNum) override;
+	UE_API virtual uint32 UnregisterLocalTalker(uint32 LocalUserNum) override;
 
 	virtual uint32 RegisterRemoteTalker(const FUniqueNetId& UniqueId) override
 	{
@@ -294,7 +296,7 @@ public:
 		return ONLINE_SUCCESS;
 	}
 
-	virtual uint32 UnregisterRemoteTalker(const FUniqueNetId& UniqueId) override;
+	UE_API virtual uint32 UnregisterRemoteTalker(const FUniqueNetId& UniqueId) override;
 
 	virtual bool IsHeadsetPresent(uint32 LocalUserNum) override
 	{
@@ -311,7 +313,7 @@ public:
 		return RemoteTalkerBuffers.Find(FUniqueNetIdWrapper(UniqueId.AsShared())) != nullptr;
 	}
 
-	virtual uint32 GetVoiceDataReadyFlags() const override;
+	UE_API virtual uint32 GetVoiceDataReadyFlags() const override;
 	virtual uint32 SetPlaybackPriority(uint32 LocalUserNum, const FUniqueNetId& RemoteTalkerId, uint32 Priority) override
 	{
 		// Not supported
@@ -319,59 +321,59 @@ public:
 	}
 
 	virtual uint32 ReadLocalVoiceData(uint32 LocalUserNum, uint8* Data, uint32* Size) override { return ReadLocalVoiceData(LocalUserNum, Data, Size, nullptr); }
-	virtual uint32 ReadLocalVoiceData(uint32 LocalUserNum, uint8* Data, uint32* Size, uint64* OutSampleCount) override;
+	UE_API virtual uint32 ReadLocalVoiceData(uint32 LocalUserNum, uint8* Data, uint32* Size, uint64* OutSampleCount) override;
 
 	virtual uint32 SubmitRemoteVoiceData(const FUniqueNetId& RemoteTalkerId, uint8* Data, uint32* Size) 
 	{ 
 		checkf(false, TEXT("Please use the following function signature instead: SubmitRemoteVoiceData(const FUniqueNetIdWrapper& RemoteTalkerId, uint8* Data, uint32* Size, uint64& InSampleCount)"));
 		return 0; 
 	}
-	virtual uint32 SubmitRemoteVoiceData(const FUniqueNetIdWrapper& RemoteTalkerId, uint8* Data, uint32* Size, uint64& InSampleCount) override;
+	UE_API virtual uint32 SubmitRemoteVoiceData(const FUniqueNetIdWrapper& RemoteTalkerId, uint8* Data, uint32* Size, uint64& InSampleCount) override;
 	
-	virtual void Tick(float DeltaTime) override;
-	FString GetVoiceDebugState() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API FString GetVoiceDebugState() const override;
 
 	virtual void GetVoiceSettingsOverride(const FUniqueNetIdWrapper& RemoteTalkerId, FVoiceSettings& VoiceSettings) {}
 
 
-	virtual Audio::FPatchOutputStrongPtr GetMicrophoneOutput() override;
-	virtual Audio::FPatchOutputStrongPtr GetRemoteTalkerOutput() override;
-	virtual float GetMicrophoneAmplitude(int32 LocalUserNum) override;
-	virtual float GetIncomingAudioAmplitude(const FUniqueNetIdWrapper& RemoteUserId) override;
-	virtual uint32 SetRemoteVoiceAmplitude(const FUniqueNetIdWrapper& RemoteTalkerId, float InAmplitude) override;
+	UE_API virtual Audio::FPatchOutputStrongPtr GetMicrophoneOutput() override;
+	UE_API virtual Audio::FPatchOutputStrongPtr GetRemoteTalkerOutput() override;
+	UE_API virtual float GetMicrophoneAmplitude(int32 LocalUserNum) override;
+	UE_API virtual float GetIncomingAudioAmplitude(const FUniqueNetIdWrapper& RemoteUserId) override;
+	UE_API virtual uint32 SetRemoteVoiceAmplitude(const FUniqueNetIdWrapper& RemoteTalkerId, float InAmplitude) override;
 
 
-	virtual bool PatchRemoteTalkerOutputToEndpoint(const FString& InDeviceName, bool bMuteInGameOutput = true) override;
+	UE_API virtual bool PatchRemoteTalkerOutputToEndpoint(const FString& InDeviceName, bool bMuteInGameOutput = true) override;
 
 
-	virtual void DisconnectAllEndpoints() override;
+	UE_API virtual void DisconnectAllEndpoints() override;
 
 
-	virtual bool PatchLocalTalkerOutputToEndpoint(const FString& InDeviceName) override;
+	UE_API virtual bool PatchLocalTalkerOutputToEndpoint(const FString& InDeviceName) override;
 
 protected:
 	// FSelfRegisteringExec
-	virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	UE_API virtual bool Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 
 private:
 
 	/**
 	 * Update the state of all remote talkers, possibly dropping data or the talker entirely
 	 */
-	void TickTalkers(float DeltaTime);
+	UE_API void TickTalkers(float DeltaTime);
 
 	/**
 	 * Delegate triggered when an audio component Stop() function is called
 	 */
-	void OnAudioFinished();
+	UE_API void OnAudioFinished();
 
 	/**
 	 * Delegate that fixes up remote audio components when the level changes
 	 */
-	void OnPostLoadMap(UWorld*);
+	UE_API void OnPostLoadMap(UWorld*);
 
 protected:
-	virtual IOnlineSubsystem*				 GetOnlineSubSystem();
+	UE_API virtual IOnlineSubsystem*				 GetOnlineSubSystem();
 	virtual const TSharedPtr<IVoiceCapture>& GetVoiceCapture() const		{ return VoiceCapture; }
 	virtual TSharedPtr<IVoiceCapture>&		 GetVoiceCapture()				{ return VoiceCapture; }
 	virtual const TSharedPtr<IVoiceEncoder>& GetVoiceEncoder() const		{ return VoiceEncoder; }
@@ -380,8 +382,8 @@ protected:
 	virtual TArray<uint8>&					 GetCompressedVoiceBuffer()		{ return CompressedVoiceBuffer; }
 	virtual TArray<uint8>&					 GetDecompressedVoiceBuffer()	{ return DecompressedVoiceBuffer; }
 	virtual FLocalVoiceData*				 GetLocalPlayerVoiceData()		{ return PlayerVoiceData; }
-	virtual int32							 GetMaxVoiceRemainderSize();
-	virtual void							 CreateSerializeHelper();
+	UE_API virtual int32							 GetMaxVoiceRemainderSize();
+	UE_API virtual void							 CreateSerializeHelper();
 
 	virtual void OnDefaultDeviceChanged() override {}
 	virtual void OnDeviceRemoved(FString DeviceID) override {}
@@ -389,3 +391,5 @@ protected:
 };
 
 typedef TSharedPtr<FVoiceEngineImpl, ESPMode::ThreadSafe> FVoiceEngineImplPtr;
+
+#undef UE_API

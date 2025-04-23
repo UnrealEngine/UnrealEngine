@@ -6,11 +6,13 @@
 #include "Kismet/KismetMathLibrary.h"
 #include "RigUnit_SpringInterp.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Uses a simple spring model to interpolate a float from Current to Target.
  */
 USTRUCT(meta=(DisplayName="Spring Interpolate", Keywords="Alpha,SpringInterpolate", TemplateName="SpringInterp", Deprecated="5.0"))
-struct CONTROLRIG_API FRigUnit_SpringInterp : public FRigVMFunction_SimBase
+struct FRigUnit_SpringInterp : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
  
@@ -24,7 +26,7 @@ struct CONTROLRIG_API FRigUnit_SpringInterp : public FRigVMFunction_SimBase
 	}
  
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
  
 	UPROPERTY(meta = (Input))
 	float Current;
@@ -48,14 +50,14 @@ struct CONTROLRIG_API FRigUnit_SpringInterp : public FRigVMFunction_SimBase
 	FFloatSpringState SpringState;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
  
 /**
  * Uses a simple spring model to interpolate a vector from Current to Target.
  */
 USTRUCT(meta=(DisplayName="Spring Interpolate", Keywords="Alpha,SpringInterpolate", TemplateName="SpringInterp", MenuDescSuffix = "(Vector)", Deprecated="5.0"))
-struct CONTROLRIG_API FRigUnit_SpringInterpVector : public FRigVMFunction_SimBase
+struct FRigUnit_SpringInterpVector : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -69,7 +71,7 @@ struct CONTROLRIG_API FRigUnit_SpringInterpVector : public FRigVMFunction_SimBas
 	}
  
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
  
 	UPROPERTY(meta = (Input))
 	FVector Current;
@@ -93,14 +95,14 @@ struct CONTROLRIG_API FRigUnit_SpringInterpVector : public FRigVMFunction_SimBas
 	FVectorSpringState SpringState;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Uses a simple spring model to interpolate a float from Current to Target.
  */
 USTRUCT(meta=(DisplayName="Spring Interpolate", Keywords="Alpha,SpringInterpolate,Verlet", Category = "Simulation|Springs", TemplateName="SpringInterp"))
-struct CONTROLRIG_API FRigUnit_SpringInterpV2 : public FRigVMFunction_SimBase
+struct FRigUnit_SpringInterpV2 : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 
@@ -117,7 +119,7 @@ struct CONTROLRIG_API FRigUnit_SpringInterpV2 : public FRigVMFunction_SimBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** Rest/target position of the spring. */
 	UPROPERTY(meta=(Input))
@@ -190,7 +192,7 @@ struct CONTROLRIG_API FRigUnit_SpringInterpV2 : public FRigVMFunction_SimBase
  * Uses a simple spring model to interpolate a vector from Current to Target.
  */
 USTRUCT(meta=(DisplayName="Spring Interpolate", Keywords="Alpha,SpringInterpolate,Verlet", Category = "Simulation|Springs", TemplateName="SpringInterp", MenuDescSuffix = "(Vector)"))
-struct CONTROLRIG_API FRigUnit_SpringInterpVectorV2 : public FRigVMFunction_SimBase
+struct FRigUnit_SpringInterpVectorV2 : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -207,7 +209,7 @@ struct CONTROLRIG_API FRigUnit_SpringInterpVectorV2 : public FRigVMFunction_SimB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** Rest/target position of the spring. */
 	UPROPERTY(meta=(Input))
@@ -280,7 +282,7 @@ struct CONTROLRIG_API FRigUnit_SpringInterpVectorV2 : public FRigVMFunction_SimB
  * Uses a simple spring model to interpolate a quaternion from Current to Target.
  */
 USTRUCT(meta=(DisplayName="Spring Interpolate", Keywords="Alpha,SpringInterpolate,Verlet", Category = "Simulation|Springs", TemplateName="SpringInterp", MenuDescSuffix = "(Quaternion)"))
-struct CONTROLRIG_API FRigUnit_SpringInterpQuaternionV2 : public FRigVMFunction_SimBase
+struct FRigUnit_SpringInterpQuaternionV2 : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -299,7 +301,7 @@ struct CONTROLRIG_API FRigUnit_SpringInterpQuaternionV2 : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** Rest/target position of the spring. */
 	UPROPERTY(meta=(Input))
@@ -368,3 +370,4 @@ struct CONTROLRIG_API FRigUnit_SpringInterpQuaternionV2 : public FRigVMFunction_
 	FQuaternionSpringState SpringState;
 };
 
+#undef UE_API

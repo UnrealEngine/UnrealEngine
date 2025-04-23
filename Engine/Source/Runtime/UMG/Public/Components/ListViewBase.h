@@ -526,7 +526,7 @@ public:
 	UMG_API float GetScrollOffset() const;
 
 	/** Get the corresponding list object for this userwidget entry. Override this to call ITypedUMGListView::ItemFromEntryWidget in concrete widgets. */
-	UMG_API virtual UObject* GetListObjectFromEntry(UUserWidget& EntryWidget) { return nullptr; }
+	virtual UObject* GetListObjectFromEntry(UUserWidget& EntryWidget) { return nullptr; }
 
 	/**
 	 * Full regeneration of all entries in the list. Note that the entry UWidget instances will not be destroyed, but they will be released and re-generated.

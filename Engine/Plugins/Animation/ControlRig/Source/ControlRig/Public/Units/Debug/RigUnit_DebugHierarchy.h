@@ -7,6 +7,8 @@
 #include "Units/RigUnitContext.h"
 #include "RigUnit_DebugHierarchy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 UENUM()
 namespace EControlRigDrawHierarchyMode
 {
@@ -24,7 +26,7 @@ namespace EControlRigDrawHierarchyMode
  * Draws vectors on each bone in the viewport across the entire hierarchy
  */
 USTRUCT(meta=(DisplayName="Draw Hierarchy", ExecuteContext="FControlRigExecuteContext"))
-struct CONTROLRIG_API FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
+struct FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -38,7 +40,7 @@ struct CONTROLRIG_API FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
 	FRigVMExecutePin ExecutePin;
@@ -63,7 +65,7 @@ struct CONTROLRIG_API FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 
-	static void DrawHierarchy(const FRigVMExecuteContext& InContext, const FTransform& WorldOffset, URigHierarchy* Hierarchy, EControlRigDrawHierarchyMode::Type Mode, float Scale, const FLinearColor& Color, float Thickness, const FRigPose* InPose, const TArrayView<const FRigElementKey>* InItems, const FRigVMDebugDrawSettings& DebugDrawSettings);
+	static UE_API void DrawHierarchy(const FRigVMExecuteContext& InContext, const FTransform& WorldOffset, URigHierarchy* Hierarchy, EControlRigDrawHierarchyMode::Type Mode, float Scale, const FLinearColor& Color, float Thickness, const FRigPose* InPose, const TArrayView<const FRigElementKey>* InItems, const FRigVMDebugDrawSettings& DebugDrawSettings);
 	
 	UE_DEPRECATED(5.5, "Please use DrawHierarchy with DrawDebugSettings")
 	static void DrawHierarchy(const FRigVMExecuteContext& InContext, const FTransform& WorldOffset, URigHierarchy* Hierarchy, EControlRigDrawHierarchyMode::Type Mode, float Scale, const FLinearColor& Color, float Thickness, const FRigPose* InPose, const TArrayView<const FRigElementKey>* InItems) {}
@@ -73,7 +75,7 @@ struct CONTROLRIG_API FRigUnit_DebugHierarchy : public FRigVMFunction_DebugBase
 * Draws vectors on each bone in the viewport across the entire pose
 */
 USTRUCT(meta=(DisplayName="Draw Pose Cache", ExecuteContext="FControlRigExecuteContext"))
-struct CONTROLRIG_API FRigUnit_DebugPose : public FRigVMFunction_DebugBase
+struct FRigUnit_DebugPose : public FRigVMFunction_DebugBase
 {
 	GENERATED_BODY()
 
@@ -87,7 +89,7 @@ struct CONTROLRIG_API FRigUnit_DebugPose : public FRigVMFunction_DebugBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(DisplayName = "Execute", Transient, meta = (Input, Output))
 	FRigVMExecutePin ExecutePin;
@@ -115,3 +117,5 @@ struct CONTROLRIG_API FRigUnit_DebugPose : public FRigVMFunction_DebugBase
 	UPROPERTY(meta = (Input))
 	bool bEnabled;
 };
+
+#undef UE_API

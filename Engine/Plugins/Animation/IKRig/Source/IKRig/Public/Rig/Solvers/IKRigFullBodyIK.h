@@ -9,8 +9,10 @@
 
 #include "IKRigFullBodyIK.generated.h"
 
+#define UE_API IKRIG_API
+
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigFBIKGoalSettings : public FIKRigGoalSettingsBase
+struct FIKRigFBIKGoalSettings : public FIKRigGoalSettingsBase
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct IKRIG_API FIKRigFBIKGoalSettings : public FIKRigGoalSettingsBase
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigFBIKBoneSettings : public FIKRigBoneSettingsBase
+struct FIKRigFBIKBoneSettings : public FIKRigBoneSettingsBase
 {
 	GENERATED_BODY()
 
@@ -140,7 +142,7 @@ struct IKRIG_API FIKRigFBIKBoneSettings : public FIKRigBoneSettingsBase
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigFBIKSettings : public FIKRigSolverSettingsBase
+struct FIKRigFBIKSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()
 
@@ -194,7 +196,7 @@ struct IKRIG_API FIKRigFBIKSettings : public FIKRigSolverSettingsBase
 
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigFullBodyIKSolver : public FIKRigSolverBase
+struct FIKRigFullBodyIKSolver : public FIKRigSolverBase
 {
 	GENERATED_BODY()
 
@@ -208,54 +210,54 @@ struct IKRIG_API FIKRigFullBodyIKSolver : public FIKRigSolverBase
 	TArray<FIKRigFBIKBoneSettings> AllBoneSettings;
 	
 	// FIKRigSolverBase runtime interface
-	virtual void Initialize(const FIKRigSkeleton& InIKRigSkeleton) override;
-	virtual void Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals) override;
-	virtual void GetRequiredBones(TSet<FName>& OutRequiredBones) const override;
-	virtual void GetRequiredGoals(TSet<FName>& OutRequiredGoals) const override;
+	UE_API virtual void Initialize(const FIKRigSkeleton& InIKRigSkeleton) override;
+	UE_API virtual void Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals) override;
+	UE_API virtual void GetRequiredBones(TSet<FName>& OutRequiredBones) const override;
+	UE_API virtual void GetRequiredGoals(TSet<FName>& OutRequiredGoals) const override;
 	// END FIKRigSolverBase runtime interface
 
 	// solver settings
-	virtual FIKRigSolverSettingsBase* GetSolverSettings() override;
-	virtual const UScriptStruct* GetSolverSettingsType() const override;
+	UE_API virtual FIKRigSolverSettingsBase* GetSolverSettings() override;
+	UE_API virtual const UScriptStruct* GetSolverSettingsType() const override;
 	// END solver settings
 	
 	// goals
-	virtual void AddGoal(const UIKRigEffectorGoal& InNewGoal) override;
-	virtual void OnGoalRenamed(const FName& InOldName, const FName& InNewName) override;
-	virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
-	virtual void OnGoalRemoved(const FName& InGoalName) override;
+	UE_API virtual void AddGoal(const UIKRigEffectorGoal& InNewGoal) override;
+	UE_API virtual void OnGoalRenamed(const FName& InOldName, const FName& InNewName) override;
+	UE_API virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
+	UE_API virtual void OnGoalRemoved(const FName& InGoalName) override;
 	// END goals
 
 	// goal settings
-	virtual bool UsesCustomGoalSettings() const override;
-	virtual FIKRigGoalSettingsBase* GetGoalSettings(const FName& InGoalName) override;
-	virtual const UScriptStruct* GetGoalSettingsType() const override;
-	virtual void GetGoalsWithSettings(TSet<FName>& OutGoalsWithSettings) const override;
+	UE_API virtual bool UsesCustomGoalSettings() const override;
+	UE_API virtual FIKRigGoalSettingsBase* GetGoalSettings(const FName& InGoalName) override;
+	UE_API virtual const UScriptStruct* GetGoalSettingsType() const override;
+	UE_API virtual void GetGoalsWithSettings(TSet<FName>& OutGoalsWithSettings) const override;
 	// END goal settings
 
 	// start bone
-	virtual bool UsesStartBone() const override;
-	virtual void SetStartBone(const FName& InStartBoneName) override;
-	virtual FName GetStartBone() const override;
+	UE_API virtual bool UsesStartBone() const override;
+	UE_API virtual void SetStartBone(const FName& InStartBoneName) override;
+	UE_API virtual FName GetStartBone() const override;
 	// END start bone
 	
 	// bone settings
-	virtual bool UsesCustomBoneSettings() const override;
-	virtual void AddSettingsToBone(const FName& InBoneName) override;
-	virtual void RemoveSettingsOnBone(const FName& InBoneName) override;
-	virtual FIKRigBoneSettingsBase* GetBoneSettings(const FName& InBoneName) override;
-	virtual const UScriptStruct* GetBoneSettingsType() const override;
-	virtual bool HasSettingsOnBone(const FName& InBoneName) const override;
-	virtual void GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const override;
+	UE_API virtual bool UsesCustomBoneSettings() const override;
+	UE_API virtual void AddSettingsToBone(const FName& InBoneName) override;
+	UE_API virtual void RemoveSettingsOnBone(const FName& InBoneName) override;
+	UE_API virtual FIKRigBoneSettingsBase* GetBoneSettings(const FName& InBoneName) override;
+	UE_API virtual const UScriptStruct* GetBoneSettingsType() const override;
+	UE_API virtual bool HasSettingsOnBone(const FName& InBoneName) const override;
+	UE_API virtual void GetBonesWithSettings(TSet<FName>& OutBonesWithSettings) const override;
 	// END bone settings
 	
 #if WITH_EDITOR
 	// return custom controller for scripting this solver
-	virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer) override;
+	UE_API virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer) override;
 	// ui
-	virtual FText GetNiceName() const override;
-	virtual bool GetWarningMessage(FText& OutWarningMessage) const override;
-	virtual bool IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const override;
+	UE_API virtual FText GetNiceName() const override;
+	UE_API virtual bool GetWarningMessage(FText& OutWarningMessage) const override;
+	UE_API virtual bool IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const override;
 #endif
 
 private:
@@ -268,8 +270,8 @@ private:
 
 /* The blueprint/python API for modifying an Full-Body IK solver's settings in an IK Rig.
  * Can adjust Solver, Goal and Bone settings. */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRigFBIKController : public UIKRigSolverControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRigFBIKController : public UIKRigSolverControllerBase
 {
 	GENERATED_BODY()
 	
@@ -278,37 +280,37 @@ public:
 	/* Get the current solver settings as a struct.
 	 * @return FIKRigFBIKSettings struct with the current settings used by the solver. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	FIKRigFBIKSettings GetSolverSettings();
+	UE_API FIKRigFBIKSettings GetSolverSettings();
 
 	/* Set the solver settings. Input is a custom struct type for this solver.
 	 * @param InSettings a FIKRigFBIKSettings struct containing all the settings to apply to this solver */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	void SetSolverSettings(FIKRigFBIKSettings InSettings);
+	UE_API void SetSolverSettings(FIKRigFBIKSettings InSettings);
 
 	/* Get the settings for the specified goal.
 	 * @param InGoalName the name of the goal to get settings for
 	 * @return FIKRigFBIKGoalSettings struct (empty if the specified goal does not belong to this solver) */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	FIKRigFBIKGoalSettings GetGoalSettings(const FName InGoalName);
+	UE_API FIKRigFBIKGoalSettings GetGoalSettings(const FName InGoalName);
 
 	/* Set the settings for the specified goal.
 	 * @param InGoalName: the name of the goal to assign the settings to.
 	 * @param InSettings: a custom struct type with all the settings for an FBIK goal */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	void SetGoalSettings(const FName InGoalName, FIKRigFBIKGoalSettings InSettings);
+	UE_API void SetGoalSettings(const FName InGoalName, FIKRigFBIKGoalSettings InSettings);
 
 	/* Get the settings associated with a particular bone.
 	 * Note that you must AddBoneSettings() using the IK Rig controller before a bone will have settings on it.
 	 * @param InBoneName the name of the bone to get settings for
 	 * @return FIKRigFBIKBoneSettings struct holding all the settings for the specified bone (or empty if the bone did not have settings) */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	FIKRigFBIKBoneSettings GetBoneSettings(const FName InBoneName);
+	UE_API FIKRigFBIKBoneSettings GetBoneSettings(const FName InBoneName);
 
 	/* Apply settings to a given bone
 	 * @param InBoneName the name of the bone to apply the settings to
 	 * @param InSettings a FIKRigFBIKBoneSettings struct containing the settings */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	void SetBoneSettings(const FName InBoneName, FIKRigFBIKBoneSettings InSettings);
+	UE_API void SetBoneSettings(const FName InBoneName, FIKRigFBIKBoneSettings InSettings);
 };
 
 //
@@ -316,8 +318,8 @@ public:
 //
 
 // NOTE: This type has been replaced with FFBIKGoalSettings.
-UCLASS()
-class IKRIG_API UIKRig_FBIKEffector : public UObject
+UCLASS(MinimalAPI)
+class UIKRig_FBIKEffector : public UObject
 {
 	GENERATED_BODY()
 	
@@ -338,8 +340,8 @@ public:
 };
 
 // NOTE: This type has been replaced with FFBIKBoneSettings.
-UCLASS()
-class IKRIG_API UIKRig_FBIKBoneSettings : public UObject
+UCLASS(MinimalAPI)
+class UIKRig_FBIKBoneSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -376,8 +378,8 @@ public:
 };
 
 // NOTE: This type has been replaced with FFBIKSolver.
-UCLASS()
-class IKRIG_API UIKRigFBIKSolver : public UIKRigSolver
+UCLASS(MinimalAPI)
+class UIKRigFBIKSolver : public UIKRigSolver
 {
 	GENERATED_BODY()
 
@@ -490,3 +492,5 @@ public:
 //
 // END LEGACY TYPES
 //
+
+#undef UE_API

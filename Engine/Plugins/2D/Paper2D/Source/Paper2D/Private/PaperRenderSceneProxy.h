@@ -10,6 +10,8 @@
 #include "PaperSpriteVertexBuffer.h"
 #include "TextureResource.h"
 
+#define UE_API PAPER2D_API
+
 class FTexture;
 
 class FMeshElementCollector;
@@ -28,18 +30,18 @@ typedef TMap<const UTexture*, const UTexture*> FPaperRenderSceneProxyTextureOver
 #endif
 
 /** A Paper2D sprite vertex. */
-struct PAPER2D_API FPaperSpriteTangents
+struct FPaperSpriteTangents
 {
-	static void SetTangentsFromPaperAxes();
+	static UE_API void SetTangentsFromPaperAxes();
 
-	static FPackedNormal PackedNormalX;
-	static FPackedNormal PackedNormalZ;
+	static UE_API FPackedNormal PackedNormalX;
+	static UE_API FPackedNormal PackedNormalZ;
 };
 
 //////////////////////////////////////////////////////////////////////////
 // FSpriteRenderSection
 
-struct PAPER2D_API FSpriteRenderSection
+struct FSpriteRenderSection
 {
 	UMaterialInterface* Material;
 	UTexture* BaseTexture;
@@ -119,46 +121,46 @@ struct PAPER2D_API FSpriteRenderSection
 //////////////////////////////////////////////////////////////////////////
 // FPaperRenderSceneProxy
 
-class PAPER2D_API FPaperRenderSceneProxy : public FPrimitiveSceneProxy
+class FPaperRenderSceneProxy : public FPrimitiveSceneProxy
 {
 public:
-	SIZE_T GetTypeHash() const override;
+	UE_API SIZE_T GetTypeHash() const override;
 
-	FPaperRenderSceneProxy(const UPrimitiveComponent* InComponent);
-	~FPaperRenderSceneProxy();
+	UE_API FPaperRenderSceneProxy(const UPrimitiveComponent* InComponent);
+	UE_API ~FPaperRenderSceneProxy();
 
 	// FPrimitiveSceneProxy interface.
-	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
-	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
-	virtual uint32 GetMemoryFootprint() const override;
-	virtual bool CanBeOccluded() const override;
-	virtual bool IsUsingDistanceCullFade() const override;
-	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	UE_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+	UE_API virtual uint32 GetMemoryFootprint() const override;
+	UE_API virtual bool CanBeOccluded() const override;
+	UE_API virtual bool IsUsingDistanceCullFade() const override;
+	UE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	// End of FPrimitiveSceneProxy interface.
 
-	void SetBodySetup_RenderThread(UBodySetup* NewSetup);
+	UE_API void SetBodySetup_RenderThread(UBodySetup* NewSetup);
 
 #if WITH_EDITOR
-	void SetTransientTextureOverride_RenderThread(const UTexture* InTextureToModifyOverrideFor, UTexture* InOverrideTexture);
+	UE_API void SetTransientTextureOverride_RenderThread(const UTexture* InTextureToModifyOverrideFor, UTexture* InOverrideTexture);
 #endif
 
 protected:
-	virtual void GetDynamicMeshElementsForView(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector) const;
+	UE_API virtual void GetDynamicMeshElementsForView(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector) const;
 
-	bool GetMeshElement(FMeshElementCollector& Collector, int32 SectionIndex, uint8 DepthPriorityGroup, bool bIsSelected, FMeshBatch& OutMeshBatch) const;
+	UE_API bool GetMeshElement(FMeshElementCollector& Collector, int32 SectionIndex, uint8 DepthPriorityGroup, bool bIsSelected, FMeshBatch& OutMeshBatch) const;
 
-	void GetNewBatchMeshes(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector) const;
-	void GetNewBatchMeshesPrebuilt(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector) const;
+	UE_API void GetNewBatchMeshes(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector) const;
+	UE_API void GetNewBatchMeshesPrebuilt(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector) const;
 
-	bool IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool& bDrawSimpleCollision, bool& bDrawComplexCollision) const;
+	UE_API bool IsCollisionView(const FEngineShowFlags& EngineShowFlags, bool& bDrawSimpleCollision, bool& bDrawComplexCollision) const;
 
-	virtual void DebugDrawCollision(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector, bool bDrawSolid) const;
-	virtual void DebugDrawBodySetup(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector, UBodySetup* BodySetup, const FMatrix& GeomTransform, const FLinearColor& CollisionColor, bool bDrawSolid) const;
+	UE_API virtual void DebugDrawCollision(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector, bool bDrawSolid) const;
+	UE_API virtual void DebugDrawBodySetup(const FSceneView* View, int32 ViewIndex, FMeshElementCollector& Collector, UBodySetup* BodySetup, const FMatrix& GeomTransform, const FLinearColor& CollisionColor, bool bDrawSolid) const;
 
 	// Call this if you modify BatchedSections or Vertices after the proxy has already been created
-	void RecreateCachedRenderData(FRHICommandListBase& RHICmdList);
+	UE_API void RecreateCachedRenderData(FRHICommandListBase& RHICmdList);
 
-	FSpriteTextureOverrideRenderProxy* GetCachedMaterialProxyForSection(FMeshElementCollector& Collector, int32 SectionIndex, FMaterialRenderProxy* ParentMaterialProxy) const;
+	UE_API FSpriteTextureOverrideRenderProxy* GetCachedMaterialProxyForSection(FMeshElementCollector& Collector, int32 SectionIndex, FMaterialRenderProxy* ParentMaterialProxy) const;
 
 protected:
 	TArray<FSpriteRenderSection> BatchedSections;
@@ -202,3 +204,5 @@ public:
 	UMaterialInterface* Material;
 	UMaterialInterface* AlternateMaterial;
 };
+
+#undef UE_API

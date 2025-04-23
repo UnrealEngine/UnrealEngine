@@ -8,8 +8,8 @@
 #include "InterchangeVolumeTextureNode.generated.h"
 
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeVolumeTextureNode : public UInterchangeTextureNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeVolumeTextureNode : public UInterchangeTextureNode
 {
 	GENERATED_BODY()
 

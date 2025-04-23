@@ -170,7 +170,7 @@ protected:
 	/** this should only be used for serialization - for support of old simple TArray types*/
 	DATAFLOWCORE_API void ForceSimpleType(FName InType);
 	DATAFLOWCORE_API void FixAndPropagateType();
-	DATAFLOWCORE_API virtual void FixAndPropagateType(FName InType) { ensure(false); }
+	virtual void FixAndPropagateType(FName InType) { ensure(false); }
 
 	/** 
 	* returns true is the parameter type is an extension of the current type 
@@ -264,14 +264,14 @@ public:
 	virtual bool RemoveConnection(FDataflowConnection* In) { return false; }
 	virtual void GetConnections(TArray<FDataflowConnection*>& OutConnections) const {};
 
-	DATAFLOWCORE_API bool IsAnyType() const { return bIsAnyType; }
+	bool IsAnyType() const { return bIsAnyType; }
 	DATAFLOWCORE_API static bool IsAnyType(const FName& InType);
-	DATAFLOWCORE_API bool HasConcreteType() const { return bHasConcreteType; }
+	bool HasConcreteType() const { return bHasConcreteType; }
 	DATAFLOWCORE_API void SetTypePolicy(IDataflowTypePolicy* InTypePolicy);
 	DATAFLOWCORE_API bool SupportsType(FName InType) const;
 
 	DATAFLOWCORE_API FDataflowConnection& SetTypeDependencyGroup(FName DependencyGroupName);
-	DATAFLOWCORE_API FName GetTypeDependencyGroup() const { return TypeDependencyGroup;	}
+	FName GetTypeDependencyGroup() const { return TypeDependencyGroup;	}
 
 	DATAFLOWCORE_API bool IsAnytypeDependencyConnected() const;
 

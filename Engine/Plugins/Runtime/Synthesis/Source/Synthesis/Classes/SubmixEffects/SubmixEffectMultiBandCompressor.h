@@ -6,10 +6,12 @@
 #include "SubmixEffects/AudioMixerSubmixEffectDynamicsProcessor.h"
 #include "SubmixEffectMultiBandCompressor.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 namespace Audio { class FDynamicsProcessor; }
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FDynamicsBandSettings
+struct FDynamicsBandSettings
 {
 	GENERATED_BODY()
 
@@ -48,7 +50,7 @@ struct SYNTHESIS_API FDynamicsBandSettings
 
 // A submix dynamics processor
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSubmixEffectMultibandCompressorSettings
+struct FSubmixEffectMultibandCompressorSettings
 {
 	GENERATED_BODY()
 
@@ -104,38 +106,38 @@ struct SYNTHESIS_API FSubmixEffectMultibandCompressorSettings
 	TArray<FDynamicsBandSettings> Bands;
 };
 
-class SYNTHESIS_API FSubmixEffectMultibandCompressor : public FSoundEffectSubmix
+class FSubmixEffectMultibandCompressor : public FSoundEffectSubmix
 {
 public:
-	FSubmixEffectMultibandCompressor();
+	UE_API FSubmixEffectMultibandCompressor();
 
-	virtual ~FSubmixEffectMultibandCompressor();
+	UE_API virtual ~FSubmixEffectMultibandCompressor();
 
 	// Gets the effect's deviceId that owns it
-	Audio::FDeviceId GetDeviceId() const;
+	UE_API Audio::FDeviceId GetDeviceId() const;
 
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSubmixInitData& InSampleRate) override;
+	UE_API virtual void Init(const FSoundEffectSubmixInitData& InSampleRate) override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
+	UE_API virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
 
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// called from OnPresetChanged when something is changed that needs extra attention
-	void Initialize(FSubmixEffectMultibandCompressorSettings& Settings);
+	UE_API void Initialize(FSubmixEffectMultibandCompressorSettings& Settings);
 
 protected:
 	// ISubmixBufferListener interface
-	void ResetKey();
-	void UpdateKeyFromSettings(const FSubmixEffectMultibandCompressorSettings& InSettings);
-	bool UpdateKeySourcePatch();
+	UE_API void ResetKey();
+	UE_API void UpdateKeyFromSettings(const FSubmixEffectMultibandCompressorSettings& InSettings);
+	UE_API bool UpdateKeySourcePatch();
 
-	void OnDeviceCreated(Audio::FDeviceId InDeviceId);
-	void OnDeviceDestroyed(Audio::FDeviceId InDeviceId);
+	UE_API void OnDeviceCreated(Audio::FDeviceId InDeviceId);
+	UE_API void OnDeviceDestroyed(Audio::FDeviceId InDeviceId);
 
-	Audio::FMixerDevice* GetMixerDevice();
+	UE_API Audio::FMixerDevice* GetMixerDevice();
 
 	Audio::FAlignedFloatBuffer AudioExternal;
 
@@ -174,35 +176,35 @@ private:
 	friend class USubmixEffectMultibandCompressorPreset;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USubmixEffectMultibandCompressorPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USubmixEffectMultibandCompressorPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
 public:
 	EFFECT_PRESET_METHODS(SubmixEffectMultibandCompressor)
 
-	virtual void OnInit() override;
+	UE_API virtual void OnInit() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& InChainEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& InChainEvent) override;
 #endif // WITH_EDITOR
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void ResetKey();
+	UE_API void ResetKey();
 
 	// Sets the source key input as the provided AudioBus' output.  If no object is provided, key is set
 	// to effect's input.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetAudioBus(UAudioBus* AudioBus);
+	UE_API void SetAudioBus(UAudioBus* AudioBus);
 
 	// Sets the source key input as the provided Submix's output.  If no object is provided, key is set
 	// to effect's input.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetExternalSubmix(USoundSubmix* Submix);
+	UE_API void SetExternalSubmix(USoundSubmix* Submix);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSubmixEffectMultibandCompressorSettings& InSettings);
+	UE_API void SetSettings(const FSubmixEffectMultibandCompressorSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSubmixEffectMultibandCompressorSettings Settings;
@@ -210,3 +212,5 @@ public:
 private:
 	void SetKey(ESubmixEffectDynamicsKeySource InKeySource, UObject* InObject, int32 InNumChannels = 0);
 };
+
+#undef UE_API

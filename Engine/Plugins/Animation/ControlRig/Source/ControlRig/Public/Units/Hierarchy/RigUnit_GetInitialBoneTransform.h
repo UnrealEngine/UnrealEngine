@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetInitialBoneTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetInitialBoneTransform is used to retrieve a single transform from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Initial Transform", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="GetInitialBoneTransform", Varying, Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_GetInitialBoneTransform : public FRigUnit
+struct FRigUnit_GetInitialBoneTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_GetInitialBoneTransform : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone to retrieve the transform for.
@@ -43,5 +45,7 @@ struct CONTROLRIG_API FRigUnit_GetInitialBoneTransform : public FRigUnit
 	FCachedRigElement CachedBone;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

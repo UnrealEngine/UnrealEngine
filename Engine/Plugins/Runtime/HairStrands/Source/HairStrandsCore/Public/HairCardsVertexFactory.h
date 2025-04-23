@@ -12,6 +12,8 @@
 #include "PrimitiveSceneProxy.h"
 #include "MeshBatch.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class FMaterial;
 class FSceneView;
 
@@ -38,7 +40,7 @@ public:
 /**
  * A vertex factory which simply transforms explicit vertex attributes from local to world space.
  */
-class HAIRSTRANDSCORE_API FHairCardsVertexFactory : public FVertexFactory
+class FHairCardsVertexFactory : public FVertexFactory
 {
 	DECLARE_VERTEX_FACTORY_TYPE(FHairCardsVertexFactory);
 public:
@@ -49,36 +51,36 @@ public:
 		EHairGeometryType GeometryType = EHairGeometryType::NoneGeometry;
 	};
 
-	FHairCardsVertexFactory(FHairGroupInstance* Instance, uint32 LODIndex, EHairGeometryType GeometryType, EShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel, const char* InDebugName);
+	UE_API FHairCardsVertexFactory(FHairGroupInstance* Instance, uint32 LODIndex, EHairGeometryType GeometryType, EShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel, const char* InDebugName);
 	
 	/**
 	 * Should we cache the material's shadertype on this platform with this vertex factory? 
 	 */
-	static bool ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters);
-	static void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
-	static void ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors);
-	static void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
+	static UE_API bool ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters);
+	static UE_API void ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+	static UE_API void ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors);
+	static UE_API void GetPSOPrecacheVertexFetchElements(EVertexInputStreamType VertexInputStreamType, FVertexDeclarationElementList& Elements);
 
 	// Return the primitive id supported by the VF
-	EPrimitiveIdMode GetPrimitiveIdMode(ERHIFeatureLevel::Type In) const;
+	UE_API EPrimitiveIdMode GetPrimitiveIdMode(ERHIFeatureLevel::Type In) const;
 
 	/**
 	 * An implementation of the interface used by TSynchronizedResource to update the resource with new data from the game thread.
 	 */
-	void SetData(const FDataType& InData);
+	UE_API void SetData(const FDataType& InData);
 
 	/**
 	* Copy the data from another vertex factory
 	* @param Other - factory to copy from
 	*/
-	void Copy(const FHairCardsVertexFactory& Other);
+	UE_API void Copy(const FHairCardsVertexFactory& Other);
 
-	void InitResources(FRHICommandListBase& RHICmdList);
-	virtual void ReleaseResource() override;
+	UE_API void InitResources(FRHICommandListBase& RHICmdList);
+	UE_API virtual void ReleaseResource() override;
 
 	// FRenderResource interface.
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	virtual void ReleaseRHI() override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void ReleaseRHI() override;
 	const FDataType& GetData() const { return Data; }
 	FDataType Data;
 protected:
@@ -101,3 +103,5 @@ protected:
 #endif
 	} DebugName;
 };
+
+#undef UE_API

@@ -6,11 +6,13 @@
 #include "Curves/CurveFloat.h"
 #include "RigVMFunction_AnimEvalRichCurve.generated.h"
 
+#define UE_API RIGVM_API
+
 /**
  * Evaluates the provided curve. Values are normalized between 0 and 1
  */
 USTRUCT(meta=(DisplayName="Evaluate Curve", Keywords="Curve,Profile"))
-struct RIGVM_API FRigVMFunction_AnimEvalRichCurve : public FRigVMFunction_AnimBase
+struct FRigVMFunction_AnimEvalRichCurve : public FRigVMFunction_AnimBase
 {
 	GENERATED_BODY()
 	
@@ -25,7 +27,7 @@ struct RIGVM_API FRigVMFunction_AnimEvalRichCurve : public FRigVMFunction_AnimBa
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta=(Input))
 	float Value;
@@ -48,3 +50,5 @@ struct RIGVM_API FRigVMFunction_AnimEvalRichCurve : public FRigVMFunction_AnimBa
 	UPROPERTY(meta=(Output))
 	float Result;
 };
+
+#undef UE_API

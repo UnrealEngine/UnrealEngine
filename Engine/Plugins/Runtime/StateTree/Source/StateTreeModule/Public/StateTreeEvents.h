@@ -7,6 +7,8 @@
 #include "StateTreeIndexTypes.h"
 #include "StateTreeEvents.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 /** Enum used for flow control during event iteration. */
 UENUM()
 enum class EStateTreeLoopEvents : uint8
@@ -23,7 +25,7 @@ enum class EStateTreeLoopEvents : uint8
  * StateTree event with payload.
  */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeEvent
+struct FStateTreeEvent
 {
 	GENERATED_BODY()
 
@@ -145,7 +147,7 @@ struct TStructOpsTypeTraits<FStateTreeSharedEvent> : public TStructOpsTypeTraits
  * Event queue buffering all the events to be processed by a State Tree.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeEventQueue
+struct FStateTreeEventQueue
 {
 	GENERATED_BODY()
 
@@ -183,10 +185,10 @@ struct STATETREEMODULE_API FStateTreeEventQueue
 	 * @param Payload Optional reference to the payload struct.
 	 * @param Origin Optional name identifying the origin of the event.
 	 */
-	void SendEvent(const UObject* Owner, const FGameplayTag& Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
+	UE_API void SendEvent(const UObject* Owner, const FGameplayTag& Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
 	/** Consumes and removes the specified event from the event queue. */
-	void ConsumeEvent(const FStateTreeSharedEvent& Event);
+	UE_API void ConsumeEvent(const FStateTreeSharedEvent& Event);
 
 	/**
 	 * Iterates over all events.
@@ -221,3 +223,5 @@ protected:
 
 	friend struct FStateTreeInstanceData;
 };
+
+#undef UE_API

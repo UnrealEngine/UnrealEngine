@@ -11,6 +11,8 @@
 #include "UObject/ObjectPtr.h"
 #include "MovieSceneDirectorBlueprintCondition.generated.h"
 
+#define UE_API MOVIESCENETRACKS_API
+
 namespace UE
 {
 	namespace MovieScene
@@ -21,7 +23,7 @@ namespace UE
 
 /** Value definition for any type-agnostic variable (exported as text) */
 USTRUCT(BlueprintType)
-struct MOVIESCENETRACKS_API FMovieSceneDirectorBlueprintConditionPayloadVariable
+struct FMovieSceneDirectorBlueprintConditionPayloadVariable
 {
 	GENERATED_BODY()
 		
@@ -36,7 +38,7 @@ struct MOVIESCENETRACKS_API FMovieSceneDirectorBlueprintConditionPayloadVariable
  * Data for a director blueprint condition endpoint call.
  */
 USTRUCT()
-struct MOVIESCENETRACKS_API FMovieSceneDirectorBlueprintConditionData
+struct FMovieSceneDirectorBlueprintConditionData
 {
 	GENERATED_BODY()
 
@@ -87,8 +89,8 @@ private:
 /**
  * Condition class allowing users to create a director blueprint endpoint in the Sequence to evaluate a condition.
  */
-UCLASS(DisplayName="Director Blueprint Condition")
-class MOVIESCENETRACKS_API UMovieSceneDirectorBlueprintCondition
+UCLASS(MinimalAPI, DisplayName="Director Blueprint Condition")
+class UMovieSceneDirectorBlueprintCondition
 	: public UMovieSceneCondition
 {
 	GENERATED_BODY()
@@ -103,7 +105,7 @@ protected:
 	/*
 	* UMovieSceneCondition overrides 
 	*/
-	virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
+	UE_API virtual bool EvaluateConditionInternal(FGuid BindingGuid, FMovieSceneSequenceID SequenceID, TSharedRef<const UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) const override;
 	
 	virtual EMovieSceneConditionScope GetScopeInternal() const override { return Scope; }
 	
@@ -117,3 +119,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Sequencer|Condition")
 	EMovieSceneConditionCheckFrequency CheckFrequency = EMovieSceneConditionCheckFrequency::Once;
 };
+
+#undef UE_API

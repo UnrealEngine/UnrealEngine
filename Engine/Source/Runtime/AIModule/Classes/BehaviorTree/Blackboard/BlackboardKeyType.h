@@ -74,16 +74,16 @@ class UBlackboardKeyType : public UObject
 		const UBlackboardKeyType* OtherKeyOb, const uint8* OtherMemoryBlock) const;
 
 	/** @return true if key wants to be instanced */
-	AIMODULE_API bool HasInstance() const;
+	bool HasInstance() const;
 
 	/** @return true if this object is instanced key */
-	AIMODULE_API bool IsInstanced() const;
+	bool IsInstanced() const;
 
 	/** get ValueSize */
-	AIMODULE_API uint16 GetValueSize() const;
+	uint16 GetValueSize() const;
 
 	/** get test supported by this type */
-	AIMODULE_API EBlackboardKeyOperation::Type GetTestOperation() const;
+	EBlackboardKeyOperation::Type GetTestOperation() const;
 
 protected:
 

@@ -6,8 +6,10 @@
 #include "RigUnit_DynamicHierarchy.h"
 #include "RigUnit_Physics.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Construction,Create,New,Simulation", Varying, Deprecated = "5.6"))
-struct CONTROLRIG_API FRigUnit_HierarchyAddPhysicsSolver : public FRigUnit_DynamicHierarchyBaseMutable
+struct FRigUnit_HierarchyAddPhysicsSolver : public FRigUnit_DynamicHierarchyBaseMutable
 {
 	GENERATED_BODY()
 
@@ -24,14 +26,14 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddPhysicsSolver : public FRigUnit_Dynam
 	FRigPhysicsSolverID Solver;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta=(DisplayName="Spawn Physics Joint", Keywords="Construction,Create,New,Joint,Skeleton", Varying, Deprecated = "5.6"))
-struct CONTROLRIG_API FRigUnit_HierarchyAddPhysicsJoint : public FRigUnit_HierarchyAddElement
+struct FRigUnit_HierarchyAddPhysicsJoint : public FRigUnit_HierarchyAddElement
 {
 	GENERATED_BODY()
 
@@ -47,7 +49,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddPhysicsJoint : public FRigUnit_Hierar
 
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Transform;
@@ -56,6 +58,7 @@ struct CONTROLRIG_API FRigUnit_HierarchyAddPhysicsJoint : public FRigUnit_Hierar
 	FRigPhysicsSolverID Solver;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
+#undef UE_API

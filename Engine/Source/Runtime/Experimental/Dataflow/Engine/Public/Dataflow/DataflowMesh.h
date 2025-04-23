@@ -6,22 +6,24 @@
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DataflowMesh.generated.h"
 
+#define UE_API DATAFLOWENGINE_API
+
 class UMaterialInterface;
 
 /** 
 * Containter for storing mesh and material information in Dataflow graph
 */
-UCLASS()
-class DATAFLOWENGINE_API UDataflowMesh : public UObject
+UCLASS(MinimalAPI)
+class UDataflowMesh : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
-	const UE::Geometry::FDynamicMesh3* GetDynamicMesh() const;
-	const UE::Geometry::FDynamicMesh3& GetDynamicMeshRef() const;
+	UE_API const UE::Geometry::FDynamicMesh3* GetDynamicMesh() const;
+	UE_API const UE::Geometry::FDynamicMesh3& GetDynamicMeshRef() const;
 
-	const TArray<TObjectPtr<UMaterialInterface>>& GetMaterials() const;
+	UE_API const TArray<TObjectPtr<UMaterialInterface>>& GetMaterials() const;
 
 	template<typename MeshType>
 	void SetDynamicMesh(MeshType&& InMesh)
@@ -55,5 +57,7 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInterface>> Materials;
 
-	virtual void Serialize(FArchive& Archive) override;
+	UE_API virtual void Serialize(FArchive& Archive) override;
 };
+
+#undef UE_API

@@ -11,12 +11,14 @@
 
 #include "InterchangeOBJTranslator.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class UInterchangeShaderGraphNode;
 struct FObjData;
 
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeOBJTranslator : public UInterchangeTranslatorBase,
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeOBJTranslator : public UInterchangeTranslatorBase,
 	                                                    public IInterchangeMeshPayloadInterface,
 	                                                    public IInterchangeTexturePayloadInterface
 {
@@ -24,12 +26,12 @@ class INTERCHANGEIMPORT_API UInterchangeOBJTranslator : public UInterchangeTrans
 
 public:
 
-	UInterchangeOBJTranslator();
-	virtual ~UInterchangeOBJTranslator();
+	UE_API UInterchangeOBJTranslator();
+	UE_API virtual ~UInterchangeOBJTranslator();
 
 
-	virtual TArray<FString> GetSupportedFormats() const override;
-	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
+	UE_API virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
 
 	/**
 	 * Translate the associated source data into a node hold by the specified nodes container.
@@ -37,7 +39,7 @@ public:
 	 * @param BaseNodeContainer - The unreal objects descriptions container where to put the translated source data.
 	 * @return true if the translator can translate the source data, false otherwise.
 	 */
-	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
+	UE_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 
 
 	/* IInterchangeStaticMeshPayloadInterface Begin */
@@ -58,7 +60,7 @@ public:
 		return GetMeshPayloadData(PayLoadKey, Attributes);
 	}
 
-	virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
+	UE_API virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
 
 	/* IInterchangeStaticMeshPayloadInterface End */
 
@@ -73,9 +75,11 @@ public:
 	 * @param PayloadKey - The key to retrieve the a particular payload contain into the specified source data.
 	 * @return a PayloadData containing the imported data. The TOptional will not be set if there is an error.
 	 */
-	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
+	UE_API virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
 	/* IInterchangeTexturePayloadInterface End */
 
 private:
 	TPimplPtr<FObjData> ObjDataPtr;
 };
+
+#undef UE_API

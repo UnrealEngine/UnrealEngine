@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetBoneInitialTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * SetBoneInitialTransform is used to perform a change in the hierarchy by setting a single bone's transform.
  */
 USTRUCT(meta=(DisplayName="Set Initial Bone Transform", Category="Setup", DocumentationPolicy="Strict", Keywords = "SetBoneInitialTransform", Deprecated="4.25"))
-struct CONTROLRIG_API FRigUnit_SetBoneInitialTransform : public FRigUnitMutable
+struct FRigUnit_SetBoneInitialTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ struct CONTROLRIG_API FRigUnit_SetBoneInitialTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone to set the transform for.
@@ -61,5 +63,7 @@ struct CONTROLRIG_API FRigUnit_SetBoneInitialTransform : public FRigUnitMutable
 	FCachedRigElement CachedBone;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

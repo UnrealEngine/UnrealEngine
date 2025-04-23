@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowNodeParameters.h"
 
+#define UE_API DATAFLOWCORE_API
+
 class FArchive;
 
 namespace UE::Dataflow
@@ -24,13 +26,13 @@ namespace UE::Dataflow
 	//
 	//
 	//
-	class DATAFLOWCORE_API FContextCachingFactory
+	class FContextCachingFactory
 	{
 		typedef TFunction<FContextCacheElementBase*(FArchive& Ar, FContextCacheElementBase* InData)> FSerializeFunction;
 
 		// All Maps indexed by TypeName
 		TMap<FName, FSerializeFunction > CachingMap;		// [TypeName] -> Caching Funcitons
-		static FContextCachingFactory* Instance;
+		static UE_API FContextCachingFactory* Instance;
 		FContextCachingFactory() {}
 
 	public:
@@ -45,7 +47,7 @@ namespace UE::Dataflow
 			return Instance;
 		}
 
-		void RegisterSerializeFunction(const FName& Type, FSerializeFunction InSerializeFunc);
+		UE_API void RegisterSerializeFunction(const FName& Type, FSerializeFunction InSerializeFunc);
 
 		template<class T>
 		static const T& GetTypedElement(const FContextCacheElementBase* InElement, const T& Default)
@@ -67,7 +69,7 @@ namespace UE::Dataflow
 		}
 
 
-		FContextCacheElementBase* Serialize(FArchive& Ar, FContextCacheData&& Data);
+		UE_API FContextCacheElementBase* Serialize(FArchive& Ar, FContextCacheData&& Data);
 
 		bool Contains(FName InType) const { return CachingMap.Contains(InType); }
 
@@ -75,3 +77,4 @@ namespace UE::Dataflow
 
 }
 
+#undef UE_API

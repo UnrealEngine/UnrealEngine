@@ -4,6 +4,8 @@
 
 #include "Delegates/Delegate.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 class FUniqueNetId;
 struct FOnlineNotification;
 
@@ -38,7 +40,7 @@ struct FOnlineNotificationBinding
 };
 
 /** This class is a static manager used to track notification transports and map the delivered notifications to subscribed notification handlers */
-class ONLINESUBSYSTEM_API FOnlineNotificationHandler
+class FOnlineNotificationHandler
 {
 
 protected:
@@ -61,34 +63,36 @@ public:
 	// SYSTEM NOTIFICATION BINDINGS
 
 	/** Add a notification binding for a type */
-	FDelegateHandle AddSystemNotificationBinding_Handle(FString NotificationType, const FOnlineNotificationBinding& NewBinding);
+	UE_API FDelegateHandle AddSystemNotificationBinding_Handle(FString NotificationType, const FOnlineNotificationBinding& NewBinding);
 
 	/** Remove the notification handler for a type */
-	void RemoveSystemNotificationBinding(FString NotificationType, FDelegateHandle RemoveHandle);
+	UE_API void RemoveSystemNotificationBinding(FString NotificationType, FDelegateHandle RemoveHandle);
 
 	/** Resets all system notification handlers */
-	void ResetSystemNotificationBindings();
+	UE_API void ResetSystemNotificationBindings();
 
 	// PLAYER NOTIFICATION BINDINGS
 
 	/** Add a notification binding for a type */
-	FDelegateHandle AddPlayerNotificationBinding_Handle(const FUniqueNetId& PlayerId, FString NotificationType, const FOnlineNotificationBinding& NewBinding);
+	UE_API FDelegateHandle AddPlayerNotificationBinding_Handle(const FUniqueNetId& PlayerId, FString NotificationType, const FOnlineNotificationBinding& NewBinding);
 
 	/** Remove the player notification handler for a type */
-	void RemovePlayerNotificationBinding(const FUniqueNetId& PlayerId, FString NotificationType, FDelegateHandle RemoveHandle);
+	UE_API void RemovePlayerNotificationBinding(const FUniqueNetId& PlayerId, FString NotificationType, FDelegateHandle RemoveHandle);
 
 	/** Resets a player's notification handlers */
-	void ResetPlayerNotificationBindings(const FUniqueNetId& PlayerId);
+	UE_API void ResetPlayerNotificationBindings(const FUniqueNetId& PlayerId);
 
 	/** Resets all player notification handlers */
-	void ResetAllPlayerNotificationBindings();
+	UE_API void ResetAllPlayerNotificationBindings();
 
 	// RECEIVING NOTIFICATIONS
 
 	/** Deliver a notification to the appropriate handler for that player/msg type.  Called by NotificationTransport implementations. */
-	void DeliverNotification(const FOnlineNotification& Notification);
+	UE_API void DeliverNotification(const FOnlineNotification& Notification);
 };
 
 typedef TSharedPtr<FOnlineNotificationHandler, ESPMode::ThreadSafe> FOnlineNotificationHandlerPtr;
 typedef TSharedRef<FOnlineNotificationHandler, ESPMode::ThreadSafe> FOnlineNotificationHandlerRef;
 typedef TWeakPtr<FOnlineNotificationHandler, ESPMode::ThreadSafe> FOnlineNotificationHandlerWeakPtr;
+
+#undef UE_API

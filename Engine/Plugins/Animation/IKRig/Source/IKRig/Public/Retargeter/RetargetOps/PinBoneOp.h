@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,8 @@
 #include "Retargeter/IKRetargetOps.h"
 
 #include "PinBoneOp.generated.h"
+
+#define UE_API IKRIG_API
 
 #define LOCTEXT_NAMESPACE "PinBoneOp"
 
@@ -86,7 +88,7 @@ enum class EPinBoneRotationMode : uint8
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pin Bone Settings"))
-struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -130,44 +132,44 @@ struct IKRIG_API FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
 	FTransform LocalOffset;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 	
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 #if WITH_EDITOR
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pin Bones"))
-struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase
+struct FIKRetargetPinBoneOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& Processor,
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override;
 	
-	virtual void Run(
+	UE_API virtual void Run(
 		FIKRetargetProcessor& Processor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 
 	UPROPERTY()
 	FIKRetargetPinBoneOpSettings Settings;
 	
 #if WITH_EDITOR
-	virtual FText GetWarningMessage() const override;
+	UE_API virtual FText GetWarningMessage() const override;
 #endif
 
 private:
@@ -182,8 +184,8 @@ private:
 };
 
 /* The blueprint/python API for editing a Pin Bone Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetPinBoneController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetPinBoneController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -191,28 +193,28 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetPinBoneOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetPinBoneOpSettings GetSettings();
+	UE_API FIKRetargetPinBoneOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetPinBoneOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetPinBoneOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetPinBoneOpSettings InSettings);
 
 	/* Clear all the bone pairs */
 	UFUNCTION(BlueprintCallable, Category = BonePairs)
-	void ClearAllBonePairs();
+	UE_API void ClearAllBonePairs();
 
 	/* Clear all the bone pairs
 	 * @param InBoneToCopyFrom the name of the bone to copy animation from
 	 * @param InBoneToCopyTo the name of the bone to apply animation to
 	 * NOTE: if the bone to copy to is already present in the op, it will be updated with the new bone to copy from. */
 	UFUNCTION(BlueprintCallable, Category = BonePairs)
-	void SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo);
+	UE_API void SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo);
 
 	/* Get all the bone pairs currently stored in the op.
 	 * @return a map with target bones as keys and source bones as values. */
 	UFUNCTION(BlueprintCallable, Category = BonePairs)
-	TMap<FName,FName> GetAllBonePairs();
+	UE_API TMap<FName,FName> GetAllBonePairs();
 };
 
 //
@@ -220,8 +222,8 @@ public:
 //
 
 // NOTE: This type has been replaced with FIKRetargetCurveRemapOp.
-UCLASS()
-class IKRIG_API UPinBoneOp : public URetargetOpBase
+UCLASS(MinimalAPI)
+class UPinBoneOp : public URetargetOpBase
 {
 	GENERATED_BODY()
 
@@ -243,7 +245,7 @@ public:
 	};
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	// ~END UObject interface
 	
 	UPROPERTY()
@@ -281,3 +283,5 @@ private:
 //
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "OnlineBeaconReservation.h"
 #include "SpectatorBeaconState.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 ONLINESUBSYSTEMUTILS_API DECLARE_LOG_CATEGORY_EXTERN(LogSpectatorBeacon, Log, All);
 
 /** The result code that will be returned during spectator reservation */
@@ -158,7 +160,7 @@ namespace ESpectatorReservationResult
 
 /** A whole Spectator reservation */
 USTRUCT()
-struct ONLINESUBSYSTEMUTILS_API FSpectatorReservation
+struct FSpectatorReservation
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -175,17 +177,17 @@ struct ONLINESUBSYSTEMUTILS_API FSpectatorReservation
 		FPlayerReservation Spectator;
 
 	/** Is this data well formed */
-	bool IsValid(bool bIsValidationStrRequired=true) const;
+	UE_API bool IsValid(bool bIsValidationStrRequired=true) const;
 
 	/** Dump this reservation to log */
-	void Dump() const;
+	UE_API void Dump() const;
 };
 
 /**
 * A beacon host used for taking reservations for an existing game session
 */
-UCLASS(transient, config = Engine)
-class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
+UCLASS(MinimalAPI, transient, config = Engine)
+class USpectatorBeaconState : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -200,7 +202,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 		*
 		* @return true if successful created, false otherwise
 		*/
-		virtual bool InitState(int32 InMaxReservations, FName InSessionName);
+		UE_API virtual bool InitState(int32 InMaxReservations, FName InSessionName);
 
 	/**
 	* Add a reservation to the beacon state, tries to assign a team
@@ -209,7 +211,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return true if successful, false otherwise
 	*/
-	virtual bool AddReservation(const FSpectatorReservation& ReservationRequest);
+	UE_API virtual bool AddReservation(const FSpectatorReservation& ReservationRequest);
 
 	/**
 	* Remove an entire reservation from this state object
@@ -218,7 +220,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return true if successful, false if reservation not found
 	*/
-	virtual bool RemoveReservation(const FUniqueNetIdRepl& Spectator);
+	UE_API virtual bool RemoveReservation(const FUniqueNetIdRepl& Spectator);
 
 	/**
 	* Register user auth ticket with the reservation system
@@ -227,7 +229,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	* @param InSpectatorId id of player logging in
 	* @param InAuthTicket auth ticket reported by the user
 	*/
-	void RegisterAuthTicket(const FUniqueNetIdRepl& InSpectatorId, const FString& InAuthTicket);
+	UE_API void RegisterAuthTicket(const FUniqueNetIdRepl& InSpectatorId, const FString& InAuthTicket);
 
 	/**
 	* Remove a single player from their reservation
@@ -236,7 +238,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return true if player found and removed, false otherwise
 	*/
-	virtual bool RemovePlayer(const FUniqueNetIdRepl& PlayerId);
+	UE_API virtual bool RemovePlayer(const FUniqueNetIdRepl& PlayerId);
 
 	/**
 	* @return the name of the session associated with this beacon state
@@ -255,7 +257,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return index of reservation, INDEX_NONE otherwise
 	*/
-	virtual int32 GetExistingReservation(const FUniqueNetIdRepl& Spectator) const;
+	UE_API virtual int32 GetExistingReservation(const FUniqueNetIdRepl& Spectator) const;
 
 	/**
 	* Get the current reservation count inside the beacon
@@ -287,7 +289,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return true if reservation can be added to this state, false otherwise
 	*/
-	virtual bool DoesReservationFit(const FSpectatorReservation& ReservationRequest) const;
+	UE_API virtual bool DoesReservationFit(const FSpectatorReservation& ReservationRequest) const;
 
 	/**
 	* @return true if the beacon is currently at max capacity
@@ -301,7 +303,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return true if a reservation exists, false otherwise
 	*/
-	virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
+	UE_API virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
 
 	/**
 	* Updates the platform on an existing reservation
@@ -312,7 +314,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return true if a reservation exists, false otherwise
 	*/
-	virtual bool UpdateMemberPlatform(const FUniqueNetIdRepl& Spectator, const FString& PlatformName);
+	UE_API virtual bool UpdateMemberPlatform(const FUniqueNetIdRepl& Spectator, const FString& PlatformName);
 
 	/**
 	* Obtain player validation string from spectator reservation entry
@@ -323,7 +325,7 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	* @return true if reservation exists for player
 	*
 	*/
-	virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
+	UE_API virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
 
 	/**
 	* Perform a cross play compatible check for the new reservation against existing reservations
@@ -332,12 +334,12 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return true if there are no cross play restrictions, false otherwise
 	*/
-	virtual bool CrossPlayAllowed(const FSpectatorReservation& ReservationRequest) const;
+	UE_API virtual bool CrossPlayAllowed(const FSpectatorReservation& ReservationRequest) const;
 
 	/**
 	* @return true if there are cross play restrictions, false otherwise
 	*/
-	virtual bool HasCrossplayOptOutReservation() const;
+	UE_API virtual bool HasCrossplayOptOutReservation() const;
 
 	/**
 	* Get a count of all players for a given platform
@@ -346,12 +348,12 @@ class ONLINESUBSYSTEMUTILS_API USpectatorBeaconState : public UObject
 	*
 	* @return number of players for a given platform
 	*/
-	virtual int32 GetReservationPlatformCount(const FString& InPlatform) const;
+	UE_API virtual int32 GetReservationPlatformCount(const FString& InPlatform) const;
 
 	/**
 	* Output current state of reservations to log
 	*/
-	virtual void DumpReservations() const;
+	UE_API virtual void DumpReservations() const;
 
 protected:
 
@@ -378,7 +380,9 @@ protected:
 	* Check that our reservations are in a good state
 	* @param bIgnoreEmptyReservations Whether we want to ignore empty reservations or not (because we intend to clean them up later)
 	*/
-	void SanityCheckReservations(const bool bIgnoreEmptyReservations) const;
+	UE_API void SanityCheckReservations(const bool bIgnoreEmptyReservations) const;
 
 	friend class ASpectatorBeaconHost;
 };
+
+#undef UE_API

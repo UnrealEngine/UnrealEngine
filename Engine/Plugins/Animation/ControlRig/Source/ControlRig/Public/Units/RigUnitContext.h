@@ -11,6 +11,8 @@
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigUnitContext.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 class UControlRigShapeLibrary;
 struct FRigModuleInstance;
@@ -43,7 +45,7 @@ enum class ERigMetaDataNameSpace : uint8
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigHierarchySettings
+struct FRigHierarchySettings
 {
 	GENERATED_BODY();
 
@@ -266,12 +268,12 @@ private:
 	friend class UModularRig;
 };
 
-class CONTROLRIG_API FControlRigExecuteContextRigModuleGuard
+class FControlRigExecuteContextRigModuleGuard
 {
 public:
-	FControlRigExecuteContextRigModuleGuard(FControlRigExecuteContext& InContext, const UControlRig* InControlRig);
-	FControlRigExecuteContextRigModuleGuard(FControlRigExecuteContext& InContext, const FString& InNewModulePrefix, const FString& InNewParentModulePrefix, const FString& InNewRootModulePrefix);
-	~FControlRigExecuteContextRigModuleGuard();
+	UE_API FControlRigExecuteContextRigModuleGuard(FControlRigExecuteContext& InContext, const UControlRig* InControlRig);
+	UE_API FControlRigExecuteContextRigModuleGuard(FControlRigExecuteContext& InContext, const FString& InNewModulePrefix, const FString& InNewParentModulePrefix, const FString& InNewRootModulePrefix);
+	UE_API ~FControlRigExecuteContextRigModuleGuard();
 
 private:
 
@@ -295,3 +297,5 @@ ExecuteContext.Report(EMessageSeverity::Severity, ExecuteContext.GetFunctionName
 #define UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(Format, ...)
 #define UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(Format, ...)
 #endif
+
+#undef UE_API

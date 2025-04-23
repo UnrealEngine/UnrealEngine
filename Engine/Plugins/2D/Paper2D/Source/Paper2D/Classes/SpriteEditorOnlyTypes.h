@@ -5,6 +5,8 @@
 #include "Engine/Texture2D.h"
 #include "SpriteEditorOnlyTypes.generated.h"
 
+#define UE_API PAPER2D_API
+
 class UMaterialInterface;
 
 // The kind of collision that a Paper2D asset or component might participate in
@@ -39,7 +41,7 @@ enum class ESpriteShapeType : uint8
 
 // A single piece of geometry (e.g., a polygon which may be convex or concave, a box, or a circle)
 USTRUCT()
-struct PAPER2D_API FSpriteGeometryShape
+struct FSpriteGeometryShape
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -163,7 +165,7 @@ namespace ESpritePolygonMode
 }
 
 USTRUCT()
-struct PAPER2D_API FSpriteGeometryCollection
+struct FSpriteGeometryCollection
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -211,20 +213,20 @@ public:
 	{
 	}
 
-	void AddRectangleShape(FVector2D Position, FVector2D Size);
-	void AddCircleShape(FVector2D Position, FVector2D Size);
+	UE_API void AddRectangleShape(FVector2D Position, FVector2D Size);
+	UE_API void AddCircleShape(FVector2D Position, FVector2D Size);
 
 	// Empties this geometry collection, resetting the GeometryType to TightBoundingBox
-	void Reset();
+	UE_API void Reset();
 
 	// Conditions this geometry collection (turning Polygons back to Boxes if they meet the definition of a box, etc...)
 	// Returns true if something was modified
-	bool ConditionGeometry();
+	UE_API bool ConditionGeometry();
 
 	// Takes all polygon shapes and generates a list of triangles from them.
 	// Output will contain a multiple of 3 points, each set is one triangle.
 	// Always ignores circles, but can include or ignore boxes based on bIncludeBoxes.
-	void Triangulate(TArray<FVector2D>& Target, bool bIncludeBoxes) const;
+	UE_API void Triangulate(TArray<FVector2D>& Target, bool bIncludeBoxes) const;
 };
 
 // A helper class for converting one or more FSpriteGeometryCollection objects into a UBodySetup object
@@ -331,3 +333,5 @@ namespace ESpritePivotMode
 		Custom
 	};
 }
+
+#undef UE_API

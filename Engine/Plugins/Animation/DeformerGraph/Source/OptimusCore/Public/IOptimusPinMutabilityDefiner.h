@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,8 +8,8 @@
 
 
 class UOptimusNodePin;
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusPinMutabilityDefiner :
+UINTERFACE(MinimalAPI)
+class UOptimusPinMutabilityDefiner :
 	public UInterface
 {
 	GENERATED_BODY()

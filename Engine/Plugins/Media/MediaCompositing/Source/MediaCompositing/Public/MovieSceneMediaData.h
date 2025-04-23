@@ -6,6 +6,8 @@
 #include "Evaluation/MovieScenePropertyTemplate.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API MEDIACOMPOSITING_API
+
 class FMovieSceneMediaPlayerStore;
 class IMediaPlayerProxy;
 class UMediaPlayer;
@@ -16,14 +18,14 @@ enum class EMediaEvent;
 /**
  * Persistent data that's stored for each currently evaluating section.
  */
-struct MEDIACOMPOSITING_API FMovieSceneMediaData
+struct FMovieSceneMediaData
 	: PropertyTemplate::FSectionData
 {
 	/** Default constructor. */
-	FMovieSceneMediaData();
+	UE_API FMovieSceneMediaData();
 
 	/** Virtual destructor. */
-	virtual ~FMovieSceneMediaData() override;
+	UE_API virtual ~FMovieSceneMediaData() override;
 
 public:
 
@@ -32,7 +34,7 @@ public:
 	 *
 	 * @return The currently used media player, if any.
 	 */
-	UMediaPlayer* GetMediaPlayer();
+	UE_API UMediaPlayer* GetMediaPlayer();
 
 	/**
 	 * Get the optional proxy object used by this persistent data.
@@ -54,20 +56,20 @@ public:
 	 *
 	 * @param Time The time to seek to.
 	 */
-	void SeekOnOpen(FTimespan Time);
+	UE_API void SeekOnOpen(FTimespan Time);
 
 	/** Set up this persistent data object. */
-	void Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex);
+	UE_API void Setup(const TSharedPtr<FMovieSceneMediaPlayerStore>& InMediaPlayerStore, const UObject* InSection, UMediaPlayer* OverrideMediaPlayer, UObject* InPlayerProxy, int32 InProxyLayerIndex, int32 InProxyTextureIndex);
 
 	/**
 	 * Called from FMovieSceneMediaSectionTemplate::Initialize.
 	 */
-	void Initialize(bool bIsEvaluating);
+	UE_API void Initialize(bool bIsEvaluating);
 
 	/**
 	 * Called from FMovieSceneMediaSectionTemplate::TearDown.
 	 */
-	void TearDown();
+	UE_API void TearDown();
 
 	/**
 	 * Stores if the aspect ratio has been set yet.
@@ -90,15 +92,15 @@ private:
 	/**
 	 * Does the work needed so we can use our proxy media texture.
 	 */
-	void StartUsingProxyMediaTexture();
+	UE_API void StartUsingProxyMediaTexture();
 
 	/**
 	 * Does the work needed when we no longer use our proxy media texture.
 	 */
-	void StopUsingProxyMediaTexture();
+	UE_API void StopUsingProxyMediaTexture();
 
 	/** Callback for media player events. */
-	void HandleMediaPlayerEvent(EMediaEvent Event);
+	UE_API void HandleMediaPlayerEvent(EMediaEvent Event);
 
 private:
 	bool bOverrideMediaPlayer;
@@ -123,3 +125,5 @@ private:
 	/** Owning Media Section. Used as persistent identifier for media player data. */
 	FObjectKey MediaSection;
 };
+
+#undef UE_API

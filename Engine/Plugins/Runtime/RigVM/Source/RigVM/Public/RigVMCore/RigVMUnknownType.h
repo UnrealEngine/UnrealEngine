@@ -13,7 +13,7 @@
  * The unknown type is used to identify untyped nodes
  */
 USTRUCT(meta=(DisplayName="Wildcard"))
-struct RIGVM_API FRigVMUnknownType
+struct FRigVMUnknownType
 {
 	GENERATED_BODY()
 

@@ -20,7 +20,7 @@
 #define EOS_URL_SEPARATOR TEXT(":")
 
 /** Used to store a pointer to the EOS callback object without knowing type */
-class EOSSHARED_API FCallbackBase
+class FCallbackBase
 {
 public:
 	virtual ~FCallbackBase() {}

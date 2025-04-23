@@ -6,8 +6,10 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_Metadata.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(Abstract, Category="Hierarchy", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigDispatch_MetadataBase : public FRigDispatchFactory
+struct FRigDispatch_MetadataBase : public FRigDispatchFactory
 {
 	GENERATED_BODY()
 
@@ -40,21 +42,21 @@ struct CONTROLRIG_API FRigDispatch_MetadataBase : public FRigDispatchFactory
 	}
 
 #if WITH_EDITOR
-	virtual FString GetNodeTitle(const FRigVMTemplateTypeMap& InTypes) const override;;
+	UE_API virtual FString GetNodeTitle(const FRigVMTemplateTypeMap& InTypes) const override;;
 	virtual FString GetNodeTitlePrefix() const { return FString(); }
 #endif
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 	virtual bool IsSetMetadata() const { return false; }
 
 #if WITH_EDITOR
-	virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
-	virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const override;
-	virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const override;
+	UE_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
 
 protected:
 
-	const TArray<TRigVMTypeIndex>& GetValueTypes() const;
+	UE_API const TArray<TRigVMTypeIndex>& GetValueTypes() const;
 
 	mutable TArray<FRigVMTemplateArgumentInfo> Infos;
 	
@@ -183,16 +185,16 @@ inline bool FRigDispatch_MetadataBase::Equals(const TArray<FLinearColor>& A, con
  * Sets some metadata for the provided item
  */
 USTRUCT(meta=(DisplayName="Get Metadata"))
-struct CONTROLRIG_API FRigDispatch_GetMetadata : public FRigDispatch_MetadataBase
+struct FRigDispatch_GetMetadata : public FRigDispatch_MetadataBase
 {
 	GENERATED_BODY()
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 
 protected:
 
-	static FRigBaseMetadata* FindMetadata(const FRigVMExtendedExecuteContext& InContext, const FRigElementKey& InKey, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace, FCachedRigElement& Cache);
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	static UE_API FRigBaseMetadata* FindMetadata(const FRigVMExtendedExecuteContext& InContext, const FRigElementKey& InKey, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace, FCachedRigElement& Cache);
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -247,18 +249,18 @@ protected:
  * Sets some metadata for the provided item
  */
 USTRUCT(meta=(DisplayName="Set Metadata"))
-struct CONTROLRIG_API FRigDispatch_SetMetadata : public FRigDispatch_MetadataBase
+struct FRigDispatch_SetMetadata : public FRigDispatch_MetadataBase
 {
 	GENERATED_BODY()
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
-	virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
 	virtual bool IsSetMetadata() const override { return true; }
 
 protected:
 
-	static FRigBaseMetadata* FindOrAddMetadata(const FControlRigExecuteContext& InContext, const FRigElementKey& InKey, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace, FCachedRigElement& Cache);
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	static UE_API FRigBaseMetadata* FindOrAddMetadata(const FControlRigExecuteContext& InContext, const FRigElementKey& InKey, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace, FCachedRigElement& Cache);
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -315,7 +317,7 @@ protected:
  * Removes an existing metadata filed from an item
  */
 USTRUCT(meta=(DisplayName="Remove Metadata", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="DeleteMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_RemoveMetadata : public FRigUnitMutable
+struct FRigUnit_RemoveMetadata : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -328,7 +330,7 @@ struct CONTROLRIG_API FRigUnit_RemoveMetadata : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to remove the metadata from 
@@ -361,7 +363,7 @@ struct CONTROLRIG_API FRigUnit_RemoveMetadata : public FRigUnitMutable
  * Removes an existing metadata filed from an item
  */
 USTRUCT(meta=(DisplayName="Remove All Metadata", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="DeleteMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_RemoveAllMetadata : public FRigUnitMutable
+struct FRigUnit_RemoveAllMetadata : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -373,7 +375,7 @@ struct CONTROLRIG_API FRigUnit_RemoveAllMetadata : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to remove the metadata from 
@@ -400,7 +402,7 @@ struct CONTROLRIG_API FRigUnit_RemoveAllMetadata : public FRigUnitMutable
  * Returns true if a given item in the hierarchy has a specific set of metadata
  */
 USTRUCT(meta=(DisplayName="Has Metadata", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,SupportsMetadata,FindMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_HasMetadata : public FRigUnit
+struct FRigUnit_HasMetadata : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -414,7 +416,7 @@ struct CONTROLRIG_API FRigUnit_HasMetadata : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to check the metadata for
@@ -453,7 +455,7 @@ struct CONTROLRIG_API FRigUnit_HasMetadata : public FRigUnit
  * Returns all items containing a specific set of metadata
  */
 USTRUCT(meta=(DisplayName="Find Items with Metadata", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,SupportsMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_FindItemsWithMetadata : public FRigUnit
+struct FRigUnit_FindItemsWithMetadata : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -465,7 +467,7 @@ struct CONTROLRIG_API FRigUnit_FindItemsWithMetadata : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the metadata to find
@@ -494,7 +496,7 @@ struct CONTROLRIG_API FRigUnit_FindItemsWithMetadata : public FRigUnit
  * Returns the metadata tags on an item
  */
 USTRUCT(meta=(DisplayName="Get Tags", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,Tagging,FindTag", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetMetadataTags : public FRigUnit
+struct FRigUnit_GetMetadataTags : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -505,7 +507,7 @@ struct CONTROLRIG_API FRigUnit_GetMetadataTags : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to check the metadata for
@@ -528,7 +530,7 @@ struct CONTROLRIG_API FRigUnit_GetMetadataTags : public FRigUnit
  * Sets a single tag on an item 
  */
 USTRUCT(meta=(DisplayName="Add Tag", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,Tagging,FindTag,SetTag", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_SetMetadataTag : public FRigUnitMutable
+struct FRigUnit_SetMetadataTag : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -540,7 +542,7 @@ struct CONTROLRIG_API FRigUnit_SetMetadataTag : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to set the metadata for
@@ -569,7 +571,7 @@ struct CONTROLRIG_API FRigUnit_SetMetadataTag : public FRigUnitMutable
  * Sets multiple tags on an item 
  */
 USTRUCT(meta=(DisplayName="Add Multiple Tags", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="AddTags,MetadataExists,HasKey,Tagging,FindTag,SetTags", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_SetMetadataTagArray : public FRigUnitMutable
+struct FRigUnit_SetMetadataTagArray : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -581,7 +583,7 @@ struct CONTROLRIG_API FRigUnit_SetMetadataTagArray : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to set the metadata for
@@ -610,7 +612,7 @@ struct CONTROLRIG_API FRigUnit_SetMetadataTagArray : public FRigUnitMutable
  * Removes a tag from an item 
  */
 USTRUCT(meta=(DisplayName="Remove Tag", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="DeleteTag", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_RemoveMetadataTag : public FRigUnitMutable
+struct FRigUnit_RemoveMetadataTag : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -623,7 +625,7 @@ struct CONTROLRIG_API FRigUnit_RemoveMetadataTag : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to set the metadata for
@@ -658,7 +660,7 @@ struct CONTROLRIG_API FRigUnit_RemoveMetadataTag : public FRigUnitMutable
  * Returns true if a given item in the hierarchy has a specific tag stored in the metadata
  */
 USTRUCT(meta=(DisplayName="Has Tag", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,Tagging,FindTag", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_HasMetadataTag : public FRigUnit
+struct FRigUnit_HasMetadataTag : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -671,7 +673,7 @@ struct CONTROLRIG_API FRigUnit_HasMetadataTag : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to check the metadata for
@@ -704,7 +706,7 @@ struct CONTROLRIG_API FRigUnit_HasMetadataTag : public FRigUnit
  * Returns true if a given item in the hierarchy has all of the provided tags
  */
 USTRUCT(meta=(DisplayName="Has Multiple Tags", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,Tagging,FindTag", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_HasMetadataTagArray : public FRigUnit
+struct FRigUnit_HasMetadataTagArray : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -717,7 +719,7 @@ struct CONTROLRIG_API FRigUnit_HasMetadataTagArray : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item to check the metadata for
@@ -750,7 +752,7 @@ struct CONTROLRIG_API FRigUnit_HasMetadataTagArray : public FRigUnit
  * Returns all items with a specific tag
  */
 USTRUCT(meta=(DisplayName="Find Items with Tag", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,SupportsMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_FindItemsWithMetadataTag : public FRigUnit
+struct FRigUnit_FindItemsWithMetadataTag : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -761,7 +763,7 @@ struct CONTROLRIG_API FRigUnit_FindItemsWithMetadataTag : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the tag to find
@@ -784,7 +786,7 @@ struct CONTROLRIG_API FRigUnit_FindItemsWithMetadataTag : public FRigUnit
  * Returns all items with a specific tag
  */
 USTRUCT(meta=(DisplayName="Find Items with multiple Tags", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,SupportsMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_FindItemsWithMetadataTagArray : public FRigUnit
+struct FRigUnit_FindItemsWithMetadataTagArray : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -795,7 +797,7 @@ struct CONTROLRIG_API FRigUnit_FindItemsWithMetadataTagArray : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The tags to find
@@ -818,7 +820,7 @@ struct CONTROLRIG_API FRigUnit_FindItemsWithMetadataTagArray : public FRigUnit
  * Filters an item array by a list of tags
  */
 USTRUCT(meta=(DisplayName="Filter Items by Tags", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="MetadataExists,HasKey,SupportsMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_FilterItemsByMetadataTags : public FRigUnit
+struct FRigUnit_FilterItemsByMetadataTags : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -831,7 +833,7 @@ struct CONTROLRIG_API FRigUnit_FilterItemsByMetadataTags : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The items to filter
 	UPROPERTY(meta=(Input))
@@ -869,19 +871,19 @@ struct CONTROLRIG_API FRigUnit_FilterItemsByMetadataTags : public FRigUnit
  * Returns some metadata on a given module
  */
 USTRUCT(meta=(DisplayName="Get Module Metadata"))
-struct CONTROLRIG_API FRigDispatch_GetModuleMetadata : public FRigDispatch_GetMetadata
+struct FRigDispatch_GetModuleMetadata : public FRigDispatch_GetMetadata
 {
 	GENERATED_BODY()
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 #if WITH_EDITOR
 	virtual FString GetNodeTitlePrefix() const override { return TEXT("Module "); }
 #endif
 	
 protected:
 
-	static FRigBaseMetadata* FindMetadata(const FRigVMExtendedExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace);
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	static UE_API FRigBaseMetadata* FindMetadata(const FRigVMExtendedExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace);
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -932,19 +934,19 @@ protected:
  * Sets metadata on the module
  */
 USTRUCT(meta=(DisplayName="Set Module Metadata"))
-struct CONTROLRIG_API FRigDispatch_SetModuleMetadata : public FRigDispatch_SetMetadata
+struct FRigDispatch_SetModuleMetadata : public FRigDispatch_SetMetadata
 {
 	GENERATED_BODY()
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 #if WITH_EDITOR
 	virtual FString GetNodeTitlePrefix() const override { return TEXT("Module "); }
 #endif
 
 protected:
 
-	static FRigBaseMetadata* FindOrAddMetadata(const FControlRigExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace);
-	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
+	static UE_API FRigBaseMetadata* FindOrAddMetadata(const FControlRigExecuteContext& InContext, const FName& InName, ERigMetadataType InType, ERigMetaDataNameSpace InNameSpace);
+	UE_API virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override;
 
 #if WITH_EDITOR
 	template<typename ValueType>
@@ -992,3 +994,5 @@ protected:
 		}
 	}
 };
+
+#undef UE_API

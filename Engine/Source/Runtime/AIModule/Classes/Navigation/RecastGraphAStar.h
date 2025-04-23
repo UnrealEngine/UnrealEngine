@@ -33,7 +33,7 @@ struct dtLink;
 class dtNavMesh;
 
 #if WITH_RECAST
-struct AIMODULE_API FRecastNeighbour
+struct FRecastNeighbour
 {
 	friend FRecastGraphWrapper;
 	friend FRecastGraphAStarFilter;

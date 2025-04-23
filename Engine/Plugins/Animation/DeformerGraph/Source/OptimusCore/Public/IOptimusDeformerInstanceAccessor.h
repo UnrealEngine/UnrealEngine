@@ -9,8 +9,8 @@
 
 class UOptimusDeformerInstance;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusDeformerInstanceAccessor :
+UINTERFACE(MinimalAPI)
+class UOptimusDeformerInstanceAccessor :
 	public UInterface
 {
 	GENERATED_BODY()

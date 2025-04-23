@@ -5,10 +5,12 @@
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeBooleanAlgebraPropertyFunctions.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeBooleanOperationPropertyFunctionInstanceData
+struct FStateTreeBooleanOperationPropertyFunctionInstanceData
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ struct STATETREEMODULE_API FStateTreeBooleanOperationPropertyFunctionInstanceDat
  * Performs 'And' operation on two booleans.
  */
 USTRUCT(meta=(DisplayName = "And", Category="Logic"))
-struct STATETREEMODULE_API FStateTreeBooleanAndPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeBooleanAndPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -34,10 +36,10 @@ struct STATETREEMODULE_API FStateTreeBooleanAndPropertyFunction : public FStateT
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
@@ -45,7 +47,7 @@ struct STATETREEMODULE_API FStateTreeBooleanAndPropertyFunction : public FStateT
  * Performs 'Or' operation on two booleans.
  */
 USTRUCT(meta=(DisplayName = "Or", Category="Logic"))
-struct STATETREEMODULE_API FStateTreeBooleanOrPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeBooleanOrPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -53,10 +55,10 @@ struct STATETREEMODULE_API FStateTreeBooleanOrPropertyFunction : public FStateTr
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
@@ -64,7 +66,7 @@ struct STATETREEMODULE_API FStateTreeBooleanOrPropertyFunction : public FStateTr
  * Performs 'Exclusive Or' operation on two booleans.
  */
 USTRUCT(meta=(DisplayName = "XOr", Category="Logic"))
-struct STATETREEMODULE_API FStateTreeBooleanXOrPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeBooleanXOrPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -72,15 +74,15 @@ struct STATETREEMODULE_API FStateTreeBooleanXOrPropertyFunction : public FStateT
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeBooleanNotOperationPropertyFunctionInstanceData
+struct FStateTreeBooleanNotOperationPropertyFunctionInstanceData
 {
 	GENERATED_BODY()
 
@@ -95,7 +97,7 @@ struct STATETREEMODULE_API FStateTreeBooleanNotOperationPropertyFunctionInstance
  * Performs 'Not' operation on a boolean.
  */
 USTRUCT(meta=(DisplayName = "Not", Category="Logic"))
-struct STATETREEMODULE_API FStateTreeBooleanNotPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeBooleanNotPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -103,9 +105,11 @@ struct STATETREEMODULE_API FStateTreeBooleanNotPropertyFunction : public FStateT
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
+
+#undef UE_API

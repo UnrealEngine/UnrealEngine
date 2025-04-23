@@ -7,6 +7,8 @@
 #include "Components/Slider.h"
 #include "AudioSlider.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class UCurveFloat;
 
 class SAudioSliderBase;
@@ -14,8 +16,8 @@ class SAudioSliderBase;
 /**
  * An audio slider widget. 
  */
-UCLASS(Abstract)
-class AUDIOWIDGETS_API UAudioSliderBase: public UWidget
+UCLASS(MinimalAPI, Abstract)
+class UAudioSliderBase: public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -91,55 +93,55 @@ public:
 public:
 	/** Get output value from normalized linear (0 - 1) based on internal lin to output mapping. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	float GetOutputValue(const float InSliderValue);
+	UE_API float GetOutputValue(const float InSliderValue);
 
 	/** Get normalized linear (0 - 1) value from output based on internal lin to output mapping. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider", meta=(DeprecatedFunction, DeprecationMessage="5.1 - GetLinValue is deprecated, please use GetSliderValue instead."))
-	float GetLinValue(const float OutputValue);
+	UE_API float GetLinValue(const float OutputValue);
 
 	/** Get normalized linear (0 - 1) slider value from output based on internal lin to output mapping. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	float GetSliderValue(const float OutputValue);
+	UE_API float GetSliderValue(const float OutputValue);
 
 	/** Sets the label background color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetTextLabelBackgroundColor(FSlateColor InColor);
+	UE_API void SetTextLabelBackgroundColor(FSlateColor InColor);
 
 	/** Sets the units text */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetUnitsText(const FText Units);
+	UE_API void SetUnitsText(const FText Units);
 	
 	/** Sets whether the units text is read only*/
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetUnitsTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly);
 
 	/** Sets whether the value text is read only*/
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetValueTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
 	
 	/** If true, show text label only on hover; if false always show label. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
+	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
 	
 	/** Sets whether to show the units text */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetShowUnitsText(const bool bShowUnitsText);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText);
 
 	/** Sets the slider background color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetSliderBackgroundColor(FLinearColor InValue);
+	UE_API void SetSliderBackgroundColor(FLinearColor InValue);
 
 	/** Sets the slider bar color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetSliderBarColor(FLinearColor InValue);
+	UE_API void SetSliderBarColor(FLinearColor InValue);
 
 	/** Sets the slider thumb color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetSliderThumbColor(FLinearColor InValue);
+	UE_API void SetSliderThumbColor(FLinearColor InValue);
 
 	/** Sets the widget background color */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Slider")
-	void SetWidgetBackgroundColor(FLinearColor InValue);
+	UE_API void SetWidgetBackgroundColor(FLinearColor InValue);
 
 	/** The slider's orientation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Appearance)
@@ -150,15 +152,15 @@ public:
 	FOnFloatValueChangedEvent OnValueChanged;
 
 	// UWidget interface
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget interface
 
 	// UVisual interface
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual interface
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 protected:
@@ -167,10 +169,10 @@ protected:
 	/** Native Slate Widget */
 	TSharedPtr<SAudioSliderBase> MyAudioSlider;
 
-	void HandleOnValueChanged(float InValue);
+	UE_API void HandleOnValueChanged(float InValue);
 
 	// UWidget interface
-	virtual TSharedRef<SWidget> RebuildWidget();
+	UE_API virtual TSharedRef<SWidget> RebuildWidget();
 	// End of UWidget interface
 
 	PROPERTY_BINDING_IMPLEMENTATION(float, Value);
@@ -184,8 +186,8 @@ protected:
 /**
  * An audio slider widget with customizable curves.
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioSlider : public UAudioSliderBase
+UCLASS(MinimalAPI)
+class UAudioSlider : public UAudioSliderBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -197,26 +199,26 @@ class AUDIOWIDGETS_API UAudioSlider : public UAudioSliderBase
 	TWeakObjectPtr <const UCurveFloat> OutputToLinCurve;
 
 protected:
-	virtual void SynchronizeProperties() override;
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual void SynchronizeProperties() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 };
 
 /**
  * An audio slider widget with default customizable curves for volume (dB).
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioVolumeSlider : public UAudioSlider
+UCLASS(MinimalAPI)
+class UAudioVolumeSlider : public UAudioSlider
 {
 	GENERATED_UCLASS_BODY()
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 };
 
 /**
  * An audio slider widget, for use with frequency. 
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioFrequencySlider : public UAudioSliderBase
+UCLASS(MinimalAPI)
+class UAudioFrequencySlider : public UAudioSliderBase
 {
 	GENERATED_UCLASS_BODY()
 	
@@ -224,5 +226,7 @@ class AUDIOWIDGETS_API UAudioFrequencySlider : public UAudioSliderBase
 	UPROPERTY(EditAnywhere, Category = Behavior)
 	FVector2D OutputRange = FVector2D(MIN_FILTER_FREQUENCY, MAX_FILTER_FREQUENCY);
 protected:
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 };
+
+#undef UE_API

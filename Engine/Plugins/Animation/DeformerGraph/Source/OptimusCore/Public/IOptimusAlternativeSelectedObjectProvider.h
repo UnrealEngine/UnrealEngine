@@ -7,15 +7,15 @@
 #include "IOptimusAlternativeSelectedObjectProvider.generated.h"
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusAlternativeSelectedObjectProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusAlternativeSelectedObjectProvider :
 	public UInterface
 {
 	GENERATED_BODY()
 };
 
 
-class OPTIMUSCORE_API IOptimusAlternativeSelectedObjectProvider
+class IOptimusAlternativeSelectedObjectProvider
 {
 	GENERATED_BODY()
 

@@ -12,19 +12,23 @@ THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformAtomics.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 
+#define UE_API AUDIOPLATFORMSUPPORTWASAPI_API
+
 
 namespace Audio
 {
 	/**
 	 * FWasapiAudioUtils - WASAPI utility class
 	 */
-	class AUDIOPLATFORMSUPPORTWASAPI_API FWasapiAudioUtils
+	class FWasapiAudioUtils
 	{
 	public:
 		/** FramesToRefTime - Converts a given number of frames at the given sample rate to REFERENCE_TIME. */
-		static REFERENCE_TIME FramesToRefTime(const uint32 InNumFrames, const uint32 InSampleRate);
+		static UE_API REFERENCE_TIME FramesToRefTime(const uint32 InNumFrames, const uint32 InSampleRate);
 
 		/** RefTimeToFrames - Converts the given REFERENCE_TIME to a number of frames at the given sample rate. */
-		static uint64 RefTimeToFrames(const REFERENCE_TIME InRefTime, const uint32 InSampleRate);
+		static UE_API uint64 RefTimeToFrames(const REFERENCE_TIME InRefTime, const uint32 InSampleRate);
 	};
 }
+
+#undef UE_API

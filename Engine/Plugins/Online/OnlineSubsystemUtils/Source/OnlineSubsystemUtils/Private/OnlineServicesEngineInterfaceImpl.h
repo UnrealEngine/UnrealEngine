@@ -5,6 +5,8 @@
 #include "Net/OnlineEngineInterface.h"
 #include "OnlineServicesEngineInterfaceImpl.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 struct FJoinabilitySettings;
 struct FUniqueNetIdWrapper;
 
@@ -15,8 +17,8 @@ struct FWorldContext;
 /**
  * Implementation of UOnlineEngineInterface that uses Online Services (also known as Online Subsystem v2)
  */
-UCLASS(config = Engine)
-class ONLINESUBSYSTEMUTILS_API UOnlineServicesEngineInterfaceImpl : public UOnlineEngineInterface
+UCLASS(MinimalAPI, config = Engine)
+class UOnlineServicesEngineInterfaceImpl : public UOnlineEngineInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -25,20 +27,20 @@ class ONLINESUBSYSTEMUTILS_API UOnlineServicesEngineInterfaceImpl : public UOnli
 	 */
 public:
 
-	virtual bool IsLoaded(FName OnlineIdentifier) override;
-	virtual FName GetOnlineIdentifier(FWorldContext& WorldContext) override;
-	virtual bool DoesInstanceExist(FName OnlineIdentifier) override;
+	UE_API virtual bool IsLoaded(FName OnlineIdentifier) override;
+	UE_API virtual FName GetOnlineIdentifier(FWorldContext& WorldContext) override;
+	UE_API virtual bool DoesInstanceExist(FName OnlineIdentifier) override;
 	// NOTE: In OnlineServices it destroys all types of OnlineServices instances which contains this identifier
-	virtual void ShutdownOnlineSubsystem(FName OnlineIdentifier) override;
-	virtual void DestroyOnlineSubsystem(FName OnlineIdentifier) override;
-	virtual FName GetDefaultOnlineSubsystemName() const override;
-	virtual bool IsCompatibleUniqueNetId(const FUniqueNetIdWrapper& InUniqueNetId) const override;
+	UE_API virtual void ShutdownOnlineSubsystem(FName OnlineIdentifier) override;
+	UE_API virtual void DestroyOnlineSubsystem(FName OnlineIdentifier) override;
+	UE_API virtual FName GetDefaultOnlineSubsystemName() const override;
+	UE_API virtual bool IsCompatibleUniqueNetId(const FUniqueNetIdWrapper& InUniqueNetId) const override;
 
 	/**
 	 * Utils
 	 */
-	virtual uint8 GetReplicationHashForSubsystem(FName InSubsystemName) const override;
-	virtual FName GetSubsystemFromReplicationHash(uint8 InHash) const override;
+	UE_API virtual uint8 GetReplicationHashForSubsystem(FName InSubsystemName) const override;
+	UE_API virtual FName GetSubsystemFromReplicationHash(uint8 InHash) const override;
 
 private:
 	/** @return the identifier/context handle associated with a UWorld */
@@ -49,70 +51,70 @@ private:
 	 */
 public:
 
-	virtual FUniqueNetIdWrapper CreateUniquePlayerIdWrapper(const FString& Str, FName Type) override;
-	virtual FUniqueNetIdWrapper GetUniquePlayerIdWrapper(UWorld* World, int32 LocalUserNum, FName Type) override;
+	UE_API virtual FUniqueNetIdWrapper CreateUniquePlayerIdWrapper(const FString& Str, FName Type) override;
+	UE_API virtual FUniqueNetIdWrapper GetUniquePlayerIdWrapper(UWorld* World, int32 LocalUserNum, FName Type) override;
 
-	virtual FString GetPlayerNickname(UWorld* World, const FUniqueNetIdWrapper& UniqueId) override;
-	virtual bool GetPlayerPlatformNickname(UWorld* World, int32 LocalUserNum, FString& OutNickname) override;
+	UE_API virtual FString GetPlayerNickname(UWorld* World, const FUniqueNetIdWrapper& UniqueId) override;
+	UE_API virtual bool GetPlayerPlatformNickname(UWorld* World, int32 LocalUserNum, FString& OutNickname) override;
 
-	virtual bool AutoLogin(UWorld* World, int32 LocalUserNum, const FOnlineAutoLoginComplete& InCompletionDelegate) override;
-	virtual bool IsLoggedIn(UWorld* World, int32 LocalUserNum) override;
+	UE_API virtual bool AutoLogin(UWorld* World, int32 LocalUserNum, const FOnlineAutoLoginComplete& InCompletionDelegate) override;
+	UE_API virtual bool IsLoggedIn(UWorld* World, int32 LocalUserNum) override;
 
 	/**
 	 * Session
 	 */
 public:
 
-	virtual void StartSession(UWorld* World, FName SessionName, FOnlineSessionStartComplete& InCompletionDelegate) override;
-	virtual void EndSession(UWorld* World, FName SessionName, FOnlineSessionEndComplete& InCompletionDelegate) override;
-	virtual bool DoesSessionExist(UWorld* World, FName SessionName) override;
+	UE_API virtual void StartSession(UWorld* World, FName SessionName, FOnlineSessionStartComplete& InCompletionDelegate) override;
+	UE_API virtual void EndSession(UWorld* World, FName SessionName, FOnlineSessionEndComplete& InCompletionDelegate) override;
+	UE_API virtual bool DoesSessionExist(UWorld* World, FName SessionName) override;
 
-	virtual bool GetSessionJoinability(UWorld* World, FName SessionName, FJoinabilitySettings& OutSettings) override;
-	virtual void UpdateSessionJoinability(UWorld* World, FName SessionName, bool bPublicSearchable, bool bAllowInvites, bool bJoinViaPresence, bool bJoinViaPresenceFriendsOnly) override;
+	UE_API virtual bool GetSessionJoinability(UWorld* World, FName SessionName, FJoinabilitySettings& OutSettings) override;
+	UE_API virtual void UpdateSessionJoinability(UWorld* World, FName SessionName, bool bPublicSearchable, bool bAllowInvites, bool bJoinViaPresence, bool bJoinViaPresenceFriendsOnly) override;
 
-	virtual void RegisterPlayer(UWorld* World, FName SessionName, const FUniqueNetIdWrapper& UniqueId, bool bWasInvited) override;
-	virtual void UnregisterPlayer(UWorld* World, FName SessionName, const FUniqueNetIdWrapper& UniqueId) override;
-	virtual void UnregisterPlayers(UWorld* World, FName SessionName, const TArray<FUniqueNetIdWrapper>& Players) override;
+	UE_API virtual void RegisterPlayer(UWorld* World, FName SessionName, const FUniqueNetIdWrapper& UniqueId, bool bWasInvited) override;
+	UE_API virtual void UnregisterPlayer(UWorld* World, FName SessionName, const FUniqueNetIdWrapper& UniqueId) override;
+	UE_API virtual void UnregisterPlayers(UWorld* World, FName SessionName, const TArray<FUniqueNetIdWrapper>& Players) override;
 
-	virtual bool GetResolvedConnectString(UWorld* World, FName SessionName, FString& URL) override;
+	UE_API virtual bool GetResolvedConnectString(UWorld* World, FName SessionName, FString& URL) override;
 
 	/**
 	 * Voice
 	 */
 public:
 
-	virtual TSharedPtr<FVoicePacket> GetLocalPacket(UWorld* World, uint8 LocalUserNum) override;
-	virtual TSharedPtr<FVoicePacket> SerializeRemotePacket(UWorld* World, const UNetConnection* const RemoteConnection, FArchive& Ar) override;
+	UE_API virtual TSharedPtr<FVoicePacket> GetLocalPacket(UWorld* World, uint8 LocalUserNum) override;
+	UE_API virtual TSharedPtr<FVoicePacket> SerializeRemotePacket(UWorld* World, const UNetConnection* const RemoteConnection, FArchive& Ar) override;
 
-	virtual void StartNetworkedVoice(UWorld* World, uint8 LocalUserNum) override;
-	virtual void StopNetworkedVoice(UWorld* World, uint8 LocalUserNum) override;
-	virtual void ClearVoicePackets(UWorld* World) override;
+	UE_API virtual void StartNetworkedVoice(UWorld* World, uint8 LocalUserNum) override;
+	UE_API virtual void StopNetworkedVoice(UWorld* World, uint8 LocalUserNum) override;
+	UE_API virtual void ClearVoicePackets(UWorld* World) override;
 
-	virtual bool MuteRemoteTalker(UWorld* World, uint8 LocalUserNum, const FUniqueNetIdWrapper& PlayerId, bool bIsSystemWide) override;
-	virtual bool UnmuteRemoteTalker(UWorld* World, uint8 LocalUserNum, const FUniqueNetIdWrapper& PlayerId, bool bIsSystemWide) override;
+	UE_API virtual bool MuteRemoteTalker(UWorld* World, uint8 LocalUserNum, const FUniqueNetIdWrapper& PlayerId, bool bIsSystemWide) override;
+	UE_API virtual bool UnmuteRemoteTalker(UWorld* World, uint8 LocalUserNum, const FUniqueNetIdWrapper& PlayerId, bool bIsSystemWide) override;
 
-	virtual int32 GetNumLocalTalkers(UWorld* World) override;
+	UE_API virtual int32 GetNumLocalTalkers(UWorld* World) override;
 
 	/**
 	 * External UI
 	 */
 public:
 
-	virtual void ShowLeaderboardUI(UWorld* World, const FString& CategoryName) override;
-	virtual void ShowAchievementsUI(UWorld* World, int32 LocalUserNum) override;
-	virtual void BindToExternalUIOpening(const FOnlineExternalUIChanged& Delegate) override;
-	virtual void ShowWebURL(const FString& CurrentURL, const UOnlineEngineInterface::FShowWebUrlParams& ShowParams, const FOnlineShowWebUrlClosed& CompletionDelegate) override;
-	virtual bool CloseWebURL() override;
+	UE_API virtual void ShowLeaderboardUI(UWorld* World, const FString& CategoryName) override;
+	UE_API virtual void ShowAchievementsUI(UWorld* World, int32 LocalUserNum) override;
+	UE_API virtual void BindToExternalUIOpening(const FOnlineExternalUIChanged& Delegate) override;
+	UE_API virtual void ShowWebURL(const FString& CurrentURL, const UOnlineEngineInterface::FShowWebUrlParams& ShowParams, const FOnlineShowWebUrlClosed& CompletionDelegate) override;
+	UE_API virtual bool CloseWebURL() override;
 
 	/**
 	 * Debug
 	 */
 public:
 
-	virtual void DumpSessionState(UWorld* World) override;
-	virtual void DumpPartyState(UWorld* World) override;
-	virtual void DumpVoiceState(UWorld* World) override;
-	virtual void DumpChatState(UWorld* World) override;
+	UE_API virtual void DumpSessionState(UWorld* World) override;
+	UE_API virtual void DumpPartyState(UWorld* World) override;
+	UE_API virtual void DumpVoiceState(UWorld* World) override;
+	UE_API virtual void DumpChatState(UWorld* World) override;
 
 #if WITH_EDITOR
 	/**
@@ -120,12 +122,13 @@ public:
 	 */
 public:
 
-	virtual bool SupportsOnlinePIE() override;
-	virtual void SetShouldTryOnlinePIE(bool bShouldTry) override;
-	virtual int32 GetNumPIELogins() override;
-	virtual FString GetPIELoginCommandLineArgs(int32 Index) override;
-	virtual void SetForceDedicated(FName OnlineIdentifier, bool bForce) override;
-	virtual void LoginPIEInstance(FName OnlineIdentifier, int32 LocalUserNum, int32 PIELoginNum, FOnPIELoginComplete& CompletionDelegate) override;
+	UE_API virtual bool SupportsOnlinePIE() override;
+	UE_API virtual void SetShouldTryOnlinePIE(bool bShouldTry) override;
+	UE_API virtual int32 GetNumPIELogins() override;
+	UE_API virtual FString GetPIELoginCommandLineArgs(int32 Index) override;
+	UE_API virtual void SetForceDedicated(FName OnlineIdentifier, bool bForce) override;
+	UE_API virtual void LoginPIEInstance(FName OnlineIdentifier, int32 LocalUserNum, int32 PIELoginNum, FOnPIELoginComplete& CompletionDelegate) override;
 #endif
 };
 
+#undef UE_API

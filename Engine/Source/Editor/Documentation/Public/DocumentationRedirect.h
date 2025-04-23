@@ -9,7 +9,7 @@
 
 /** Engine level documentation link redirect */
 USTRUCT()
-struct DOCUMENTATION_API FDocumentationRedirect
+struct FDocumentationRedirect
 {
 	GENERATED_BODY()
 

@@ -7,11 +7,13 @@
 
 #include "PaperTileSet.generated.h"
 
+#define UE_API PAPER2D_API
+
 struct FPaperTileInfo;
 
 // Information about a single tile in a tile set
 USTRUCT(BlueprintType, meta=(ShowOnlyInnerProperties))
-struct PAPER2D_API FPaperTileMetadata
+struct FPaperTileMetadata
 {
 public:
 	GENERATED_USTRUCT_BODY()
@@ -54,7 +56,7 @@ public:
 
 // Information about a terrain type
 USTRUCT()
-struct PAPER2D_API FPaperTileSetTerrain
+struct FPaperTileSetTerrain
 {
 public:
 	GENERATED_USTRUCT_BODY()
@@ -71,8 +73,8 @@ public:
  *
  * @see UPaperTileMap, UPaperTileMapComponent
  */
-UCLASS(BlueprintType)
-class PAPER2D_API UPaperTileSet : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UPaperTileSet : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -135,51 +137,51 @@ protected:
 
 	// Reallocates the PerTileData array to the specified size.
 	// Note: This is a destructive operation!
-	void DestructiveAllocateTileData(int32 NewWidth, int32 NewHeight);
+	UE_API void DestructiveAllocateTileData(int32 NewWidth, int32 NewHeight);
 
 	// Reallocates the per-tile data to match the current (WidthInTiles, HeightInTiles) size, copying over what it can
-	void ReallocateAndCopyTileData();
+	UE_API void ReallocateAndCopyTileData();
 
 public:
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End of UObject interface
 
 public:
 	// Returns the number of tiles in this tile set
-	int32 GetTileCount() const;
+	UE_API int32 GetTileCount() const;
 	
 	// Returns the number of tiles per row in this tile set
-	int32 GetTileCountX() const;
+	UE_API int32 GetTileCountX() const;
 	
 	// Returns the number of tiles per column in this tile set
-	int32 GetTileCountY() const;
+	UE_API int32 GetTileCountY() const;
 
 	// Returns editable tile metadata for the specified tile index
-	FPaperTileMetadata* GetMutableTileMetadata(int32 TileIndex);
+	UE_API FPaperTileMetadata* GetMutableTileMetadata(int32 TileIndex);
 
 	// Returns the tile metadata for the specified tile index
-	const FPaperTileMetadata* GetTileMetadata(int32 TileIndex) const;
+	UE_API const FPaperTileMetadata* GetTileMetadata(int32 TileIndex) const;
 
 	// Returns the user data name for the specified tile, or NAME_None if there is no user-specified data
-	FName GetTileUserData(int32 TileIndex) const;
+	UE_API FName GetTileUserData(int32 TileIndex) const;
 
 	// Returns the texture-space coordinates of the top left corner of the specified tile index
-	bool GetTileUV(int32 TileIndex, /*out*/ FVector2D& Out_TileUV) const;
+	UE_API bool GetTileUV(int32 TileIndex, /*out*/ FVector2D& Out_TileUV) const;
 
 	// Returns the texture-space coordinates of the top left corner of the tile at (TileXY.X, TileXY.Y)
-	FIntPoint GetTileUVFromTileXY(const FIntPoint& TileXY) const;
+	UE_API FIntPoint GetTileUVFromTileXY(const FIntPoint& TileXY) const;
 
 	// Converts the texture-space coordinates into tile coordinates
-	FIntPoint GetTileXYFromTextureUV(const FVector2D& TextureUV, bool bRoundUp) const;
+	UE_API FIntPoint GetTileXYFromTextureUV(const FVector2D& TextureUV, bool bRoundUp) const;
 
 	// Adds a new terrain to this tile set (returns false if the maximum number of terrains has already been reached)
-	bool AddTerrainDescription(FPaperTileSetTerrain NewTerrain);
+	UE_API bool AddTerrainDescription(FPaperTileSetTerrain NewTerrain);
 
 	// Returns the number of terrains this tile set has
 	int32 GetNumTerrains() const
@@ -190,7 +192,7 @@ public:
 	FPaperTileSetTerrain GetTerrain(int32 Index) const { return Terrains.IsValidIndex(Index) ? Terrains[Index] : FPaperTileSetTerrain(); }
 
 	// Returns the terrain type this tile is a member of, or INDEX_NONE if it is not part of a terrain
-	int32 GetTerrainMembership(const FPaperTileInfo& TileInfo) const;
+	UE_API int32 GetTerrainMembership(const FPaperTileInfo& TileInfo) const;
 
 #if WITH_EDITOR
 	static FName GetPerTilePropertyName() { return GET_MEMBER_NAME_CHECKED(UPaperTileSet, PerTileData); }
@@ -299,3 +301,5 @@ private:
 	UPROPERTY()
 	int32 Spacing_DEPRECATED;
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "RenderGraphUtils.h"
 #include "ShaderParameterUtils.h"
 
+#define UE_API NNEDENOISERSHADERS_API
+
 namespace UE::NNEDenoiserShaders::Internal
 {
 
@@ -22,9 +24,9 @@ namespace UE::NNEDenoiserShaders::Internal
 		static constexpr int32 THREAD_GROUP_SIZE{16};
 	};
 	
-	class NNEDENOISERSHADERS_API FTransferFunctionOidnCS : public FGlobalShader
+	class FTransferFunctionOidnCS : public FGlobalShader
 	{
-		DECLARE_GLOBAL_SHADER(FTransferFunctionOidnCS);
+		DECLARE_EXPORTED_GLOBAL_SHADER(FTransferFunctionOidnCS, UE_API);
 		SHADER_USE_PARAMETER_STRUCT(FTransferFunctionOidnCS, FGlobalShader)
 
 		class FTransferFunctionOidnMode : SHADER_PERMUTATION_ENUM_CLASS("MODE", ETransferFunctionOidnMode);
@@ -42,8 +44,10 @@ namespace UE::NNEDenoiserShaders::Internal
 			SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutputTexture)
 		END_SHADER_PARAMETER_STRUCT()
 
-		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
-		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+		static UE_API void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+		static UE_API bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 	};
 
 } // namespace UE::NNEDenoiser::Private
+
+#undef UE_API

@@ -36,12 +36,12 @@ class UBTTask_RunBehaviorDynamic : public UBTTaskNode
 
 #endif // WITH_EDITOR
 
-	AIMODULE_API bool HasMatchingTag(const FGameplayTag& Tag) const;
-	AIMODULE_API const FGameplayTag& GetInjectionTag() const;
+	bool HasMatchingTag(const FGameplayTag& Tag) const;
+	const FGameplayTag& GetInjectionTag() const;
 	AIMODULE_API bool SetBehaviorAsset(UBehaviorTree* NewBehaviorAsset);
 	
 	/** @returns default subtree asset */
-	AIMODULE_API UBehaviorTree* GetDefaultBehaviorAsset() const;
+	UBehaviorTree* GetDefaultBehaviorAsset() const;
 
 protected:
 

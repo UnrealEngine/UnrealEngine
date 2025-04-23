@@ -7,10 +7,12 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "ResonanceAudioBlueprintFunctionLibrary.generated.h"
 
+#define UE_API RESONANCEAUDIO_API
+
 class UResonanceAudioReverbPluginPreset;
 
-UCLASS()
-class RESONANCEAUDIO_API UResonanceAudioBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UResonanceAudioBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -18,9 +20,11 @@ public:
 
 	// This function overrides the Global Reverb Preset for Resonance Audio
 	UFUNCTION(BlueprintCallable, Category = "ResonanceAudio|GlobalReverbPreset")
-	static void SetGlobalReverbPreset(UResonanceAudioReverbPluginPreset* InPreset);
+	static UE_API void SetGlobalReverbPreset(UResonanceAudioReverbPluginPreset* InPreset);
 
 	// This function retrieves the Global Reverb Preset for Resonance Audio
 	UFUNCTION(BlueprintCallable, Category = "ResonanceAudio|GlobalReverbPreset")
-	static UResonanceAudioReverbPluginPreset* GetGlobalReverbPreset();
+	static UE_API UResonanceAudioReverbPluginPreset* GetGlobalReverbPreset();
 };
+
+#undef UE_API

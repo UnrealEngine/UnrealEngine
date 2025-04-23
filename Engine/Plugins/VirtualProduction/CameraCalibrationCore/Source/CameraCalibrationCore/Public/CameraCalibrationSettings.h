@@ -9,6 +9,8 @@
 
 #include "CameraCalibrationSettings.generated.h"
 
+#define UE_API CAMERACALIBRATIONCORE_API
+
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnDisplacementMapResolutionChanged, const FIntPoint NewDisplacementMapResolution);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnCalibrationInputToleranceChanged, const float NewTolerance);
@@ -17,36 +19,36 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnCalibrationInputToleranceChanged, const f
 /**
  * Settings for the CameraCalibration plugin modules. 
  */
-UCLASS(config=Game)
-class CAMERACALIBRATIONCORE_API UCameraCalibrationSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Game)
+class UCameraCalibrationSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UCameraCalibrationSettings();
+	UE_API UCameraCalibrationSettings();
 
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const;
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FName GetSectionName() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FName GetSectionName() const override;
 #endif
 	//~ End UDeveloperSettings interface
 
 #if WITH_EDITOR
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
 	/** Get the list of calibration overlay override names */
-	TArray<FName> GetCalibrationOverlayMaterialOverrideNames() const;
+	UE_API TArray<FName> GetCalibrationOverlayMaterialOverrideNames() const;
 
 	/** Get the override MaterialInterface associated with the input overlay name */
-	UMaterialInterface* GetCalibrationOverlayMaterialOverride(const FName OverlayName) const;
+	UE_API UMaterialInterface* GetCalibrationOverlayMaterialOverride(const FName OverlayName) const;
 
 	/** Gets a multicast delegate which is called whenever the displacement map resolution project setting changes */
-	FOnDisplacementMapResolutionChanged& OnDisplacementMapResolutionChanged();
+	UE_API FOnDisplacementMapResolutionChanged& OnDisplacementMapResolutionChanged();
 
 	/** Gets a multicast delegate which is called whenever the displacement map resolution project setting changes */
-	FOnCalibrationInputToleranceChanged& OnCalibrationInputToleranceChanged();
+	UE_API FOnCalibrationInputToleranceChanged& OnCalibrationInputToleranceChanged();
 #endif
 
 public:
@@ -56,7 +58,7 @@ public:
 	 *
 	 * @return The lens file, or nullptr if not set.
 	 */
-	ULensFile* GetStartupLensFile() const;
+	UE_API ULensFile* GetStartupLensFile() const;
 
 	/** Get the resolution that should be used for distortion and undistortion displacement maps */
 	FIntPoint GetDisplacementMapResolution() const { return DisplacementMapResolution; }
@@ -68,13 +70,13 @@ public:
 	float GetCheckerboardDetectionTimeout() const { return CheckerboardDetectionTimeout; }
 
 	/** Get the default MaterialInterface used by the input Model Handler class to write the undistortion displacement map */
-	UMaterialInterface* GetDefaultUndistortionDisplacementMaterial(const TSubclassOf<ULensDistortionModelHandlerBase>& InModelHandler) const;
+	UE_API UMaterialInterface* GetDefaultUndistortionDisplacementMaterial(const TSubclassOf<ULensDistortionModelHandlerBase>& InModelHandler) const;
 
 	/** Get the default MaterialInterface used by the input Model Handler class to write the distortion displacement map */
-	UMaterialInterface* GetDefaultDistortionDisplacementMaterial(const TSubclassOf<ULensDistortionModelHandlerBase>& InModelHandler) const;
+	UE_API UMaterialInterface* GetDefaultDistortionDisplacementMaterial(const TSubclassOf<ULensDistortionModelHandlerBase>& InModelHandler) const;
 
 	/** Get the default MaterialInterface used by the input Model Handler class to apply the post-process lens distortion effect */
-	UMaterialInterface* GetDefaultDistortionMaterial(const TSubclassOf<ULensDistortionModelHandlerBase>& InModelHandler) const;
+	UE_API UMaterialInterface* GetDefaultDistortionMaterial(const TSubclassOf<ULensDistortionModelHandlerBase>& InModelHandler) const;
 
 	/** Returns true if the calibration dataset import and export featuers are enabled, false otherwise */
 	bool IsCalibrationDatasetImportExportEnabled() const { return bEnableCalibrationDatasetImportExport; }
@@ -202,19 +204,19 @@ enum class ELensDisplayUnit : uint8
  * Settings for the camera calibration when in editor and standalone.
  * @note Cooked games don't use this setting.
  */
-UCLASS(config = EditorPerProjectUserSettings)
-class CAMERACALIBRATIONCORE_API UCameraCalibrationEditorSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UCameraCalibrationEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UCameraCalibrationEditorSettings();
+	UE_API UCameraCalibrationEditorSettings();
 
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const;
+	UE_API virtual FName GetCategoryName() const;
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FName GetSectionName() const override;
+	UE_API virtual FText GetSectionText() const override;
+	UE_API virtual FName GetSectionName() const override;
 #endif
 	//~ End UDeveloperSettings interface
 
@@ -279,8 +281,10 @@ public:
 	 *
 	 * @return The lens file, or nullptr if not set.
 	 */
-	ULensFile* GetUserLensFile() const;
+	UE_API ULensFile* GetUserLensFile() const;
 
 	/** Set the lens file used by the engine when in the editor and standalone. */
-	void SetUserLensFile(ULensFile* InLensFile);
+	UE_API void SetUserLensFile(ULensFile* InLensFile);
 };
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_UserData.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /*
  * Retrieves a value from a namespaces user data
  */
@@ -42,7 +44,7 @@ protected:
  * Allows to set / add a shape library on the running control rig from user data
  */
 USTRUCT(meta=(DisplayName="Set Shape Library from User Data", Keywords="Shape,Gizmo,Library"))
-struct CONTROLRIG_API FRigUnit_SetupShapeLibraryFromUserData : public FRigUnitMutable
+struct FRigUnit_SetupShapeLibraryFromUserData : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -78,14 +80,14 @@ struct CONTROLRIG_API FRigUnit_SetupShapeLibraryFromUserData : public FRigUnitMu
 	bool LogShapeLibraries;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
 
 /**
  * Checks whether or not a shape is available in the rig's shape libraries
  */
 USTRUCT(meta=(DisplayName="Shape Exists", Keywords="Shape,Gizmo,Library,Exists,Contains"))
-struct CONTROLRIG_API FRigUnit_ShapeExists : public FRigUnit
+struct FRigUnit_ShapeExists : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -108,5 +110,7 @@ struct CONTROLRIG_API FRigUnit_ShapeExists : public FRigUnit
 	bool Result;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 };
+
+#undef UE_API

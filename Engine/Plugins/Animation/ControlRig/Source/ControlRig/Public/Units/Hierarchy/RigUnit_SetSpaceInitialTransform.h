@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetSpaceInitialTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * SetSpaceInitialTransform is used to perform a change in the hierarchy by setting a single space's initial transform.
  */
 USTRUCT(meta=(DisplayName="Set Initial Space Transform", Category="Setup", DocumentationPolicy="Strict", Keywords = "SetSpaceInitialTransform", Deprecated="4.25"))
-struct CONTROLRIG_API FRigUnit_SetSpaceInitialTransform : public FRigUnitMutable
+struct FRigUnit_SetSpaceInitialTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_SetSpaceInitialTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Space to set the transform for.
@@ -51,5 +53,7 @@ struct CONTROLRIG_API FRigUnit_SetSpaceInitialTransform : public FRigUnitMutable
 	FCachedRigElement CachedSpaceIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

@@ -35,7 +35,7 @@ enum class EInterchangeFactoryAssetType : uint8
  * Post import tasks are execute by the InterchangeManager when there is no import task to execute.
  * See more detail in the Interchange manager header.
  */
-class INTERCHANGECORE_API FInterchangePostImportTask
+class FInterchangePostImportTask
 {
 public:
 	virtual void Execute() {};

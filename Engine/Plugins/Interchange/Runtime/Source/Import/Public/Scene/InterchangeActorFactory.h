@@ -11,12 +11,14 @@
 
 #include "InterchangeActorFactory.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class AActor;
 class UInterchangeActorFactoryNode;
 class USceneComponent;
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeActorFactory : public UInterchangeFactoryBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeActorFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 public:
@@ -24,21 +26,21 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 
 protected:
-	virtual void ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject) override;
+	UE_API virtual void ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject) override;
 
 private:
-	virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override;
+	UE_API virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 
-	void ProcessTags(UInterchangeActorFactoryNode* FactoryNode, AActor* SpawnedActor);
-	void ProcessLayerNames(UInterchangeActorFactoryNode* FactoryNode, AActor* SpawnedActor);
+	UE_API void ProcessTags(UInterchangeActorFactoryNode* FactoryNode, AActor* SpawnedActor);
+	UE_API void ProcessLayerNames(UInterchangeActorFactoryNode* FactoryNode, AActor* SpawnedActor);
 #if WITH_EDITORONLY_DATA
-	void AddUniqueLayersToWorld(UWorld* World, const TSet<FString>& LayerNames);
+	UE_API void AddUniqueLayersToWorld(UWorld* World, const TSet<FString>& LayerNames);
 #endif
 
 protected:
@@ -47,14 +49,14 @@ protected:
 	 * child class to complete the creation of the actor.
 	 * This method is expected to return the UOBject to apply the factory node's custom attributes to.
 	 */
-	virtual UObject* ProcessActor(AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params);
+	UE_API virtual UObject* ProcessActor(AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params);
 
 
 	/**
 	 * Method used to apply all the custom attributes to the Actor or its sub components.
 	 * Base class method will simply use ActorHelper to apply all the custom attributes to the object.
 	 */
-	virtual void ApplyAllCustomAttributesToObject(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams, AActor& SpawnedActor, UObject* ObjectToUpdate);
+	UE_API virtual void ApplyAllCustomAttributesToObject(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams, AActor& SpawnedActor, UObject* ObjectToUpdate);
 
 	template <typename T>
 	void LogMessage(const FImportSceneObjectsParams& Params, const FText& Message, const FString& ActorLabel)
@@ -79,3 +81,4 @@ protected:
 };
 
 
+#undef UE_API

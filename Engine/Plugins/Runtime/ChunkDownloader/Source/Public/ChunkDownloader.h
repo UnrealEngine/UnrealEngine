@@ -6,6 +6,8 @@
 #include "Internationalization/Text.h"
 #include "Misc/DateTime.h"
 
+#define UE_API CHUNKDOWNLOADER_API
+
 template<typename TTask> class FAsyncTask;
 class IHttpRequest;
 class FDownload;
@@ -32,34 +34,34 @@ struct FPakFileEntry
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPlatformChunkInstallMultiDelegate, uint32, bool);
 
-class CHUNKDOWNLOADER_API FChunkDownloader : public TSharedFromThis<FChunkDownloader>
+class FChunkDownloader : public TSharedFromThis<FChunkDownloader>
 {
 public:
-	~FChunkDownloader();
+	UE_API ~FChunkDownloader();
 	typedef TFunction<void(bool bSuccess)> FCallback;
 
 	// static getters
-	static TSharedPtr<FChunkDownloader> Get();
-	static TSharedRef<FChunkDownloader> GetChecked();
-	static TSharedRef<FChunkDownloader> GetOrCreate();
-	static void Shutdown();
+	static UE_API TSharedPtr<FChunkDownloader> Get();
+	static UE_API TSharedRef<FChunkDownloader> GetChecked();
+	static UE_API TSharedRef<FChunkDownloader> GetOrCreate();
+	static UE_API void Shutdown();
 
 	// initialize the download manager (populates the list of cached pak files from disk). Call only once.
-	void Initialize(const FString& PlatformName, int32 TargetDownloadsInFlight);
+	UE_API void Initialize(const FString& PlatformName, int32 TargetDownloadsInFlight);
 
 	// unmount all chunks and cancel any downloads in progress (preserving partial downloads). 
 	// Call only once, don't reuse this object, make a new one.
-	void Finalize();
+	UE_API void Finalize();
 
 	// try to load a cached build ID from disk (good to do before updating build so it can possibly no-op)
-	bool LoadCachedBuild(const FString& DeploymentName);
+	UE_API bool LoadCachedBuild(const FString& DeploymentName);
 
 	// set the the content build id
 	// if the content build id has changed, we pull the new BuildManifest from CDN and load it.
 	// the client should compare ContentBuildId with its current embedded build id to determine if this content is 
 	// even compatible BEFORE calling this function. e.g. ContentBuildId="v1.4.22-r23928293" we might consider BUILD_VERSION="1.4.1" 
 	// compatible but BUILD_VERSION="1.3.223" incompatible (needing an update)
-	void UpdateBuild(const FString& DeploymentName, const FString& ContentBuildId, const FCallback& Callback);
+	UE_API void UpdateBuild(const FString& DeploymentName, const FString& ContentBuildId, const FCallback& Callback);
 
 	// get the current content build ID
 	inline const FString& GetContentBuildId() const { return ContentBuildId; }
@@ -76,42 +78,42 @@ public:
 		Unknown, // no paks are included in this chunk, can consider it either an error or fully mounted depending
 	};
 
-	static void DumpLoadedChunks();
+	static UE_API void DumpLoadedChunks();
 
 	// chunk status as logable string
-	static const TCHAR* ChunkStatusToString(EChunkStatus Status);
+	static UE_API const TCHAR* ChunkStatusToString(EChunkStatus Status);
 
 	// get the current status of the specified chunk
-	EChunkStatus GetChunkStatus(int32 ChunkId) const;
+	UE_API EChunkStatus GetChunkStatus(int32 ChunkId) const;
 
 	// return a list of all chunk IDs in the current manifest
-	void GetAllChunkIds(TArray<int32>& OutChunkIds) const;
+	UE_API void GetAllChunkIds(TArray<int32>& OutChunkIds) const;
 
 	// Download and mount all chunks then fire the callback (convenience wrapper managing multiple MountChunk calls)
-	void MountChunks(const TArray<int32>& ChunkIds, const FCallback& Callback);
+	UE_API void MountChunks(const TArray<int32>& ChunkIds, const FCallback& Callback);
 
 	// download all pak files, then asynchronously mount them in order (in order among themselves, async with game thread). 
-	void MountChunk(int32 ChunkId, const FCallback& Callback);
+	UE_API void MountChunk(int32 ChunkId, const FCallback& Callback);
 
 	// Download (Cache) all pak files in these chunks then fire the callback (convenience wrapper managing multiple DownloadChunk calls)
-	void DownloadChunks(const TArray<int32>& ChunkIds, const FCallback& Callback, int32 Priority = 0);
+	UE_API void DownloadChunks(const TArray<int32>& ChunkIds, const FCallback& Callback, int32 Priority = 0);
 
 	// download all pak files in the chunk, but don't mount. Callback is fired when all paks have finished caching 
 	// (whether success or failure). Downloads will retry forever, but might fail due to space issues.
-	void DownloadChunk(int32 ChunkId, const FCallback& Callback, int32 Priority = 0);
+	UE_API void DownloadChunk(int32 ChunkId, const FCallback& Callback, int32 Priority = 0);
 
 	// flush any cached files (on disk) that are not currently being downloaded to or mounting (does not unmount the corresponding pak files).
 	// this will include full and partial downloads, but not active downloads.
-	int FlushCache();
+	UE_API int FlushCache();
 
 	// validate all fully cached files (blocking) by attempting to read them and check their Version hash.
 	// this automatically deletes any files that don't match. Returns the number of files deleted.
 	// in this case best to return to a simple update map and reinitialize ChunkDownloader (or restart).
-	int ValidateCache();
+	UE_API int ValidateCache();
 
 	// Snapshot stats and enter into loading screen mode (pauses all background downloads). Fires callback when all non-background 
 	// downloads have completed. If no downloads/mounts are currently queued by the end of the frame, callback will fire next frame.
-	void BeginLoadingMode(const FCallback& Callback);
+	UE_API void BeginLoadingMode(const FCallback& Callback);
 
 	struct FStats
 	{
@@ -148,38 +150,38 @@ protected:
 	friend class FChunkDownloaderModule;
 	friend class FChunkDownloaderPlatformWrapper;
 	friend class FDownload;
-	FChunkDownloader();
+	UE_API FChunkDownloader();
 
-	static bool CheckFileSha1Hash(const FString& FullPathOnDisk, const FString& Sha1HashStr);
+	static UE_API bool CheckFileSha1Hash(const FString& FullPathOnDisk, const FString& Sha1HashStr);
 
 private:
 	struct FChunk;
 	struct FPakFile;
 
-	void SetContentBuildId(const FString& DeploymentName, const FString& NewContentBuildId);
+	UE_API void SetContentBuildId(const FString& DeploymentName, const FString& NewContentBuildId);
 
-	void LoadManifest(const TArray<FPakFileEntry>& PakFiles);
-	void TryLoadBuildManifest(int TryNumber);
-	void TryDownloadBuildManifest(int TryNumber);
+	UE_API void LoadManifest(const TArray<FPakFileEntry>& PakFiles);
+	UE_API void TryLoadBuildManifest(int TryNumber);
+	UE_API void TryDownloadBuildManifest(int TryNumber);
 
-	void WaitForMounts();
-	void SaveLocalManifest(bool bForce);
+	UE_API void WaitForMounts();
+	UE_API void SaveLocalManifest(bool bForce);
 
-	bool UpdateLoadingMode();
-	void ComputeLoadingStats();
+	UE_API bool UpdateLoadingMode();
+	UE_API void ComputeLoadingStats();
 
-	void UnmountPakFile(const TSharedRef<FPakFile>& PakFile);
-	void CancelDownload(const TSharedRef<FPakFile>& PakFile, bool bResult);
-	void DownloadPakFileInternal(const TSharedRef<FPakFile>& PakFile, const FCallback& Callback, int32 Priority);
+	UE_API void UnmountPakFile(const TSharedRef<FPakFile>& PakFile);
+	UE_API void CancelDownload(const TSharedRef<FPakFile>& PakFile, bool bResult);
+	UE_API void DownloadPakFileInternal(const TSharedRef<FPakFile>& PakFile, const FCallback& Callback, int32 Priority);
 
-	void MountChunkInternal(FChunk& Chunk, const FCallback& Callback);
-	void DownloadChunkInternal(const FChunk& Chunk, const FCallback& Callback, int32 Priority);
-	void CompleteMountTask(FChunk& Chunk);
+	UE_API void MountChunkInternal(FChunk& Chunk, const FCallback& Callback);
+	UE_API void DownloadChunkInternal(const FChunk& Chunk, const FCallback& Callback, int32 Priority);
+	UE_API void CompleteMountTask(FChunk& Chunk);
 
-	bool UpdateMountTasks(float dts);
-	void ExecuteNextTick(const FCallback& Callback, bool bSuccess);
+	UE_API bool UpdateMountTasks(float dts);
+	UE_API void ExecuteNextTick(const FCallback& Callback, bool bSuccess);
 
-	void IssueDownloads();
+	UE_API void IssueDownloads();
 
 private:
 	class FMultiCallback;
@@ -274,3 +276,5 @@ private:
 	// list of pak files that have been requested
 	TArray<TSharedRef<FPakFile>> DownloadRequests;
 };
+
+#undef UE_API

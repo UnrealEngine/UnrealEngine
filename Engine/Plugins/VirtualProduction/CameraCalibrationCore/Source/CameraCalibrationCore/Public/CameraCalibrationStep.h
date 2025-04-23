@@ -19,8 +19,8 @@ class UMaterialInstanceDynamic;
 /**
  * Interface of a camera calibration step. These will appear in a Camera Calibration Toolkit tab.
  */
-UCLASS(Abstract)
-class CAMERACALIBRATIONCORE_API UCameraCalibrationStep : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UCameraCalibrationStep : public UObject
 {
 	GENERATED_BODY()
 

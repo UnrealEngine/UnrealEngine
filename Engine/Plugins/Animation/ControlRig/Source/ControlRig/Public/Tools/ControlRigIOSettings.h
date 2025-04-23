@@ -6,7 +6,7 @@
 
 /** Struct defining the settings to override when driving a control rig */
 USTRUCT()
-struct CONTROLRIG_API FControlRigIOSettings
+struct FControlRigIOSettings
 {
 	GENERATED_BODY()
 

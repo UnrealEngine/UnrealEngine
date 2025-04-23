@@ -10,9 +10,11 @@
 #include "AudioWidgetsSlateTypes.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimeUnitMenuSelection, const ESampledSequenceDisplayUnit /* Requested Display Unit */);
 
-class AUDIOWIDGETS_API SFixedSampledSequenceRuler : public SCompoundWidget
+class SFixedSampledSequenceRuler : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SFixedSampledSequenceRuler)
 		: _DisplayUnit(ESampledSequenceDisplayUnit::Seconds)
@@ -29,19 +31,19 @@ class AUDIOWIDGETS_API SFixedSampledSequenceRuler : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
-	void Construct(const FArguments& InArgs, TSharedRef<IFixedSampledSequenceGridService> InGridService);
-	void UpdateGridMetrics();
-	void UpdateDisplayUnit(const ESampledSequenceDisplayUnit InDisplayUnit);
-	void SetPlayheadPosition(const float InNewPosition);
-	void OnStyleUpdated(const FFixedSampleSequenceRulerStyle UpdatedStyle);
-	FReply LaunchContextMenu();
+	UE_API void Construct(const FArguments& InArgs, TSharedRef<IFixedSampledSequenceGridService> InGridService);
+	UE_API void UpdateGridMetrics();
+	UE_API void UpdateDisplayUnit(const ESampledSequenceDisplayUnit InDisplayUnit);
+	UE_API void SetPlayheadPosition(const float InNewPosition);
+	UE_API void OnStyleUpdated(const FFixedSampleSequenceRulerStyle UpdatedStyle);
+	UE_API FReply LaunchContextMenu();
 
 	/** Delegate sent when the user selects a new display unit from the RMB menu*/
 	FOnTimeUnitMenuSelection OnTimeUnitMenuSelection;
 
 private:
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
 	void DrawPlayheadHandle(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId) const;
 	void DrawRulerTicks(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId) const;
@@ -74,3 +76,5 @@ private:
 
 	bool bDisplayPlayhead = true;
 };
+
+#undef UE_API

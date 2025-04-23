@@ -6,6 +6,8 @@
 #include "Engine/AssetUserData.h"
 #include "GLTFMaterialUserData.generated.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class UMaterialInterface;
 
 UENUM(BlueprintType)
@@ -84,8 +86,8 @@ struct FGLTFOverrideMaterialBakeSettings
 };
 
 /** glTF-specific user data that can be added to material assets to override export options */
-UCLASS(BlueprintType, meta = (DisplayName = "GLTF Material Export Options"))
-class GLTFEXPORTER_API UGLTFMaterialExportOptions : public UAssetUserData
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "GLTF Material Export Options"))
+class UGLTFMaterialExportOptions : public UAssetUserData
 {
 	GENERATED_BODY()
 
@@ -105,14 +107,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Override Bake Settings")
 	TMap<EGLTFMaterialPropertyGroup, FGLTFOverrideMaterialBakeSettings> Inputs;
 
-	static const UMaterialInterface* ResolveProxy(const UMaterialInterface* Material);
+	static UE_API const UMaterialInterface* ResolveProxy(const UMaterialInterface* Material);
 
-	static FGLTFMaterialBakeSize GetBakeSizeForPropertyGroup(const UMaterialInterface* Material, EGLTFMaterialPropertyGroup PropertyGroup, FGLTFMaterialBakeSize DefaultValue);
-	static TextureFilter GetBakeFilterForPropertyGroup(const UMaterialInterface* Material, EGLTFMaterialPropertyGroup PropertyGroup, TextureFilter DefaultValue);
-	static TextureAddress GetBakeTilingForPropertyGroup(const UMaterialInterface* Material, EGLTFMaterialPropertyGroup PropertyGroup, TextureAddress DefaultValue);
+	static UE_API FGLTFMaterialBakeSize GetBakeSizeForPropertyGroup(const UMaterialInterface* Material, EGLTFMaterialPropertyGroup PropertyGroup, FGLTFMaterialBakeSize DefaultValue);
+	static UE_API TextureFilter GetBakeFilterForPropertyGroup(const UMaterialInterface* Material, EGLTFMaterialPropertyGroup PropertyGroup, TextureFilter DefaultValue);
+	static UE_API TextureAddress GetBakeTilingForPropertyGroup(const UMaterialInterface* Material, EGLTFMaterialPropertyGroup PropertyGroup, TextureAddress DefaultValue);
 
 private:
 
 	template <typename Predicate>
 	static const FGLTFOverrideMaterialBakeSettings* GetBakeSettingsByPredicate(const UMaterialInterface* Material, EGLTFMaterialPropertyGroup PropertyGroup, Predicate Pred);
 };
+
+#undef UE_API

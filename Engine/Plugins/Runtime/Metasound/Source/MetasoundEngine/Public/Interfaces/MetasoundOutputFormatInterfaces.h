@@ -114,7 +114,7 @@ namespace Metasound::Engine
 	} // namespace OutputFormatSevenDotOneInterface
 
 	// Contains information on output audio formats
-	struct METASOUNDENGINE_API FOutputAudioFormatInfo
+	struct FOutputAudioFormatInfo
 	{
 		FMetasoundFrontendVersion InterfaceVersion;
 		TArray<Metasound::FVertexName> OutputVertexChannelOrder;

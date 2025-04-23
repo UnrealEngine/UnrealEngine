@@ -8,11 +8,13 @@
 
 #include "WaveTableTransform.generated.h"
 
+#define UE_API WAVETABLE_API
+
 class UCurveFloat;
 
 
 USTRUCT(BlueprintType)
-struct WAVETABLE_API FWaveTableTransform
+struct FWaveTableTransform
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -53,26 +55,26 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	// Applies transform to provided index value, setting it to the corresponding value.
-	void Apply(float& InOutValue, bool bInBipolar = false) const;
+	UE_API void Apply(float& InOutValue, bool bInBipolar = false) const;
 
 	float GetDuration() const { return Duration; }
 
 #if WITH_EDITOR
 	UE_DEPRECATED(5.3, "Use FWaveTableData version instead")
-	void CopyToWaveTable(TArrayView<float> InOutTable, float& OutFinalValue, bool bInBipolar) const;
+	UE_API void CopyToWaveTable(TArrayView<float> InOutTable, float& OutFinalValue, bool bInBipolar) const;
 
 	UE_DEPRECATED(5.3, "Use FWaveTableData version instead")
-	void CreateWaveTable(TArray<float>& InOutTable, float& OutFinalValue, bool bInBipolar) const;
+	UE_API void CreateWaveTable(TArray<float>& InOutTable, float& OutFinalValue, bool bInBipolar) const;
 
 	// Copies a single, period [0.0, 1.0] to provided WaveTableData using this transform's curve. The
 	// size of the resulting WaveTable is the provided ArrayView's size. If curve is itself
 	// set to 'File' and internally cached as WaveTable, will re-sample using max value
 	// interpolation. Does *not* apply destructive edits from WaveTableSetting's source table data.
-	void CopyToWaveTable(FWaveTableData& InOutTableData, bool bInBipolar) const;
+	UE_API void CopyToWaveTable(FWaveTableData& InOutTableData, bool bInBipolar) const;
 
 	// Creates WaveTableData from transform respective Curve settings.
 	// Applies destructive edits as provided by WaveTableSettings if curve set to 'File'.
-	void CreateWaveTable(FWaveTableData& InOutTableData, bool bInBipolar) const;
+	UE_API void CreateWaveTable(FWaveTableData& InOutTableData, bool bInBipolar) const;
 
 	static FName GetDurationPropertyName()
 	{
@@ -103,15 +105,15 @@ public:
 	  * uobject reference should the transform be used on a non-game thread and potentially to
 	  * further customize a referenced curve locally.
 	  */
-	void CacheCurve();
+	UE_API void CacheCurve();
 
-	const FWaveTableData& GetTableData() const;
+	UE_API const FWaveTableData& GetTableData() const;
 
 	UE_DEPRECATED(5.3, "FinalValue has moved to TableData. Use property's FinalValue get accessor directly.")
-	float GetFinalValue() const;
+	UE_API float GetFinalValue() const;
 
 	UE_DEPRECATED(5.3, "FinalValue has moved to TableData and is read-only.")
-	void SetFinalValue(float InValue);
+	UE_API void SetFinalValue(float InValue);
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (Deprecated = "5.3", DeprecationMessage = "WaveTable data now supports multiple bit depths and has moved to TableData"))
@@ -123,14 +125,16 @@ public:
 
 private:
 	/** Clamps & applies transform to provided values as bipolar signal*/
-	void SampleCurveBipolar(FWaveTableData& InOutTableData) const;
+	UE_API void SampleCurveBipolar(FWaveTableData& InOutTableData) const;
 
 	/** Clamps & applies transform to provided values as unipolar signal */
-	void SampleCurveUnipolar(FWaveTableData& InOutTableData) const;
+	UE_API void SampleCurveUnipolar(FWaveTableData& InOutTableData) const;
 
 	/** Converts internal TableData to float bit rate if not and re-samples to fit into provided wavetable data. */
-	void SampleWaveTableData(FWaveTableData& InOutTableData) const;
+	UE_API void SampleWaveTableData(FWaveTableData& InOutTableData) const;
 
 	friend class FWaveTableBankAssetProxy;
 	friend class UWaveTableBank;
 };
+
+#undef UE_API

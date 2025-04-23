@@ -8,8 +8,10 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
 
-class AUDIOWIDGETS_API SFixedSampledSequenceVectorViewer : public SLeafWidget
+
+class SFixedSampledSequenceVectorViewer : public SLeafWidget
 {
 public: 
 	SLATE_BEGIN_ARGS(SFixedSampledSequenceVectorViewer)
@@ -25,14 +27,14 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TArrayView<const float> InSampleData, const uint8 InNumChannels);
+	UE_API void Construct(const FArguments& InArgs, TArrayView<const float> InSampleData, const uint8 InNumChannels);
 
-	void UpdateView(TArrayView<const float> InSampleData, const uint8 InNumChannels);
-	void SetScaleFactor(const float InScaleFactor);
-	void OnStyleUpdated(const FSampledSequenceVectorViewerStyle UpdatedStyle);
+	UE_API void UpdateView(TArrayView<const float> InSampleData, const uint8 InNumChannels);
+	UE_API void SetScaleFactor(const float InScaleFactor);
+	UE_API void OnStyleUpdated(const FSampledSequenceVectorViewerStyle UpdatedStyle);
 
 private:
-	virtual int32 OnPaint(const FPaintArgs& Args, 
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, 
 		const FGeometry& AllottedGeometry, 
 		const FSlateRect& MyCullingRect, 
 		FSlateWindowElementList& OutDrawElements, 
@@ -40,7 +42,7 @@ private:
 		const FWidgetStyle& InWidgetStyle, 
 		bool bParentEnabled) const override;
 
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
 	bool bForceRedraw = false;
 
@@ -57,3 +59,5 @@ private:
 
 	float ScaleFactor = 1.0f;
 };
+
+#undef UE_API

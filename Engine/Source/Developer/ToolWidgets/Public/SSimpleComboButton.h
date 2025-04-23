@@ -8,7 +8,9 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SCompoundWidget.h"
 
-class TOOLWIDGETS_API SSimpleComboButton
+#define UE_API TOOLWIDGETS_API
+
+class SSimpleComboButton
 	: public SComboButton
 	, public IActionButton
 {
@@ -34,10 +36,12 @@ public:
 
 	SSimpleComboButton() = default;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	//~ Begin IActionButton
-	virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
-	virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
+	UE_API virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
+	UE_API virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
 	//~ End IActionButton
 };
+
+#undef UE_API

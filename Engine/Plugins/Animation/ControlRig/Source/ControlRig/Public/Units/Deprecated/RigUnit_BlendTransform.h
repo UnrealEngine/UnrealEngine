@@ -5,6 +5,8 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_BlendTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(BlueprintType)
 struct FBlendTarget
 {
@@ -22,7 +24,7 @@ struct FBlendTarget
 };
 
 USTRUCT(meta = (DisplayName = "Blend(Transform)", Category = "Blend", Deprecated = "4.26.0"))
-struct CONTROLRIG_API FRigUnit_BlendTransform : public FRigUnit
+struct FRigUnit_BlendTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -36,8 +38,10 @@ struct CONTROLRIG_API FRigUnit_BlendTransform : public FRigUnit
 	FTransform Result;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

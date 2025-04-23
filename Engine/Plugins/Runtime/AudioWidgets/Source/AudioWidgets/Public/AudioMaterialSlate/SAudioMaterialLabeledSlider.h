@@ -11,6 +11,8 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioTextBox;
 class SAudioMaterialSlider;
 class SWidgetSwitcher;
@@ -18,7 +20,7 @@ class SWidgetSwitcher;
 /**
  * Wraps SAudioMaterialSlider and adds Label text that will show a value text.
  */
-class AUDIOWIDGETS_API SAudioMaterialLabeledSlider
+class SAudioMaterialLabeledSlider
 	: public SAudioInputWidget
 {
 public:
@@ -64,30 +66,30 @@ public:
 	/**
 	 * Construct the widget.
 	 */
-	virtual void Construct(const SAudioMaterialLabeledSlider::FArguments& InArgs);
-	virtual const float GetOutputValue(const float InSliderValue) override;
-	virtual const float GetSliderValue(const float OutputValue) override;
-	virtual const float GetOutputValueForText(const float InSliderValue);
-	virtual const float GetSliderValueForText(const float OutputValue);
+	UE_API virtual void Construct(const SAudioMaterialLabeledSlider::FArguments& InArgs);
+	UE_API virtual const float GetOutputValue(const float InSliderValue) override;
+	UE_API virtual const float GetSliderValue(const float OutputValue) override;
+	UE_API virtual const float GetOutputValueForText(const float InSliderValue);
+	UE_API virtual const float GetSliderValueForText(const float OutputValue);
 	
 	//SAudioInputWidget
 	/**
 	 * Set the slider's linear (0-1 normalized) value. 
 	 */
-	virtual void SetSliderValue(float InSliderValue) override;
-	FVector2D ComputeDesiredSize(float) const;
-	virtual void SetDesiredSizeOverride(const FVector2D DesiredSize) override;
+	UE_API virtual void SetSliderValue(float InSliderValue) override;
+	UE_API FVector2D ComputeDesiredSize(float) const;
+	UE_API virtual void SetDesiredSizeOverride(const FVector2D DesiredSize) override;
 
-	void SetOrientation(EOrientation InOrientation);
-	virtual void SetOutputRange(const FVector2D InRange) override;
+	UE_API void SetOrientation(EOrientation InOrientation);
+	UE_API virtual void SetOutputRange(const FVector2D InRange) override;
 
 	// Text label functions 
-	void SetLabelBackgroundColor(FSlateColor InColor) override;
-	void SetUnitsText(const FText Units) override;
-	void SetUnitsTextReadOnly(const bool bIsReadOnly) override;
-	void SetValueTextReadOnly(const bool bIsReadOnly);
-	void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
-	void SetShowUnitsText(const bool bShowUnitsText) override;
+	UE_API void SetLabelBackgroundColor(FSlateColor InColor) override;
+	UE_API void SetUnitsText(const FText Units) override;
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly) override;
+	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText) override;
 	//~SAudioInputWidget
 
 private:
@@ -127,3 +129,5 @@ private:
 
 	TSharedRef<SWidgetSwitcher> CreateWidgetLayout();
 };
+
+#undef UE_API

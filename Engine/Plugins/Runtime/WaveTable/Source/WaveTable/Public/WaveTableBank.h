@@ -7,6 +7,8 @@
 
 #include "WaveTableBank.generated.h"
 
+#define UE_API WAVETABLE_API
+
 
 // Forward Declarations
 struct FPropertyChangedEvent;
@@ -16,7 +18,7 @@ using FWaveTableBankAssetProxyPtr = TSharedPtr<FWaveTableBankAssetProxy, ESPMode
 
 
 USTRUCT()
-struct WAVETABLE_API FWaveTableBankEntry
+struct FWaveTableBankEntry
 {
 	GENERATED_BODY()
 
@@ -24,8 +26,8 @@ struct WAVETABLE_API FWaveTableBankEntry
 	FWaveTableTransform Transform;
 };
 
-UCLASS(config = Engine, editinlinenew, BlueprintType)
-class WAVETABLE_API UWaveTableBank : public UObject, public IAudioProxyDataFactory
+UCLASS(MinimalAPI, config = Engine, editinlinenew, BlueprintType)
+class UWaveTableBank : public UObject, public IAudioProxyDataFactory
 {
 	GENERATED_BODY()
 
@@ -67,18 +69,18 @@ public:
 
 public:
 	/* IAudioProxyDataFactory Implementation */
-	virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+	UE_API virtual TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
-	TArray<FWaveTableBankEntry>& GetEntries();
+	UE_API TArray<FWaveTableBankEntry>& GetEntries();
 
 #if WITH_EDITOR
-	void RefreshWaveTables();
+	UE_API void RefreshWaveTables();
 
-	virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 private:
@@ -88,17 +90,17 @@ private:
 	FWaveTableBankAssetProxyPtr ProxyData;
 };
 
-class WAVETABLE_API FWaveTableBankAssetProxy : public Audio::TProxyData<FWaveTableBankAssetProxy>, public TSharedFromThis<FWaveTableBankAssetProxy, ESPMode::ThreadSafe>
+class FWaveTableBankAssetProxy : public Audio::TProxyData<FWaveTableBankAssetProxy>, public TSharedFromThis<FWaveTableBankAssetProxy, ESPMode::ThreadSafe>
 {
 public:
 	IMPL_AUDIOPROXY_CLASS(FWaveTableBankAssetProxy);
 
 	FWaveTableBankAssetProxy() = default;
-	FWaveTableBankAssetProxy(uint32 InObjectId, EWaveTableSamplingMode InSamplingMode, int32 InSampleRate, const TArray<FWaveTableBankEntry>& InBankEntries, bool bInBipolar = false);
-	FWaveTableBankAssetProxy(uint32 InObjectId, EWaveTableSamplingMode InSamplingMode, int32 InSampleRate, TArray<FWaveTableBankEntry>&& InBankEntries, bool bInBipolar = false);
+	UE_API FWaveTableBankAssetProxy(uint32 InObjectId, EWaveTableSamplingMode InSamplingMode, int32 InSampleRate, const TArray<FWaveTableBankEntry>& InBankEntries, bool bInBipolar = false);
+	UE_API FWaveTableBankAssetProxy(uint32 InObjectId, EWaveTableSamplingMode InSamplingMode, int32 InSampleRate, TArray<FWaveTableBankEntry>&& InBankEntries, bool bInBipolar = false);
 
 	UE_DEPRECATED(5.3, "Proxy generation & respective data translation is now entirely handled by UWaveTableBank calling the constructor variants above.")
-	FWaveTableBankAssetProxy(const UWaveTableBank& InWaveTableBank);
+	UE_API FWaveTableBankAssetProxy(const UWaveTableBank& InWaveTableBank);
 
 	virtual ~FWaveTableBankAssetProxy() = default;
 
@@ -139,3 +141,5 @@ protected:
 	EWaveTableSamplingMode SampleMode = EWaveTableSamplingMode::FixedResolution;
 	TArray<FWaveTableData> WaveTableData;
 };
+
+#undef UE_API

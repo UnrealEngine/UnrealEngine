@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
 
-struct CAMERACALIBRATIONCORE_API FLensFileObjectVersion
+#define UE_API CAMERACALIBRATIONCORE_API
+
+struct FLensFileObjectVersion
 {
 	enum Type
 	{
@@ -16,7 +18,9 @@ struct CAMERACALIBRATIONCORE_API FLensFileObjectVersion
 		LatestVersion = VersionPlusOne - 1
 	};
 	
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 	
 	FLensFileObjectVersion() = delete;
 };
+
+#undef UE_API

@@ -7,16 +7,19 @@
 
 #include "InterchangeSceneImportAssetFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeSceneImportAssetFactoryNode : public UInterchangeFactoryBaseNode
+#define UE_API INTERCHANGEFACTORYNODES_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSceneImportAssetFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 
 public:
 	// UInterchangeFactoryBaseNode Begin
-	virtual class UClass* GetObjectClass() const override;
+	UE_API virtual class UClass* GetObjectClass() const override;
 	// UInterchangeFactoryBaseNode End
 
 private:
 };
 
+#undef UE_API

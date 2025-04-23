@@ -5,6 +5,8 @@
 #include "MetasoundFrontendDocument.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 // TODO: Move these to namespace
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateArray, int32 /* Index */);
@@ -16,7 +18,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundFrontendDocumentRenameVertex, F
 
 namespace Metasound::Frontend
 {
-	struct METASOUNDFRONTEND_API FDocumentMutatePageArgs
+	struct FDocumentMutatePageArgs
 	{
 		FGuid PageID;
 	};
@@ -25,14 +27,14 @@ namespace Metasound::Frontend
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentRemovingPage, const FDocumentMutatePageArgs& /* Args */);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPageSet, const FDocumentMutatePageArgs& /* Args */);
 
-	struct METASOUNDFRONTEND_API FPageModifyDelegates
+	struct FPageModifyDelegates
 	{
 		FOnDocumentPageAdded OnPageAdded;
 		FOnDocumentRemovingPage OnRemovingPage;
 		FOnDocumentPageSet OnPageSet;
 	};
 
-	struct METASOUNDFRONTEND_API FInterfaceModifyDelegates
+	struct FInterfaceModifyDelegates
 	{
 		FOnMetaSoundFrontendDocumentMutateInterfaceArray OnInterfaceAdded;
 		FOnMetaSoundFrontendDocumentMutateInterfaceArray OnRemovingInterface;
@@ -58,7 +60,7 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentMutateArray OnRemovingOutput;
 	};
 
-	struct METASOUNDFRONTEND_API FNodeModifyDelegates
+	struct FNodeModifyDelegates
 	{
 		FOnMetaSoundFrontendDocumentMutateArray OnNodeAdded;
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingNode;
@@ -67,20 +69,20 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray OnRemovingNodeInputLiteral;
 	};
 
-	struct METASOUNDFRONTEND_API FEdgeModifyDelegates
+	struct FEdgeModifyDelegates
 	{
 		FOnMetaSoundFrontendDocumentMutateArray OnEdgeAdded;
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingEdge;
 	};
 
-	struct METASOUNDFRONTEND_API FDocumentModifyDelegates : TSharedFromThis<FDocumentModifyDelegates>
+	struct FDocumentModifyDelegates : TSharedFromThis<FDocumentModifyDelegates>
 	{
-		FDocumentModifyDelegates();
-		FDocumentModifyDelegates(const FDocumentModifyDelegates& InModifyDelegates);
-		FDocumentModifyDelegates(FDocumentModifyDelegates&&);
-		FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document);
-		FDocumentModifyDelegates& operator=(const FDocumentModifyDelegates&);
-		FDocumentModifyDelegates& operator=(FDocumentModifyDelegates&&);
+		UE_API FDocumentModifyDelegates();
+		UE_API FDocumentModifyDelegates(const FDocumentModifyDelegates& InModifyDelegates);
+		UE_API FDocumentModifyDelegates(FDocumentModifyDelegates&&);
+		UE_API FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document);
+		UE_API FDocumentModifyDelegates& operator=(const FDocumentModifyDelegates&);
+		UE_API FDocumentModifyDelegates& operator=(FDocumentModifyDelegates&&);
 
 
 		FOnMetaSoundFrontendDocumentMutateArray OnDependencyAdded;
@@ -96,16 +98,16 @@ namespace Metasound::Frontend
 		UE_DEPRECATED(5.5, "Public exposition of EdgeDelegates will be removed in a future build.  Use accessor 'FindEdgeDelegates' instead")
 		FEdgeModifyDelegates EdgeDelegates;
 
-		void AddPageDelegates(const FGuid& InPageID);
-		void RemovePageDelegates(const FGuid& InPageID, bool bBroadcastNotify = true);
+		UE_API void AddPageDelegates(const FGuid& InPageID);
+		UE_API void RemovePageDelegates(const FGuid& InPageID, bool bBroadcastNotify = true);
 
 	private:
 		TSortedMap<FGuid, FNodeModifyDelegates> PageNodeDelegates;
 		TSortedMap<FGuid, FEdgeModifyDelegates> PageEdgeDelegates;
 
 	public:
-		FNodeModifyDelegates& FindNodeDelegatesChecked(const FGuid& InPageID);
-		FEdgeModifyDelegates& FindEdgeDelegatesChecked(const FGuid& InPageID);
+		UE_API FNodeModifyDelegates& FindNodeDelegatesChecked(const FGuid& InPageID);
+		UE_API FEdgeModifyDelegates& FindEdgeDelegatesChecked(const FGuid& InPageID);
 
 		void IterateGraphEdgeDelegates(TFunctionRef<void(FEdgeModifyDelegates&)> Func)
 		{
@@ -132,7 +134,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	};
 
-	class METASOUNDFRONTEND_API IDocumentBuilderTransactionListener : public TSharedFromThis<IDocumentBuilderTransactionListener>
+	class IDocumentBuilderTransactionListener : public TSharedFromThis<IDocumentBuilderTransactionListener>
 	{
 	public:
 		virtual ~IDocumentBuilderTransactionListener() = default;
@@ -141,3 +143,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual void OnBuilderReloaded(FDocumentModifyDelegates& OutDelegates) = 0;
 	};
 } // namespace Metasound::Frontend
+
+#undef UE_API

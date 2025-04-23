@@ -11,6 +11,8 @@
 
 #include "MetasoundParameterPack.generated.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 class UMetaSoundSource;
 
 // A structure that encapsulates a "parameter tag" in the raw 'bag-o-bytes'
@@ -256,61 +258,61 @@ enum class ESetParamResult : uint8
 
 // Here is the UObject BlueprintType that can be used in c++ and blueprint code. It holds a FMetasoundParamStorage 
 // instance and can pass it along to the audio system's SetObjectParameter function via an AudioProxy.
-UCLASS(BlueprintType,meta = (DisplayName = "MetaSoundParameterPack"))
-class METASOUNDFRONTEND_API UMetasoundParameterPack : public UObject, public IAudioProxyDataFactory
+UCLASS(MinimalAPI, BlueprintType,meta = (DisplayName = "MetaSoundParameterPack"))
+class UMetasoundParameterPack : public UObject, public IAudioProxyDataFactory
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack")
-	static UMetasoundParameterPack* MakeMetasoundParameterPack();
+	static UE_API UMetasoundParameterPack* MakeMetasoundParameterPack();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	ESetParamResult SetBool(FName ParameterName, bool InValue, bool OnlyIfExists = true);
+	UE_API ESetParamResult SetBool(FName ParameterName, bool InValue, bool OnlyIfExists = true);
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	ESetParamResult SetInt(FName ParameterName, int32 InValue, bool OnlyIfExists = true);
+	UE_API ESetParamResult SetInt(FName ParameterName, int32 InValue, bool OnlyIfExists = true);
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	ESetParamResult SetFloat(FName ParameterName, float InValue, bool OnlyIfExists = true);
+	UE_API ESetParamResult SetFloat(FName ParameterName, float InValue, bool OnlyIfExists = true);
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	ESetParamResult SetString(FName ParameterName, const FString& InValue, bool OnlyIfExists = true);
+	UE_API ESetParamResult SetString(FName ParameterName, const FString& InValue, bool OnlyIfExists = true);
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	ESetParamResult SetTrigger(FName ParameterName, bool OnlyIfExists = true);
+	UE_API ESetParamResult SetTrigger(FName ParameterName, bool OnlyIfExists = true);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = "Result"))
-	bool GetBool(FName ParameterName, ESetParamResult& Result) const;
+	UE_API bool GetBool(FName ParameterName, ESetParamResult& Result) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = "Result"))
-	int32 GetInt(FName ParameterName, ESetParamResult& Result) const;
+	UE_API int32 GetInt(FName ParameterName, ESetParamResult& Result) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = "Result"))
-	float GetFloat(FName ParameterName, ESetParamResult& Result) const;
+	UE_API float GetFloat(FName ParameterName, ESetParamResult& Result) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = "Result"))
-	FString GetString(FName ParameterName, ESetParamResult& Result) const;
+	UE_API FString GetString(FName ParameterName, ESetParamResult& Result) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = "Result"))
-	bool GetTrigger(FName ParameterName, ESetParamResult& Result) const;
+	UE_API bool GetTrigger(FName ParameterName, ESetParamResult& Result) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	bool HasBool(FName ParameterName) const;
+	UE_API bool HasBool(FName ParameterName) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	bool HasInt(FName ParameterName) const;
+	UE_API bool HasInt(FName ParameterName) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	bool HasFloat(FName ParameterName) const;
+	UE_API bool HasFloat(FName ParameterName) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	bool HasString(FName ParameterName) const;
+	UE_API bool HasString(FName ParameterName) const;
 	UFUNCTION(BlueprintCallable, Category = "MetaSoundParameterPack", meta = (ExpandEnumAsExecs = ReturnValue))
-	bool HasTrigger(FName ParameterName) const;
+	UE_API bool HasTrigger(FName ParameterName) const;
 
-	void AddBoolParameter(FName Name, bool InValue);
-	void AddIntParameter(FName Name, int32 InValue);
-	void AddFloatParameter(FName Name, float InValue);
-	void AddStringParameter(FName Name, const FString& InValue);
-	void AddTriggerParameter(FName Name, bool InValue = true);
+	UE_API void AddBoolParameter(FName Name, bool InValue);
+	UE_API void AddIntParameter(FName Name, int32 InValue);
+	UE_API void AddFloatParameter(FName Name, float InValue);
+	UE_API void AddStringParameter(FName Name, const FString& InValue);
+	UE_API void AddTriggerParameter(FName Name, bool InValue = true);
 
 	// YIKES! BEWARE: If the returned pointers are only valid until another parameter is added!
-	bool*    GetBoolParameterPtr(FName Name) const;
-	int32*   GetIntParameterPtr(FName Name) const;
-	float*   GetFloatParameterPtr(FName Name) const;
-	FString* GetStringParameterPtr(FName Name) const;
-	bool*    GetTriggerParameterPtr(FName Name) const;
+	UE_API bool*    GetBoolParameterPtr(FName Name) const;
+	UE_API int32*   GetIntParameterPtr(FName Name) const;
+	UE_API float*   GetFloatParameterPtr(FName Name) const;
+	UE_API FString* GetStringParameterPtr(FName Name) const;
+	UE_API bool*    GetTriggerParameterPtr(FName Name) const;
 
 	template<typename T>
 	ESetParamResult SetParameter(const FName& Name, const FName& InTypeName, const T& InValue, bool OnlyIfExists = true)
@@ -409,16 +411,16 @@ public:
 		Result = ESetParamResult::Succeeded;
 	}
 
-	TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
+	UE_API TSharedPtr<Audio::IProxyData> CreateProxyData(const Audio::FProxyDataInitParams& InitParams) override;
 	
 	// A couple of utilities for use by MetasoundAssetBase and MetasoundGenerator to set
 	// up the routing for parameter packs
 	UE_DEPRECATED(5.3, "FSendAddress are no longer used to communicate with MetaSound instances.")
-	static Metasound::FSendAddress CreateSendAddressFromEnvironment(const Metasound::FMetasoundEnvironment& InEnvironment);
-	static FMetasoundFrontendClassInput GetClassInput();
+	static UE_API Metasound::FSendAddress CreateSendAddressFromEnvironment(const Metasound::FMetasoundEnvironment& InEnvironment);
+	static UE_API FMetasoundFrontendClassInput GetClassInput();
 
-	FSharedMetasoundParameterStoragePtr GetParameterStorage() const;
-	FSharedMetasoundParameterStoragePtr GetCopyOfParameterStorage() const;
+	UE_API FSharedMetasoundParameterStoragePtr GetParameterStorage() const;
+	UE_API FSharedMetasoundParameterStoragePtr GetCopyOfParameterStorage() const;
 
 private:
 	template<typename T, int MaxNumItems = 0>
@@ -440,7 +442,7 @@ private:
 };
 
 // Here is the proxy that UMetasoundParameterPack creates when asked for a proxy by the audio system
-class METASOUNDFRONTEND_API FMetasoundParameterPackProxy : public Audio::TProxyData<FMetasoundParameterPackProxy>
+class FMetasoundParameterPackProxy : public Audio::TProxyData<FMetasoundParameterPackProxy>
 {
 public:
 	IMPL_AUDIOPROXY_CLASS(FMetasoundParameterPackProxy);
@@ -460,7 +462,7 @@ private:
 
 // And finally... A type we can register with Metasound that holds a TSharedPtr to an FMetasoundParamStorage instance.
 // It can be created by various systems in Metasound given a proxy.
-class METASOUNDFRONTEND_API FMetasoundParameterStorageWrapper
+class FMetasoundParameterStorageWrapper
 {
 	FSharedMetasoundParameterStoragePtr ParameterStoragePtr;
 
@@ -519,3 +521,4 @@ public:
 
 DECLARE_METASOUND_DATA_REFERENCE_TYPES(FMetasoundParameterStorageWrapper, METASOUNDFRONTEND_API, FMetasoundParameterStorageWrapperTypeInfo, FMetasoundParameterStorageWrapperReadRef, FMetasoundParameterStorageWrapperWriteRef)
 
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "Slate/SlateTextureAtlasInterface.h"
 #include "PaperSprite.generated.h"
 
+#define UE_API PAPER2D_API
+
 class UTexture2D;
 struct FComponentSocketDescription;
 
@@ -39,8 +41,8 @@ typedef TArray<class UTexture*, TInlineAllocator<4>> FAdditionalSpriteTextureArr
  * @see UPaperSpriteComponent
  */
 
-UCLASS(BlueprintType, meta=(DisplayThumbnail = "true"))
-class PAPER2D_API UPaperSprite : public UObject, public IInterface_CollisionDataProvider, public ISlateTextureAtlasInterface
+UCLASS(MinimalAPI, BlueprintType, meta=(DisplayThumbnail = "true"))
+class UPaperSprite : public UObject, public IInterface_CollisionDataProvider, public ISlateTextureAtlasInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -178,37 +180,37 @@ public:
 public:
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End of UObject interface
 
 	// ISlateTextureAtlasInterface interface
-	virtual FSlateAtlasData GetSlateAtlasData() const override;
+	UE_API virtual FSlateAtlasData GetSlateAtlasData() const override;
 	// End of ISlateTextureAtlasInterface interface
 
 #if WITH_EDITOR
-	FVector2D ConvertTextureSpaceToPivotSpace(FVector2D Input) const;
-	FVector2D ConvertPivotSpaceToTextureSpace(FVector2D Input) const;
-	FVector ConvertTextureSpaceToPivotSpace(FVector Input) const;
-	FVector ConvertPivotSpaceToTextureSpace(FVector Input) const;
-	FVector2D ConvertWorldSpaceToTextureSpace(const FVector& WorldPoint) const;
-	FVector2D ConvertWorldSpaceDeltaToTextureSpace(const FVector& WorldDelta, bool bIgnoreRotation = false) const;
+	UE_API FVector2D ConvertTextureSpaceToPivotSpace(FVector2D Input) const;
+	UE_API FVector2D ConvertPivotSpaceToTextureSpace(FVector2D Input) const;
+	UE_API FVector ConvertTextureSpaceToPivotSpace(FVector Input) const;
+	UE_API FVector ConvertPivotSpaceToTextureSpace(FVector Input) const;
+	UE_API FVector2D ConvertWorldSpaceToTextureSpace(const FVector& WorldPoint) const;
+	UE_API FVector2D ConvertWorldSpaceDeltaToTextureSpace(const FVector& WorldDelta, bool bIgnoreRotation = false) const;
 
 	// World space WRT the sprite editor *only*
-	FVector ConvertTextureSpaceToWorldSpace(const FVector2D& SourcePoint) const;
-	FTransform GetPivotToWorld() const;
+	UE_API FVector ConvertTextureSpaceToWorldSpace(const FVector2D& SourcePoint) const;
+	UE_API FTransform GetPivotToWorld() const;
 
 	// Returns the raw pivot position (ignoring pixel snapping)
-	FVector2D GetRawPivotPosition() const;
+	UE_API FVector2D GetRawPivotPosition() const;
 
 	// Returns the current pivot position in texture space
-	FVector2D GetPivotPosition() const;
+	UE_API FVector2D GetPivotPosition() const;
 
 	// Returns the extrusion thickness of collision geometry when using a 3D collision domain
 	float GetCollisionThickness() const
@@ -223,32 +225,32 @@ public:
 	}
 
 	// Rescale properties to handle source texture size change
-	void RescaleSpriteData(UTexture2D* Texture);
-	bool NeedRescaleSpriteData();
+	UE_API void RescaleSpriteData(UTexture2D* Texture);
+	UE_API bool NeedRescaleSpriteData();
 
 	/** This is a generic "rebuild all" function that calls RebuildCollisionData() and then RebuildRenderData(). */
-	void RebuildData();
-	void RebuildCollisionData();
-	void RebuildRenderData();
+	UE_API void RebuildData();
+	UE_API void RebuildCollisionData();
+	UE_API void RebuildRenderData();
 
-	void ExtractSourceRegionFromTexturePoint(const FVector2D& Point);
+	UE_API void ExtractSourceRegionFromTexturePoint(const FVector2D& Point);
 
 	// Evaluates the SourceUV/SourceDimensons rectangle, finding the tightest bounds that still include all pixels with alpha above AlphaThreshold.
 	// The output box position is the top left corner of the box, not the center.
-	void FindTextureBoundingBox(float AlphaThreshold, /*out*/ FVector2D& OutBoxPosition, /*out*/ FVector2D& OutBoxSize);
+	UE_API void FindTextureBoundingBox(float AlphaThreshold, /*out*/ FVector2D& OutBoxPosition, /*out*/ FVector2D& OutBoxSize);
 
-	static void FindContours(const FIntPoint& ScanPos, const FIntPoint& ScanSize, float AlphaThreshold, float Detail, UTexture2D* Texture, TArray< TArray<FIntPoint> >& OutPoints);
-	static void ExtractRectsFromTexture(UTexture2D* Texture, TArray<FIntRect>& OutRects);
-	void BuildGeometryFromContours(FSpriteGeometryCollection& GeomOwner);
+	static UE_API void FindContours(const FIntPoint& ScanPos, const FIntPoint& ScanSize, float AlphaThreshold, float Detail, UTexture2D* Texture, TArray< TArray<FIntPoint> >& OutPoints);
+	static UE_API void ExtractRectsFromTexture(UTexture2D* Texture, TArray<FIntRect>& OutRects);
+	UE_API void BuildGeometryFromContours(FSpriteGeometryCollection& GeomOwner);
 
-	void CreatePolygonFromBoundingBox(FSpriteGeometryCollection& GeomOwner, bool bUseTightBounds);
+	UE_API void CreatePolygonFromBoundingBox(FSpriteGeometryCollection& GeomOwner, bool bUseTightBounds);
 
 	// Reinitializes this sprite (NOTE: Does not register existing components in the world)
-	void InitializeSprite(const FSpriteAssetInitParameters& InitParams, bool bRebuildData = true);
+	UE_API void InitializeSprite(const FSpriteAssetInitParameters& InitParams, bool bRebuildData = true);
 
-	void SetTrim(bool bTrimmed, const FVector2D& OriginInSourceImage, const FVector2D& SourceImageDimension, bool bRebuildData = true);
-	void SetRotated(bool bRotated, bool bRebuildData = true);
-	void SetPivotMode(ESpritePivotMode::Type PivotMode, FVector2D CustomTextureSpacePivot, bool bRebuildData = true);
+	UE_API void SetTrim(bool bTrimmed, const FVector2D& OriginInSourceImage, const FVector2D& SourceImageDimension, bool bRebuildData = true);
+	UE_API void SetRotated(bool bRotated, bool bRebuildData = true);
+	UE_API void SetPivotMode(ESpritePivotMode::Type PivotMode, FVector2D CustomTextureSpacePivot, bool bRebuildData = true);
 	
 	// Returns the Origin within SourceImage, prior to atlasing
 	FVector2D GetOriginInSourceImageBeforeTrimming() const { return OriginInSourceImageBeforeTrimming; }
@@ -268,23 +270,23 @@ public:
 
 	FVector2D GetSourceUV() const { return SourceUV; }
 	FVector2D GetSourceSize() const { return SourceDimension; }
-	UTexture2D* GetSourceTexture() const;
+	UE_API UTexture2D* GetSourceTexture() const;
 
 	const UPaperSpriteAtlas* GetAtlasGroup() const { return AtlasGroup; }
 #endif
 
 #if WITH_EDITOR
 	// Called when an object is re-imported in the editor
-	void OnObjectReimported(UTexture2D* InObject);
+	UE_API void OnObjectReimported(UTexture2D* InObject);
 #endif
 
 #if WITH_EDITOR
 	// Make sure all socket names are valid
 	// All duplicate / empty names will be made unique
-	void ValidateSocketNames();
+	UE_API void ValidateSocketNames();
 
 	// Removes the specified socket
-	void RemoveSocket(FName SocketName);
+	UE_API void RemoveSocket(FName SocketName);
 #endif
 
 	// Return the scaling factor between pixels and Unreal units (cm)
@@ -294,10 +296,10 @@ public:
 	float GetUnrealUnitsPerPixel() const { return 1.0f / PixelsPerUnrealUnit; }
 
 	// Returns the texture this should be rendered with
-	UTexture2D* GetBakedTexture() const;
+	UE_API UTexture2D* GetBakedTexture() const;
 
 	// Returns the list of additional source textures this should be rendered with
-	void GetBakedAdditionalSourceTextures(FAdditionalSpriteTextureArray& OutTextureList) const;
+	UE_API void GetBakedAdditionalSourceTextures(FAdditionalSpriteTextureArray& OutTextureList) const;
 
 	// Return the default material for this sprite
 	UMaterialInterface* GetDefaultMaterial() const { return DefaultMaterial; }
@@ -306,34 +308,34 @@ public:
 	UMaterialInterface* GetAlternateMaterial() const { return AlternateMaterial; }
 
 	// Returns either the default material (index 0) or alternate material (index 1)
-	UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
+	UE_API UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
 
 	// Returns the number of materials (1 or 2, depending on if there is alternate geometry)
-	int32 GetNumMaterials() const;
+	UE_API int32 GetNumMaterials() const;
 
 	// Returns the render bounds of this sprite
-	FBoxSphereBounds GetRenderBounds() const;
+	UE_API FBoxSphereBounds GetRenderBounds() const;
 
 	// Search for a socket (note: do not cache this pointer; it's unsafe if the Socket array is edited)
-	FPaperSpriteSocket* FindSocket(FName SocketName);
+	UE_API FPaperSpriteSocket* FindSocket(FName SocketName);
 
 	// Returns true if the sprite has any sockets
 	bool HasAnySockets() const { return Sockets.Num() > 0; }
 	
 	// Returns a list of all of the sockets
-	void QuerySupportedSockets(TArray<FComponentSocketDescription>& OutSockets) const;
+	UE_API void QuerySupportedSockets(TArray<FComponentSocketDescription>& OutSockets) const;
 
 	// IInterface_CollisionDataProvider interface
-	virtual bool GetPhysicsTriMeshData(struct FTriMeshCollisionData* CollisionData, bool InUseAllTriData) override;
-	virtual bool ContainsPhysicsTriMeshData(bool InUseAllTriData) const override;
+	UE_API virtual bool GetPhysicsTriMeshData(struct FTriMeshCollisionData* CollisionData, bool InUseAllTriData) override;
+	UE_API virtual bool ContainsPhysicsTriMeshData(bool InUseAllTriData) const override;
 	// End of IInterface_CollisionDataProvider
 
 #if WITH_EDITOR
-	static FName GetSourceTextureMemberName();
+	static UE_API FName GetSourceTextureMemberName();
 #endif
 
 protected:
-	void RefreshBakedData();
+	UE_API void RefreshBakedData();
 
 	//@TODO: HACKERY:
 	friend class FSpriteEditorViewportClient;
@@ -345,3 +347,5 @@ protected:
 	friend struct FPaperAtlasGenerator;
 	friend class FSingleTileEditorViewportClient;
 };
+
+#undef UE_API

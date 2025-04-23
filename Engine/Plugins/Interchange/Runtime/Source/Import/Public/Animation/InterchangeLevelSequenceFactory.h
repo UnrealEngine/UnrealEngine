@@ -9,8 +9,10 @@
 
 #include "InterchangeLevelSequenceFactory.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeLevelSequenceFactory : public UInterchangeFactoryBase
+#define UE_API INTERCHANGEIMPORT_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeLevelSequenceFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 public:
@@ -18,10 +20,10 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override { return EInterchangeFactoryAssetType::Animations; }
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
-	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
@@ -29,7 +31,8 @@ public:
 private:
 	const UInterchangeTranslatorBase* Translator = nullptr;
 
-	UObject* ImportObjectSourceData(const FImportAssetObjectParams& Arguments);
+	UE_API UObject* ImportObjectSourceData(const FImportAssetObjectParams& Arguments);
 };
 
 
+#undef UE_API

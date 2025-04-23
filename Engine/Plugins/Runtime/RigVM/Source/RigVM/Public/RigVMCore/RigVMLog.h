@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 #include "Logging/TokenizedMessage.h"
 
-struct RIGVM_API FRigVMLogSettings
+#define UE_API RIGVM_API
+
+struct FRigVMLogSettings
 {
 	FRigVMLogSettings(EMessageSeverity::Type InSeverity, bool InLogOnce = true)
 		: Severity(InSeverity)
@@ -16,7 +18,7 @@ struct RIGVM_API FRigVMLogSettings
 	bool bLogOnce;
 };
 
-struct RIGVM_API FRigVMLog
+struct FRigVMLog
 {
 public:
 
@@ -41,13 +43,15 @@ public:
 	TArray<FLogEntry> Entries;
 	TMap<FString, bool> KnownMessages;
 
-	TArray<FLogEntry> GetEntries(EMessageSeverity::Type InSeverity = EMessageSeverity::Info, bool bIncludeHigherSeverity = true);
+	UE_API TArray<FLogEntry> GetEntries(EMessageSeverity::Type InSeverity = EMessageSeverity::Info, bool bIncludeHigherSeverity = true);
 #endif
 
-	virtual void Reset();
-	virtual void Report(const FRigVMLogSettings& InLogSettings, const FName& InFunctionName, int32 InInstructionIndex, const FString& InMessage);
+	UE_API virtual void Reset();
+	UE_API virtual void Report(const FRigVMLogSettings& InLogSettings, const FName& InFunctionName, int32 InInstructionIndex, const FString& InMessage);
 
 #if WITH_EDITOR
-	void RemoveRedundantEntries();
+	UE_API void RemoveRedundantEntries();
 #endif
 };
+
+#undef UE_API

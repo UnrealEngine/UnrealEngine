@@ -8,15 +8,17 @@
 #include "UObject/Object.h"
 #include "ControlRigPoseMirrorSettings.generated.h"
 
+#define UE_API CONTROLRIG_API
 
-UCLASS(config = EditorPerProjectUserSettings)
-class CONTROLRIG_API UControlRigPoseMirrorSettings : public UObject
+
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UControlRigPoseMirrorSettings : public UObject
 {
 
 public:
 	GENERATED_BODY()
 
-	UControlRigPoseMirrorSettings();
+	UE_API UControlRigPoseMirrorSettings();
 
 	/** The String to denote Controls on the Right Side */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Mirror Settings", meta = (ToolTip = "String To Denote Right Side"))
@@ -37,3 +39,4 @@ public:
 };
 
 
+#undef UE_API

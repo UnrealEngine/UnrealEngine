@@ -5,6 +5,8 @@
 #include "StateTreeNodeBase.h"
 #include "StateTreePropertyFunctionBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 
 /**
@@ -35,7 +37,7 @@ struct FStateTreeExecutionContext;
  *
  */
 USTRUCT(meta = (Hidden))
-struct STATETREEMODULE_API FStateTreePropertyFunctionBase : public FStateTreeNodeBase
+struct FStateTreePropertyFunctionBase : public FStateTreeNodeBase
 {
 	GENERATED_BODY()
 
@@ -51,12 +53,14 @@ struct STATETREEMODULE_API FStateTreePropertyFunctionBase : public FStateTreeNod
 		return FName("StateTreeEditorStyle|Node.Function");
 	}
 
-	virtual FColor GetIconColor() const override;
+	UE_API virtual FColor GetIconColor() const override;
 #endif
 };
 
 USTRUCT(meta = (Hidden))
-struct STATETREEMODULE_API FStateTreePropertyFunctionCommonBase : public FStateTreePropertyFunctionBase
+struct FStateTreePropertyFunctionCommonBase : public FStateTreePropertyFunctionBase
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

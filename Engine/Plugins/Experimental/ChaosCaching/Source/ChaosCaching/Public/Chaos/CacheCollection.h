@@ -39,7 +39,7 @@ public:
 	/** Set the interpolation mode on this cache collection */
 	CHAOSCACHING_API void SetInterpolationMode(EChaosCacheInterpolationMode Mode);
 
-	CHAOSCACHING_API EChaosCacheInterpolationMode GetInterpolationMode() const { return InterpolationMode; }
+	EChaosCacheInterpolationMode GetInterpolationMode() const { return InterpolationMode; }
 
 	UPROPERTY(EditAnywhere, Instanced, Category="Caching", meta=(EditFixedOrder))
 	TArray<TObjectPtr<UChaosCache>> Caches;

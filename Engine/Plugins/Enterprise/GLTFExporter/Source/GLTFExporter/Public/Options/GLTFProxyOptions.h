@@ -5,8 +5,10 @@
 #include "Options/GLTFExportOptions.h"
 #include "GLTFProxyOptions.generated.h"
 
-UCLASS(BlueprintType, Config=EditorPerProjectUserSettings, HideCategories=(DebugProperty))
-class GLTFEXPORTER_API UGLTFProxyOptions : public UObject
+#define UE_API GLTFEXPORTER_API
+
+UCLASS(MinimalAPI, BlueprintType, Config=EditorPerProjectUserSettings, HideCategories=(DebugProperty))
+class UGLTFProxyOptions : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -35,5 +37,7 @@ class GLTFEXPORTER_API UGLTFProxyOptions : public UObject
 	TMap<EGLTFMaterialPropertyGroup, FGLTFOverrideMaterialBakeSettings> DefaultInputBakeSettings;
 
 	UFUNCTION(BlueprintCallable, Category = General)
-	void ResetToDefault();
+	UE_API void ResetToDefault();
 };
+
+#undef UE_API

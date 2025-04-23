@@ -6,6 +6,8 @@
 #include "RigHierarchyElements.h"
 #include "RigModuleDefines.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(BlueprintType)
 struct FModularRigSettings
 {
@@ -17,7 +19,7 @@ struct FModularRigSettings
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigModuleIdentifier
+struct FRigModuleIdentifier
 {
 	GENERATED_BODY()
 	
@@ -38,14 +40,14 @@ struct CONTROLRIG_API FRigModuleIdentifier
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigModuleConnector
+struct FRigModuleConnector
 {
 	GENERATED_BODY()
 	
 	FRigModuleConnector()
 	{}
 
-	bool operator==(const FRigModuleConnector& Other) const;
+	UE_API bool operator==(const FRigModuleConnector& Other) const;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Connector)
 	FString Name;
@@ -59,7 +61,7 @@ struct CONTROLRIG_API FRigModuleConnector
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigModuleSettings
+struct FRigModuleSettings
 {
 	GENERATED_BODY()
 	
@@ -107,7 +109,7 @@ struct CONTROLRIG_API FRigModuleSettings
 
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigModuleDescription
+struct FRigModuleDescription
 {
 	GENERATED_BODY()
 	
@@ -117,3 +119,5 @@ struct CONTROLRIG_API FRigModuleDescription
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Module)
 	FRigModuleSettings Settings;
 };
+
+#undef UE_API

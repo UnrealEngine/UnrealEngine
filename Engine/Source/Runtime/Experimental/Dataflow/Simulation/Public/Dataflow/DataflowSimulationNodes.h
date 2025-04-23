@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -8,11 +8,13 @@
 
 #include "DataflowSimulationNodes.generated.h"
 
+#define UE_API DATAFLOWSIMULATION_API
+
 /**
  * Dataflow simulation property 
  */
 USTRUCT(BlueprintType)
-struct DATAFLOWSIMULATION_API FDataflowSimulationProperty
+struct FDataflowSimulationProperty
 {
 	GENERATED_BODY()
 
@@ -128,7 +130,7 @@ struct FDataflowExecutionNode : public FDataflowSimulationNode
 
 /** Get the dataflow simulation time */
 USTRUCT()
-struct DATAFLOWSIMULATION_API FDataflowSimulationTime 
+struct FDataflowSimulationTime 
 {
 	GENERATED_BODY()
 
@@ -154,7 +156,7 @@ public:
 
 /** Get the context simulation time */
 USTRUCT(meta = (DataflowSimulation))
-struct DATAFLOWSIMULATION_API FGetSimulationTimeDataflowNode : public FDataflowInvalidNode
+struct FGetSimulationTimeDataflowNode : public FDataflowInvalidNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGetSimulationTimeDataflowNode, "GetSimulationTime", "Physics|Common", UDataflow::SimulationTag)
@@ -172,7 +174,7 @@ public:
 	FDataflowSimulationTime SimulationTime = FDataflowSimulationTime(0.0f, 0.0f);
 
 	/** Evaluate simulation node given a simulation context */
-	virtual void EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const override;
+	UE_API virtual void EvaluateSimulation(UE::Dataflow::FDataflowSimulationContext& SimulationContext, const FDataflowOutput* Output) const override;
 };
 
 /** Get physics solvers from context */
@@ -292,3 +294,4 @@ namespace UE::Dataflow
 }
 
 
+#undef UE_API

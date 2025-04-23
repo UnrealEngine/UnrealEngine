@@ -10,6 +10,8 @@
 #include "Internationalization/InternationalizationManifest.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API LOCALIZATION_API
+
 class FInternationalizationArchive;
 class FInternationalizationManifest;
 class FJsonObject;
@@ -33,7 +35,7 @@ public:
 /**
  * Implements a serializer that serializes to and from Json encoded data.
  */
-class LOCALIZATION_API FJsonInternationalizationArchiveSerializer
+class FJsonInternationalizationArchiveSerializer
 {
 public:
 
@@ -47,7 +49,7 @@ public:
 	 *
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeArchive(const FString& InStr, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
+	static UE_API bool DeserializeArchive(const FString& InStr, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
 
 	/**
 	 * Deserializes an archive from a JSON object.
@@ -59,7 +61,7 @@ public:
 	 *
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeArchive(TSharedRef<FJsonObject> InJsonObj, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
+	static UE_API bool DeserializeArchive(TSharedRef<FJsonObject> InJsonObj, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
 
 	/**
 	 * Deserializes an archive from a JSON file.
@@ -71,7 +73,7 @@ public:
 	 *
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeArchiveFromFile(const FString& InJsonFile, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
+	static UE_API bool DeserializeArchiveFromFile(const FString& InJsonFile, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
 
 	/**
 	 * Serializes an archive to a JSON object.
@@ -81,7 +83,7 @@ public:
 	 *
 	 * @return true if serialization was successful, false otherwise.
 	 */
-	static bool SerializeArchive(TSharedRef<const FInternationalizationArchive> InArchive, TSharedRef<FJsonObject> InJsonObj);
+	static UE_API bool SerializeArchive(TSharedRef<const FInternationalizationArchive> InArchive, TSharedRef<FJsonObject> InJsonObj);
 
 	/**
 	 * Serializes an archive to a JSON string.
@@ -91,7 +93,7 @@ public:
 	 *
 	 * @return true if serialization was successful, false otherwise.
 	 */
-	static bool SerializeArchive(TSharedRef<const FInternationalizationArchive> InArchive, FString& Str);
+	static UE_API bool SerializeArchive(TSharedRef<const FInternationalizationArchive> InArchive, FString& Str);
 
 	/**
 	* Serializes an archive to a JSON string.
@@ -101,7 +103,7 @@ public:
 	*
 	* @return true if serialization was successful, false otherwise.
 	*/
-	static bool SerializeArchiveToFile(TSharedRef<const FInternationalizationArchive> InArchive, const FString& InJsonFile);
+	static UE_API bool SerializeArchiveToFile(TSharedRef<const FInternationalizationArchive> InArchive, const FString& InJsonFile);
 
 protected:
 
@@ -115,7 +117,7 @@ protected:
 	 *
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeInternal(TSharedRef<FJsonObject> InJsonObj, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
+	static UE_API bool DeserializeInternal(TSharedRef<FJsonObject> InJsonObj, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
 
 	/**
 	 * Convert a Internationalization archive to a JSON object.
@@ -124,7 +126,7 @@ protected:
 	 * @param JsonObj The Json object that will store the data.
 	 * @return true if serialization was successful, false otherwise.
 	 */
-	static bool SerializeInternal(TSharedRef<const FInternationalizationArchive> InArchive, TSharedRef<FJsonObject> JsonObj);
+	static UE_API bool SerializeInternal(TSharedRef<const FInternationalizationArchive> InArchive, TSharedRef<FJsonObject> JsonObj);
 
 	/**
 	 * Recursive function that will traverse the JSON object and populate an archive.
@@ -137,7 +139,7 @@ protected:
 	 *
 	 * @return true if successful, false otherwise.
 	 */
-	static bool JsonObjToArchive(TSharedRef<FJsonObject> InJsonObj, const FString& ParentNamespace, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
+	static UE_API bool JsonObjToArchive(TSharedRef<FJsonObject> InJsonObj, const FString& ParentNamespace, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive);
 
 	/**
 	 * Takes a Internationalization archive and arranges the data into a hierarchy based on namespace.
@@ -145,14 +147,14 @@ protected:
 	 * @param InArchive The Internationalization archive.
 	 * @param RootElement The root element of the structured data.
 	 */
-	static void GenerateStructuredData( TSharedRef< const FInternationalizationArchive > InArchive, TSharedPtr< FStructuredArchiveEntry > RootElement );
+	static UE_API void GenerateStructuredData( TSharedRef< const FInternationalizationArchive > InArchive, TSharedPtr< FStructuredArchiveEntry > RootElement );
 
 	/**
 	 * Goes through the structured, hierarchy based, archive data and does a non-culture specific sort on namespaces and default text.
 	 *
 	 * @param RootElement The root element of the structured data.
 	 */
-	static void SortStructuredData( TSharedPtr< FStructuredArchiveEntry > InElement );
+	static UE_API void SortStructuredData( TSharedPtr< FStructuredArchiveEntry > InElement );
 
 	/**
 	 * Populates a JSON object from Internationalization archive data that has been structured based on namespace.
@@ -160,23 +162,25 @@ protected:
 	 * @param InElement Internationalization archive data structured based on namespace.
 	 * @param JsonObj JSON object to be populated.
 	 */
-	static void StructuredDataToJsonObj(TSharedPtr< const FStructuredArchiveEntry > InElement, TSharedRef< FJsonObject > JsonObj );
+	static UE_API void StructuredDataToJsonObj(TSharedPtr< const FStructuredArchiveEntry > InElement, TSharedRef< FJsonObject > JsonObj );
 
 public:
 
-	static const FString TAG_FORMATVERSION;
-	static const FString TAG_NAMESPACE;
-	static const FString TAG_KEY;
-	static const FString TAG_CHILDREN;
-	static const FString TAG_SUBNAMESPACES;
-	static const FString TAG_DEPRECATED_DEFAULTTEXT;
-	static const FString TAG_DEPRECATED_TRANSLATEDTEXT;
-	static const FString TAG_OPTIONAL;
-	static const FString TAG_SOURCE;
-	static const FString TAG_SOURCE_TEXT;
-	static const FString TAG_TRANSLATION;
-	static const FString TAG_TRANSLATION_TEXT;
-	static const FString TAG_METADATA;
-	static const FString TAG_METADATA_KEY;
-	static const FString NAMESPACE_DELIMITER;
+	static UE_API const FString TAG_FORMATVERSION;
+	static UE_API const FString TAG_NAMESPACE;
+	static UE_API const FString TAG_KEY;
+	static UE_API const FString TAG_CHILDREN;
+	static UE_API const FString TAG_SUBNAMESPACES;
+	static UE_API const FString TAG_DEPRECATED_DEFAULTTEXT;
+	static UE_API const FString TAG_DEPRECATED_TRANSLATEDTEXT;
+	static UE_API const FString TAG_OPTIONAL;
+	static UE_API const FString TAG_SOURCE;
+	static UE_API const FString TAG_SOURCE_TEXT;
+	static UE_API const FString TAG_TRANSLATION;
+	static UE_API const FString TAG_TRANSLATION_TEXT;
+	static UE_API const FString TAG_METADATA;
+	static UE_API const FString TAG_METADATA_KEY;
+	static UE_API const FString NAMESPACE_DELIMITER;
 };
+
+#undef UE_API

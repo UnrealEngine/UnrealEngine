@@ -8,47 +8,49 @@
 
 #include "NamingTokens.generated.h"
 
+#define UE_API NAMINGTOKENS_API
+
 /**
  * Subclass to define naming tokens to use for a specific tool or project.
  */
-UCLASS(Blueprintable, Abstract)
-class NAMINGTOKENS_API UNamingTokens : public UObject
+UCLASS(MinimalAPI, Blueprintable, Abstract)
+class UNamingTokens : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UNamingTokens();
+	UE_API UNamingTokens();
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	/** Create any default tokens. */
-	void CreateDefaultTokens();
+	UE_API void CreateDefaultTokens();
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	/** Evaluate the test token input. */
-	void EvaluateTestToken();
+	UE_API void EvaluateTestToken();
 #endif
 
 protected:
 	/** Define any default tokens. */
-	virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens);
+	UE_API virtual void OnCreateDefaultTokens(TArray<FNamingTokenData>& Tokens);
 
 public:
 	/** Evaluate token text. Creates EvaluationData. */
-	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const TArray<UObject*>& InContexts = {});
+	UE_API FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const TArray<UObject*>& InContexts = {});
 
 	/** Evaluate token text for a given EvaluationData. */
-	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokensEvaluationData& InEvaluationData);
+	UE_API FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokensEvaluationData& InEvaluationData);
 	
 	/** Creates a friendly display string of all tokens. */
-	FString GetFormattedTokensStringForDisplay() const;
+	UE_API FString GetFormattedTokensStringForDisplay() const;
 
 	/** Retrieve the default tokens. */
-	const TArray<FNamingTokenData>& GetDefaultTokens() const;
+	UE_API const TArray<FNamingTokenData>& GetDefaultTokens() const;
 	
 	/** Retrieve the custom tokens. */
-	const TArray<FNamingTokenData>& GetCustomTokens() const;
+	UE_API const TArray<FNamingTokenData>& GetCustomTokens() const;
 
 	/**
 	 * Register an external token array which is managed from a caller. This is transient data.
@@ -58,14 +60,14 @@ public:
 	 *
 	 * @return A reference to the token array. This reference may be invalidated if another array is registered.
 	 */
-	TArray<FNamingTokenData>& RegisterExternalTokens(FGuid& OutGuid);
+	UE_API TArray<FNamingTokenData>& RegisterExternalTokens(FGuid& OutGuid);
 
 	/**
 	 * Unregister and clear out external tokens.
 	 * 
 	 * @param InGuid The guid to unregister.
 	 */
-	void UnregisterExternalTokens(const FGuid& InGuid);
+	UE_API void UnregisterExternalTokens(const FGuid& InGuid);
 	
 	/**
 	 * Check if external tokens are registered for a guid.
@@ -73,7 +75,7 @@ public:
 	 * @param InGuid The guid which was registered for these external tokens.
 	 * @return True if the tokens are registered, false if they are not registered.
 	 */
-	bool AreExternalTokensRegistered(const FGuid& InGuid) const;
+	UE_API bool AreExternalTokensRegistered(const FGuid& InGuid) const;
 
 	/**
 	 * Retrieve the external tokens. Tokens must be registered and exist.
@@ -81,10 +83,10 @@ public:
 	 * @param InGuid The guid which was registered for these external tokens.
 	 * @return A reference to the token array. This reference may be invalidated if another array is registered.
 	 */
-	TArray<FNamingTokenData>& GetExternalTokensChecked(const FGuid& InGuid);
+	UE_API TArray<FNamingTokenData>& GetExternalTokensChecked(const FGuid& InGuid);
 	
 	/** Retrieve all tokens. */
-	TArray<FNamingTokenData> GetAllTokens() const;
+	UE_API TArray<FNamingTokenData> GetAllTokens() const;
 
 	/** Retrieve the naming token's namespace. */
 	const FString& GetNamespace() const { return Namespace; }
@@ -100,8 +102,8 @@ public:
 protected:
 	/** Retrieve the current datetime. By default, this uses shared data so results are consistent across runs. */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "NamingTokens")
-	FDateTime GetCurrentDateTime() const;
-	virtual FDateTime GetCurrentDateTime_Implementation() const;
+	UE_API FDateTime GetCurrentDateTime() const;
+	UE_API virtual FDateTime GetCurrentDateTime_Implementation() const;
 
 public:
 	static FName GetProcessTokenTemplateFunctionName() { return GET_FUNCTION_NAME_CHECKED(UNamingTokens, ProcessTokenTemplateFunction); } 
@@ -116,12 +118,12 @@ protected:
 	 * 
 	 * @param InEvaluationData Shared information across namespaces.
 	 */
-	void PreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
+	UE_API void PreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
 	
 	/**
 	 * Called after all tokens have evaluated.
 	 */
-	void PostEvaluate(const FNamingTokenResultData& InResultData);
+	UE_API void PostEvaluate(const FNamingTokenResultData& InResultData);
 	
 	/**
 	 * Called prior to evaluation. Allows consistent data to be set up for each token evaluation.
@@ -132,13 +134,13 @@ protected:
 	 * @param InEvaluationData Contains generic shared data for this evaluation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "NamingTokens")
-	void OnPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
-	virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData);
+	UE_API void OnPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
+	UE_API virtual void OnPreEvaluate_Implementation(const FNamingTokensEvaluationData& InEvaluationData);
 	
 	/** Called after evaluation. Used so any cleanup can occur. */
 	UFUNCTION(BlueprintNativeEvent, Category = "NamingTokens")
-	void OnPostEvaluate();
-	virtual void OnPostEvaluate_Implementation();
+	UE_API void OnPostEvaluate();
+	UE_API virtual void OnPostEvaluate_Implementation();
 
 private:
 	/** Delegate when pre evaluate is called. */
@@ -147,10 +149,10 @@ private:
 	FOnPostEvaluate OnPostEvaluateEvent;
 	
 	/** Process a token if is defined and return evaluated text. */
-	FText ProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText);
+	UE_API FText ProcessToken(const FNamingTokenData& InToken, FText& InOutFormattedText);
 	
 	/** Return a blueprint function for a token processor if it exists. */
-	UFunction* FindBlueprintFunctionForToken(const FNamingTokenData& InTokenData) const;
+	UE_API UFunction* FindBlueprintFunctionForToken(const FNamingTokenData& InTokenData) const;
 
 private:
 	/** The default tokens defined by this class. */
@@ -185,3 +187,5 @@ private:
 
 	friend class UNamingTokensFactory;
 };
+
+#undef UE_API

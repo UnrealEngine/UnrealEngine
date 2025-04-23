@@ -9,6 +9,8 @@
 #include "MetasoundVertex.h"
 #include "Templates/Function.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 // Forward Declarations
 struct FMetaSoundFrontendDocumentBuilder;
@@ -30,7 +32,7 @@ namespace Metasound::Frontend
 	}
 
 	/** Interface for transforms applied to documents. */
-	class METASOUNDFRONTEND_API IDocumentTransform
+	class IDocumentTransform
 	{
 	public:
 		virtual ~IDocumentTransform() = default;
@@ -44,11 +46,11 @@ namespace Metasound::Frontend
 			* should be deprecated and rewritten to use the Controller-less
 			* API in the interest of better performance and simplicity.
 			*/
-		virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const;
+		UE_API virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const;
 	};
 
 	/** Interface for transforms applied to a graph. */
-	class METASOUNDFRONTEND_API IGraphTransform
+	class IGraphTransform
 	{
 	public:
 		virtual ~IGraphTransform() = default;
@@ -61,38 +63,38 @@ namespace Metasound::Frontend
 	};
 
 	/** Interface for transforming a node. */
-	class METASOUNDFRONTEND_API INodeTransform
+	class INodeTransform
 	{
 	public:
 		virtual ~INodeTransform() = default;
 
 		/** Return true if the node was modified, false otherwise. */
-		virtual bool Transform(const FGuid& InNodeID, FMetaSoundFrontendDocumentBuilder& OutBuilder) const;
+		UE_API virtual bool Transform(const FGuid& InNodeID, FMetaSoundFrontendDocumentBuilder& OutBuilder) const;
 
 		UE_DEPRECATED(5.4, "Use transform overload with node ID and builder parameters to apply node transform to builder's underlying document")
-		virtual bool Transform(FMetasoundFrontendNode& InOutNode) const;
+		UE_API virtual bool Transform(FMetasoundFrontendNode& InOutNode) const;
 	};
 
 	/** Adds or swaps document members (inputs, outputs) and removing any document members where necessary and adding those missing. */
-	class METASOUNDFRONTEND_API FModifyRootGraphInterfaces : public IDocumentTransform
+	class FModifyRootGraphInterfaces : public IDocumentTransform
 	{
 	public:
-		FModifyRootGraphInterfaces(const TArray<FMetasoundFrontendInterface>& InInterfacesToRemove, const TArray<FMetasoundFrontendInterface>& InInterfacesToAdd);
-		FModifyRootGraphInterfaces(const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToRemove, const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToAdd);
+		UE_API FModifyRootGraphInterfaces(const TArray<FMetasoundFrontendInterface>& InInterfacesToRemove, const TArray<FMetasoundFrontendInterface>& InInterfacesToAdd);
+		UE_API FModifyRootGraphInterfaces(const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToRemove, const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToAdd);
 
 #if WITH_EDITOR
 		// Whether or not to propagate node locations to new members. Setting to false
 		// results in members not having a default physical location in the editor graph.
-		void SetDefaultNodeLocations(bool bInSetDefaultNodeLocations);
+		UE_API void SetDefaultNodeLocations(bool bInSetDefaultNodeLocations);
 #endif // WITH_EDITOR
 
 		// Override function used to match removed members with added members, allowing
 		// transform to preserve connections made between removed interface members & new interface members
 		// that may be related but not be named the same.
-		void SetNamePairingFunction(const TFunction<bool(FName, FName)>& InNamePairingFunction);
+		UE_API void SetNamePairingFunction(const TFunction<bool(FName, FName)>& InNamePairingFunction);
 
-		virtual bool Transform(FDocumentHandle InDocument) const override;
-		virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const override;
+		UE_API virtual bool Transform(FDocumentHandle InDocument) const override;
+		UE_API virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const override;
 
 	private:
 		bool AddMissingVertices(FGraphHandle GraphHandle) const;
@@ -133,7 +135,7 @@ namespace Metasound::Frontend
 
 	};
 
-	class METASOUNDFRONTEND_API FUpdateRootGraphInterface : public IDocumentTransform
+	class FUpdateRootGraphInterface : public IDocumentTransform
 	{
 	public:
 		FUpdateRootGraphInterface(const FMetasoundFrontendVersion& InInterfaceVersion, const FString& InOwningAssetName=FString(TEXT("Unknown")))
@@ -147,7 +149,7 @@ namespace Metasound::Frontend
 	/** Completely rebuilds the graph connecting a preset's inputs to the reference
 		* document's root graph. It maintains previously set input values entered upon 
 		* the presets wrapping graph. */
-	class METASOUNDFRONTEND_API FRebuildPresetRootGraph : public IDocumentTransform
+	class FRebuildPresetRootGraph : public IDocumentTransform
 	{
 	public:
 		/** Create transform.
@@ -158,30 +160,30 @@ namespace Metasound::Frontend
 		{
 		}
 
-		FRebuildPresetRootGraph(const FMetasoundFrontendDocument& InReferencedDocument);
+		UE_API FRebuildPresetRootGraph(const FMetasoundFrontendDocument& InReferencedDocument);
 
-		virtual bool Transform(FDocumentHandle InDocument) const override;
-		virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const override;
+		UE_API virtual bool Transform(FDocumentHandle InDocument) const override;
+		UE_API virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const override;
 
 	private:
 
 		// Get the class inputs needed for this preset. Input literals set on 
 		// the preset graph will be used if they are set and are marked as inheriting
 		// the default from the referenced graph.
-		TArray<FMetasoundFrontendClassInput> GenerateRequiredClassInputs(FDocumentHandle& InDocumentHandle, const FConstGraphHandle& InParentGraph, TSet<FName>& OutInputsInheritingDefault) const;
+		UE_API TArray<FMetasoundFrontendClassInput> GenerateRequiredClassInputs(FDocumentHandle& InDocumentHandle, const FConstGraphHandle& InParentGraph, TSet<FName>& OutInputsInheritingDefault) const;
 
 		// Get the class Outputs needed for this preset.
-		TArray<FMetasoundFrontendClassOutput> GenerateRequiredClassOutputs(FDocumentHandle& InDocumentHandle, const FConstGraphHandle& InParentGraph) const;
+		UE_API TArray<FMetasoundFrontendClassOutput> GenerateRequiredClassOutputs(FDocumentHandle& InDocumentHandle, const FConstGraphHandle& InParentGraph) const;
 
 		// Add inputs to parent graph and connect to wrapped graph node.
-		void AddAndConnectInputs(const TArray<FMetasoundFrontendClassInput>& InClassInputs, FGraphHandle& InParentGraphHandle, FNodeHandle& InReferencedNode) const;
+		UE_API void AddAndConnectInputs(const TArray<FMetasoundFrontendClassInput>& InClassInputs, FGraphHandle& InParentGraphHandle, FNodeHandle& InReferencedNode) const;
 
 		// Add outputs to parent graph and connect to wrapped graph node.
-		void AddAndConnectOutputs(const TArray<FMetasoundFrontendClassOutput>& InClassOutputs, FGraphHandle& InParentGraphHandle, FNodeHandle& InReferencedNode) const;
+		UE_API void AddAndConnectOutputs(const TArray<FMetasoundFrontendClassOutput>& InClassOutputs, FGraphHandle& InParentGraphHandle, FNodeHandle& InReferencedNode) const;
 
 #if WITH_EDITORONLY_DATA
 		using FMemberIDToMetadataMap = TMap<FGuid, TObjectPtr<UMetaSoundFrontendMemberMetadata>>;
-		void AddMemberMetadata(const FMemberIDToMetadataMap& InCachedMemberMetadata, FGraphHandle& InPresetGraphHandle, FMemberIDToMetadataMap& InOutMemberMetadata) const;
+		UE_API void AddMemberMetadata(const FMemberIDToMetadataMap& InCachedMemberMetadata, FGraphHandle& InPresetGraphHandle, FMemberIDToMetadataMap& InOutMemberMetadata) const;
 #endif // WITH_EDITORONLY_DATA
 
 		FConstDocumentHandle ReferencedDocument = IDocumentController::GetInvalidHandle();
@@ -190,7 +192,7 @@ namespace Metasound::Frontend
 	/** Automatically updates all nodes and respective dependencies in graph where
 		* newer versions exist in the loaded MetaSound Class Node Registry.
 		*/
-	class METASOUNDFRONTEND_API FAutoUpdateRootGraph 
+	class FAutoUpdateRootGraph 
 	{
 	public:
 		/** Construct an AutoUpdate transform
@@ -204,7 +206,7 @@ namespace Metasound::Frontend
 		{
 		}
 
-		bool Transform(FDocumentHandle InDocument);
+		UE_API bool Transform(FDocumentHandle InDocument);
 
 	private:
 		// Keeps track of classes already updated so node check can be avoided.
@@ -217,7 +219,7 @@ namespace Metasound::Frontend
 	};
 
 	/** Sets the document's graph class, optionally updating the namespace and variant. */
-	class METASOUNDFRONTEND_API FRenameRootGraphClass : public IDocumentTransform
+	class FRenameRootGraphClass : public IDocumentTransform
 	{
 		const FMetasoundFrontendClassName NewClassName;
 
@@ -241,9 +243,11 @@ namespace Metasound::Frontend
 		}
 
 		UE_DEPRECATED(5.5, "Use FMetasoundFrontendDocumentBuilder::GenerateNewClassName instead")
-		bool Transform(FDocumentHandle InDocument) const override;
+		UE_API bool Transform(FDocumentHandle InDocument) const override;
 
 		UE_DEPRECATED(5.5, "Use FMetasoundFrontendDocumentBuilder::GenerateNewClassName instead")
-		bool Transform(FMetasoundFrontendDocument& InOutDocument) const override;
+		UE_API bool Transform(FMetasoundFrontendDocument& InOutDocument) const override;
 	};
 } // Metasound::Frontend
+
+#undef UE_API

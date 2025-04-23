@@ -17,7 +17,7 @@ class UBTService_BlackboardBase : public UBTService
 	AIMODULE_API virtual void InitializeFromAsset(UBehaviorTree& Asset) override;
 
 	/** get name of selected blackboard key */
-	AIMODULE_API FName GetSelectedBlackboardKey() const;
+	FName GetSelectedBlackboardKey() const;
 
 protected:
 

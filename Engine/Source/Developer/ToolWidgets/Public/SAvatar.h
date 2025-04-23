@@ -5,11 +5,13 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API TOOLWIDGETS_API
+
 /** Widget for displaying a user avatar icon.
  * The avatar's background color is computed based on the Identifier.
  * The avatar's displayed letter is the initial letter of the Description.
  */
-class TOOLWIDGETS_API SAvatar : public SCompoundWidget
+class SAvatar : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAvatar) :
@@ -26,10 +28,10 @@ public:
 
 public:
 	/** Construct this widget */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** The custom OnPaint handler necessary because we want to draw a circle */
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 private:
 	/** Computes a hash value using the djb2 algorithm.
@@ -60,3 +62,5 @@ private:
 	/** The setting that determines if we're showing the initial */
 	bool bShowInitial;
 };
+
+#undef UE_API

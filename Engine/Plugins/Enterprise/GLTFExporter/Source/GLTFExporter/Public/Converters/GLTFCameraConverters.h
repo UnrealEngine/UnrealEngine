@@ -6,11 +6,13 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class UCameraComponent;
 
 typedef TGLTFConverter<FGLTFJsonCamera*, const UCameraComponent*> IGLTFCameraConverter;
 
-class GLTFEXPORTER_API FGLTFCameraConverter : public FGLTFBuilderContext, public IGLTFCameraConverter
+class FGLTFCameraConverter : public FGLTFBuilderContext, public IGLTFCameraConverter
 {
 public:
 
@@ -18,5 +20,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonCamera* Convert(const UCameraComponent* CameraComponent) override;
+	UE_API virtual FGLTFJsonCamera* Convert(const UCameraComponent* CameraComponent) override;
 };
+
+#undef UE_API

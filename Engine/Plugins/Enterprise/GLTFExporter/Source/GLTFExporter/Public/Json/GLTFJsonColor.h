@@ -6,6 +6,8 @@
 #include "Json/GLTFJsonArray.h"
 #include "Json/GLTFJsonWriter.h"
 
+#define UE_API GLTFEXPORTER_API
+
 template <typename BaseType>
 struct TGLTFJsonColor : BaseType, IGLTFJsonArray
 {
@@ -60,20 +62,22 @@ struct TGLTFJsonColor : BaseType, IGLTFJsonArray
 	}
 };
 
-struct GLTFEXPORTER_API FGLTFJsonColor3 : TGLTFJsonColor<FGLTFColor3>
+struct FGLTFJsonColor3 : TGLTFJsonColor<FGLTFColor3>
 {
-	static const FGLTFJsonColor3 Black;
-	static const FGLTFJsonColor3 White;
+	static UE_API const FGLTFJsonColor3 Black;
+	static UE_API const FGLTFJsonColor3 White;
 
 	using TGLTFJsonColor::TGLTFJsonColor;
 	using TGLTFJsonColor::operator=;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonColor4 : TGLTFJsonColor<FGLTFColor4>
+struct FGLTFJsonColor4 : TGLTFJsonColor<FGLTFColor4>
 {
-	static const FGLTFJsonColor4 Black;
-	static const FGLTFJsonColor4 White;
+	static UE_API const FGLTFJsonColor4 Black;
+	static UE_API const FGLTFJsonColor4 White;
 
 	using TGLTFJsonColor::TGLTFJsonColor;
 	using TGLTFJsonColor::operator=;
 };
+
+#undef UE_API

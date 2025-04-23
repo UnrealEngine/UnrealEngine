@@ -11,6 +11,8 @@
 
 #include "OptimusNodeGraph.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class IOptimusNodePairProvider;
 class IOptimusComputeKernelProvider;
 class UOptimusNode_LoopTerminal;
@@ -64,8 +66,8 @@ static bool IsExecutionGraphType(EOptimusNodeGraphType InGraphType)
 }
 
 
-UCLASS(BlueprintType)
-class OPTIMUSCORE_API UOptimusNodeGraph :
+UCLASS(MinimalAPI, BlueprintType)
+class UOptimusNodeGraph :
 	public UObject,
 	public IOptimusNodeGraphCollectionOwner
 {
@@ -73,33 +75,33 @@ class OPTIMUSCORE_API UOptimusNodeGraph :
 
 public:
 	// Reserved names
-	static const FName SetupGraphName;
-	static const FName UpdateGraphName;
-	static const TCHAR* LibraryRoot;
-	static const FName DefaultSubGraphName;
-	static const FName DefaultSubGraphRefNodeName;
+	static UE_API const FName SetupGraphName;
+	static UE_API const FName UpdateGraphName;
+	static UE_API const TCHAR* LibraryRoot;
+	static UE_API const FName DefaultSubGraphName;
+	static UE_API const FName DefaultSubGraphRefNodeName;
 	
 	// Function Graphs are addressed in a special way
-	static FString GetFunctionGraphCollectionPath(const FString& InFunctionName);
+	static UE_API FString GetFunctionGraphCollectionPath(const FString& InFunctionName);
 
 	
 	// Check if the duplication took place at the asset level
 	// if so, we have to recreate all constant/attribute nodes such that their class pointers
 	// don't point to classes in the source asset. This can happen because generated class
 	// in the source package/asset are not duplicated automatically to the new package/asset
-	void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 
-	void PostLoad() override;
+	UE_API void PostLoad() override;
 
-	UOptimusNodeGraph *GetParentGraph() const;
+	UE_API UOptimusNodeGraph *GetParentGraph() const;
 	
 	/** Verify if the given name is a valid graph name. */
-	static bool IsValidUserGraphName(
+	static UE_API bool IsValidUserGraphName(
 		const FString& InGraphName,
 		FText* OutFailureReason = nullptr
 		);
 
-	static FString ConstructPath(const FString& GraphPath, const FString& NodeName, const FString& PinPath);
+	static UE_API FString ConstructPath(const FString& GraphPath, const FString& NodeName, const FString& PinPath);
 	
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
 	EOptimusNodeGraphType GetGraphType() const { return GraphType; }
@@ -116,51 +118,51 @@ public:
 		return GraphType == EOptimusNodeGraphType::Function; 
 	}
 
-	bool IsReadOnly() const;
+	UE_API bool IsReadOnly() const;
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	int32 GetGraphIndex() const;
+	UE_API int32 GetGraphIndex() const;
 
 
 	/// @brief Returns the modify event object that can listened to in case there are changes
 	/// to the graph that need to be reacted to.
 	/// @return The node core event object.
-	FOptimusGraphNotifyDelegate &GetNotifyDelegate();
+	UE_API FOptimusGraphNotifyDelegate &GetNotifyDelegate();
 
 	// Editor/python functions. These all obey undo/redo.
 
 	// TODO: Add magic connection from a pin.
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddNode(
+	UE_API UOptimusNode* AddNode(
 		const TSubclassOf<UOptimusNode> InNodeClass,
 		const FVector2D& InPosition
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddValueNode(
+	UE_API UOptimusNode* AddValueNode(
 		FOptimusDataTypeRef InDataTypeRef,
 		const FVector2D& InPosition
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddDataInterfaceNode(
+	UE_API UOptimusNode* AddDataInterfaceNode(
 		const TSubclassOf<UOptimusComputeDataInterface> InDataInterfaceClass,
 		const FVector2D& InPosition
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	TArray<UOptimusNode*> AddLoopTerminalNodes(
+	UE_API TArray<UOptimusNode*> AddLoopTerminalNodes(
 		const FVector2D& InPosition
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddCommentNode(
+	UE_API UOptimusNode* AddCommentNode(
 		const FVector2D& InPosition,
 		const FVector2D& InSize,
 		const FLinearColor& InColor
 	);
 	
-	UOptimusNode* AddCommentNode(
+	UE_API UOptimusNode* AddCommentNode(
     		const FVector2D& InPosition,
     		const FVector2D& InSize,
     		const FLinearColor& InColor,
@@ -168,55 +170,55 @@ public:
     );
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddFunctionReferenceNode(
+	UE_API UOptimusNode* AddFunctionReferenceNode(
 		UOptimusFunctionNodeGraph* InFunctionGraph,
 		const FVector2D& InPosition
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddResourceNode(
+	UE_API UOptimusNode* AddResourceNode(
 		UOptimusResourceDescription* InResourceDesc,
 		const FVector2D& InPosition);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddResourceGetNode(
+	UE_API UOptimusNode* AddResourceGetNode(
 	    UOptimusResourceDescription *InResourceDesc,
 	    const FVector2D& InPosition);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddResourceSetNode(
+	UE_API UOptimusNode* AddResourceSetNode(
 	    UOptimusResourceDescription* InResourceDesc,
 	    const FVector2D& InPosition);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddVariableGetNode(
+	UE_API UOptimusNode* AddVariableGetNode(
 	    UOptimusVariableDescription* InVariableDesc,
 	    const FVector2D& InPosition
 	    );
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* AddComponentBindingGetNode(
+	UE_API UOptimusNode* AddComponentBindingGetNode(
 		UOptimusComponentSourceBinding* InComponentBinding,
 		const FVector2D& InPosition
 		);
 	
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool RemoveNode(
+	UE_API bool RemoveNode(
 		UOptimusNode* InNode
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool RemoveNodes(
+	UE_API bool RemoveNodes(
 		const TArray<UOptimusNode*>& InNodes
 	);
 
-	int32 RemoveNodesAndCount(
+	UE_API int32 RemoveNodesAndCount(
 		const TArray<UOptimusNode*>& InNodes
 	);
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* DuplicateNode(
+	UE_API UOptimusNode* DuplicateNode(
 		UOptimusNode* InNode,
 	    const FVector2D& InPosition
 	);
@@ -224,31 +226,31 @@ public:
 	/// Duplicate a collection of nodes from the same graph, using the InPosition position
 	/// to be the top-left origin of the pasted nodes.
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool DuplicateNodes(
+	UE_API bool DuplicateNodes(
 		const TArray<UOptimusNode*> &InNodes,
 		const FVector2D& InPosition
 	);
-	bool DuplicateNodes(
+	UE_API bool DuplicateNodes(
 		const TArray<UOptimusNode*> &InNodes,
 		const FVector2D& InPosition,
 		const FString& InActionName
 	);
 	
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool AddLink(
+	UE_API bool AddLink(
 		UOptimusNodePin* InNodeOutputPin, UOptimusNodePin* InNodeInputPin
 	);
 
 	/// @brief Removes a single link between two nodes.
 	// FIXME: Use UOptimusNodeLink instead.
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool RemoveLink(
+	UE_API bool RemoveLink(
 		UOptimusNodePin* InNodeOutputPin, UOptimusNodePin* InNodeInputPin
 	);
 
 	/// @brief Removes all links to the given pin, whether it's an input or an output pin.
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool RemoveAllLinks(
+	UE_API bool RemoveAllLinks(
 		UOptimusNodePin* InNodePin
 	);
 
@@ -257,92 +259,92 @@ public:
 	 *  custom kernel or cannot be converted, a nullptr is returned.
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* ConvertCustomKernelToFunction(UOptimusNode *InCustomKernel);
+	UE_API UOptimusNode* ConvertCustomKernelToFunction(UOptimusNode *InCustomKernel);
 	
 	/** Takes a kernel function and unpackages to a custom kernel. If the given node is not a 
 	 *  kernel function or cannot be converted, a nullptr is returned.
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode* ConvertFunctionToCustomKernel(UOptimusNode *InKernelFunction);
+	UE_API UOptimusNode* ConvertFunctionToCustomKernel(UOptimusNode *InKernelFunction);
 
 	/** Take a set of nodes and collapse them into a single function, replacing the given nodes
 	 *  with the new function node and returning it. A new function definition is made available
 	 *  as a new Function graph in the package.
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode *CollapseNodesToFunction(const TArray<UOptimusNode*>& InNodes);
+	UE_API UOptimusNode *CollapseNodesToFunction(const TArray<UOptimusNode*>& InNodes);
 
 	/** Take a set of nodes and collapse them into a subgraph, replacing the given nodes
 	 *  with a new subgraph node and returning it. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	UOptimusNode *CollapseNodesToSubGraph(const TArray<UOptimusNode*>& InNodes);
+	UE_API UOptimusNode *CollapseNodesToSubGraph(const TArray<UOptimusNode*>& InNodes);
 	
 	/** Take a function or subgraph node and expand it in-place, replacing the given function 
 	 *  node. The function definition still remains, if a function node was expanded. If a
 	 *  sub-graph was expanded, the sub-graph is deleted.
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	TArray<UOptimusNode *> ExpandCollapsedNodes(UOptimusNode* InGraphReferenceNode);
+	UE_API TArray<UOptimusNode *> ExpandCollapsedNodes(UOptimusNode* InGraphReferenceNode);
 	
 	/** Take a subgraph node convert it to a function in-place
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool ConvertToFunction(UOptimusNode* InSubGraphNode);
+	UE_API bool ConvertToFunction(UOptimusNode* InSubGraphNode);
 
 	/** Take a function node convert it to a subgraph node in-place
 	 */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool ConvertToSubGraph(UOptimusNode* InFunctionNode);
+	UE_API bool ConvertToSubGraph(UOptimusNode* InFunctionNode);
 	
 	/** Returns true if the node in question is a custom kernel node that can be converted to
 	  * a kernel function with ConvertCustomKernelToFunction.
 	  */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool IsCustomKernel(UOptimusNode *InNode) const;
+	UE_API bool IsCustomKernel(UOptimusNode *InNode) const;
 	
 	/** Returns true if the node in question is a kernel function node that can be converted to
 	  * a custom kernel using ConvertFunctionToCustomKernel. 
 	  */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool IsKernelFunction(UOptimusNode *InNode) const;
+	UE_API bool IsKernelFunction(UOptimusNode *InNode) const;
 
 	/** Returns true if the node in question is a function reference node that can be expanded 
 	 *  into a group of nodes using ExpandFunctionToNodes.
 	  */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool IsFunctionReference(UOptimusNode *InNode) const;
+	UE_API bool IsFunctionReference(UOptimusNode *InNode) const;
 
 	/** Returns true if the node in question is a function sub-graph node that can be expanded 
 	 *  into a group of nodes using ExpandFunctionToNodes.
 	  */
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool IsSubGraphReference(UOptimusNode *InNode) const;
+	UE_API bool IsSubGraphReference(UOptimusNode *InNode) const;
 
 	/** Returns the node pair given a IOptimusNodePairProvider
 	  */
-	UOptimusNodePair* GetNodePair(const UOptimusNode* InNode) const;
+	UE_API UOptimusNodePair* GetNodePair(const UOptimusNode* InNode) const;
 	
 	/** Returns the paired node for the given IOptimusNodePairProvider
 	  */
-	UOptimusNode* GetNodeCounterpart(const UOptimusNode* InNode) const;
+	UE_API UOptimusNode* GetNodeCounterpart(const UOptimusNode* InNode) const;
 	
 	/** Returns all pins that have a _direct_ connection to this pin. If nothing is connected 
 	  * to this pin, it returns an empty array.
 	  */
-	TArray<UOptimusNodePin *> GetConnectedPins(
+	UE_API TArray<UOptimusNodePin *> GetConnectedPins(
 		const UOptimusNodePin* InNodePin
 		) const;
 
 	/** See UOptimusNodePin::GetConnectedRoutedPins for information on what this function
 	 *  does.
 	 */
-	TArray<FOptimusRoutedNodePin> GetConnectedPinsWithRouting(
+	UE_API TArray<FOptimusRoutedNodePin> GetConnectedPinsWithRouting(
 		const UOptimusNodePin* InNodePin,
 		const FOptimusPinTraversalContext& InContext
 		) const;
 	
-	TArray<FOptimusRoutedNodePin> GetConnectedPinsWithRouting(
+	UE_API TArray<FOptimusRoutedNodePin> GetConnectedPinsWithRouting(
 		const UOptimusNodePin* InNodePin,
 		const FOptimusPinTraversalContext& InContext,
 		EOptimusNodePinTraversalDirection Direction
@@ -351,42 +353,42 @@ public:
 	/** Get all unique component bindings that lead to this pin. Note that only pins with a zero or single bindings
 	 *  are considered valid. We return all of them however for error messaging.
 	 */
-	TSet<UOptimusComponentSourceBinding*> GetComponentSourceBindingsForPin(
+	UE_API TSet<UOptimusComponentSourceBinding*> GetComponentSourceBindingsForPin(
 		const UOptimusNodePin* InNodePin,
 		const FOptimusPinTraversalContext& InContext
 		) const;
 
 	/** Check if a pin represents time varying data */
-	bool IsPinMutable(
+	UE_API bool IsPinMutable(
 		const UOptimusNodePin* InNodePin,
 		const FOptimusPinTraversalContext& InContext
 		) const;
 
 	/** Check if a Node has mutable input pins */
-	bool DoesNodeHaveMutableInput(
+	UE_API bool DoesNodeHaveMutableInput(
 		const UOptimusNode* InNode,
 		const FOptimusPinTraversalContext& InContext
 		) const;
 
 	/** Gather connected loop entry terminals */
-	TSet<FOptimusRoutedConstNode> GetLoopEntryTerminalForPin(
+	UE_API TSet<FOptimusRoutedConstNode> GetLoopEntryTerminalForPin(
 		const UOptimusNodePin* InNodePin,
 		const FOptimusPinTraversalContext& InContext = {}	
 		) const;
 
 	/** Gather connected loop entry terminals */
-	TSet<FOptimusRoutedConstNode> GetLoopEntryTerminalForNode(
+	UE_API TSet<FOptimusRoutedConstNode> GetLoopEntryTerminalForNode(
 		const UOptimusNode* InNode,
 		const FOptimusPinTraversalContext& InContext = {}
 		) const;
 
-	TArray<const UOptimusNodeLink *> GetPinLinks(const UOptimusNodePin* InNodePin) const;
+	UE_API TArray<const UOptimusNodeLink *> GetPinLinks(const UOptimusNodePin* InNodePin) const;
 
 	/// Check to see if connecting these two nodes will form a graph cycle.
 	/// @param InOutputNode The node from which the link originates
 	/// @param InInputNode The node to which the link ends
 	/// @return True if connecting these two nodes will result in a graph cycle.
-	bool DoesLinkFormCycle(
+	UE_API bool DoesLinkFormCycle(
 		const UOptimusNode* InOutputNode, 
 		const UOptimusNode* InInputNode) const;
 		
@@ -396,7 +398,7 @@ public:
 	/// @param InSelectedAction The selected action that defines where the new pin should be added
 	/// @param InSourcePin The pin to create the new pin and to connect to the new pin
 	/// @return True if a new pin is created.
-	bool ConnectAdderPin(
+	UE_API bool ConnectAdderPin(
 		IOptimusNodeAdderPinProvider* InTargetNode,
 		const IOptimusNodeAdderPinProvider::FAdderPinAction& InSelectedAction,
 		UOptimusNodePin* InSourcePin
@@ -406,41 +408,41 @@ public:
 	const TArray<UOptimusNodeLink*>& GetAllLinks() const { return Links; }
 	const TArray<UOptimusNodePair*>& GetAllNodePairs() const { return NodePairs; }
 
-	UOptimusActionStack* GetActionStack() const;      
+	UE_API UOptimusActionStack* GetActionStack() const;      
 
 	/// IOptimusNodeGraphCollectionOwner overrides
-	IOptimusNodeGraphCollectionOwner* GetCollectionOwner() const override;
-	IOptimusNodeGraphCollectionOwner* GetCollectionRoot() const override;
-	FString GetCollectionPath() const override;
+	UE_API IOptimusNodeGraphCollectionOwner* GetCollectionOwner() const override;
+	UE_API IOptimusNodeGraphCollectionOwner* GetCollectionRoot() const override;
+	UE_API FString GetCollectionPath() const override;
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
 	const TArray<UOptimusNodeGraph*> &GetGraphs() const override { return SubGraphs; }
 
-	UOptimusNodeGraph* FindGraphByName(FName InGraphName) const override;
+	UE_API UOptimusNodeGraph* FindGraphByName(FName InGraphName) const override;
 	
-	UOptimusNodeGraph* CreateGraphDirect(
+	UE_API UOptimusNodeGraph* CreateGraphDirect(
 		EOptimusNodeGraphType InType,
 		FName InName,
 		TOptional<int32> InInsertBefore) override;
-	bool AddGraphDirect(
+	UE_API bool AddGraphDirect(
 		UOptimusNodeGraph* InGraph,
 		int32 InInsertBefore) override;
-	bool RemoveGraphDirect(
+	UE_API bool RemoveGraphDirect(
 		UOptimusNodeGraph* InGraph,
 		bool bInDeleteGraph) override;
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool MoveGraphDirect(
+	UE_API bool MoveGraphDirect(
 		UOptimusNodeGraph* InGraph,
 		int32 InInsertBefore) override;
 
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool RenameGraphDirect(
+	UE_API bool RenameGraphDirect(
 		UOptimusNodeGraph* InGraph,
 		const FString& InNewName) override;
 	
 	UFUNCTION(BlueprintCallable, Category = OptimusNodeGraph)
-	bool RenameGraph(
+	UE_API bool RenameGraph(
 		UOptimusNodeGraph* InGraph,
 		const FString& InNewName) override;
 
@@ -448,11 +450,11 @@ public:
 #if WITH_EDITOR
 	// Set the graph view location and zoom, to ensure that the view location is stored between sessions and
 	// graph switching.
-	void SetViewLocationAndZoom(const FVector2D& InViewLocation, float InViewZoom);
+	UE_API void SetViewLocationAndZoom(const FVector2D& InViewLocation, float InViewZoom);
 
 	// Returns the graph view location and zoom, if set. If the location has never been set, this function returns
 	// false and the resulting out values are left undefined.
-	bool GetViewLocationAndZoom(FVector2D& OutViewLocation, float& OutViewZoom) const;
+	UE_API bool GetViewLocationAndZoom(FVector2D& OutViewLocation, float& OutViewZoom) const;
 #endif
 	
 protected:
@@ -471,36 +473,36 @@ protected:
 	friend struct FOptimusNodeGraphAction_UnpackageKernelFunction;
 
 	// Direct edit functions. Used by the actions.
-	UOptimusNode* CreateNodeDirect(
+	UE_API UOptimusNode* CreateNodeDirect(
 		const UClass* InNodeClass,
 		FName InName,
 		TFunction<bool(UOptimusNode*)> InConfigureNodeFunc
 		);
 
-	bool AddNodeDirect(
+	UE_API bool AddNodeDirect(
 		UOptimusNode* InNode
 	);
 	
-	void RemoveGraph(
+	UE_API void RemoveGraph(
 		UOptimusNodeGraph* InNodeGraph
 		);
 	
 	// Remove a node directly. If a node still has connections this call will fail. 
-	bool RemoveNodeDirect(
+	UE_API bool RemoveNodeDirect(
 		UOptimusNode* InNode,		
 		bool bFailIfLinks = true);
 
-	bool AddNodePairDirect(UOptimusNode* InFirstNode, UOptimusNode* InSecondNode);
+	UE_API bool AddNodePairDirect(UOptimusNode* InFirstNode, UOptimusNode* InSecondNode);
 	
-	bool RemoveNodePairDirect(UOptimusNode* InFirstNode, UOptimusNode* InSecondNode);
+	UE_API bool RemoveNodePairDirect(UOptimusNode* InFirstNode, UOptimusNode* InSecondNode);
 	
-	bool AddLinkDirect(UOptimusNodePin* InNodeOutputPin, UOptimusNodePin* InNodeInputPin);
+	UE_API bool AddLinkDirect(UOptimusNodePin* InNodeOutputPin, UOptimusNodePin* InNodeInputPin);
 
-	bool RemoveLinkDirect(UOptimusNodePin* InNodeOutputPin, UOptimusNodePin* InNodeInputPin);
+	UE_API bool RemoveLinkDirect(UOptimusNodePin* InNodeOutputPin, UOptimusNodePin* InNodeInputPin);
 
-	bool RemoveAllLinksToPinDirect(UOptimusNodePin* InNodePin);
+	UE_API bool RemoveAllLinksToPinDirect(UOptimusNodePin* InNodePin);
 
-	bool RemoveAllLinksToNodeDirect(UOptimusNode* InNode);
+	UE_API bool RemoveAllLinksToNodeDirect(UOptimusNode* InNode);
 	
 	// FIXME: Remove this.
 	void SetGraphType(EOptimusNodeGraphType InType)
@@ -508,8 +510,8 @@ protected:
 		GraphType = InType;
 	}
 
-	void Notify(EOptimusGraphNotifyType InNotifyType, UObject *InSubject) const;
-	void GlobalNotify(EOptimusGlobalNotifyType InNotifyType, UObject *InSubject) const;
+	UE_API void Notify(EOptimusGraphNotifyType InNotifyType, UObject *InSubject) const;
+	UE_API void GlobalNotify(EOptimusGlobalNotifyType InNotifyType, UObject *InSubject) const;
 
 	// The type of graph this represents. 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=Overview)
@@ -527,38 +529,38 @@ protected:
 #endif
 	
 private:
-	IOptimusPathResolver* GetPathResolver() const;
+	UE_API IOptimusPathResolver* GetPathResolver() const;
 	
-	UOptimusNode* AddNodeInternal(
+	UE_API UOptimusNode* AddNodeInternal(
 		const TSubclassOf<UOptimusNode> InNodeClass,
 		const FVector2D& InPosition,
 		TFunction<void(UOptimusNode*)> InNodeConfigFunc
 	);
 	
-	TArray<UOptimusNode*> AddNodePairInternal(
+	UE_API TArray<UOptimusNode*> AddNodePairInternal(
 		const TSubclassOf<UOptimusNode> InNodeClass,
 		const FVector2D& InPosition,
 		TFunction<void(UOptimusNode*)> InFirstNodeConfigFunc,
 		TFunction<void(UOptimusNode*)> InSecondNodeConfigFunc
 	);
 
-	static void GatherRelatedObjects(
+	static UE_API void GatherRelatedObjects(
 		const TArray<UOptimusNode*>& InNodes,
 		TArray<UOptimusNode*>& OutNodes,
 		TArray<UOptimusNodePair*>& OutNodePairs,
 		TArray<UOptimusNodeSubGraph*>& OutSubGraphs
 		);
 
-	static bool DuplicateSubGraph(
+	static UE_API bool DuplicateSubGraph(
 		UOptimusActionStack* InActionStack,
 		const FString& InGraphOwnerPath,
 		UOptimusNodeSubGraph* InSourceSubGraph,
 		FName InNewGraphName
 		);
 
-	void RemoveNodePairByIndex(int32 NodePairIndex);
+	UE_API void RemoveNodePairByIndex(int32 NodePairIndex);
 	
-	void RemoveLinkByIndex(int32 LinkIndex);
+	UE_API void RemoveLinkByIndex(int32 LinkIndex);
 
 	/// Returns the indexes of all links that connect to the node. If a direction is specified
 	/// then only links coming into the node for that direction will be added (e.g. if Input
@@ -567,25 +569,25 @@ private:
 	/// @param InDirection The pins the links should be connected into, or Unknown if not 
 	/// direction is not important.
 	/// @return A list of indexes into the Links array of links to the given node.
-	TArray<int32> GetAllLinkIndexesToNode(
+	UE_API TArray<int32> GetAllLinkIndexesToNode(
 		const UOptimusNode* InNode, 
 		EOptimusNodePinDirection InDirection
 		) const;
 
 
-	TArray<int32> GetAllLinkIndexesToNode(
+	UE_API TArray<int32> GetAllLinkIndexesToNode(
 	    const UOptimusNode* InNode
 	    ) const;
 
 		
-	TArray<int32> GetAllLinkIndexesToPin(
+	UE_API TArray<int32> GetAllLinkIndexesToPin(
 		const UOptimusNodePin* InNodePin
 		) const;
 
-	FString ConstructSubGraphPath(const FString& InSubGraphName) const;
-	static FString ConstructSubGraphPath(const FString& InGraphOwnerPath, const FString& InSubGraphName);
+	UE_API FString ConstructSubGraphPath(const FString& InSubGraphName) const;
+	static UE_API FString ConstructSubGraphPath(const FString& InGraphOwnerPath, const FString& InSubGraphName);
 
-	void PostLoadReplaceAnimAttributeDataInterfaceNodeWithGenericDataInterfaceNode();
+	UE_API void PostLoadReplaceAnimAttributeDataInterfaceNodeWithGenericDataInterfaceNode();
 	
 	UPROPERTY(NonTransactional)
 	TArray<TObjectPtr<UOptimusNode>> Nodes;
@@ -602,3 +604,5 @@ private:
 
 	FOptimusGraphNotifyDelegate GraphNotifyDelegate;
 };
+
+#undef UE_API

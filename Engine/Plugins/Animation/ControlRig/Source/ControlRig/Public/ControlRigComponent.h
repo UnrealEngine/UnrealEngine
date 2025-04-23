@@ -171,8 +171,8 @@ struct FControlRigComponentMappedCurve
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FControlRigComponentDelegate, UControlRigComponent*, Component);
 
 /** A component that hosts an animation ControlRig, manages control components and marshals data between the two */
-UCLASS(Blueprintable, ClassGroup = "Animation", meta = (BlueprintSpawnableComponent))
-class CONTROLRIG_API UControlRigComponent : public UPrimitiveComponent
+UCLASS(MinimalAPI, Blueprintable, ClassGroup = "Animation", meta = (BlueprintSpawnableComponent))
+class UControlRigComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -208,63 +208,63 @@ public:
 
 	//~ Begin UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostLoad() override;
+	CONTROLRIG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	CONTROLRIG_API virtual void PostLoad() override;
 #endif
 
-	virtual void BeginDestroy() override;
+	CONTROLRIG_API virtual void BeginDestroy() override;
 
-	virtual void Serialize(FArchive& Ar) override;
+	CONTROLRIG_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 	
 	//~ Begin UActorComponent Interface
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	CONTROLRIG_API virtual void OnRegister() override;
+	CONTROLRIG_API virtual void OnUnregister() override;
+	CONTROLRIG_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	//~ End UActorComponent Interface.
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	CONTROLRIG_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	CONTROLRIG_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	//~ End UPrimitiveComponent Interface.
 
 	/** Get the ControlRig hosted by this component */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	UControlRig* GetControlRig();
+	CONTROLRIG_API UControlRig* GetControlRig();
 
 	/** Returns true if the Component can execute its Control Rig */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	bool CanExecute();
+	CONTROLRIG_API bool CanExecute();
 
 	/** Get the ControlRig's local time in seconds since its last initialize */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	float GetAbsoluteTime() const;
+	CONTROLRIG_API float GetAbsoluteTime() const;
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ControlRig", CallInEditor)
-	void OnPreInitialize(UControlRigComponent* Component);
+	CONTROLRIG_API void OnPreInitialize(UControlRigComponent* Component);
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ControlRig", CallInEditor)
-	void OnPostInitialize(UControlRigComponent* Component);
+	CONTROLRIG_API void OnPostInitialize(UControlRigComponent* Component);
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ControlRig", CallInEditor)
-	void OnPreConstruction(UControlRigComponent* Component);
+	CONTROLRIG_API void OnPreConstruction(UControlRigComponent* Component);
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ControlRig", CallInEditor)
-	void OnPostConstruction(UControlRigComponent* Component);
+	CONTROLRIG_API void OnPostConstruction(UControlRigComponent* Component);
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ControlRig", CallInEditor, meta = (DisplayName = "On Pre Forwards Solve"))
-	void OnPreForwardsSolve(UControlRigComponent* Component);
+	CONTROLRIG_API void OnPreForwardsSolve(UControlRigComponent* Component);
 
 	UFUNCTION(BlueprintNativeEvent, Category = "ControlRig", CallInEditor, meta = (DisplayName = "On Post Forwards Solve"))
-	void OnPostForwardsSolve(UControlRigComponent* Component);
+	CONTROLRIG_API void OnPostForwardsSolve(UControlRigComponent* Component);
 
 	/** Initializes the rig's memory and calls the construction event */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void Initialize();
+	CONTROLRIG_API void Initialize();
 
 	/** Updates and ticks the rig. */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void Update(float DeltaTime = 0.f);
+	CONTROLRIG_API void Update(float DeltaTime = 0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Animation")
 	TArray<FControlRigComponentMappedElement> UserDefinedElements;
@@ -274,31 +274,31 @@ public:
 
 	/** Removes all mapped elements from the component */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void ClearMappedElements();
+	CONTROLRIG_API void ClearMappedElements();
 
 	/** Replaces the mapped elements on the component with the provided array, should not be used before OnPreInitialize Event */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta = (UnsafeDuringActorConstruction = "true"))
-	void SetMappedElements(TArray<FControlRigComponentMappedElement> NewMappedElements);
+	CONTROLRIG_API void SetMappedElements(TArray<FControlRigComponentMappedElement> NewMappedElements);
 
 	/** Adds the provided mapped elements to the component, should not be used before OnPreInitialize Event*/
 	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta = (UnsafeDuringActorConstruction = "true"))
-	void AddMappedElements(TArray<FControlRigComponentMappedElement> NewMappedElements);
+	CONTROLRIG_API void AddMappedElements(TArray<FControlRigComponentMappedElement> NewMappedElements);
 
 	/** Adds a series of mapped bones to the rig, should not be used before OnPreInitialize Event */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta = (UnsafeDuringActorConstruction = "true"))
-	void AddMappedComponents(TArray<FControlRigComponentMappedComponent> Components);
+	CONTROLRIG_API void AddMappedComponents(TArray<FControlRigComponentMappedComponent> Components);
 
 	/** Adds a series of mapped bones to the rig, should not be used before OnPreInitialize Event */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta = (DisplayName = "Add Mapped Skeletal Mesh Bone Array", UnsafeDuringActorConstruction = "true"))
-	void AddMappedSkeletalMesh(USkeletalMeshComponent* SkeletalMeshComponent, TArray<FControlRigComponentMappedBone> Bones, TArray<FControlRigComponentMappedCurve> Curves, const EControlRigComponentMapDirection InDirection = EControlRigComponentMapDirection::Output);
+	CONTROLRIG_API void AddMappedSkeletalMesh(USkeletalMeshComponent* SkeletalMeshComponent, TArray<FControlRigComponentMappedBone> Bones, TArray<FControlRigComponentMappedCurve> Curves, const EControlRigComponentMapDirection InDirection = EControlRigComponentMapDirection::Output);
 
 	/** Adds all matching bones to the rig, should not be used before OnPreInitialize Event */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta = (DisplayName = "Add Mapped Skeletal Mesh", UnsafeDuringActorConstruction = "true"))
-	void AddMappedCompleteSkeletalMesh(USkeletalMeshComponent* SkeletalMeshComponent, const EControlRigComponentMapDirection InDirection = EControlRigComponentMapDirection::Output);
+	CONTROLRIG_API void AddMappedCompleteSkeletalMesh(USkeletalMeshComponent* SkeletalMeshComponent, const EControlRigComponentMapDirection InDirection = EControlRigComponentMapDirection::Output);
 
 	/** Setup the initial transforms / ref pose of the bones based on a skeletal mesh */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta = (DisplayName = "Set Bone Initial Transforms From Skeletal Mesh"))
-	void SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	CONTROLRIG_API void SetBoneInitialTransformsFromSkeletalMesh(USkeletalMesh* InSkeletalMesh);
 
 	/** When checked the rig will only run if any of the mapped inputs has changed */
 	UPROPERTY(EditAnywhere, Category = "Lazy Evaluation")
@@ -347,7 +347,7 @@ public:
 	 * @return all of the names for a given element type (Bone, Control, etc)
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	TArray<FName> GetElementNames(ERigElementType ElementType = ERigElementType::Bone);
+	CONTROLRIG_API TArray<FName> GetElementNames(ERigElementType ElementType = ERigElementType::Bone);
 
 	/**
 	 * Returns true if an element given a type and name exists in the rig
@@ -357,7 +357,7 @@ public:
 	 * @return true if the element exists
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	bool DoesElementExist(FName Name, ERigElementType ElementType = ERigElementType::Bone);
+	CONTROLRIG_API bool DoesElementExist(FName Name, ERigElementType ElementType = ERigElementType::Bone);
 
 	/** 
 	 * Returns the transform of the bone in the requested space 
@@ -367,7 +367,7 @@ public:
 	 * @return the transform of the bone in the requested space
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FTransform GetBoneTransform(FName BoneName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API FTransform GetBoneTransform(FName BoneName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	/** 
 	 * Returns the initial transform of the bone in the requested space 
@@ -377,7 +377,7 @@ public:
 	 * @return the initial transform of the bone in the requested space
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FTransform GetInitialBoneTransform(FName BoneName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API FTransform GetInitialBoneTransform(FName BoneName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	/** 
 	 * Sets the transform of the bone in the requested space 
@@ -387,7 +387,7 @@ public:
 	 * @param bPropagateToChildren If true the child bones will be moved together with the affected bone
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetBoneTransform(FName BoneName, FTransform Transform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace, float Weight = 1.f, bool bPropagateToChildren = true);
+	CONTROLRIG_API void SetBoneTransform(FName BoneName, FTransform Transform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace, float Weight = 1.f, bool bPropagateToChildren = true);
 
 	/** 
 	 * Sets the initial transform of the bone in the requested space 
@@ -397,7 +397,7 @@ public:
 	 * @param bPropagateToChildren If true the child bones will be moved together with the affected bone
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetInitialBoneTransform(FName BoneName, FTransform InitialTransform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace, bool bPropagateToChildren = false);
+	CONTROLRIG_API void SetInitialBoneTransform(FName BoneName, FTransform InitialTransform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace, bool bPropagateToChildren = false);
 
 	/** 
 	 * Returns the value of a bool control 
@@ -406,7 +406,7 @@ public:
 	 * @return The bool value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	bool GetControlBool(FName ControlName);
+	CONTROLRIG_API bool GetControlBool(FName ControlName);
 
 	/** 
 	 * Returns the value of a float control 
@@ -415,7 +415,7 @@ public:
 	 * @return The float value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	float GetControlFloat(FName ControlName);
+	CONTROLRIG_API float GetControlFloat(FName ControlName);
 
 	/** 
 	 * Returns the value of an integer control 
@@ -424,7 +424,7 @@ public:
 	 * @return The int32 value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	int32 GetControlInt(FName ControlName);
+	CONTROLRIG_API int32 GetControlInt(FName ControlName);
 
 	/** 
 	 * Returns the value of a Vector3D control 
@@ -433,7 +433,7 @@ public:
 	 * @return The Vector3D value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FVector2D GetControlVector2D(FName ControlName);
+	CONTROLRIG_API FVector2D GetControlVector2D(FName ControlName);
 
 	/** 
 	 * Returns the value of a position control 
@@ -443,7 +443,7 @@ public:
 	 * @return The position value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FVector GetControlPosition(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
+	CONTROLRIG_API FVector GetControlPosition(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
 
 	/** 
 	 * Returns the value of a rotator control 
@@ -453,7 +453,7 @@ public:
 	 * @return The rotator value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FRotator GetControlRotator(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
+	CONTROLRIG_API FRotator GetControlRotator(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
 
 	/** 
 	 * Returns the value of a scale control 
@@ -463,7 +463,7 @@ public:
 	 * @return The scale value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FVector GetControlScale(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
+	CONTROLRIG_API FVector GetControlScale(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
 
 	/** 
 	 * Returns the value of a transform control 
@@ -473,7 +473,7 @@ public:
 	 * @return The transform value of the control
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FTransform GetControlTransform(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API FTransform GetControlTransform(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	/** 
 	 * Sets the value of a bool control 
@@ -481,7 +481,7 @@ public:
 	 * @param Value The new value for the control
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlBool(FName ControlName, bool Value);
+	CONTROLRIG_API void SetControlBool(FName ControlName, bool Value);
 
 	/** 
 	 * Sets the value of a float control 
@@ -489,7 +489,7 @@ public:
 	 * @param Value The new value for the control
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlFloat(FName ControlName, float Value);
+	CONTROLRIG_API void SetControlFloat(FName ControlName, float Value);
 
 	/** 
 	 * Sets the value of an integer control 
@@ -497,7 +497,7 @@ public:
 	 * @param Value The new value for the control
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlInt(FName ControlName, int32 Value);
+	CONTROLRIG_API void SetControlInt(FName ControlName, int32 Value);
 
 	/** 
 	 * Sets the value of a vector2D control 
@@ -505,7 +505,7 @@ public:
 	 * @param Value The new value for the control
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlVector2D(FName ControlName, FVector2D Value);
+	CONTROLRIG_API void SetControlVector2D(FName ControlName, FVector2D Value);
 
 	/** 
 	 * Sets the value of a position control 
@@ -514,7 +514,7 @@ public:
 	 * @param Space The space to set the value in
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlPosition(FName ControlName, FVector Value, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
+	CONTROLRIG_API void SetControlPosition(FName ControlName, FVector Value, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
 
 	/** 
 	 * Sets the value of a rotator control 
@@ -523,7 +523,7 @@ public:
 	 * @param Space The space to set the value in
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlRotator(FName ControlName, FRotator Value, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
+	CONTROLRIG_API void SetControlRotator(FName ControlName, FRotator Value, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
 
 	/** 
 	 * Sets the value of a scale control 
@@ -532,7 +532,7 @@ public:
 	 * @param Space The space to set the value in
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlScale(FName ControlName, FVector Value, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
+	CONTROLRIG_API void SetControlScale(FName ControlName, FVector Value, EControlRigComponentSpace Space = EControlRigComponentSpace::LocalSpace);
 
 	/** 
 	 * Sets the value of a transform control 
@@ -541,7 +541,7 @@ public:
 	 * @param Space The space to set the value in
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlTransform(FName ControlName, FTransform Value, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API void SetControlTransform(FName ControlName, FTransform Value, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 
 	/** 
@@ -552,7 +552,7 @@ public:
 	 * @return The offset transform of a control 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	FTransform GetControlOffset(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API FTransform GetControlOffset(FName ControlName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	/** 
 	 * Sets the offset transform of a control 
@@ -561,7 +561,7 @@ public:
 	 * @param Space The space to set the offset transform in
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlOffset(FName ControlName, FTransform OffsetTransform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API void SetControlOffset(FName ControlName, FTransform OffsetTransform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	/** 
 	 * Returns the transform of the space in the requested space 
@@ -571,7 +571,7 @@ public:
 	 * @return the transform of the space in the requested space
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FTransform GetSpaceTransform(FName SpaceName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API FTransform GetSpaceTransform(FName SpaceName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	/** 
 	 * Returns the initial transform of the space in the requested space 
@@ -581,7 +581,7 @@ public:
 	 * @return the initial transform of the space in the requested space
 	 */
 	UFUNCTION(BlueprintPure, Category = "ControlRig")
-	FTransform GetInitialSpaceTransform(FName SpaceName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API FTransform GetInitialSpaceTransform(FName SpaceName, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	/** 
 	 * Sets the transform of the space in the requested space 
@@ -589,19 +589,19 @@ public:
 	 * @param Space The space to set the transform in
 	 */
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetInitialSpaceTransform(FName SpaceName, FTransform InitialTransform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
+	CONTROLRIG_API void SetInitialSpaceTransform(FName SpaceName, FTransform InitialTransform, EControlRigComponentSpace Space = EControlRigComponentSpace::RigSpace);
 
 	DECLARE_EVENT_OneParam(UControlRigComponent, FControlRigComponentEvent, class UControlRigComponent*);
 	FControlRigComponentEvent& OnControlRigCreated() { return ControlRigCreatedEvent; }
 	public:
 		
-	void SetControlRig(UControlRig* ControlRig);
+	CONTROLRIG_API void SetControlRig(UControlRig* ControlRig);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+	CONTROLRIG_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
 
 	UFUNCTION(BlueprintCallable, Category = "ControlRig")
-	void SetObjectBinding(UObject* InObjectToBind);
+	CONTROLRIG_API void SetObjectBinding(UObject* InObjectToBind);
 
 private:
 
@@ -635,36 +635,36 @@ private:
 		}
 	};
 
-	UControlRig* SetupControlRigIfRequired();
-	void ValidateMappingData();
-	void TransferInputs();
-	void TransferOutputs();
-	static FName GetComponentNameWithinActor(UActorComponent* InComponent);
+	CONTROLRIG_API UControlRig* SetupControlRigIfRequired();
+	CONTROLRIG_API void ValidateMappingData();
+	CONTROLRIG_API void TransferInputs();
+	CONTROLRIG_API void TransferOutputs();
+	static CONTROLRIG_API FName GetComponentNameWithinActor(UActorComponent* InComponent);
 
-	void HandleControlRigInitializedEvent(URigVMHost* InControlRig, const FName& InEventName);
-	void HandleControlRigPreConstructionEvent(UControlRig* InControlRig, const FName& InEventName);
-	void HandleControlRigPostConstructionEvent(UControlRig* InControlRig, const FName& InEventName);
-	void HandleControlRigPreForwardsSolveEvent(UControlRig* InControlRig, const FName& InEventName);
-	void HandleControlRigPostForwardsSolveEvent(UControlRig* InControlRig, const FName& InEventName);
-	void HandleControlRigExecutedEvent(URigVMHost* InControlRig, const FName& InEventName);
+	CONTROLRIG_API void HandleControlRigInitializedEvent(URigVMHost* InControlRig, const FName& InEventName);
+	CONTROLRIG_API void HandleControlRigPreConstructionEvent(UControlRig* InControlRig, const FName& InEventName);
+	CONTROLRIG_API void HandleControlRigPostConstructionEvent(UControlRig* InControlRig, const FName& InEventName);
+	CONTROLRIG_API void HandleControlRigPreForwardsSolveEvent(UControlRig* InControlRig, const FName& InEventName);
+	CONTROLRIG_API void HandleControlRigPostForwardsSolveEvent(UControlRig* InControlRig, const FName& InEventName);
+	CONTROLRIG_API void HandleControlRigExecutedEvent(URigVMHost* InControlRig, const FName& InEventName);
 
-	void ConvertTransformToRigSpace(FTransform& InOutTransform, EControlRigComponentSpace FromSpace);
-	void ConvertTransformFromRigSpace(FTransform& InOutTransform, EControlRigComponentSpace ToSpace);
+	CONTROLRIG_API void ConvertTransformToRigSpace(FTransform& InOutTransform, EControlRigComponentSpace FromSpace);
+	CONTROLRIG_API void ConvertTransformFromRigSpace(FTransform& InOutTransform, EControlRigComponentSpace ToSpace);
 
-	bool EnsureCalledOutsideOfBracket(const TCHAR* InCallingFunctionName = nullptr);
-	void ReportError(const FString& InMessage);
+	CONTROLRIG_API bool EnsureCalledOutsideOfBracket(const TCHAR* InCallingFunctionName = nullptr);
+	CONTROLRIG_API void ReportError(const FString& InMessage);
 
 public:
 	
-	static bool HasTickDependency(const UObject* InDependent, const UObject* InDependency, FString* OutErrorMessage = nullptr);
-	static bool AllowsTickDependency(const UObject* InDependent, const UObject* InDependency, FString* OutErrorMessage = nullptr);
+	static CONTROLRIG_API bool HasTickDependency(const UObject* InDependent, const UObject* InDependency, FString* OutErrorMessage = nullptr);
+	static CONTROLRIG_API bool AllowsTickDependency(const UObject* InDependent, const UObject* InDependency, FString* OutErrorMessage = nullptr);
 
 private:
 	
-	static bool HasTickDependency_Impl(const UObject* InDependent, const UObject* InDependency, TSet<const UObject*>& InOutVisited, FString* OutErrorMessage);
+	static CONTROLRIG_API bool HasTickDependency_Impl(const UObject* InDependent, const UObject* InDependency, TSet<const UObject*>& InOutVisited, FString* OutErrorMessage);
 
 #if WITH_EDITOR
-	static TMap<FString, TSharedPtr<SNotificationItem>> EditorNotifications;
+	static CONTROLRIG_API TMap<FString, TSharedPtr<SNotificationItem>> EditorNotifications;
 	TSet<FString> TickDependencyErrorMessages;
 #endif
 
@@ -690,23 +690,23 @@ private:
 	friend class FControlRigSceneProxy;
 };
 
-class CONTROLRIG_API FControlRigSceneProxy : public FPrimitiveSceneProxy
+class FControlRigSceneProxy : public FPrimitiveSceneProxy
 {
 public:
 
-	SIZE_T GetTypeHash() const override;
-	FControlRigSceneProxy(const UControlRigComponent* InComponent);
+	CONTROLRIG_API SIZE_T GetTypeHash() const override;
+	CONTROLRIG_API FControlRigSceneProxy(const UControlRigComponent* InComponent);
 
-	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	CONTROLRIG_API virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 
 	/**
 	*  Returns a struct that describes to the renderer when to draw this proxy.
 	*	@param		Scene view to use to determine our relevence.
 	*  @return		View relevance struct
 	*/
-	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
-	virtual uint32 GetMemoryFootprint(void) const override;
-	uint32 GetAllocatedSize(void) const;
+	CONTROLRIG_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+	CONTROLRIG_API virtual uint32 GetMemoryFootprint(void) const override;
+	CONTROLRIG_API uint32 GetAllocatedSize(void) const;
 
 private:
 

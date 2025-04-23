@@ -18,6 +18,8 @@
 
 #include "Metasound.generated.h"
 
+#define UE_API METASOUNDENGINE_API
+
 
 // Forward Declarations
 #if WITH_EDITOR
@@ -30,8 +32,8 @@ namespace Metasound::Engine
 } // namespace Metasound::Engine
 
 
-UCLASS(Abstract)
-class METASOUNDENGINE_API UMetasoundEditorGraphBase : public UEdGraph
+UCLASS(MinimalAPI, Abstract)
+class UMetasoundEditorGraphBase : public UEdGraph
 {
 	GENERATED_BODY()
 
@@ -39,7 +41,7 @@ public:
 	virtual bool IsEditorOnly() const override { return true; }
 	virtual bool NeedsLoadForEditorGame() const override { return false; }
 
-	virtual void RegisterGraphWithFrontend() PURE_VIRTUAL(UMetasoundEditorGraphBase::RegisterGraphWithFrontend(), )
+	UE_API virtual void RegisterGraphWithFrontend() PURE_VIRTUAL(UMetasoundEditorGraphBase::RegisterGraphWithFrontend(), )
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.5, "ModifyContext is to be replaced by builder API delegates providing context when items changed and it will be up to the caller to track modification deltas.")
@@ -57,10 +59,10 @@ public:
 	UE_DEPRECATED(5.5, "Editor Graph is now transient, so versioning flag moved to AssetBase.")
 	virtual void SetVersionedOnLoad() {  }
 
-	virtual void MigrateEditorDocumentData(FMetaSoundFrontendDocumentBuilder & OutBuilder) PURE_VIRTUAL(UMetasoundEditorGraphBase::MigrateEditorDocumentData(), )
+	UE_API virtual void MigrateEditorDocumentData(FMetaSoundFrontendDocumentBuilder & OutBuilder) PURE_VIRTUAL(UMetasoundEditorGraphBase::MigrateEditorDocumentData(), )
 #endif // WITH_EDITORONLY_DATA
 
-	int32 GetHighestMessageSeverity() const;
+	UE_API int32 GetHighestMessageSeverity() const;
 };
 
 
@@ -68,8 +70,8 @@ public:
  * This asset type is used for Metasound assets that can only be used as nodes in other Metasound graphs.
  * Because of this, they contain no required inputs or outputs.
  */
-UCLASS(hidecategories = object, BlueprintType, meta = (DisplayName = "MetaSound Patch"))
-class METASOUNDENGINE_API UMetaSoundPatch : public UObject, public FMetasoundAssetBase, public IMetaSoundDocumentInterface
+UCLASS(MinimalAPI, hidecategories = object, BlueprintType, meta = (DisplayName = "MetaSound Patch"))
+class UMetaSoundPatch : public UObject, public FMetasoundAssetBase, public IMetaSoundDocumentInterface
 {
 	GENERATED_BODY()
 
@@ -98,7 +100,7 @@ protected:
 #endif // WITH_EDITORONLY_DATA
 
 public:
-	UMetaSoundPatch(const FObjectInitializer& ObjectInitializer);
+	UE_API UMetaSoundPatch(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Property is now serialized directly as asset tag"))
@@ -127,14 +129,14 @@ public:
 	}
 
 	// Name to display in editors
-	virtual FText GetDisplayName() const override;
+	UE_API virtual FText GetDisplayName() const override;
 
 	// Returns the graph associated with this Metasound. Graph is required to be referenced on
 	// Metasound UObject for editor serialization purposes.
 	// @return Editor graph associated with UMetaSoundSource.
-	virtual UEdGraph* GetGraph() const override;
-	virtual UEdGraph& GetGraphChecked() const override;
-	virtual void MigrateEditorGraph(FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
+	UE_API virtual UEdGraph* GetGraph() const override;
+	UE_API virtual UEdGraph& GetGraphChecked() const override;
+	UE_API virtual void MigrateEditorGraph(FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 
 	// Sets the graph associated with this Metasound. Graph is required to be referenced on
 	// Metasound UObject for editor serialization purposes.
@@ -145,25 +147,25 @@ public:
 	}
 #endif // #if WITH_EDITORONLY_DATA
 
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
-	virtual FTopLevelAssetPath GetAssetPathChecked() const override;
-	virtual const UClass& GetBaseMetaSoundUClass() const final override;
-	virtual const UClass& GetBuilderUClass() const final override;
-	virtual const FMetasoundFrontendDocument& GetConstDocument() const override;
+	UE_API virtual FTopLevelAssetPath GetAssetPathChecked() const override;
+	UE_API virtual const UClass& GetBaseMetaSoundUClass() const final override;
+	UE_API virtual const UClass& GetBuilderUClass() const final override;
+	UE_API virtual const FMetasoundFrontendDocument& GetConstDocument() const override;
 
 #if WITH_EDITOR
-	virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
-	virtual void PostEditUndo() override;
-	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 
 #endif // WITH_EDITOR
 
-	virtual void BeginDestroy() override;
-	virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
-	virtual void Serialize(FArchive& InArchive) override;
-	virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
+	UE_API virtual void Serialize(FArchive& InArchive) override;
+	UE_API virtual void PostLoad() override;
 
 	virtual bool ConformObjectToDocument() override { return false; }
 
@@ -171,9 +173,9 @@ public:
 	{
 		return ReferencedAssetClassKeys;
 	}
-	virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() override;
-	virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const override;
-	virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) override;
+	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() override;
+	UE_API virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const override;
+	UE_API virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) override;
 
 	UObject* GetOwningAsset() override
 	{
@@ -185,18 +187,18 @@ public:
 		return this;
 	}
 
-	virtual bool IsActivelyBuilding() const override;
+	UE_API virtual bool IsActivelyBuilding() const override;
 
 protected:
 #if WITH_EDITOR
-	virtual void SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs) override;
+	UE_API virtual void SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundAssetManager::FAssetRef>&& InAssetRefs) override;
 #endif // #if WITH_EDITOR
 
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
 		"is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
 		"editor performance regressions.")
-	Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() override;
-	Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const override;
+	UE_API Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() override;
+	UE_API Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const override;
 
 private:
 	virtual FMetasoundFrontendDocument& GetDocument() override
@@ -204,8 +206,10 @@ private:
 		return RootMetaSoundDocument;
 	}
 
-	virtual void OnBeginActiveBuilder() override;
-	virtual void OnFinishActiveBuilder() override;
+	UE_API virtual void OnBeginActiveBuilder() override;
+	UE_API virtual void OnFinishActiveBuilder() override;
 
 	bool bIsBuilderActive = false;
 };
+
+#undef UE_API

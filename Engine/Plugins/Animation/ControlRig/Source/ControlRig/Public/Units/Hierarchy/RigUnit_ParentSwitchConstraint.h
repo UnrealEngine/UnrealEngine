@@ -5,13 +5,15 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_ParentSwitchConstraint.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * The Parent Switch Constraint is used to have an item follow one of multiple parents,
  * and allowing to switch between the parent in question.
  */
 USTRUCT(meta=(DisplayName="Parent Switch Constraint", Category="Hierarchy", DocumentationPolicy="Strict", Keywords = "SpaceSwitch", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_ParentSwitchConstraint : public FRigUnitMutable
+struct FRigUnit_ParentSwitchConstraint : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -25,7 +27,7 @@ struct CONTROLRIG_API FRigUnit_ParentSwitchConstraint : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The subject to constrain
@@ -82,7 +84,7 @@ struct CONTROLRIG_API FRigUnit_ParentSwitchConstraint : public FRigUnitMutable
 	FTransform RelativeOffset;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -90,7 +92,7 @@ struct CONTROLRIG_API FRigUnit_ParentSwitchConstraint : public FRigUnitMutable
  * and allowing to switch between the parent in question.
  */
 USTRUCT(meta=(DisplayName="Parent Switch Constraint", Category="Constraints", DocumentationPolicy="Strict", Keywords = "SpaceSwitch", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_ParentSwitchConstraintArray : public FRigUnitMutable
+struct FRigUnit_ParentSwitchConstraintArray : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -104,7 +106,7 @@ struct CONTROLRIG_API FRigUnit_ParentSwitchConstraintArray : public FRigUnitMuta
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The subject to constrain
@@ -161,5 +163,7 @@ struct CONTROLRIG_API FRigUnit_ParentSwitchConstraintArray : public FRigUnitMuta
 	FTransform RelativeOffset;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

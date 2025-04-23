@@ -9,6 +9,8 @@
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMBlueprintGeneratedClass.generated.h"
 
+#define UE_API RIGVM_API
+
 USTRUCT()
 struct FRigVMGraphFunctionHeaderArray
 {
@@ -18,23 +20,23 @@ struct FRigVMGraphFunctionHeaderArray
 	TArray<FRigVMGraphFunctionHeader> Headers;
 };
 
-UCLASS()
-class RIGVM_API URigVMBlueprintGeneratedClass : public UBlueprintGeneratedClass, public IRigVMGraphFunctionHost
+UCLASS(MinimalAPI)
+class URigVMBlueprintGeneratedClass : public UBlueprintGeneratedClass, public IRigVMGraphFunctionHost
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	// UClass interface
-	virtual uint8* GetPersistentUberGraphFrame(UObject* Obj, UFunction* FuncToCheck) const override;
-	virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
+	UE_API virtual uint8* GetPersistentUberGraphFrame(UObject* Obj, UFunction* FuncToCheck) const override;
+	UE_API virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
 
 	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostLoad() override;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 
 	// IRigVMGraphFunctionHost interface
 	virtual const FRigVMGraphFunctionStore* GetRigVMGraphFunctionStore() const override { return &GraphFunctionStore; }
@@ -43,3 +45,5 @@ public:
 	UPROPERTY()
 	FRigVMGraphFunctionStore GraphFunctionStore;
 };
+
+#undef UE_API

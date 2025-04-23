@@ -4,10 +4,12 @@
 
 #include "Containers/ContainersFwd.h" // IWYU pragma: keep
 
+#define UE_API FRACTUREENGINE_API
+
 class FGeometryCollection;
 struct FManagedArrayCollection;
 
-class FRACTUREENGINE_API FFractureEngineMaterials
+class FFractureEngineMaterials
 {
 public:
 
@@ -18,9 +20,9 @@ public:
 		AllFaces
 	};
 
-	static void SetMaterial(FManagedArrayCollection& InCollection, const TArray<int32>& InBoneSelection, ETargetFaces TargetFaces, int32 MaterialID);
+	static UE_API void SetMaterial(FManagedArrayCollection& InCollection, const TArray<int32>& InBoneSelection, ETargetFaces TargetFaces, int32 MaterialID);
 
-	static void SetMaterialOnGeometryAfter(FManagedArrayCollection& InCollection, int32 FirstGeometryIndex, ETargetFaces TargetFaces, int32 MaterialID);
+	static UE_API void SetMaterialOnGeometryAfter(FManagedArrayCollection& InCollection, int32 FirstGeometryIndex, ETargetFaces TargetFaces, int32 MaterialID);
 
 	static void SetMaterialOnAllGeometry(FManagedArrayCollection& InCollection, ETargetFaces TargetFaces, int32 MaterialID)
 	{
@@ -28,3 +30,5 @@ public:
 	}
 
 };
+
+#undef UE_API

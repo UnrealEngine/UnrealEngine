@@ -5,6 +5,8 @@
 #include "PackedNormal.h"
 #include "GeometryCacheMeshData.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 /** Stores per-batch data used for rendering */
 USTRUCT()
 struct FGeometryCacheMeshBatchInfo
@@ -92,7 +94,7 @@ struct FGeometryCacheVertexInfo
 
 /** Stores per Track/Mesh data used for rendering*/
 USTRUCT()
-struct GEOMETRYCACHE_API FGeometryCacheMeshData
+struct FGeometryCacheMeshData
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -173,8 +175,10 @@ struct GEOMETRYCACHE_API FGeometryCacheMeshData
 	}
 
 	/** Return a hash of the content of the GeometryCacheMeshData */
-	uint64 GetHash() const;
+	UE_API uint64 GetHash() const;
 
 private:
 	mutable uint64 Hash;
 };
+
+#undef UE_API

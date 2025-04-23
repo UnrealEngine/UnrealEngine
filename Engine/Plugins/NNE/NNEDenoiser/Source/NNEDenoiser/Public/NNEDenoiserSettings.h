@@ -8,6 +8,8 @@
 
 #include "NNEDenoiserSettings.generated.h"
 
+#define UE_API NNEDENOISER_API
+
 /** An enum to represent denoiser NNE runtime type */
 UENUM()
 enum EDenoiserRuntimeType : uint8
@@ -18,15 +20,15 @@ enum EDenoiserRuntimeType : uint8
 };
 
 /** Settings to select a NNE Denoiser and its runtime */
-UCLASS(Config = Engine, meta = (DisplayName = "NNE Denoiser"))
-class NNEDENOISER_API UNNEDenoiserSettings : public UDeveloperSettingsBackedByCVars
+UCLASS(MinimalAPI, Config = Engine, meta = (DisplayName = "NNE Denoiser"))
+class UNNEDenoiserSettings : public UDeveloperSettingsBackedByCVars
 {
 	GENERATED_BODY()
 
 public:
-	UNNEDenoiserSettings();
+	UE_API UNNEDenoiserSettings();
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 	/** Denoiser asset data used to create a NNE Denoiser */
 	UPROPERTY(Config, EditAnywhere, Category = "NNE Denoiser", meta = (DisplayName = "Denoiser Asset", ToolTip = "Select the denoiser asset"))
@@ -48,3 +50,5 @@ private:
 	UPROPERTY(Config, EditAnywhere, Category = "NNE Denoiser", meta = (DisplayName = "Runtime Name Override", ToolTip = "(Optional) Specify the Runtime name", ConsoleVariable = "NNEDenoiser.Runtime.Name"))
 	FString RuntimeName;
 };
+
+#undef UE_API

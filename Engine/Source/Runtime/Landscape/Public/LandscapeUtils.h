@@ -107,7 +107,7 @@ public:
 		ERHIAccess Access = ERHIAccess::None;
 	};
 
-	LANDSCAPE_API FRDGBuilderRecorder() = default;
+	FRDGBuilderRecorder() = default;
 	LANDSCAPE_API ~FRDGBuilderRecorder();
 
 	enum class EState

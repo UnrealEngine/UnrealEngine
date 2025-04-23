@@ -11,20 +11,20 @@
 #include "OptimusValueContainerStruct.generated.h"
 
 USTRUCT()
-struct OPTIMUSCORE_API FOptimusValueContainerStruct
+struct FOptimusValueContainerStruct
 {
 	GENERATED_BODY()
 
-	static const TCHAR* ValuePropertyName;
+	static OPTIMUSCORE_API const TCHAR* ValuePropertyName;
 	
 	UPROPERTY(EditAnywhere, Category="Value", meta=(FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag Value;
 
-	bool IsInitialized() const;
-	void SetType(FOptimusDataTypeRef InDataType);
-	void SetValue(FOptimusDataTypeRef InDataType, TArrayView<const uint8> InValue);
-	FShaderValueContainer GetShaderValue(FOptimusDataTypeRef InDataType) const;
-	FString GetValueAsString() const;
+	OPTIMUSCORE_API bool IsInitialized() const;
+	OPTIMUSCORE_API void SetType(FOptimusDataTypeRef InDataType);
+	OPTIMUSCORE_API void SetValue(FOptimusDataTypeRef InDataType, TArrayView<const uint8> InValue);
+	OPTIMUSCORE_API FShaderValueContainer GetShaderValue(FOptimusDataTypeRef InDataType) const;
+	OPTIMUSCORE_API FString GetValueAsString() const;
 	
 private:
 	const FProperty* GetValueProperty() const;

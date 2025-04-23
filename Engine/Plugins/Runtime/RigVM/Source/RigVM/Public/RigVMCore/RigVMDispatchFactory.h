@@ -28,7 +28,7 @@ class URigVMPin;
 /**
  * A context used for inquiring from dispatch factories
  */
-struct RIGVM_API FRigVMDispatchContext
+struct FRigVMDispatchContext
 {
 	FRigVMDispatchContext()
 		: Instance()
@@ -173,7 +173,7 @@ public:
 	RIGVM_API FRigVMFunctionPtr GetOrCreateDispatchFunction(const FRigVMTemplateTypeMap& InTypes) const;
 
 	// builds and returns the template
-	RIGVM_API const FRigVMTemplate* GetTemplate() const
+	const FRigVMTemplate* GetTemplate() const
 	{
 		return GetTemplate_RWLock();
 	}
@@ -261,8 +261,8 @@ protected:
 
 	RIGVM_API virtual const TArray<FName>& GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext) const;
 
-	RIGVM_API static const inline TCHAR* DispatchPrefix = TEXT("DISPATCH_");
-	RIGVM_API static const inline TCHAR* TrueString = TEXT("True");
+	static const inline TCHAR* DispatchPrefix = TEXT("DISPATCH_");
+	static const inline TCHAR* TrueString = TEXT("True");
 
 	const TArray<FName>* UpdateArgumentNameCache(int32 InNumberOperands) const;
 	const TArray<FName>* UpdateArgumentNameCache_NoLock(int32 InNumberOperands) const;

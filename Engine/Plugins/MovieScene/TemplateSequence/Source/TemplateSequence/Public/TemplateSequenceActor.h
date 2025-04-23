@@ -7,6 +7,8 @@
 #include "MovieSceneSequencePlaybackSettings.h"
 #include "TemplateSequenceActor.generated.h"
 
+#define UE_API TEMPLATESEQUENCE_API
+
 class UTemplateSequencePlayer;
 namespace EEndPlayReason { enum Type : int; }
 
@@ -40,8 +42,8 @@ struct FTemplateSequenceBindingOverrideData
 /**
  * Actor responsible for controlling a specific template sequence in the world.
  */
-UCLASS(hideCategories = (Rendering, Physics, LOD, Activation, Input))
-class TEMPLATESEQUENCE_API ATemplateSequenceActor
+UCLASS(MinimalAPI, hideCategories = (Rendering, Physics, LOD, Activation, Input))
+class ATemplateSequenceActor
 	: public AActor
 	, public IMovieScenePlaybackClient
 {
@@ -49,7 +51,7 @@ public:
 
 	GENERATED_BODY()
 
-	ATemplateSequenceActor(const FObjectInitializer& ObjectInitializer);
+	UE_API ATemplateSequenceActor(const FObjectInitializer& ObjectInitializer);
 
 public:
 
@@ -74,7 +76,7 @@ public:
 	 * @return the template sequence, or nullptr if it is not assigned or cannot be loaded
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	UTemplateSequence* GetSequence() const;
+	UE_API UTemplateSequence* GetSequence() const;
 
 	/**
 	 * Get the template sequence being played by this actor.
@@ -82,54 +84,56 @@ public:
 	 * @return the template sequence, or nullptr if it is not assigned or cannot be loaded
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	UTemplateSequence* LoadSequence() const;
+	UE_API UTemplateSequence* LoadSequence() const;
 
 	/**
 	 * Set the template sequence being played by this actor.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player")
-	void SetSequence(UTemplateSequence* InSequence);
+	UE_API void SetSequence(UTemplateSequence* InSequence);
 
 	/**
 	 * Get the actor's sequence player, or nullptr if it not yet initialized.
 	 */
 	UFUNCTION(BlueprintGetter)
-	UTemplateSequencePlayer* GetSequencePlayer() const;
+	UE_API UTemplateSequencePlayer* GetSequencePlayer() const;
 
 	/**
 	 * Set the actor to play the template sequence onto, by setting up an override for the template
 	 * sequence's root object binding.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Player|Bindings")
-	void SetBinding(AActor* Actor, bool bOverridesDefault = true);
+	UE_API void SetBinding(AActor* Actor, bool bOverridesDefault = true);
 
 protected:
 
 	//~ Begin IMovieScenePlaybackClient interface
-	virtual bool RetrieveBindingOverrides(const FGuid& InBindingId, FMovieSceneSequenceID InSequenceID, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
-	virtual UObject* GetInstanceData() const override;
+	UE_API virtual bool RetrieveBindingOverrides(const FGuid& InBindingId, FMovieSceneSequenceID InSequenceID, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
+	UE_API virtual UObject* GetInstanceData() const override;
 	//~ End IMovieScenePlaybackClient interface
 
 	//~ Begin AActor interface
-	virtual void PostInitializeComponents() override;
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void PostInitializeComponents() override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	//~ End AActor interface
 
 	//~ Begin UObject interface
-	virtual void PostInitProperties() override;
-	virtual void PostLoad() override;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
 public:
 
-	void InitializePlayer();
+	UE_API void InitializePlayer();
 
 #if WITH_EDITOR
-	virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
+	UE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
 #endif
 
 private:
 
 	void OnSequenceLoaded(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
 };
+
+#undef UE_API

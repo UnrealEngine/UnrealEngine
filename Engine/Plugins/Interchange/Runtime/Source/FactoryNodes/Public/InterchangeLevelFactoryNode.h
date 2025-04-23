@@ -7,12 +7,14 @@
 
 #include "InterchangeLevelFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeLevelFactoryNode : public UInterchangeFactoryBaseNode
+#define UE_API INTERCHANGEFACTORYNODES_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeLevelFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 
-	UInterchangeLevelFactoryNode();
+	UE_API UInterchangeLevelFactoryNode();
 
 public:
 	static FStringView StaticAssetTypeName()
@@ -30,73 +32,73 @@ public:
 	}
 
 	/** Get the class this node want to create */
-	virtual class UClass* GetObjectClass() const override;
+	UE_API virtual class UClass* GetObjectClass() const override;
 
 	/**
 	 * This function allow to retrieve the number of track dependencies for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	int32 GetCustomActorFactoryNodeUidCount() const;
+	UE_API int32 GetCustomActorFactoryNodeUidCount() const;
 
 	/**
 	 * This function allow to retrieve all actor factory node unique id for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	void GetCustomActorFactoryNodeUids(TArray<FString>& OutActorFactoryNodeUids) const;
+	UE_API void GetCustomActorFactoryNodeUids(TArray<FString>& OutActorFactoryNodeUids) const;
 
 	/**
 	 * This function allow to retrieve one actor factory node unique id for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	void GetCustomActorFactoryNodeUid(const int32 Index, FString& OutActorFactoryNodeUid) const;
+	UE_API void GetCustomActorFactoryNodeUid(const int32 Index, FString& OutActorFactoryNodeUid) const;
 
 	/**
 	 * Add one actor factory node unique id to this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool AddCustomActorFactoryNodeUid(const FString& ActorFactoryNodeUid);
+	UE_API bool AddCustomActorFactoryNodeUid(const FString& ActorFactoryNodeUid);
 
 	/**
 	 * Remove one actor factory node unique id from this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool RemoveCustomActorFactoryNodeUid(const FString& ActorFactoryNodeUid);
+	UE_API bool RemoveCustomActorFactoryNodeUid(const FString& ActorFactoryNodeUid);
 
 	/**
 	 * Get the actor factory node unique id that hold the re-import data.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool GetCustomSceneImportAssetFactoryNodeUid(FString& AttributeValue) const;
+	UE_API bool GetCustomSceneImportAssetFactoryNodeUid(FString& AttributeValue) const;
 
 	/**
 	 * Set the actor factory node unique id that hold the re-import data.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool SetCustomSceneImportAssetFactoryNodeUid(const FString& AttributeValue);
+	UE_API bool SetCustomSceneImportAssetFactoryNodeUid(const FString& AttributeValue);
 
 	/**
 	 * Get actors bounding box.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool GetCustomShouldCreateLevel(bool& AttributeValue) const;
+	UE_API bool GetCustomShouldCreateLevel(bool& AttributeValue) const;
 
 	/**
 	 * Set actors bounding box.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool SetCustomShouldCreateLevel(const bool& AttributeValue);
+	UE_API bool SetCustomShouldCreateLevel(const bool& AttributeValue);
 
 	/**
 	 * If true, created world partition level.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool GetCustomCreateWorldPartitionLevel(bool& AttributeValue) const;
+	UE_API bool GetCustomCreateWorldPartitionLevel(bool& AttributeValue) const;
 
 	/**
 	 * If true, created world partition level.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelFactory")
-	bool SetCustomCreateWorldPartitionLevel(const bool& AttributeValue);
+	UE_API bool SetCustomCreateWorldPartitionLevel(const bool& AttributeValue);
 
 private:
 	
@@ -107,3 +109,5 @@ private:
 
 	UE::Interchange::TArrayAttributeHelper<FString> CustomActorFactoryNodeUids;
 };
+
+#undef UE_API

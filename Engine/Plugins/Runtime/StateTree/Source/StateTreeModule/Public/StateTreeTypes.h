@@ -217,7 +217,7 @@ inline bool operator!=(const EStateTreeTransitionPriority Lhs, const EStateTreeT
 
 /** Handle to a StateTree state */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeStateHandle
+struct FStateTreeStateHandle
 {
 	GENERATED_BODY()
 
@@ -226,11 +226,11 @@ struct STATETREEMODULE_API FStateTreeStateHandle
 	static constexpr uint16 FailedIndex = uint16(-3);		// Index value indicating a Failed state.
 	static constexpr uint16 StoppedIndex = uint16(-4);		// Index value indicating a Stopped state.
 	
-	static const FStateTreeStateHandle Invalid;
-	static const FStateTreeStateHandle Succeeded;
-	static const FStateTreeStateHandle Failed;
-	static const FStateTreeStateHandle Stopped;
-	static const FStateTreeStateHandle Root;
+	static STATETREEMODULE_API const FStateTreeStateHandle Invalid;
+	static STATETREEMODULE_API const FStateTreeStateHandle Succeeded;
+	static STATETREEMODULE_API const FStateTreeStateHandle Failed;
+	static STATETREEMODULE_API const FStateTreeStateHandle Stopped;
+	static STATETREEMODULE_API const FStateTreeStateHandle Root;
 
 	/** @return true if the given index can be represented by the type. */
 	static bool IsValidIndex(const int32 Index)
@@ -254,13 +254,13 @@ struct STATETREEMODULE_API FStateTreeStateHandle
 	bool IsValid() const { return Index != InvalidIndex; }
 	void Invalidate() { Index = InvalidIndex; }
 	bool IsCompletionState() const { return Index == SucceededIndex || Index == FailedIndex || Index == StoppedIndex; }
-	EStateTreeRunStatus ToCompletionStatus() const;
-	static FStateTreeStateHandle FromCompletionStatus(const EStateTreeRunStatus Status);
+	STATETREEMODULE_API EStateTreeRunStatus ToCompletionStatus() const;
+	static STATETREEMODULE_API FStateTreeStateHandle FromCompletionStatus(const EStateTreeRunStatus Status);
 
 	bool operator==(const FStateTreeStateHandle& RHS) const { return Index == RHS.Index; }
 	bool operator!=(const FStateTreeStateHandle& RHS) const { return Index != RHS.Index; }
 
-	FString Describe() const;
+	STATETREEMODULE_API FString Describe() const;
 
 	UPROPERTY()
 	uint16 Index = InvalidIndex;
@@ -334,11 +334,11 @@ namespace UE::StateTree
 
 /** Handle to a StateTree data */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeDataHandle
+struct FStateTreeDataHandle
 {
 	GENERATED_BODY()
 
-	static const FStateTreeDataHandle Invalid;
+	static STATETREEMODULE_API const FStateTreeDataHandle Invalid;
 	static constexpr uint16 InvalidIndex = MAX_uint16;
 
 	/** @return true if the given index can be represented by the type. */
@@ -442,7 +442,7 @@ struct STATETREEMODULE_API FStateTreeDataHandle
 		}
 	}
 
-	FString Describe() const;
+	STATETREEMODULE_API FString Describe() const;
 
 private:
 	UPROPERTY()
@@ -461,7 +461,7 @@ private:
  * The variance is symmetric (+-) around the specified duration.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeRandomTimeDuration
+struct FStateTreeRandomTimeDuration
 {
 	GENERATED_BODY()
 
@@ -540,7 +540,7 @@ enum class EStateTreeSelectionFallback : uint8
  *  Runtime representation of an event description.
  */
 USTRUCT()
-struct STATETREEMODULE_API FCompactEventDesc
+struct FCompactEventDesc
 {
 	GENERATED_BODY()
 
@@ -578,14 +578,14 @@ struct STATETREEMODULE_API FCompactEventDesc
 	}
 
 	/** Returns true provided event matches description. */
-	bool DoesEventMatchDesc(const FStateTreeEvent& Event) const;
+	STATETREEMODULE_API bool DoesEventMatchDesc(const FStateTreeEvent& Event) const;
 };
 
 /**
  *  Runtime representation of a StateTree transition.
  */
 USTRUCT()
-struct STATETREEMODULE_API FCompactStateTransition
+struct FCompactStateTransition
 {
 	GENERATED_BODY()
 
@@ -648,7 +648,7 @@ struct STATETREEMODULE_API FCompactStateTransition
  *  Runtime representation of a StateTree frame.
  */
 USTRUCT()
-struct STATETREEMODULE_API FCompactStateTreeFrame
+struct FCompactStateTreeFrame
 {
 	GENERATED_BODY()
 
@@ -669,7 +669,7 @@ struct STATETREEMODULE_API FCompactStateTreeFrame
  *  Runtime representation of a StateTree state.
  */
 USTRUCT()
-struct STATETREEMODULE_API FCompactStateTreeState
+struct FCompactStateTreeState
 {
 	GENERATED_BODY()
 	
@@ -920,7 +920,7 @@ struct STATETREEMODULE_API FCompactStateTreeState
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FCompactStateTreeParameters
+struct FCompactStateTreeParameters
 {
 	GENERATED_BODY()
 
@@ -957,7 +957,7 @@ enum class EStateTreePropertyUsage : uint8
  * Pair of state guid and its associated state handle created at compilation.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeStateIdToHandle
+struct FStateTreeStateIdToHandle
 {
 	GENERATED_BODY()
 
@@ -979,7 +979,7 @@ struct STATETREEMODULE_API FStateTreeStateIdToHandle
  * Pair of node id and its associated node index created at compilation.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeNodeIdToIndex
+struct FStateTreeNodeIdToIndex
 {
 	GENERATED_BODY()
 
@@ -1001,7 +1001,7 @@ struct STATETREEMODULE_API FStateTreeNodeIdToIndex
  * Pair of transition id and its associated compact transition index created at compilation.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeTransitionIdToIndex
+struct FStateTreeTransitionIdToIndex
 {
 	GENERATED_BODY()
 
@@ -1044,7 +1044,7 @@ struct STATETREEMODULE_API FStateTreeTransitionIdToIndex
  *	}
  */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeStructRef
+struct FStateTreeStructRef
 {
 	GENERATED_BODY()
 
@@ -1105,7 +1105,7 @@ protected:
  * Helper struct to facilitate transition to FPropertyBindingDataView in the StateTree module.
  * @see FPropertyBindingDataView
  */
-struct STATETREEMODULE_API FStateTreeDataView : public FPropertyBindingDataView
+struct FStateTreeDataView : public FPropertyBindingDataView
 {
 	using FPropertyBindingDataView::FPropertyBindingDataView;
 };
@@ -1114,7 +1114,7 @@ struct STATETREEMODULE_API FStateTreeDataView : public FPropertyBindingDataView
  * Link to another state in StateTree
  */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeStateLink
+struct FStateTreeStateLink
 {
 	GENERATED_BODY()
 
@@ -1129,10 +1129,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeStateLink(FStateTreeStateLink&& Other) = default;
 	FStateTreeStateLink& operator=(FStateTreeStateLink const& Other) = default;
 	FStateTreeStateLink& operator=(FStateTreeStateLink&& Other) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+STATETREEMODULE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	bool Serialize(FStructuredArchive::FSlot Slot);
-	void PostSerialize(const FArchive& Ar);
+	STATETREEMODULE_API void PostSerialize(const FArchive& Ar);
 
 #if WITH_EDITORONLY_DATA
 	/** Name of the state at the time of linking, used for error reporting. */

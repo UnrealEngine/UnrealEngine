@@ -71,7 +71,7 @@ private:
 	}
 
 	/** @Note the function is not thread-safe and meant to be only called internally on game thread (see FMassRequirementAccessDetector::Initialize) */
-	MASSENTITY_API void AddDetectors(const FStructTracker& StructTracker);
+	void AddDetectors(const FStructTracker& StructTracker);
 
 	TMap<const UStruct*, TSharedRef<FRWAccessDetector>> Detectors;
 };

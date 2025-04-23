@@ -6,6 +6,8 @@
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeTaskBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 struct FStateTreeReadOnlyExecutionContext;
 
@@ -14,7 +16,7 @@ struct FStateTreeReadOnlyExecutionContext;
  * Tasks are logic executed in an active state.
  */
 USTRUCT(meta = (Hidden))
-struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
+struct FStateTreeTaskBase : public FStateTreeNodeBase
 {
 	GENERATED_BODY()
 
@@ -100,10 +102,10 @@ struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
 #endif
 
 #if WITH_GAMEPLAY_DEBUGGER
-	virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
+	UE_API virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
 
 	UE_DEPRECATED(5.6, "Use the version with the FStateTreeReadOnlyExecutionContext.")
-	virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const final;
+	UE_API virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const final;
 #endif
 
 	/**
@@ -159,8 +161,9 @@ struct STATETREEMODULE_API FStateTreeTaskBase : public FStateTreeNodeBase
  * This allows schemas to safely include all conditions child of this struct. 
  */
 USTRUCT(meta = (Hidden))
-struct STATETREEMODULE_API FStateTreeTaskCommonBase : public FStateTreeTaskBase
+struct FStateTreeTaskCommonBase : public FStateTreeTaskBase
 {
 	GENERATED_BODY()
 };
 
+#undef UE_API

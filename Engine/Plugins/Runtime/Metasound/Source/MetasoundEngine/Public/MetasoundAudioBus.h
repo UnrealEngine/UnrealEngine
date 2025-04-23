@@ -7,13 +7,15 @@
 #include "IAudioProxyInitializer.h"
 #include "Sound/AudioBus.h"
 
+#define UE_API METASOUNDENGINE_API
+
 namespace Metasound
 {
 	// Forward declare ReadRef
 	class FAudioBus;
 
 	// Metasound data type that holds onto a weak ptr. Mostly used as a placeholder until we have a proper proxy type.
-	class METASOUNDENGINE_API FAudioBusAsset
+	class FAudioBusAsset
 	{
 		FAudioBusProxyPtr AudioBusProxy;
 		
@@ -23,7 +25,7 @@ namespace Metasound
 		FAudioBusAsset(const FAudioBusAsset&) = default;
 		FAudioBusAsset& operator=(const FAudioBusAsset& Other) = default;
 
-		FAudioBusAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
+		UE_API FAudioBusAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
 
 		const FAudioBusProxyPtr& GetAudioBusProxy() const
 		{
@@ -47,3 +49,5 @@ namespace Metasound
 	METASOUNDENGINE_API int32 AudioBusWriterNodeInitialNumBlocks(int32 BlockSizeFrames, int32 AudioMixerOutputFrames);
 }
  
+
+#undef UE_API

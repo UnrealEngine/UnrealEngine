@@ -26,12 +26,12 @@ namespace UE::Interchange::Private
 		FTransform	LocalTransform; // local transform
 	};
 	
-	struct INTERCHANGEIMPORT_API FSkeletonHelper
+	struct FSkeletonHelper
 	{
 	public:
-		static bool IsValidSocket(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeSceneNode* Node);
+		static INTERCHANGEIMPORT_API bool IsValidSocket(const UInterchangeBaseNodeContainer* NodeContainer, const UInterchangeSceneNode* Node);
 
-		static bool ProcessImportMeshSkeleton(TObjectPtr<UInterchangeResultsContainer> Results
+		static INTERCHANGEIMPORT_API bool ProcessImportMeshSkeleton(TObjectPtr<UInterchangeResultsContainer> Results
 			, const USkeleton* SkeletonAsset
 			, FReferenceSkeleton& RefSkeleton
 			, const UInterchangeBaseNodeContainer* NodeContainer
@@ -41,17 +41,17 @@ namespace UE::Interchange::Private
 			, bool& bOutDiffPose
 			, bool bImportSockets);
 
-		static bool IsCompatibleSkeleton(const USkeleton* Skeleton
+		static INTERCHANGEIMPORT_API bool IsCompatibleSkeleton(const USkeleton* Skeleton
 			, const FString RootJoinUid
 			, const UInterchangeBaseNodeContainer* BaseNodeContainer
 			, bool bConvertStaticToSkeletalActive
 			, bool bCheckForIdenticalSkeleton
 			, bool bImportSockets);
-		static void RecursiveAddSkeletonMetaDataValues(UInterchangeBaseNodeContainer* NodeContainer, UInterchangeBaseNode* DestinationNode, const FString& JointUid);
+		static INTERCHANGEIMPORT_API void RecursiveAddSkeletonMetaDataValues(UInterchangeBaseNodeContainer* NodeContainer, UInterchangeBaseNode* DestinationNode, const FString& JointUid);
 
-		static void RecursiveBoneHasBindPose(const UInterchangeBaseNodeContainer* NodeContainer, const FString& JointNodeId, bool& bHasBoneWithoutBindPose);
+		static INTERCHANGEIMPORT_API void RecursiveBoneHasBindPose(const UInterchangeBaseNodeContainer* NodeContainer, const FString& JointNodeId, bool& bHasBoneWithoutBindPose);
 
-		static void RecursiveAddBones(const UInterchangeBaseNodeContainer* NodeContainer
+		static INTERCHANGEIMPORT_API void RecursiveAddBones(const UInterchangeBaseNodeContainer* NodeContainer
 			, const FString& JointNodeId
 			, TArray <FJointInfo>& JointInfos
 			, int32 ParentIndex

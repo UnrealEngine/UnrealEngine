@@ -8,22 +8,24 @@
 #include "ResonanceAudioEnums.h"
 #include "ResonanceAudioSpatializationSourceSettings.generated.h"
 
-UCLASS()
-class RESONANCEAUDIO_API UResonanceAudioSpatializationSourceSettings : public USpatializationPluginSourceSettingsBase
+#define UE_API RESONANCEAUDIO_API
+
+UCLASS(MinimalAPI)
+class UResonanceAudioSpatializationSourceSettings : public USpatializationPluginSourceSettingsBase
 {
 	GENERATED_BODY()
 
 public:
-	UResonanceAudioSpatializationSourceSettings();
+	UE_API UResonanceAudioSpatializationSourceSettings();
 
 	
 
 #if WITH_EDITOR
 	// See if Audio Component references this settings instance:
-	bool DoesAudioComponentReferenceThis(class UAudioComponent* InAudioComponent);
+	UE_API bool DoesAudioComponentReferenceThis(class UAudioComponent* InAudioComponent);
 
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	// Spatialization method to use for sound object(s). NOTE: Has no effect if 'Stereo Panning' global quality mode is selected for the project
@@ -64,9 +66,11 @@ public:
 
 	// Sets the sound source directivity, applies, and updates
 	UFUNCTION(BlueprintCallable, Category = "ResonanceAudio|SoundSourceSpatializationSettings")
-	void SetSoundSourceDirectivity(float InPattern, float InSharpness);
+	UE_API void SetSoundSourceDirectivity(float InPattern, float InSharpness);
 
 	// Sets the sound source spread (width), applies, and updates
 	UFUNCTION(BlueprintCallable, Category = "ResonanceAudio|SoundSourceSpatializationSettings")
-	void SetSoundSourceSpread(float InSpread);
+	UE_API void SetSoundSourceSpread(float InSpread);
 };
+
+#undef UE_API

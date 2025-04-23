@@ -11,6 +11,8 @@
 
 #include "AudioOscilloscopePanelStyle.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewTimeRulerStyle,        FFixedSampleSequenceRulerStyle)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewValueGridOverlayStyle, FSampledSequenceValueGridOverlayStyle)
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewWaveformViewerStyle,   FSampledSequenceViewerStyle)
@@ -19,7 +21,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnNewWaveformViewerStyle,   FSampledSequenc
 * Represents the appearance of an SAudioOscilloscopePanelWidget
 */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioOscilloscopePanelStyle : public FSlateWidgetStyle
+struct FAudioOscilloscopePanelStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -79,7 +81,9 @@ struct AUDIOWIDGETS_API FAudioOscilloscopePanelStyle : public FSlateWidgetStyle
 
 	inline static FName TypeName = FName("FAudioOscilloscopePanelStyle");
 
-	inline static FOnNewTimeRulerStyle        OnNewTimeRulerStyle;
-	inline static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
-	inline static FOnNewWaveformViewerStyle   OnNewWaveformViewerStyle;
+	UE_API inline static FOnNewTimeRulerStyle        OnNewTimeRulerStyle;
+	UE_API inline static FOnNewValueGridOverlayStyle OnNewValueGridOverlayStyle;
+	UE_API inline static FOnNewWaveformViewerStyle   OnNewWaveformViewerStyle;
 };
+
+#undef UE_API

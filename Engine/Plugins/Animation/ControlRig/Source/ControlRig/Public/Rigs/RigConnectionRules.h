@@ -7,6 +7,8 @@
 #include "UObject/StructOnScope.h"
 #include "RigConnectionRules.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 struct FRigBaseElement;
 struct FRigConnectionRule;
 class FRigElementKeyRedirector;
@@ -17,24 +19,24 @@ struct FRigTransformElement;
 struct FRigConnectorElement;
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigConnectionRuleStash
+struct FRigConnectionRuleStash
 {
 	GENERATED_BODY()
 
-	FRigConnectionRuleStash();
-	FRigConnectionRuleStash(const FRigConnectionRule* InRule);
+	UE_API FRigConnectionRuleStash();
+	UE_API FRigConnectionRuleStash(const FRigConnectionRule* InRule);
 
-	void Save(FArchive& Ar);
-	void Load(FArchive& Ar);
+	UE_API void Save(FArchive& Ar);
+	UE_API void Load(FArchive& Ar);
 	
 	friend uint32 GetTypeHash(const FRigConnectionRuleStash& InRuleStash);
 
-	bool IsValid() const;
-	UScriptStruct* GetScriptStruct() const;
-	TSharedPtr<FStructOnScope> Get() const;
-	const FRigConnectionRule* Get(TSharedPtr<FStructOnScope>& InOutStorage) const;
+	UE_API bool IsValid() const;
+	UE_API UScriptStruct* GetScriptStruct() const;
+	UE_API TSharedPtr<FStructOnScope> Get() const;
+	UE_API const FRigConnectionRule* Get(TSharedPtr<FStructOnScope>& InOutStorage) const;
 
-	bool operator == (const FRigConnectionRuleStash& InOther) const;
+	UE_API bool operator == (const FRigConnectionRuleStash& InOther) const;
 
 	bool operator != (const FRigConnectionRuleStash& InOther) const
 	{
@@ -48,7 +50,7 @@ struct CONTROLRIG_API FRigConnectionRuleStash
 	FString ExportedText;
 };
 
-struct CONTROLRIG_API FRigConnectionRuleInput
+struct FRigConnectionRuleInput
 {
 public:
 	
@@ -74,11 +76,11 @@ public:
 		return Redirector;
 	}
 
-	const FRigConnectorElement* FindPrimaryConnector(FText* OutErrorMessage = nullptr) const;
-   	TArray<const FRigConnectorElement*> FindSecondaryConnectors(bool bOptional, FText* OutErrorMessage = nullptr) const;
+	UE_API const FRigConnectorElement* FindPrimaryConnector(FText* OutErrorMessage = nullptr) const;
+   	UE_API TArray<const FRigConnectorElement*> FindSecondaryConnectors(bool bOptional, FText* OutErrorMessage = nullptr) const;
 
-	const FRigTransformElement* ResolveConnector(const FRigConnectorElement* InConnector, FText* OutErrorMessage) const;
-	const FRigTransformElement* ResolvePrimaryConnector(FText* OutErrorMessage = nullptr) const;
+	UE_API const FRigTransformElement* ResolveConnector(const FRigConnectorElement* InConnector, FText* OutErrorMessage) const;
+	UE_API const FRigTransformElement* ResolvePrimaryConnector(FText* OutErrorMessage = nullptr) const;
 
 private:
 
@@ -90,7 +92,7 @@ private:
 };
 
 USTRUCT(meta=(Hidden))
-struct CONTROLRIG_API FRigConnectionRule
+struct FRigConnectionRule
 {
 	GENERATED_BODY()
 
@@ -100,11 +102,11 @@ public:
 	virtual ~FRigConnectionRule() {}
 
 	virtual UScriptStruct* GetScriptStruct() const { return FRigConnectionRule::StaticStruct(); }
-	virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const;
+	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const;
 };
 
 USTRUCT(BlueprintType, DisplayName="And Rule")
-struct CONTROLRIG_API FRigAndConnectionRule : public FRigConnectionRule
+struct FRigAndConnectionRule : public FRigConnectionRule
 {
 	GENERATED_BODY()
 
@@ -123,14 +125,14 @@ public:
 	virtual ~FRigAndConnectionRule() override {}
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigAndConnectionRule::StaticStruct(); }
-	virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
+	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Settings)
 	TArray<FRigConnectionRuleStash> ChildRules;
 };
 
 USTRUCT(BlueprintType, DisplayName="Or Rule")
-struct CONTROLRIG_API FRigOrConnectionRule : public FRigConnectionRule
+struct FRigOrConnectionRule : public FRigConnectionRule
 {
 	GENERATED_BODY()
 
@@ -149,14 +151,14 @@ public:
 	virtual ~FRigOrConnectionRule() override {}
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigOrConnectionRule::StaticStruct(); }
-	virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
+	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Settings)
 	TArray<FRigConnectionRuleStash> ChildRules;
 };
 
 USTRUCT(BlueprintType, DisplayName="Type Rule")
-struct CONTROLRIG_API FRigTypeConnectionRule : public FRigConnectionRule
+struct FRigTypeConnectionRule : public FRigConnectionRule
 {
 	GENERATED_BODY()
 
@@ -173,14 +175,14 @@ public:
 	virtual ~FRigTypeConnectionRule() override {}
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigTypeConnectionRule::StaticStruct(); }
-	virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
+	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Settings)
 	ERigElementType ElementType;
 };
 
 USTRUCT(BlueprintType, DisplayName="Tag Rule")
-struct CONTROLRIG_API FRigTagConnectionRule : public FRigConnectionRule
+struct FRigTagConnectionRule : public FRigConnectionRule
 {
 	GENERATED_BODY()
 
@@ -197,14 +199,14 @@ public:
 	virtual ~FRigTagConnectionRule() override {}
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigTagConnectionRule::StaticStruct(); }
-	virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
+	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Settings)
 	FName Tag;
 };
 
 USTRUCT(BlueprintType, DisplayName="Child of Primary")
-struct CONTROLRIG_API FRigChildOfPrimaryConnectionRule : public FRigConnectionRule
+struct FRigChildOfPrimaryConnectionRule : public FRigConnectionRule
 {
 	GENERATED_BODY()
 
@@ -216,7 +218,7 @@ public:
 	virtual ~FRigChildOfPrimaryConnectionRule() override {}
 
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigChildOfPrimaryConnectionRule::StaticStruct(); }
-	virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
+	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
 };
 /*
 USTRUCT(BlueprintType, DisplayName="On Chain Rule")
@@ -248,3 +250,5 @@ public:
 	int32 MaxNumBones;
 };
 */
+
+#undef UE_API

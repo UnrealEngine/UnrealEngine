@@ -6,6 +6,8 @@
 #include "InterchangeDispatcherTask.h"
 #include "Serialization/Archive.h"
 
+#define UE_API INTERCHANGEDISPATCHER_API
+
 class FArchive;
 
 namespace UE
@@ -13,15 +15,15 @@ namespace UE
 	namespace Interchange
 	{
 
-		class INTERCHANGEDISPATCHER_API DispatcherCommandVersion
+		class DispatcherCommandVersion
 		{
 		public:
 			//Major version should be updated when there is an existing API that has been change.
-			static int32 GetMajor();
+			static UE_API int32 GetMajor();
 			//Minor version must be updated when there is an addition to the API.
-			static int32 GetMinor();
+			static UE_API int32 GetMinor();
 			//Patch version should be update if there is some bug fixes in the private code.
-			static int32 GetPatch();
+			static UE_API int32 GetPatch();
 
 			//LWCDisabled version tell if the code was compile with serialization compatibility.
 			static bool GetLWCDisabled()
@@ -109,37 +111,37 @@ namespace UE
 
 
 
-		class INTERCHANGEDISPATCHER_API FTerminateCommand : public ICommand
+		class FTerminateCommand : public ICommand
 		{
 		public:
 			virtual ECommandId GetType() const override { return ECommandId::Terminate; }
 		};
 
-		class INTERCHANGEDISPATCHER_API FErrorCommand : public ICommand
+		class FErrorCommand : public ICommand
 		{
 		public:
 			virtual ECommandId GetType() const override { return ECommandId::Error; }
 			
 		protected:
-			virtual void SerializeImpl(FArchive&) override;
+			UE_API virtual void SerializeImpl(FArchive&) override;
 		public:
 			FString ErrorMessage;
 		};
 
-		class INTERCHANGEDISPATCHER_API FPingCommand : public ICommand
+		class FPingCommand : public ICommand
 		{
 		public:
 			virtual ECommandId GetType() const override { return ECommandId::Ping; }
 		};
 
 
-		class INTERCHANGEDISPATCHER_API FBackPingCommand : public ICommand
+		class FBackPingCommand : public ICommand
 		{
 		public:
 			virtual ECommandId GetType() const override { return ECommandId::BackPing; }
 		};
 
-		class INTERCHANGEDISPATCHER_API FRunTaskCommand : public ICommand
+		class FRunTaskCommand : public ICommand
 		{
 		public:
 			FRunTaskCommand() = default;
@@ -147,20 +149,20 @@ namespace UE
 			virtual ECommandId GetType() const override { return ECommandId::RunTask; }
 
 		protected:
-			virtual void SerializeImpl(FArchive&) override;
+			UE_API virtual void SerializeImpl(FArchive&) override;
 
 		public:
 			FString JsonDescription;
 			int32 TaskIndex = -1;
 		};
 
-		class INTERCHANGEDISPATCHER_API FCompletedTaskCommand : public ICommand
+		class FCompletedTaskCommand : public ICommand
 		{
 		public:
 			virtual ECommandId GetType() const override { return ECommandId::NotifyEndTask; }
 
 		protected:
-			virtual void SerializeImpl(FArchive&) override;
+			UE_API virtual void SerializeImpl(FArchive&) override;
 
 		public:
 			ETaskState ProcessResult = ETaskState::Unknown;
@@ -169,28 +171,28 @@ namespace UE
 			int32 TaskIndex = INDEX_NONE;
 		};
 
-		class INTERCHANGEDISPATCHER_API FQueryTaskProgressCommand : public ICommand
+		class FQueryTaskProgressCommand : public ICommand
 		{
 		public:
 			FQueryTaskProgressCommand() = default;
-			FQueryTaskProgressCommand(const TArray<int32>& Tasks);
+			UE_API FQueryTaskProgressCommand(const TArray<int32>& Tasks);
 			virtual ECommandId GetType() const override { return ECommandId::QueryTaskProgress; }
 
 		protected:
-			virtual void SerializeImpl(FArchive&) override;
+			UE_API virtual void SerializeImpl(FArchive&) override;
 
 		public:
 			TArray<int32> TaskIndexes;
 		};
 
-		class INTERCHANGEDISPATCHER_API FCompletedQueryTaskProgressCommand : public ICommand
+		class FCompletedQueryTaskProgressCommand : public ICommand
 		{
 		public:
 			FCompletedQueryTaskProgressCommand() = default;
 			virtual ECommandId GetType() const override { return ECommandId::CompletedQueryTaskProgress; }
 
 		protected:
-			virtual void SerializeImpl(FArchive&) override;
+			UE_API virtual void SerializeImpl(FArchive&) override;
 
 		public:
 			struct FTaskProgressData
@@ -205,3 +207,5 @@ namespace UE
 		};
 	} //ns Interchange
 }//ns UE
+
+#undef UE_API

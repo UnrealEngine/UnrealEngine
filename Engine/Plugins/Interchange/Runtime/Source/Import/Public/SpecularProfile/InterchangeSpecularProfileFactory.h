@@ -6,14 +6,18 @@
 
 #include "InterchangeSpecularProfileFactory.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeSpecularProfileFactory : public UInterchangeFactoryBase
+#define UE_API INTERCHANGEIMPORT_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSpecularProfileFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual UClass* GetFactoryClass() const override;
-	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override;
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual UClass* GetFactoryClass() const override;
+	UE_API virtual EInterchangeFactoryAssetType GetFactoryAssetType() override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
 };
+
+#undef UE_API

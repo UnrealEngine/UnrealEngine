@@ -7,6 +7,8 @@
 #include "PerQualityLevelProperties.h"
 #include "MovieSceneNiagaraCacheSection.generated.h"
 
+#define UE_API NIAGARASIMCACHING_API
+
 UENUM(BlueprintType)
 enum class ENiagaraSimCacheSectionPlayMode : uint8
 {
@@ -36,15 +38,15 @@ enum class ENiagaraSimCacheSectionStretchMode : uint8
 };
 
 USTRUCT()
-struct NIAGARASIMCACHING_API FMovieSceneNiagaraCacheParams : public FMovieSceneBaseCacheParams
+struct FMovieSceneNiagaraCacheParams : public FMovieSceneBaseCacheParams
 {
 	GENERATED_BODY()
 
-	FMovieSceneNiagaraCacheParams();
+	UE_API FMovieSceneNiagaraCacheParams();
 	virtual ~FMovieSceneNiagaraCacheParams() override {}
 
 	/** Gets the animation sequence length, not modified by play rate */
-	virtual float GetSequenceLength() const override;
+	UE_API virtual float GetSequenceLength() const override;
 
 	UPROPERTY(EditAnywhere, Category = "NiagaraCache")
 	FNiagaraSimCacheCreateParameters CacheParameters;
@@ -108,3 +110,5 @@ public:
 	UPROPERTY()
 	bool bCacheOutOfDate = false;
 };
+
+#undef UE_API

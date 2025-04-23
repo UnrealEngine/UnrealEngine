@@ -5,11 +5,13 @@
 #include "RigVMFunctions/Simulation/RigVMFunction_SimBase.h"
 #include "RigVMFunction_DeltaFromPrevious.generated.h"
 
+#define UE_API RIGVM_API
+
 /**
  * Computes the difference from the previous value going through the node
  */
 USTRUCT(meta=(DisplayName="DeltaFromPrevious (Float)", Category = "Simulation|Time", TemplateName="DeltaFromPrevious", Keywords="Difference,Velocity,Acceleration"))
-struct RIGVM_API FRigVMFunction_DeltaFromPreviousFloat : public FRigVMFunction_SimBase
+struct FRigVMFunction_DeltaFromPreviousFloat : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -20,7 +22,7 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousFloat : public FRigVMFunction_S
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	float Value;
@@ -42,7 +44,7 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousFloat : public FRigVMFunction_S
  * Computes the difference from the previous value going through the node
  */
 USTRUCT(meta=(DisplayName="DeltaFromPrevious (Vector)", Category = "Simulation|Time", TemplateName="DeltaFromPrevious", Keywords="Difference,Velocity,Acceleration"))
-struct RIGVM_API FRigVMFunction_DeltaFromPreviousVector : public FRigVMFunction_SimBase
+struct FRigVMFunction_DeltaFromPreviousVector : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -53,7 +55,7 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousVector : public FRigVMFunction_
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FVector Value;
@@ -75,7 +77,7 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousVector : public FRigVMFunction_
  * Computes the difference from the previous value going through the node
  */
 USTRUCT(meta=(DisplayName="DeltaFromPrevious (Quaternion)", Category = "Simulation|Time", TemplateName="DeltaFromPrevious", Keywords="Difference,Velocity,Acceleration"))
-struct RIGVM_API FRigVMFunction_DeltaFromPreviousQuat : public FRigVMFunction_SimBase
+struct FRigVMFunction_DeltaFromPreviousQuat : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -86,7 +88,7 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousQuat : public FRigVMFunction_Si
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FQuat Value;
@@ -108,7 +110,7 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousQuat : public FRigVMFunction_Si
  * Computes the difference from the previous value going through the node
  */
 USTRUCT(meta=(DisplayName="DeltaFromPrevious (Transform)", Category = "Simulation|Time", TemplateName="DeltaFromPrevious", Keywords="Difference,Velocity,Acceleration"))
-struct RIGVM_API FRigVMFunction_DeltaFromPreviousTransform : public FRigVMFunction_SimBase
+struct FRigVMFunction_DeltaFromPreviousTransform : public FRigVMFunction_SimBase
 {
 	GENERATED_BODY()
 	
@@ -119,7 +121,7 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousTransform : public FRigVMFuncti
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FTransform Value;
@@ -136,3 +138,5 @@ struct RIGVM_API FRigVMFunction_DeltaFromPreviousTransform : public FRigVMFuncti
 	UPROPERTY()
 	bool bIsInitialized;
 };
+
+#undef UE_API

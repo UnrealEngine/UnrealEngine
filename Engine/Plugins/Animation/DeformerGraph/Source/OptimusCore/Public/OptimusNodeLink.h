@@ -8,8 +8,8 @@
 
 class UOptimusNodePin;
 
-UCLASS()
-class OPTIMUSCORE_API UOptimusNodeLink : public UObject
+UCLASS(MinimalAPI)
+class UOptimusNodeLink : public UObject
 {
 	GENERATED_BODY()
 

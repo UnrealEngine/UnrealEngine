@@ -11,6 +11,8 @@
 #include "SceneTypes.h"
 #include "LandscapeGrassType.generated.h"
 
+#define UE_API LANDSCAPE_API
+
 class UStaticMesh;
 struct FPropertyChangedEvent;
 
@@ -26,11 +28,11 @@ enum class EGrassScaling : uint8
 };
 
 USTRUCT(BlueprintType)
-struct LANDSCAPE_API FGrassVariety
+struct FGrassVariety
 {
 	GENERATED_USTRUCT_BODY()
 
-	FGrassVariety();
+	UE_API FGrassVariety();
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Grass)
 	TObjectPtr<UStaticMesh> GrassMesh;
@@ -151,13 +153,13 @@ struct LANDSCAPE_API FGrassVariety
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Grass, AdvancedDisplay)
 	EShadowCacheInvalidationBehavior ShadowCacheInvalidationBehavior;
 
-	bool IsGrassQualityLevelEnable() const;
+	UE_API bool IsGrassQualityLevelEnable() const;
 
-	int32 GetStartCullDistance() const;
+	UE_API int32 GetStartCullDistance() const;
 
-	int32 GetEndCullDistance() const;
+	UE_API int32 GetEndCullDistance() const;
 
-	float GetDensity() const;
+	UE_API float GetDensity() const;
 
 };
 
@@ -206,3 +208,4 @@ class ULandscapeGrassType : public UObject
 
 
 
+#undef UE_API

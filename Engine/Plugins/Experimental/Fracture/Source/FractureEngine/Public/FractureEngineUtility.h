@@ -6,6 +6,8 @@
 
 #include "FractureEngineUtility.generated.h"
 
+#define UE_API FRACTUREENGINE_API
+
 namespace UE::Geometry { class FDynamicMesh3; }
 
 struct FDataflowTransformSelection;
@@ -44,25 +46,25 @@ enum class EFixTinyGeoGeometrySelectionMethod : uint8
 	RelativeVolume UMETA(DisplayName = "Relative Volume"),
 };
 
-class FRACTUREENGINE_API FFractureEngineUtility
+class FFractureEngineUtility
 {
 public:
 	/**
 	* Outputs the vertex and triangle data of a FBox into OutVertices and OutTriangles
 	*/
-	static void ConvertBoxToVertexAndTriangleData(const FBox& InBox, TArray<FVector3f>& OutVertices, TArray<FIntVector>& OutTriangles);
+	static UE_API void ConvertBoxToVertexAndTriangleData(const FBox& InBox, TArray<FVector3f>& OutVertices, TArray<FIntVector>& OutTriangles);
 
 	/**
 	* Creates a mesh from vertex and triangle data
 	*/
-	static void ConstructMesh(UE::Geometry::FDynamicMesh3& OutMesh, const TArray<FVector3f>& InVertices, const TArray<FIntVector>& InTriangles);
+	static UE_API void ConstructMesh(UE::Geometry::FDynamicMesh3& OutMesh, const TArray<FVector3f>& InVertices, const TArray<FIntVector>& InTriangles);
 
 	/** 
 	* Outputs the vertex and triangle data of a mesh into OutVertices and OutTriangles
 	*/
-	static void DeconstructMesh(const UE::Geometry::FDynamicMesh3& InMesh, TArray<FVector3f>& OutVertices, TArray<FIntVector>& OutTriangles);
+	static UE_API void DeconstructMesh(const UE::Geometry::FDynamicMesh3& InMesh, TArray<FVector3f>& OutVertices, TArray<FIntVector>& OutTriangles);
 
-	static void FixTinyGeo(FManagedArrayCollection& InOutCollection,
+	static UE_API void FixTinyGeo(FManagedArrayCollection& InOutCollection,
 		FDataflowTransformSelection InTransformSelection,
 		const EFixTinyGeoMergeType InMergeType,
 		const bool InOnFractureLevel,
@@ -76,20 +78,22 @@ public:
 		const bool InOnlySameParent,
 		const bool bUseCollectionProximity = true);
 
-	static void RecomputeNormalsInGeometryCollection(FManagedArrayCollection& InOutCollection,
+	static UE_API void RecomputeNormalsInGeometryCollection(FManagedArrayCollection& InOutCollection,
 		FDataflowTransformSelection InTransformSelection,
 		const bool InOnlyTangents,
 		const bool InRecomputeSharpEdges,
 		const float InSharpEdgeAngleThreshold,
 		const bool InOnlyInternalSurfaces);
 
-	static int32 ResampleGeometryCollection(FManagedArrayCollection& InOutCollection,
+	static UE_API int32 ResampleGeometryCollection(FManagedArrayCollection& InOutCollection,
 		FDataflowTransformSelection InTransformSelection,
 		const float InCollisionSampleSpacing);
 
-	static void ValidateGeometryCollection(FManagedArrayCollection& InOutCollection,
+	static UE_API void ValidateGeometryCollection(FManagedArrayCollection& InOutCollection,
 		const bool InRemoveUnreferencedGeometry,
 		const bool InRemoveClustersOfOne,
 		const bool InRemoveDanglingClusters);
 
 };
+
+#undef UE_API

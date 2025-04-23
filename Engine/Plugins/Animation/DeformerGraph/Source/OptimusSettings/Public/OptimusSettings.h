@@ -6,6 +6,8 @@
 #include "Engine/DeveloperSettings.h"
 #include "OptimusSettings.generated.h"
 
+#define UE_API OPTIMUSSETTINGS_API
+
 class UMeshDeformer;
 enum EShaderPlatform : uint16;
 
@@ -20,8 +22,8 @@ enum class EOptimusDefaultDeformerMode : uint8
 	Always,
 };
 
-UCLASS(config = DeformerGraph, defaultconfig, meta = (DisplayName = "DeformerGraph"))
-class OPTIMUSSETTINGS_API UOptimusSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = DeformerGraph, defaultconfig, meta = (DisplayName = "DeformerGraph"))
+class UOptimusSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -39,9 +41,9 @@ class OPTIMUSSETTINGS_API UOptimusSettings : public UDeveloperSettings
 
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings, UOptimusSettings const*);
-	static FOnUpdateSettings OnSettingsChange;
+	static UE_API FOnUpdateSettings OnSettingsChange;
 
-	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 };
 
@@ -59,3 +61,5 @@ namespace Optimus
 	/** Returns the name of the CVar that toggles asset validation, used by warning messages. */
 	OPTIMUSSETTINGS_API FName GetEnableAssetValidationCVarName();
 }
+
+#undef UE_API

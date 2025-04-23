@@ -6,6 +6,8 @@
 
 #include "OptimusExecutionDomain.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 UENUM()
 enum class EOptimusExecutionDomainType
 {
@@ -18,7 +20,7 @@ enum class EOptimusExecutionDomainType
   * to make it easier to select from a pre-defined list of execution domains.
 */
 USTRUCT()
-struct OPTIMUSCORE_API FOptimusExecutionDomain
+struct FOptimusExecutionDomain
 {
 	GENERATED_BODY()
 
@@ -32,9 +34,9 @@ struct OPTIMUSCORE_API FOptimusExecutionDomain
 		Expression(InExpression)
 	{}
 	
-	FString AsExpression() const;
+	UE_API FString AsExpression() const;
 
-	bool IsDefined() const;
+	UE_API bool IsDefined() const;
 	
 private:
 	UPROPERTY(EditAnywhere, Category = Domain)
@@ -53,3 +55,4 @@ private:
 
 
 
+#undef UE_API

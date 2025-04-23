@@ -11,6 +11,8 @@
 #include "SSampledSequenceValueGridOverlay.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioRadialSlider;
 class SBorder;
 class SFixedSampledSequenceViewer;
@@ -18,7 +20,7 @@ class SFixedSampledSequenceVectorViewer;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimeWindowValueChanged, const float /*InTimeWindowMs*/)
 
-class AUDIOWIDGETS_API SAudioVectorscopePanelWidget : public SCompoundWidget, public IFixedSampledSequenceViewReceiver
+class SAudioVectorscopePanelWidget : public SCompoundWidget, public IFixedSampledSequenceViewReceiver
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioVectorscopePanelWidget)
@@ -44,45 +46,45 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InData);
+	UE_API void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InData);
 
-	void BuildWidget(const FFixedSampledSequenceView& InData, const EAudioPanelLayoutType InPanelLayoutType);
+	UE_API void BuildWidget(const FFixedSampledSequenceView& InData, const EAudioPanelLayoutType InPanelLayoutType);
 
 	// IFixedSampledSequenceViewReceiver Interface
-	virtual void ReceiveSequenceView(const FFixedSampledSequenceView InData, const uint32 FirstSampleIndex) override;
+	UE_API virtual void ReceiveSequenceView(const FFixedSampledSequenceView InData, const uint32 FirstSampleIndex) override;
 
-	void SetGridVisibility(const bool InbIsVisible);
-	void SetValueGridOverlayMaxNumDivisions(const uint32 InGridMaxNumDivisions);
+	UE_API void SetGridVisibility(const bool InbIsVisible);
+	UE_API void SetValueGridOverlayMaxNumDivisions(const uint32 InGridMaxNumDivisions);
 
-	void SetMaxDisplayPersistence(const float InMaxDisplayPersistenceInMs);
+	UE_API void SetMaxDisplayPersistence(const float InMaxDisplayPersistenceInMs);
 
-	void SetDisplayPersistence(const float InDisplayPersistenceInMs);
-	void SetVectorViewerScaleFactor(const float InScaleFactor);
+	UE_API void SetDisplayPersistence(const float InDisplayPersistenceInMs);
+	UE_API void SetVectorViewerScaleFactor(const float InScaleFactor);
 
-	void UpdateValueGridOverlayStyle(const FSampledSequenceValueGridOverlayStyle UpdatedValueGridOverlayStyle);
-	void UpdateSequenceVectorViewerStyle(const FSampledSequenceVectorViewerStyle UpdatedSequenceVectorViewerStyle);
+	UE_API void UpdateValueGridOverlayStyle(const FSampledSequenceValueGridOverlayStyle UpdatedValueGridOverlayStyle);
+	UE_API void UpdateSequenceVectorViewerStyle(const FSampledSequenceVectorViewerStyle UpdatedSequenceVectorViewerStyle);
 
 	EAudioPanelLayoutType GetPanelLayoutType() { return PanelLayoutType; }
 
 	FOnTimeWindowValueChanged OnDisplayPersistenceValueChanged;
 
 private:
-	void CreateLayout();
+	UE_API void CreateLayout();
 
 	// Basic panel methods
-	void CreateBackground(const FSampledSequenceVectorViewerStyle& VectorViewerStyle);
+	UE_API void CreateBackground(const FSampledSequenceVectorViewerStyle& VectorViewerStyle);
 
-	TSharedPtr<SSampledSequenceValueGridOverlay> CreateValueGridOverlay(const uint32 MaxDivisionParameter,
+	UE_API TSharedPtr<SSampledSequenceValueGridOverlay> CreateValueGridOverlay(const uint32 MaxDivisionParameter,
 		const SampledSequenceValueGridOverlay::EGridDivideMode DivideMode,
 		const FSampledSequenceValueGridOverlayStyle& ValueGridStyle,
 		const SampledSequenceDrawingUtils::ESampledSequenceDrawOrientation GridOrientation);
 
-	void CreateSequenceVectorViewer(const FFixedSampledSequenceView& InData, const FSampledSequenceVectorViewerStyle& VectorViewerStyle);
+	UE_API void CreateSequenceVectorViewer(const FFixedSampledSequenceView& InData, const FSampledSequenceVectorViewerStyle& VectorViewerStyle);
 
 	// Advanced panel methods
-	void CreateDisplayPersistenceKnob();
-	void CreateScaleKnob();
-	void CreateVectorscopeControls();
+	UE_API void CreateDisplayPersistenceKnob();
+	UE_API void CreateScaleKnob();
+	UE_API void CreateVectorscopeControls();
 
 	const FAudioVectorscopePanelStyle* PanelStyle;
 
@@ -114,3 +116,5 @@ private:
 
 	bool bHideValueGrid = false;
 };
+
+#undef UE_API

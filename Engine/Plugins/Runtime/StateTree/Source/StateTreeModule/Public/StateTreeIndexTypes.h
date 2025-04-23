@@ -5,14 +5,16 @@
 
 #include "StateTreeIndexTypes.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 /** uint16 index that can be invalid. */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeIndex16
+struct FStateTreeIndex16
 {
 	GENERATED_BODY()
 
 	static constexpr uint16 InvalidValue = MAX_uint16;
-	static const FStateTreeIndex16 Invalid;
+	static UE_API const FStateTreeIndex16 Invalid;
 
 	friend FORCEINLINE uint32 GetTypeHash(const FStateTreeIndex16 Index)
 	{
@@ -74,7 +76,7 @@ struct STATETREEMODULE_API FStateTreeIndex16
 	bool operator==(const FStateTreeIndex16& RHS) const { return Value == RHS.Value; }
 	bool operator!=(const FStateTreeIndex16& RHS) const { return Value != RHS.Value; }
 
-	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
 protected:
 	UPROPERTY()
@@ -92,12 +94,12 @@ struct TStructOpsTypeTraits<FStateTreeIndex16> : public TStructOpsTypeTraitsBase
 
 /** uint8 index that can be invalid. */
 USTRUCT(BlueprintType)
-struct STATETREEMODULE_API FStateTreeIndex8
+struct FStateTreeIndex8
 {
 	GENERATED_BODY()
 
 	static constexpr uint8 InvalidValue = MAX_uint8;
-	static const FStateTreeIndex8 Invalid;
+	static UE_API const FStateTreeIndex8 Invalid;
 	
 	/** @return true if the given index can be represented by the type. */
 	static bool IsValidIndex(const int32 Index)
@@ -125,7 +127,7 @@ struct STATETREEMODULE_API FStateTreeIndex8
 	bool operator==(const FStateTreeIndex8& RHS) const { return Value == RHS.Value; }
 	bool operator!=(const FStateTreeIndex8& RHS) const { return Value != RHS.Value; }
 
-	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 	
 protected:
 	UPROPERTY()
@@ -140,3 +142,5 @@ struct TStructOpsTypeTraits<FStateTreeIndex8> : public TStructOpsTypeTraitsBase2
 		WithStructuredSerializeFromMismatchedTag = true,
 	};
 };
+
+#undef UE_API

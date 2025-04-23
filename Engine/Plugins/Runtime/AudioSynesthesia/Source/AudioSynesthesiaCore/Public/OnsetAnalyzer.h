@@ -6,13 +6,15 @@
 #include "DSP/MelScale.h"
 #include "DSP/SlidingWindow.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio { class IFFTAlgorithm; }
 namespace Audio { struct FPeakPickerSettings; }
 
 namespace Audio
 {
 	/** Onset strength settings */
-	struct AUDIOSYNESTHESIACORE_API FOnsetStrengthSettings
+	struct FOnsetStrengthSettings
 	{
 		// Number of frames between strength windows
 		int32 NumHopFrames = 1024;
@@ -47,22 +49,22 @@ namespace Audio
 	 *                       |           |
 	 *                       >-[lag]-----|
 	 */
-	class AUDIOSYNESTHESIACORE_API FOnsetStrengthAnalyzer
+	class FOnsetStrengthAnalyzer
 	{
 		public:
-			FOnsetStrengthAnalyzer(const FOnsetStrengthSettings& InSettings, float InSampleRate);
+			UE_API FOnsetStrengthAnalyzer(const FOnsetStrengthSettings& InSettings, float InSampleRate);
 
 			/** Calculates onset strengths from audio and fills OutOnsetStrengths with generated onset strengths */
-			void CalculateOnsetStrengths(TArrayView<const float> InSamples, TArray<float>& OutOnsetStrengths);
+			UE_API void CalculateOnsetStrengths(TArrayView<const float> InSamples, TArray<float>& OutOnsetStrengths);
 
 			/** Call when done processing audio for an audio analyzer */
-			void FlushAudio(TArray<float>& OutEnvelopeStrengths);
+			UE_API void FlushAudio(TArray<float>& OutEnvelopeStrengths);
 			
 			/** Call to reset internal counters and lag spectra. */
-			void Reset();
+			UE_API void Reset();
 
 			/** Converts an onset strength index into a timestamp. */
-			static float GetTimestampForIndex(const FOnsetStrengthSettings& InSettings, float InSampleRate, int32 InIndex);
+			static UE_API float GetTimestampForIndex(const FOnsetStrengthSettings& InSettings, float InSampleRate, int32 InIndex);
 
 		private:
 
@@ -107,3 +109,5 @@ namespace Audio
 	 */
 	AUDIOSYNESTHESIACORE_API void OnsetBacktrackIndices(TArrayView<const float> InOnsetEnvelope, TArrayView<const int32> InOnsetIndices, TArray<int32>& OutBacktrackedOnsetIndices);
 }
+
+#undef UE_API

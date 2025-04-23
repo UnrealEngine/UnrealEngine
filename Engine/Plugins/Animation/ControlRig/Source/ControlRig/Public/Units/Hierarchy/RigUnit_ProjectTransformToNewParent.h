@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_ProjectTransformToNewParent.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Gets the relative offset between the child and the old parent, then multiplies by new parent's transform.
  */
 USTRUCT(meta=(DisplayName="Project to new Parent", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords = "ProjectTransformToNewParent,Relative,Reparent,Offset", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_ProjectTransformToNewParent : public FRigUnit
+struct FRigUnit_ProjectTransformToNewParent : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct CONTROLRIG_API FRigUnit_ProjectTransformToNewParent : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The element to project between parents
@@ -83,3 +85,5 @@ struct CONTROLRIG_API FRigUnit_ProjectTransformToNewParent : public FRigUnit
 	UPROPERTY()
 	FCachedRigElement CachedNewParent;
 };
+
+#undef UE_API

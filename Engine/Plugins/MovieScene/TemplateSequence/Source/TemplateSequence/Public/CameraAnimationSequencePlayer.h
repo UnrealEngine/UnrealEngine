@@ -6,19 +6,21 @@
 #include "TemplateSequencePlayer.h"
 #include "CameraAnimationSequencePlayer.generated.h"
 
+#define UE_API TEMPLATESEQUENCE_API
+
 struct FMinimalViewInfo;
 
 /**
  * A dummy class that we give to a sequence in lieu of an actual camera actor.
  */
-UCLASS()
-class TEMPLATESEQUENCE_API UCameraAnimationSequenceCameraStandIn : public UObject
+UCLASS(MinimalAPI)
+class UCameraAnimationSequenceCameraStandIn : public UObject
 {
 public:
 
 	GENERATED_BODY()
 
-	UCameraAnimationSequenceCameraStandIn(const FObjectInitializer& ObjInit);
+	UE_API UCameraAnimationSequenceCameraStandIn(const FObjectInitializer& ObjInit);
 
 public:
 	/**
@@ -67,25 +69,25 @@ public:
 
 public:
 	/** Initialize this object's properties based on the given sequence's root object template */
-	void Initialize(UTemplateSequence* TemplateSequence);
+	UE_API void Initialize(UTemplateSequence* TemplateSequence);
 
 	/** Reset the properties of the stand-in every frame before animation */
-	void Reset(const FMinimalViewInfo& ViewInfo, UMovieSceneEntitySystemLinker* Linker);
+	UE_API void Reset(const FMinimalViewInfo& ViewInfo, UMovieSceneEntitySystemLinker* Linker);
 
 	/** Recompute camera and lens settings after each frame */
-	void RecalcDerivedData();
+	UE_API void RecalcDerivedData();
 
 private:
-	void ResetDefaultValues(const FMinimalViewInfo& ViewInfo);
-	void UpdateInitialPropertyValues(UMovieSceneEntitySystemLinker* Linker);
+	UE_API void ResetDefaultValues(const FMinimalViewInfo& ViewInfo);
+	UE_API void UpdateInitialPropertyValues(UMovieSceneEntitySystemLinker* Linker);
 
 	/** Register the stand-in class with the sequencer ECS component registry */
-	static void RegisterCameraStandIn();
+	static UE_API void RegisterCameraStandIn();
 	/** Unregister the stand-in class with the sequencer ECS component registry */
-	static void UnregisterCameraStandIn();
+	static UE_API void UnregisterCameraStandIn();
 
 private:
-	static bool bRegistered;
+	static UE_API bool bRegistered;
 
 	FTransform Transform;
 
@@ -98,16 +100,16 @@ private:
 /**
  * A lightweight sequence player for playing camera animation sequences.
  */
-UCLASS()
-class TEMPLATESEQUENCE_API UCameraAnimationSequencePlayer
+UCLASS(MinimalAPI)
+class UCameraAnimationSequencePlayer
 	: public UObject
 	, public IMovieScenePlayer
 {
 public:
 	GENERATED_BODY()
 
-	UCameraAnimationSequencePlayer(const FObjectInitializer& ObjInit);
-	virtual ~UCameraAnimationSequencePlayer();
+	UE_API UCameraAnimationSequencePlayer(const FObjectInitializer& ObjInit);
+	UE_API virtual ~UCameraAnimationSequencePlayer();
 
 	/**
 	 * Initializes this player with the given sequence
@@ -116,13 +118,13 @@ public:
 	 * @param StartOffset   The offset to start at, in frames (display rate)
 	 * @param DurationOverride  A duration to use instead of the natural duration of the sequence
 	 */
-	void Initialize(UMovieSceneSequence* InSequence, int32 StartOffset = 0, float DurationOverride = 0.f);
+	UE_API void Initialize(UMovieSceneSequence* InSequence, int32 StartOffset = 0, float DurationOverride = 0.f);
 
 	/**
 	 * Returns whether this player is still valid. It could be forcibly torn-down if the camera
 	 * animation subsystem was destroyed with the world.
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Start playing the sequence
@@ -133,24 +135,24 @@ public:
 	 * Note that if StartOffset was set, the random start time will be chosen within
 	 * the reduced (offset) playback range.
 	 */
-	void Play(bool bLoop = false, bool bRandomStartTime = false);
+	UE_API void Play(bool bLoop = false, bool bRandomStartTime = false);
 
 	/**
 	 * Advance play to the given time
 	 *
 	 * @param NewPosition   The time to advance to, in ticks
 	 */
-	void Update(FFrameTime NewPosition);
+	UE_API void Update(FFrameTime NewPosition);
 
 	/**
 	 * Jumps to the given time, in ticks
 	 *
 	 * @param New Position   The time to jump to, in ticks
 	 */
-	void Jump(FFrameTime NewPosition);
+	UE_API void Jump(FFrameTime NewPosition);
 
 	/** Stop playing the sequence */
-	void Stop();
+	UE_API void Stop();
 
 	/** Gets whether playback is looping */
 	bool GetIsLooping() const { return bIsLooping; }
@@ -161,19 +163,19 @@ public:
 	/** Get the start frame of the current sequence */
 	FFrameNumber GetStartFrame() const { return StartFrame; }
 	/** Get the duration of the current sequence in frames (display rate) */
-	FFrameTime GetDuration() const;
+	UE_API FFrameTime GetDuration() const;
 	/** Gets the current play position in frames (display rate) */
-	FFrameTime GetCurrentPosition() const;
+	UE_API FFrameTime GetCurrentPosition() const;
 
 	/** Sets an object that can be used to bind everything in the sequence */
-	void SetBoundObjectOverride(UObject* InObject);
+	UE_API void SetBoundObjectOverride(UObject* InObject);
 
 public:
 
 	// IMovieScenePlayer interface
 	virtual FMovieSceneRootEvaluationTemplateInstance& GetEvaluationTemplate() override { return RootTemplateInstance; }
-	virtual UMovieSceneEntitySystemLinker* ConstructEntitySystemLinker() override;
-	virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
+	UE_API virtual UMovieSceneEntitySystemLinker* ConstructEntitySystemLinker() override;
+	UE_API virtual EMovieScenePlayerStatus::Type GetPlaybackStatus() const override;
 	virtual UObject* AsUObject() override { return this; }
 	virtual FMovieSceneSpawnRegister& GetSpawnRegister() override { return SpawnRegister; }
 
@@ -185,13 +187,13 @@ public:
 	
 	// UObject interface 
 	virtual bool IsDestructionThreadSafe() const override { return false; }
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 protected:
 
-	virtual void ResolveBoundObjects(UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& InBindingId, FMovieSceneSequenceID SequenceID, UMovieSceneSequence& Sequence, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
+	UE_API virtual void ResolveBoundObjects(UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& InBindingId, FMovieSceneSequenceID SequenceID, UMovieSceneSequence& Sequence, TArray<UObject*, TInlineAllocator<1>>& OutObjects) const override;
 
-	void OnAbandonLinker(UMovieSceneEntitySystemLinker* InLinker);
+	UE_API void OnAbandonLinker(UMovieSceneEntitySystemLinker* InLinker);
 
 private:
 
@@ -233,3 +235,5 @@ private:
 	/** Movie player status. */
 	TEnumAsByte<EMovieScenePlayerStatus::Type> Status;
 };
+
+#undef UE_API

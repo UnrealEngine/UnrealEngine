@@ -10,7 +10,7 @@
   * and a text label.  
  *//*todo make this an audio value display widget that inherits from swidget 
 	include textbox and widget ref */
- class AUDIOWIDGETS_API SAudioInputWidget
+ class SAudioInputWidget
 	: public SCompoundWidget
 {
 public:

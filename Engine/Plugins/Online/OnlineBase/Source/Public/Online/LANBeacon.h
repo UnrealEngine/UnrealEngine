@@ -5,6 +5,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
 
+#define UE_API ONLINEBASE_API
+
 /**
  * Generates a random nonce (number used once) of the desired length
  *
@@ -113,7 +115,7 @@ namespace ELanBeaconState
  * Class responsible for sending/receiving UDP broadcasts for LAN match
  * discovery
  */
-class ONLINEBASE_API FLanBeacon
+class FLanBeacon
 {
 	/** Builds the broadcast address and caches it */
 	TSharedPtr<class FInternetAddr> BroadcastAddr;
@@ -126,13 +128,13 @@ class ONLINEBASE_API FLanBeacon
 
 public:
 	/** Sets the broadcast address for this object */
-	FLanBeacon();
+	UE_API FLanBeacon();
 
 	/** Frees the broadcast socket */
-	~FLanBeacon();
+	UE_API ~FLanBeacon();
 
 	/** Return true if there is a valid ListenSocket */
-	bool IsListenSocketValid() const;
+	UE_API bool IsListenSocketValid() const;
 
 	/**
 	 * Initializes the socket
@@ -141,7 +143,7 @@ public:
 	 *
 	 * @return true if both socket was created successfully, false otherwise
 	 */
-	bool Init(int32 Port);
+	UE_API bool Init(int32 Port);
 
 	/**
 	 * Called to poll the socket for pending data. Any data received is placed
@@ -152,7 +154,7 @@ public:
 	 *
 	 * @return the number of bytes read (0 if none or an error)
 	 */
-	int32 ReceivePacket(uint8* PacketData, int32 BufferSize);
+	UE_API int32 ReceivePacket(uint8* PacketData, int32 BufferSize);
 
 	/**
 	 * Uses the cached broadcast address to send packet to a subnet
@@ -160,7 +162,7 @@ public:
 	 * @param Packet the packet to send
 	 * @param Length the size of the packet to send
 	 */
-	bool BroadcastPacket(uint8* Packet, int32 Length);
+	UE_API bool BroadcastPacket(uint8* Packet, int32 Length);
 };
 
 #define LAN_ANNOUNCE_PORT 14001
@@ -172,7 +174,7 @@ public:
 /**
  *	Encapsulate functionality related to LAN broadcast data
  */
-class ONLINEBASE_API FLANSession
+class FLANSession
 {
 protected:
 	/**
@@ -183,7 +185,7 @@ protected:
 	 *
 	 * @return true if the header is valid, false otherwise
 	 */
-	bool IsValidLanQueryPacket(const uint8* Packet, uint32 Length, uint64& ClientNonce);
+	UE_API bool IsValidLanQueryPacket(const uint8* Packet, uint32 Length, uint64& ClientNonce);
 
 	/**
 	 * Determines if the packet header is valid or not
@@ -194,7 +196,7 @@ protected:
 	 *
 	 * @return true if the header is valid, false otherwise
 	 */
-	bool IsValidLanResponsePacket(const uint8* Packet, uint32 Length, FGuid& ResponseGuid);
+	UE_API bool IsValidLanResponsePacket(const uint8* Packet, uint32 Length, FGuid& ResponseGuid);
 
 public:
 
@@ -269,7 +271,7 @@ public:
 	 *
 	 * @param QueryDelegate delegate to fire when a client query is received
 	 */
-	bool Host(FOnValidQueryPacketDelegate& QueryDelegate);
+	UE_API bool Host(FOnValidQueryPacketDelegate& QueryDelegate);
 
 	/**
 	 * Creates the LAN beacon for queries/advertising servers
@@ -280,18 +282,18 @@ public:
 	 *
 	 * @return true if search was started successfully, false otherwise
 	 */
-	bool Search(class FNboSerializeToBuffer& Packet, FOnValidResponsePacketDelegate& ResponseDelegate, FOnSearchingTimeoutDelegate& TimeoutDelegate);
+	UE_API bool Search(class FNboSerializeToBuffer& Packet, FOnValidResponsePacketDelegate& ResponseDelegate, FOnSearchingTimeoutDelegate& TimeoutDelegate);
 
 	/**
 	 * Stops the LAN beacon from accepting broadcasts
 	 */
-	void StopLANSession();
+	UE_API void StopLANSession();
 
-	void Tick(float DeltaTime);
+	UE_API void Tick(float DeltaTime);
 
 	/** create packet of MAX size */
-	void CreateHostResponsePacket(FNboSerializeToBuffer& Packet, uint64 ClientNonce);
-	void CreateClientQueryPacket(FNboSerializeToBuffer& Packet, uint64 ClientNonce);
+	UE_API void CreateHostResponsePacket(FNboSerializeToBuffer& Packet, uint64 ClientNonce);
+	UE_API void CreateClientQueryPacket(FNboSerializeToBuffer& Packet, uint64 ClientNonce);
 
 	/**
 	 * Uses the cached broadcast address to send packet to a subnet
@@ -299,7 +301,7 @@ public:
 	 * @param Packet the packet to send
 	 * @param Length the size of the packet to send
 	 */
-	bool BroadcastPacket(uint8* Packet, int32 Length);
+	UE_API bool BroadcastPacket(uint8* Packet, int32 Length);
 
 	ELanBeaconState::Type GetBeaconState() const
 	{
@@ -310,3 +312,5 @@ public:
 	FOnValidResponsePacket OnValidResponsePacketDelegates;
 	FOnSearchingTimeout OnSearchTimeoutDelegates;
 };
+
+#undef UE_API

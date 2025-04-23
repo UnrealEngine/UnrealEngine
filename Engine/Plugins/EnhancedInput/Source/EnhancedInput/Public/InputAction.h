@@ -8,6 +8,8 @@
 
 #include "InputAction.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 struct FPropertyChangedEvent;
 
 class UPlayerMappableKeySettings;
@@ -49,8 +51,8 @@ enum class EInputActionAccumulationBehavior : uint8
 * 
 * Note: These are instanced per player (via FInputActionInstance)
 */
-UCLASS(BlueprintType)
-class ENHANCEDINPUT_API UInputAction : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UInputAction : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -58,16 +60,16 @@ public:
 
 #if WITH_EDITOR
 	// Track actions that have had their ValueType changed to update blueprints referencing them.
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
-	static TSet<const UInputAction*> ActionsWithModifiedValueTypes;
-	static TSet<const UInputAction*> ActionsWithModifiedTriggers;
+	static UE_API TSet<const UInputAction*> ActionsWithModifiedValueTypes;
+	static UE_API TSet<const UInputAction*> ActionsWithModifiedTriggers;
 	
 	/**
 	 * Returns a bitmask of supported trigger events that is built from each UInputTrigger on this Action.
 	 */
-	ETriggerEventsSupported GetSupportedTriggerEvents() const;
+	UE_API ETriggerEventsSupported GetSupportedTriggerEvents() const;
 
 	DECLARE_MULTICAST_DELEGATE(FTriggersChanged);
 	DECLARE_MULTICAST_DELEGATE(FModifiersChanged);
@@ -192,7 +194,7 @@ private:
 // Run time queryable action instance
 // Generated from UInputAction templates above
 USTRUCT(BlueprintType)
-struct ENHANCEDINPUT_API FInputActionInstance
+struct FInputActionInstance
 {
 	friend class UEnhancedPlayerInput;
 	friend class UInputTriggerChordAction;
@@ -239,13 +241,13 @@ protected:
 
 public:
 	FInputActionInstance() = default;
-	FInputActionInstance(const UInputAction* InSourceAction);
+	UE_API FInputActionInstance(const UInputAction* InSourceAction);
 
 	// Current trigger event
 	ETriggerEvent GetTriggerEvent() const { return TriggerEvent; }
 
 	// Current action value - Will be zero if the current trigger event is not ETriggerEvent::Triggered!
-	FInputActionValue GetValue() const;
+	UE_API FInputActionValue GetValue() const;
 
 	// Total time the action has been evaluating triggering (Ongoing & Triggered)
 	float GetElapsedTime() const { return ElapsedProcessedTime; }
@@ -265,3 +267,5 @@ public:
 	void AddInputTrigger(UInputTrigger* InputTrigger) { Triggers.Add(InputTrigger); }
 	void RemoveInputTrigger(UInputTrigger* InputTrigger) { Triggers.Remove(InputTrigger); }
 };
+
+#undef UE_API

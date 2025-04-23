@@ -3,22 +3,24 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API ANIMATIONSHARING_API
+
 class UClass;
 class USkeletalMeshComponent;
 
 class UAnimSharingTransitionInstance;
 
-struct ANIMATIONSHARING_API FTransitionBlendInstance
+struct FTransitionBlendInstance
 {
 public:	
-	FTransitionBlendInstance();
-	void Initialise(USkeletalMeshComponent* InSkeletalMeshComponent, UClass* InAnimationBP);
-	void Setup(USkeletalMeshComponent* InFromComponent, USkeletalMeshComponent* InToComponent, float InBlendTime);
-	void Stop();
+	UE_API FTransitionBlendInstance();
+	UE_API void Initialise(USkeletalMeshComponent* InSkeletalMeshComponent, UClass* InAnimationBP);
+	UE_API void Setup(USkeletalMeshComponent* InFromComponent, USkeletalMeshComponent* InToComponent, float InBlendTime);
+	UE_API void Stop();
 
-	USkeletalMeshComponent* GetComponent() const;
-	USkeletalMeshComponent* GetToComponent() const;
-	USkeletalMeshComponent* GetFromComponent() const;
+	UE_API USkeletalMeshComponent* GetComponent() const;
+	UE_API USkeletalMeshComponent* GetToComponent() const;
+	UE_API USkeletalMeshComponent* GetFromComponent() const;
 
 protected:
 	USkeletalMeshComponent * SkeletalMeshComponent;
@@ -28,3 +30,5 @@ protected:
 	float BlendTime;
 	bool bBlendState;
 };
+
+#undef UE_API

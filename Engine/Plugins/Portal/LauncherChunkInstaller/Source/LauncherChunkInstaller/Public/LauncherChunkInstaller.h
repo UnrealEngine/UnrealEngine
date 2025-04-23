@@ -4,11 +4,15 @@
 
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 
+#define UE_API LAUNCHERCHUNKINSTALLER_API
+
 /**
 * Launcher Implementation of the platform chunk install module
 **/
-class LAUNCHERCHUNKINSTALLER_API FLauncherChunkInstaller : public FGenericPlatformChunkInstall
+class FLauncherChunkInstaller : public FGenericPlatformChunkInstall
 {
 public:
-	virtual EChunkLocation::Type GetChunkLocation(uint32 ChunkID) override;
+	UE_API virtual EChunkLocation::Type GetChunkLocation(uint32 ChunkID) override;
 };
+
+#undef UE_API

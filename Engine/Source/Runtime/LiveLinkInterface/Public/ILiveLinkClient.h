@@ -12,6 +12,8 @@
 #include "Templates/SubclassOf.h"
 #include "ILiveLinkClient.generated.h"
 
+#define UE_API LIVELINKINTERFACE_API
+
 
 class ILiveLinkSource;
 class ULiveLinkRole;
@@ -55,14 +57,14 @@ DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnLiveLinkSubjectStateChanged, FLiveLin
  * Pushing and evaluating data can be executed on any thread. The other functions must be executed on the Game Thread.
  * Subject may shared name between sources, but only 1 of those subjects may be enabled.
  */
-class LIVELINKINTERFACE_API ILiveLinkClient : public IModularFeature
+class ILiveLinkClient : public IModularFeature
 {
 public:
 	static const int32 LIVELINK_VERSION = 2;
 
 	virtual ~ILiveLinkClient() {}
 
-	static FName ModularFeatureName;
+	static UE_API FName ModularFeatureName;
 
 	/** Add a new live link source to the client */
 	virtual FGuid AddSource(TSharedPtr<ILiveLinkSource> Source) = 0;
@@ -346,3 +348,5 @@ public:
 	virtual void UnregisterSubjectFramesHandle(FLiveLinkSubjectName SubjectName, FDelegateHandle StaticDataAddedHandle, FDelegateHandle FrameDataAddedHandle) = 0;
 
 };
+
+#undef UE_API

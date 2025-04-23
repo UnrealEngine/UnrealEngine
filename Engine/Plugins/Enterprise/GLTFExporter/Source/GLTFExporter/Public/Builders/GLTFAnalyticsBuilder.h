@@ -5,6 +5,8 @@
 #include "Builders/GLTFBufferBuilder.h"
 #include "CoreMinimal.h"
 
+#define UE_API GLTFEXPORTER_API
+
 struct FAnalyticsEventAttribute;
 
 class AActor;
@@ -18,27 +20,27 @@ class UCameraComponent;
 class ULightComponent;
 class ULandscapeComponent;
 
-class GLTFEXPORTER_API FGLTFAnalyticsBuilder : public FGLTFBufferBuilder
+class FGLTFAnalyticsBuilder : public FGLTFBufferBuilder
 {
 public:
 
-	FGLTFAnalyticsBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions);
+	UE_API FGLTFAnalyticsBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions);
 
-	TArray<FAnalyticsEventAttribute> GenerateAnalytics() const;
+	UE_API TArray<FAnalyticsEventAttribute> GenerateAnalytics() const;
 
 protected:
 
-	void RecordActor(const AActor* Object);
-	void RecordStaticMesh(const UStaticMesh* Object);
-	void RecordSkeletalMesh(const USkeletalMesh* Object);
-	void RecordSplineStaticMesh(const UStaticMesh* Object);
-	void RecordLandscapeComponent(const ULandscapeComponent* Object);
-	void RecordLevelSequence(const ULevelSequence* Object);
-	void RecordAnimSequence(const UAnimSequence* Object);
-	void RecordMaterial(const UMaterialInterface* Object);
-	void RecordTexture(const UTexture* Object);
-	void RecordCamera(const UCameraComponent* Object);
-	void RecordLight(const ULightComponent* Object);
+	UE_API void RecordActor(const AActor* Object);
+	UE_API void RecordStaticMesh(const UStaticMesh* Object);
+	UE_API void RecordSkeletalMesh(const USkeletalMesh* Object);
+	UE_API void RecordSplineStaticMesh(const UStaticMesh* Object);
+	UE_API void RecordLandscapeComponent(const ULandscapeComponent* Object);
+	UE_API void RecordLevelSequence(const ULevelSequence* Object);
+	UE_API void RecordAnimSequence(const UAnimSequence* Object);
+	UE_API void RecordMaterial(const UMaterialInterface* Object);
+	UE_API void RecordTexture(const UTexture* Object);
+	UE_API void RecordCamera(const UCameraComponent* Object);
+	UE_API void RecordLight(const ULightComponent* Object);
 
 private:
 
@@ -56,3 +58,5 @@ private:
 	TSet<const UCameraComponent*>		CamerasRecorded;
 	TSet<const ULightComponent*>		LightsRecorded;
 };
+
+#undef UE_API

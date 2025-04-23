@@ -287,7 +287,7 @@ struct FStateTreeTasksCompletionStatus
 	static constexpr int32 MaxTotalAmountOfTasks = MaxNumberOfTasksPerGroup + MaxNumberOfTasksPerGroup * 8;
 
 public:
-	STATETREEMODULE_API FStateTreeTasksCompletionStatus() = default;
+	FStateTreeTasksCompletionStatus() = default;
 	STATETREEMODULE_API explicit FStateTreeTasksCompletionStatus(const FCompactStateTreeFrame& Frame);
 	STATETREEMODULE_API ~FStateTreeTasksCompletionStatus();
 

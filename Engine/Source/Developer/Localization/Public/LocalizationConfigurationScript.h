@@ -9,11 +9,13 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Optional.h"
 
+#define UE_API LOCALIZATION_API
+
 class ULocalizationTarget;
 
-struct LOCALIZATION_API FLocalizationConfigurationScript : public FConfigFile
+struct FLocalizationConfigurationScript : public FConfigFile
 {
-	bool WriteWithSCC(const FString& InConfigFilename);
+	UE_API bool WriteWithSCC(const FString& InConfigFilename);
 
 	void AddCommonSettings(FConfigSection&& Section)
 	{
@@ -91,3 +93,5 @@ namespace LocalizationConfigurationScript
 
 	LOCALIZATION_API bool WriteConfigFileWithSCC(const FString& InConfigFilename, FLocalizationConfigurationScript& InConfigScript);
 }
+
+#undef UE_API

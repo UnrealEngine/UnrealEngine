@@ -9,8 +9,10 @@
 
 #include "InterchangeTexturePayloadInterface.generated.h"
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeTexturePayloadInterface : public UInterface
+#define UE_API INTERCHANGEIMPORT_API
+
+UINTERFACE(MinimalAPI)
+class UInterchangeTexturePayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -18,7 +20,7 @@ class INTERCHANGEIMPORT_API UInterchangeTexturePayloadInterface : public UInterf
 /**
  * Texture payload interface. Derive from it if your payload can import texture
  */
-class INTERCHANGEIMPORT_API IInterchangeTexturePayloadInterface
+class IInterchangeTexturePayloadInterface
 {
 	GENERATED_BODY()
 public:
@@ -38,7 +40,7 @@ public:
 	 * @param AlternateTexturePath - When applicable, set to the path of the file actually loaded to create the FImportImage.
 	 * @return a PayloadData containing the import image data. The TOptional will not be set if there is an error.
 	 */
-	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeTexturePayloadInterface::GetTexturePayloadData, return{};);
+	UE_API virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeTexturePayloadInterface::GetTexturePayloadData, return{};);
 
 	/**
 	 * Does this translator support the request for a compressed source data?
@@ -64,3 +66,4 @@ public:
 };
 
 
+#undef UE_API

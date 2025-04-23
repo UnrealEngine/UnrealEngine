@@ -6,6 +6,8 @@
 
 #include "IKRigSkeleton.generated.h"
 
+#define UE_API IKRIG_API
+
 struct FBoneChain;
 class USkeletalMesh;
 class UIKRigDefinition;
@@ -22,7 +24,7 @@ class UIKRigDefinition;
  * To validate compatibility use UIKRigProcess::IsIKRigCompatibleWithSkeleton()
  */
 USTRUCT()
-struct IKRIG_API FIKRigInputSkeleton
+struct FIKRigInputSkeleton
 {
 	GENERATED_BODY()
 	
@@ -33,15 +35,15 @@ struct IKRIG_API FIKRigInputSkeleton
 
 	FIKRigInputSkeleton() = default;
 	
-	FIKRigInputSkeleton(const USkeletalMesh* SkeletalMesh);
+	UE_API FIKRigInputSkeleton(const USkeletalMesh* SkeletalMesh);
 
-	void Initialize(const USkeletalMesh* SkeletalMesh);
+	UE_API void Initialize(const USkeletalMesh* SkeletalMesh);
 
-	void Reset();
+	UE_API void Reset();
 };
 
 USTRUCT()
-struct IKRIG_API FIKRigSkeleton
+struct FIKRigSkeleton
 {
 	GENERATED_BODY()
 
@@ -69,56 +71,58 @@ struct IKRIG_API FIKRigSkeleton
 	UPROPERTY(VisibleAnywhere, Category = Skeleton)
 	TArray<FTransform> RefPoseGlobal;
 
-	void SetInputSkeleton(const USkeletalMesh* SkeletalMesh, const TArray<FName>& InExcludedBones);
+	UE_API void SetInputSkeleton(const USkeletalMesh* SkeletalMesh, const TArray<FName>& InExcludedBones);
 
-	void SetInputSkeleton(const FIKRigInputSkeleton& InputSkeleton, const TArray<FName>& InExcludedBones);
+	UE_API void SetInputSkeleton(const FIKRigInputSkeleton& InputSkeleton, const TArray<FName>& InExcludedBones);
 
-	void Reset();
+	UE_API void Reset();
 	
-	int32 GetBoneIndexFromName(const FName InName) const;
+	UE_API int32 GetBoneIndexFromName(const FName InName) const;
 
-	const FName& GetBoneNameFromIndex(const int32 BoneIndex) const;
+	UE_API const FName& GetBoneNameFromIndex(const int32 BoneIndex) const;
 	
-	int32 GetParentIndex(const int32 BoneIndex) const;
+	UE_API int32 GetParentIndex(const int32 BoneIndex) const;
 
-	int32 GetParentIndexThatIsNotExcluded(const int32 BoneIndex) const;
+	UE_API int32 GetParentIndexThatIsNotExcluded(const int32 BoneIndex) const;
 
-	int32 GetChildIndices(const int32 ParentBoneIndex, TArray<int32>& Children) const;
+	UE_API int32 GetChildIndices(const int32 ParentBoneIndex, TArray<int32>& Children) const;
 	
-	int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
+	UE_API int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
 
-	static void ConvertLocalPoseToGlobal(
+	static UE_API void ConvertLocalPoseToGlobal(
 		const TArray<int32>& InParentIndices,
 		const TArray<FTransform>& InLocalPose,
 		TArray<FTransform>& OutGlobalPose);
 	
-	void UpdateAllGlobalTransformFromLocal();
+	UE_API void UpdateAllGlobalTransformFromLocal();
 	
-	void UpdateAllLocalTransformFromGlobal();
+	UE_API void UpdateAllLocalTransformFromGlobal();
 	
-	void UpdateGlobalTransformFromLocal(const int32 BoneIndex);
+	UE_API void UpdateGlobalTransformFromLocal(const int32 BoneIndex);
 	
-	void UpdateLocalTransformFromGlobal(const int32 BoneIndex);
+	UE_API void UpdateLocalTransformFromGlobal(const int32 BoneIndex);
 	
-	void PropagateGlobalPoseBelowBone(const int32 BoneIndex);
+	UE_API void PropagateGlobalPoseBelowBone(const int32 BoneIndex);
 
-	bool IsBoneInDirectLineage(const FName& Child, const FName& PotentialParent) const;
+	UE_API bool IsBoneInDirectLineage(const FName& Child, const FName& PotentialParent) const;
 
-	bool IsBoneExcluded(const int32 BoneIndex) const;
+	UE_API bool IsBoneExcluded(const int32 BoneIndex) const;
 
-	static void NormalizeRotations(TArray<FTransform>& Transforms);
+	static UE_API void NormalizeRotations(TArray<FTransform>& Transforms);
 
-	void GetChainsInList(const TArray<int32>& SelectedBones, TArray<FBoneChain>& OutChains) const;
+	UE_API void GetChainsInList(const TArray<int32>& SelectedBones, TArray<FBoneChain>& OutChains) const;
 
 	// get indices of bones in this chain, ordered from tip to root. returns false if chain is invalid.
-	bool ValidateChainAndGetBones(const FBoneChain& Chain, TArray<int32>& OutBoneIndices) const;
+	UE_API bool ValidateChainAndGetBones(const FBoneChain& Chain, TArray<int32>& OutBoneIndices) const;
 
 	// given a set of bones, returns a set of indices of bones that are mirrored across X axis (YZ plane)
 	// return false if any of the bones do not have a mirrored pair within the MaxDistanceThreshold
-	bool GetMirroredBoneIndices(const TArray<int32>& BoneIndices, TArray<int32>& OutMirroredIndices) const;
+	UE_API bool GetMirroredBoneIndices(const TArray<int32>& BoneIndices, TArray<int32>& OutMirroredIndices) const;
 
 private:
 
 	/** The branch bellow a specific bone. It stores the last element of the branch instead of the indices */
 	mutable TArray<int32> CachedEndOfBranchIndices;
 };
+
+#undef UE_API

@@ -11,17 +11,19 @@
 
 #include "SequencerAnimationOverride.generated.h"
 
+#define UE_API ANIMGRAPHRUNTIME_API
+
 /**
  * Sequencer Animation Track Override interface.
  * Anim blueprints can override this to provide Sequencer with instructions on how to override this blueprint during Sequencer takeover.
  */
-UINTERFACE(Blueprintable)
-class ANIMGRAPHRUNTIME_API USequencerAnimationOverride : public UInterface
+UINTERFACE(MinimalAPI, Blueprintable)
+class USequencerAnimationOverride : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class ANIMGRAPHRUNTIME_API ISequencerAnimationOverride
+class ISequencerAnimationOverride
 {
 	GENERATED_BODY()
 
@@ -29,7 +31,7 @@ public:
 
 	// Whether this animation blueprint allows Sequencer to nuke this anim instance and replace it during Sequencer playback.
 	UFUNCTION(BlueprintNativeEvent, Category = "Sequencer", meta = (CallInEditor = "true"))
-	bool AllowsCinematicOverride() const;
+	UE_API bool AllowsCinematicOverride() const;
 	
 	virtual bool AllowsCinematicOverride_Implementation() const { return false; }
 
@@ -37,7 +39,7 @@ public:
 	// Will be chosen by the user in drop down on the skeletal animation section properties. Should be named descriptively, as in some contexts (UEFN), the user
 	// will not be able to view the animation blueprint itself to determine the mixing behavior of the slot.
 	UFUNCTION(BlueprintNativeEvent, Category = "Sequencer", meta = (CallInEditor = "true"))
-	TArray<FName> GetSequencerAnimSlotNames() const;
+	UE_API TArray<FName> GetSequencerAnimSlotNames() const;
 
 	virtual	TArray<FName> GetSequencerAnimSlotName_Implementation() const { return TArray<FName>(); }
 
@@ -62,3 +64,4 @@ public:
 };
 
 
+#undef UE_API

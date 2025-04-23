@@ -6,6 +6,8 @@
 #include "RigHierarchyDefines.h"
 #include "RigInfluenceMap.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(BlueprintType)
 struct FRigInfluenceEntry
 {
@@ -98,7 +100,7 @@ struct FRigInfluenceEntryModifier
 
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigInfluenceMap
+struct FRigInfluenceMap
 {
 	GENERATED_BODY()
 
@@ -121,11 +123,11 @@ public:
 	TArray<FRigInfluenceEntry>::RangedForIteratorType      end()         { return Entries.end();   }
 	TArray<FRigInfluenceEntry>::RangedForConstIteratorType end() const   { return Entries.end();   }
 
-	FRigInfluenceEntry& FindOrAdd(const FRigElementKey& InKey);
+	UE_API FRigInfluenceEntry& FindOrAdd(const FRigElementKey& InKey);
 
-	const FRigInfluenceEntry* Find(const FRigElementKey& InKey) const;
+	UE_API const FRigInfluenceEntry* Find(const FRigElementKey& InKey) const;
 
-	void Remove(const FRigElementKey& InKey);
+	UE_API void Remove(const FRigElementKey& InKey);
 
 	bool Contains(const FRigElementKey& InKey) const
 	{
@@ -142,21 +144,21 @@ public:
 		return INDEX_NONE;
 	}
 
-	FRigInfluenceMap Inverse() const;
+	UE_API FRigInfluenceMap Inverse() const;
 
-	bool Merge(const FRigInfluenceMap& Other);
+	UE_API bool Merge(const FRigInfluenceMap& Other);
 
-	FRigInfluenceEntryModifier GetEntryModifier(const FRigElementKey& InKey) const;
+	UE_API FRigInfluenceEntryModifier GetEntryModifier(const FRigElementKey& InKey) const;
 
-	void SetEntryModifier(const FRigElementKey& InKey, const FRigInfluenceEntryModifier& InModifier);
+	UE_API void SetEntryModifier(const FRigElementKey& InKey, const FRigInfluenceEntryModifier& InModifier);
 
-	void OnKeyRemoved(const FRigElementKey& InKey);
+	UE_API void OnKeyRemoved(const FRigElementKey& InKey);
 
-	void OnKeyRenamed(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey);
+	UE_API void OnKeyRenamed(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey);
 
 protected:
 
-	bool Merge(const FRigInfluenceMap& Other, bool bIgnoreEventName);
+	UE_API bool Merge(const FRigInfluenceMap& Other, bool bIgnoreEventName);
 
 	UPROPERTY()
 	FName EventName;
@@ -172,7 +174,7 @@ protected:
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigInfluenceMapPerEvent
+struct FRigInfluenceMapPerEvent
 {
 	GENERATED_BODY()
 
@@ -189,11 +191,11 @@ public:
 	TArray<FRigInfluenceMap>::RangedForIteratorType      end()         { return Maps.end();   }
 	TArray<FRigInfluenceMap>::RangedForConstIteratorType end() const   { return Maps.end();   }
 
-	FRigInfluenceMap& FindOrAdd(const FName& InEventName);
+	UE_API FRigInfluenceMap& FindOrAdd(const FName& InEventName);
 
-	const FRigInfluenceMap* Find(const FName& InEventName) const;
+	UE_API const FRigInfluenceMap* Find(const FName& InEventName) const;
 
-	void Remove(const FName& InEventName);
+	UE_API void Remove(const FName& InEventName);
 
 	bool Contains(const FName& InEventName) const
 	{
@@ -210,17 +212,17 @@ public:
 		return INDEX_NONE;
 	}
 
-	FRigInfluenceMapPerEvent Inverse() const;
+	UE_API FRigInfluenceMapPerEvent Inverse() const;
 
-	bool Merge(const FRigInfluenceMapPerEvent& Other);
+	UE_API bool Merge(const FRigInfluenceMapPerEvent& Other);
 
-	FRigInfluenceEntryModifier GetEntryModifier(const FName& InEventName, const FRigElementKey& InKey) const;
+	UE_API FRigInfluenceEntryModifier GetEntryModifier(const FName& InEventName, const FRigElementKey& InKey) const;
 
-	void SetEntryModifier(const FName& InEventName, const FRigElementKey& InKey, const FRigInfluenceEntryModifier& InModifier);
+	UE_API void SetEntryModifier(const FName& InEventName, const FRigElementKey& InKey, const FRigInfluenceEntryModifier& InModifier);
 
-	void OnKeyRemoved(const FRigElementKey& InKey);
+	UE_API void OnKeyRemoved(const FRigElementKey& InKey);
 
-	void OnKeyRenamed(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey);
+	UE_API void OnKeyRenamed(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey);
 
 protected:
 
@@ -231,3 +233,4 @@ protected:
 	TMap<FName, int32> EventToIndex;
 };
 
+#undef UE_API

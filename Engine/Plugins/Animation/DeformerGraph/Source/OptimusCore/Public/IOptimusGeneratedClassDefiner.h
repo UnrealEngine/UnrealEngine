@@ -7,8 +7,8 @@
 
 #include "IOptimusGeneratedClassDefiner.generated.h"
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusGeneratedClassDefiner :
+UINTERFACE(MinimalAPI)
+class UOptimusGeneratedClassDefiner :
 	public UInterface
 {
 	GENERATED_BODY()

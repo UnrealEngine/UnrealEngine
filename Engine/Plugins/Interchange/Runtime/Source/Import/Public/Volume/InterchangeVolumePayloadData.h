@@ -8,7 +8,7 @@
 namespace UE::Interchange
 {
 	// Contains everything we need to use as source data for a SparseVolumeTexture asset
-	struct INTERCHANGEIMPORT_API FVolumePayloadData
+	struct FVolumePayloadData
 	{
 		virtual ~FVolumePayloadData() = default;
 		FVolumePayloadData() = default;

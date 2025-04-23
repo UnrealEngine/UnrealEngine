@@ -6,9 +6,11 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 typedef TGLTFConverter<FGLTFJsonScene*, const UWorld*> IGLTFSceneConverter;
 
-class GLTFEXPORTER_API FGLTFSceneConverter : public FGLTFBuilderContext, public IGLTFSceneConverter
+class FGLTFSceneConverter : public FGLTFBuilderContext, public IGLTFSceneConverter
 {
 public:
 
@@ -16,8 +18,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonScene* Convert(const UWorld* Level) override;
+	UE_API virtual FGLTFJsonScene* Convert(const UWorld* Level) override;
 
-	void MakeSkinnedMeshesRoot(FGLTFJsonScene* Scene);
-	void MakeSkinnedMeshesRoot(FGLTFJsonNode* Node, bool bIsRootNode, FGLTFJsonScene* Scene);
+	UE_API void MakeSkinnedMeshesRoot(FGLTFJsonScene* Scene);
+	UE_API void MakeSkinnedMeshesRoot(FGLTFJsonNode* Node, bool bIsRootNode, FGLTFJsonScene* Scene);
 };
+
+#undef UE_API

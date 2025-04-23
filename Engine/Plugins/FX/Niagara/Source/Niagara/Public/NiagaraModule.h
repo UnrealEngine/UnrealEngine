@@ -133,7 +133,7 @@ public:
 	NIAGARA_API void OnAssetLoaded(UObject* Asset);
 #endif
 
-	static NIAGARA_API void RequestRefreshDataChannels() { bDataChannelRefreshRequested = true; }
+	static void RequestRefreshDataChannels() { bDataChannelRefreshRequested = true; }
 	static NIAGARA_API void RefreshDataChannels();
 
 	const TArray<const FNiagaraAssetTagDefinition*>& GetInternalAssetTagDefinitions() { return InternalAssetTagDefinitions; }

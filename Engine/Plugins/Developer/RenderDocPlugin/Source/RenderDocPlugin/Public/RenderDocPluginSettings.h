@@ -5,8 +5,10 @@
 #include "Engine/DeveloperSettings.h"
 #include "RenderDocPluginSettings.generated.h"
 
-UCLASS(config = Engine, defaultconfig, meta = (DisplayName = "RenderDoc"))
-class RENDERDOCPLUGIN_API URenderDocPluginSettings : public UDeveloperSettings
+#define UE_API RENDERDOCPLUGIN_API
+
+UCLASS(MinimalAPI, config = Engine, defaultconfig, meta = (DisplayName = "RenderDoc"))
+class URenderDocPluginSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -80,10 +82,12 @@ public:
 	FString RenderDocBinaryPath;
 
 public:
-	virtual void PostInitProperties() override;
-	virtual FName GetCategoryName() const;
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual FName GetCategoryName() const;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override; 
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override; 
 #endif
 };
+
+#undef UE_API

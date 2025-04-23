@@ -4,7 +4,9 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonMaterialVariantMapping : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonMaterialVariantMapping : IGLTFJsonObject
 {
 	FGLTFJsonMaterial* Material;
 	TArray<FGLTFJsonMaterialVariant*> Variants;
@@ -14,14 +16,14 @@ struct GLTFEXPORTER_API FGLTFJsonMaterialVariantMapping : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonMaterialVariant : IGLTFJsonIndexedObject
+struct FGLTFJsonMaterialVariant : IGLTFJsonIndexedObject
 {
 	FString Name;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -32,3 +34,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

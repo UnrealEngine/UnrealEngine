@@ -6,6 +6,8 @@
 #include "DSP/SlidingWindow.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio { class FBlockCorrelator; }
 namespace Audio { class FPeakPicker; }
 
@@ -33,23 +35,23 @@ namespace Audio
 	 * Generally, it will produce erroneous frequency observations in octaves _below_ the true
 	 * pitch frequency.
 	 */
-	class AUDIOSYNESTHESIACORE_API FAutoCorrelationPitchDetector : public IPitchDetector
+	class FAutoCorrelationPitchDetector : public IPitchDetector
 	{
 		public:
 			/** Create an auto correlation pitch detector with settings and a sample rate. */
-			FAutoCorrelationPitchDetector(const FAutoCorrelationPitchDetectorSettings& InSettings, float InSampleRate);
+			UE_API FAutoCorrelationPitchDetector(const FAutoCorrelationPitchDetectorSettings& InSettings, float InSampleRate);
 
-			virtual ~FAutoCorrelationPitchDetector();
+			UE_API virtual ~FAutoCorrelationPitchDetector();
 
 			/** Detect pitches in the audio. This can be called repeatedly with new audio.
 			 *
 			 * @param InMonoAudio - A mono audio buffer of any length.
 			 * @param OutPitches - This array is filled with pitch observations.
 			 */
-			virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
+			UE_API virtual void DetectPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchInfo>& OutPitches) override;
 
 			/** Resets internal audio buffers. This pitch detector does not produce any more pitches on Finalize. */
-			virtual void Finalize(TArray<FPitchInfo>& OutPitches) override;
+			UE_API virtual void Finalize(TArray<FPitchInfo>& OutPitches) override;
 
 		private:
 
@@ -70,3 +72,5 @@ namespace Audio
 
 	};
 }
+
+#undef UE_API

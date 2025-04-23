@@ -6,11 +6,13 @@
 #include "RigHierarchyComponents.h"
 #include "RigPhysics.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 // Base class for physics simulations registered with the ControlRig. The concrete class will be
 // instantiated by a plugin, so there is casting support to ensure that the correct concrete class
 // is being used.
 USTRUCT()
-struct CONTROLRIG_API FRigPhysicsSimulationBase
+struct FRigPhysicsSimulationBase
 {
 	GENERATED_BODY()
 
@@ -37,7 +39,7 @@ struct CONTROLRIG_API FRigPhysicsSimulationBase
 
 // Note - FRigPhysicsSolverID is no long used - solvers are referenced using their component key
 USTRUCT(BlueprintType, meta = (Deprecated = "5.6"))
-struct CONTROLRIG_API FRigPhysicsSolverID
+struct FRigPhysicsSolverID
 {
 public:
 	
@@ -83,7 +85,7 @@ public:
 
 // Note - FRigPhysicsSolverDescription is no long used - solvers are referenced using their component key
 USTRUCT()
-struct CONTROLRIG_API FRigPhysicsSolverDescription
+struct FRigPhysicsSolverDescription
 {
 public:
 	
@@ -100,10 +102,12 @@ public:
 	, Name(NAME_None)
 	{}
 	
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigPhysicsSolverDescription& P)
 	{
 		P.Serialize(Ar);
 		return Ar;
 	}
 };
+
+#undef UE_API

@@ -6,8 +6,10 @@
 
 #include "InterchangeHeterogeneousVolumeActorFactory.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeHeterogeneousVolumeActorFactory : public UInterchangeActorFactory
+#define UE_API INTERCHANGEIMPORT_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeHeterogeneousVolumeActorFactory : public UInterchangeActorFactory
 {
 	GENERATED_BODY()
 
@@ -15,7 +17,7 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
@@ -24,7 +26,7 @@ protected:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange actor factory interface begin
 
-	virtual UObject* ProcessActor(
+	UE_API virtual UObject* ProcessActor(
 		class AActor& SpawnedActor,
 		const UInterchangeActorFactoryNode& FactoryNode,
 		const UInterchangeBaseNodeContainer& NodeContainer,
@@ -34,3 +36,5 @@ protected:
 	// Interchange actor factory interface end
 	//////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

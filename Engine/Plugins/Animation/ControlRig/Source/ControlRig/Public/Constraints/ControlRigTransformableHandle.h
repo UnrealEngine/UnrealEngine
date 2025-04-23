@@ -7,6 +7,8 @@
 
 #include "ControlRigTransformableHandle.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 struct FRigBaseElement;
 struct FRigControlElement;
 
@@ -18,9 +20,9 @@ class URigHierarchy;
 /**
  * FControlEvaluationGraphBinding
  */
-struct CONTROLRIG_API FControlEvaluationGraphBinding
+struct FControlEvaluationGraphBinding
 {
-	void HandleControlModified(
+	UE_API void HandleControlModified(
 		UControlRig* InControlRig,
 		FRigControlElement* InControl,
 		const FRigControlModifiedContext& InContext);
@@ -31,46 +33,46 @@ struct CONTROLRIG_API FControlEvaluationGraphBinding
  * UTransformableControlHandle
  */
 
-UCLASS(Blueprintable)
-class CONTROLRIG_API UTransformableControlHandle : public UTransformableHandle 
+UCLASS(MinimalAPI, Blueprintable)
+class UTransformableControlHandle : public UTransformableHandle 
 {
 	GENERATED_BODY()
 	
 public:
 	
-	virtual ~UTransformableControlHandle();
+	UE_API virtual ~UTransformableControlHandle();
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	
 	/** Sanity check to ensure that ControlRig and ControlName are safe to use. */
-	virtual bool IsValid(const bool bDeepCheck = true) const override;
+	UE_API virtual bool IsValid(const bool bDeepCheck = true) const override;
 
 	/** Sets the global transform of the control. */
-	virtual void SetGlobalTransform(const FTransform& InGlobal) const override;
+	UE_API virtual void SetGlobalTransform(const FTransform& InGlobal) const override;
 	/** Sets the local transform of the control. */
-	virtual void SetLocalTransform(const FTransform& InLocal) const override;
+	UE_API virtual void SetLocalTransform(const FTransform& InLocal) const override;
 	/** Gets the global transform of the control. */
-	virtual FTransform GetGlobalTransform() const  override;
+	UE_API virtual FTransform GetGlobalTransform() const  override;
 	/** Sets the local transform of the control. */
-	virtual FTransform GetLocalTransform() const  override;
+	UE_API virtual FTransform GetLocalTransform() const  override;
 
 	/** Returns the target object containing the tick function (e.i. SkeletalComponent bound to ControlRig). */
-	virtual UObject* GetPrerequisiteObject() const override;
+	UE_API virtual UObject* GetPrerequisiteObject() const override;
 	/** Returns ths SkeletalComponent tick function. */
-	virtual FTickFunction* GetTickFunction() const override;
+	UE_API virtual FTickFunction* GetTickFunction() const override;
 
 	/** Generates a hash value based on ControlRig and ControlName. */
-	static uint32 ComputeHash(const UControlRig* InControlRig, const FName& InControlName);
-	virtual uint32 GetHash() const override;
+	static UE_API uint32 ComputeHash(const UControlRig* InControlRig, const FName& InControlName);
+	UE_API virtual uint32 GetHash() const override;
 	
 	/** Returns the underlying targeted object. */
-	virtual TWeakObjectPtr<UObject> GetTarget() const override;
+	UE_API virtual TWeakObjectPtr<UObject> GetTarget() const override;
 
 	/** Get the array of float channels for the specified section*/
-	virtual TArrayView<FMovieSceneFloatChannel*>  GetFloatChannels(const UMovieSceneSection* InSection) const override;
+	UE_API virtual TArrayView<FMovieSceneFloatChannel*>  GetFloatChannels(const UMovieSceneSection* InSection) const override;
 	/** Get the array of double channels for the specified section*/
-	virtual TArrayView<FMovieSceneDoubleChannel*>  GetDoubleChannels(const UMovieSceneSection* InSection) const override;
-	virtual bool AddTransformKeys(const TArray<FFrameNumber>& InFrames,
+	UE_API virtual TArrayView<FMovieSceneDoubleChannel*>  GetDoubleChannels(const UMovieSceneSection* InSection) const override;
+	UE_API virtual bool AddTransformKeys(const TArray<FFrameNumber>& InFrames,
 		const TArray<FTransform>& InTransforms,
 		const EMovieSceneTransformChannel& InChannels,
 		const FFrameRate& InTickResolution,
@@ -78,35 +80,35 @@ public:
 		const bool bLocal = true) const override;
 
 	/** Resolve the bound objects so that any object it references are resolved and correctly set up*/
-	virtual void ResolveBoundObjects(FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, UObject* SubObject = nullptr) override;
+	UE_API virtual void ResolveBoundObjects(FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState, UObject* SubObject = nullptr) override;
 
 	/** Make a duplicate of myself with this outer*/
-	virtual UTransformableHandle* Duplicate(UObject* NewOuter) const override;
+	UE_API virtual UTransformableHandle* Duplicate(UObject* NewOuter) const override;
 
 	/** Tick any skeletal mesh related to the bound component. */ 
-	virtual void TickTarget() const override;
+	UE_API virtual void TickTarget() const override;
 
 	/**
 	 * Perform any pre-evaluation of the handle to ensure that the transform data is up to date.
 	 * @param bTick to force any pre-evaluation ticking. The rig will still be pre-evaluated even
 	 * if bTick is false (it just won't tick the bound skeletal meshes) Default is false.
 	*/
-	virtual void PreEvaluate(const bool bTick = false) const override;
+	UE_API virtual void PreEvaluate(const bool bTick = false) const override;
 
 	/** Registers/Unregisters useful delegates to track changes in the control's transform. */
-	void UnregisterDelegates() const;
-	void RegisterDelegates();
+	UE_API void UnregisterDelegates() const;
+	UE_API void RegisterDelegates();
 
 	/** Check for direct dependencies (ie hierarchy + skeletal mesh) with InOther. */
-	virtual bool HasDirectDependencyWith(const UTransformableHandle& InOther) const override;
+	UE_API virtual bool HasDirectDependencyWith(const UTransformableHandle& InOther) const override;
 
 	/** Look for a possible tick function that can be used as a prerequisite. */
-	virtual FTickPrerequisite GetPrimaryPrerequisite(const bool bAllowThis = true) const override;
+	UE_API virtual FTickPrerequisite GetPrimaryPrerequisite(const bool bAllowThis = true) const override;
 
 #if WITH_EDITOR
 	/** Returns labels used for UI. */
-	virtual FString GetLabel() const override;
-	virtual FString GetFullLabel() const override;
+	UE_API virtual FString GetLabel() const override;
+	UE_API virtual FString GetFullLabel() const override;
 #endif
 
 	/** The ControlRig that this handle is pointing at. */
@@ -118,7 +120,7 @@ public:
 	FName ControlName;
 
 	/** @todo document */
-	void OnControlModified(
+	UE_API void OnControlModified(
 		UControlRig* InControlRig,
 		FRigControlElement* InControl,
 		const FRigControlModifiedContext& InContext);
@@ -149,3 +151,5 @@ private:
 	/** Returns the control that this handle wraps. */
 	FRigControlElement* GetControlElement() const;
 };
+
+#undef UE_API

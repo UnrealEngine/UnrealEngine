@@ -9,6 +9,8 @@
 
 #include "ResonanceAudioAmbisonicsSettings.generated.h"
 
+#define UE_API RESONANCEAUDIO_API
+
 UENUM()
 enum class EResonanceRenderMode : uint8
 {
@@ -32,8 +34,8 @@ enum class EResonanceRenderMode : uint8
 	RoomEffectsOnly,
 };
 
-UCLASS()
-class RESONANCEAUDIO_API UResonanceAudioSoundfieldSettings : public USoundfieldEncodingSettingsBase
+UCLASS(MinimalAPI)
+class UResonanceAudioSoundfieldSettings : public USoundfieldEncodingSettingsBase
 {
 	GENERATED_BODY()
 
@@ -42,6 +44,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Ambisonics)
 	EResonanceRenderMode RenderMode = EResonanceRenderMode::BinauralHighQuality;
 
-	virtual TUniquePtr<ISoundfieldEncodingSettingsProxy> GetProxy() const override;
+	UE_API virtual TUniquePtr<ISoundfieldEncodingSettingsProxy> GetProxy() const override;
 };
 
+#undef UE_API

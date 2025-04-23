@@ -5,9 +5,11 @@
 #include "SimpleCameraShakePattern.h"
 #include "PerlinNoiseCameraShakePattern.generated.h"
 
+#define UE_API ENGINECAMERAS_API
+
 /** A perlin noise shaker for a single number. */
 USTRUCT(BlueprintType)
-struct ENGINECAMERAS_API FPerlinNoiseShaker
+struct FPerlinNoiseShaker
 {
 	GENERATED_BODY()
 
@@ -26,20 +28,20 @@ struct ENGINECAMERAS_API FPerlinNoiseShaker
 	{}
 
 	/** Advances the shake time and returns the current value */
-	float Update(float DeltaTime, float AmplitudeMultiplier, float FrequencyMultiplier, float& InOutCurrentOffset) const;
+	UE_API float Update(float DeltaTime, float AmplitudeMultiplier, float FrequencyMultiplier, float& InOutCurrentOffset) const;
 };
 
 /**
  * A camera shake that uses Perlin noise to shake the camera.
  */
-UCLASS(meta=(AutoExpandCategories="Location,Rotation,FOV,Timing"))
-class ENGINECAMERAS_API UPerlinNoiseCameraShakePattern : public USimpleCameraShakePattern
+UCLASS(MinimalAPI, meta=(AutoExpandCategories="Location,Rotation,FOV,Timing"))
+class UPerlinNoiseCameraShakePattern : public USimpleCameraShakePattern
 {
 public:
 
 	GENERATED_BODY()
 
-	UPerlinNoiseCameraShakePattern(const FObjectInitializer& ObjInit);
+	UE_API UPerlinNoiseCameraShakePattern(const FObjectInitializer& ObjInit);
 
 public:
 
@@ -90,9 +92,9 @@ public:
 private:
 
 	// UCameraShakePattern interface
-	virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
-	virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
-	virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
+	UE_API virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
 
 	void UpdatePerlinNoise(float DeltaTime, FCameraShakePatternUpdateResult& OutResult);
 
@@ -114,3 +116,4 @@ private:
 	float CurrentFOVOffset;
 };
 
+#undef UE_API

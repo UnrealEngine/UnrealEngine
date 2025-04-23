@@ -6,6 +6,8 @@
 #include "DSP/Filter.h"
 #include "SourceEffectMotionFilter.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 namespace Audio { class FLinearEase; }
 
 UENUM(BlueprintType)
@@ -82,7 +84,7 @@ enum class ESourceEffectMotionFilterType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectIndividualFilterSettings
+struct FSourceEffectIndividualFilterSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -105,7 +107,7 @@ struct SYNTHESIS_API FSourceEffectIndividualFilterSettings
 
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectMotionFilterModulationSettings
+struct FSourceEffectMotionFilterModulationSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -136,7 +138,7 @@ struct SYNTHESIS_API FSourceEffectMotionFilterModulationSettings
 // ========================================================================
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectMotionFilterSettings
+struct FSourceEffectMotionFilterSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -178,7 +180,7 @@ struct SYNTHESIS_API FSourceEffectMotionFilterSettings
 // ========================================================================
 
 
-struct SYNTHESIS_API FMotionFilter
+struct FMotionFilter
 {
 	// Filter Settings
 	Audio::FOnePoleFilter OnePoleFilter;
@@ -210,19 +212,19 @@ struct SYNTHESIS_API FMotionFilter
 // ========================================================================
 
 
-class SYNTHESIS_API FSourceEffectMotionFilter : public FSoundEffectSource
+class FSourceEffectMotionFilter : public FSoundEffectSource
 {
 public:
-	FSourceEffectMotionFilter();
+	UE_API FSourceEffectMotionFilter();
 
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InInitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InInitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 	// Motion filter topology
@@ -289,19 +291,19 @@ protected:
 	float FilterBOutputScale;
 
 	// Update Filter Parameters
-	void UpdateFilter(FMotionFilter* MotionFilter, ESourceEffectMotionFilterCircuit FilterCircuitType, ESourceEffectMotionFilterType MotionFilterType, float FilterFrequency, float FilterQ);
+	UE_API void UpdateFilter(FMotionFilter* MotionFilter, ESourceEffectMotionFilterCircuit FilterCircuitType, ESourceEffectMotionFilterType MotionFilterType, float FilterFrequency, float FilterQ);
 
 	// Applies modulation changes to Filter based on Destination Input Values
-	void ApplyFilterModulation(const TArray<float>& DestinationSettings);
+	UE_API void ApplyFilterModulation(const TArray<float>& DestinationSettings);
 
 	// Update Modulation Source Parameters
-	void UpdateModulationSources(const FSoundEffectSourceInputData& InData);
+	UE_API void UpdateModulationSources(const FSoundEffectSourceInputData& InData);
 
 	// Updates Modulated Parameters, returns true if parameters were updated
-	bool UpdateModulationMatrix(const float UpdateTime);
+	UE_API bool UpdateModulationMatrix(const float UpdateTime);
 
 	// Updates Modulation Destinations based on updated Matrix Values
-	void UpdateModulationDestinations();
+	UE_API void UpdateModulationDestinations();
 
 	// Sample Rate cached
 	float SampleRate;
@@ -319,8 +321,8 @@ protected:
 // And allows for a handle to setting/updating effect settings dynamically.
 // ========================================================================
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectMotionFilterPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectMotionFilterPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -333,10 +335,12 @@ public:
 
 	// Change settings of your effect from blueprints. Will broadcast changes to active instances.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectMotionFilterSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectMotionFilterSettings& InSettings);
 	
 	// The copy of the settings struct. Can't be written to in BP, but can be read.
 	// Note that the value read in BP is the serialized settings, will not reflect dynamic changes made in BP.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectMotionFilterSettings Settings;
 };
+
+#undef UE_API

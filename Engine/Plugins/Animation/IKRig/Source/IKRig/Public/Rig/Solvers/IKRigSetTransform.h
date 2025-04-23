@@ -7,8 +7,10 @@
 
 #include "IKRigSetTransform.generated.h"
 
+#define UE_API IKRIG_API
+
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigSetTransformSettings : public FIKRigSolverSettingsBase
+struct FIKRigSetTransformSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -38,7 +40,7 @@ struct IKRIG_API FIKRigSetTransformSettings : public FIKRigSolverSettingsBase
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigSetTransform : public FIKRigSolverBase
+struct FIKRigSetTransform : public FIKRigSolverBase
 {
 	GENERATED_BODY()
 	
@@ -46,28 +48,28 @@ struct IKRIG_API FIKRigSetTransform : public FIKRigSolverBase
 	FIKRigSetTransformSettings Settings;
 
 	// runtime
-	virtual void Initialize(const FIKRigSkeleton& IKRigSkeleton) override;
-	virtual void Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals) override;
-	virtual void GetRequiredBones(TSet<FName>& OutRequiredBones) const override;
-	virtual void GetRequiredGoals(TSet<FName>& OutRequiredGoals) const override;
+	UE_API virtual void Initialize(const FIKRigSkeleton& IKRigSkeleton) override;
+	UE_API virtual void Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals) override;
+	UE_API virtual void GetRequiredBones(TSet<FName>& OutRequiredBones) const override;
+	UE_API virtual void GetRequiredGoals(TSet<FName>& OutRequiredGoals) const override;
 
 	// settings
-	virtual FIKRigSolverSettingsBase* GetSolverSettings() override;
-	virtual const UScriptStruct* GetSolverSettingsType() const override;
+	UE_API virtual FIKRigSolverSettingsBase* GetSolverSettings() override;
+	UE_API virtual const UScriptStruct* GetSolverSettingsType() const override;
 	
 	// goals
-	virtual void AddGoal(const UIKRigEffectorGoal& InNewGoal) override;
-	virtual void OnGoalRemoved(const FName& InGoalName) override;
-	virtual void OnGoalRenamed(const FName& InOldName, const FName& InNewName) override;
-	virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
+	UE_API virtual void AddGoal(const UIKRigEffectorGoal& InNewGoal) override;
+	UE_API virtual void OnGoalRemoved(const FName& InGoalName) override;
+	UE_API virtual void OnGoalRenamed(const FName& InOldName, const FName& InNewName) override;
+	UE_API virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
 	
 #if WITH_EDITOR
 	// return custom controller for scripting this solver
-	virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer) override;
+	UE_API virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer) override;
 	// ui
-	virtual FText GetNiceName() const override;
-	virtual bool GetWarningMessage(FText& OutWarningMessage) const override;
-	virtual bool IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const override;
+	UE_API virtual FText GetNiceName() const override;
+	UE_API virtual bool GetWarningMessage(FText& OutWarningMessage) const override;
+	UE_API virtual bool IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const override;
 #endif
 
 private:
@@ -76,8 +78,8 @@ private:
 };
 
 /* The blueprint/python API for modifying Set Transform settings in an IK Rig. */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRigSetTransformController : public UIKRigSolverControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRigSetTransformController : public UIKRigSolverControllerBase
 {
 	GENERATED_BODY()
 	
@@ -86,12 +88,12 @@ public:
 	/* Get the current solver settings as a struct.
 	 * @return FIKRigSetTransformSettings struct with the current settings used by the solver. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	FIKRigSetTransformSettings GetSolverSettings();
+	UE_API FIKRigSetTransformSettings GetSolverSettings();
 
 	/* Set the solver settings. Input is a custom struct type for this solver.
 	 * @param InSettings a FIKRigSetTransformSettings struct containing all the settings to apply to this solver */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	void SetSolverSettings(FIKRigSetTransformSettings InSettings);
+	UE_API void SetSolverSettings(FIKRigSetTransformSettings InSettings);
 };
 
 //
@@ -99,8 +101,8 @@ public:
 //
 
 // NOTE: This is a legacy type that is converted into an FSetTransformGoalSettings on PostLoad()
-UCLASS()
-class IKRIG_API UIKRig_SetTransformEffector : public UObject
+UCLASS(MinimalAPI)
+class UIKRig_SetTransformEffector : public UObject
 {
 	GENERATED_BODY()
 
@@ -115,8 +117,8 @@ public:
 };
 
 // NOTE: This is a legacy type that is converted into an FIKRigSetTransform on PostLoad()
-UCLASS()
-class IKRIG_API UIKRig_SetTransform : public UIKRigSolver
+UCLASS(MinimalAPI)
+class UIKRig_SetTransform : public UIKRigSolver
 {
 	GENERATED_BODY()
 
@@ -151,3 +153,5 @@ public:
 //
 // END LEGACY TYPES
 //
+
+#undef UE_API

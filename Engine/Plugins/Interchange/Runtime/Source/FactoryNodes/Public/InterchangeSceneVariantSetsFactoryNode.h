@@ -7,12 +7,14 @@
 
 #include "InterchangeSceneVariantSetsFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeSceneVariantSetsFactoryNode : public UInterchangeFactoryBaseNode
+#define UE_API INTERCHANGEFACTORYNODES_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSceneVariantSetsFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 
-	UInterchangeSceneVariantSetsFactoryNode();
+	UE_API UInterchangeSceneVariantSetsFactoryNode();
 
 public:
 	static FStringView StaticAssetTypeName()
@@ -30,37 +32,37 @@ public:
 	}
 
 	/** Get the class this node creates. */
-	virtual class UClass* GetObjectClass() const override;
+	UE_API virtual class UClass* GetObjectClass() const override;
 
 	/**
 	 * Retrieve the number of unique IDs of all translated VariantSets for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SceneVariantSetFactory")
-	int32 GetCustomVariantSetUidCount() const;
+	UE_API int32 GetCustomVariantSetUidCount() const;
 
 	/**
 	 * Retrieve the unique IDs of all translated VariantSets for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SceneVariantSetFactory")
-	void GetCustomVariantSetUids(TArray<FString>& OutVariantUids) const;
+	UE_API void GetCustomVariantSetUids(TArray<FString>& OutVariantUids) const;
 
 	/**
 	 * Retrieve the UID of the VariantSet with the specified index.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SceneVariantSetFactory")
-	void GetCustomVariantSetUid(const int32 Index, FString& OutVariantUid) const;
+	UE_API void GetCustomVariantSetUid(const int32 Index, FString& OutVariantUid) const;
 
 	/**
 	 * Add a unique id of a translated VariantSet for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SceneVariantSetFactory")
-	bool AddCustomVariantSetUid(const FString& VariantUid);
+	UE_API bool AddCustomVariantSetUid(const FString& VariantUid);
 
 	/**
 	 * Remove the specified unique ID of a translated VariantSet from this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SceneVariantSetFactory")
-	bool RemoveCustomVariantSetUid(const FString& VariantUid);
+	UE_API bool RemoveCustomVariantSetUid(const FString& VariantUid);
 
 	/** Return if the import of the class is allowed at runtime.*/
 	virtual bool IsRuntimeImportAllowed() const override
@@ -71,3 +73,5 @@ public:
 private:
 	UE::Interchange::TArrayAttributeHelper<FString> CustomVariantSetUids;
 };
+
+#undef UE_API

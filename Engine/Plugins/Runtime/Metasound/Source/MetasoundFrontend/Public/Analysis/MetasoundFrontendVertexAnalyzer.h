@@ -18,14 +18,14 @@ namespace Metasound
 		// analyzer may be processing).  Used to signify by an analyzer what information
 		// is sent to other threads using an analyzer view for logging, displaying, processing,
 		// etc. resulting analyzer data.
-		struct METASOUNDFRONTEND_API FAnalyzerOutput
+		struct FAnalyzerOutput
 		{
 			FName Name;
 			FName DataType;
 		};
 
 		// Parameters used to generate an analyzer instance
-		struct METASOUNDFRONTEND_API FCreateAnalyzerParams
+		struct FCreateAnalyzerParams
 		{
 			// Address of analyzer
 			const FAnalyzerAddress& AnalyzerAddress;
@@ -40,7 +40,7 @@ namespace Metasound
 
 		// Analyzer that watches a data reference associated with a particular
 		// node vertex. Currently, only output node vertex analysis is supported.
-		class METASOUNDFRONTEND_API IVertexAnalyzer
+		class IVertexAnalyzer
 		{
 		public:
 			virtual ~IVertexAnalyzer() = default;
@@ -64,7 +64,7 @@ namespace Metasound
 		// Bound output from an analyzer (not to be confused with an output vertex)
 		// sent internally using the Transmission System. Each bound output corresponds to
 		// a DataChannel with an analyzer view or views potentially receiving analysis results.
-		class METASOUNDFRONTEND_API IBoundAnalyzerOutput
+		class IBoundAnalyzerOutput
 		{
 		public:
 			virtual ~IBoundAnalyzerOutput() = default;
@@ -131,7 +131,7 @@ namespace Metasound
 		};
 
 		// Base implementation of a vertex analyzer.
-		class METASOUNDFRONTEND_API FVertexAnalyzerBase : public IVertexAnalyzer
+		class FVertexAnalyzerBase : public IVertexAnalyzer
 		{
 		public:
 			FVertexAnalyzerBase(const FAnalyzerAddress& InAnalyzerAddress, const FAnyDataReference& InDataReference)

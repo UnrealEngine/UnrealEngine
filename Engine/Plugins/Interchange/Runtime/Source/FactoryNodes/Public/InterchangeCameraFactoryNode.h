@@ -11,8 +11,8 @@
 
 #include "InterchangeCameraFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangePhysicalCameraFactoryNode : public UInterchangeActorFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangePhysicalCameraFactoryNode : public UInterchangeActorFactoryNode
 {
 	GENERATED_BODY()
 
@@ -95,8 +95,8 @@ private:
 /*
 * Used for common non-physical camera with orthographic or perspective projection.
 */
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeStandardCameraFactoryNode : public UInterchangeActorFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeStandardCameraFactoryNode : public UInterchangeActorFactoryNode
 {
 	GENERATED_BODY()
 

@@ -35,48 +35,48 @@ struct FCameraShakePreviewerAddParams
 /**
  * A class that owns a gameplay camera shake manager, so that we can us it to preview shakes in editor.
  */
-class MOVIESCENETRACKS_API FCameraShakePreviewer : public FGCObject
+class FCameraShakePreviewer : public FGCObject
 {
 public:
 	using FViewportFilter = TFunctionRef<bool(FLevelEditorViewportClient*)>;
 
-	FCameraShakePreviewer(UWorld* InWorld);
-	~FCameraShakePreviewer();
+	MOVIESCENETRACKS_API FCameraShakePreviewer(UWorld* InWorld);
+	MOVIESCENETRACKS_API ~FCameraShakePreviewer();
 
 	UWorld* GetWorld() const { return World; }
 
-	void ModifyView(FEditorViewportViewModifierParams& Params);
+	MOVIESCENETRACKS_API void ModifyView(FEditorViewportViewModifierParams& Params);
 
-	void RegisterViewModifiers(bool bIgnoreDuplicateRegistration = false);
-	void RegisterViewModifiers(FViewportFilter InViewportFilter, bool bIgnoreDuplicateRegistration = false);
-	void UnRegisterViewModifiers();
+	MOVIESCENETRACKS_API void RegisterViewModifiers(bool bIgnoreDuplicateRegistration = false);
+	MOVIESCENETRACKS_API void RegisterViewModifiers(FViewportFilter InViewportFilter, bool bIgnoreDuplicateRegistration = false);
+	MOVIESCENETRACKS_API void UnRegisterViewModifiers();
 
-	void RegisterViewModifier(FLevelEditorViewportClient* ViewportClient, bool bIgnoreDuplicateRegistration = false);
-	void UnRegisterViewModifier(FLevelEditorViewportClient* ViewportClient);
+	MOVIESCENETRACKS_API void RegisterViewModifier(FLevelEditorViewportClient* ViewportClient, bool bIgnoreDuplicateRegistration = false);
+	MOVIESCENETRACKS_API void UnRegisterViewModifier(FLevelEditorViewportClient* ViewportClient);
 
-	void Update(float DeltaTime, bool bIsPlaying);
-	void Scrub(float ScrubTime);
+	MOVIESCENETRACKS_API void Update(float DeltaTime, bool bIsPlaying);
+	MOVIESCENETRACKS_API void Scrub(float ScrubTime);
 
-	UCameraShakeBase* AddCameraShake(const FCameraShakePreviewerAddParams& Params);
-	void RemoveCameraShake(UCameraShakeBase* ShakeInstance);
-	void RemoveAllCameraShakesFromSource(const UCameraShakeSourceComponent* SourceComponent);
-	void RemoveAllCameraShakes();
+	MOVIESCENETRACKS_API UCameraShakeBase* AddCameraShake(const FCameraShakePreviewerAddParams& Params);
+	MOVIESCENETRACKS_API void RemoveCameraShake(UCameraShakeBase* ShakeInstance);
+	MOVIESCENETRACKS_API void RemoveAllCameraShakesFromSource(const UCameraShakeSourceComponent* SourceComponent);
+	MOVIESCENETRACKS_API void RemoveAllCameraShakes();
 
 	int32 NumActiveCameraShakes() const { return ActiveShakes.Num(); }
-	void GetActiveCameraShakes(TArray<FActiveCameraShakeInfo>& ActiveCameraShakes) const;
+	MOVIESCENETRACKS_API void GetActiveCameraShakes(TArray<FActiveCameraShakeInfo>& ActiveCameraShakes) const;
 
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+	MOVIESCENETRACKS_API void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 
 private:
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	MOVIESCENETRACKS_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FCameraShakePreviewer"); }
 
 private:
-	void OnModifyView(FEditorViewportViewModifierParams& Params);
-	void OnLevelViewportClientListChanged();
+	MOVIESCENETRACKS_API void OnModifyView(FEditorViewportViewModifierParams& Params);
+	MOVIESCENETRACKS_API void OnLevelViewportClientListChanged();
 
-	void ResetModifiers();
+	MOVIESCENETRACKS_API void ResetModifiers();
 
 private:
 	UWorld* World;

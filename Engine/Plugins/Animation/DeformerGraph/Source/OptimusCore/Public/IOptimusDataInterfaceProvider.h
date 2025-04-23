@@ -12,8 +12,8 @@ class UOptimusComputeDataInterface;
 class UOptimusComponentSourceBinding;
 struct FOptimusPinTraversalContext;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusDataInterfaceProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusDataInterfaceProvider :
 	public UInterface
 {
 	GENERATED_BODY()

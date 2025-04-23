@@ -5,10 +5,12 @@
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeFloatPropertyFunctions.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeFloatCombinaisonPropertyFunctionInstanceData
+struct FStateTreeFloatCombinaisonPropertyFunctionInstanceData
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ struct STATETREEMODULE_API FStateTreeFloatCombinaisonPropertyFunctionInstanceDat
  * Add two floats.
  */
 USTRUCT(meta=(DisplayName = "Add", Category = "Math|Float"))
-struct STATETREEMODULE_API FStateTreeAddFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeAddFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -34,10 +36,10 @@ struct STATETREEMODULE_API FStateTreeAddFloatPropertyFunction : public FStateTre
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
@@ -45,7 +47,7 @@ struct STATETREEMODULE_API FStateTreeAddFloatPropertyFunction : public FStateTre
  * Subtract right float from left float.
  */
 USTRUCT(meta=(DisplayName = "Subtract", Category = "Math|Float"))
-struct STATETREEMODULE_API FStateTreeSubtractFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeSubtractFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -53,10 +55,10 @@ struct STATETREEMODULE_API FStateTreeSubtractFloatPropertyFunction : public FSta
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
@@ -64,7 +66,7 @@ struct STATETREEMODULE_API FStateTreeSubtractFloatPropertyFunction : public FSta
  * Multiply the two given float.
  */
 USTRUCT(meta=(DisplayName = "Multiply", Category = "Math|Float"))
-struct STATETREEMODULE_API FStateTreeMultiplyFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeMultiplyFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -72,10 +74,10 @@ struct STATETREEMODULE_API FStateTreeMultiplyFloatPropertyFunction : public FSta
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
@@ -83,7 +85,7 @@ struct STATETREEMODULE_API FStateTreeMultiplyFloatPropertyFunction : public FSta
  * Divide left float by right float.
  */
 USTRUCT(meta=(DisplayName = "Divide", Category = "Math|Float"))
-struct STATETREEMODULE_API FStateTreeDivideFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeDivideFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -91,15 +93,15 @@ struct STATETREEMODULE_API FStateTreeDivideFloatPropertyFunction : public FState
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeSingleFloatPropertyFunctionInstanceData
+struct FStateTreeSingleFloatPropertyFunctionInstanceData
 {
 	GENERATED_BODY()
 
@@ -114,7 +116,7 @@ struct STATETREEMODULE_API FStateTreeSingleFloatPropertyFunctionInstanceData
  * Invert the given float.
  */
 USTRUCT(meta=(DisplayName = "Invert", Category = "Math|Float"))
-struct STATETREEMODULE_API FStateTreeInvertFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeInvertFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -122,10 +124,10 @@ struct STATETREEMODULE_API FStateTreeInvertFloatPropertyFunction : public FState
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
 
@@ -133,7 +135,7 @@ struct STATETREEMODULE_API FStateTreeInvertFloatPropertyFunction : public FState
  * Gives the absolute value of the given float.
  */
 USTRUCT(meta=(DisplayName = "Absolute", Category = "Math|Float"))
-struct STATETREEMODULE_API FStateTreeAbsoluteFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeAbsoluteFloatPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -141,9 +143,11 @@ struct STATETREEMODULE_API FStateTreeAbsoluteFloatPropertyFunction : public FSta
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
+
+#undef UE_API

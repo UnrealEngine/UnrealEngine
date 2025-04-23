@@ -5,6 +5,8 @@
 
 #include "PropertyValue.generated.h"
 
+#define UE_API VARIANTMANAGERCONTENT_API
+
 #define PATH_DELIMITER TEXT(" / ")
 #define ATTACH_CHILDREN_NAME TEXT("Children")
 
@@ -37,7 +39,7 @@ ENUM_CLASS_FLAGS(EPropertyValueCategory)
 // is important for handling component reordering and transient components (e.g.
 // runtime billboard components, etc)
 USTRUCT()
-struct VARIANTMANAGERCONTENT_API FCapturedPropSegment
+struct FCapturedPropSegment
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -51,129 +53,129 @@ struct VARIANTMANAGERCONTENT_API FCapturedPropSegment
 	FString ComponentName;
 };
 
-UCLASS(BlueprintType)
-class VARIANTMANAGERCONTENT_API UPropertyValue : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UPropertyValue : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
-	void Init(const TArray<FCapturedPropSegment>& InCapturedPropSegments, FFieldClass* InLeafPropertyClass, const FString& InFullDisplayString, const FName& InPropertySetterName, EPropertyValueCategory InCategory = EPropertyValueCategory::Generic);
+	UE_API void Init(const TArray<FCapturedPropSegment>& InCapturedPropSegments, FFieldClass* InLeafPropertyClass, const FString& InFullDisplayString, const FName& InPropertySetterName, EPropertyValueCategory InCategory = EPropertyValueCategory::Generic);
 
-	class UVariantObjectBinding* GetParent() const;
+	UE_API class UVariantObjectBinding* GetParent() const;
 
 	// Combined hash of this property and its indices
 	// We don't use GetTypeHash for this because almost always we want to hash UPropertyValues by
 	// the pointer instead, for complete uniqueness even with the same propertypath
 	// This is mostly just used for grouping UPropertyValues together for editing multiple at once
-	uint32 GetPropertyPathHash();
+	UE_API uint32 GetPropertyPathHash();
 
 	// UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface
 
 	// Tries to resolve the property value on the passed object, or the parent binding's bound object if the argument is nullptr
-	virtual bool Resolve(UObject* OnObject = nullptr);
-	bool HasValidResolve() const;
-	void ClearLastResolve();
+	UE_API virtual bool Resolve(UObject* OnObject = nullptr);
+	UE_API bool HasValidResolve() const;
+	UE_API void ClearLastResolve();
 
-	void* GetPropertyParentContainerAddress() const;
-	virtual UStruct* GetPropertyParentContainerClass() const;
+	UE_API void* GetPropertyParentContainerAddress() const;
+	UE_API virtual UStruct* GetPropertyParentContainerClass() const;
 
 	// Fetches the value bytes for this property from the resolved object
-	virtual TArray<uint8> GetDataFromResolvedObject() const;
+	UE_API virtual TArray<uint8> GetDataFromResolvedObject() const;
 
 	// Uses GetDataFromResolvedObject to update our recorded data
-	virtual void RecordDataFromResolvedObject();
+	UE_API virtual void RecordDataFromResolvedObject();
 
 	// Applies our recorded data to the PropertyValuePtr for the resolved object
-	virtual void ApplyDataToResolvedObject();
+	UE_API virtual void ApplyDataToResolvedObject();
 
 	// Returns the type of FProperty (FObjectProperty, FFloatProperty, etc)
 	// If checking for Enums, prefer checking if GetEnumPropertyEnum() != nullptr, as it may be that
 	// we received a FNumericProperty that actually represents an enum, which wouldn't be reflected here
-	virtual FFieldClass* GetPropertyClass() const;
-	EPropertyValueCategory GetPropCategory() const;
-	virtual UScriptStruct* GetStructPropertyStruct() const;
-	virtual UClass* GetObjectPropertyObjectClass() const;
-	UEnum* GetEnumPropertyEnum() const;
-	virtual bool ContainsProperty(const FProperty* Prop) const;
+	UE_API virtual FFieldClass* GetPropertyClass() const;
+	UE_API EPropertyValueCategory GetPropCategory() const;
+	UE_API virtual UScriptStruct* GetStructPropertyStruct() const;
+	UE_API virtual UClass* GetObjectPropertyObjectClass() const;
+	UE_API UEnum* GetEnumPropertyEnum() const;
+	UE_API virtual bool ContainsProperty(const FProperty* Prop) const;
 
 	// Returns an array of link segments that together describe the full property path
-	const TArray<FCapturedPropSegment>& GetCapturedPropSegments() const;
+	UE_API const TArray<FCapturedPropSegment>& GetCapturedPropSegments() const;
 
 	// Utility functions for UEnumProperties
-	TArray<FName> GetValidEnumsFromPropertyOverride();
-	FString GetEnumDocumentationLink();
+	UE_API TArray<FName> GetValidEnumsFromPropertyOverride();
+	UE_API FString GetEnumDocumentationLink();
 	// Used RecordedData as an enum value and gets the corresponding index for our Enum
-	int32 GetRecordedDataAsEnumIndex();
+	UE_API int32 GetRecordedDataAsEnumIndex();
 	// Sets our RecordedData with the value that matches Index, for our Enum
-	void SetRecordedDataFromEnumIndex(int32 Index);
+	UE_API void SetRecordedDataFromEnumIndex(int32 Index);
 	// Makes sure RecordedData data is a valid Enum index for our Enum (_MAX is not allowed)
-	void SanitizeRecordedEnumData();
-	bool IsNumericPropertySigned();
-	bool IsNumericPropertyUnsigned();
-	bool IsNumericPropertyFloatingPoint();
+	UE_API void SanitizeRecordedEnumData();
+	UE_API bool IsNumericPropertySigned();
+	UE_API bool IsNumericPropertyUnsigned();
+	UE_API bool IsNumericPropertyFloatingPoint();
 
 	// Utility functions for string properties
-	const FName& GetNamePropertyName() const;
-	const FString& GetStrPropertyString() const;
-	const FText& GetTextPropertyText() const;
+	UE_API const FName& GetNamePropertyName() const;
+	UE_API const FString& GetStrPropertyString() const;
+	UE_API const FText& GetTextPropertyText() const;
 
-	FName GetPropertyName() const;
+	UE_API FName GetPropertyName() const;
 	UFUNCTION(BlueprintCallable, Category="PropertyValue")
-	FText GetPropertyTooltip() const;
+	UE_API FText GetPropertyTooltip() const;
 	UFUNCTION(BlueprintCallable, Category="PropertyValue")
-	const FString& GetFullDisplayString() const;
-	FString GetLeafDisplayString() const;
-	virtual int32 GetValueSizeInBytes() const;
-	int32 GetPropertyOffsetInBytes() const;
+	UE_API const FString& GetFullDisplayString() const;
+	UE_API FString GetLeafDisplayString() const;
+	UE_API virtual int32 GetValueSizeInBytes() const;
+	UE_API int32 GetPropertyOffsetInBytes() const;
 
 	UFUNCTION(BlueprintCallable, Category="PropertyValue")
-	bool HasRecordedData() const;
-	const TArray<uint8>& GetRecordedData();
-	virtual void SetRecordedData(const uint8* NewDataBytes, int32 NumBytes, int32 Offset = 0);
-	virtual const TArray<uint8>& GetDefaultValue();
-	void ClearDefaultValue();
+	UE_API bool HasRecordedData() const;
+	UE_API const TArray<uint8>& GetRecordedData();
+	UE_API virtual void SetRecordedData(const uint8* NewDataBytes, int32 NumBytes, int32 Offset = 0);
+	UE_API virtual const TArray<uint8>& GetDefaultValue();
+	UE_API void ClearDefaultValue();
 	// Returns true if our recorded data would remain the same if we called
 	// RecordDataFromResolvedObject right now
-	virtual bool IsRecordedDataCurrent();
+	UE_API virtual bool IsRecordedDataCurrent();
 
-	FOnPropertyApplied& GetOnPropertyApplied();
-	FOnPropertyRecorded& GetOnPropertyRecorded();
+	UE_API FOnPropertyApplied& GetOnPropertyApplied();
+	UE_API FOnPropertyRecorded& GetOnPropertyRecorded();
 
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Get the order with which the VariantManager should display this in a property list. Lower values will be shown higher up
 	 */
-	uint32 GetDisplayOrder() const;
+	UE_API uint32 GetDisplayOrder() const;
 
 	/**
 	 * Set the order with which the VariantManager should display this in a property list. Lower values will be shown higher up
 	 */
-	void SetDisplayOrder(uint32 InDisplayOrder);
+	UE_API void SetDisplayOrder(uint32 InDisplayOrder);
 #endif //WITH_EDITORONLY_DATA
 
 protected:
 
-	void SetRecordedDataInternal(const uint8* NewDataBytes, int32 NumBytes, int32 Offset = 0);
+	UE_API void SetRecordedDataInternal(const uint8* NewDataBytes, int32 NumBytes, int32 Offset = 0);
 
-	FProperty* GetProperty() const;
+	UE_API FProperty* GetProperty() const;
 
 	// Applies the recorded data to the TargetObject via the PropertySetter function
 	// (e.g. SetIntensity instead of setting the Intensity UPROPERTY directly)
-	virtual void ApplyViaFunctionSetter(UObject* TargetObject);
+	UE_API virtual void ApplyViaFunctionSetter(UObject* TargetObject);
 
 	// Recursively navigate the component/USCS_Node hierarchy trying to resolve our property path
-	bool ResolveUSCSNodeRecursive(const USCS_Node* Node, int32 SegmentIndex);
-	bool ResolvePropertiesRecursive(UStruct* ContainerClass, void* ContainerAddress, int32 PropertyIndex);
+	UE_API bool ResolveUSCSNodeRecursive(const USCS_Node* Node, int32 SegmentIndex);
+	UE_API bool ResolvePropertiesRecursive(UStruct* ContainerClass, void* ContainerAddress, int32 PropertyIndex);
 
 	FOnPropertyApplied OnPropertyApplied;
 	FOnPropertyRecorded OnPropertyRecorded;
 	
 #if WITH_EDITOR
-	void OnPIEEnded(const bool bIsSimulatingInEditor);
+	UE_API void OnPIEEnded(const bool bIsSimulatingInEditor);
 #endif
 
 	// Temp data cached from last resolve
@@ -233,23 +235,25 @@ protected:
 };
 
 // Deprecated: Only here for backwards compatibility with 4.21
-UCLASS(BlueprintType)
-class VARIANTMANAGERCONTENT_API UPropertyValueTransform : public UPropertyValue
+UCLASS(MinimalAPI, BlueprintType)
+class UPropertyValueTransform : public UPropertyValue
 {
 	GENERATED_UCLASS_BODY()
 
 	// UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 };
 
 // Deprecated: Only here for backwards compatibility
-UCLASS(BlueprintType)
-class VARIANTMANAGERCONTENT_API UPropertyValueVisibility : public UPropertyValue
+UCLASS(MinimalAPI, BlueprintType)
+class UPropertyValueVisibility : public UPropertyValue
 {
 	GENERATED_UCLASS_BODY()
 
 	// UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 };
+
+#undef UE_API

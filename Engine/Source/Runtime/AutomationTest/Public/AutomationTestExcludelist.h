@@ -494,7 +494,7 @@ public:
 	AUTOMATIONTEST_API void SaveToConfigs();
 
 	UE_DEPRECATED(5.4, "Please use SaveToConfigs instead.")
-	AUTOMATIONTEST_API void SaveConfig() { SaveToConfigs(); }
+	void SaveConfig() { SaveToConfigs(); }
 
 private:
 	/** Initiate the loading of the configs */

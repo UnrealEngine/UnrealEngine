@@ -9,8 +9,8 @@
 
 class FOptimusPersistentBufferPool;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusPersistentBufferProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusPersistentBufferProvider :
 	public UInterface
 {
 	GENERATED_BODY()

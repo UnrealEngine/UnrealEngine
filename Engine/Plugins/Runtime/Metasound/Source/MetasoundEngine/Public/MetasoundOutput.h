@@ -8,39 +8,41 @@
 
 #include "MetasoundOutput.generated.h"
 
+#define UE_API METASOUNDENGINE_API
+
 /**
  * Exposes the value of an output on a FMetasoundGenerator.
  */
 USTRUCT(BlueprintType)
-struct METASOUNDENGINE_API FMetaSoundOutput : public FSoundGeneratorOutput
+struct FMetaSoundOutput : public FSoundGeneratorOutput
 {
 	GENERATED_BODY()
 
 	FMetaSoundOutput() = default;
 
-	FMetaSoundOutput(const FMetaSoundOutput& Other);
+	UE_API FMetaSoundOutput(const FMetaSoundOutput& Other);
 
-	FMetaSoundOutput& operator=(const FMetaSoundOutput& Other);
+	UE_API FMetaSoundOutput& operator=(const FMetaSoundOutput& Other);
 
-	FMetaSoundOutput(FMetaSoundOutput&& Other) noexcept;
+	UE_API FMetaSoundOutput(FMetaSoundOutput&& Other) noexcept;
 
-	FMetaSoundOutput& operator=(FMetaSoundOutput&& Other) noexcept;
+	UE_API FMetaSoundOutput& operator=(FMetaSoundOutput&& Other) noexcept;
 
-	FMetaSoundOutput(FName InName, const TSharedPtr<Metasound::IOutputStorage>& InData);
+	UE_API FMetaSoundOutput(FName InName, const TSharedPtr<Metasound::IOutputStorage>& InData);
 
 	/**
 	 * Has this output been initialized?
 	 *
 	 * @returns true if the output has been initialized, false otherwise
 	 */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Get the type name of the output
 	 *
 	 * @returns The type name, or none if invalid
 	 */
-	FName GetDataTypeName() const;
+	UE_API FName GetDataTypeName() const;
 	
 	/**
 	 * Initialize the output with some data.
@@ -166,3 +168,5 @@ class UMetasoundOutputBlueprintAccess final : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, Category="MetaSoundOutput")
 	static double GetTimeSeconds(const FMetaSoundOutput& Output, bool& Success);
 };
+
+#undef UE_API

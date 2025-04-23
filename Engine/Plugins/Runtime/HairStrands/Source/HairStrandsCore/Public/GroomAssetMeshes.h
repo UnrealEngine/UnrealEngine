@@ -8,17 +8,19 @@
 
 #include "GroomAssetMeshes.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 
 class UMaterialInterface;
 class UStaticMesh;
 
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupsMeshesSourceDescription
+struct FHairGroupsMeshesSourceDescription
 {
 	GENERATED_BODY()
 
-	FHairGroupsMeshesSourceDescription();
+	UE_API FHairGroupsMeshesSourceDescription();
 
 	/* Deprecated */
 	UPROPERTY()
@@ -44,9 +46,11 @@ struct HAIRSTRANDSCORE_API FHairGroupsMeshesSourceDescription
 	UPROPERTY(Transient)
 	FString ImportedMeshKey;
 
-	bool operator==(const FHairGroupsMeshesSourceDescription& A) const;
+	UE_API bool operator==(const FHairGroupsMeshesSourceDescription& A) const;
 
-	FString GetMeshKey() const;
-	bool HasMeshChanged() const;
-	void UpdateMeshKey();
+	UE_API FString GetMeshKey() const;
+	UE_API bool HasMeshChanged() const;
+	UE_API void UpdateMeshKey();
 };
+
+#undef UE_API

@@ -5,16 +5,18 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMGraphFunctionHost.generated.h"
 
+#define UE_API RIGVM_API
+
 struct FRigVMGraphFunctionStore;
 
-UINTERFACE()
-class RIGVM_API URigVMGraphFunctionHost : public UInterface
+UINTERFACE(MinimalAPI)
+class URigVMGraphFunctionHost : public UInterface
 {
 	GENERATED_BODY()
 };
 
 // Interface that allows an object to host a rig VM graph function Host.
-class RIGVM_API IRigVMGraphFunctionHost
+class IRigVMGraphFunctionHost
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ public:
 
 // A management struct containing graph functions
 USTRUCT()
-struct RIGVM_API FRigVMGraphFunctionStore
+struct FRigVMGraphFunctionStore
 {
 public:
 
@@ -40,33 +42,33 @@ public:
 	UPROPERTY(Transient)
 	TArray<FRigVMGraphFunctionData> PrivateFunctions;
 
-	const FRigVMGraphFunctionData* FindFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic = nullptr) const;
+	UE_API const FRigVMGraphFunctionData* FindFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic = nullptr) const;
 
-	FRigVMGraphFunctionData* FindFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic = nullptr);
+	UE_API FRigVMGraphFunctionData* FindFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic = nullptr);
 
-	FRigVMGraphFunctionData* FindFunctionByName(const FName& Name, bool *bOutIsPublic = nullptr);
+	UE_API FRigVMGraphFunctionData* FindFunctionByName(const FName& Name, bool *bOutIsPublic = nullptr);
 
-	bool ContainsFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer) const;
+	UE_API bool ContainsFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer) const;
 
-	bool IsFunctionPublic(const FRigVMGraphFunctionIdentifier& InLibraryPointer) const;
+	UE_API bool IsFunctionPublic(const FRigVMGraphFunctionIdentifier& InLibraryPointer) const;
 
-	FRigVMGraphFunctionData* AddFunction(const FRigVMGraphFunctionHeader& FunctionHeader, bool bIsPublic);
+	UE_API FRigVMGraphFunctionData* AddFunction(const FRigVMGraphFunctionHeader& FunctionHeader, bool bIsPublic);
 
-	bool RemoveFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bIsPublic = nullptr);
+	UE_API bool RemoveFunction(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bIsPublic = nullptr);
 
-	bool MarkFunctionAsPublic(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool bIsPublic);
+	UE_API bool MarkFunctionAsPublic(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool bIsPublic);
 
-	FRigVMGraphFunctionData* UpdateFunctionInterface(const FRigVMGraphFunctionHeader& Header);
+	UE_API FRigVMGraphFunctionData* UpdateFunctionInterface(const FRigVMGraphFunctionHeader& Header);
 
-	bool UpdateDependencies(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TMap<FRigVMGraphFunctionIdentifier, uint32>& Dependencies);
+	UE_API bool UpdateDependencies(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TMap<FRigVMGraphFunctionIdentifier, uint32>& Dependencies);
 
-	bool UpdateExternalVariables(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TArray<FRigVMExternalVariable> ExternalVariables);
+	UE_API bool UpdateExternalVariables(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TArray<FRigVMExternalVariable> ExternalVariables);
 
-	bool UpdateFunctionCompilationData(const FRigVMGraphFunctionIdentifier& InLibraryPointer, const FRigVMFunctionCompilationData& CompilationData);
+	UE_API bool UpdateFunctionCompilationData(const FRigVMGraphFunctionIdentifier& InLibraryPointer, const FRigVMFunctionCompilationData& CompilationData);
 
-	bool RemoveFunctionCompilationData(const FRigVMGraphFunctionIdentifier& InLibraryPointer);
+	UE_API bool RemoveFunctionCompilationData(const FRigVMGraphFunctionIdentifier& InLibraryPointer);
 
-	bool RemoveAllCompilationData();
+	UE_API bool RemoveAllCompilationData();
 
 	friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionStore& Host)
 	{
@@ -96,6 +98,7 @@ public:
 
 private:
 
-	const FRigVMGraphFunctionData* FindFunctionImpl(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic = nullptr) const;
+	UE_API const FRigVMGraphFunctionData* FindFunctionImpl(const FRigVMGraphFunctionIdentifier& InLibraryPointer, bool* bOutIsPublic = nullptr) const;
 };
 
+#undef UE_API

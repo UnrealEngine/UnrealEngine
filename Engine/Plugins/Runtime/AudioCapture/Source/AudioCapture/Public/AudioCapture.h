@@ -15,6 +15,8 @@
 
 #include "AudioCapture.generated.h"
 
+#define UE_API AUDIOCAPTURE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogAudioCapture, Log, All);
 
 class FAudioCaptureModule : public IModuleInterface
@@ -26,7 +28,7 @@ public:
 
 // Struct defining the time synth global quantization settings
 USTRUCT(BlueprintType)
-struct AUDIOCAPTURE_API FAudioCaptureDeviceInfo
+struct FAudioCaptureDeviceInfo
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -45,44 +47,46 @@ struct AUDIOCAPTURE_API FAudioCaptureDeviceInfo
 
 // Class which opens up a handle to an audio capture device.
 // Allows other objects to get audio buffers from the capture device.
-UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
-class AUDIOCAPTURE_API UAudioCapture : public UAudioGenerator
+UCLASS(MinimalAPI, ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
+class UAudioCapture : public UAudioGenerator
 {
 	GENERATED_BODY()
 
 public:
-	UAudioCapture();
-	~UAudioCapture();
+	UE_API UAudioCapture();
+	UE_API ~UAudioCapture();
 
-	bool OpenDefaultAudioStream();
+	UE_API bool OpenDefaultAudioStream();
 
 	// Returns the audio capture device info
 	UFUNCTION(BlueprintCallable, Category = "AudioCapture")
-	bool GetAudioCaptureDeviceInfo(FAudioCaptureDeviceInfo& OutInfo);
+	UE_API bool GetAudioCaptureDeviceInfo(FAudioCaptureDeviceInfo& OutInfo);
 
 	// Starts capturing audio
 	UFUNCTION(BlueprintCallable, Category = "AudioCapture")
-	void StartCapturingAudio();
+	UE_API void StartCapturingAudio();
 
 	// Stops capturing audio
 	UFUNCTION(BlueprintCallable, Category = "AudioCapture")
-	void StopCapturingAudio();
+	UE_API void StopCapturingAudio();
 
 	// Returns true if capturing audio
 	UFUNCTION(BlueprintCallable, Category = "AudioCapture")
-	bool IsCapturingAudio();
+	UE_API bool IsCapturingAudio();
 
 protected:
 
 	Audio::FAudioCapture AudioCapture;
 };
 
-UCLASS()
-class AUDIOCAPTURE_API UAudioCaptureFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UAudioCaptureFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 
 	UFUNCTION(BlueprintCallable, Category = "Audio Capture")
-	static class UAudioCapture* CreateAudioCapture();
+	static UE_API class UAudioCapture* CreateAudioCapture();
 };
+
+#undef UE_API

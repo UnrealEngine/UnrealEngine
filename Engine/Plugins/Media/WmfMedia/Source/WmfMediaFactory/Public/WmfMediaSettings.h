@@ -5,12 +5,14 @@
 
 #include "WmfMediaSettings.generated.h"
 
+#define UE_API WMFMEDIAFACTORY_API
+
 
 /**
  * Settings for the WmfMedia plug-in.
  */
-UCLASS(config=Engine, defaultconfig)
-class WMFMEDIAFACTORY_API UWmfMediaSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UWmfMediaSettings
 	: public UObject
 {
 	GENERATED_BODY()
@@ -18,7 +20,7 @@ class WMFMEDIAFACTORY_API UWmfMediaSettings
 public:
 
 	/** Default constructor. */
-	UWmfMediaSettings();
+	UE_API UWmfMediaSettings();
 
 public:
 
@@ -58,6 +60,8 @@ public:
 
 public:
 
-	void EnableHardwareAcceleratedCodecRegistered();
+	UE_API void EnableHardwareAcceleratedCodecRegistered();
 
 };
+
+#undef UE_API

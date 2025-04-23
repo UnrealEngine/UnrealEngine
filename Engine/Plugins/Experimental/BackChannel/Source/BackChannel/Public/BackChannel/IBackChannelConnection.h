@@ -7,7 +7,7 @@
 /**
  * Declares the interface for a BackChannel connection
  */
-class BACKCHANNEL_API IBackChannelConnection
+class IBackChannelConnection
 {
 public:
 

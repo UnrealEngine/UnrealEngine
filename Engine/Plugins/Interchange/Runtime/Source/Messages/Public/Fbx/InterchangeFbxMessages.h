@@ -7,12 +7,14 @@
 
 #include "InterchangeFbxMessages.generated.h"
 
+#define UE_API INTERCHANGEMESSAGES_API
+
 
 /**
  * Base class for FBX parser warnings
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultMeshWarning : public UInterchangeResultWarning
+UCLASS(MinimalAPI)
+class UInterchangeResultMeshWarning : public UInterchangeResultWarning
 {
 	GENERATED_BODY()
 
@@ -25,8 +27,8 @@ public:
 /**
  * Base class for FBX parser warnings
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultTextureDisplay : public UInterchangeResultDisplay_Generic
+UCLASS(MinimalAPI)
+class UInterchangeResultTextureDisplay : public UInterchangeResultDisplay_Generic
 {
 	GENERATED_BODY()
 
@@ -39,8 +41,8 @@ public:
 /**
  * Base class for FBX parser warnings
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultTextureWarning : public UInterchangeResultWarning
+UCLASS(MinimalAPI)
+class UInterchangeResultTextureWarning : public UInterchangeResultWarning
 {
 	GENERATED_BODY()
 
@@ -53,8 +55,8 @@ public:
 /**
  * Base class for FBX parser errors
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultMeshError : public UInterchangeResultError
+UCLASS(MinimalAPI)
+class UInterchangeResultMeshError : public UInterchangeResultError
 {
 	GENERATED_BODY()
 
@@ -68,13 +70,13 @@ public:
 /**
  * A generic class for FBX parser warnings, with no additional metadata, and where the text is specified by the user
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultMeshWarning_Generic : public UInterchangeResultMeshWarning
+UCLASS(MinimalAPI)
+class UInterchangeResultMeshWarning_Generic : public UInterchangeResultMeshWarning
 {
 	GENERATED_BODY()
 
 public:
-	virtual FText GetText() const override;
+	UE_API virtual FText GetText() const override;
 
 	UPROPERTY()
 	FText Text;
@@ -84,13 +86,13 @@ public:
 /**
  * A generic class for FBX parser errors, with no additional metadata, and where the text is specified by the user
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultMeshError_Generic : public UInterchangeResultMeshError
+UCLASS(MinimalAPI)
+class UInterchangeResultMeshError_Generic : public UInterchangeResultMeshError
 {
 	GENERATED_BODY()
 
 public:
-	virtual FText GetText() const override;
+	UE_API virtual FText GetText() const override;
 
 	UPROPERTY()
 	FText Text;
@@ -100,13 +102,13 @@ public:
 /**
  * 
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultMeshWarning_TooManyUVs : public UInterchangeResultMeshWarning
+UCLASS(MinimalAPI)
+class UInterchangeResultMeshWarning_TooManyUVs : public UInterchangeResultMeshWarning
 {
 	GENERATED_BODY()
 
 public:
-	virtual FText GetText() const override;
+	UE_API virtual FText GetText() const override;
 
 	UPROPERTY()
 	int32 ExcessUVs;
@@ -115,14 +117,16 @@ public:
 /**
  * A generic class for FBX parser warnings, with no additional metadata, and where the text is specified by the user
  */
-UCLASS()
-class INTERCHANGEMESSAGES_API UInterchangeResultTextureDisplay_TextureFileDoNotExist : public UInterchangeResultTextureDisplay
+UCLASS(MinimalAPI)
+class UInterchangeResultTextureDisplay_TextureFileDoNotExist : public UInterchangeResultTextureDisplay
 {
 	GENERATED_BODY()
 
 public:
-	virtual FText GetText() const override;
+	UE_API virtual FText GetText() const override;
 
 	UPROPERTY()
 	FString MaterialName;
 };
+
+#undef UE_API

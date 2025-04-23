@@ -5,7 +5,7 @@
 #include "HAL/Platform.h"
 
 
-class FRACTUREENGINE_API FFractureEngineEmbed
+class FFractureEngineEmbed
 {
 public:
 

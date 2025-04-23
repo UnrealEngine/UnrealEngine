@@ -10,6 +10,8 @@
 
 #include "OptimusDataType.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 
 /** These flags govern how the data type can be used */
 UENUM(meta = (Bitflags))
@@ -41,7 +43,7 @@ ENUM_CLASS_FLAGS(EOptimusDataTypeFlags)
 
 
 USTRUCT()
-struct OPTIMUSCORE_API FOptimusDataType
+struct FOptimusDataType
 {
 	GENERATED_BODY()
 
@@ -49,7 +51,7 @@ struct OPTIMUSCORE_API FOptimusDataType
 
 	// Create an FProperty with the given scope and name, but only if the UsageFlags contains 
 	// EOptimusDataTypeUsageFLags::Variable. Otherwise it returns a nullptr.
-	FProperty* CreateProperty(
+	UE_API FProperty* CreateProperty(
 		UStruct *InScope,
 		FName InName
 		) const;
@@ -61,27 +63,27 @@ struct OPTIMUSCORE_API FOptimusDataType
 	// is undefined. Upon success, the return value is a pointer to the value following the
 	// converted input value, and the converted output value array will have been grown to
 	// accommodate the newly converted value.
-	bool ConvertPropertyValueToShader(
+	UE_API bool ConvertPropertyValueToShader(
 		TArrayView<const uint8> InValue,
 		FShaderValueContainer& OutConvertedValue
 		) const;
 
 	// Return a value struct that can hold raw shader value of this type
-	FShaderValueContainer MakeShaderValue() const;
+	UE_API FShaderValueContainer MakeShaderValue() const;
 	
 	// Returns true if the data type can create a FProperty object to represent it.
-	bool CanCreateProperty() const;
+	UE_API bool CanCreateProperty() const;
 
 	// Returns the total number of array members (recursive) in the shader type
-	int32 GetNumArrays() const;
+	UE_API int32 GetNumArrays() const;
 	
 	// Returns the offset from the beginning of shader type of each array typed shader struct member
-	int32 GetArrayShaderValueOffset(int32 InArrayIndex) const;
+	UE_API int32 GetArrayShaderValueOffset(int32 InArrayIndex) const;
 	
 	// Returns the element size of each array typed shader struct member
-	int32 GetArrayElementShaderValueSize(int32 InArrayIndex) const;
+	UE_API int32 GetArrayElementShaderValueSize(int32 InArrayIndex) const;
 
-	bool IsArrayType() const;
+	UE_API bool IsArrayType() const;
 	
 	UPROPERTY()
 	FName TypeName;
@@ -123,11 +125,11 @@ using FOptimusDataTypeHandle = TSharedPtr<const FOptimusDataType>;
 
 /** A reference object for an Optimus data type to use in UObjects and other UStruct-like things */
 USTRUCT(BlueprintType)
-struct OPTIMUSCORE_API FOptimusDataTypeRef
+struct FOptimusDataTypeRef
 {
 	GENERATED_BODY()
 
-	FOptimusDataTypeRef(FOptimusDataTypeHandle InTypeHandle = {});
+	UE_API FOptimusDataTypeRef(FOptimusDataTypeHandle InTypeHandle = {});
 
 	bool IsValid() const
 	{
@@ -141,9 +143,9 @@ struct OPTIMUSCORE_API FOptimusDataTypeRef
 		return IsValid();
 	}
 
-	void Set(FOptimusDataTypeHandle InTypeHandle);
+	UE_API void Set(FOptimusDataTypeHandle InTypeHandle);
 
-	FOptimusDataTypeHandle Resolve() const;
+	UE_API FOptimusDataTypeHandle Resolve() const;
 
 	const FOptimusDataType* operator->() const
 	{
@@ -172,7 +174,7 @@ struct OPTIMUSCORE_API FOptimusDataTypeRef
 	UPROPERTY(EditAnywhere, Category=Type)
 	TSoftObjectPtr<UObject> TypeObject;
 	
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 };
 
 template<>
@@ -183,3 +185,5 @@ struct TStructOpsTypeTraits<FOptimusDataTypeRef> : public TStructOpsTypeTraitsBa
 		WithPostSerialize = true,
 	};
 };
+
+#undef UE_API

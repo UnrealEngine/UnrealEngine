@@ -5,6 +5,8 @@
 #include "PitchTracker.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio
 {
 	/** Settings for FMaxStrengthPitchTracker */
@@ -18,19 +20,19 @@ namespace Audio
 	};
 
 	/** Track the maximum strength pitch. */
-	class AUDIOSYNESTHESIACORE_API FMaxStrengthPitchTracker : public IPitchTracker
+	class FMaxStrengthPitchTracker : public IPitchTracker
 	{
 		public:
 			/** Constructor accepts settings and a unique pointer to the pitch detector. */
-			FMaxStrengthPitchTracker(const FMaxStrengthPitchTrackerSettings& InSettings, TUniquePtr<IPitchDetector> InDetector);
+			UE_API FMaxStrengthPitchTracker(const FMaxStrengthPitchTrackerSettings& InSettings, TUniquePtr<IPitchDetector> InDetector);
 
-			virtual ~FMaxStrengthPitchTracker();
+			UE_API virtual ~FMaxStrengthPitchTracker();
 
 			/** Append pitch tracks to processed audio. */
-			virtual void TrackPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchTrackInfo>& OutPitchTracks) override;
+			UE_API virtual void TrackPitches(const FAlignedFloatBuffer& InMonoAudio, TArray<FPitchTrackInfo>& OutPitchTracks) override;
 
 			/** Call when all audio has been processed. Appends pitch tracks to OutPitchTracks. */
-			virtual void Finalize(TArray<FPitchTrackInfo>& OutPitchTracks) override;
+			UE_API virtual void Finalize(TArray<FPitchTrackInfo>& OutPitchTracks) override;
 
 		private:
 			FMaxStrengthPitchTrackerSettings Settings;
@@ -39,3 +41,5 @@ namespace Audio
 			TArray<FPitchInfo> Observations;
 	};
 }
+
+#undef UE_API

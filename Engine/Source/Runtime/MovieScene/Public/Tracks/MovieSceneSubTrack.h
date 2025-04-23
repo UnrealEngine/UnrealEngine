@@ -117,7 +117,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	MOVIESCENE_API virtual FText GetDefaultDisplayName() const override;
-	MOVIESCENE_API virtual UMovieSceneSection* GetSectionToKey() const override { return SectionToKey; }
+	virtual UMovieSceneSection* GetSectionToKey() const override { return SectionToKey; }
 	MOVIESCENE_API virtual void SetSectionToKey(UMovieSceneSection* Section) override;
 #endif
 

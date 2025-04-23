@@ -6,8 +6,10 @@
 #include "DSP/WaveShaper.h"
 #include "SourceEffectWaveShaper.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectWaveShaperSettings
+struct FSourceEffectWaveShaperSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -20,25 +22,25 @@ struct SYNTHESIS_API FSourceEffectWaveShaperSettings
 	float OutputGainDb = 0.0f;
 };
 
-class SYNTHESIS_API FSourceEffectWaveShaper : public FSoundEffectSource
+class FSourceEffectWaveShaper : public FSoundEffectSource
 {
 public:
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 	Audio::FWaveShaper WaveShaper;
 	int32 NumChannels;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectWaveShaperPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectWaveShaperPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -48,8 +50,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(218.0f, 248.0f, 78.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectWaveShaperSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectWaveShaperSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectWaveShaperSettings Settings;
 };
+
+#undef UE_API

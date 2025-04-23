@@ -5,9 +5,11 @@
 #include "CoreMinimal.h"
 #include "RigHierarchyElements.h"
 
+#define UE_API CONTROLRIG_API
+
 class URigHierarchy;
 
-class CONTROLRIG_API FRigHierarchyPoseAdapter : public TSharedFromThis<FRigHierarchyPoseAdapter>
+class FRigHierarchyPoseAdapter : public TSharedFromThis<FRigHierarchyPoseAdapter>
 {
 public:
 
@@ -17,30 +19,30 @@ public:
 
 protected:
 
-	URigHierarchy* GetHierarchy() const;
+	UE_API URigHierarchy* GetHierarchy() const;
 
-	virtual void PostLinked(URigHierarchy* InHierarchy);
-	virtual void PreUnlinked(URigHierarchy* InHierarchy);
-	virtual void PostUnlinked(URigHierarchy* InHierarchy);
+	UE_API virtual void PostLinked(URigHierarchy* InHierarchy);
+	UE_API virtual void PreUnlinked(URigHierarchy* InHierarchy);
+	UE_API virtual void PostUnlinked(URigHierarchy* InHierarchy);
 	bool IsLinked() const { return bLinked; }
-	bool IsLinkedTo(const URigHierarchy* InHierarchy) const;
-	virtual bool IsUpdateToDate(const URigHierarchy* InHierarchy) const;
+	UE_API bool IsLinkedTo(const URigHierarchy* InHierarchy) const;
+	UE_API virtual bool IsUpdateToDate(const URigHierarchy* InHierarchy) const;
 
-	TTuple<FRigComputedTransform*, FRigTransformDirtyState*> GetElementTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType) const;
+	UE_API TTuple<FRigComputedTransform*, FRigTransformDirtyState*> GetElementTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType) const;
 
-	bool RelinkTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, FTransform* InTransformStorage, bool* InDirtyFlagStorage);
-	bool RestoreTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, bool bUpdateElementStorage);
-	bool RelinkTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,ERigTransformType::Type,ERigTransformStorageType::Type,FTransform*,bool*>>& InData);
-	bool RestoreTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,ERigTransformType::Type,ERigTransformStorageType::Type>>& InData, bool bUpdateElementStorage);
+	UE_API bool RelinkTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, FTransform* InTransformStorage, bool* InDirtyFlagStorage);
+	UE_API bool RestoreTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, bool bUpdateElementStorage);
+	UE_API bool RelinkTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,ERigTransformType::Type,ERigTransformStorageType::Type,FTransform*,bool*>>& InData);
+	UE_API bool RestoreTransformStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,ERigTransformType::Type,ERigTransformStorageType::Type>>& InData, bool bUpdateElementStorage);
 
-	bool RelinkCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, float* InCurveStorage);
-	bool RestoreCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, bool bUpdateElementStorage);
-	bool RelinkCurveStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,float*>>& InData);
-	bool RestoreCurveStorage(const TArrayView<FRigElementKeyAndIndex>& InData, bool bUpdateElementStorage);
+	UE_API bool RelinkCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, float* InCurveStorage);
+	UE_API bool RestoreCurveStorage(const FRigElementKeyAndIndex& InKeyAndIndex, bool bUpdateElementStorage);
+	UE_API bool RelinkCurveStorage(const TArrayView<TTuple<FRigElementKeyAndIndex,float*>>& InData);
+	UE_API bool RestoreCurveStorage(const TArrayView<FRigElementKeyAndIndex>& InData, bool bUpdateElementStorage);
 
-	bool SortHierarchyStorage();
-	bool ShrinkHierarchyStorage();
-	bool UpdateHierarchyStorage();
+	UE_API bool SortHierarchyStorage();
+	UE_API bool ShrinkHierarchyStorage();
+	UE_API bool UpdateHierarchyStorage();
 
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy;
 	bool bLinked = false;
@@ -50,3 +52,5 @@ protected:
 	friend class URigHierarchyController;
 	friend class FControlRigHierarchyPoseAdapter;
 };
+
+#undef UE_API

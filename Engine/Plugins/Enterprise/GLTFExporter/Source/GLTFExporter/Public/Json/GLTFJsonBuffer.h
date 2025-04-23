@@ -4,14 +4,16 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonBuffer : IGLTFJsonIndexedObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonBuffer : IGLTFJsonIndexedObject
 {
 	FString Name;
 
 	FString URI;
 	int64   ByteLength;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -23,3 +25,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

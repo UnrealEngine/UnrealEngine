@@ -6,8 +6,10 @@
 #include "FABRIK.h"
 #include "RigUnit_FABRIK.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_FABRIK_WorkData
+struct FRigUnit_FABRIK_WorkData
 {
 	GENERATED_BODY()
 
@@ -32,12 +34,12 @@ struct CONTROLRIG_API FRigUnit_FABRIK_WorkData
  * For now this node supports single effector chains only.
  */
 USTRUCT(meta=(DisplayName="Basic FABRIK", Category="Hierarchy", Keywords="N-Bone,IK", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_FABRIK : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FABRIK : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_FABRIK()
 	{
@@ -103,7 +105,7 @@ struct CONTROLRIG_API FRigUnit_FABRIK : public FRigUnit_HighlevelBaseMutable
 	bool bSetEffectorTransform;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -112,12 +114,12 @@ struct CONTROLRIG_API FRigUnit_FABRIK : public FRigUnit_HighlevelBaseMutable
  * For now this node supports single effector chains only.
  */
 USTRUCT(meta=(DisplayName="Basic FABRIK", Category="Hierarchy", Keywords="N-Bone,IK", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_FABRIKPerItem : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FABRIKPerItem : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_FABRIKPerItem()
 	{
@@ -177,7 +179,7 @@ struct CONTROLRIG_API FRigUnit_FABRIKPerItem : public FRigUnit_HighlevelBaseMuta
 	bool bSetEffectorTransform;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -186,12 +188,12 @@ struct CONTROLRIG_API FRigUnit_FABRIKPerItem : public FRigUnit_HighlevelBaseMuta
  * For now this node supports single effector chains only.
  */
 USTRUCT(meta=(DisplayName="Basic FABRIK", Category="Hierarchy", Keywords="N-Bone,IK", NodeColor="0 1 1"))
-struct CONTROLRIG_API FRigUnit_FABRIKItemArray : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_FABRIKItemArray : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_FABRIKItemArray()
 	{
@@ -250,3 +252,5 @@ struct CONTROLRIG_API FRigUnit_FABRIKItemArray : public FRigUnit_HighlevelBaseMu
 	UPROPERTY(meta = (Input))
 	bool bSetEffectorTransform;
 };
+
+#undef UE_API

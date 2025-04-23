@@ -1,11 +1,13 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
 
+#define UE_API IKRIG_API
+
 // Custom serialization version for backwards compatibility during de-serialization
-struct IKRIG_API FIKRigObjectVersion
+struct FIKRigObjectVersion
 {
 	FIKRigObjectVersion() = delete;
 	
@@ -39,5 +41,7 @@ struct IKRIG_API FIKRigObjectVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 };
+
+#undef UE_API

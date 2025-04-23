@@ -8,6 +8,8 @@
 
 #include "OptimusDataInterfaceDebugDraw.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class FDebugDrawDataInterfaceParameters;
 class UPrimitiveComponent;
 
@@ -40,32 +42,32 @@ struct FOptimusDebugDrawParameters
 /** Compute Framework Data Interface for writing skinned mesh. */
 
 /* Debug Draw Data Interface provides access to a set of debug drawing hlsl functions */
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusDebugDrawDataInterface : public UOptimusComputeDataInterface
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusDebugDrawDataInterface : public UOptimusComputeDataInterface
 {
 	GENERATED_BODY()
 
 public:
-	UOptimusDebugDrawDataInterface();
+	UE_API UOptimusDebugDrawDataInterface();
 	
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
-	FName GetCategory() const override;
-	TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
-	TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
-	void RegisterTypes() override;
-	TOptional<FText> ValidateForCompile() const override;
+	UE_API FString GetDisplayName() const override;
+	UE_API FName GetCategory() const override;
+	UE_API TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
+	UE_API TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
+	UE_API void RegisterTypes() override;
+	UE_API TOptional<FText> ValidateForCompile() const override;
 	//~ End UOptimusComputeDataInterface Interface
 	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("DebugDraw"); }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	TCHAR const* GetShaderVirtualPath() const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API TCHAR const* GetShaderVirtualPath() const override;
+	UE_API void GetShaderHash(FString& InOutKey) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 	// Make sure DirectX12 and Shader Model 6 is enabled in project settings for DebugDraw to function, since DXC is required for shader compilation. 
@@ -76,7 +78,7 @@ public:
 	FOptimusDebugDrawParameters DebugDrawParameters;
 
 private:
-	static TCHAR const* TemplateFilePath;
+	static UE_API TCHAR const* TemplateFilePath;
 };
 
 /** Compute Framework Data Provider for writing skinned mesh. */
@@ -117,3 +119,5 @@ private:
 	ShaderPrint::FShaderPrintCommonParameters ConfigParameters;
 	ShaderPrint::FShaderParameters CachedParameters;
 };
+
+#undef UE_API

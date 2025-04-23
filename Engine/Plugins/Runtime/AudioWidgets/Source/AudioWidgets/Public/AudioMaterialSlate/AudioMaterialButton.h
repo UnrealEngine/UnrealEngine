@@ -7,6 +7,8 @@
 #include "Delegates/Delegate.h"
 #include "AudioMaterialButton.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioMaterialButton;
 struct FAudioMaterialButtonStyle;
 
@@ -19,14 +21,14 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnButtonPressedChangedEvent, bool, 
  *
  * * No Children
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioMaterialButton : public UWidget
+UCLASS(MinimalAPI)
+class UAudioMaterialButton : public UWidget
 {
 	GENERATED_BODY()
 
 public:
 
-	UAudioMaterialButton();
+	UE_API UAudioMaterialButton();
 
 	/** The button's style */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style", meta = (DisplayName = "Style", ShowOnlyInnerProperties))
@@ -34,25 +36,25 @@ public:
 
 public:
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif // WITH_EDITOR
 
 
 	// UWidget
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget
 
 	// UVisual
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual
 
 		/** Gets the current value of the slider.*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Button")
-	bool GetIsPressed() const;
+	UE_API bool GetIsPressed() const;
 
 	/** Sets the current value of the slider. InValue is Clamped between 0.f - 1.f */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Button")
-	void SetIsPressed(bool InPressed);
+	UE_API void SetIsPressed(bool InPressed);
 
 public:
 
@@ -63,10 +65,10 @@ public:
 protected:
 
 	// UWidget
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget
 
-	void HandleOnPressedValueChanged(bool InPressedSate);
+	UE_API void HandleOnPressedValueChanged(bool InPressedSate);
 
 private:
 
@@ -80,3 +82,5 @@ private:
 	TSharedPtr<SAudioMaterialButton> Button;
 
 };
+
+#undef UE_API

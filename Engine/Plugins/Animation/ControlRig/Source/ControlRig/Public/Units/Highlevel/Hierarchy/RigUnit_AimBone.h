@@ -8,8 +8,10 @@
 
 #include "RigUnit_AimBone.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_AimBone_Target
+struct FRigUnit_AimBone_Target
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct CONTROLRIG_API FRigUnit_AimBone_Target
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_AimItem_Target
+struct FRigUnit_AimItem_Target
 {
 	GENERATED_BODY()
 
@@ -99,7 +101,7 @@ struct CONTROLRIG_API FRigUnit_AimItem_Target
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigUnit_AimBone_DebugSettings
+struct FRigUnit_AimBone_DebugSettings
 {
 	GENERATED_BODY()
 
@@ -134,7 +136,7 @@ struct CONTROLRIG_API FRigUnit_AimBone_DebugSettings
  * Note: This node operates in world space!
  */
 USTRUCT(meta = (DisplayName = "Aim Math", Category = "Hierarchy", Keywords = "Lookat"))
-struct CONTROLRIG_API FRigUnit_AimBoneMath : public FRigUnit_HighlevelBase
+struct FRigUnit_AimBoneMath : public FRigUnit_HighlevelBase
 {
 	GENERATED_BODY()
 
@@ -153,7 +155,7 @@ struct CONTROLRIG_API FRigUnit_AimBoneMath : public FRigUnit_HighlevelBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The transform (in global space) before the aim was applied (optional)
@@ -204,7 +206,7 @@ struct CONTROLRIG_API FRigUnit_AimBoneMath : public FRigUnit_HighlevelBase
  * Note: This node operates in global space!
  */
 USTRUCT(meta=(DisplayName="Aim", Category="Hierarchy", Keywords="Lookat", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_AimBone : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_AimBone : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -225,7 +227,7 @@ struct CONTROLRIG_API FRigUnit_AimBone : public FRigUnit_HighlevelBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the bone to align
@@ -276,7 +278,7 @@ struct CONTROLRIG_API FRigUnit_AimBone : public FRigUnit_HighlevelBaseMutable
 	bool bIsInitialized;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -284,7 +286,7 @@ struct CONTROLRIG_API FRigUnit_AimBone : public FRigUnit_HighlevelBaseMutable
  * Note: This node operates in global space!
  */
 USTRUCT(meta=(DisplayName="Aim", Category="Hierarchy", Keywords="Lookat"))
-struct CONTROLRIG_API FRigUnit_AimItem: public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_AimItem: public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -304,14 +306,14 @@ struct CONTROLRIG_API FRigUnit_AimItem: public FRigUnit_HighlevelBaseMutable
 	}
 
 #if WITH_EDITOR
-	virtual bool GetDirectManipulationTargets(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, URigHierarchy* InHierarchy, TArray<FRigDirectManipulationTarget>& InOutTargets, FString* OutFailureReason) const override;
-	virtual TArray<const URigVMPin*> GetPinsForDirectManipulation(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const override;
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool GetDirectManipulationTargets(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, URigHierarchy* InHierarchy, TArray<FRigDirectManipulationTarget>& InOutTargets, FString* OutFailureReason) const override;
+	UE_API virtual TArray<const URigVMPin*> GetPinsForDirectManipulation(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget) const override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the item to align
@@ -356,7 +358,7 @@ struct CONTROLRIG_API FRigUnit_AimItem: public FRigUnit_HighlevelBaseMutable
 
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_AimConstraint_WorldUp
+struct FRigUnit_AimConstraint_WorldUp
 {
 	GENERATED_BODY()
 
@@ -414,7 +416,7 @@ struct FRigUnit_AimConstraint_AdvancedSettings
  * Note: This node operates in global space!
  */
 USTRUCT(meta=(DisplayName="Aim Constraint", Category="Constraints", Keywords="Lookat, Aim"))
-struct CONTROLRIG_API FRigUnit_AimConstraintLocalSpaceOffset: public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_AimConstraintLocalSpaceOffset: public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -433,7 +435,7 @@ struct CONTROLRIG_API FRigUnit_AimConstraintLocalSpaceOffset: public FRigUnit_Hi
 	};
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the item to apply aim
@@ -493,3 +495,5 @@ struct CONTROLRIG_API FRigUnit_AimConstraintLocalSpaceOffset: public FRigUnit_Hi
 	UPROPERTY()
 	bool bIsInitialized;
 };
+
+#undef UE_API

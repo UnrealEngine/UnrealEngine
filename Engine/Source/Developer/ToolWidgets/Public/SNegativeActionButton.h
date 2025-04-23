@@ -8,6 +8,8 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API TOOLWIDGETS_API
+
 enum class EActionButtonStyle
 {
 	Warning,
@@ -17,7 +19,7 @@ enum class EActionButtonStyle
 /** A Button that is used to call out/highlight a negative option (Warnings or Errors like Force Delete).
 *   It can also be used to open a menu.
 */
-class TOOLWIDGETS_API SNegativeActionButton
+class SNegativeActionButton
 	: public SCompoundWidget
 	, public IActionButton
 {
@@ -50,13 +52,15 @@ public:
 
 	SNegativeActionButton() = default;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	//~ Begin IActionButton
-	virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
-	virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
+	UE_API virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
+	UE_API virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
 	//~ End IActionButton
 
 private:
 	TSharedPtr<SActionButton> ActionButton;
 };
+
+#undef UE_API

@@ -10,23 +10,27 @@
 
 #include "LiveLinkLocatorRole.generated.h"
 
+#define UE_API LIVELINKINTERFACE_API
+
 /**
  * Role associated with Locator / Marker data. This is intended for optical motion capture marker clouds. 
  */
-UCLASS(Blueprintable, meta = (DisplayName = "Locator Role"))
-class LIVELINKINTERFACE_API ULiveLinkLocatorRole : public ULiveLinkBasicRole
+UCLASS(MinimalAPI, Blueprintable, meta = (DisplayName = "Locator Role"))
+class ULiveLinkLocatorRole : public ULiveLinkBasicRole
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin ULiveLinkRole interface
-	virtual UScriptStruct* GetStaticDataStruct() const override;
-	virtual UScriptStruct* GetFrameDataStruct() const override;
-	virtual UScriptStruct* GetBlueprintDataStruct() const override;
+	UE_API virtual UScriptStruct* GetStaticDataStruct() const override;
+	UE_API virtual UScriptStruct* GetFrameDataStruct() const override;
+	UE_API virtual UScriptStruct* GetBlueprintDataStruct() const override;
 
-	virtual bool InitializeBlueprintData(const FLiveLinkSubjectFrameData& InSourceData, FLiveLinkBlueprintDataStruct& OutBlueprintData) const override;
+	UE_API virtual bool InitializeBlueprintData(const FLiveLinkSubjectFrameData& InSourceData, FLiveLinkBlueprintDataStruct& OutBlueprintData) const override;
 
-	virtual FText GetDisplayName() const override;
-	virtual bool IsFrameDataValid(const FLiveLinkStaticDataStruct& InStaticData, const FLiveLinkFrameDataStruct& InFrameData, bool& bOutShouldLogWarning) const override;
+	UE_API virtual FText GetDisplayName() const override;
+	UE_API virtual bool IsFrameDataValid(const FLiveLinkStaticDataStruct& InStaticData, const FLiveLinkFrameDataStruct& InFrameData, bool& bOutShouldLogWarning) const override;
 	//~ End ULiveLinkRole interface
 };
+
+#undef UE_API

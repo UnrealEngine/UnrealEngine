@@ -6,8 +6,10 @@
 #include "Math/ControlRigMathLibrary.h"
 #include "RigUnit_BoneHarmonics.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_BoneHarmonics_BoneTarget
+struct FRigUnit_BoneHarmonics_BoneTarget
 {
 	GENERATED_BODY()
 
@@ -32,7 +34,7 @@ struct CONTROLRIG_API FRigUnit_BoneHarmonics_BoneTarget
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_Harmonics_TargetItem
+struct FRigUnit_Harmonics_TargetItem
 {
 	GENERATED_BODY()
 
@@ -57,7 +59,7 @@ struct CONTROLRIG_API FRigUnit_Harmonics_TargetItem
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_BoneHarmonics_WorkData
+struct FRigUnit_BoneHarmonics_WorkData
 {
 	GENERATED_BODY()
 
@@ -77,7 +79,7 @@ struct CONTROLRIG_API FRigUnit_BoneHarmonics_WorkData
  * Performs point based simulation
  */
 USTRUCT(meta=(DisplayName="Harmonics", Keywords="Sin,Wave", Deprecated = 4.25))
-struct CONTROLRIG_API FRigUnit_BoneHarmonics : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_BoneHarmonics : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 	
@@ -96,7 +98,7 @@ struct CONTROLRIG_API FRigUnit_BoneHarmonics : public FRigUnit_HighlevelBaseMuta
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The bones to drive. */
 	UPROPERTY(meta = (Input, Constant))
@@ -142,14 +144,14 @@ struct CONTROLRIG_API FRigUnit_BoneHarmonics : public FRigUnit_HighlevelBaseMuta
 	FRigUnit_BoneHarmonics_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Drives an array of items through a harmonics spectrum
  */
 USTRUCT(meta=(DisplayName="Harmonics", Keywords="Sin,Wave", Category = "Simulation"))
-struct CONTROLRIG_API FRigUnit_ItemHarmonics : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_ItemHarmonics : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 	
@@ -167,7 +169,7 @@ struct CONTROLRIG_API FRigUnit_ItemHarmonics : public FRigUnit_HighlevelBaseMuta
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The items to drive. */
 	UPROPERTY(meta = (Input, Constant))
@@ -204,3 +206,5 @@ struct CONTROLRIG_API FRigUnit_ItemHarmonics : public FRigUnit_HighlevelBaseMuta
 	UPROPERTY(transient)
 	FRigUnit_BoneHarmonics_WorkData WorkData;
 };
+
+#undef UE_API

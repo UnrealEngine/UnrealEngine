@@ -5,9 +5,11 @@
 #include "Sound/SoundEffectSubmix.h"
 #include "SubmixEffectStereoToQuad.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSubmixEffectStereoToQuadSettings
+struct FSubmixEffectStereoToQuadSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -21,19 +23,19 @@ struct SYNTHESIS_API FSubmixEffectStereoToQuadSettings
 	float RearChannelGain = 0.0f;
 };
 
-class SYNTHESIS_API FSubmixEffectStereoToQuad : public FSoundEffectSubmix
+class FSubmixEffectStereoToQuad : public FSoundEffectSubmix
 {
 public:
-	FSubmixEffectStereoToQuad();
-	~FSubmixEffectStereoToQuad();
+	UE_API FSubmixEffectStereoToQuad();
+	UE_API ~FSubmixEffectStereoToQuad();
 
 	//~ Begin FSoundEffectSubmix
-	virtual void Init(const FSoundEffectSubmixInitData& InData) override;
-	virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
+	UE_API virtual void Init(const FSoundEffectSubmixInitData& InData) override;
+	UE_API virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
 	//~ End FSoundEffectSubmix
 
 	//~ Begin FSoundEffectBase
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 	//~End FSoundEffectBase
 
 private:
@@ -44,8 +46,8 @@ private:
 };
 
 // Submix effect which sends stereo audio to quad (left surround and right surround) if the channel count is greater than 2.
-UCLASS()
-class SYNTHESIS_API USubmixEffectStereoToQuadPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI)
+class USubmixEffectStereoToQuadPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
@@ -54,12 +56,14 @@ public:
 
 	// Set all tap delay settings. This will replace any dynamically added or modified taps.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Delay")
-	void SetSettings(const FSubmixEffectStereoToQuadSettings& InSettings);
+	UE_API void SetSettings(const FSubmixEffectStereoToQuadSettings& InSettings);
 
 
 public:
-	virtual void OnInit() override;
+	UE_API virtual void OnInit() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, Meta = (ShowOnlyInnerProperties))
 	FSubmixEffectStereoToQuadSettings Settings;
 };
+
+#undef UE_API

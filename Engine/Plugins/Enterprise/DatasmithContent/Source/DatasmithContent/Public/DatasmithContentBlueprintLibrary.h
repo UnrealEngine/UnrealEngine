@@ -7,10 +7,12 @@
 
 #include "DatasmithContentBlueprintLibrary.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 class UDatasmithAssetUserData;
 
-UCLASS(meta = (ScriptName = "DatasmithContentLibrary"))
-class DATASMITHCONTENT_API UDatasmithContentBlueprintLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta = (ScriptName = "DatasmithContentLibrary"))
+class UDatasmithContentBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ public:
 	 * @return			The Datasmith User Data if it exists; nullptr, otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Datasmith User Data")
-	static UDatasmithAssetUserData* GetDatasmithUserData(UObject* Object);
+	static UE_API UDatasmithAssetUserData* GetDatasmithUserData(UObject* Object);
 
 	/**
 	 * Get the value of the given key for the Datasmith User Data of the given object.
@@ -30,7 +32,7 @@ public:
 	 * @return						The string value associated with the given key
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Datasmith User Data")
-	static FString GetDatasmithUserDataValueForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
+	static UE_API FString GetDatasmithUserDataValueForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
 
 	/**
 	 * Get the values of the given key for the Datasmith User Data of the given object.
@@ -40,7 +42,7 @@ public:
 	 * @return						The string value associated with the given key
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Datasmith User Data")
-	static TArray<FString> GetDatasmithUserDataValuesForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
+	static UE_API TArray<FString> GetDatasmithUserDataValuesForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
 
 	/**
 	 * Get the keys and values for which the associated value contains the string to match for the Datasmith User Data of the given object.
@@ -50,7 +52,7 @@ public:
 	 * @param	OutValues		Output array of values associated to the keys.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Datasmith User Data")
-	static void GetDatasmithUserDataKeysAndValuesForValue(UObject* Object, const FString& StringToMatch, TArray<FName>& OutKeys, TArray<FString>& OutValues);
+	static UE_API void GetDatasmithUserDataKeysAndValuesForValue(UObject* Object, const FString& StringToMatch, TArray<FName>& OutKeys, TArray<FString>& OutValues);
 
 #if WITH_EDITOR
 
@@ -61,7 +63,7 @@ public:
 	 *	@param	OutUserData		Output array of Datasmith User Data.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Datasmith User Data")
-	static void GetAllDatasmithUserData(TSubclassOf<UObject> ObjectClass, TArray<UDatasmithAssetUserData*>& OutUserData);
+	static UE_API void GetAllDatasmithUserData(TSubclassOf<UObject> ObjectClass, TArray<UDatasmithAssetUserData*>& OutUserData);
 
 	/**
 	 *	Find all loaded objects of the given type that have a Datasmith User Data that contains the given key and their associated values.
@@ -72,7 +74,9 @@ public:
 	 *	@param	OutValues	Output array of values associated with each object in OutObjects.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Datasmith User Data", meta = (DeterminesOutputType = "ObjectClass", DynamicOutputParam = "OutObjects"))
-	static void GetAllObjectsAndValuesForKey(FName Key, TSubclassOf<UObject> ObjectClass, TArray<UObject*>& OutObjects, TArray<FString>& OutValues);
+	static UE_API void GetAllObjectsAndValuesForKey(FName Key, TSubclassOf<UObject> ObjectClass, TArray<UObject*>& OutObjects, TArray<FString>& OutValues);
 
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

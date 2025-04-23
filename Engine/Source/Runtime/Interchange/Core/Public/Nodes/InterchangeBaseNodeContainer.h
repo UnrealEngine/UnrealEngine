@@ -45,7 +45,7 @@ public:
 	 * Empty the container.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
-	INTERCHANGECORE_API void Reset()
+	void Reset()
 	{
 		Nodes.Reset();
 		ChildrenCache.Reset();

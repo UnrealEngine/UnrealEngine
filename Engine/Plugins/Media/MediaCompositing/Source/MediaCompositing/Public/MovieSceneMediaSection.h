@@ -11,6 +11,8 @@
 
 #include "MovieSceneMediaSection.generated.h"
 
+#define UE_API MEDIACOMPOSITING_API
+
 class IMovieScenePlayer;
 class UMediaPlayer;
 class UMediaSoundComponent;
@@ -21,8 +23,8 @@ struct FMovieSceneSequenceID;
 /**
  * Implements a movie scene section for media playback.
  */
-UCLASS()
-class MEDIACOMPOSITING_API UMovieSceneMediaSection
+UCLASS(MinimalAPI)
+class UMovieSceneMediaSection
 	: public UMovieSceneSection
 {
 public:
@@ -86,20 +88,20 @@ public:
 	 *
 	 * @param ObjectInitializer The object initializer.
 	 */
-	UMovieSceneMediaSection(const FObjectInitializer& ObjectInitializer);
+	UE_API UMovieSceneMediaSection(const FObjectInitializer& ObjectInitializer);
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 protected:
 
 	//~ UMovieSceneSection interface
-	virtual void TrimSection(FQualifiedFrameTime TrimTime, bool bTrimLeft, bool bDeleteKeys) override;
-	virtual UMovieSceneSection* SplitSection(FQualifiedFrameTime SplitTime, bool bDeleteKeys) override;
-	virtual TOptional<FFrameTime> GetOffsetTime() const override;
-	virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) override;
-	virtual void OnBindingIDsUpdated(const TMap<UE::MovieScene::FFixedObjectBindingID, UE::MovieScene::FFixedObjectBindingID>& OldFixedToNewFixedMap, FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) override;
-	virtual void GetReferencedBindings(TArray<FGuid>& OutBindings) override;
-	virtual UObject* GetSourceObject() const override;
+	UE_API virtual void TrimSection(FQualifiedFrameTime TrimTime, bool bTrimLeft, bool bDeleteKeys) override;
+	UE_API virtual UMovieSceneSection* SplitSection(FQualifiedFrameTime SplitTime, bool bDeleteKeys) override;
+	UE_API virtual TOptional<FFrameTime> GetOffsetTime() const override;
+	UE_API virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) override;
+	UE_API virtual void OnBindingIDsUpdated(const TMap<UE::MovieScene::FFixedObjectBindingID, UE::MovieScene::FFixedObjectBindingID>& OldFixedToNewFixedMap, FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) override;
+	UE_API virtual void GetReferencedBindings(TArray<FGuid>& OutBindings) override;
+	UE_API virtual UObject* GetSourceObject() const override;
 
 public:
 
@@ -109,7 +111,7 @@ public:
 	 * @return The media source object.
 	 * @see SetMediaSource
 	 */
-	UMediaSource* GetMediaSource() const;
+	UE_API UMediaSource* GetMediaSource() const;
 
 	/**
 	 * Set this section's video source.
@@ -149,7 +151,7 @@ public:
 	 * @param Player				Player used to get the proxy object from the binding.
 	 * @param SequenceID			ID used to get the proxy object from the binding.
 	 */
-	UMediaSource* GetMediaSourceOrProxy(IMovieScenePlayer& Player, FMovieSceneSequenceID SequenceID) const;
+	UE_API UMediaSource* GetMediaSourceOrProxy(IMovieScenePlayer& Player, FMovieSceneSequenceID SequenceID) const;
 
 	/**
 	 * Static version of GetMediaSourceOrProxy.
@@ -157,7 +159,7 @@ public:
 	 * @param Player				Player used to get the proxy object from the binding.
 	 * @param SequenceID			ID used to get the proxy object from the binding.
 	 */
-	static UMediaSource* GetMediaSourceOrProxy(IMovieScenePlayer& InPlayer, FMovieSceneSequenceID InSequenceID, UMediaSource* InMediaSource, const FMovieSceneObjectBindingID& InMediaSourceProxyBindingID, int32 InMediaSourceProxyIndex);
+	static UE_API UMediaSource* GetMediaSourceOrProxy(IMovieScenePlayer& InPlayer, FMovieSceneSequenceID InSequenceID, UMediaSource* InMediaSource, const FMovieSceneObjectBindingID& InMediaSourceProxyBindingID, int32 InMediaSourceProxyIndex);
 
 
 #if WITH_EDITORONLY_DATA
@@ -192,3 +194,5 @@ private:
 	FMovieSceneObjectBindingID MediaSourceProxyBindingID;
 
 };
+
+#undef UE_API

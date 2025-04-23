@@ -8,11 +8,13 @@
 #include "ReferenceSkeleton.h"
 #include "RigBoneHierarchy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 struct FRigHierarchyContainer;
 
 USTRUCT()
-struct CONTROLRIG_API FRigBone: public FRigElement
+struct FRigBone: public FRigElement
 {
 	GENERATED_BODY()
 
@@ -65,18 +67,18 @@ struct CONTROLRIG_API FRigBone: public FRigElement
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigBoneHierarchy
+struct FRigBoneHierarchy
 {
 	GENERATED_BODY()
 
-	FRigBoneHierarchy();
+	UE_API FRigBoneHierarchy();
 
 	TArray<FRigBone>::RangedForIteratorType      begin()       { return Bones.begin(); }
 	TArray<FRigBone>::RangedForConstIteratorType begin() const { return Bones.begin(); }
 	TArray<FRigBone>::RangedForIteratorType      end()         { return Bones.end();   }
 	TArray<FRigBone>::RangedForConstIteratorType end() const   { return Bones.end();   }
 
-	FRigBone& Add(const FName& InNewName, const FName& InParentName, ERigBoneType InType, const FTransform& InInitTransform, const FTransform& InLocalTransform, const FTransform& InGlobalTransform);
+	UE_API FRigBone& Add(const FName& InNewName, const FName& InParentName, ERigBoneType InType, const FTransform& InInitTransform, const FTransform& InLocalTransform, const FTransform& InGlobalTransform);
 
 	// Pretty weird that this type is copy/move assignable (needed for USTRUCTs) but not copy/move constructible
 	FRigBoneHierarchy(FRigBoneHierarchy&& InOther) = delete;
@@ -93,3 +95,5 @@ private:
 	friend class UControlRigHierarchyModifier;
 	friend class UControlRig;
 };
+
+#undef UE_API

@@ -10,8 +10,8 @@
 #include "NNEDenoiserTemporalAsset.generated.h"
 
 /** Denoiser model data asset */
-UCLASS(BlueprintType)
-class NNEDENOISER_API UNNEDenoiserTemporalAsset : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UNNEDenoiserTemporalAsset : public UDataAsset
 {
 	GENERATED_BODY()
 

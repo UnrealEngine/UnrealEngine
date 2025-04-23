@@ -8,6 +8,8 @@
 #include "Sound/SoundWave.h"
 #include "DSP/InterpolatedLinearPitchShifter.h"
 
+#define UE_API METASOUNDENGINE_API
+
 
 namespace Metasound
 {
@@ -23,7 +25,7 @@ namespace Metasound
 	};
 
 	// Metasound data type that holds onto a weak ptr. Mostly used as a placeholder until we have a proper proxy type.
-	class METASOUNDENGINE_API FWaveAsset
+	class FWaveAsset
 	{
 		FSoundWaveProxyPtr SoundWaveProxy;
 	public:
@@ -32,9 +34,9 @@ namespace Metasound
 		FWaveAsset(const FWaveAsset&) = default;
 		FWaveAsset& operator=(const FWaveAsset& Other) = default;
 
-		FWaveAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
+		UE_API FWaveAsset(const TSharedPtr<Audio::IProxyData>& InInitData);
 
-		bool IsSoundWaveValid() const;
+		UE_API bool IsSoundWaveValid() const;
 
 		const FSoundWaveProxyPtr& GetSoundWaveProxy() const
 		{
@@ -64,3 +66,5 @@ namespace Metasound
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(FWaveAsset, METASOUNDENGINE_API, FWaveAssetTypeInfo, FWaveAssetReadRef, FWaveAssetWriteRef)
 }
  
+
+#undef UE_API

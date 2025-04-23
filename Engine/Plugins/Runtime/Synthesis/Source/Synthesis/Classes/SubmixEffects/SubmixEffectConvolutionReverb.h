@@ -4,6 +4,8 @@
 #include "Sound/SoundEffectSubmix.h"
 #include "SubmixEffectConvolutionReverb.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 class UAudioImpulseResponse;
 class USubmixEffectConvolutionReverbPreset;
 enum class ESubmixEffectConvolutionReverbBlockSize : uint8;
@@ -11,11 +13,11 @@ namespace Audio { class FEffectConvolutionReverb; }
 namespace AudioConvReverbIntrinsics { struct FVersionData; }
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSubmixEffectConvolutionReverbSettings
+struct FSubmixEffectConvolutionReverbSettings
 {
 	GENERATED_USTRUCT_BODY()
 
-	FSubmixEffectConvolutionReverbSettings();
+	UE_API FSubmixEffectConvolutionReverbSettings();
 
 	/* Used to account for energy added by convolution with "loud" Impulse Responses. 
 	 * This value is not directly editable in the editor because it is copied from the 
@@ -73,30 +75,30 @@ struct SYNTHESIS_API FSubmixEffectConvolutionReverbSettings
 
 
 /** Audio render thread effect object. */
-class SYNTHESIS_API FSubmixEffectConvolutionReverb : public FSoundEffectSubmix
+class FSubmixEffectConvolutionReverb : public FSoundEffectSubmix
 {
 public:
 	
 	FSubmixEffectConvolutionReverb() = delete;
 	// Construct a convolution object with an existing preset. 
-	FSubmixEffectConvolutionReverb(const USubmixEffectConvolutionReverbPreset* InPreset);
+	UE_API FSubmixEffectConvolutionReverb(const USubmixEffectConvolutionReverbPreset* InPreset);
 
-	~FSubmixEffectConvolutionReverb();
+	UE_API ~FSubmixEffectConvolutionReverb();
 
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSubmixInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSubmixInitData& InitData) override;
 
 	// Called when an audio effect preset settings is changed.
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
+	UE_API virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
 
 	// Call on the game thread in order to update the impulse response and hardware acceleration
 	// used in this submix effect.
-	AudioConvReverbIntrinsics::FVersionData UpdateConvolutionReverb(const USubmixEffectConvolutionReverbPreset* InPreset);
+	UE_API AudioConvReverbIntrinsics::FVersionData UpdateConvolutionReverb(const USubmixEffectConvolutionReverbPreset* InPreset);
 
-	void RebuildConvolutionReverb();
+	UE_API void RebuildConvolutionReverb();
 
 	float WetVolume = 1.f;
 	float DryVolume = 1.f;
@@ -105,50 +107,50 @@ private:
 	// Sets current runtime settings for convolution reverb which do *not* trigger
 	// a FConvolutionReverb rebuild.  These settings will be applied to FConvolutionReverb 
 	// at the next call to UpdateParameters()
-	void SetConvolutionReverbParameters(const FSubmixEffectConvolutionReverbSettings& InSettings);
+	UE_API void SetConvolutionReverbParameters(const FSubmixEffectConvolutionReverbSettings& InSettings);
 
 	// Reverb performs majority of DSP operations
 	TSharedRef<Audio::FEffectConvolutionReverb> Reverb;
 };
 
-UCLASS()
-class SYNTHESIS_API USubmixEffectConvolutionReverbPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI)
+class USubmixEffectConvolutionReverbPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
 public:
 	
-	USubmixEffectConvolutionReverbPreset(const FObjectInitializer& ObjectInitializer);
+	UE_API USubmixEffectConvolutionReverbPreset(const FObjectInitializer& ObjectInitializer);
 
 	/* Note: The SubmixEffect boilerplate macros could not be utilized here because
 	 * the "CreateNewEffect" implementation differed from those available in the
 	 * boilerplate macro.
 	 */
 
-	virtual bool CanFilter() const override;
+	UE_API virtual bool CanFilter() const override;
 
-	virtual bool HasAssetActions() const;
+	UE_API virtual bool HasAssetActions() const;
 
-	virtual FText GetAssetActionName() const override;
+	UE_API virtual FText GetAssetActionName() const override;
 
-	virtual UClass* GetSupportedClass() const override;
+	UE_API virtual UClass* GetSupportedClass() const override;
 
-	virtual FSoundEffectBase* CreateNewEffect() const override;
+	UE_API virtual FSoundEffectBase* CreateNewEffect() const override;
 
-	virtual USoundEffectPreset* CreateNewPreset(UObject* InParent, FName Name, EObjectFlags Flags) const override;
+	UE_API virtual USoundEffectPreset* CreateNewPreset(UObject* InParent, FName Name, EObjectFlags Flags) const override;
 
-	virtual void Init() override;
+	UE_API virtual void Init() override;
 
 
-	FSubmixEffectConvolutionReverbSettings GetSettings() const;
+	UE_API FSubmixEffectConvolutionReverbSettings GetSettings() const;
 
 	/** Set the convolution reverb settings */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSubmixEffectConvolutionReverbSettings& InSettings);
+	UE_API void SetSettings(const FSubmixEffectConvolutionReverbSettings& InSettings);
 
 	/** Set the convolution reverb impulse response */
 	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Audio|Effects")
-	void SetImpulseResponse(UAudioImpulseResponse* InImpulseResponse);
+	UE_API void SetImpulseResponse(UAudioImpulseResponse* InImpulseResponse);
 
 	/** The impulse response used for convolution. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetImpulseResponse, Category = SubmixEffectPreset)
@@ -174,16 +176,16 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	// Binds to the UAudioImpulseRespont::OnObjectPropertyChanged delegate of the current ImpulseResponse
-	void BindToImpulseResponseObjectChange();
+	UE_API void BindToImpulseResponseObjectChange();
 
-	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Called when a property changes on the ImpulseResponse object
-	void PostEditChangeImpulseProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void PostEditChangeImpulseProperty(FPropertyChangedEvent& PropertyChangedEvent);
 #endif
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 
 private:
 	void SetImpulseResponseSettings(UAudioImpulseResponse* InImpulseResponse);
@@ -205,3 +207,5 @@ private:
 	TMap<UObject*, FDelegateHandle> DelegateHandles;
 #endif
 };
+
+#undef UE_API

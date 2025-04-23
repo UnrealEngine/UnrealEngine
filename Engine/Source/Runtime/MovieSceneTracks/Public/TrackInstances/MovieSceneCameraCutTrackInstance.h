@@ -9,6 +9,8 @@
 
 #include "MovieSceneCameraCutTrackInstance.generated.h"
 
+#define UE_API MOVIESCENETRACKS_API
+
 class IMovieScenePlayer;
 class UMovieSceneCameraCutSection;
 
@@ -39,8 +41,8 @@ namespace UE::MovieScene
 /**
  * Track instance used to animate camera cuts.
  */
-UCLASS()
-class MOVIESCENETRACKS_API UMovieSceneCameraCutTrackInstance : public UMovieSceneTrackInstance
+UCLASS(MinimalAPI)
+class UMovieSceneCameraCutTrackInstance : public UMovieSceneTrackInstance
 {
 	GENERATED_BODY()
 
@@ -51,14 +53,14 @@ public:
 	 * remember/restoring/discarding pre-animated viewport positions based on sequencer
 	 * settings.
 	 */
-	static void ToggleCameraCutLock(UMovieSceneEntitySystemLinker* Linker, bool bEnableCameraCuts, bool bRestoreViewports);
+	static UE_API void ToggleCameraCutLock(UMovieSceneEntitySystemLinker* Linker, bool bEnableCameraCuts, bool bRestoreViewports);
 #endif
 
 private:
-	virtual void OnInitialize() override;
-	virtual void OnAnimate() override;
-	virtual void OnEndUpdateInputs() override;
-	virtual void OnDestroyed() override;
+	UE_API virtual void OnInitialize() override;
+	UE_API virtual void OnAnimate() override;
+	UE_API virtual void OnEndUpdateInputs() override;
+	UE_API virtual void OnDestroyed() override;
 
 private:
 	/**
@@ -94,3 +96,4 @@ private:
 	friend struct UE::MovieScene::FCameraCutAnimator;
 };
 
+#undef UE_API

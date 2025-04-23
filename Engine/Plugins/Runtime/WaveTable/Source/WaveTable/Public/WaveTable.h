@@ -6,6 +6,8 @@
 
 #include "WaveTable.generated.h"
 
+#define UE_API WAVETABLE_API
+
 
 namespace WaveTable
 {
@@ -13,23 +15,23 @@ namespace WaveTable
 	constexpr float InvalidWaveTableValue = TNumericLimits<float>::Min();
 
 	// Read-only view to a wave table struct
-	struct WAVETABLE_API FWaveTableView
+	struct FWaveTableView
 	{
 		TArrayView<const float> SampleView;
 		const float FinalValue = 0.0f;
 
-		explicit FWaveTableView(const TArray<float>& InSamples, const float InFinalValue);
-		explicit FWaveTableView(const TArrayView<const float>& InSamples, const float InFinalValue);
+		UE_API explicit FWaveTableView(const TArray<float>& InSamples, const float InFinalValue);
+		UE_API explicit FWaveTableView(const TArrayView<const float>& InSamples, const float InFinalValue);
 
 		// returns the length of the SampleView array, not including the additional FinalValue
-		int32 Num() const;
-		bool IsEmpty() const;
+		UE_API int32 Num() const;
+		UE_API bool IsEmpty() const;
 	};
 
 	// WaveTable data used at runtime by oscillators, envelopes,
 	//  etc.  Always as 32-bit float bit depth for processing optimization,
 	// at the expense of memory.
-	struct WAVETABLE_API FWaveTable
+	struct FWaveTable
 	{
 	private:
 		TArray<float> Samples;
@@ -37,20 +39,20 @@ namespace WaveTable
 
 	public:
 		FWaveTable() = default;
-		FWaveTable(const TArray<float>& InSamples, const float InFinalValue = 0.0f);
-		FWaveTable(TArray<float>&& InSamples, const float InFinalValue);
-		FWaveTable(const ::FWaveTableData& InData);
+		UE_API FWaveTable(const TArray<float>& InSamples, const float InFinalValue = 0.0f);
+		UE_API FWaveTable(TArray<float>&& InSamples, const float InFinalValue);
+		UE_API FWaveTable(const ::FWaveTableData& InData);
 
-		float* GetData();
-		const float* GetData() const;
-		FWaveTableView GetView() const;
-		TArrayView<float> GetSamples();
-		int32 Num() const;
-		void Set(TArray<float>&& InSamples);
-		void Set(TArrayView<const float> InSamples);
-		void SetFinalValue(const float InValue);
-		void SetNum(int32 InSize);
-		void Zero();
+		UE_API float* GetData();
+		UE_API const float* GetData() const;
+		UE_API FWaveTableView GetView() const;
+		UE_API TArrayView<float> GetSamples();
+		UE_API int32 Num() const;
+		UE_API void Set(TArray<float>&& InSamples);
+		UE_API void Set(TArrayView<const float> InSamples);
+		UE_API void SetFinalValue(const float InValue);
+		UE_API void SetNum(int32 InSize);
+		UE_API void Zero();
 
 		FORCEINLINE static void WrapIndexSmooth(int32 InMax, float& InOutIndex)
 		{
@@ -82,17 +84,17 @@ enum class EWaveTableBitDepth : uint8
 
 // Serialized WaveTable data, that supports multiple bit depth formats.
 USTRUCT(BlueprintType)
-struct WAVETABLE_API FWaveTableData
+struct FWaveTableData
 {
 	GENERATED_BODY();
 
 	FWaveTableData() = default;
-	FWaveTableData(EWaveTableBitDepth InBitDepth);
-	FWaveTableData(TArrayView<const float> InSamples, float InFinalValue);
-	FWaveTableData(TArrayView<const int16> InSamples, float InFinalValue);
+	UE_API FWaveTableData(EWaveTableBitDepth InBitDepth);
+	UE_API FWaveTableData(TArrayView<const float> InSamples, float InFinalValue);
+	UE_API FWaveTableData(TArrayView<const int16> InSamples, float InFinalValue);
 
 #if WITH_EDITOR
-	static FName GetBitDepthPropertyName();
+	static UE_API FName GetBitDepthPropertyName();
 #endif // WITH_EDITOR
 
 private:
@@ -106,64 +108,66 @@ private:
 	float FinalValue = ::WaveTable::InvalidWaveTableValue;
 
 	// Returns the size of the underlying data's sample in number of bytes.
-	FORCEINLINE int32 GetSampleSize() const;
+	UE_API FORCEINLINE int32 GetSampleSize() const;
 
 public:
 	// Adds this WaveTableData's internal contents to the given float buffer view,
 	// initially performing bit depth conversion to values to IEEE_FLOAT if required.
 	// Provided buffer's size must match this WaveTableData's samples count.
-	void ArrayMixIn(TArrayView<float> OutputWaveSamples, float Gain = 1.0f) const;
+	UE_API void ArrayMixIn(TArrayView<float> OutputWaveSamples, float Gain = 1.0f) const;
 
 	// Empties the underlying data container, deallocating memory and invalidating the FinalValue.
-	void Empty();
+	UE_API void Empty();
 
-	EWaveTableBitDepth GetBitDepth() const;
+	UE_API EWaveTableBitDepth GetBitDepth() const;
 
 	// Returns read-only view of byte array that stores sample data.
-	const TArray<uint8>& GetRawData() const;
+	UE_API const TArray<uint8>& GetRawData() const;
 
 	// Returns true if ArrayView of underlying Data in the proper sample format,
 	// setting OutData to a view of the Table's data. Returns false if the bit
 	// depth of the provided ArrayView does not match the Table's BitDepth property.
-	bool GetDataView(TArrayView<const float>& OutData) const;
-	bool GetDataView(TArrayView<float>& OutData);
-	bool GetDataView(TArrayView<const int16>& OutData) const;
-	bool GetDataView(TArrayView<int16>& OutData);
+	UE_API bool GetDataView(TArrayView<const float>& OutData) const;
+	UE_API bool GetDataView(TArrayView<float>& OutData);
+	UE_API bool GetDataView(TArrayView<const int16>& OutData) const;
+	UE_API bool GetDataView(TArrayView<int16>& OutData);
 
 	// Returns number of samples within the underlying DataView, not including a FinalValue if set.
 	// (Should not to be confused with the number of bytes used to represent the given DataView in
 	// the internal Data container).
-	int32 GetNumSamples() const;
+	UE_API int32 GetNumSamples() const;
 
 	// Returns the last data value value as a float.  If DataView is empty, returns 0.
-	float GetLastValue() const;
+	UE_API float GetLastValue() const;
 
 	// Returns the value to interpolate to beyond the last value of the DataView.
 	// If FinalValue property is set to invalid (default), returns the last value in the 
 	// underlying DataView (see GetLastValue).
-	float GetFinalValue() const;
+	UE_API float GetFinalValue() const;
 
 	// Whether or not the underlying data is empty.
-	bool IsEmpty() const;
+	UE_API bool IsEmpty() const;
 
 	// Resamples the underlying data to a provided new sample rate.
-	bool Resample(int32 InCurrentSampleRate, int32 InNewSampleRate, ::WaveTable::FWaveTableSampler::EInterpolationMode InInterpMode = ::WaveTable::FWaveTableSampler::EInterpolationMode::Cubic);
+	UE_API bool Resample(int32 InCurrentSampleRate, int32 InNewSampleRate, ::WaveTable::FWaveTableSampler::EInterpolationMode InInterpMode = ::WaveTable::FWaveTableSampler::EInterpolationMode::Cubic);
 
 	// Resets the underlying data to the given number of samples. Does not change
 	// memory allocation of data unless NumSamples is larger than the current size.
-	void Reset(int32 NumSamples);
+	UE_API void Reset(int32 NumSamples);
 
 	// Converts bit depth and sets internal data to the requested bit depth.
 	// Returns true if conversion took place, false if not (i.e. data was 
 	// already sampled at the given bit depth).
-	bool SetBitDepth(EWaveTableBitDepth InBitDepth);
-	void SetData(TArrayView<const int16> InData, bool bIsLoop);
-	void SetData(TArrayView<const float> InData, bool bIsLoop);
-	void SetRawData(EWaveTableBitDepth InBitDepth, TArrayView<const uint8> InData);
-	void SetRawData(EWaveTableBitDepth InBitDepth, TArray<uint8>&& InData);
-	void SetFinalValue(float InFinalValue);
+	UE_API bool SetBitDepth(EWaveTableBitDepth InBitDepth);
+	UE_API void SetData(TArrayView<const int16> InData, bool bIsLoop);
+	UE_API void SetData(TArrayView<const float> InData, bool bIsLoop);
+	UE_API void SetRawData(EWaveTableBitDepth InBitDepth, TArrayView<const uint8> InData);
+	UE_API void SetRawData(EWaveTableBitDepth InBitDepth, TArray<uint8>&& InData);
+	UE_API void SetFinalValue(float InFinalValue);
 
 	// Zeros the underlying data. If InNumSamples is set (optional),
 	// allocates space in underlying data array for the given number of samples.
-	void Zero(int32 InNumSamples = INDEX_NONE);
+	UE_API void Zero(int32 InNumSamples = INDEX_NONE);
 };
+
+#undef UE_API

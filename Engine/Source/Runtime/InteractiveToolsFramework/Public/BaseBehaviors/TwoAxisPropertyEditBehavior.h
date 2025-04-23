@@ -27,7 +27,7 @@ public:
 	// Used to define the initial adjustment frame or to update the current reference point alternating between editing the 2 properties.
 	INTERACTIVETOOLSFRAMEWORK_API void ResetOrigin(FVector2D InScreenPosition, bool bHorizontalAdjust = true, bool bResetStartOrigin = false);
 	INTERACTIVETOOLSFRAMEWORK_API void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) const;
-	INTERACTIVETOOLSFRAMEWORK_API bool IsEditing() const { return bInDrag; }
+	bool IsEditing() const { return bInDrag; }
 
 private:
 

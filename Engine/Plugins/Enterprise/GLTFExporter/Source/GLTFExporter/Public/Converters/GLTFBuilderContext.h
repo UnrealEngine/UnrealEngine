@@ -6,7 +6,7 @@
 
 class FGLTFConvertBuilder;
 
-class GLTFEXPORTER_API FGLTFBuilderContext
+class FGLTFBuilderContext
 {
 public:
 

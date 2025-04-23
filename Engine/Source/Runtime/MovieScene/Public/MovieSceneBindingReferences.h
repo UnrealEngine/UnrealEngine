@@ -134,7 +134,7 @@ struct FMovieSceneBindingReferences
 	 * @param ObjectId	The ID to associate the object with
 	 * @param CustomBinding A created custom binding for the object
 	 */
-	MOVIESCENE_API const FMovieSceneBindingReference* AddBinding(const FGuid& ObjectId, UMovieSceneCustomBinding* CustomBinding) { return AddBinding(ObjectId, FUniversalObjectLocator(), ELocatorResolveFlags::None, CustomBinding); }
+	const FMovieSceneBindingReference* AddBinding(const FGuid& ObjectId, UMovieSceneCustomBinding* CustomBinding) { return AddBinding(ObjectId, FUniversalObjectLocator(), ELocatorResolveFlags::None, CustomBinding); }
 
 	/**
 	 * Add a binding for the specified ID
@@ -221,7 +221,7 @@ struct FMovieSceneBindingReferences
 	 */
 
 	UE_DEPRECATED(5.5, "UnloadBoundObject no longer supported")
-	MOVIESCENE_API void UnloadBoundObject(const UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& ObjectId, int32 BindingIndex) {}
+	void UnloadBoundObject(const UE::UniversalObjectLocator::FResolveParams& ResolveParams, const FGuid& ObjectId, int32 BindingIndex) {}
 
 private:
 

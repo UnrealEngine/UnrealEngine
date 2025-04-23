@@ -10,6 +10,8 @@
 #include "InterchangeDispatcherNetworking.h"
 #include "InterchangeDispatcherTask.h"
 
+#define UE_API INTERCHANGEDISPATCHER_API
+
 namespace UE
 {
 	namespace Interchange
@@ -22,7 +24,7 @@ namespace UE
 		class FInterchangeDispatcher;
 
 		//Handle a Worker by socket communication
-		class INTERCHANGEDISPATCHER_API FInterchangeWorkerHandler
+		class FInterchangeWorkerHandler
 		{
 			enum class EWorkerState
 			{
@@ -44,31 +46,31 @@ namespace UE
 			};
 
 		public:
-			FInterchangeWorkerHandler(FInterchangeDispatcher& InDispatcher, FString& InResultFolder);
-			~FInterchangeWorkerHandler();
+			UE_API FInterchangeWorkerHandler(FInterchangeDispatcher& InDispatcher, FString& InResultFolder);
+			UE_API ~FInterchangeWorkerHandler();
 
-			void Run();
-			bool IsAlive() const;
-			void Stop();
-			void StopBlocking();
+			UE_API void Run();
+			UE_API bool IsAlive() const;
+			UE_API void Stop();
+			UE_API void StopBlocking();
 
 			bool IsPingCommandReceived() { return bPingCommandReceived; }
 
 			FSimpleMulticastDelegate OnWorkerHandlerExitLoop;
 		protected:
-			void ProcessCommand(ICommand& Command);
+			UE_API void ProcessCommand(ICommand& Command);
 		private:
-			void RunInternal();
-			void StartWorkerProcess();
-			void ValidateConnection();
+			UE_API void RunInternal();
+			UE_API void StartWorkerProcess();
+			UE_API void ValidateConnection();
 
-			void ProcessCommand(FPingCommand& PingCommand);
-			void ProcessCommand(FErrorCommand& ErrorCommand);
-			void ProcessCommand(FCompletedTaskCommand& RunTaskCommand);
-			void ProcessCommand(FCompletedQueryTaskProgressCommand& CompletedQueryTaskProgressCommand);
-			const TCHAR* EWorkerErrorStateAsString(EWorkerErrorState e);
+			UE_API void ProcessCommand(FPingCommand& PingCommand);
+			UE_API void ProcessCommand(FErrorCommand& ErrorCommand);
+			UE_API void ProcessCommand(FCompletedTaskCommand& RunTaskCommand);
+			UE_API void ProcessCommand(FCompletedQueryTaskProgressCommand& CompletedQueryTaskProgressCommand);
+			UE_API const TCHAR* EWorkerErrorStateAsString(EWorkerErrorState e);
 
-			void KillAllCurrentTasks();
+			UE_API void KillAllCurrentTasks();
 
 		private:
 			FInterchangeDispatcher& Dispatcher;
@@ -98,3 +100,5 @@ namespace UE
 		};
 	} //ns Interchange
 }//ns UE
+
+#undef UE_API

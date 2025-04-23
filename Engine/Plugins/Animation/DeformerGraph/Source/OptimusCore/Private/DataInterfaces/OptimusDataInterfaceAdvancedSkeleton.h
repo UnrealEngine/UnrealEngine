@@ -11,6 +11,8 @@
 
 #include "OptimusDataInterfaceAdvancedSkeleton.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 struct FOptimusAnimAttributeDescription;
 class FSkeletalMeshObject;
 class FAdvancedSkeletonDataInterfaceDefaultParameters;
@@ -102,8 +104,8 @@ struct FOptimusAnimAttributeBufferArray
 /* Compute Framework Data Interface for skeletal data. */
 
 /* Skeleton Data Interface provides data related to skinning. */ 
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusAdvancedSkeletonDataInterface : public UOptimusComputeDataInterface
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusAdvancedSkeletonDataInterface : public UOptimusComputeDataInterface
 {
 	GENERATED_BODY()
 	
@@ -111,35 +113,35 @@ public:
 	
 	
 #if WITH_EDITOR
-	void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 
 
 	
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
-	TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
-	TArray<FOptimusCDIPropertyPinDefinition> GetPropertyPinDefinitions() const override;
-	TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
+	UE_API FString GetDisplayName() const override;
+	UE_API TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
+	UE_API TArray<FOptimusCDIPropertyPinDefinition> GetPropertyPinDefinitions() const override;
+	UE_API TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
 
-	void Initialize() override;
+	UE_API void Initialize() override;
 	bool CanPinDefinitionChange() override {return true;};
-	void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode* InNode) override;
+	UE_API void RegisterPropertyChangeDelegatesForOwningNode(UOptimusNode* InNode) override;
 
-	void OnDataTypeChanged(FName InTypeName) override;
+	UE_API void OnDataTypeChanged(FName InTypeName) override;
 	//~ End UOptimusComputeDataInterface Interface
 	
-	const FOptimusAnimAttributeBufferDescription& AddAnimAttribute(const FString& InName, const FOptimusDataTypeRef& InDataType);
+	UE_API const FOptimusAnimAttributeBufferDescription& AddAnimAttribute(const FString& InName, const FOptimusDataTypeRef& InDataType);
 
 
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("AdvancedSkeleton"); }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
+	UE_API void GetShaderHash(FString& InOutKey) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 	
 	UPROPERTY(EditAnywhere, Category = "Data Interface")
@@ -158,13 +160,13 @@ public:
 
 private:
 	friend class UOptimusAdvancedSkeletonDataProvider;
-	static FName GetSkinWeightProfilePropertyName();
+	static UE_API FName GetSkinWeightProfilePropertyName();
 	
-	FString GetUnusedAttributeName(int32 CurrentAttributeIndex ,const FString& InName) const;
-	void UpdateAttributePinNamesAndHlslIds();
-	TArray<FOptimusCDIPinDefinition> GetPinDefinitions_Internal(bool bGetAllPossiblePins = false, int32 AttributeIndexToExclude = INDEX_NONE) const;	
-	static TCHAR const* SkeletonTemplateFilePath;
-	static TCHAR const* AttributeTemplateFilePath;
+	UE_API FString GetUnusedAttributeName(int32 CurrentAttributeIndex ,const FString& InName) const;
+	UE_API void UpdateAttributePinNamesAndHlslIds();
+	UE_API TArray<FOptimusCDIPinDefinition> GetPinDefinitions_Internal(bool bGetAllPossiblePins = false, int32 AttributeIndexToExclude = INDEX_NONE) const;	
+	static UE_API TCHAR const* SkeletonTemplateFilePath;
+	static UE_API TCHAR const* AttributeTemplateFilePath;
 	FOnPinDefinitionChanged OnPinDefinitionChangedDelegate;
 	FOnPinDefinitionRenamed OnPinDefinitionRenamedDelegate;
 	FSimpleDelegate OnDisplayNameChangedDelegate;
@@ -278,3 +280,5 @@ public:
 	
 	FRDGBufferSRVRef FallbackSRV = nullptr;
 };
+
+#undef UE_API

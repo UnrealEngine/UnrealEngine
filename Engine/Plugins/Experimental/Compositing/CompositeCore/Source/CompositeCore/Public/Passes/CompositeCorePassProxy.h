@@ -12,6 +12,8 @@
 #include "SceneTexturesConfig.h"
 #include "ScreenPass.h"
 
+#define UE_API COMPOSITECORE_API
+
 class FRDGBuilder;
 struct FRDGTextureDesc;
 class FSceneView;
@@ -111,7 +113,7 @@ namespace UE
 		using FPassInput = FPassTexture;
 
 		/** Resolved pass inputs. */
-		struct COMPOSITECORE_API FPassInputArray
+		struct FPassInputArray
 		{
 			/** Default constructor */
 			FPassInputArray() = default;
@@ -121,7 +123,7 @@ namespace UE
 			FPassInputArray& operator=(const FPassInputArray&) = default;
 
 			/** Constructor */
-			FPassInputArray(
+			UE_API FPassInputArray(
 				FRDGBuilder& GraphBuilder,
 				const FSceneView& InView,
 				const FPostProcessMaterialInputs& InPostInputs,
@@ -156,7 +158,7 @@ namespace UE
 			const TArray<UE::CompositeCore::FPassInput>& GetArray() const { return Inputs; }
 
 			/** Conversion function to engine post-process (material) inputs. */
-			FPostProcessMaterialInputs ToPostProcessInputs(FRDGBuilder& GraphBuilder, FSceneTextureShaderParameters SceneTextures) const;
+			UE_API FPostProcessMaterialInputs ToPostProcessInputs(FRDGBuilder& GraphBuilder, FSceneTextureShaderParameters SceneTextures) const;
 
 			/** Pass override output. */
 			FScreenPassRenderTarget OverrideOutput;
@@ -167,7 +169,7 @@ namespace UE
 		};
 
 		/** Pass output definition. */
-		struct COMPOSITECORE_API FPassOutput
+		struct FPassOutput
 		{
 			/** Default operators */
 			FPassOutput() = default;
@@ -177,7 +179,7 @@ namespace UE
 			FPassOutput& operator=(const FPassOutput&) = default;
 
 			/** Constructor */
-			explicit FPassOutput(FScreenPassTexture InTexture, FResourceMetadata InMetadata, TOptional<ResourceId> InOverride = {});
+			UE_API explicit FPassOutput(FScreenPassTexture InTexture, FResourceMetadata InMetadata, TOptional<ResourceId> InOverride = {});
 
 			/** Output pass resource. */
 			FPassTexture Resource = {};
@@ -202,10 +204,10 @@ namespace UE
 		};
 
 		/** Options to control the built-in custom render pass. */
-		struct COMPOSITECORE_API FBuiltInRenderPassOptions final
+		struct FBuiltInRenderPassOptions final
 		{
 			/** Constructor. */
-			FBuiltInRenderPassOptions();
+			UE_API FBuiltInRenderPassOptions();
 
 			/** Custom user flags value used to alter materials in the composite render pass. */
 			TOptional<int32> ViewUserFlagsOverride;
@@ -221,13 +223,13 @@ namespace UE
 		};
 
 		/** Render-thread struct for render post-processing work per frame. */
-		struct COMPOSITECORE_API FPostRenderWork final
+		struct FPostRenderWork final
 		{
 			/** Default frame work. */
-			static const FPostRenderWork& GetDefault();
+			static UE_API const FPostRenderWork& GetDefault();
 
 			/** Constructor. */
-			FPostRenderWork();
+			UE_API FPostRenderWork();
 
 			/** Array of user-defined external input texture overrides, where indices map to ResourceId. */
 			TArray<FExternalTexture> ExternalInputs;
@@ -242,17 +244,17 @@ namespace UE
 }
 
 /** Render-thread pass proxy. */
-class COMPOSITECORE_API FCompositeCorePassProxy
+class FCompositeCorePassProxy
 {
 public:
 	/** Default constructor. */
 	FCompositeCorePassProxy() = default;
 
 	/** Constructor for a single default internal input. */
-	FCompositeCorePassProxy(UE::CompositeCore::EDefaultPassInputDecl);
+	UE_API FCompositeCorePassProxy(UE::CompositeCore::EDefaultPassInputDecl);
 
 	/** Constructor. */
-	FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs, TOptional<UE::CompositeCore::ResourceId> InPassOutputOverride = {});
+	UE_API FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs, TOptional<UE::CompositeCore::ResourceId> InPassOutputOverride = {});
 
 	/** Virtual destructor */
 	virtual ~FCompositeCorePassProxy() { };
@@ -284,10 +286,10 @@ public:
 	}
 
 	/** Add sub-passes per input index. */
-	void AddSubPasses(int32 InputIndex, TArray<const FCompositeCorePassProxy*> InSubPasses);
+	UE_API void AddSubPasses(int32 InputIndex, TArray<const FCompositeCorePassProxy*> InSubPasses);
 
 	/** Convenience function to create an output render target with the specified resolution. */
-	static FScreenPassRenderTarget CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
+	static UE_API FScreenPassRenderTarget CreateOutputRenderTarget(FRDGBuilder& GraphBuilder,
 		const FSceneView& InView, const FIntRect& OutputViewRect, FRDGTextureDesc OutputDesc, const TCHAR* InName);
 
 protected:
@@ -302,3 +304,4 @@ protected:
 	TSortedMap<int32, TArray<const FCompositeCorePassProxy*>> SubPasses;
 };
 
+#undef UE_API

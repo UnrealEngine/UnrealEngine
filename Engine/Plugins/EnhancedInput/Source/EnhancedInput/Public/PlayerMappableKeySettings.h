@@ -6,13 +6,15 @@
 
 #include "PlayerMappableKeySettings.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 struct FEnhancedActionKeyMapping;
 
 /**
 * Hold setting information of an Action Input or a Action Key Mapping for setting screen and save purposes.
 */
-UCLASS(DefaultToInstanced, EditInlineNew, DisplayName="Player Mappable Key Settings")
-class ENHANCEDINPUT_API UPlayerMappableKeySettings : public UObject
+UCLASS(MinimalAPI, DefaultToInstanced, EditInlineNew, DisplayName="Player Mappable Key Settings")
+class UPlayerMappableKeySettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -22,8 +24,8 @@ public:
 	virtual FName GetMappingName() const { return Name; }
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
-	virtual void PostLoad() override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual void PostLoad() override;
 
 	/**
 	 * Get the known mapping names that are current in use. This is a helper function if you want to use a "GetOptions" metadata on a UPROPERTY.
@@ -33,7 +35,7 @@ public:
 	 *  FName MappingName;
 	 */
 	UFUNCTION()
-	static const TArray<FName>& GetKnownMappingNames();	
+	static UE_API const TArray<FName>& GetKnownMappingNames();	
 #endif // WITH_EDITOR
 
 	/** Metadata that can used to store any other related items to this key mapping such as icons, ability assets, etc. */
@@ -69,3 +71,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings")
 	TArray<FString> SupportedKeyProfileIds;
 };
+
+#undef UE_API

@@ -45,19 +45,19 @@ public:
 
 	/** Returns the edit layer renderer which this state relates to */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TScriptInterface<ILandscapeEditLayerRenderer> GetRenderer() const { return Renderer; }
+	TScriptInterface<ILandscapeEditLayerRenderer> GetRenderer() const { return Renderer; }
 
 	/** Returns a mask of all target types / weightmaps supported by this renderer */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API const FEditLayerTargetTypeState& GetSupportedTargetTypeState() const { return SupportedTargetTypeState; }
+	const FEditLayerTargetTypeState& GetSupportedTargetTypeState() const { return SupportedTargetTypeState; }
 
 	/** Returns a mask of all target types / weightmaps enabled on this renderer */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API const FEditLayerTargetTypeState& GetEnabledTargetTypeState() const { return EnabledTargetTypeState; }
+	const FEditLayerTargetTypeState& GetEnabledTargetTypeState() const { return EnabledTargetTypeState; }
 
 	/** Returns a mask of all target types / weightmaps supported and enabled on this renderer */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API FEditLayerTargetTypeState GetActiveTargetTypeState() const { return ActiveTargetTypeState; }
+	FEditLayerTargetTypeState GetActiveTargetTypeState() const { return ActiveTargetTypeState; }
 
 	/** Mutates the EnabledTargetTypeState by adding the target type in parameter to the mask of active target types */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
@@ -155,7 +155,7 @@ public:
 	/** Returns the target layer groups associated with this renderer. A target layer group is a set of target layers (weightmaps) that depend on one another in order to produce the output target layers.
 	 This allows to implement "horizontal blending", where weightmaps can be blended with one another at each step of the landscape edit layers merge algorithm */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API TArray<TBitArray<>> GetTargetLayerGroups() const { return TargetLayerGroups; }
+	TArray<TBitArray<>> GetTargetLayerGroups() const { return TargetLayerGroups; }
 
 private:
 	void UpdateActiveTargetTypeState();

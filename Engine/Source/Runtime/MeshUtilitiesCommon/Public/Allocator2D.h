@@ -67,17 +67,17 @@ public:
 	MESHUTILITIESCOMMON_API void       Clear();
 
 	MESHUTILITIESCOMMON_API bool       Find( FRect& Rect );
-	MESHUTILITIESCOMMON_API bool       Test( FRect Rect );
+	bool       Test( FRect Rect );
 	MESHUTILITIESCOMMON_API void       Alloc( FRect Rect );
 
 	MESHUTILITIESCOMMON_API bool       FindBitByBit( FRect& Rect, const FAllocator2D& Other );
 	MESHUTILITIESCOMMON_API bool       FindWithSegments( FRect& Rect, const FAllocator2D& Other, TFunctionRef<bool (const FAllocator2D::FRect&)> IsBestRect ) const;
-	MESHUTILITIESCOMMON_API bool       Test( FRect Rect, const FAllocator2D& Other );
+	bool       Test( FRect Rect, const FAllocator2D& Other );
 	MESHUTILITIESCOMMON_API void       Alloc( FRect Rect, const FAllocator2D& Other );
 
-	MESHUTILITIESCOMMON_API uint64     GetBit( uint32 x, uint32 y ) const;
-	MESHUTILITIESCOMMON_API void       SetBit( uint32 x, uint32 y );
-	MESHUTILITIESCOMMON_API void       ClearBit( uint32 x, uint32 y );
+	uint64     GetBit( uint32 x, uint32 y ) const;
+	void       SetBit( uint32 x, uint32 y );
+	void       ClearBit( uint32 x, uint32 y );
 
 	MESHUTILITIESCOMMON_API void       CreateUsedSegments();
 	MESHUTILITIESCOMMON_API void       MergeRun( FRun& Run, const FRun& OtherRun, uint32 RectOffset, uint32 RectLength, uint32 PrimaryResolution /* Resolution along the axis the run belongs to */, uint32 PerpendicularResolution );

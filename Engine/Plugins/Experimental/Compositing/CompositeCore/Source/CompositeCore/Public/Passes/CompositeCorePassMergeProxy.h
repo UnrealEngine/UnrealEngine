@@ -7,6 +7,8 @@
 
 #include "CompositeCorePassMergeProxy.generated.h"
 
+#define UE_API COMPOSITECORE_API
+
 UENUM()
 enum class ECompositeCoreMergeOp : uint8
 {
@@ -21,12 +23,12 @@ namespace UE
 {
 	namespace CompositeCore
 	{
-		class COMPOSITECORE_API FMergePassProxy : public FCompositeCorePassProxy
+		class FMergePassProxy : public FCompositeCorePassProxy
 		{
 		public:
 			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-			FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
+			UE_API FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
 			/** Merge operation. */
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
@@ -36,3 +38,5 @@ namespace UE
 		};
 	}
 }
+
+#undef UE_API

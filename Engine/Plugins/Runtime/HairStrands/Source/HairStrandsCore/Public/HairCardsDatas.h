@@ -8,6 +8,8 @@
 #include "PackedNormal.h"
 #include "HairStrandsVertexFactory.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Formats
 
@@ -206,13 +208,13 @@ struct FHairCardsBulkData
 // Hair Card interpolation Data/Bulk
 
 /** Hair cards points interpolation attributes */
-struct HAIRSTRANDSCORE_API FHairCardsInterpolationDatas
+struct FHairCardsInterpolationDatas
 {
 	/** Set the number of interpolated points */
-	void SetNum(const uint32 NumPoints);
+	UE_API void SetNum(const uint32 NumPoints);
 
 	/** Reset the interpolated points to 0 */
-	void Reset();
+	UE_API void Reset();
 
 	/** Get the number of interpolated points */
 	uint32 Num() const { return PointsSimCurvesVertexIndex.Num(); }
@@ -227,11 +229,11 @@ struct HAIRSTRANDSCORE_API FHairCardsInterpolationDatas
 	TArray<float> PointsSimCurvesVertexLerp;
 };
 
-struct HAIRSTRANDSCORE_API FHairCardsInterpolationBulkData
+struct FHairCardsInterpolationBulkData
 {
 	TArray<FHairCardsInterpolationFormat::Type> Interpolation;
 
-	void Serialize(FArchive& Ar);
+	UE_API void Serialize(FArchive& Ar);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -296,3 +298,4 @@ struct FHairMeshesBulkData
 	void Serialize(FArchive& Ar);
 };
 
+#undef UE_API

@@ -6,8 +6,10 @@
 #include "Sound/SoundEffectSubmix.h"
 #include "SubmixEffectFlexiverb.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSubmixEffectFlexiverbSettings
+struct FSubmixEffectFlexiverbSettings
 {
 	GENERATED_USTRUCT_BODY()
 	
@@ -35,28 +37,28 @@ struct SYNTHESIS_API FSubmixEffectFlexiverbSettings
 	}
 };
 
-class SYNTHESIS_API FSubmixEffectFlexiverb : public FSoundEffectSubmix
+class FSubmixEffectFlexiverb : public FSoundEffectSubmix
 {
 public:
-	FSubmixEffectFlexiverb();
+	UE_API FSubmixEffectFlexiverb();
 
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSubmixInitData& InSampleRate) override;
+	UE_API virtual void Init(const FSoundEffectSubmixInitData& InSampleRate) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// We want to receive downmixed submix audio to stereo input for the reverb effect
 	virtual uint32 GetDesiredInputChannelCountOverride() const override { return 2; }
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
+	UE_API virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
 
 	// Sets the reverb effect parameters based from audio thread code
-	void SetEffectParameters(const Audio::FFlexiverbSettings& InReverbEffectParameters);
+	UE_API void SetEffectParameters(const Audio::FFlexiverbSettings& InReverbEffectParameters);
 
 private:
-	void UpdateParameters();
+	UE_API void UpdateParameters();
 
 	// The reverb effect
 	Audio::FFlexiverb Flexiverb;
@@ -67,8 +69,8 @@ private:
 	bool bIsEnabled;
 };
 
-UCLASS()
-class SYNTHESIS_API USubmixEffectFlexiverbPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI)
+class USubmixEffectFlexiverbPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
@@ -76,8 +78,10 @@ public:
 	EFFECT_PRESET_METHODS(SubmixEffectFlexiverb)
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSubmixEffectFlexiverbSettings& InSettings);
+	UE_API void SetSettings(const FSubmixEffectFlexiverbSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta =(ShowOnlyInnerProperties))
 	FSubmixEffectFlexiverbSettings Settings;
 };
+
+#undef UE_API

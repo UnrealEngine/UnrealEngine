@@ -10,8 +10,8 @@
 #include "IKRigComponent.generated.h"
 
 
-UCLASS(ClassGroup = IKRig, BlueprintType, Blueprintable, EditInlineNew, meta = (BlueprintSpawnableComponent))
-class IKRIG_API UIKRigComponent : public UActorComponent, public IIKGoalCreatorInterface
+UCLASS(MinimalAPI, ClassGroup = IKRig, BlueprintType, Blueprintable, EditInlineNew, meta = (BlueprintSpawnableComponent))
+class UIKRigComponent : public UActorComponent, public IIKGoalCreatorInterface
 {
 	GENERATED_BODY()
 

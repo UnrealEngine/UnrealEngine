@@ -20,6 +20,8 @@
 
 #include <type_traits>
 
+#define UE_API METASOUNDFRONTEND_API
+
 #define LOCTEXT_NAMESPACE "MetasoundFrontend"
 
 
@@ -42,25 +44,25 @@ namespace Metasound
 		METASOUND_PARAM(OutputShuffledValue, "Value", "Value of the current shuffled element.")
 	}
 
-	class METASOUNDFRONTEND_API FArrayIndexShuffler
+	class FArrayIndexShuffler
 	{
 	public:
 		FArrayIndexShuffler() = default;
-		FArrayIndexShuffler(int32 InSeed, int32 MaxIndices);
+		UE_API FArrayIndexShuffler(int32 InSeed, int32 MaxIndices);
 
-		void Init(int32 InSeed, int32 MaxIndices);
-		void SetSeed(int32 InSeed);
-		void ResetSeed();
+		UE_API void Init(int32 InSeed, int32 MaxIndices);
+		UE_API void SetSeed(int32 InSeed);
+		UE_API void ResetSeed();
 
 		// Returns the next value in the array indices. Returns true if the array was re-shuffled automatically.
-		bool NextValue(bool bAutoShuffle, int32& OutIndex);
+		UE_API bool NextValue(bool bAutoShuffle, int32& OutIndex);
 
 		// Shuffle the array with the given max indices
-		void ShuffleArray();
+		UE_API void ShuffleArray();
 
 	private:
 		// Helper function to swap the current index with a random index
-		void RandomSwap(int32 InCurrentIndex, int32 InStartIndex, int32 InEndIndex);
+		UE_API void RandomSwap(int32 InCurrentIndex, int32 InStartIndex, int32 InEndIndex);
 
 		// The current index into the array of indicies (wraps between 0 and ShuffleIndices.Num())
 		int32 CurrentIndex = 0;
@@ -455,3 +457,5 @@ namespace Metasound
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

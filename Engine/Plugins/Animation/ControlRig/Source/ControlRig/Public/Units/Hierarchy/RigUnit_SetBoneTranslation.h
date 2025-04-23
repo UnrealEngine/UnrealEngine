@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetBoneTranslation.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * SetBoneTranslation is used to perform a change in the hierarchy by setting a single bone's Translation.
  */
 USTRUCT(meta=(DisplayName="Set Translation", Category="Hierarchy", DocumentationPolicy="Strict", Keywords = "SetBoneTranslation,SetPosition,SetLocation,SetBonePosition,SetBoneLocation", Deprecated="4.25"))
-struct CONTROLRIG_API FRigUnit_SetBoneTranslation : public FRigUnitMutable
+struct FRigUnit_SetBoneTranslation : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -23,7 +25,7 @@ struct CONTROLRIG_API FRigUnit_SetBoneTranslation : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone to set the Translation for.
@@ -63,5 +65,7 @@ struct CONTROLRIG_API FRigUnit_SetBoneTranslation : public FRigUnitMutable
 	FCachedRigElement CachedBone;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

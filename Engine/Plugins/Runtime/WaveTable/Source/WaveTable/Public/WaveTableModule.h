@@ -3,13 +3,17 @@
 
 #include "Modules/ModuleInterface.h"
 
+#define UE_API WAVETABLE_API
+
 
 namespace WaveTable
 {
-class WAVETABLE_API FModule : public IModuleInterface
+class FModule : public IModuleInterface
 {
 public:
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 };
 } // namespace WaveTable
+
+#undef UE_API

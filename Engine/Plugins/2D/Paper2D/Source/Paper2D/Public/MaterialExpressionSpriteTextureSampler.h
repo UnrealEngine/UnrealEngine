@@ -5,11 +5,13 @@
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "MaterialExpressionSpriteTextureSampler.generated.h"
 
+#define UE_API PAPER2D_API
+
 struct FPropertyChangedEvent;
 
 // This is a texture sampler 2D with a special automatically defined parameter name. The texture specified here will be replaced by the SourceTexture or an AdditionalSourceTextures entry of a Paper2D sprite if this material is used on a sprite.
-UCLASS(hideCategories=(MaterialExpressionTextureSampleParameter, MaterialExpressionSpriteTextureSampler))
-class PAPER2D_API UMaterialExpressionSpriteTextureSampler : public UMaterialExpressionTextureSampleParameter2D
+UCLASS(MinimalAPI, hideCategories=(MaterialExpressionTextureSampleParameter, MaterialExpressionSpriteTextureSampler))
+class UMaterialExpressionSpriteTextureSampler : public UMaterialExpressionTextureSampleParameter2D
 {
 	GENERATED_UCLASS_BODY()
 
@@ -27,11 +29,13 @@ class PAPER2D_API UMaterialExpressionSpriteTextureSampler : public UMaterialExpr
 
 	// UMaterialExpression interface
 #if WITH_EDITOR
-	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual FText GetKeywords() const override;
-	virtual bool CanRenameNode() const override;
-	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	UE_API virtual FText GetKeywords() const override;
+	UE_API virtual bool CanRenameNode() const override;
+	UE_API virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End of UMaterialExpression interface
 };
+
+#undef UE_API

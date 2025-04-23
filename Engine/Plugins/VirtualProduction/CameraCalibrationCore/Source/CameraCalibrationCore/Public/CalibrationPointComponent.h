@@ -9,6 +9,8 @@
 
 #include "CalibrationPointComponent.generated.h"
 
+#define UE_API CAMERACALIBRATIONCORE_API
+
 
 /** Ways of visualizing the calibration points */
 UENUM(BlueprintType)
@@ -24,22 +26,22 @@ enum ECalibrationPointVisualization : int
  * These 3d points will then be optionally used by any given nodal offset tool implementation to
  * make a 3d-2d correspondence with the 2d points detected in the live action media.
  */
-UCLASS(ClassGroup = (Calibration), meta = (BlueprintSpawnableComponent), meta = (DisplayName = "Calibration Point"))
-class CAMERACALIBRATIONCORE_API UCalibrationPointComponent : public UProceduralMeshComponent
+UCLASS(MinimalAPI, ClassGroup = (Calibration), meta = (BlueprintSpawnableComponent), meta = (DisplayName = "Calibration Point"))
+class UCalibrationPointComponent : public UProceduralMeshComponent
 {
 	GENERATED_BODY()
 
 public:
 
-	UCalibrationPointComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UCalibrationPointComponent(const FObjectInitializer& ObjectInitializer);
 
 	//~ Begin UActorComponent Interface
-	virtual void OnRegister() override;
+	UE_API virtual void OnRegister() override;
 	//~ End UActorComponent Interface
 
 	//~ Begin UObject Interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject Interface
 
@@ -72,7 +74,7 @@ public:
 	 * @return True if successful.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Calibration")
-	bool GetWorldLocation(const FString& InPointName, FVector& OutLocation) const;
+	UE_API bool GetWorldLocation(const FString& InPointName, FVector& OutLocation) const;
 
 	/**
 	 * Namespaces the given subpoint name. Does not check that the subpoint exists.
@@ -83,7 +85,7 @@ public:
 	 * @return True if successful
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Calibration")
-	bool NamespacedSubpointName(const FString& InSubpointName, FString& OutNamespacedName) const;
+	UE_API bool NamespacedSubpointName(const FString& InSubpointName, FString& OutNamespacedName) const;
 
 	/** 
 	 * Gathers the namespaced names of the subpoints and the component itself.
@@ -91,9 +93,11 @@ public:
 	 * @param OutNamespacedNames Array of names to be filled out by this function. Will not empty it.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Calibration")
-	void GetNamespacedPointNames(TArray<FString>& OutNamespacedNames) const;
+	UE_API void GetNamespacedPointNames(TArray<FString>& OutNamespacedNames) const;
 
 	/** Rebuilds the point visualization. */
 	UFUNCTION(BlueprintCallable, Category = "Calibration")
-	void RebuildVertices();
+	UE_API void RebuildVertices();
 };
+
+#undef UE_API

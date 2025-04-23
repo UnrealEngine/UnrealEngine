@@ -5,8 +5,10 @@
 #include "Sound/SoundEffectSource.h"
 #include "SourceEffectPanner.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectPannerSettings
+struct FSourceEffectPannerSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -19,17 +21,17 @@ struct SYNTHESIS_API FSourceEffectPannerSettings
 	float Pan = 0.0f;
 };
 
-class SYNTHESIS_API FSourceEffectPanner : public FSoundEffectSource
+class FSourceEffectPanner : public FSoundEffectSource
 {
 public:
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio render thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 	FSourceEffectPanner()
 	{
@@ -49,8 +51,8 @@ protected:
 	int32 NumChannels;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectPannerPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectPannerPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -60,8 +62,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(127.0f, 155.0f, 101.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectPannerSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectPannerSettings& InSettings);
 	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectPannerSettings Settings;
 };
+
+#undef UE_API

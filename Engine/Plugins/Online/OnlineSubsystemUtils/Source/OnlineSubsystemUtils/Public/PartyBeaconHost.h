@@ -6,6 +6,8 @@
 #include "OnlineBeaconHostObject.h"
 #include "PartyBeaconHost.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 struct FPlayerReservation;
 struct FUniqueNetIdRepl;
 
@@ -48,17 +50,17 @@ DECLARE_DELEGATE_OneParam(FOnDuplicateReservation, const FPartyReservation&);
 /**
  * A beacon host used for taking reservations for an existing game session
  */
-UCLASS(transient, notplaceable, config=Engine)
-class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
+UCLASS(MinimalAPI, transient, notplaceable, config=Engine)
+class APartyBeaconHost : public AOnlineBeaconHostObject
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UObject interface
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 	//~ End UObject interface
 
 	//~ Begin AActor Interface
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	//~ End AActor Interface
 
 	//~ Begin AOnlineBeaconHostObject Interface 
@@ -76,7 +78,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return true if successful created, false otherwise
 	 */
-	virtual bool InitHostBeacon(int32 InTeamCount, int32 InTeamSize, int32 InMaxReservations, FName InSessionName, int32 InForceTeamNum = 0, bool bInEnableRemovalRequests = true);
+	UE_API virtual bool InitHostBeacon(int32 InTeamCount, int32 InTeamSize, int32 InMaxReservations, FName InSessionName, int32 InForceTeamNum = 0, bool bInEnableRemovalRequests = true);
 
 	/**
 	 * Initialize the party host beacon from a previous state/configuration
@@ -84,7 +86,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
      *
 	 * @return true if successful created, false otherwise
 	 */
-	virtual bool InitFromBeaconState(UPartyBeaconState* PrevState);
+	UE_API virtual bool InitFromBeaconState(UPartyBeaconState* PrevState);
 
 	/** 
 	 * Reconfigures the beacon for a different team/player count configuration
@@ -95,21 +97,21 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 * @param InNumPlayersPerTeam the number of players that are allowed to be on each team
 	 * @param InNumReservations the total number of players to allow to join (if different than team * players)
 	 */
-	virtual bool ReconfigureTeamAndPlayerCount(int32 InNumTeams, int32 InNumPlayersPerTeam, int32 InNumReservations);
+	UE_API virtual bool ReconfigureTeamAndPlayerCount(int32 InNumTeams, int32 InNumPlayersPerTeam, int32 InNumReservations);
 
 	/**
 	 * Competitive integrity represents how "fair" we need to keep the game. So no friends on other teams, no cross team chat, etc.
 	 *
 	 * @param bNewCompetitiveIntegrity The new value for Competitive Integrity
 	 */
-	virtual void SetCompetitiveIntegrity(bool bNewCompetitiveIntegrity);
+	UE_API virtual void SetCompetitiveIntegrity(bool bNewCompetitiveIntegrity);
 
 	/**
 	 * Define the method for assignment new reservations to teams
 	 * 
 	 * @param NewAssignmentMethod name of the assignment method to use (@see ETeamAssignmentMethod for descriptions)
 	 */
-	virtual void SetTeamAssignmentMethod(FName NewAssignmentMethod);
+	UE_API virtual void SetTeamAssignmentMethod(FName NewAssignmentMethod);
 
 	/**
 	 * @return reference to the state of the PartyBeacon
@@ -121,7 +123,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @param PlayerId UniqueId of player logging out
 	 */
-	virtual void HandlePlayerLogout(const FUniqueNetIdRepl& PlayerId);
+	UE_API virtual void HandlePlayerLogout(const FUniqueNetIdRepl& PlayerId);
 
 	/**
 	 * Get the current reservation count inside the beacon
@@ -152,7 +154,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return number of players on the given team
 	 */
-	int32 GetNumPlayersOnTeam(int32 TeamIdx) const;
+	UE_API int32 GetNumPlayersOnTeam(int32 TeamIdx) const;
 
 	/**
 	 * Finds the current team assignment of the given player net id.
@@ -161,7 +163,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 * @param PlayerId net id of player to find
 	 * @return index of team assignment for the given player, INDEX_NONE if not found
 	 */
-	int32 GetTeamForCurrentPlayer(const FUniqueNetId& PlayerId) const;
+	UE_API int32 GetTeamForCurrentPlayer(const FUniqueNetId& PlayerId) const;
 
 	/**
 	 * Get all the known players on a given team
@@ -171,7 +173,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return number of players on team, 0 if invalid
 	 */
-	int32 GetPlayersOnTeam(int32 TeamIndex, TArray<FUniqueNetIdRepl>& TeamMembers) const;
+	UE_API int32 GetPlayersOnTeam(int32 TeamIndex, TArray<FUniqueNetIdRepl>& TeamMembers) const;
 
 	/**
 	 * Get the number of teams.
@@ -210,7 +212,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return true if successful, false otherwise
 	 */
-	virtual bool SwapTeams(const FUniqueNetIdRepl& PartyLeader, const FUniqueNetIdRepl& OtherPartyLeader);
+	UE_API virtual bool SwapTeams(const FUniqueNetIdRepl& PartyLeader, const FUniqueNetIdRepl& OtherPartyLeader);
 
 	/**
 	 * Place a party on a new team, party must fit and team must exist
@@ -220,7 +222,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return true if successful, false otherwise
 	 */
-	virtual bool ChangeTeam(const FUniqueNetIdRepl& PartyLeader, int32 NewTeamNum);
+	UE_API virtual bool ChangeTeam(const FUniqueNetIdRepl& PartyLeader, int32 NewTeamNum);
 
 	/**
 	 * Does a given player id have an existing reservation
@@ -229,7 +231,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
      *
 	 * @return true if a reservation exists, false otherwise
 	 */
-	virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
+	UE_API virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
 
 	/**
 	 * Obtain player validation string from party reservation entry
@@ -240,7 +242,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 * @return true if reservation exists for player
 	 *
 	 */
-	virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
+	UE_API virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
 
 	/**
 	 * Get the session timeout value to use for the target player
@@ -249,7 +251,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return The value to sue as the session timeout
 	 */
-	virtual float GetSessionTimeoutSecs(const FUniqueNetIdRepl& PlayerId) const;
+	UE_API virtual float GetSessionTimeoutSecs(const FUniqueNetIdRepl& PlayerId) const;
 
 	/**
 	 * Get the party leader for a given unique id
@@ -259,7 +261,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return true if a party leader was found for a given user id, false otherwise
 	 */
-	bool GetPartyLeader(const FUniqueNetIdRepl& InPartyMemberId, FUniqueNetIdRepl& OutPartyLeaderId) const;
+	UE_API bool GetPartyLeader(const FUniqueNetIdRepl& InPartyMemberId, FUniqueNetIdRepl& OutPartyLeaderId) const;
 
 	/**
 	 * Attempts to add a party reservation to the beacon
@@ -268,7 +270,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
      *
      * @return add attempt result
 	 */
-	virtual EPartyReservationResult::Type AddPartyReservation(const FPartyReservation& ReservationRequest);
+	UE_API virtual EPartyReservationResult::Type AddPartyReservation(const FPartyReservation& ReservationRequest);
 
 	/**
 	 * Updates an existing party reservation on the beacon
@@ -279,14 +281,14 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return update attempt result
 	 */
-	virtual EPartyReservationResult::Type UpdatePartyReservation(const FPartyReservation& ReservationUpdateRequest, bool bIsRemovingMembers);
+	UE_API virtual EPartyReservationResult::Type UpdatePartyReservation(const FPartyReservation& ReservationUpdateRequest, bool bIsRemovingMembers);
 
 	/**
 	 * Attempts to remove a party reservation from the beacon
      *
      * @param PartyLeader reservation leader
 	 */
-	virtual EPartyReservationResult::Type RemovePartyReservation(const FUniqueNetIdRepl& PartyLeader);
+	UE_API virtual EPartyReservationResult::Type RemovePartyReservation(const FUniqueNetIdRepl& PartyLeader);
 
 	/**
 	 * Register user auth ticket with the reservation system
@@ -295,7 +297,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 * @param InPartyMemberId id of player logging in 
 	 * @param InAuthTicket auth ticket reported by the user
 	 */
-	void RegisterAuthTicket(const FUniqueNetIdRepl& InPartyMemberId, const FString& InAuthTicket);
+	UE_API void RegisterAuthTicket(const FUniqueNetIdRepl& InPartyMemberId, const FString& InAuthTicket);
 
 	/**
 	 * Update party leader for a given player with the reservation beacon
@@ -304,7 +306,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 * @param InPartyMemberId party member making the update
 	 * @param NewPartyLeaderId id of new leader
 	 */
-	virtual void UpdatePartyLeader(const FUniqueNetIdRepl& InPartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
+	UE_API virtual void UpdatePartyLeader(const FUniqueNetIdRepl& InPartyMemberId, const FUniqueNetIdRepl& NewPartyLeaderId);
 
 	/**
 	 * Handle a reservation request received from an incoming client
@@ -313,7 +315,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 * @param SessionId id of the session that is being checked
 	 * @param ReservationRequest payload of request
 	 */
-	virtual void ProcessReservationRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationRequest);
+	UE_API virtual void ProcessReservationRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationRequest);
 
 	/**
 	 * Handle a reservation update request received from an incoming client
@@ -323,7 +325,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 * @param ReservationRequest payload of the update request (existing reservation for party leader required)
 	 * @param bRemovingMembers true if this update is removing members, false if adding members.
 	 */
-	virtual void ProcessReservationUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationUpdateRequest, bool bIsRemovingMember);
+	UE_API virtual void ProcessReservationUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationUpdateRequest, bool bIsRemovingMember);
 
 
 	/**
@@ -333,14 +335,14 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	* @param SessionId id of the session that is being checked
 	* @param ReservationRequest payload of the update request (existing reservation for party leader required)
 	*/
-	virtual void ProcessReservationAddOrUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationRequest);
+	UE_API virtual void ProcessReservationAddOrUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationRequest);
 	/**
 	 * Handle a reservation cancellation request received from an incoming client
 	 *
 	 * @param Client client beacon making the request
 	 * @param PartyLeader reservation leader
 	 */
-	virtual void ProcessCancelReservationRequest(APartyBeaconClient* Client, const FUniqueNetIdRepl& PartyLeader);
+	UE_API virtual void ProcessCancelReservationRequest(APartyBeaconClient* Client, const FUniqueNetIdRepl& PartyLeader);
 
 	/**
 	 * Crossplay
@@ -349,7 +351,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	/**
 	 * @return true if there are cross play restrictions, false otherwise
 	 */
-	virtual bool HasCrossplayOptOutReservation() const;
+	UE_API virtual bool HasCrossplayOptOutReservation() const;
 
 	/**
 	 * Get a count of all players for a given platform
@@ -359,7 +361,7 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	 *
 	 * @return number of players for a given platform
 	 */
-	virtual int32 GetReservationPlatformCount(const FString& InPlatform, bool bIncludeMappedPlatforms = false) const;
+	UE_API virtual int32 GetReservationPlatformCount(const FString& InPlatform, bool bIncludeMappedPlatforms = false) const;
 
 	/**
 	 * Delegate fired when a the beacon host detects that all reservations are full
@@ -394,14 +396,14 @@ class ONLINESUBSYSTEMUTILS_API APartyBeaconHost : public AOnlineBeaconHostObject
 	/**
 	 * Output current state of reservations to log
 	 */
-	virtual void DumpReservations() const;
+	UE_API virtual void DumpReservations() const;
 
 	/**
 	 * Do party members require validation strings.
 	 */
 	bool IsValidationStrRequired() const { return bIsValidationStrRequired; }
 
-	virtual bool IsPlayerActive(const FUniqueNetIdRepl& PlayerId) const;
+	UE_API virtual bool IsPlayerActive(const FUniqueNetIdRepl& PlayerId) const;
 
 protected:
 
@@ -443,21 +445,21 @@ protected:
 	/**
 	 * Update clients with current reservation information
 	 */
-	void SendReservationUpdates();
+	UE_API void SendReservationUpdates();
 
 	/**
 	 * Handle a newly added player
 	 *
 	 * @param NewPlayer reservation of newly joining player
 	 */
-	void NewPlayerAdded(const FPlayerReservation& NewPlayer);
+	UE_API void NewPlayerAdded(const FPlayerReservation& NewPlayer);
 
 	/**
 	 * Handle a newly removed player
 	 *
 	 * @param NewPlayer reservation of newly removed player
 	 */
-	void PlayerRemoved(const FPlayerReservation& RemovedPlayer);
+	UE_API void PlayerRemoved(const FPlayerReservation& RemovedPlayer);
 
 	/**
 	 * Does the session match the one associated with this beacon
@@ -466,7 +468,9 @@ protected:
 	 *
 	 * @return true if the session matches, false otherwise
 	 */
-	bool DoesSessionMatch(const FString& SessionId) const;
+	UE_API bool DoesSessionMatch(const FString& SessionId) const;
 
-	void NotifyReservationEventNextFrame(FOnReservationUpdate& ReservationEvent);
+	UE_API void NotifyReservationEventNextFrame(FOnReservationUpdate& ReservationEvent);
 };
+
+#undef UE_API

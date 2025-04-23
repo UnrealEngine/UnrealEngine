@@ -5,53 +5,55 @@
 
 #include "LevelVariantSets.generated.h"
 
+#define UE_API VARIANTMANAGERCONTENT_API
+
 class ALevelVariantSetsActor;
 class UBlueprint;
 class UBlueprintGeneratedClass;
 class ULevelVariantSetsFunctionDirector;
 class UVariantSet;
 
-UCLASS(BlueprintType)
-class VARIANTMANAGERCONTENT_API ULevelVariantSets : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class ULevelVariantSets : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	// UObject interface
-	virtual void BeginDestroy() override;
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject interface
 
-	void AddVariantSets(const TArray<UVariantSet*>& NewVariantSets, int32 Index = INDEX_NONE);
-	int32 GetVariantSetIndex(UVariantSet* VarSet);
-	const TArray<UVariantSet*>& GetVariantSets() const;
-	void RemoveVariantSets(const TArray<UVariantSet*> InVariantSets);
+	UE_API void AddVariantSets(const TArray<UVariantSet*>& NewVariantSets, int32 Index = INDEX_NONE);
+	UE_API int32 GetVariantSetIndex(UVariantSet* VarSet);
+	UE_API const TArray<UVariantSet*>& GetVariantSets() const;
+	UE_API void RemoveVariantSets(const TArray<UVariantSet*> InVariantSets);
 
-	FString GetUniqueVariantSetName(const FString& Prefix);
+	UE_API FString GetUniqueVariantSetName(const FString& Prefix);
 
 	// Return an existing or create a new director instance for the world that WorldContext is in
-	UObject* GetDirectorInstance(UObject* WorldContext);
+	UE_API UObject* GetDirectorInstance(UObject* WorldContext);
 
 	UFUNCTION(BlueprintPure, Category="LevelVariantSets")
-	int32 GetNumVariantSets();
+	UE_API int32 GetNumVariantSets();
 
 	UFUNCTION(BlueprintPure, Category="LevelVariantSets")
-	UVariantSet* GetVariantSet(int32 VariantSetIndex);
+	UE_API UVariantSet* GetVariantSet(int32 VariantSetIndex);
 
 	UFUNCTION(BlueprintPure, Category="LevelVariantSets")
-	UVariantSet* GetVariantSetByName(FString VariantSetName);
+	UE_API UVariantSet* GetVariantSetByName(FString VariantSetName);
 
 #if WITH_EDITOR
-	void SetDirectorGeneratedBlueprint(UObject* InDirectorBlueprint);
-	UObject* GetDirectorGeneratedBlueprint();
-	UBlueprintGeneratedClass* GetDirectorGeneratedClass();
-	void OnDirectorBlueprintRecompiled(UBlueprint* InBP);
+	UE_API void SetDirectorGeneratedBlueprint(UObject* InDirectorBlueprint);
+	UE_API UObject* GetDirectorGeneratedBlueprint();
+	UE_API UBlueprintGeneratedClass* GetDirectorGeneratedClass();
+	UE_API void OnDirectorBlueprintRecompiled(UBlueprint* InBP);
 
 	// Returns the current world, as well as its PIEInstanceID
 	// This will break when the engine starts supporting multiple, concurrent worlds
-	UWorld* GetWorldContext(int32& OutPIEInstanceID);
-	void ResetWorldContext();
+	UE_API UWorld* GetWorldContext(int32& OutPIEInstanceID);
+	UE_API void ResetWorldContext();
 
 private:
 
@@ -106,3 +108,5 @@ private:
 	// Their lifetimes are guaranteed by spawned ALevelVariantSetsActors
 	TMap<UWorld*, TWeakObjectPtr<UObject>> WorldToDirectorInstance;
 };
+
+#undef UE_API

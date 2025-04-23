@@ -9,8 +9,10 @@
 
 #include "InterchangeSlicedTexturePayloadInterface.generated.h"
 
-UINTERFACE()
-class INTERCHANGEIMPORT_API UInterchangeSlicedTexturePayloadInterface : public UInterface
+#define UE_API INTERCHANGEIMPORT_API
+
+UINTERFACE(MinimalAPI)
+class UInterchangeSlicedTexturePayloadInterface : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -18,7 +20,7 @@ class INTERCHANGEIMPORT_API UInterchangeSlicedTexturePayloadInterface : public U
 /**
  * Texture payload interface. Derive from it if your payload can import texture
  */
-class INTERCHANGEIMPORT_API IInterchangeSlicedTexturePayloadInterface
+class IInterchangeSlicedTexturePayloadInterface
 {
 	GENERATED_BODY()
 public:
@@ -38,5 +40,7 @@ public:
 	 * @param AlternateTexturePath - When applicable, set to the path of the file actually loaded to create the FImportImage.
 	 * @return a PayloadData containing the import image data. The TOptional will not be set if there is an error.
 	 */
-	virtual TOptional<UE::Interchange::FImportSlicedImage> GetSlicedTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeSlicedTexturePayloadInterface::GetSlicedTexturePayloadData, return{};);
+	UE_API virtual TOptional<UE::Interchange::FImportSlicedImage> GetSlicedTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const PURE_VIRTUAL(IInterchangeSlicedTexturePayloadInterface::GetSlicedTexturePayloadData, return{};);
 };
+
+#undef UE_API

@@ -8,8 +8,8 @@
 
 class UOptimusComponentSourceBinding;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusComputeKernelDataInterface :
+UINTERFACE(MinimalAPI)
+class UOptimusComputeKernelDataInterface :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -18,7 +18,7 @@ class OPTIMUSCORE_API UOptimusComputeKernelDataInterface :
 /**
  * Interface that provides a mechanism for compute kernel to setup its kernel data interface
  */
-class OPTIMUSCORE_API IOptimusComputeKernelDataInterface
+class IOptimusComputeKernelDataInterface
 {
 public:
 	GENERATED_BODY()

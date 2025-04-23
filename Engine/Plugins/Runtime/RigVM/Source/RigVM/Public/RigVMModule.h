@@ -11,17 +11,19 @@
 #include "Modules/ModuleInterface.h"
 #include "RigVMDefines.h"
 
+#define UE_API RIGVM_API
+
 RIGVM_API DECLARE_LOG_CATEGORY_EXTERN(LogRigVM, Log, All);
 
 /**
 * The public interface to this module
 */
-class RIGVM_API FRigVMModule : public IModuleInterface
+class FRigVMModule : public IModuleInterface
 {
 public:
 	// Begin IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 };
 
 namespace RigVMCore
@@ -29,3 +31,5 @@ namespace RigVMCore
 	RIGVM_API bool SupportsUObjects();
 	RIGVM_API bool SupportsUInterfaces();
 }
+
+#undef UE_API

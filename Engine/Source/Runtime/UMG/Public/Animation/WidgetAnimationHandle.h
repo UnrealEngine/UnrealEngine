@@ -8,6 +8,8 @@
 
 #include "WidgetAnimationHandle.generated.h"
 
+#define UE_API UMG_API
+
 class UUMGSequencePlayer;
 class UUserWidget;
 struct FWidgetAnimationState;
@@ -80,17 +82,18 @@ private:
 	friend struct FWidgetAnimationState;
 };
 
-UCLASS()
-class UMG_API UWidgetAnimationHandleFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class UWidgetAnimationHandleFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 
 	UFUNCTION(BlueprintPure, Category = "UMG")
-	static FName GetUserTag(const FWidgetAnimationHandle& Target);
+	static UE_API FName GetUserTag(const FWidgetAnimationHandle& Target);
 
 	UFUNCTION(BlueprintCallable, Category = "UMG")
-	static void SetUserTag(UPARAM(ref) FWidgetAnimationHandle& Target, FName InUserTag);
+	static UE_API void SetUserTag(UPARAM(ref) FWidgetAnimationHandle& Target, FName InUserTag);
 };
 
+#undef UE_API

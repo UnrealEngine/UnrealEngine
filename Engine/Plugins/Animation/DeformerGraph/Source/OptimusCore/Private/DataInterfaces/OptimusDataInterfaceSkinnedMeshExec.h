@@ -8,6 +8,8 @@
 
 #include "OptimusDataInterfaceSkinnedMeshExec.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class FRDGBuffer;
 class FRDGBufferUAV;
 class FSkeletalMeshObject;
@@ -25,8 +27,8 @@ enum class EOptimusSkinnedMeshExecDomain : uint8
 };
 
 /** Compute Framework Data Interface for executing kernels over a skinned mesh domain. */
-UCLASS(Deprecated, Category = ComputeFramework, meta = (DeprecationMessage ="This execution interface has been replaced with kernel specific execution data interface, see UOptimusCustomComputeKernelDataInterface"))
-class OPTIMUSCORE_API UDEPRECATED_OptimusSkinnedMeshExecDataInterface :
+UCLASS(MinimalAPI, Deprecated, Category = ComputeFramework, meta = (DeprecationMessage ="This execution interface has been replaced with kernel specific execution data interface, see UOptimusCustomComputeKernelDataInterface"))
+class UDEPRECATED_OptimusSkinnedMeshExecDataInterface :
 	public UOptimusComputeDataInterface,
 	public IOptimusDeprecatedExecutionDataInterface
 {
@@ -34,34 +36,35 @@ class OPTIMUSCORE_API UDEPRECATED_OptimusSkinnedMeshExecDataInterface :
 
 public:
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
-	FName GetCategory() const override;
+	UE_API FString GetDisplayName() const override;
+	UE_API FName GetCategory() const override;
 	bool IsVisible() const override {return false;};
-	TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
-	TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
+	UE_API TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
+	UE_API TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
 	//~ End UOptimusComputeDataInterface Interface
 	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("SkinnedMeshExec"); }
 	bool IsExecutionInterface() const override { return true; }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	TCHAR const* GetShaderVirtualPath() const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API TCHAR const* GetShaderVirtualPath() const override;
+	UE_API void GetShaderHash(FString& InOutKey) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 	//~ Begin IOptimusDeprecatedExecutionDataInterface Interface
-	FName GetSelectedExecutionDomainName() const override;
+	UE_API FName GetSelectedExecutionDomainName() const override;
 	//~ End IOptimusDeprecatedExecutionDataInterface Interface
 	
 	UPROPERTY(EditAnywhere, Category = Execution)
 	EOptimusSkinnedMeshExecDomain Domain = EOptimusSkinnedMeshExecDomain::Vertex;
 
 private:
-	static TCHAR const* TemplateFilePath;
+	static UE_API TCHAR const* TemplateFilePath;
 };
 
 
+#undef UE_API

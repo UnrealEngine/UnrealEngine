@@ -6,6 +6,8 @@
 
 #include "EnhancedActionKeyMapping.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 enum class EDataValidationResult : uint8;
 class UInputModifier;
 class UInputTrigger;
@@ -32,42 +34,42 @@ enum class EPlayerMappableKeySettingBehaviors : uint8
  *
 **/
 USTRUCT(BlueprintType)
-struct ENHANCEDINPUT_API FEnhancedActionKeyMapping
+struct FEnhancedActionKeyMapping
 {
 	friend class UInputMappingContext;
 	friend class FEnhancedActionMappingCustomization;
 	
 	GENERATED_BODY()
 
-	FEnhancedActionKeyMapping(const UInputAction* InAction = nullptr, const FKey InKey = EKeys::Invalid);
+	UE_API FEnhancedActionKeyMapping(const UInputAction* InAction = nullptr, const FKey InKey = EKeys::Invalid);
 	
 	/**
 	* Returns the Player Mappable Key Settings owned by the Action Key Mapping or by the referenced Input Action, or nothing based of the Setting Behavior.
 	*/
-	UPlayerMappableKeySettings* GetPlayerMappableKeySettings() const;
+	UE_API UPlayerMappableKeySettings* GetPlayerMappableKeySettings() const;
 
 	/**
 	 * Returns the name of the mapping based on setting behavior used. If no name is found in the Mappable Key Settings it will return the name set in Player Mappable Options if bIsPlayerMappable is true.
 	 */
-	FName GetMappingName() const;
+	UE_API FName GetMappingName() const;
 
 	/** The localized display name of this key mapping */
-	const FText& GetDisplayName() const;
+	UE_API const FText& GetDisplayName() const;
 
 	/** The localized display category of this key mapping */
-	const FText& GetDisplayCategory() const;
+	UE_API const FText& GetDisplayCategory() const;
 
 	/**
 	* Returns true if this Action Key Mapping either holds a Player Mappable Key Settings or is set bIsPlayerMappable.
 	*/
-	bool IsPlayerMappable() const;
+	UE_API bool IsPlayerMappable() const;
 
 #if WITH_EDITOR
-	EDataValidationResult IsDataValid(FDataValidationContext& Context) const;
+	UE_API EDataValidationResult IsDataValid(FDataValidationContext& Context) const;
 #endif
 	
 	/** Identical comparison, including Triggers and Modifiers current inner values. */
-	bool operator==(const FEnhancedActionKeyMapping& Other) const;
+	UE_API bool operator==(const FEnhancedActionKeyMapping& Other) const;
 	
 	/**
 	* Trigger qualifiers. If any trigger qualifiers exist the mapping will not trigger unless:
@@ -210,3 +212,5 @@ public:
 	}
 
 };
+
+#undef UE_API

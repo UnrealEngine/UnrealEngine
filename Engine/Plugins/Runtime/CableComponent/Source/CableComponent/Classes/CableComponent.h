@@ -5,6 +5,8 @@
 #include "Components/MeshComponent.h"
 #include "CableComponent.generated.h"
 
+#define UE_API CABLECOMPONENT_API
+
 class FPrimitiveSceneProxy;
 
 /** Struct containing information about a point along the cable */
@@ -25,36 +27,36 @@ struct FCableParticle
 };
 
 /** Component that allows you to specify custom triangle mesh geometry */
-UCLASS(hidecategories=(Object, Physics, Activation, "Components|Activation"), editinlinenew, meta=(BlueprintSpawnableComponent), ClassGroup=Rendering)
-class CABLECOMPONENT_API UCableComponent : public UMeshComponent
+UCLASS(MinimalAPI, hidecategories=(Object, Physics, Activation, "Components|Activation"), editinlinenew, meta=(BlueprintSpawnableComponent), ClassGroup=Rendering)
+class UCableComponent : public UMeshComponent
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	//~ Begin UActorComponent Interface.
-	virtual void OnRegister() override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
-	virtual void SendRenderDynamicData_Concurrent() override;
-	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
-	virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual void SendRenderDynamicData_Concurrent() override;
+	UE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
+	UE_API virtual void ApplyWorldOffset(const FVector& InOffset, bool bWorldShift) override;
 	//~ End UActorComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
-	virtual void QuerySupportedSockets(TArray<FComponentSocketDescription>& OutSockets) const override;
-	virtual bool HasAnySockets() const override;
-	virtual bool DoesSocketExist(FName InSocketName) const override;
-	virtual FTransform GetSocketTransform(FName InSocketName, ERelativeTransformSpace TransformSpace = RTS_World) const override;
-	virtual void OnVisibilityChanged() override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual void QuerySupportedSockets(TArray<FComponentSocketDescription>& OutSockets) const override;
+	UE_API virtual bool HasAnySockets() const override;
+	UE_API virtual bool DoesSocketExist(FName InSocketName) const override;
+	UE_API virtual FTransform GetSocketTransform(FName InSocketName, ERelativeTransformSpace TransformSpace = RTS_World) const override;
+	UE_API virtual void OnVisibilityChanged() override;
 	//~ End USceneComponent Interface.
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin UMeshComponent Interface.
-	virtual int32 GetNumMaterials() const override;
+	UE_API virtual int32 GetNumMaterials() const override;
 	//~ End UMeshComponent Interface.
 
 
@@ -86,23 +88,23 @@ public:
 
 	/** Attaches the end of the cable to a specific Component **/
 	UFUNCTION(BlueprintCallable, Category = "Cable")
-	void SetAttachEndToComponent(USceneComponent* Component, FName SocketName = NAME_None);
+	UE_API void SetAttachEndToComponent(USceneComponent* Component, FName SocketName = NAME_None);
 
 	/** Attaches the end of the cable to a specific Component within an Actor **/
 	UFUNCTION(BlueprintCallable, Category = "Cable")
-	void SetAttachEndTo(AActor* Actor, FName ComponentProperty, FName SocketName = NAME_None);
+	UE_API void SetAttachEndTo(AActor* Actor, FName ComponentProperty, FName SocketName = NAME_None);
 	
 	/** Gets the Actor that the cable is attached to **/
 	UFUNCTION(BlueprintCallable, Category = "Cable")
-	AActor* GetAttachedActor() const;
+	UE_API AActor* GetAttachedActor() const;
 
 	/** Gets the specific USceneComponent that the cable is attached to **/
 	UFUNCTION(BlueprintCallable, Category = "Cable")
-	USceneComponent* GetAttachedComponent() const;
+	UE_API USceneComponent* GetAttachedComponent() const;
 
 	/** Get array of locations of particles (in world space) making up the cable simulation. */
 	UFUNCTION(BlueprintCallable, Category = "Cable")
-	void GetCableParticleLocations(TArray<FVector>& Locations) const;
+	UE_API void GetCableParticleLocations(TArray<FVector>& Locations) const;
 
 	/** Rest length of the cable */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cable", meta=(ClampMin = "0.0", UIMin = "0.0", UIMax = "1000.0"))
@@ -196,15 +198,15 @@ public:
 private:
 
 	/** Solve the cable spring constraints */
-	void SolveConstraints();
+	UE_API void SolveConstraints();
 	/** Integrate cable point positions */
-	void VerletIntegrate(float InSubstepTime, const FVector& Gravity);
+	UE_API void VerletIntegrate(float InSubstepTime, const FVector& Gravity);
 	/** Perform collision traces for particles */
-	void PerformCableCollision();
+	UE_API void PerformCableCollision();
 	/** Perform a simulation substep */
-	void PerformSubstep(float InSubstepTime, const FVector& Gravity);
+	UE_API void PerformSubstep(float InSubstepTime, const FVector& Gravity);
 	/** Get start and end position for the cable */
-	void GetEndPositions(FVector& OutStartPosition, FVector& OutEndPosition);
+	UE_API void GetEndPositions(FVector& OutStartPosition, FVector& OutEndPosition);
 	/** Amount of time 'left over' from last tick */
 	float TimeRemainder;
 	/** Array of cable particles */
@@ -220,7 +222,9 @@ private:
 	bool bLastEndAttached;
 	
 	/** Perform checks and corrections on particle positions for teleports */
-	void DoTeleportCorrections(const FVector& StartPosition, const FVector& EndPosition);
+	UE_API void DoTeleportCorrections(const FVector& StartPosition, const FVector& EndPosition);
 
 	friend class FCableSceneProxy;
 };
+
+#undef UE_API

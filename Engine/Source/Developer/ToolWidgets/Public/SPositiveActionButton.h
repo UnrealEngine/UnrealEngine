@@ -8,9 +8,11 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SComboButton.h"
 
+#define UE_API TOOLWIDGETS_API
+
 /** A Button that is used to call out/highlight a positive option (Add, Save etc). It can also be used to open a menu.
 */
-class TOOLWIDGETS_API SPositiveActionButton
+class SPositiveActionButton
 	: public SCompoundWidget
 	, public IActionButton
 {
@@ -39,13 +41,15 @@ public:
 
 	SPositiveActionButton() = default;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	//~ Begin IActionButton
-	virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
-	virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
+	UE_API virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
+	UE_API virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
 	//~ End IActionButton
 
 private:
 	TSharedPtr<SActionButton> ActionButton;
 };
+
+#undef UE_API

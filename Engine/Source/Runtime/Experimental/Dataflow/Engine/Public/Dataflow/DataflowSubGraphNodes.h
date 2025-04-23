@@ -143,7 +143,7 @@ public:
 	DATAFLOWENGINE_API virtual ~FDataflowCallSubGraphNode() override;
 
 	DATAFLOWENGINE_API void SetSubGraphGuid(const FGuid& Guid);
-	DATAFLOWENGINE_API const FGuid& GetSubGraphGuid() const { return SubGraphGuid; }
+	const FGuid& GetSubGraphGuid() const { return SubGraphGuid; }
 
 private:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;

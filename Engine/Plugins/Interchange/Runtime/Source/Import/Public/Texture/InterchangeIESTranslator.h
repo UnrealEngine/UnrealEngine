@@ -12,13 +12,15 @@
 
 #include "InterchangeIESTranslator.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeIESTranslator : public UInterchangeTranslatorBase, public IInterchangeTextureLightProfilePayloadInterface
+#define UE_API INTERCHANGEIMPORT_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeIESTranslator : public UInterchangeTranslatorBase, public IInterchangeTextureLightProfilePayloadInterface
 {
 	GENERATED_BODY()
 public:
 
-	virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual TArray<FString> GetSupportedFormats() const override;
 	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override { return EInterchangeTranslatorAssetType::Textures; }
 
 	/**
@@ -27,7 +29,7 @@ public:
 	 * @param BaseNodeContainer - The unreal objects descriptions container where to put the translated source data.
 	 * @return true if the translator can translate the source data, false otherwise.
 	 */
-	virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
+	UE_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 
 
 	/* IInterchangeTexturePayloadInterface Begin */
@@ -40,9 +42,11 @@ public:
 	 * @param AlternateTexturePath - Unused. The translator uses its SourceData property to extract the payload.
 	 * @return a PayloadData containing the import light profile data. The TOptional will not be set if there is an error.
 	 */
-	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
+	UE_API virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
 
-	virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const uint8* Buffer, uint32 BufferLength) const override;
+	UE_API virtual TOptional<UE::Interchange::FImportLightProfile> GetLightProfilePayloadData(const uint8* Buffer, uint32 BufferLength) const override;
 
 	/* IInterchangeTexturePayloadInterface End */
 };
+
+#undef UE_API

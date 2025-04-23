@@ -8,6 +8,8 @@
 #include "UObject/Object.h"
 #include "ScreenShotComparisonSettings.generated.h"
 
+#define UE_API SCREENSHOTCOMPARISONTOOLS_API
+
 /**
 * Holds settings for screenshot fallbacks
 */
@@ -33,8 +35,8 @@ FORCEINLINE uint32 GetTypeHash(const FScreenshotFallbackEntry& Object)
 	return GetTypeHash(Object.Child);
 }
 
-UCLASS(config = Engine, defaultconfig)
-class SCREENSHOTCOMPARISONTOOLS_API UScreenShotComparisonSettings : public UObject
+UCLASS(MinimalAPI, config = Engine, defaultconfig)
+class UScreenShotComparisonSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -56,21 +58,21 @@ public:
 	* Creates class instance
 	* @param PlatformName Reference to a string containing platform name (if it is empty the current platform name is used).
 	*/
-	static UScreenShotComparisonSettings* Create(const FString& PlatformName = FString{});
+	static UE_API UScreenShotComparisonSettings* Create(const FString& PlatformName = FString{});
 
 	/**
 	 * Loads settings of corresponding config.
 	 */
-	virtual void LoadSettings() final;
+	UE_API virtual void LoadSettings() final;
 
 	/**
 	 * Overrides config hierarchy platform to be used in UObject internals
 	 */
-	virtual const TCHAR* GetConfigOverridePlatform() const override;
+	UE_API virtual const TCHAR* GetConfigOverridePlatform() const override;
 
 #if WITH_EDITOR
 public:
-	static const TSet<FScreenshotFallbackEntry>& GetAllPlatformSettings();
+	static UE_API const TSet<FScreenshotFallbackEntry>& GetAllPlatformSettings();
 #endif // WITH_EDITOR
 
 protected:
@@ -78,14 +80,16 @@ protected:
 	/**
 	 * Returns platform name reference. As the class can store platform-independent config, it returns an empty string if the platform was not specified.
 	 */
-	virtual const FString& GetPlatformName() const;
+	UE_API virtual const FString& GetPlatformName() const;
 
 	/**
 	 * Sets platform and reloads settings.
 	 * @param PlatformName Reference to a string containing platform name (if it is empty the default config is used).
 	 */
-	virtual void SetPlatform(const FString& PlatformName);
+	UE_API virtual void SetPlatform(const FString& PlatformName);
 
 private:
 	FString Platform;
 };
+
+#undef UE_API

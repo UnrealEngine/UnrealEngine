@@ -1,7 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "IKRetargetChainMapping.generated.h"
+
+#define UE_API IKRIG_API
 
 class UIKRigDefinition;
 class URetargetChainSettings;
@@ -16,7 +18,7 @@ enum class EAutoMapChainType : uint8
 };
 
 USTRUCT()
-struct IKRIG_API FRetargetChainPair
+struct FRetargetChainPair
 {
 	GENERATED_BODY()
 
@@ -32,7 +34,7 @@ struct IKRIG_API FRetargetChainPair
 };
 
 USTRUCT()
-struct IKRIG_API FRetargetChainMapping
+struct FRetargetChainMapping
 {
 	GENERATED_BODY()
 
@@ -40,51 +42,51 @@ public:
 
 	/* cleans the chain mapping to reflect the chains in the provided source/target IK Rigs
 	 * NOTE: this will maintain existing mappings while removing unused ones and adding missing ones  */
-	void ReinitializeWithIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig);
+	UE_API void ReinitializeWithIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig);
 
 	/** returns true if both a source and target IK Rig have been loaded */
-	bool IsReady() const;
+	UE_API bool IsReady() const;
 
 	/* get one of the IK Rigs used in this mapping */
-	const UIKRigDefinition* GetIKRig(ERetargetSourceOrTarget SourceOrTarget);
+	UE_API const UIKRigDefinition* GetIKRig(ERetargetSourceOrTarget SourceOrTarget);
 
 	/** Check if the chain exists.
 	 * @param InChainName the name of either a source or target chain
 	 * @param InSourceOrTarget the side that InChainName belongs to (either source or target)
 	 * @return true if the chain is present in the mapping */
-	bool HasChain(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
+	UE_API bool HasChain(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
 
 	/** Get the name of the bone chain mapped to this chain.
 	 * @param InChainName the name of either a source or target chain
 	 * @param InSourceOrTarget the side that InChainName belongs to (either source or target)
 	 * @return the name of the chain that InChainName is mapped to (possibly NAME_None) */
-	FName GetChainMappedTo(const FName InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
+	UE_API FName GetChainMappedTo(const FName InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
 
 	/** returns the chain pair belonging to the supplied chain or nullptr if not found
 	* @param InChainName the name of either a source or target chain
 	* @param InSourceOrTarget the side that InChainName belongs to (either source or target)*/
-	FRetargetChainPair* FindChainPair(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
-	const FRetargetChainPair* FindChainPairConst(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
+	UE_API FRetargetChainPair* FindChainPair(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
+	UE_API const FRetargetChainPair* FindChainPairConst(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
 
 	/** Get read-write access to the mapping from target to source chains (by name) */
-	TArray<FRetargetChainPair>& GetChainPairs();
-	const TArray<FRetargetChainPair>& GetChainPairs() const;
+	UE_API TArray<FRetargetChainPair>& GetChainPairs();
+	UE_API const TArray<FRetargetChainPair>& GetChainPairs() const;
 
 	/** Get the names of all the chains in either the source or target IK Rig */
-	TArray<FName> GetChainNames(ERetargetSourceOrTarget InSourceOrTarget) const;
+	UE_API TArray<FName> GetChainNames(ERetargetSourceOrTarget InSourceOrTarget) const;
 
 	/** Map target chain to a source chain.
 	 * @param InTargetChainName the name of a target chain
 	 * @param InSourceChainName the name of a source chain*/
-	void SetChainMapping(const FName InTargetChainName, const FName InSourceChainName);
+	UE_API void SetChainMapping(const FName InTargetChainName, const FName InSourceChainName);
 
 	/* sort mapping hierarchically (root to leaf based on Target IK Rig hierarchy) */
-	void SortMapping();
+	UE_API void SortMapping();
 
 	/* automatically map the source and target chains together */
-	void AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap);
+	UE_API void AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap);
 	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void LoadFromDeprecatedChainSettings(const TArray<URetargetChainSettings*>& InChainSettings);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -101,3 +103,5 @@ private:
 	UPROPERTY()
 	TObjectPtr<const UIKRigDefinition> TargetIKRig = nullptr;
 };
+
+#undef UE_API

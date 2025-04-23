@@ -11,6 +11,8 @@
 
 #include "RigUnit_TransformConstraint.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 USTRUCT()
 struct FConstraintTarget
@@ -36,7 +38,7 @@ struct FConstraintTarget
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_TransformConstraint_WorkData
+struct FRigUnit_TransformConstraint_WorkData
 {
 	GENERATED_BODY()
 
@@ -49,7 +51,7 @@ struct CONTROLRIG_API FRigUnit_TransformConstraint_WorkData
 };
 
 USTRUCT(meta=(DisplayName="Transform Constraint", Category="Transforms", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_TransformConstraint : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_TransformConstraint : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -59,7 +61,7 @@ struct CONTROLRIG_API FRigUnit_TransformConstraint : public FRigUnit_HighlevelBa
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input))
 	FName Bone;
@@ -90,14 +92,14 @@ private:
 public:
 	
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Constrains an item's transform to multiple items' transforms
  */
 USTRUCT(meta=(DisplayName="Transform Constraint", Category="Transforms", Keywords = "Parent,Orient,Scale", Deprecated="5.0"))
-struct CONTROLRIG_API FRigUnit_TransformConstraintPerItem : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_TransformConstraintPerItem : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -109,7 +111,7 @@ struct CONTROLRIG_API FRigUnit_TransformConstraintPerItem : public FRigUnit_High
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Item;
@@ -133,7 +135,7 @@ struct CONTROLRIG_API FRigUnit_TransformConstraintPerItem : public FRigUnit_High
 	bool bUseInitialTransforms;
 
 private:
-	static void AddConstraintData(const TArrayView<const FConstraintTarget>& Targets, ETransformConstraintType ConstraintType, const int32 TargetIndex, const FTransform& SourceTransform, const FTransform& InBaseTransform, TArray<FConstraintData>& OutConstraintData, TMap<int32, int32>& OutConstraintDataToTargets);
+	static UE_API void AddConstraintData(const TArrayView<const FConstraintTarget>& Targets, ETransformConstraintType ConstraintType, const int32 TargetIndex, const FTransform& SourceTransform, const FTransform& InBaseTransform, TArray<FConstraintData>& OutConstraintData, TMap<int32, int32>& OutConstraintDataToTargets);
 
 	UPROPERTY(transient)
 	FRigUnit_TransformConstraint_WorkData WorkData;
@@ -141,7 +143,7 @@ private:
 public:
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT()
@@ -207,7 +209,7 @@ struct FRigUnit_ParentConstraint_AdvancedSettings
 * Constrains an item's transform to multiple items' transforms
 */
 USTRUCT(meta=(DisplayName="Parent Constraint", Category="Constraints", Keywords = "Parent,Orient,Scale"))
-struct CONTROLRIG_API FRigUnit_ParentConstraint : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_ParentConstraint : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -222,7 +224,7 @@ struct CONTROLRIG_API FRigUnit_ParentConstraint : public FRigUnit_HighlevelBaseM
 	}
 	
 	RIGVM_METHOD()
-    virtual void Execute() override;
+    UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -306,7 +308,7 @@ struct FRigUnit_ParentConstraintMath : public FRigUnit_HighlevelBase
 * Constrains an item's position to multiple items' positions 
 */
 USTRUCT(meta=(DisplayName="Position Constraint", Category="Constraints", Keywords = "Parent,Translation", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_PositionConstraint : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_PositionConstraint : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -319,7 +321,7 @@ struct CONTROLRIG_API FRigUnit_PositionConstraint : public FRigUnit_HighlevelBas
 	}
 	
 	RIGVM_METHOD()
-    virtual void Execute() override;
+    UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -337,14 +339,14 @@ struct CONTROLRIG_API FRigUnit_PositionConstraint : public FRigUnit_HighlevelBas
 	float Weight;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
 * Constrains an item's position to multiple items' positions 
 */
 USTRUCT(meta=(DisplayName="Position Constraint", Category="Constraints", Keywords = "Parent,Translation"))
-struct CONTROLRIG_API FRigUnit_PositionConstraintLocalSpaceOffset : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_PositionConstraintLocalSpaceOffset : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -359,7 +361,7 @@ struct CONTROLRIG_API FRigUnit_PositionConstraintLocalSpaceOffset : public FRigU
 	}
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "Constraint", meta = (Input, ExpandByDefault))
 	FRigElementKey Child;
@@ -574,3 +576,5 @@ struct FRigUnit_ScaleConstraintLocalSpaceOffset : public FRigUnit_HighlevelBaseM
 	UPROPERTY()
 	TArray<FCachedRigElement> ParentCaches;
 };
+
+#undef UE_API

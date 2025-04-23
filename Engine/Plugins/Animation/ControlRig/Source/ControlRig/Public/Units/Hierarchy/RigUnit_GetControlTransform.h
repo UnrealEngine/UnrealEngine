@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetControlTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetControlBool is used to retrieve a single Bool from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Bool", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlBool", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412",Varying))
-struct CONTROLRIG_API FRigUnit_GetControlBool : public FRigUnit
+struct FRigUnit_GetControlBool : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_GetControlBool : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the bool for.
@@ -40,7 +42,7 @@ struct CONTROLRIG_API FRigUnit_GetControlBool : public FRigUnit
  * GetControlFloat is used to retrieve a single Float from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Float", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlFloat", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetControlFloat : public FRigUnit
+struct FRigUnit_GetControlFloat : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -52,7 +54,7 @@ struct CONTROLRIG_API FRigUnit_GetControlFloat : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the Float for.
@@ -81,7 +83,7 @@ struct CONTROLRIG_API FRigUnit_GetControlFloat : public FRigUnit
  * GetControlFloat is used to retrieve a single Integer from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Integer", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlInteger,GetControlEnum", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetControlInteger : public FRigUnit
+struct FRigUnit_GetControlInteger : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -93,7 +95,7 @@ struct CONTROLRIG_API FRigUnit_GetControlInteger : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the Integer for.
@@ -122,7 +124,7 @@ struct CONTROLRIG_API FRigUnit_GetControlInteger : public FRigUnit
  * GetControlVector2D is used to retrieve a single Vector2D from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Vector2D", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlVector2D", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetControlVector2D : public FRigUnit
+struct FRigUnit_GetControlVector2D : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -134,7 +136,7 @@ struct CONTROLRIG_API FRigUnit_GetControlVector2D : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the Vector2D for.
@@ -163,7 +165,7 @@ struct CONTROLRIG_API FRigUnit_GetControlVector2D : public FRigUnit
  * GetControlVector is used to retrieve a single Vector from a hierarchy, can be used for Controls of type "Position" or "Scale".
  */
 USTRUCT(meta=(DisplayName="Get Control Vector", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlVector, GetControlPosition, GetControlScale", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetControlVector : public FRigUnit
+struct FRigUnit_GetControlVector : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -176,7 +178,7 @@ struct CONTROLRIG_API FRigUnit_GetControlVector : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the Vector for.
@@ -212,7 +214,7 @@ struct CONTROLRIG_API FRigUnit_GetControlVector : public FRigUnit
  * GetControlRotator is used to retrieve a single Rotator from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Rotator", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlRotator", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetControlRotator : public FRigUnit
+struct FRigUnit_GetControlRotator : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -226,7 +228,7 @@ struct CONTROLRIG_API FRigUnit_GetControlRotator : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the Rotator for.
@@ -262,7 +264,7 @@ struct CONTROLRIG_API FRigUnit_GetControlRotator : public FRigUnit
  * GetControlTransform is used to retrieve a single transform from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Transform", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlTransform", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetControlTransform : public FRigUnit
+struct FRigUnit_GetControlTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -275,7 +277,7 @@ struct CONTROLRIG_API FRigUnit_GetControlTransform : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to retrieve the transform for.
@@ -306,3 +308,5 @@ struct CONTROLRIG_API FRigUnit_GetControlTransform : public FRigUnit
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
+
+#undef UE_API

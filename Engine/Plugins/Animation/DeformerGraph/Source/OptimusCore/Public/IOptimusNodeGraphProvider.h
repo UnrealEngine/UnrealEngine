@@ -8,8 +8,8 @@
 
 class UOptimusNodeGraph;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusNodeGraphProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusNodeGraphProvider :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -18,7 +18,7 @@ class OPTIMUSCORE_API UOptimusNodeGraphProvider :
 /**
 * Interface that provides a mechanism to get a node graph to display
 */
-class OPTIMUSCORE_API IOptimusNodeGraphProvider
+class IOptimusNodeGraphProvider
 {
 	GENERATED_BODY()
 

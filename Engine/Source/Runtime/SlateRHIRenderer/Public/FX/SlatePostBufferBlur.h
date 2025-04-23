@@ -5,19 +5,21 @@
 #include "FX/SlateRHIPostBufferProcessor.h"
 #include "SlatePostBufferBlur.generated.h"
 
+#define UE_API SLATERHIRENDERER_API
+
 /**
  * Proxy for post buffer processor that the renderthread uses to perform processing
  * This proxy exists because generally speaking usage on UObjects on the renderthread
  * is a race condition due to UObjects being managed / updated by the game thread
  */
-class SLATERHIRENDERER_API FSlatePostBufferBlurProxy : public FSlateRHIPostBufferProcessorProxy
+class FSlatePostBufferBlurProxy : public FSlateRHIPostBufferProcessorProxy
 {
 
 public:
 
 	//~ Begin FSlateRHIPostBufferProcessorProxy Interface
-	virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture) override;
-	virtual void OnUpdateValuesRenderThread() override;
+	UE_API virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture) override;
+	UE_API virtual void OnUpdateValuesRenderThread() override;
 	//~ End FSlateRHIPostBufferProcessorProxy Interface
 
 	/** Blur strength to use when processing, renderthread version actually used to draw. Must be updated via render command except during initialization. */
@@ -41,8 +43,8 @@ protected:
  * 
  * Create a new asset deriving from this class to use / modify settings.
  */
-UCLASS(Abstract, Blueprintable, CollapseCategories)
-class SLATERHIRENDERER_API USlatePostBufferBlur : public USlateRHIPostBufferProcessor
+UCLASS(MinimalAPI, Abstract, Blueprintable, CollapseCategories)
+class USlatePostBufferBlur : public USlateRHIPostBufferProcessor
 {
 	GENERATED_BODY()
 
@@ -53,12 +55,14 @@ public:
 
 public:
 
-	USlatePostBufferBlur();
-	virtual ~USlatePostBufferBlur() override;
+	UE_API USlatePostBufferBlur();
+	UE_API virtual ~USlatePostBufferBlur() override;
 
-	virtual TSharedPtr<FSlateRHIPostBufferProcessorProxy> GetRenderThreadProxy();
+	UE_API virtual TSharedPtr<FSlateRHIPostBufferProcessorProxy> GetRenderThreadProxy();
 
 private:
 
 	TSharedPtr<FSlateRHIPostBufferProcessorProxy> RenderThreadProxy;
 };
+
+#undef UE_API

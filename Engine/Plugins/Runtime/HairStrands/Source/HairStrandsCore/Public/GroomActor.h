@@ -7,11 +7,13 @@
 #include "GameFramework/Actor.h"
 #include "GroomActor.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class UBillboardComponent;
 
 /** An actor that renders a simulated hair */
-UCLASS(HideCategories = (Input, Replication, Mobility), showcategories = ("Input|MouseInput", "Input|TouchInput"))
-class HAIRSTRANDSCORE_API AGroomActor : public AActor
+UCLASS(MinimalAPI, HideCategories = (Input, Replication, Mobility), showcategories = ("Input|MouseInput", "Input|TouchInput"))
+class AGroomActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
@@ -21,7 +23,7 @@ class HAIRSTRANDSCORE_API AGroomActor : public AActor
 
 	//~ Begin AActor Interface
 #if WITH_EDITOR
-	virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
+	UE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
 #endif
 	//~ End AActor Interface
 
@@ -36,3 +38,5 @@ public:
 	/** Returns GroomComponent subobject **/
 	class UGroomComponent* GetGroomComponent() const { return GroomComponent; }
 };
+
+#undef UE_API

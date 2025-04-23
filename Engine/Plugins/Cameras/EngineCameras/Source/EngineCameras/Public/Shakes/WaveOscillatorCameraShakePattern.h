@@ -5,6 +5,8 @@
 #include "SimpleCameraShakePattern.h"
 #include "WaveOscillatorCameraShakePattern.generated.h"
 
+#define UE_API ENGINECAMERAS_API
+
 /** Shake start offset parameter. */
 UENUM()
 enum class EInitialWaveOscillatorOffsetType : uint8
@@ -17,7 +19,7 @@ enum class EInitialWaveOscillatorOffsetType : uint8
 
 /** A wave oscillator for a single number. */
 USTRUCT(BlueprintType)
-struct ENGINECAMERAS_API FWaveOscillator
+struct FWaveOscillator
 {
 	GENERATED_BODY()
 
@@ -41,23 +43,23 @@ struct ENGINECAMERAS_API FWaveOscillator
 	{}
 
 	/** Sets the initial offset and returns the initial value of the oscillator */
-	float Initialize(float& OutInitialOffset) const;
+	UE_API float Initialize(float& OutInitialOffset) const;
 
 	/** Advances the oscillation time and returns the current value */
-	float Update(float DeltaTime, float AmplitudeMultiplier, float FrequencyMultiplier, float& InOutCurrentOffset) const;
+	UE_API float Update(float DeltaTime, float AmplitudeMultiplier, float FrequencyMultiplier, float& InOutCurrentOffset) const;
 };
 
 /**
  * A camera shake that uses oscillations to move the camera.
  */
-UCLASS(meta=(AutoExpandCategories="Location,Rotation,FOV,Timing"))
-class ENGINECAMERAS_API UWaveOscillatorCameraShakePattern : public USimpleCameraShakePattern
+UCLASS(MinimalAPI, meta=(AutoExpandCategories="Location,Rotation,FOV,Timing"))
+class UWaveOscillatorCameraShakePattern : public USimpleCameraShakePattern
 {
 public:
 
 	GENERATED_BODY()
 
-	UWaveOscillatorCameraShakePattern(const FObjectInitializer& ObjInit);
+	UE_API UWaveOscillatorCameraShakePattern(const FObjectInitializer& ObjInit);
 
 public:
 
@@ -108,9 +110,9 @@ public:
 private:
 
 	// UCameraShakePattern interface
-	virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
-	virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
-	virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
+	UE_API virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
 
 	void UpdateOscillators(float DeltaTime, FCameraShakePatternUpdateResult& OutResult);
 
@@ -132,3 +134,4 @@ private:
 	float CurrentFOVOffset;
 };
 
+#undef UE_API

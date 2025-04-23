@@ -7,6 +7,8 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 
+#define UE_API GLTFCORE_API
+
 namespace GLTF
 {
 	struct FAsset;
@@ -22,7 +24,7 @@ namespace GLTF
 		Normal
 	};
 
-	class GLTFCORE_API ITextureFactory
+	class ITextureFactory
 	{
 	public:
 		virtual ~ITextureFactory() = default;
@@ -32,7 +34,7 @@ namespace GLTF
 		virtual void             CleanUp()                                     = 0;
 	};
 
-	class GLTFCORE_API IMaterialElementFactory
+	class IMaterialElementFactory
 	{
 	public:
 		virtual ~IMaterialElementFactory() = default;
@@ -40,21 +42,21 @@ namespace GLTF
 		virtual FMaterialElement* CreateMaterial(const TCHAR* Name, UObject* ParentPackage, EObjectFlags Flags) = 0;
 	};
 
-	class GLTFCORE_API FMaterialFactory
+	class FMaterialFactory
 	{
 	public:
-		FMaterialFactory(IMaterialElementFactory* MaterialElementFactory, ITextureFactory* TextureFactory);
-		~FMaterialFactory();
+		UE_API FMaterialFactory(IMaterialElementFactory* MaterialElementFactory, ITextureFactory* TextureFactory);
+		UE_API ~FMaterialFactory();
 
-		const TArray<FMaterialElement*>& CreateMaterials(const GLTF::FAsset& Asset, UObject* ParentPackage, EObjectFlags Flags);
+		UE_API const TArray<FMaterialElement*>& CreateMaterials(const GLTF::FAsset& Asset, UObject* ParentPackage, EObjectFlags Flags);
 
-		const TArray<FLogMessage>&       GetLogMessages() const;
-		const TArray<FMaterialElement*>& GetMaterials() const;
+		UE_API const TArray<FLogMessage>&       GetLogMessages() const;
+		UE_API const TArray<FMaterialElement*>& GetMaterials() const;
 
-		IMaterialElementFactory& GetMaterialElementFactory();
-		ITextureFactory&         GetTextureFactory();
+		UE_API IMaterialElementFactory& GetMaterialElementFactory();
+		UE_API ITextureFactory&         GetTextureFactory();
 
-		void CleanUp();
+		UE_API void CleanUp();
 
 	private:
 		TUniquePtr<FMaterialFactoryImpl> Impl;
@@ -62,3 +64,4 @@ namespace GLTF
 
 }  // namespace GLTF
 
+#undef UE_API

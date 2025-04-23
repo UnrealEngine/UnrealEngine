@@ -11,6 +11,8 @@
 
 #include "RigVMDebugInfo.generated.h"
 
+#define UE_API RIGVM_API
+
 class UObject;
 class URigVMNode;
 
@@ -27,7 +29,7 @@ enum class ERigVMBreakpointAction : uint8
 };
 
 USTRUCT()
-struct RIGVM_API FRigVMBreakpoint
+struct FRigVMBreakpoint
 {
 	GENERATED_BODY()
 
@@ -96,7 +98,7 @@ struct RIGVM_API FRigVMBreakpoint
 };
 
 USTRUCT()
-struct RIGVM_API FRigVMDebugInfo
+struct FRigVMDebugInfo
 {
 	GENERATED_BODY()
 
@@ -104,9 +106,9 @@ struct RIGVM_API FRigVMDebugInfo
 	{
 	}
 
-	void ResetState();
+	UE_API void ResetState();
 
-	void StartExecution();
+	UE_API void StartExecution();
 
 	void Reset()
 	{
@@ -125,13 +127,13 @@ struct RIGVM_API FRigVMDebugInfo
 		return GetBreakpoints().IsEmpty() && !TemporaryBreakpoint.IsValid();
 	}
 
-	const FRigVMBreakpoint& FindBreakpoint(const int32 InInstructionIndex, const UObject* InSubject) const;
-	TArray<FRigVMBreakpoint> FindBreakpointsAtInstruction(const int32 InInstructionIndex) const;
-	const FRigVMBreakpoint& FindBreakpoint(const FGuid& InGuid) const;
+	UE_API const FRigVMBreakpoint& FindBreakpoint(const int32 InInstructionIndex, const UObject* InSubject) const;
+	UE_API TArray<FRigVMBreakpoint> FindBreakpointsAtInstruction(const int32 InInstructionIndex) const;
+	UE_API const FRigVMBreakpoint& FindBreakpoint(const FGuid& InGuid) const;
 	
-	const FRigVMBreakpoint& AddBreakpoint(const int32 InstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth, const bool bIsTemporary = false);
+	UE_API const FRigVMBreakpoint& AddBreakpoint(const int32 InstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth, const bool bIsTemporary = false);
 
-	bool RemoveBreakpoint(const FRigVMBreakpoint& Breakpoint);
+	UE_API bool RemoveBreakpoint(const FRigVMBreakpoint& Breakpoint);
 
 	const TArray<FRigVMBreakpoint>& GetBreakpoints() const { return Breakpoints; }
 
@@ -155,17 +157,17 @@ struct RIGVM_API FRigVMDebugInfo
 		return false;
 	}
 
-	bool IsActive(const FRigVMBreakpoint& InBreakpoint) const;
+	UE_API bool IsActive(const FRigVMBreakpoint& InBreakpoint) const;
 
-	void SetBreakpointHits(const FRigVMBreakpoint& InBreakpoint, const uint16 InBreakpointHits);
+	UE_API void SetBreakpointHits(const FRigVMBreakpoint& InBreakpoint, const uint16 InBreakpointHits);
 
-	void HitBreakpoint(const FRigVMBreakpoint& InBreakpoint);
+	UE_API void HitBreakpoint(const FRigVMBreakpoint& InBreakpoint);
 
-	void SetBreakpointActivationOnHit(const FRigVMBreakpoint& InBreakpoint, const uint16 InActivationOnHit);
+	UE_API void SetBreakpointActivationOnHit(const FRigVMBreakpoint& InBreakpoint, const uint16 InActivationOnHit);
 
-	void IncrementBreakpointActivationOnHit(const FRigVMBreakpoint& InBreakpoint);
+	UE_API void IncrementBreakpointActivationOnHit(const FRigVMBreakpoint& InBreakpoint);
 
-	uint16 GetBreakpointHits(const FRigVMBreakpoint& InBreakpoint) const;
+	UE_API uint16 GetBreakpointHits(const FRigVMBreakpoint& InBreakpoint) const;
 
 	const FRigVMBreakpoint& GetCurrentActiveBreakpoint() const { return FindBreakpoint(CurrentActiveBreakpoint); }
 
@@ -195,7 +197,7 @@ struct RIGVM_API FRigVMDebugInfo
 	inline ERigVMBreakpointAction GetCurrentBreakpointAction() const { return CurrentBreakpointAction; }
 	inline void SetCurrentBreakpointAction(ERigVMBreakpointAction InCurrentBreakpointAction) { CurrentBreakpointAction = InCurrentBreakpointAction; }
 
-	bool ResumeExecution();
+	UE_API bool ResumeExecution();
 
 	DECLARE_EVENT_ThreeParams(URigVM, FExecutionHaltedEvent, int32, UObject*, const FName&);
 	inline FExecutionHaltedEvent& ExecutionHalted()
@@ -220,3 +222,5 @@ private:
 
 	FExecutionHaltedEvent OnExecutionHalted;
 };
+
+#undef UE_API

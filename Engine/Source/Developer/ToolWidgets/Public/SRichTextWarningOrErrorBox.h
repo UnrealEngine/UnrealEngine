@@ -6,12 +6,16 @@
 #include "Widgets/Layout/SBorder.h"
 #include "SWarningOrErrorBox.h"
 
-class TOOLWIDGETS_API SRichTextWarningOrErrorBox : public SWarningOrErrorBox
+#define UE_API TOOLWIDGETS_API
+
+class SRichTextWarningOrErrorBox : public SWarningOrErrorBox
 {
 public:
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 	TAttribute<EMessageStyle> MessageStyle;
 };
+
+#undef UE_API

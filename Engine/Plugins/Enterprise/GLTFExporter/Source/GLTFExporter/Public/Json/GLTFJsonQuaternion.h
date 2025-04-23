@@ -6,9 +6,11 @@
 #include "Json/GLTFJsonArray.h"
 #include "Json/GLTFJsonWriter.h"
 
-struct GLTFEXPORTER_API FGLTFJsonQuaternion : TGLTFQuaternion<float>, IGLTFJsonArray
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonQuaternion : TGLTFQuaternion<float>, IGLTFJsonArray
 {
-	static const TGLTFQuaternion Identity;
+	static UE_API const TGLTFQuaternion Identity;
 
 	FGLTFJsonQuaternion(const TGLTFQuaternion& Other)
 		: TGLTFQuaternion(Other)
@@ -53,3 +55,5 @@ struct GLTFEXPORTER_API FGLTFJsonQuaternion : TGLTFQuaternion<float>, IGLTFJsonA
 			|| (FMath::Abs(X + Other.X) <= Tolerance && FMath::Abs(Y + Other.Y) <= Tolerance && FMath::Abs(Z + Other.Z) <= Tolerance && FMath::Abs(W + Other.W) <= Tolerance);
 	}
 };
+
+#undef UE_API

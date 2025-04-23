@@ -9,8 +9,8 @@
 #include "IOptimusDeformerGeometryReadbackProvider.generated.h"
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusDeformerGeometryReadbackProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusDeformerGeometryReadbackProvider :
 	public UInterface
 {
 	GENERATED_BODY()

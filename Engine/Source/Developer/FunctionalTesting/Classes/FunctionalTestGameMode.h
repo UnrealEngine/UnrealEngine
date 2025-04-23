@@ -7,8 +7,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "FunctionalTestGameMode.generated.h"
 
-UCLASS(Blueprintable)
-class FUNCTIONALTESTING_API AFunctionalTestGameMode : public AGameModeBase
+UCLASS(MinimalAPI, Blueprintable)
+class AFunctionalTestGameMode : public AGameModeBase
 {
 	GENERATED_UCLASS_BODY()
 

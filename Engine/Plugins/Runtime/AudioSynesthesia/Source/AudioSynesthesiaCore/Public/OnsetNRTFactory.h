@@ -6,6 +6,8 @@
 #include "OnsetAnalyzer.h"
 #include "PeakPicker.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio { template <typename InSampleType> class TSlidingBuffer; }
 
 namespace Audio
@@ -14,7 +16,7 @@ namespace Audio
 	 *
 	 *  Settings for the Constant Q Non-Real-Time Factory.
 	 */
-	class AUDIOSYNESTHESIACORE_API FOnsetNRTSettings : public IAnalyzerNRTSettings
+	class FOnsetNRTSettings : public IAnalyzerNRTSettings
 	{
 	public:
 
@@ -39,7 +41,7 @@ namespace Audio
 	 * 
 	 *  Contains data relating to one onset.
 	 */
-	struct AUDIOSYNESTHESIACORE_API FOnset
+	struct FOnset
 	{
 		/** Audio channel which produced the data. */
 		int32 Channel;
@@ -69,44 +71,44 @@ namespace Audio
 	 *
 	 *  FOnsetNRTResult is a container for the output of the FOnsetNRTWorker.
 	 */
-	class AUDIOSYNESTHESIACORE_API FOnsetNRTResult : public IAnalyzerNRTResult
+	class FOnsetNRTResult : public IAnalyzerNRTResult
 	{
 	public:
 
-		FOnsetNRTResult();
+		UE_API FOnsetNRTResult();
 
 		/** Serialize or unserialize object */
-		virtual void Serialize(FArchive& Archive) override;
+		UE_API virtual void Serialize(FArchive& Archive) override;
 
 		/** Add a single frame of CQT data */
-		void AddOnset(int32 InChannelIndex, float InTimestamp, float InStrength);
+		UE_API void AddOnset(int32 InChannelIndex, float InTimestamp, float InStrength);
 
 		/** Adds an empty channel. Useful if a channel exists without any onsets. */
-		void AddChannel(int32 InChannelIndex);
+		UE_API void AddChannel(int32 InChannelIndex);
 
 		/** Returns true if this result contains the channel index. */
-		bool ContainsChannel(int32 InChannelIndex) const;
+		UE_API bool ContainsChannel(int32 InChannelIndex) const;
 
 		/** Retrieve the array of frames for a single channel of audio. */
-		const TArray<FOnset>& GetOnsetsForChannel(int32 InChannelIndex) const;
+		UE_API const TArray<FOnset>& GetOnsetsForChannel(int32 InChannelIndex) const;
 
 		/** Retrieve the interval of the maximum and minimum strengths of all onsets in channel. */
-		FFloatInterval GetChannelOnsetInterval(int32 InChannelIdx) const;
+		UE_API FFloatInterval GetChannelOnsetInterval(int32 InChannelIdx) const;
 
 		/** Retrieve the channels available in the result. */
-		void GetChannels(TArray<int32>& OutChannels) const;
+		UE_API void GetChannels(TArray<int32>& OutChannels) const;
 
 		/** Returns the duration of the analyzed audio in seconds */
-		virtual float GetDurationInSeconds() const override;
+		UE_API virtual float GetDurationInSeconds() const override;
 
 		/** Sets the duration of the analyzed audio in seconds */
-		void SetDurationInSeconds(float InDuration); 
+		UE_API void SetDurationInSeconds(float InDuration); 
 
 	 	/** Returns true if FOnset arrays are sorted in chronologically ascending order via their timestamp.  */
-		bool IsSortedChronologically() const;
+		UE_API bool IsSortedChronologically() const;
 
 		/** Sorts FOnset arrays in chronologically ascnding order via their timestamp.  */
-		void SortChronologically();
+		UE_API void SortChronologically();
 
 	private:
 
@@ -123,7 +125,7 @@ namespace Audio
 	 *
 	 *  FOnsetNRTWorker computes a FOnsetNRTResult from audio samples.
 	 */
-	class AUDIOSYNESTHESIACORE_API FOnsetNRTWorker : public IAnalyzerNRTWorker
+	class FOnsetNRTWorker : public IAnalyzerNRTWorker
 	{
 	public:
 
@@ -132,7 +134,7 @@ namespace Audio
 		 * InParams are the parameters which describe characteristics of the input audio.
 		 * InAnalyzerSettings are the settings which control various aspects of the algorithm.
 		 */
-		FOnsetNRTWorker(const FAnalyzerNRTParameters& InParams, const FOnsetNRTSettings& InAnalyzerSettings);
+		UE_API FOnsetNRTWorker(const FAnalyzerNRTParameters& InParams, const FOnsetNRTSettings& InAnalyzerSettings);
 
 		/**
 		 *  Analyze audio and put results into results pointer.
@@ -140,14 +142,14 @@ namespace Audio
 		 *  InAudio is an array view of audio.
 		 *  OutResult is a pointer to a valid FOnsetNRTResult
 		 */
-		virtual void Analyze(TArrayView<const float> InAudio, IAnalyzerNRTResult* OutResult) override;
+		UE_API virtual void Analyze(TArrayView<const float> InAudio, IAnalyzerNRTResult* OutResult) override;
 
 		/** 
 		 *  Call when analysis of audio asset is complete. 
 		 *
 		 *  OutResult must be a pointer to a valid FOnsetNRTResult. 
 		 */
-		virtual void Finalize(IAnalyzerNRTResult* OutResult) override;
+		UE_API virtual void Finalize(IAnalyzerNRTResult* OutResult) override;
 
 	private:
 
@@ -185,23 +187,25 @@ namespace Audio
 	 *  
 	 *  Factory for creating FOnsetNRT workers and results
 	 */
-	class AUDIOSYNESTHESIACORE_API FOnsetNRTFactory : public IAnalyzerNRTFactory
+	class FOnsetNRTFactory : public IAnalyzerNRTFactory
 	{
 	public:
 
 		/** Name of this analyzer type. */
-		virtual FName GetName() const override;
+		UE_API virtual FName GetName() const override;
 
 		/** Human readable name of this analyzer. */
-		virtual FString GetTitle() const override;
+		UE_API virtual FString GetTitle() const override;
 
 		/** Create a new FOnsetNRTResult. */
-		virtual TUniquePtr<IAnalyzerNRTResult> NewResult() const override;
+		UE_API virtual TUniquePtr<IAnalyzerNRTResult> NewResult() const override;
 
 		/** Create a new FOnsetNRTWorker 
 		 *
 		 *  InSettings must be a pointer to FOnsetNRTSetting
 		 */
-		virtual TUniquePtr<IAnalyzerNRTWorker> NewWorker(const FAnalyzerNRTParameters& InParams, const IAnalyzerNRTSettings* InSettings) const override;
+		UE_API virtual TUniquePtr<IAnalyzerNRTWorker> NewWorker(const FAnalyzerNRTParameters& InParams, const IAnalyzerNRTSettings* InSettings) const override;
 	};
 }
+
+#undef UE_API

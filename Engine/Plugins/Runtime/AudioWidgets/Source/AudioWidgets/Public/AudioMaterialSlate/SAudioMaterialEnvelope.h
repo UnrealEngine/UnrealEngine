@@ -9,11 +9,13 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 /**
  * A simple slate that renders envelope curve in a single material and modifies the material on value change.
  *
  */
-class AUDIOWIDGETS_API SAudioMaterialEnvelope : public SLeafWidget
+class SAudioMaterialEnvelope : public SLeafWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioMaterialEnvelope)
@@ -33,14 +35,14 @@ public:
 	/**
 	* Construct the widget.
 	*/
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	// SWidget overrides
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 
 	/** Apply new material to be used to render the Slate.*/
-	UMaterialInstanceDynamic* ApplyNewMaterial();
+	UE_API UMaterialInstanceDynamic* ApplyNewMaterial();
 
 private:
 
@@ -57,3 +59,5 @@ private:
 	const FAudioMaterialEnvelopeSettings* EnvelopeSettings = nullptr;
 
 };
+
+#undef UE_API

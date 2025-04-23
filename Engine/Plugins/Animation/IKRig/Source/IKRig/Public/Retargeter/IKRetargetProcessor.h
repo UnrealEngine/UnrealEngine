@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -11,6 +11,8 @@
 #include "Rig/IKRigProcessor.h"
 
 #include "IKRetargetProcessor.generated.h"
+
+#define UE_API IKRIG_API
 
 struct FIKRetargetOpBase;
 enum class ERetargetTranslationMode : uint8;
@@ -36,7 +38,7 @@ struct FIKRetargetDebugDrawState;
  * A retarget skeleton is created for both the source and target skeleton.
  * The target skeleton uses a specialized skeleton subclass for managing a bone mask of retargeted bones
  */
-struct IKRIG_API FRetargetSkeleton
+struct FRetargetSkeleton
 {
 	TArray<FName> BoneNames;				// list of all bone names in ref skeleton order
 	TArray<int32> ParentIndices;			// per-bone indices of parent bones (the hierarchy)
@@ -49,61 +51,61 @@ struct IKRIG_API FRetargetSkeleton
 	
 	const USkeletalMesh* SkeletalMesh;		// the skeletal mesh this was initialized with
 
-	void Initialize(
+	UE_API void Initialize(
 		const USkeletalMesh* InSkeletalMesh,
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* RetargetPose,
 		const FName RetargetRootBone,
 		const double ScaleFactor);
 	
-	void Reset();
+	UE_API void Reset();
 
-	void GenerateRetargetPose(
+	UE_API void GenerateRetargetPose(
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* InRetargetPose,
 		const FName PelvisBoneName,
 		const double ScaleFactor);
 
-	int32 FindBoneIndexByName(const FName InName) const;
+	UE_API int32 FindBoneIndexByName(const FName InName) const;
 
-	int32 GetParentIndex(const int32 BoneIndex) const;
+	UE_API int32 GetParentIndex(const int32 BoneIndex) const;
 
-	void UpdateGlobalTransformsBelowBone(
+	UE_API void UpdateGlobalTransformsBelowBone(
 		const int32 StartBoneIndex,
 		const TArray<FTransform>& InLocalPose,
 		TArray<FTransform>& OutGlobalPose) const;
 
-	void SetGlobalTransformAndUpdateChildren(
+	UE_API void SetGlobalTransformAndUpdateChildren(
 		const int32 InBoneToSetIndex,
 		const FTransform& NewTransform,
 		TArray<FTransform>& InOutGlobalPose) const;
 
-	void UpdateLocalTransformsBelowBone(
+	UE_API void UpdateLocalTransformsBelowBone(
 		const int32 StartBoneIndex,
 		TArray<FTransform>& OutLocalPose,
 		const TArray<FTransform>& InGlobalPose) const;
 	
-	void UpdateGlobalTransformOfSingleBone(
+	UE_API void UpdateGlobalTransformOfSingleBone(
 		const int32 BoneIndex,
 		const TArray<FTransform>& InLocalPose,
 		TArray<FTransform>& OutGlobalPose) const;
 	
-	void UpdateLocalTransformOfSingleBone(
+	UE_API void UpdateLocalTransformOfSingleBone(
 		const int32 BoneIndex,
 		TArray<FTransform>& OutLocalPose,
 		const TArray<FTransform>& InGlobalPose) const;
 
-	FTransform GetGlobalRetargetPoseOfSingleBone(
+	UE_API FTransform GetGlobalRetargetPoseOfSingleBone(
 		const int32 BoneIndex,
 		const TArray<FTransform>& InGlobalPose) const;
 
-	int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
+	UE_API int32 GetCachedEndOfBranchIndex(const int32 InBoneIndex) const;
 
-	void GetChildrenIndices(const int32 BoneIndex, TArray<int32>& OutChildren) const;
+	UE_API void GetChildrenIndices(const int32 BoneIndex, TArray<int32>& OutChildren) const;
 
-	void GetChildrenIndicesRecursive(const int32 BoneIndex, TArray<int32>& OutChildren) const;
+	UE_API void GetChildrenIndicesRecursive(const int32 BoneIndex, TArray<int32>& OutChildren) const;
 	
-	bool IsParentOf(const int32 PotentialParentIndex, const int32 ChildBoneIndex) const;
+	UE_API bool IsParentOf(const int32 PotentialParentIndex, const int32 ChildBoneIndex) const;
 
 private:
 	
@@ -157,43 +159,43 @@ private:
  * 
  * The intention with this data structure is to provide read-only chain data for ops to work with as they need.
  */
-struct IKRIG_API FResolvedBoneChain
+struct FResolvedBoneChain
 {
-	FResolvedBoneChain(
+	UE_API FResolvedBoneChain(
 		const FBoneChain& InBoneChain,
 		const FRetargetSkeleton& InSkeleton,
 		FIKRigLogger& InLog);
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
-	void UpdatePoseFromSkeleton(const FRetargetSkeleton& InSkeleton);
+	UE_API void UpdatePoseFromSkeleton(const FRetargetSkeleton& InSkeleton);
 	
-	void GetWarnings( const FRetargetSkeleton& Skeleton, FIKRigLogger& Log) const;
+	UE_API void GetWarnings( const FRetargetSkeleton& Skeleton, FIKRigLogger& Log) const;
 
-	FTransform GetTransformAtChainParam(
+	UE_API FTransform GetTransformAtChainParam(
 		const TArray<FTransform>& Transforms,
 		const double& Param) const;
 	
-	double GetStretchAtParam(
+	UE_API double GetStretchAtParam(
 		const TArray<FTransform>& InitialTransforms,
 		const TArray<FTransform>& CurrentTransforms,
 		const double& Param) const;
 	
-	static double GetChainLength(const TArray<FTransform>& Transforms);
+	static UE_API double GetChainLength(const TArray<FTransform>& Transforms);
 
-	static void FillTransformsWithLocalSpaceOfChain(
+	static UE_API void FillTransformsWithLocalSpaceOfChain(
 		const FRetargetSkeleton& Skeleton,
 		const TArray<FTransform>& InGlobalPose,
 		const TArray<int32>& BoneIndices,
 		TArray<FTransform>& OutLocalTransforms);
 
-	static void FillTransformsWithGlobalRefPoseOfChain(
+	static UE_API void FillTransformsWithGlobalRefPoseOfChain(
 		const FRetargetSkeleton& Skeleton,
 		const TArray<FTransform>& InGlobalPose,
 		const TArray<int32>& BoneIndices,
 		TArray<FTransform>& OutGlobalTransforms);
 
-	TArray<FTransform> GetChainTransformsFromPose(const TArray<FTransform>& InPose) const;
+	UE_API TArray<FTransform> GetChainTransformsFromPose(const TArray<FTransform>& InPose) const;
 
 	FName ChainName;
 	FName StartBone;
@@ -222,10 +224,10 @@ private:
 
 /** a container for ALL the fully resolved bone chains on both
  * the source and target skeletons, as well as the mapping between them */
-struct IKRIG_API FRetargeterBoneChains
+struct FRetargeterBoneChains
 {
 	/** Load all chains from the IK Rigs and resolved them on the current skeletal meshes*/
-	bool Initialize(
+	UE_API bool Initialize(
 		const UIKRetargeter* InRetargetAsset,
 		const TArray<const UIKRigDefinition*>& InTargetIKRigs,
 		const FRetargetSkeleton& InSourceSkeleton,
@@ -234,30 +236,30 @@ struct IKRIG_API FRetargeterBoneChains
 	
 	/** Get read only access to the resolved bone chains on either the source or the target
 	 * If asking for a target chain, must supply the IK Rig it belongs to */
-	const TArray<FResolvedBoneChain>* GetResolvedBoneChains(
+	UE_API const TArray<FResolvedBoneChain>* GetResolvedBoneChains(
 		ERetargetSourceOrTarget SourceOrTarget,
 		const UIKRigDefinition* TargetIKRig = nullptr) const;
 
 	/** Get read only access to all resolved bone chains, for all IK Rigs used on the target */
-	const TMap<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& GetAllResolvedTargetBoneChains() const;
+	UE_API const TMap<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& GetAllResolvedTargetBoneChains() const;
 
 	/** Get a fully resolved bone chain by name
 	 * If asking for a target chain, must supply the IK Rig it belongs to. */
-	const FResolvedBoneChain* GetResolvedBoneChainByName(
+	UE_API const FResolvedBoneChain* GetResolvedBoneChainByName(
 		const FName InChainName,
 		const ERetargetSourceOrTarget SourceOrTarget,
 		const UIKRigDefinition* TargetIKRig = nullptr) const;
 
 	/** Update all transforms stored in the chains. This is needed whenever the retarget pose is modified */
-	void UpdatePoseFromSkeleton(
+	UE_API void UpdatePoseFromSkeleton(
 		const FRetargetSkeleton& InSkeleton,
 		const ERetargetSourceOrTarget SourceOrTarget);
 
 	/** Get a list of all chains that contain the bone with the given index */
-	TSet<FName> GetChainsThatContainBone(int32 InBoneIndex, ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API TSet<FName> GetChainsThatContainBone(int32 InBoneIndex, ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Reset everything (between initializations) */
-	void Reset();
+	UE_API void Reset();
 
 private:
 	
@@ -323,7 +325,7 @@ private:
  * 3. Call RunRetargeter and pass in a source pose as an array of global-space transforms
  * 3. RunRetargeter() returns an array of global space transforms for the target skeleton.
  */
-struct IKRIG_API FIKRetargetProcessor
+struct FIKRetargetProcessor
 {
 
 public:
@@ -337,7 +339,7 @@ public:
 	* @param bSuppressWarnings - if true, will not output warnings during initialization
 	* @warning - Initialization does a lot of validation and can fail for many reasons. Check bIsLoadedAndValid afterwards.
 	*/
-	void Initialize(
+	UE_API void Initialize(
 		const USkeletalMesh *SourceSkeleton,
 		const USkeletalMesh *TargetSkeleton,
 		const UIKRetargeter* InRetargeterAsset,
@@ -350,7 +352,7 @@ public:
 	 * This is because we don't copy the source pose and we don't control when it's updated.
 	 * By explicitly scaling outside of RunRetargeter(), outside systems can scale it whenever they update it.
 	 * @param InOutSourceGlobalPose: an array of global space transforms for each bone in the source input pose */ 
-	void ScaleSourcePose(TArray<FTransform>& InOutSourceGlobalPose) const;
+	UE_API void ScaleSourcePose(TArray<FTransform>& InOutSourceGlobalPose) const;
 
 	/**
 	* Run the retarget to generate a new pose.
@@ -359,34 +361,34 @@ public:
 	* @param InDeltaTime -  time since last tick in seconds (passed to ops)
 	* @return The retargeted Component/Global space pose for the target skeleton
 	*/
-	TArray<FTransform>& RunRetargeter(
+	UE_API TArray<FTransform>& RunRetargeter(
 		TArray<FTransform>& InSourceGlobalPose,
 		const FRetargetProfile& InProfile,
 		const float InDeltaTime);
 
 	/** Get whether this processor is ready to call RunRetargeter() and generate new poses. */
-	bool IsInitialized() const;
+	UE_API bool IsInitialized() const;
 
 	/** Set that this processor needs to be reinitialized. */
-	void SetNeedsInitialized();
+	UE_API void SetNeedsInitialized();
 
 	/** Get whether this processor was initialized with these skeletal meshes and retarget asset*/
-	bool WasInitializedWithTheseAssets(
+	UE_API bool WasInitializedWithTheseAssets(
 		const USkeletalMesh* InSourceMesh,
 		const USkeletalMesh* InTargetMesh,
 		const UIKRetargeter* InRetargetAsset) const;
 
 	/** Does a partial reinitialization (at runtime) whenever the retarget pose is swapped to a different or if the
 	 * pose has been modified. Does nothing if the pose has not changed. */
-	void UpdateRetargetPoseAtRuntime(const FName NewRetargetPoseName, ERetargetSourceOrTarget SourceOrTarget);
+	UE_API void UpdateRetargetPoseAtRuntime(const FName NewRetargetPoseName, ERetargetSourceOrTarget SourceOrTarget);
 
 	/** Get read-only access to either source or target skeleton. */
-	const FRetargetSkeleton& GetSkeleton(ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API const FRetargetSkeleton& GetSkeleton(ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Get read/write access to the target skeleton.
 	 * NOTE: this skeleton contains the output pose of the target skeleton */
-	FTargetSkeleton& GetTargetSkeleton();
-	const FTargetSkeleton& GetTargetSkeleton() const;
+	UE_API FTargetSkeleton& GetTargetSkeleton();
+	UE_API const FTargetSkeleton& GetTargetSkeleton() const;
 
 	/** Get read-only access to all the fully resolved bone chains for both source and target skeletons */
 	const FRetargeterBoneChains& GetBoneChains() const { return AllBoneChains; };
@@ -401,10 +403,10 @@ public:
 	const TArray<FInstancedStruct>& GetRetargetOps() const {return OpStack; };
 
 	/** Get list of ops of a given type */
-	TArray<const FIKRetargetOpBase*> GetRetargetOpsByType(const UScriptStruct* OpType) const;
+	UE_API TArray<const FIKRetargetOpBase*> GetRetargetOpsByType(const UScriptStruct* OpType) const;
 
 	/** Get an op with the given name */
-	const FIKRetargetOpBase* GetRetargetOpByName(const FName InOpName) const;
+	UE_API const FIKRetargetOpBase* GetRetargetOpByName(const FName InOpName) const;
 
 	/** Get the first op in the stack of the given type */
 	template <typename T>
@@ -444,24 +446,24 @@ public:
 	const UIKRetargeter* GetRetargetAsset() const { return RetargeterAsset; };
 	
 	/** Calls OnPlaybackReset() for all ops in the stack */
-	void OnPlaybackReset();
+	UE_API void OnPlaybackReset();
 
 	/** Calls AnimGraphPreUpdateMainThread() for all ops in the stack */
-	void OnAnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent);
+	UE_API void OnAnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent);
 
 	/** Calls AnimGraphEvaluateAnyThread() for all ops in the stack */
-	void OnAnimGraphEvaluateAnyThread(FPoseContext& Output);
+	UE_API void OnAnimGraphEvaluateAnyThread(FPoseContext& Output);
 
 	/** Get name of the root bone of the given skeleton. */
-	FName GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API FName GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Determine if we should be directly copying in the source pose into the target
 	 * @param OutCopyBasePoseRoot: will contain the name of the bone to copy from if one was specified, otherwise Name_None
 	 * @return true if a CopyBasePoseOp is present and set to enable copying*/
-	bool ShouldCopyBasePose(FName& OutCopyBasePoseRoot) const;
+	UE_API bool ShouldCopyBasePose(FName& OutCopyBasePoseRoot) const;
 
 	/** Get the scale factor for the source pose (comes from presence of SourceScaleOp)*/
-	double GetSourceScaleFactor() const;
+	UE_API double GetSourceScaleFactor() const;
 
 	/** The logging system */
 	FIKRigLogger Log;
@@ -473,33 +475,33 @@ private:
 	FOnRetargeterInitialized RetargeterInitialized;
 public:
 	/** Returns true if the bone is part of a retarget chain or root bone, false otherwise. */
-	bool IsBoneInAMappedChain(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API bool IsBoneInAMappedChain(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Returns index of the bone with the given name in either Source or Target skeleton. */
-	int32 GetBoneIndexFromName(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API int32 GetBoneIndexFromName(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get access to all the fully resolved bone chain data */
-	const FRetargeterBoneChains& GetBoneChains();
+	UE_API const FRetargeterBoneChains& GetBoneChains();
 	/** Returns name of the chain associated with this bone. Returns NAME_None if bone is not in a chain. */
-	FName GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API FName GetChainNameForBone(const FName BoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get a transform at a given param in a chain */
-	FTransform GetGlobalRetargetPoseAtParam(const FName InChainName, const float Param, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API FTransform GetGlobalRetargetPoseAtParam(const FName InChainName, const float Param, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get a transform of a bone in the retarget pose */
-	FTransform GetRetargetPoseBoneTransform(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget, ERetargetBoneSpace BoneSpace) const;
+	UE_API FTransform GetRetargetPoseBoneTransform(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget, ERetargetBoneSpace BoneSpace) const;
 	
 	/** Get the param of the bone in it's retarget chain. Ranges from 0 to NumBonesInChain. */
-	float GetParamOfBoneInChain(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API float GetParamOfBoneInChain(const FName InBoneName, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get the bone in the chain at the given param. */
-	FName GetClosestBoneToParam(const FName InChainName, const float InParam, const ERetargetSourceOrTarget SourceOrTarget) const;
+	UE_API FName GetClosestBoneToParam(const FName InChainName, const float InParam, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get the chain mapped to this one. */
-	FName GetFirstChainMappedToChain(const FName InChainName, const ERetargetSourceOrTarget InSourceOrTarget) const;
+	UE_API FName GetFirstChainMappedToChain(const FName InChainName, const ERetargetSourceOrTarget InSourceOrTarget) const;
 	/** Attach a delegate to be notified whenever this processor is initialized. */
 	FOnRetargeterInitialized& OnRetargeterInitialized(){ return RetargeterInitialized; };
 	/** Run all debug drawing on all ops in the stack */
-	void DebugDrawAllOps(
+	UE_API void DebugDrawAllOps(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
 		const FIKRetargetDebugDrawState& EditorState) const;
 	/** Run debug drawing on the specified op */
-	void DebugDrawOpAtIndex(
+	UE_API void DebugDrawOpAtIndex(
 		const int32 InOpIndex,
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
@@ -539,22 +541,22 @@ private:
 	TArray<FInstancedStruct> OpStack;
 
 	/** Apply the settings stored in a retarget profile. Called inside RunRetargeter(). */
-	void ApplyProfileAtRuntime(const FRetargetProfile& Profile);
+	UE_API void ApplyProfileAtRuntime(const FRetargetProfile& Profile);
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
-	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
+	UE_API void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
 
 	/** Setup the goal container for IK Rigs to use */
-	void ResetIKRigGoalContainer();
+	UE_API void ResetIKRigGoalContainer();
 
 	/** Initialize the retarget op stack */
-	bool InitializeOpStack(const TArray<FInstancedStruct>& OpsFromAsset, const FRetargetProfile& InRetargetProfile);
+	UE_API bool InitializeOpStack(const TArray<FInstancedStruct>& OpsFromAsset, const FRetargetProfile& InRetargetProfile);
 
 	/** Collect retargeted bones and call PostInitialize on each Op */
-	void PostInitializeOpStack();
+	UE_API void PostInitializeOpStack();
 
 	/** Run all post process operations on the retargeted result. */
-	void RunRetargetOps(
+	UE_API void RunRetargetOps(
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose);
@@ -685,3 +687,5 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 //
 // END DEPRECATED UOBJECT-BASED PROCESSOR
 //
+
+#undef UE_API

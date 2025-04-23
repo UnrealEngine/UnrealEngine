@@ -5,8 +5,8 @@
 #include "UObject/Interface.h"
 #include "IOptimusShaderTextProvider.generated.h"
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusShaderTextProvider : public UInterface
+UINTERFACE(MinimalAPI)
+class UOptimusShaderTextProvider : public UInterface
 {
 	GENERATED_BODY()
 };
@@ -14,7 +14,7 @@ class OPTIMUSCORE_API UOptimusShaderTextProvider : public UInterface
 /**
 * Interface for shader text edit widgets including the gathering of compilation diagnostics for display.
 */
-class OPTIMUSCORE_API IOptimusShaderTextProvider
+class IOptimusShaderTextProvider
 {
 	GENERATED_BODY()
 

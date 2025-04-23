@@ -4,6 +4,8 @@
 
 #include "DSP/AudioFFT.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio { class IFFTAlgorithm; }
 
 namespace Audio
@@ -35,7 +37,7 @@ namespace Audio
     AUDIOSYNESTHESIACORE_API float GetEqualLoudnessNoneWeigthForFrequency(const float Freq);
 
 	/** Settings for FLoudnessAnalyzer */
-    struct AUDIOSYNESTHESIACORE_API FLoudnessAnalyzerSettings
+    struct FLoudnessAnalyzerSettings
     {
 		/** Size of FFT describe in number of samples */
         int32 FFTSize;
@@ -68,33 +70,33 @@ namespace Audio
 	 * This analyzer only handles mono audio. See FMultichannelLoudnessAnalyzer for multichannel
 	 * support.
 	 */
-    class AUDIOSYNESTHESIACORE_API FLoudnessAnalyzer
+    class FLoudnessAnalyzer
     {
         public:
 			/** Construct analyzer */
-            FLoudnessAnalyzer(float InSampleRate, const FLoudnessAnalyzerSettings& InSettings);
+            UE_API FLoudnessAnalyzer(float InSampleRate, const FLoudnessAnalyzerSettings& InSettings);
 
 			/**
 			 * Calculate the perceptual energy for the input samples.  The number of 
 			 * input samples must be equal to the FFTSize supplied in FLoudnessAnalyzerSettings.
 			 */
-            float CalculatePerceptualEnergy(TArrayView<const float> InSampleView);
+            UE_API float CalculatePerceptualEnergy(TArrayView<const float> InSampleView);
 
 			/**
 			 * Calculate the loudness for the input samples.  The number of  input samples must 
 			 * be equal to the FFTSize supplied in FLoudnessAnalyzerSettings.
 			 */
-            float CalculateLoudness(TArrayView<const float> InSampleView);
+            UE_API float CalculateLoudness(TArrayView<const float> InSampleView);
 
 			/**
 			 * Convert from perceptual energy to loudness [Loudness = 10 * log_10(Energy)]
 			 */
-			static float ConvertPerceptualEnergyToLoudness(float InPerceptualEnergy);
+			static UE_API float ConvertPerceptualEnergyToLoudness(float InPerceptualEnergy);
 
 			/**
 			 * Return const reference to settings used inside this analyzer.
 			 */
-            const FLoudnessAnalyzerSettings& GetSettings() const;
+            UE_API const FLoudnessAnalyzerSettings& GetSettings() const;
         private:
 
             FLoudnessAnalyzerSettings Settings;
@@ -126,11 +128,11 @@ namespace Audio
 	 * at a time. This module can handle one or more channels at a time. It expects 
 	 * interleaved audio samples.
 	 */
-    class AUDIOSYNESTHESIACORE_API FMultichannelLoudnessAnalyzer 
+    class FMultichannelLoudnessAnalyzer 
     {
         public:
 			/** Construct analyzer. */
-            FMultichannelLoudnessAnalyzer(float InSampleRate, const FLoudnessAnalyzerSettings& InSettings);
+            UE_API FMultichannelLoudnessAnalyzer(float InSampleRate, const FLoudnessAnalyzerSettings& InSettings);
 
 			/** 
 			 * Calculate perceptual energy. 
@@ -144,7 +146,7 @@ namespace Audio
 			 *
 			 * The overall perceptual energy is returned.
 			 */
-            float CalculatePerceptualEnergy(TArrayView<const float> InSampleView, const int32 InNumChannels, TArray<float>& OutChannelEnergies); 
+            UE_API float CalculatePerceptualEnergy(TArrayView<const float> InSampleView, const int32 InNumChannels, TArray<float>& OutChannelEnergies); 
 
 			/** 
 			 * Calculate loudness
@@ -158,12 +160,12 @@ namespace Audio
 			 *
 			 * The overall loudness is returned.
 			 */
-            float CalculateLoudness(TArrayView<const float> InSampleView, const int32 InNumChannels, TArray<float>& OutChannelLoudness);
+            UE_API float CalculateLoudness(TArrayView<const float> InSampleView, const int32 InNumChannels, TArray<float>& OutChannelLoudness);
 
 			/**
 			 * Return const reference to settings used inside this analyzer.
 			 */
-            const FLoudnessAnalyzerSettings& GetSettings() const;
+            UE_API const FLoudnessAnalyzerSettings& GetSettings() const;
 
         private:
 
@@ -173,3 +175,4 @@ namespace Audio
     };
 }
 
+#undef UE_API

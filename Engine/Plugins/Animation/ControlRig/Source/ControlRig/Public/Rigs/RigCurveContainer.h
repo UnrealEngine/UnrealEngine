@@ -8,6 +8,8 @@
 #include "RigHierarchyPose.h"
 #include "RigCurveContainer.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 class USkeleton;
 struct FRigHierarchyContainer;
@@ -34,20 +36,20 @@ struct FRigCurve : public FRigElement
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigCurveContainer
+struct FRigCurveContainer
 {
 	GENERATED_BODY()
 
 public:
 
-	FRigCurveContainer();
+	UE_API FRigCurveContainer();
 
 	TArray<FRigCurve>::RangedForIteratorType      begin()       { return Curves.begin(); }
 	TArray<FRigCurve>::RangedForConstIteratorType begin() const { return Curves.begin(); }
 	TArray<FRigCurve>::RangedForIteratorType      end()         { return Curves.end();   }
 	TArray<FRigCurve>::RangedForConstIteratorType end() const   { return Curves.end();   }
 
-	FRigCurve& Add(const FName& InNewName, float InValue);
+	UE_API FRigCurve& Add(const FName& InNewName, float InValue);
 
 	// Pretty weird that this type is copy/move assignable (needed for USTRUCTs) but not copy/move constructible
 	FRigCurveContainer(FRigCurveContainer&& InOther) = delete;
@@ -64,3 +66,4 @@ private:
 	friend class UControlRigHierarchyModifier;
 };
 
+#undef UE_API

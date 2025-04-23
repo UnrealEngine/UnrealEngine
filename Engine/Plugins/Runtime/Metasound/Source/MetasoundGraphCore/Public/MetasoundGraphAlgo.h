@@ -8,6 +8,8 @@
 #include "Misc/CoreMiscDefines.h"
 #include "Templates/PimplPtr.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	// Forward declare 
@@ -34,7 +36,7 @@ namespace Metasound
 
 	using FStronglyConnectedComponent UE_DEPRECATED(5.3, "Use the equivalent type declared in `namespace DirectedGrpahAlgo {...}`") = DirectedGraphAlgo::FStronglyConnectedComponent;
 
-	struct METASOUNDGRAPHCORE_API FDirectedGraphAlgo
+	struct FDirectedGraphAlgo
 	{
 		/** The FDirectedGraphAlgoAdapter caches internal representations of the
 		 * passed in IGraph. Using this can reduce redundant calcuations when 
@@ -42,7 +44,7 @@ namespace Metasound
 		 *
 		 * This function creates the adapter. 
 		 */
-		static TPimplPtr<FDirectedGraphAlgoAdapter> CreateDirectedGraphAlgoAdapter(const IGraph& InGraph);
+		static UE_API TPimplPtr<FDirectedGraphAlgoAdapter> CreateDirectedGraphAlgoAdapter(const IGraph& InGraph);
 
 		/** Sort the nodes of a directed acyclic graph using a depth-first 
 		 * topological sorting algorithm.
@@ -53,7 +55,7 @@ namespace Metasound
 		 *
 		 * @return True if sorting was successful, false otherwise. 
 		 */
-		static bool DepthFirstTopologicalSort(const IGraph& InGraph, TArray<const INode*>& OutNodeOrder);
+		static UE_API bool DepthFirstTopologicalSort(const IGraph& InGraph, TArray<const INode*>& OutNodeOrder);
 
 		/** Sort the nodes of a directed acyclic graph using a depth-first 
 		 * topological sorting algorithm.
@@ -64,7 +66,7 @@ namespace Metasound
 		 *
 		 * @return True if sorting was successful, false otherwise. 
 		 */
-		static bool DepthFirstTopologicalSort(const FDirectedGraphAlgoAdapter& InAdapter, TArray<const INode*>& OutNodeOrder);
+		static UE_API bool DepthFirstTopologicalSort(const FDirectedGraphAlgoAdapter& InAdapter, TArray<const INode*>& OutNodeOrder);
 
 		/** Sort the nodes of a directed acyclic graph using Kahn's topological
 		 * sorting algorithm.
@@ -75,7 +77,7 @@ namespace Metasound
 		 *
 		 * @return True if sorting was successful, false otherwise. 
 		 */
-		static bool KahnTopologicalSort(const IGraph& InGraph, TArray<const INode*>& OutNodeOrder);
+		static UE_API bool KahnTopologicalSort(const IGraph& InGraph, TArray<const INode*>& OutNodeOrder);
 
 		/** Sort the nodes of a directed acyclic graph using Kahn's topological
 		 * sorting algorithm.
@@ -86,7 +88,7 @@ namespace Metasound
 		 *
 		 * @return True if sorting was successful, false otherwise. 
 		 */
-		static bool KahnTopologicalSort(const FDirectedGraphAlgoAdapter& InAdapter, TArray<const INode*>& OutNodeOrder);
+		static UE_API bool KahnTopologicalSort(const FDirectedGraphAlgoAdapter& InAdapter, TArray<const INode*>& OutNodeOrder);
 
 		/** Find strongly connected components given a Metasound IGraph.
 		 *
@@ -101,7 +103,7 @@ namespace Metasound
 		 * @return True if one or more strongly connected components are added
 		 *         to OutComponents. False otherwise. 
 		 */
-		static bool TarjanStronglyConnectedComponents(const IGraph& InGraph, TArray<DirectedGraphAlgo::FStronglyConnectedComponent>& OutComponents, bool bExcludeSingleVertex = true);
+		static UE_API bool TarjanStronglyConnectedComponents(const IGraph& InGraph, TArray<DirectedGraphAlgo::FStronglyConnectedComponent>& OutComponents, bool bExcludeSingleVertex = true);
 
 		/** Find strongly connected components given a Metasound IGraph.
 		 *
@@ -116,7 +118,7 @@ namespace Metasound
 		 * @return True if one or more strongly connected components are added
 		 *         to OutComponents. False otherwise. 
 		 */
-		static bool TarjanStronglyConnectedComponents(const FDirectedGraphAlgoAdapter& InAdapter, TArray<DirectedGraphAlgo::FStronglyConnectedComponent>& OutComponents, bool bExcludeSingleVertex = true);
+		static UE_API bool TarjanStronglyConnectedComponents(const FDirectedGraphAlgoAdapter& InAdapter, TArray<DirectedGraphAlgo::FStronglyConnectedComponent>& OutComponents, bool bExcludeSingleVertex = true);
 
 		/** Finds all nodes which can be reached by traversing the graph beginning
 		 * from FInputDataDestination nodes. 
@@ -124,7 +126,7 @@ namespace Metasound
 		 * @param InGraph  - The graph to be traversed.
 		 * @param OutNodes - The nodes which were reached during traversal.
 		 */
-		static void FindReachableNodesFromInput(const IGraph& InGraph, TSet<const INode*>& OutNodes);
+		static UE_API void FindReachableNodesFromInput(const IGraph& InGraph, TSet<const INode*>& OutNodes);
 
 		/** Finds all nodes which can be reached by traversing the graph beginning
 		 * from FInputDataDestination nodes. 
@@ -132,7 +134,7 @@ namespace Metasound
 		 * @param InAdapter - The adapter to be traversed.
 		 * @param OutNodes  - The nodes which were reached during traversal.
 		 */
-		static void FindReachableNodesFromInput(const FDirectedGraphAlgoAdapter& InAdapter, TSet<const INode*>& OutNodes);
+		static UE_API void FindReachableNodesFromInput(const FDirectedGraphAlgoAdapter& InAdapter, TSet<const INode*>& OutNodes);
 
 		/** Finds all nodes which can be reached by traversing the transpose graph 
 		 * beginning from FOutputDataSource nodes. 
@@ -140,7 +142,7 @@ namespace Metasound
 		 * @param InGraph  - The graph to be traversed.
 		 * @param OutNodes - The nodes which were reached during traversal.
 		 */
-		static void FindReachableNodesFromOutput(const IGraph& InGraph, TSet<const INode*>& OutNodes);
+		static UE_API void FindReachableNodesFromOutput(const IGraph& InGraph, TSet<const INode*>& OutNodes);
 
 		/** Finds all nodes which can be reached by traversing the transpose graph 
 		 * beginning from FOutputDataSource nodes. 
@@ -148,7 +150,7 @@ namespace Metasound
 		 * @param InAdapter - The adapter to be traversed.
 		 * @param OutNodes  - The nodes which were reached during traversal.
 		 */
-		static void FindReachableNodesFromOutput(const FDirectedGraphAlgoAdapter& InAdapter, TSet<const INode*>& OutNodes);
+		static UE_API void FindReachableNodesFromOutput(const FDirectedGraphAlgoAdapter& InAdapter, TSet<const INode*>& OutNodes);
 
 		/** Finds all nodes which can be reached by traversing the graph 
 		 * beginning from FInputDataDestinations or by traversing the transpose
@@ -157,7 +159,7 @@ namespace Metasound
 		 * @param InGraph  - The graph to be traversed.
 		 * @param OutNodes - The nodes which were reached during traversal.
 		 */
-		static void FindReachableNodes(const IGraph& InGraph, TSet<const INode*>& OutNodes);
+		static UE_API void FindReachableNodes(const IGraph& InGraph, TSet<const INode*>& OutNodes);
 
 		/** Finds all nodes which can be reached by traversing the graph 
 		 * beginning from FInputDataDestinations or by traversing the transpose
@@ -166,7 +168,7 @@ namespace Metasound
 		 * @param InAdapter - The adapter to be traversed.
 		 * @param OutNodes  - The nodes which were reached during traversal.
 		 */
-		static void FindReachableNodes(const FDirectedGraphAlgoAdapter& InAdapter, TSet<const INode*>& OutNodes);
+		static UE_API void FindReachableNodes(const FDirectedGraphAlgoAdapter& InAdapter, TSet<const INode*>& OutNodes);
 	};
 
 	namespace DirectedGraphAlgo
@@ -304,3 +306,5 @@ namespace Metasound
 		METASOUNDGRAPHCORE_API void FindReachableNodes(const FDirectedGraphAlgoAdapter& InAdapter, TSet<const INode*>& OutNodes);
 	};
 }
+
+#undef UE_API

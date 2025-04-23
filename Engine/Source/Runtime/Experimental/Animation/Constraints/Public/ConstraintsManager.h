@@ -176,8 +176,8 @@ public:
 	CONSTRAINTS_API void Init(UWorld* InWorld);
 	CONSTRAINTS_API void Clear(UWorld* World);
 
-	CONSTRAINTS_API void RemoveStaticConstraint(UTickableConstraint* InConstraint) { Constraints.Remove(InConstraint); }
-	CONSTRAINTS_API bool IsStaticConstraint(UTickableConstraint* InConstraint) const { return Constraints.Contains(InConstraint); }
+	void RemoveStaticConstraint(UTickableConstraint* InConstraint) { Constraints.Remove(InConstraint); }
+	bool IsStaticConstraint(UTickableConstraint* InConstraint) const { return Constraints.Contains(InConstraint); }
 
 	/** Find the existing Constraints Manager. */
 	static CONSTRAINTS_API UConstraintsManager* Find(const UWorld* InWorld);

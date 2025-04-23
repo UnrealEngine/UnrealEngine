@@ -8,7 +8,9 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Input/SComboButton.h"
 
-class TOOLWIDGETS_API IActionButton
+#define UE_API TOOLWIDGETS_API
+
+class IActionButton
 {
 public:
 	virtual ~IActionButton() = default;
@@ -18,7 +20,7 @@ public:
 };
 
 /** A Button that is used to call out/highlight an option. It can also be used to open a menu. */
-class TOOLWIDGETS_API SActionButton
+class SActionButton
 	: public SCompoundWidget
 	, public IActionButton
 {
@@ -83,15 +85,15 @@ public:
 		#pragma endregion ComboButton
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	//~ Begin IActionButton
-	virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
-	virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
+	UE_API virtual void SetMenuContentWidgetToFocus(TWeakPtr<SWidget> InWidget) override;
+	UE_API virtual void SetIsMenuOpen(bool bInIsOpen, bool bInIsFocused) override;
 	//~ End IActionButton
 
 protected:
-	virtual FSlateColor GetIconColorAndOpacity() const;
+	UE_API virtual FSlateColor GetIconColorAndOpacity() const;
 
 protected:
 	TSharedPtr<SComboButton> ComboButton;
@@ -104,3 +106,5 @@ protected:
 	const FComboButtonStyle* ComboButtonStyle = nullptr;
 	const FTextBlockStyle* TextBlockStyle = nullptr;
 };
+
+#undef UE_API

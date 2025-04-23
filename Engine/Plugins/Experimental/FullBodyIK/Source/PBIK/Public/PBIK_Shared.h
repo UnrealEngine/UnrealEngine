@@ -16,7 +16,7 @@ enum class EPBIKLimitType : uint8
 };
 
 USTRUCT(BlueprintType)
-struct PBIK_API FPBIKBoneSetting
+struct FPBIKBoneSetting
 {
 	GENERATED_BODY()
 

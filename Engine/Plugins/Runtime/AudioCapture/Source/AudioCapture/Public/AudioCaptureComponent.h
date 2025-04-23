@@ -7,27 +7,29 @@
 #include "Components/SynthComponent.h"
 #include "AudioCaptureComponent.generated.h"
 
-UCLASS(ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
-class AUDIOCAPTURE_API UAudioCaptureComponent : public USynthComponent
+#define UE_API AUDIOCAPTURE_API
+
+UCLASS(MinimalAPI, ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
+class UAudioCaptureComponent : public USynthComponent
 {
 	GENERATED_BODY()
 
 protected:
 
-	UAudioCaptureComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UAudioCaptureComponent(const FObjectInitializer& ObjectInitializer);
 
 	//~ Begin USynthComponent interface
-	virtual bool Init(int32& SampleRate) override;
-	virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
-	virtual void OnBeginGenerate() override;
-	virtual void OnEndGenerate() override;
+	UE_API virtual bool Init(int32& SampleRate) override;
+	UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+	UE_API virtual void OnBeginGenerate() override;
+	UE_API virtual void OnEndGenerate() override;
 	//~ End USynthComponent interface
 
 	//~ Begin UObject interface
-	virtual void BeginDestroy();
-	virtual bool IsReadyForFinishDestroy() override;
-	virtual void FinishDestroy() override;
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void BeginDestroy();
+	UE_API virtual bool IsReadyForFinishDestroy() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	//~ End UObject interface
 
 public:
@@ -53,3 +55,5 @@ private:
 	FThreadSafeBool bIsDestroying;
 	FThreadSafeBool bIsNotReadyForForFinishDestroy;
 };
+
+#undef UE_API

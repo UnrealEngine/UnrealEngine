@@ -20,13 +20,13 @@ public:
 	virtual ~ILiveLinkSubjectRemapperWorker() = default;
 
 	/** Remap the static data of a subject. Can be used to modify bone names and bone parents. */
-	LIVELINKINTERFACE_API virtual void RemapStaticData(FLiveLinkStaticDataStruct& InOutStaticData) { }
+	virtual void RemapStaticData(FLiveLinkStaticDataStruct& InOutStaticData) { }
 
 	/** Remap the frame data of a subject. */
-	LIVELINKINTERFACE_API virtual void RemapFrameData(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) { }
+	virtual void RemapFrameData(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) { }
 
 	/** Returns if the remapper is compatible with the static data. */
-	LIVELINKINTERFACE_API virtual bool IsRemapperCompatible(const FLiveLinkStaticDataStruct& InStaticData) { return true; }
+	virtual bool IsRemapperCompatible(const FLiveLinkStaticDataStruct& InStaticData) { return true; }
 };
 
 /** Class used to remap livelink subjects without having to rely on animation blueprints. */
@@ -52,7 +52,7 @@ public:
 	/**
 	 * Called to initialize the remapper with information from the subject that owns the remapper.
 	 */
-	LIVELINKINTERFACE_API virtual void Initialize(const FLiveLinkSubjectKey& SubjectKey) {}
+	virtual void Initialize(const FLiveLinkSubjectKey& SubjectKey) {}
 
 	/** Get what role is supported by this remapper. */
 	LIVELINKINTERFACE_API virtual TSubclassOf<ULiveLinkRole> GetSupportedRole() const PURE_VIRTUAL(ULiveLinkSubjectRemapper::GetSupportedRole, return TSubclassOf<ULiveLinkRole>(););

@@ -5,14 +5,18 @@
 #include "Exporters/GLTFExporter.h"
 #include "GLTFSkeletalMeshExporter.generated.h"
 
-UCLASS()
-class GLTFEXPORTER_API UGLTFSkeletalMeshExporter : public UGLTFExporter
+#define UE_API GLTFEXPORTER_API
+
+UCLASS(MinimalAPI)
+class UGLTFSkeletalMeshExporter : public UGLTFExporter
 {
 public:
 
 	GENERATED_BODY()
 
-	explicit UGLTFSkeletalMeshExporter(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
+	UE_API explicit UGLTFSkeletalMeshExporter(const FObjectInitializer& ObjectInitializer = FObjectInitializer());
 
-	virtual bool AddObject(FGLTFContainerBuilder& Builder, const UObject* Object) override;
+	UE_API virtual bool AddObject(FGLTFContainerBuilder& Builder, const UObject* Object) override;
 };
+
+#undef UE_API

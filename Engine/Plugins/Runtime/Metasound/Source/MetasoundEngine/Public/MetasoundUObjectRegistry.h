@@ -9,6 +9,8 @@
 #include "UObject/Object.h"
 #include "Templates/Function.h"
 
+#define UE_API METASOUNDENGINE_API
+
 
 // Forward Declarations
 class UAssetManager;
@@ -152,13 +154,13 @@ namespace Metasound
 	 * Registered UObject classes can utilize the Metasound Editor. It also enables
 	 * the creation of a UObject directly from a FMetasoundFrontendDocument.
 	 */
-	class METASOUNDENGINE_API IMetasoundUObjectRegistry
+	class IMetasoundUObjectRegistry
 	{
 		public:
 			virtual ~IMetasoundUObjectRegistry() = default;
 
 			/** Return static singleton instance of the registry. */
-			static IMetasoundUObjectRegistry& Get();
+			static UE_API IMetasoundUObjectRegistry& Get();
 
 			/** Adds an entry to the registry. */
 			virtual void RegisterUClass(TUniquePtr<IMetasoundUObjectRegistryEntry>&& InEntry) = 0;
@@ -204,3 +206,5 @@ namespace Metasound
 			virtual const FMetasoundAssetBase* GetObjectAsAssetBase(const UObject* InObject) const = 0;
 	};
 } // namespace Metasound
+
+#undef UE_API

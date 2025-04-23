@@ -14,23 +14,25 @@
 
 #include "ControlRigControlActor.generated.h"
 
-UCLASS(BlueprintType, meta = (DisplayName = "Control Display Actor"))
-class CONTROLRIG_API AControlRigControlActor : public AActor
+#define UE_API CONTROLRIG_API
+
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Control Display Actor"))
+class AControlRigControlActor : public AActor
 {
 	GENERATED_BODY()
 
 public:
 
-	AControlRigControlActor(const FObjectInitializer& ObjectInitializer);
-	~AControlRigControlActor();
+	UE_API AControlRigControlActor(const FObjectInitializer& ObjectInitializer);
+	UE_API ~AControlRigControlActor();
 	// AACtor overrides
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 	virtual void BeginPlay() override { Clear(); }
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual bool ShouldTickIfViewportsOnly() const override { return true; }
 	virtual bool IsSelectable() const override { return bIsSelectable; }
 #endif
@@ -57,13 +59,13 @@ public:
 	bool bCastShadows;
 
 	UFUNCTION(BlueprintCallable, Category = "Control Actor", DisplayName="Reset")
-	void ResetControlActor();
+	UE_API void ResetControlActor();
 	
 	UFUNCTION(BlueprintCallable, Category = "Control Actor")
-	void Clear();
+	UE_API void Clear();
 
 	UFUNCTION(BlueprintCallable, Category = "Control Actor")
-	void Refresh();
+	UE_API void Refresh();
 
 private:
 
@@ -89,7 +91,9 @@ private:
 	FName ColorParameterName;
 
 private:
-	void RemoveUnbindDelegate() const;
+	UE_API void RemoveUnbindDelegate() const;
 	
-	void HandleControlRigUnbind();
+	UE_API void HandleControlRigUnbind();
 };
+
+#undef UE_API

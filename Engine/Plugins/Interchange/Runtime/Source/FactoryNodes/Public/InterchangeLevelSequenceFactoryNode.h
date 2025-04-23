@@ -7,12 +7,14 @@
 
 #include "InterchangeLevelSequenceFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeLevelSequenceFactoryNode : public UInterchangeFactoryBaseNode
+#define UE_API INTERCHANGEFACTORYNODES_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeLevelSequenceFactoryNode : public UInterchangeFactoryBaseNode
 {
 	GENERATED_BODY()
 
-	UInterchangeLevelSequenceFactoryNode();
+	UE_API UInterchangeLevelSequenceFactoryNode();
 
 public:
 	static FStringView StaticAssetTypeName()
@@ -30,52 +32,54 @@ public:
 	}
 
 	/** Get the class this node want to create */
-	virtual class UClass* GetObjectClass() const override;
+	UE_API virtual class UClass* GetObjectClass() const override;
 
 	/**
 	 * This function allow to retrieve the number of track dependencies for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelSequenceFactory")
-	int32 GetCustomAnimationTrackUidCount() const;
+	UE_API int32 GetCustomAnimationTrackUidCount() const;
 
 	/**
 	 * This function allow to retrieve the track dependency for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelSequenceFactory")
-	void GetCustomAnimationTrackUids(TArray<FString>& OutAnimationTrackUids) const;
+	UE_API void GetCustomAnimationTrackUids(TArray<FString>& OutAnimationTrackUids) const;
 
 	/**
 	 * This function allow to retrieve one track dependency for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelSequenceFactory")
-	void GetCustomAnimationTrackUid(const int32 Index, FString& OutAnimationTrackUid) const;
+	UE_API void GetCustomAnimationTrackUid(const int32 Index, FString& OutAnimationTrackUid) const;
 
 	/**
 	 * Add one track dependency to this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelSequenceFactory")
-	bool AddCustomAnimationTrackUid(const FString& AnimationTrackUid);
+	UE_API bool AddCustomAnimationTrackUid(const FString& AnimationTrackUid);
 
 	/**
 	 * Remove one track dependency from this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelSequenceFactory")
-	bool RemoveCustomAnimationTrackUid(const FString& AnimationTrackUid);
+	UE_API bool RemoveCustomAnimationTrackUid(const FString& AnimationTrackUid);
 
 	/**
 	 * Set the frame rate for the animations in the level sequence.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelSequenceFactory")
-	bool SetCustomFrameRate(const float& AttributeValue);
+	UE_API bool SetCustomFrameRate(const float& AttributeValue);
 
 	/**
 	 * Get the frame rate for the animations in the level sequence.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | LevelSequenceFactory")
-	bool GetCustomFrameRate(float& AttributeValue) const;
+	UE_API bool GetCustomFrameRate(float& AttributeValue) const;
 
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomFrameRateKey = UE::Interchange::FAttributeKey(TEXT("FrameRate"));
 
 	UE::Interchange::TArrayAttributeHelper<FString> CustomAnimationTrackUids;
 };
+
+#undef UE_API

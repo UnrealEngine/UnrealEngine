@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetControlDrivenList.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetControlDrivenList is used to retrieve the list of affected controls of an indirect control
  */
 USTRUCT(meta=(DisplayName="Get Driven Controls", Category="Controls", DocumentationPolicy="Strict", Keywords = "GetControlDrivenList,Interaction,Indirect", TemplateName="GetControlDrivenList", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_GetControlDrivenList : public FRigUnit
+struct FRigUnit_GetControlDrivenList : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -20,7 +22,7 @@ struct CONTROLRIG_API FRigUnit_GetControlDrivenList : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to get the list for
@@ -43,7 +45,7 @@ struct CONTROLRIG_API FRigUnit_GetControlDrivenList : public FRigUnit
  * SetControlDrivenList is used to change the list of affected controls of an indirect control
  */
 USTRUCT(meta=(DisplayName="Set Driven Controls", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlDrivenList,Interaction,Indirect", TemplateName="SetControlDrivenList", NodeColor = "0.0 0.36470600962638855 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlDrivenList : public FRigUnitMutable
+struct FRigUnit_SetControlDrivenList : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct CONTROLRIG_API FRigUnit_SetControlDrivenList : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the list for
@@ -72,3 +74,5 @@ struct CONTROLRIG_API FRigUnit_SetControlDrivenList : public FRigUnitMutable
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
+
+#undef UE_API

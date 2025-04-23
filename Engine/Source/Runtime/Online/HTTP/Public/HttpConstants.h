@@ -4,52 +4,55 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API HTTP_API
+
 /**
  * Universal HTTP Constants
  */
-struct HTTP_API FHttpConstants
+struct FHttpConstants
 {
 	/** Basic auth */
-	static const TCHAR* const AUTH_BASIC;
+	static UE_API const TCHAR* const AUTH_BASIC;
 	/** Bearer auth */
-	static const TCHAR* const AUTH_BEARER;
+	static UE_API const TCHAR* const AUTH_BEARER;
 
 	/** DELETE */
-	static const TCHAR* const VERB_DELETE;
+	static UE_API const TCHAR* const VERB_DELETE;
 	/** GET */
-	static const TCHAR* const VERB_GET;
+	static UE_API const TCHAR* const VERB_GET;
 	/** HEAD */
-	static const TCHAR* const VERB_HEAD;
+	static UE_API const TCHAR* const VERB_HEAD;
 	/** PATCH */
-	static const TCHAR* const VERB_PATCH;
+	static UE_API const TCHAR* const VERB_PATCH;
 	/** POST */
-	static const TCHAR* const VERB_POST;
+	static UE_API const TCHAR* const VERB_POST;
 	/** PUT */
-	static const TCHAR* const VERB_PUT;
+	static UE_API const TCHAR* const VERB_PUT;
 
 	/** Accept */
-	static const TCHAR* const HEADER_ACCEPT;
+	static UE_API const TCHAR* const HEADER_ACCEPT;
 	/** Accept-Encoding */
-	static const TCHAR* const HEADER_ACCEPT_ENCODING;
+	static UE_API const TCHAR* const HEADER_ACCEPT_ENCODING;
 	/** Authorization */
-	static const TCHAR* const HEADER_AUTHORIZATION;
+	static UE_API const TCHAR* const HEADER_AUTHORIZATION;
 	/** Content-Length */
-	static const TCHAR* const HEADER_CONTENT_LENGTH;
+	static UE_API const TCHAR* const HEADER_CONTENT_LENGTH;
 	/** Content-Type */
-	static const TCHAR* const HEADER_CONTENT_TYPE;
+	static UE_API const TCHAR* const HEADER_CONTENT_TYPE;
 	/** Server Date */
-	static const TCHAR* const HEADER_DATE;
+	static UE_API const TCHAR* const HEADER_DATE;
 	/** User Agent */
-	static const TCHAR* const HEADER_USER_AGENT;
+	static UE_API const TCHAR* const HEADER_USER_AGENT;
 
 	/** application/json */
-	static const TCHAR* const MEDIATYPE_JSON;
+	static UE_API const TCHAR* const MEDIATYPE_JSON;
 	/** application/x-www-form-urlencoded */
-	static const TCHAR* const MEDIATYPE_FORM_URLENCODED;
+	static UE_API const TCHAR* const MEDIATYPE_FORM_URLENCODED;
 	/** application/octet-stream */
-	static const TCHAR* const MEDIATYPE_OCTET_STREAM;
+	static UE_API const TCHAR* const MEDIATYPE_OCTET_STREAM;
 
 	/** gzip */
-	static const TCHAR* const MEDIAENCODING_GZIP;
+	static UE_API const TCHAR* const MEDIAENCODING_GZIP;
 };
 
+#undef UE_API

@@ -5,31 +5,33 @@
 #include "Analysis/MetasoundFrontendAnalyzerFactory.h"
 #include "Analysis/MetasoundFrontendVertexAnalyzer.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	namespace Frontend
 	{
-		class METASOUNDFRONTEND_API FVertexAnalyzerTriggerToTime final : public FVertexAnalyzerBase
+		class FVertexAnalyzerTriggerToTime final : public FVertexAnalyzerBase
 		{
 		public:
-			static const FName& GetAnalyzerName();
-			static const FName& GetDataType();
+			static UE_API const FName& GetAnalyzerName();
+			static UE_API const FName& GetDataType();
 
-			struct METASOUNDFRONTEND_API FOutputs
+			struct FOutputs
 			{
-				static const FAnalyzerOutput& GetValue();
+				static UE_API const FAnalyzerOutput& GetValue();
 			};
 
-			class METASOUNDFRONTEND_API FFactory final : public TVertexAnalyzerFactory<FVertexAnalyzerTriggerToTime>
+			class FFactory final : public TVertexAnalyzerFactory<FVertexAnalyzerTriggerToTime>
 			{
 			public:
-				virtual const TArray<FAnalyzerOutput>& GetAnalyzerOutputs() const override;
+				UE_API virtual const TArray<FAnalyzerOutput>& GetAnalyzerOutputs() const override;
 			};
 
-			explicit FVertexAnalyzerTriggerToTime(const FCreateAnalyzerParams& InParams);
+			UE_API explicit FVertexAnalyzerTriggerToTime(const FCreateAnalyzerParams& InParams);
 			virtual ~FVertexAnalyzerTriggerToTime() override = default;
 
-			virtual void Execute() override;
+			UE_API virtual void Execute() override;
 
 		private:
 			const FSampleRate SampleRate;
@@ -40,3 +42,5 @@ namespace Metasound
 		};
 	} // namespace Frontend
 } // namespace Metasound
+
+#undef UE_API

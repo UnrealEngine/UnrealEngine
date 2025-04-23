@@ -6,7 +6,7 @@
 
 class IGLTFJsonWriter;
 
-struct GLTFEXPORTER_API IGLTFJsonValue
+struct IGLTFJsonValue
 {
 	virtual ~IGLTFJsonValue() = default;
 

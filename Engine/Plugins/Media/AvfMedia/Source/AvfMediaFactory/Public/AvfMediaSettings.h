@@ -7,12 +7,14 @@
 
 #include "AvfMediaSettings.generated.h"
 
+#define UE_API AVFMEDIAFACTORY_API
+
 
 /**
  * Settings for the AvfMedia plug-in.
  */
-UCLASS(config=Engine)
-class AVFMEDIAFACTORY_API UAvfMediaSettings
+UCLASS(MinimalAPI, config=Engine)
+class UAvfMediaSettings
 	: public UObject
 {
 	GENERATED_BODY()
@@ -20,7 +22,7 @@ class AVFMEDIAFACTORY_API UAvfMediaSettings
 public:
 	 
 	/** Default constructor. */
-	UAvfMediaSettings();
+	UE_API UAvfMediaSettings();
 
 public:
 
@@ -28,3 +30,5 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Debug)
 	bool NativeAudioOut;
 };
+
+#undef UE_API

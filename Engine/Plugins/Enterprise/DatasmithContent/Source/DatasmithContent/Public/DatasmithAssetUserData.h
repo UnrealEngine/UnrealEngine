@@ -7,11 +7,13 @@
 
 #include "DatasmithAssetUserData.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 class UDatasmithObjectTemplate;
 
 /** Asset user data that can be used with Datasmith on Actors and other objects  */
-UCLASS(BlueprintType, meta = (ScriptName = "DatasmithUserData", DisplayName = "Datasmith User Data"))
-class DATASMITHCONTENT_API UDatasmithAssetUserData : public UAssetUserData
+UCLASS(MinimalAPI, BlueprintType, meta = (ScriptName = "DatasmithUserData", DisplayName = "Datasmith User Data"))
+class UDatasmithAssetUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 
@@ -27,15 +29,17 @@ public:
 	UPROPERTY()
 	TMap< TSubclassOf< UDatasmithObjectTemplate >, TObjectPtr<UDatasmithObjectTemplate> > ObjectTemplates;
 
-	virtual bool IsPostLoadThreadSafe() const override;
-	virtual void PostLoad() override;
+	UE_API virtual bool IsPostLoadThreadSafe() const override;
+	UE_API virtual void PostLoad() override;
 #endif
 
-	static FString GetDatasmithUserDataValueForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
-	static TArray<FString> GetDatasmithUserDataValuesForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
-	static UDatasmithAssetUserData* GetDatasmithUserData(UObject* Object);
-	static bool SetDatasmithUserDataValueForKey(UObject* Object, FName Key, const FString & Value);
+	static UE_API FString GetDatasmithUserDataValueForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
+	static UE_API TArray<FString> GetDatasmithUserDataValuesForKey(UObject* Object, FName Key, bool bPartialMatchKey = false);
+	static UE_API UDatasmithAssetUserData* GetDatasmithUserData(UObject* Object);
+	static UE_API bool SetDatasmithUserDataValueForKey(UObject* Object, FName Key, const FString & Value);
 
 	// Meta data keys for Datasmith objects
-	static const TCHAR* UniqueIdMetaDataKey;
+	static UE_API const TCHAR* UniqueIdMetaDataKey;
 };
+
+#undef UE_API

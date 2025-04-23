@@ -177,7 +177,7 @@ namespace Metasound
 	 * each INode returns its own IOperatorFactory through the INode::GetDefaultOperatorFactory() 
 	 * member function.
 	 */
-	class METASOUNDGRAPHCORE_API IOperatorFactory
+	class IOperatorFactory
 	{
 		public:
 			virtual ~IOperatorFactory() = default;

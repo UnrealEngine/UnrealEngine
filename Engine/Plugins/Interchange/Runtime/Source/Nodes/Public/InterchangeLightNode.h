@@ -7,6 +7,8 @@
 
 #include "InterchangeLightNode.generated.h"
 
+#define UE_API INTERCHANGENODES_API
+
 // This enum is used as a placeholder for ELightUnits. Because InterchangeWorker is not compiled against Engine, the LightFactoryNode is not affected.
 UENUM()
 enum class EInterchangeLightUnits : uint8
@@ -17,42 +19,42 @@ enum class EInterchangeLightUnits : uint8
 	EV,
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeBaseLightNode : public UInterchangeBaseNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeBaseLightNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	static FStringView StaticAssetTypeName();
+	static UE_API FStringView StaticAssetTypeName();
 
 	/**
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
-	virtual FString GetTypeName() const override;
+	UE_API virtual FString GetTypeName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool GetCustomLightColor(FLinearColor& AttributeValue) const;
+	UE_API bool GetCustomLightColor(FLinearColor& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool SetCustomLightColor(const FLinearColor& AttributeValue);
+	UE_API bool SetCustomLightColor(const FLinearColor& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool GetCustomIntensity(float& AttributeValue) const;
+	UE_API bool GetCustomIntensity(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool SetCustomIntensity(float AttributeValue);
+	UE_API bool SetCustomIntensity(float AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool GetCustomTemperature(float& AttributeValue) const;
+	UE_API bool GetCustomTemperature(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool SetCustomTemperature(float AttributeValue);
+	UE_API bool SetCustomTemperature(float AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool GetCustomUseTemperature(bool & AttributeValue) const;
+	UE_API bool GetCustomUseTemperature(bool & AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | BaseLight")
-	bool SetCustomUseTemperature(bool AttributeValue);
+	UE_API bool SetCustomUseTemperature(bool AttributeValue);
 
 private:
 
@@ -62,50 +64,50 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseTemperature)
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeLightNode : public UInterchangeBaseLightNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeLightNode : public UInterchangeBaseLightNode
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString GetTypeName() const override;
+	UE_API virtual FString GetTypeName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool GetCustomIntensityUnits(EInterchangeLightUnits& AttributeValue) const;
+	UE_API bool GetCustomIntensityUnits(EInterchangeLightUnits& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool SetCustomIntensityUnits(const EInterchangeLightUnits & AttributeValue);
+	UE_API bool SetCustomIntensityUnits(const EInterchangeLightUnits & AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool GetCustomAttenuationRadius(float& AttributeValue) const;
+	UE_API bool GetCustomAttenuationRadius(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool SetCustomAttenuationRadius(float AttributeValue);
+	UE_API bool SetCustomAttenuationRadius(float AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool GetCustomIESTexture(FString& AttributeValue) const;
+	UE_API bool GetCustomIESTexture(FString& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool SetCustomIESTexture(const FString& AttributeValue);
+	UE_API bool SetCustomIESTexture(const FString& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool GetCustomUseIESBrightness(bool& AttributeValue) const;
+	UE_API bool GetCustomUseIESBrightness(bool& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool SetCustomUseIESBrightness(const bool& AttributeValue, bool bAddApplyDelegate = true);
+	UE_API bool SetCustomUseIESBrightness(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool GetCustomIESBrightnessScale(float& AttributeValue) const;
+	UE_API bool GetCustomIESBrightnessScale(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool SetCustomIESBrightnessScale(const float& AttributeValue, bool bAddApplyDelegate = true);
+	UE_API bool SetCustomIESBrightnessScale(const float& AttributeValue, bool bAddApplyDelegate = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool GetCustomRotation(FRotator& AttributeValue) const;
+	UE_API bool GetCustomRotation(FRotator& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Light")
-	bool SetCustomRotation(const FRotator& AttributeValue, bool bAddApplyDelegate = true);
+	UE_API bool SetCustomRotation(const FRotator& AttributeValue, bool bAddApplyDelegate = true);
 
 
 private:
@@ -118,52 +120,52 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Rotation)
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangePointLightNode : public UInterchangeLightNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangePointLightNode : public UInterchangeLightNode
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString GetTypeName() const override;
+	UE_API virtual FString GetTypeName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
-	bool GetCustomUseInverseSquaredFalloff(bool& AttributeValue) const;
+	UE_API bool GetCustomUseInverseSquaredFalloff(bool& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
-	bool SetCustomUseInverseSquaredFalloff(bool AttributeValue);
+	UE_API bool SetCustomUseInverseSquaredFalloff(bool AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
-	bool GetCustomLightFalloffExponent(float& AttributeValue) const;
+	UE_API bool GetCustomLightFalloffExponent(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
-	bool SetCustomLightFalloffExponent(float AttributeValue);
+	UE_API bool SetCustomLightFalloffExponent(float AttributeValue);
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseInverseSquaredFalloff)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightFalloffExponent)
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeSpotLightNode : public UInterchangePointLightNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSpotLightNode : public UInterchangePointLightNode
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString GetTypeName() const override;
+	UE_API virtual FString GetTypeName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SpotLight")
-	bool GetCustomInnerConeAngle(float& AttributeValue) const;
+	UE_API bool GetCustomInnerConeAngle(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SpotLight")
-	bool SetCustomInnerConeAngle(float AttributeValue);
+	UE_API bool SetCustomInnerConeAngle(float AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SpotLight")
-	bool GetCustomOuterConeAngle(float& AttributeValue) const;
+	UE_API bool GetCustomOuterConeAngle(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SpotLight")
-	bool SetCustomOuterConeAngle(float AttributeValue);
+	UE_API bool SetCustomOuterConeAngle(float AttributeValue);
 
 private:
 
@@ -171,38 +173,40 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(OuterConeAngle)
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeRectLightNode : public UInterchangeLightNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeRectLightNode : public UInterchangeLightNode
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString GetTypeName() const override;
+	UE_API virtual FString GetTypeName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
-	bool GetCustomSourceWidth(float& AttributeValue) const;
+	UE_API bool GetCustomSourceWidth(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
-	bool SetCustomSourceWidth(float AttributeValue);
+	UE_API bool SetCustomSourceWidth(float AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
-	bool GetCustomSourceHeight(float& AttributeValue) const;
+	UE_API bool GetCustomSourceHeight(float& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | RectLightFactory")
-	bool SetCustomSourceHeight(float AttributeValue);
+	UE_API bool SetCustomSourceHeight(float AttributeValue);
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceWidth)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceHeight)
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeDirectionalLightNode : public UInterchangeBaseLightNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeDirectionalLightNode : public UInterchangeBaseLightNode
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString GetTypeName() const override;
+	UE_API virtual FString GetTypeName() const override;
 };
+
+#undef UE_API

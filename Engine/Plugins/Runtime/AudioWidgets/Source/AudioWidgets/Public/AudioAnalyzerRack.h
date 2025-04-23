@@ -5,6 +5,8 @@
 #include "Framework/Docking/TabManager.h"
 #include "Sound/AudioBus.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class FUICommandList;
 
 namespace AudioWidgets
@@ -70,7 +72,7 @@ namespace AudioWidgets
 	/**
 	 * Manages display of audio analyzer rack units. Rack units can be shown, hidden, and reordered by the user.
 	 */
-	class AUDIOWIDGETS_API FAudioAnalyzerRack : public TSharedFromThis<FAudioAnalyzerRack>
+	class FAudioAnalyzerRack : public TSharedFromThis<FAudioAnalyzerRack>
 	{
 	public:
 		struct FRackConstructParams
@@ -85,21 +87,21 @@ namespace AudioWidgets
 			const UClass* EditorSettingsClass = nullptr;
 		};
 
-		FAudioAnalyzerRack(const FRackConstructParams& Params);
-		virtual ~FAudioAnalyzerRack();
+		UE_API FAudioAnalyzerRack(const FRackConstructParams& Params);
+		UE_API virtual ~FAudioAnalyzerRack();
 
-		void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId);
-		void DestroyAnalyzers();
+		UE_API void Init(int32 InNumChannels, Audio::FDeviceId InAudioDeviceId);
+		UE_API void DestroyAnalyzers();
 
-		TSharedRef<SWidget> CreateWidget(TSharedRef<SDockTab> DockTab, const FSpawnTabArgs& SpawnTabArgs);
+		UE_API TSharedRef<SWidget> CreateWidget(TSharedRef<SDockTab> DockTab, const FSpawnTabArgs& SpawnTabArgs);
 
-		UAudioBus* GetAudioBus() const;
+		UE_API UAudioBus* GetAudioBus() const;
 
-		void StartProcessing();
-		void StopProcessing();
+		UE_API void StartProcessing();
+		UE_API void StopProcessing();
 
 	protected:
-		virtual TSharedRef<FTabManager::FArea> CreatePrimaryArea(const TArray<const FAudioAnalyzerRackUnitTypeInfo*>& RackUnitTypes);
+		UE_API virtual TSharedRef<FTabManager::FArea> CreatePrimaryArea(const TArray<const FAudioAnalyzerRackUnitTypeInfo*>& RackUnitTypes);
 
 	private:
 		static TSharedRef<SWidget> MakeVisibleAnalyzersMenu(TSharedRef<FUICommandList> InCommandList, TWeakPtr<FWorkspaceItem> InWorkspaceGroup, TWeakPtr<FTabManager> InTabManager);
@@ -121,3 +123,5 @@ namespace AudioWidgets
 		bool bIsProcessingStarted = false;
 	};
 }
+
+#undef UE_API

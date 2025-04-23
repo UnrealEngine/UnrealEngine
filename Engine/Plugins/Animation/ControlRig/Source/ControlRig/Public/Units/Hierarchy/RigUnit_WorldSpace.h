@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_WorldSpace.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Converts a transform from rig (global) space to world space
  */
 USTRUCT(meta=(DisplayName="To World", TemplateName="To World", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="Global,Local,World,Actor,ComponentSpace,FromRig", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_ToWorldSpace_Transform : public FRigUnit
+struct FRigUnit_ToWorldSpace_Transform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_ToWorldSpace_Transform : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The input transform in global / rig space
@@ -38,7 +40,7 @@ struct CONTROLRIG_API FRigUnit_ToWorldSpace_Transform : public FRigUnit
  * Converts a transform from world space to rig (global) space
  */
 USTRUCT(meta=(DisplayName="From World", TemplateName="From World", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="Global,Local,World,Actor,ComponentSpace,ToRig", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_ToRigSpace_Transform : public FRigUnit
+struct FRigUnit_ToRigSpace_Transform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -48,7 +50,7 @@ struct CONTROLRIG_API FRigUnit_ToRigSpace_Transform : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The input transform in world
@@ -67,7 +69,7 @@ struct CONTROLRIG_API FRigUnit_ToRigSpace_Transform : public FRigUnit
  * Converts a position / location from rig (global) space to world space
  */
 USTRUCT(meta=(DisplayName="To World", TemplateName="To World", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="Global,Local,World,Actor,ComponentSpace,FromRig", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_ToWorldSpace_Location : public FRigUnit
+struct FRigUnit_ToWorldSpace_Location : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -77,7 +79,7 @@ struct CONTROLRIG_API FRigUnit_ToWorldSpace_Location : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The input position / location in global / rig space
@@ -96,7 +98,7 @@ struct CONTROLRIG_API FRigUnit_ToWorldSpace_Location : public FRigUnit
  * Converts a position / location from world space to rig (global) space
  */
 USTRUCT(meta=(DisplayName="From World", TemplateName="From World", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="Global,Local,World,Actor,ComponentSpace,ToRig", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_ToRigSpace_Location : public FRigUnit
+struct FRigUnit_ToRigSpace_Location : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -106,7 +108,7 @@ struct CONTROLRIG_API FRigUnit_ToRigSpace_Location : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The input position / location in world
@@ -125,7 +127,7 @@ struct CONTROLRIG_API FRigUnit_ToRigSpace_Location : public FRigUnit
  * Converts a rotation from rig (global) space to world space
  */
 USTRUCT(meta=(DisplayName="To World", TemplateName="To World", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="Global,Local,World,Actor,ComponentSpace,FromRig", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_ToWorldSpace_Rotation : public FRigUnit
+struct FRigUnit_ToWorldSpace_Rotation : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -135,7 +137,7 @@ struct CONTROLRIG_API FRigUnit_ToWorldSpace_Rotation : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The input rotation in global / rig space
@@ -154,7 +156,7 @@ struct CONTROLRIG_API FRigUnit_ToWorldSpace_Rotation : public FRigUnit
  * Converts a rotation from world space to rig (global) space
  */
 USTRUCT(meta=(DisplayName="From World", TemplateName="From World", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="Global,Local,World,Actor,ComponentSpace,ToRig", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_ToRigSpace_Rotation : public FRigUnit
+struct FRigUnit_ToRigSpace_Rotation : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -164,7 +166,7 @@ struct CONTROLRIG_API FRigUnit_ToRigSpace_Rotation : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The input rotation in world
@@ -178,3 +180,5 @@ struct CONTROLRIG_API FRigUnit_ToRigSpace_Rotation : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FQuat Global;
 };
+
+#undef UE_API

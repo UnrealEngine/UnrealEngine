@@ -25,7 +25,7 @@ struct FMassProcessingPhaseConfig;
 
 
 USTRUCT()
-struct MASSENTITY_API FMassProcessingPhaseConfig
+struct FMassProcessingPhaseConfig
 {
 	GENERATED_BODY()
 
@@ -50,22 +50,22 @@ struct MASSENTITY_API FMassProcessingPhaseConfig
 };
 
 
-struct MASSENTITY_API FMassProcessingPhase : public FTickFunction
+struct FMassProcessingPhase : public FTickFunction
 {
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPhaseEvent, const float /*DeltaSeconds*/);
 
-	FMassProcessingPhase();
+	MASSENTITY_API FMassProcessingPhase();
 	FMassProcessingPhase(const FMassProcessingPhase& Other) = delete;
 	FMassProcessingPhase& operator=(const FMassProcessingPhase& Other) = delete;
 
 protected:
 	// FTickFunction interface
-	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
-	virtual FString DiagnosticMessage() override;
-	virtual FName DiagnosticContext(bool bDetailed) override;
+	MASSENTITY_API virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	MASSENTITY_API virtual FString DiagnosticMessage() override;
+	MASSENTITY_API virtual FName DiagnosticContext(bool bDetailed) override;
 	// End of FTickFunction interface
 
-	void OnParallelExecutionDone(const float DeltaTime);
+	MASSENTITY_API void OnParallelExecutionDone(const float DeltaTime);
 
 	bool IsConfiguredForParallelMode() const { return bRunInParallelMode; }
 	void ConfigureForParallelMode() { bRunInParallelMode = true; }
@@ -74,7 +74,7 @@ protected:
 	bool ShouldTick(const ELevelTick TickType) const { return SupportedTickTypes & (1 << TickType); }
 
 public:
-	void Initialize(FMassProcessingPhaseManager& InPhaseManager, const EMassProcessingPhase InPhase, const ETickingGroup InTickGroup, UMassCompositeProcessor& InPhaseProcessor);
+	MASSENTITY_API void Initialize(FMassProcessingPhaseManager& InPhaseManager, const EMassProcessingPhase InPhase, const ETickingGroup InTickGroup, UMassCompositeProcessor& InPhaseProcessor);
 	void AddSupportedTickType(const ELevelTick TickType) { SupportedTickTypes |= (1 << TickType); }
 	void RemoveSupportedTickType(const ELevelTick TickType) { SupportedTickTypes &= ~(1 << TickType); }
 
@@ -100,7 +100,7 @@ private:
 };
 
 
-struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
+struct FMassPhaseProcessorConfigurationHelper
 {
 	FMassPhaseProcessorConfigurationHelper(UMassCompositeProcessor& InOutPhaseProcessor, const FMassProcessingPhaseConfig& InPhaseConfig, UObject& InProcessorOuter, EMassProcessingPhase InPhase)
 		: PhaseProcessor(InOutPhaseProcessor), PhaseConfig(InPhaseConfig), ProcessorOuter(InProcessorOuter), Phase(InPhase)
@@ -110,7 +110,7 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
 	/** 
 	 * @param InWorldExecutionFlags - provide EProcessorExecutionFlags::None to let underlying code decide
 	 */
-	void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
+	MASSENTITY_API void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, TArray<TWeakObjectPtr<UMassProcessor>>& InOutRemovedDynamicProcessors
 		, EProcessorExecutionFlags InWorldExecutionFlags, const TSharedRef<FMassEntityManager>& EntityManager
 		, FMassProcessorDependencySolver::FResult& InOutOptionalResult);
 
@@ -125,7 +125,7 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
 	// DEPRECATED
 	//-----------------------------------------------------------------------------
 	UE_DEPRECATED(5.6, "This flavor of Configure is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
-	void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
+	MASSENTITY_API void Configure(TArrayView<UMassProcessor* const> DynamicProcessors, EProcessorExecutionFlags InWorldExecutionFlags
 		, const TSharedPtr<FMassEntityManager>& EntityManager = TSharedPtr<FMassEntityManager>()
 		, FMassProcessorDependencySolver::FResult* OutOptionalResult = nullptr);
 };
@@ -138,10 +138,10 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
  * with collections of processors (via Initialize function) as well as registering arbitrary functions to be called 
  * when a particular phase starts or ends (via GetOnPhaseStart and GetOnPhaseEnd functions). 
  */
-struct MASSENTITY_API FMassProcessingPhaseManager : public FGCObject, public TSharedFromThis<FMassProcessingPhaseManager>
+struct FMassProcessingPhaseManager : public FGCObject, public TSharedFromThis<FMassProcessingPhaseManager>
 {
 public:
-	explicit FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags = EProcessorExecutionFlags::None);
+	MASSENTITY_API explicit FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags = EProcessorExecutionFlags::None);
 	FMassProcessingPhaseManager(const FMassProcessingPhaseManager& Other) = delete;
 	FMassProcessingPhaseManager& operator=(const FMassProcessingPhaseManager& Other) = delete;
 
@@ -157,24 +157,24 @@ public:
 	 *  Populates hosted FMassProcessingPhase instances with Processors read from MassEntitySettings configuration.
 	 *  Calling this function overrides previous configuration of Phases.
 	 */
-	void Initialize(UObject& InOwner, TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig, const FString& DependencyGraphFileName = TEXT(""));
+	MASSENTITY_API void Initialize(UObject& InOwner, TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig, const FString& DependencyGraphFileName = TEXT(""));
 
 	/** Needs to be called before destruction, ideally before owner's BeginDestroy (a FGCObject's limitation) */
-	void Deinitialize();
+	MASSENTITY_API void Deinitialize();
 
-	const FGraphEventRef& TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent
+	MASSENTITY_API const FGraphEventRef& TriggerPhase(const EMassProcessingPhase Phase, const float DeltaTime, const FGraphEventRef& MyCompletionGraphEvent
 		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread);
 
 	/** 
 	 *  Stores EntityManager associated with given world's MassEntitySubsystem and kicks off phase ticking.
 	 */
-	void Start(UWorld& World);
+	MASSENTITY_API void Start(UWorld& World);
 	
 	/**
 	 *  Stores InEntityManager as the entity manager. It also kicks off phase ticking if the given InEntityManager is tied to a UWorld.
 	 */
-	void Start(const TSharedRef<FMassEntityManager>& InEntityManager);
-	void Stop();
+	MASSENTITY_API void Start(const TSharedRef<FMassEntityManager>& InEntityManager);
+	MASSENTITY_API void Stop();
 	bool IsRunning() const { return EntityManager.IsValid(); }
 
 	/**
@@ -191,19 +191,19 @@ public:
 	 * Pause this phase manager at the earliest opportunity (on next FrameEnd phase end).
 	 * This allows the current phase cycle to complete before the pause takes effect.
 	 */
-	void Pause();
+	MASSENTITY_API void Pause();
 
 	/**
 	 * Unpause this phase manager at the earliest opportunity (on next PrePhysics phase start).
 	 */
-	void Resume();
+	MASSENTITY_API void Resume();
 
-	FString GetName() const;
+	MASSENTITY_API FString GetName() const;
 
 	/** Registers a dynamic processor. This needs to be a fully formed processor and will be slotted in during the next tick. */
-	void RegisterDynamicProcessor(UMassProcessor& Processor);
+	MASSENTITY_API void RegisterDynamicProcessor(UMassProcessor& Processor);
 	/** Removes a previously registered dynamic processor of throws an assert if not found. */
-	void UnregisterDynamicProcessor(UMassProcessor& Processor);
+	MASSENTITY_API void UnregisterDynamicProcessor(UMassProcessor& Processor);
 
 	struct FPhaseGraphBuildState
 	{
@@ -222,22 +222,22 @@ public:
 
 protected:
 	// FGCObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	MASSENTITY_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FMassProcessingPhaseManager");
 	}
 	// End of FGCObject interface
 
-	void RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
-	void UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
-	void HandlePendingDynamicProcessorOperations(const int32 PhaseIndex);
+	MASSENTITY_API void RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
+	MASSENTITY_API void UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor);
+	MASSENTITY_API void HandlePendingDynamicProcessorOperations(const int32 PhaseIndex);
 
 	/** Override this function if you want to modify how the phase tick functions get executed. */
-	virtual void EnableTickFunctions(const UWorld& World);
+	MASSENTITY_API virtual void EnableTickFunctions(const UWorld& World);
 
 	/** Creates phase processors instances for each declared phase name, based on MassEntitySettings */
-	void CreatePhases();
+	MASSENTITY_API void CreatePhases();
 
 	friend FMassProcessingPhase;
 
@@ -245,15 +245,15 @@ protected:
 	 *  Called by the given Phase at the very start of its execution function (the FMassProcessingPhase::ExecuteTick),
 	 *  even before the FMassProcessingPhase.OnPhaseStart broadcast delegate
 	 */
-	void OnPhaseStart(FMassProcessingPhase& Phase);
+	MASSENTITY_API void OnPhaseStart(FMassProcessingPhase& Phase);
 
 	/**
 	 *  Called by the given Phase at the very end of its execution function (the FMassProcessingPhase::ExecuteTick),
 	 *  after the FMassProcessingPhase.OnPhaseEnd broadcast delegate
 	 */
-	void OnPhaseEnd(FMassProcessingPhase& Phase);
+	MASSENTITY_API void OnPhaseEnd(FMassProcessingPhase& Phase);
 
-	void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
+	MASSENTITY_API void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
 
 protected:
 	FMassProcessingPhase ProcessingPhases[(uint8)EMassProcessingPhase::MAX];
@@ -288,13 +288,13 @@ protected:
 	FDelegateHandle OnDebugEntityManagerInitializedHandle;
 	FDelegateHandle OnDebugEntityManagerDeinitializedHandle;
 
-	void OnDebugEntityManagerInitialized(const FMassEntityManager&);
-	void OnDebugEntityManagerDeinitialized(const FMassEntityManager&);
+	MASSENTITY_API void OnDebugEntityManagerInitialized(const FMassEntityManager&);
+	MASSENTITY_API void OnDebugEntityManagerDeinitialized(const FMassEntityManager&);
 #endif // WITH_MASSENTITY_DEBUG
 
 public:
 	UE_DEPRECATED(5.6, "This flavor of Start is deprecated. Please use the one using a TSharedRef<FMassEntityManager> parameter instead")
-	void Start(const TSharedPtr<FMassEntityManager>& InEntityManager);
+	MASSENTITY_API void Start(const TSharedPtr<FMassEntityManager>& InEntityManager);
 };
 
 //----------------------------------------------------------------------//

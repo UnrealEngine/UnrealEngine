@@ -6,6 +6,8 @@
 #include "OnlineBeaconHostObject.h"
 #include "SpectatorBeaconHost.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 struct FPlayerReservation;
 struct FUniqueNetIdRepl;
 
@@ -48,17 +50,17 @@ DECLARE_DELEGATE_OneParam(FOnSpectatorDuplicateReservation, const FSpectatorRese
 /**
 * A beacon host used for taking reservations for an existing game session
 */
-UCLASS(transient, notplaceable, config = Engine)
-class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostObject
+UCLASS(MinimalAPI, transient, notplaceable, config = Engine)
+class ASpectatorBeaconHost : public AOnlineBeaconHostObject
 {
 	GENERATED_UCLASS_BODY()
 
 		//~ Begin UObject interface
-		virtual void PostInitProperties() override;
+		UE_API virtual void PostInitProperties() override;
 	//~ End UObject interface
 
 	//~ Begin AActor Interface
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	//~ End AActor Interface
 
 	//~ Begin AOnlineBeaconHostObject Interface 
@@ -72,7 +74,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	*
 	* @return true if successful created, false otherwise
 	*/
-	virtual bool InitHostBeacon(int32 InMaxReservations, FName InSessionName);
+	UE_API virtual bool InitHostBeacon(int32 InMaxReservations, FName InSessionName);
 
 	/**
 	* Initialize the spectator host beacon from a previous state/configuration
@@ -80,7 +82,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	*
 	* @return true if successful created, false otherwise
 	*/
-	virtual bool InitFromBeaconState(USpectatorBeaconState* PrevState);
+	UE_API virtual bool InitFromBeaconState(USpectatorBeaconState* PrevState);
 
 	/**
 	* @return reference to the state of the SpectatorBeacon
@@ -92,7 +94,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	*
 	* @param PlayerId UniqueId of player logging out
 	*/
-	virtual void HandlePlayerLogout(const FUniqueNetIdRepl& PlayerId);
+	UE_API virtual void HandlePlayerLogout(const FUniqueNetIdRepl& PlayerId);
 
 	/**
 	* Get the current reservation count inside the beacon
@@ -123,7 +125,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	*
 	* @return true if a reservation exists, false otherwise
 	*/
-	virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
+	UE_API virtual bool PlayerHasReservation(const FUniqueNetId& PlayerId) const;
 
 	/**
 	* Obtain player validation string from spectator reservation entry
@@ -134,7 +136,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	* @return true if reservation exists for player
 	*
 	*/
-	virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
+	UE_API virtual bool GetPlayerValidation(const FUniqueNetId& PlayerId, FString& OutValidation) const;
 
 	/**
 	* Attempts to add a spectator reservation to the beacon
@@ -143,14 +145,14 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	*
 	* @return add attempt result
 	*/
-	virtual ESpectatorReservationResult::Type AddSpectatorReservation(const FSpectatorReservation& ReservationRequest);
+	UE_API virtual ESpectatorReservationResult::Type AddSpectatorReservation(const FSpectatorReservation& ReservationRequest);
 
 	/**
 	* Attempts to remove a spectator reservation from the beacon
 	*
 	* @param Spectator reservation owner
 	*/
-	virtual ESpectatorReservationResult::Type RemoveSpectatorReservation(const FUniqueNetIdRepl& Spectator);
+	UE_API virtual ESpectatorReservationResult::Type RemoveSpectatorReservation(const FUniqueNetIdRepl& Spectator);
 
 	/**
 	* Register user auth ticket with the reservation system
@@ -159,7 +161,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	* @param InSpectatorId id of player logging in
 	* @param InAuthTicket auth ticket reported by the user
 	*/
-	void RegisterAuthTicket(const FUniqueNetIdRepl& InSpectatorId, const FString& InAuthTicket);
+	UE_API void RegisterAuthTicket(const FUniqueNetIdRepl& InSpectatorId, const FString& InAuthTicket);
 
 	/**
 	* Handle a reservation request received from an incoming client
@@ -168,7 +170,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	* @param SessionId id of the session that is being checked
 	* @param ReservationRequest payload of request
 	*/
-	virtual void ProcessReservationRequest(ASpectatorBeaconClient* Client, const FString& SessionId, const FSpectatorReservation& ReservationRequest);
+	UE_API virtual void ProcessReservationRequest(ASpectatorBeaconClient* Client, const FString& SessionId, const FSpectatorReservation& ReservationRequest);
 
 	/**
 	* Handle a reservation cancellation request received from an incoming client
@@ -176,7 +178,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	* @param Client client beacon making the request
 	* @param Spectator reservation owner
 	*/
-	virtual void ProcessCancelReservationRequest(ASpectatorBeaconClient* Client, const FUniqueNetIdRepl& Spectator);
+	UE_API virtual void ProcessCancelReservationRequest(ASpectatorBeaconClient* Client, const FUniqueNetIdRepl& Spectator);
 
 	/**
 	* Crossplay
@@ -216,7 +218,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconHost : public AOnlineBeaconHostOb
 	/**
 	* Output current state of reservations to log
 	*/
-	virtual void DumpReservations() const;
+	UE_API virtual void DumpReservations() const;
 
 protected:
 
@@ -258,14 +260,14 @@ protected:
 	/**
 	* Update clients with current reservation information
 	*/
-	void SendReservationUpdates();
+	UE_API void SendReservationUpdates();
 
 	/**
 	* Handle a newly added player
 	*
 	* @param NewPlayer reservation of newly joining player
 	*/
-	void NewPlayerAdded(const FPlayerReservation& NewPlayer);
+	UE_API void NewPlayerAdded(const FPlayerReservation& NewPlayer);
 
 	/**
 	* Does the session match the one associated with this beacon
@@ -274,7 +276,9 @@ protected:
 	*
 	* @return true if the session matches, false otherwise
 	*/
-	bool DoesSessionMatch(const FString& SessionId) const;
+	UE_API bool DoesSessionMatch(const FString& SessionId) const;
 
-	void NotifyReservationEventNextFrame(FOnReservationUpdate& ReservationEvent);
+	UE_API void NotifyReservationEventNextFrame(FOnReservationUpdate& ReservationEvent);
 };
+
+#undef UE_API

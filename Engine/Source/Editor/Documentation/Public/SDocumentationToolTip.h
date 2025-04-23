@@ -17,13 +17,15 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SBoxPanel.h"
 
+#define UE_API DOCUMENTATION_API
+
 class IDocumentationPage;
 class SBox;
 class SVerticalBox;
 class SWidget;
 struct FGeometry;
 
-class DOCUMENTATION_API SDocumentationToolTip : public SCompoundWidget
+class SDocumentationToolTip : public SCompoundWidget
 {
 
 public:
@@ -91,11 +93,11 @@ public:
 	 *
 	 * @param	InArgs	The declaration data for this widget
 	 */
-	void Construct( const FArguments& InArgs );
+	UE_API void Construct( const FArguments& InArgs );
 
-	void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime );
+	UE_API void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime );
 
-	bool IsInteractive() const;
+	UE_API bool IsInteractive() const;
 
 	virtual const FText& GetTextTooltip() const
 	{
@@ -108,27 +110,27 @@ public:
 	 *
 	 * @param	VerticalBox	The vertical box to add it to
 	 */
-	void AddDocumentation(TSharedPtr< SVerticalBox > VerticalBox);
+	UE_API void AddDocumentation(TSharedPtr< SVerticalBox > VerticalBox);
 
-	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 
 private:
 
-	EVisibility GetOverriddenFullToolTipVisibility() const;
+	UE_API EVisibility GetOverriddenFullToolTipVisibility() const;
 
-	void ConstructSimpleTipContent();
+	UE_API void ConstructSimpleTipContent();
 
-	void ConstructFullTipContent();
+	UE_API void ConstructFullTipContent();
 
-	FReply ReloadDocumentation();
+	UE_API FReply ReloadDocumentation();
 
-	void CreateExcerpt( FString FileSource, FString ExcerptName );
+	UE_API void CreateExcerpt( FString FileSource, FString ExcerptName );
 
-	EVisibility GetPromptVisibility() const;
-	EVisibility GetFullTipVisibility() const;
-	FOptionalSize GetPromptHeight() const;
-	EVisibility GetControlVisibility() const;
-	EVisibility GetShortcutVisibility() const;
+	UE_API EVisibility GetPromptVisibility() const;
+	UE_API EVisibility GetFullTipVisibility() const;
+	UE_API FOptionalSize GetPromptHeight() const;
+	UE_API EVisibility GetControlVisibility() const;
+	UE_API EVisibility GetShortcutVisibility() const;
 
 private:
 
@@ -172,3 +174,5 @@ private:
 	bool bFullTipContentIsReady;
 	bool bIsPromptVisible;
 };
+
+#undef UE_API

@@ -6,43 +6,45 @@
 #include "Rigs/RigHierarchyDefines.h"
 #include "SampleTrackContainer.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class FSampleTrackContainer;
 
 USTRUCT()
-struct CONTROLRIG_API FSampleTrackHost
+struct FSampleTrackHost
 {
 public:
 	GENERATED_BODY();
 
-	FSampleTrackHost();
-	FSampleTrackHost(const FSampleTrackHost& InOther);
+	UE_API FSampleTrackHost();
+	UE_API FSampleTrackHost(const FSampleTrackHost& InOther);
 	virtual ~FSampleTrackHost() {}
 
-	FSampleTrackHost& operator =(const FSampleTrackHost& InOther);
+	UE_API FSampleTrackHost& operator =(const FSampleTrackHost& InOther);
 
-	virtual void Reset();
-	virtual void Compact();
+	UE_API virtual void Reset();
+	UE_API virtual void Compact();
 
 	/** By always returning false here, we can disable delta serialization */
 	virtual bool Identical(const FSampleTrackHost* Other, uint32 PortFlags) const { return false; }
 
-	virtual bool Serialize(FArchive& InArchive);
+	UE_API virtual bool Serialize(FArchive& InArchive);
 
-	const FSampleTrackContainer* GetContainer() const;
-	FSampleTrackContainer* GetContainer();
+	UE_API const FSampleTrackContainer* GetContainer() const;
+	UE_API FSampleTrackContainer* GetContainer();
 
-	int32 AddTimeSample(float InAbsoluteTime, float InDeltaTime);
-	int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
-	int32 GetNumTimes() const;
-	FVector2f GetTimeRange() const;
-	int32 GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
-	float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
-	float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
-	float GetAbsoluteTime(int32 InTimeIndex) const;
-	int32 GetTimeIndex(float InAbsoluteTime) const;
-	float GetDeltaTime(int32 InTimeIndex) const;
-	float GetLastAbsoluteTime() const;
-	float GetLastDeltaTime() const;
+	UE_API int32 AddTimeSample(float InAbsoluteTime, float InDeltaTime);
+	UE_API int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
+	UE_API int32 GetNumTimes() const;
+	UE_API FVector2f GetTimeRange() const;
+	UE_API int32 GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
+	UE_API float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	UE_API float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	UE_API float GetAbsoluteTime(int32 InTimeIndex) const;
+	UE_API int32 GetTimeIndex(float InAbsoluteTime) const;
+	UE_API float GetDeltaTime(int32 InTimeIndex) const;
+	UE_API float GetLastAbsoluteTime() const;
+	UE_API float GetLastDeltaTime() const;
 
 private:
 
@@ -60,21 +62,21 @@ struct TStructOpsTypeTraits<FSampleTrackHost> : public TStructOpsTypeTraitsBase2
 	};
 };
 
-class CONTROLRIG_API FSampleTrackContainer : public TSharedFromThis<FSampleTrackContainer>
+class FSampleTrackContainer : public TSharedFromThis<FSampleTrackContainer>
 {
 public:
-	FSampleTrackContainer();
-	~FSampleTrackContainer();
+	UE_API FSampleTrackContainer();
+	UE_API ~FSampleTrackContainer();
 
-	void Reset();
-	void Shrink();
-	void Compact(float InTolerance = KINDA_SMALL_NUMBER);
-	void Reserve(int32 InNum);
-	bool Serialize(FArchive& InArchive);
-	void SetForceToUseCompression(bool InForce = true);
+	UE_API void Reset();
+	UE_API void Shrink();
+	UE_API void Compact(float InTolerance = KINDA_SMALL_NUMBER);
+	UE_API void Reserve(int32 InNum);
+	UE_API bool Serialize(FArchive& InArchive);
+	UE_API void SetForceToUseCompression(bool InForce = true);
 
-	TSharedPtr<FSampleTrackBase> AddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
-	TSharedPtr<FSampleTrackBase> FindOrAddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
+	UE_API TSharedPtr<FSampleTrackBase> AddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
+	UE_API TSharedPtr<FSampleTrackBase> FindOrAddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr);
 
 	template<typename T>
 	TSharedPtr<FSampleTrack<T>> AddTrack(const FName& InName, FSampleTrackBase::ETrackType InTrackType, const UScriptStruct* InScriptStruct = nullptr)
@@ -90,54 +92,54 @@ public:
 		return StaticCastSharedPtr<FSampleTrack<T>>(FindOrAddTrack(InName, InTrackType, InScriptStruct));
 	}
 	
-	TSharedPtr<FSampleTrack<bool>> AddBoolTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<int32>> AddInt32Track(const FName& InName);
-	TSharedPtr<FSampleTrack<uint32>> AddUint32Track(const FName& InName);
-	TSharedPtr<FSampleTrack<float>> AddFloatTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FName>> AddNameTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FString>> AddStringTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FVector3f>> AddVectorTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FQuat4f>> AddQuatTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FTransform3f>> AddTransformTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FLinearColor>> AddLinearColorTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FRigElementKey>> AddRigElementKeyTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FRigComponentKey>> AddRigComponentKeyTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<FInstancedStruct>> AddStructTrack(const FName& InName, const UScriptStruct* InScriptStruct);
-	TSharedPtr<FSampleTrack<TArray<bool>>> AddBoolArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<int32>>> AddInt32ArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<uint32>>> AddUint32ArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<float>>> AddFloatArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FName>>> AddNameArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FString>>> AddStringArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FVector3f>>> AddVectorArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FQuat4f>>> AddQuatArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FTransform3f>>> AddTransformArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FLinearColor>>> AddLinearColorArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FRigElementKey>>> AddRigElementKeyArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FRigComponentKey>>> AddRigComponentKeyArrayTrack(const FName& InName);
-	TSharedPtr<FSampleTrack<TArray<FInstancedStruct>>> AddStructArrayTrack(const FName& InName, const UScriptStruct* InScriptStruct);
+	UE_API TSharedPtr<FSampleTrack<bool>> AddBoolTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<int32>> AddInt32Track(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<uint32>> AddUint32Track(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<float>> AddFloatTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FName>> AddNameTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FString>> AddStringTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FVector3f>> AddVectorTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FQuat4f>> AddQuatTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FTransform3f>> AddTransformTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FLinearColor>> AddLinearColorTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FRigElementKey>> AddRigElementKeyTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FRigComponentKey>> AddRigComponentKeyTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<FInstancedStruct>> AddStructTrack(const FName& InName, const UScriptStruct* InScriptStruct);
+	UE_API TSharedPtr<FSampleTrack<TArray<bool>>> AddBoolArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<int32>>> AddInt32ArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<uint32>>> AddUint32ArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<float>>> AddFloatArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FName>>> AddNameArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FString>>> AddStringArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FVector3f>>> AddVectorArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FQuat4f>>> AddQuatArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FTransform3f>>> AddTransformArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FLinearColor>>> AddLinearColorArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FRigElementKey>>> AddRigElementKeyArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FRigComponentKey>>> AddRigComponentKeyArrayTrack(const FName& InName);
+	UE_API TSharedPtr<FSampleTrack<TArray<FInstancedStruct>>> AddStructArrayTrack(const FName& InName, const UScriptStruct* InScriptStruct);
 
 	int32 NumTracks() const
 	{
 		return Tracks.Num();
 	}
 
-	int32 GetNumTimes() const;
-	FVector2f GetTimeRange() const;
-	int32 GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
-	int32 GetTimeIndex(float InAbsoluteTime) const;
-	float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
-	float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
-	float GetAbsoluteTime(int32 InTimeIndex) const;
-	float GetDeltaTime(int32 InTimeIndex) const;
-	float GetLastAbsoluteTime() const;
-	float GetLastDeltaTime() const;
+	UE_API int32 GetNumTimes() const;
+	UE_API FVector2f GetTimeRange() const;
+	UE_API int32 GetTimeIndex(float InAbsoluteTime, FSampleTrackIndex& InOutTrackIndex) const;
+	UE_API int32 GetTimeIndex(float InAbsoluteTime) const;
+	UE_API float GetAbsoluteTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	UE_API float GetDeltaTime(int32 InTimeIndex, FSampleTrackIndex& InOutTrackIndex) const;
+	UE_API float GetAbsoluteTime(int32 InTimeIndex) const;
+	UE_API float GetDeltaTime(int32 InTimeIndex) const;
+	UE_API float GetLastAbsoluteTime() const;
+	UE_API float GetLastDeltaTime() const;
 
-	int32 GetTrackIndex(const FName& InName) const;
-	TSharedPtr<const FSampleTrackBase> GetTrack(int32 InIndex) const;
-	TSharedPtr<FSampleTrackBase> GetTrack(int32 InIndex);
-	TSharedPtr<const FSampleTrackBase> FindTrack(const FName& InName) const;
-	TSharedPtr<FSampleTrackBase> FindTrack(const FName& InName);
+	UE_API int32 GetTrackIndex(const FName& InName) const;
+	UE_API TSharedPtr<const FSampleTrackBase> GetTrack(int32 InIndex) const;
+	UE_API TSharedPtr<FSampleTrackBase> GetTrack(int32 InIndex);
+	UE_API TSharedPtr<const FSampleTrackBase> FindTrack(const FName& InName) const;
+	UE_API TSharedPtr<FSampleTrackBase> FindTrack(const FName& InName);
 	
 	template<typename T>
 	TSharedPtr<const FSampleTrack<T>> GetTrack(int32 InIndex) const
@@ -247,64 +249,66 @@ public:
 		return FindArrayTrack<FInstancedStruct>(InName);
 	}
 	
-	int32 AddTimeSample(float InAbsoluteTime, float InDeltaTime);
-	int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
+	UE_API int32 AddTimeSample(float InAbsoluteTime, float InDeltaTime);
+	UE_API int32 AddTimeSampleFromDeltaTime(float InDeltaTime);
 
 	// returns true if all tracks are complete / singleton tracks
 	// without references and without atlases
-	bool IsEditable() const;
+	UE_API bool IsEditable() const;
 
 	// makes this container editable, essentially the opposite of making it compact
-	bool MakeEditable();
+	UE_API bool MakeEditable();
 
 private:
 
-	void AddTrack(TSharedPtr<FSampleTrackBase> InTrack, bool bCreateChildTracks = true);
-	static TSharedPtr<FSampleTrackBase> MakeTrack(FSampleTrackBase::ETrackType InTrackType);
+	UE_API void AddTrack(TSharedPtr<FSampleTrackBase> InTrack, bool bCreateChildTracks = true);
+	static UE_API TSharedPtr<FSampleTrackBase> MakeTrack(FSampleTrackBase::ETrackType InTrackType);
 
 public:
 	
 	// removes all tracks with no data in them or nullptr tracks
-	void RemoveInvalidTracks(bool bUpdateNameToIndexMap = true);
+	UE_API void RemoveInvalidTracks(bool bUpdateNameToIndexMap = true);
 
 	// combines tracks that have the exact same data in them
-	void RemoveRedundantTracks(bool bUpdateNameToIndexMap = true, float InTolerance = KINDA_SMALL_NUMBER);
+	UE_API void RemoveRedundantTracks(bool bUpdateNameToIndexMap = true, float InTolerance = KINDA_SMALL_NUMBER);
 
 	// combines tracks of the same type into a single, longer track and
 	// spawns tracks referencing the larger one's sections
-	void MergeTypedTracks(bool bUpdateNameToIndexMap = true, float InTolerance = KINDA_SMALL_NUMBER);
+	UE_API void MergeTypedTracks(bool bUpdateNameToIndexMap = true, float InTolerance = KINDA_SMALL_NUMBER);
 
 	// introduces a memory optimization to all tracks where necessary, by
 	// which the value storage is moved to a unique store and an atlas index
 	// array is stored (per sample index) to look up the unique value per sample.
-	void EnableTrackAtlas(float InTolerance = KINDA_SMALL_NUMBER);
+	UE_API void EnableTrackAtlas(float InTolerance = KINDA_SMALL_NUMBER);
 
 	/**
 	 * Analyses the memory footprint of a sample track (just complete values vs time indices + values)
 	 * and converts the track back to a complete representation for memory efficiency
 	 */
-	void ConvertTracksToComplete();
+	UE_API void ConvertTracksToComplete();
 
 	/**
 	 * After a track has been made editable - we can convert it back to sampled to save memory.
 	 */
-	void ConvertTracksToSampled(float InTolerance = KINDA_SMALL_NUMBER);
+	UE_API void ConvertTracksToSampled(float InTolerance = KINDA_SMALL_NUMBER);
 
 private:
 	
 	/**
 	 * Updates referenced and child track indices given a list providing the new index for each track
 	 */
-	void UpdateTrackIndices(const TArray<int32>& InNewTrackIndices);
+	UE_API void UpdateTrackIndices(const TArray<int32>& InNewTrackIndices);
 
 	// Updates the name lookup after larger changes within the container
-	void UpdateNameToIndexMap();
+	UE_API void UpdateNameToIndexMap();
 
 	TMap<FName, int32> NameToIndex;
 	TArray<TSharedPtr<FSampleTrackBase>> Tracks;
 	bool bForceToUseCompression;
 	mutable FSampleTrackIndex TimeSampleTrackIndex;
 
-	static const FLazyName AbsoluteTimeName;
-	static const FLazyName DeltaTimeName;
+	static UE_API const FLazyName AbsoluteTimeName;
+	static UE_API const FLazyName DeltaTimeName;
 };
+
+#undef UE_API

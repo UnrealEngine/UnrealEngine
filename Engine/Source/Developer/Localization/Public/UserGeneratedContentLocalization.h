@@ -15,6 +15,8 @@
 
 #include "UserGeneratedContentLocalization.generated.h"
 
+#define UE_API LOCALIZATION_API
+
 class IPlugin;
 class FJsonObject;
 class FLocTextHelper;
@@ -22,8 +24,8 @@ class FLocTextHelper;
 /**
  * Settings controlling UGC localization.
  */
-UCLASS(config=Engine, defaultconfig)
-class LOCALIZATION_API UUserGeneratedContentLocalizationSettings : public UObject
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UUserGeneratedContentLocalizationSettings : public UObject
 {
 	GENERATED_BODY()
 
@@ -53,7 +55,7 @@ public:
  * Minimal descriptor needed to generate a localization target for UGC localization.
  */
 USTRUCT()
-struct LOCALIZATION_API FUserGeneratedContentLocalizationDescriptor
+struct FUserGeneratedContentLocalizationDescriptor
 {
 	GENERATED_BODY()
 	
@@ -62,7 +64,7 @@ public:
 	 * Initialize the NativeCulture and CulturesToGenerate values based on the settings of the currently loaded Unreal project.
 	 * @param LocalizationCategory What category is the localization targets being used with this descriptor?
 	 */
-	void InitializeFromProject(const ELocalizedTextSourceCategory LocalizationCategory = ELocalizedTextSourceCategory::Game);
+	UE_API void InitializeFromProject(const ELocalizedTextSourceCategory LocalizationCategory = ELocalizedTextSourceCategory::Game);
 	
 	/**
 	 * Validate that this descriptor isn't using cultures that aren't present in the CulturesToGenerate of the given default.
@@ -71,21 +73,21 @@ public:
 	 * 
 	 * @return True if this descriptor was valid and no changes were made. False if this descriptor was invalid and had default changes applied.
 	 */
-	bool Validate(const FUserGeneratedContentLocalizationDescriptor& DefaultDescriptor);
+	UE_API bool Validate(const FUserGeneratedContentLocalizationDescriptor& DefaultDescriptor);
 
 	/**
 	 * Save the settings to a JSON object/file.
 	 */
-	bool ToJsonObject(TSharedPtr<FJsonObject>& OutJsonObject) const;
-	bool ToJsonString(FString& OutJsonString) const;
-	bool ToJsonFile(const TCHAR* InFilename) const;
+	UE_API bool ToJsonObject(TSharedPtr<FJsonObject>& OutJsonObject) const;
+	UE_API bool ToJsonString(FString& OutJsonString) const;
+	UE_API bool ToJsonFile(const TCHAR* InFilename) const;
 
 	/**
 	 * Load the settings from a JSON object/file.
 	 */
-	bool FromJsonObject(TSharedRef<const FJsonObject> InJsonObject);
-	bool FromJsonString(const FString& InJsonString);
-	bool FromJsonFile(const TCHAR* InFilename);
+	UE_API bool FromJsonObject(TSharedRef<const FJsonObject> InJsonObject);
+	UE_API bool FromJsonString(const FString& InJsonString);
+	UE_API bool FromJsonFile(const TCHAR* InFilename);
 	
 	/**
 	 * The language that the source text is authored in.
@@ -287,3 +289,5 @@ LOCALIZATION_API void CleanupLocalization(TArrayView<const TSharedRef<IPlugin>> 
 LOCALIZATION_API void CleanupLocalization(TArrayView<const TSharedRef<IPlugin>> PluginsToClean, TArrayView<const TSharedRef<IPlugin>> PluginsToRemove, const FUserGeneratedContentLocalizationDescriptor& DefaultDescriptor, const bool bSilent = false);
 
 }
+
+#undef UE_API

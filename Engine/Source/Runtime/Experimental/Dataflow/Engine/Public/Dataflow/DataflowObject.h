@@ -128,7 +128,7 @@ public:
 	//~ End UObject interface
 
 	//~ Begin IMeshDeformerProducer interface
-	DATAFLOWENGINE_API virtual FMeshDeformerBeginDestroyEvent& OnBeginDestroy() override {return BeginDestroyEvent;};
+	virtual FMeshDeformerBeginDestroyEvent& OnBeginDestroy() override {return BeginDestroyEvent;};
 	//~ End IMeshDeformerProducer interface
 
 	//~ Begin IDataflowGraphInterface interface

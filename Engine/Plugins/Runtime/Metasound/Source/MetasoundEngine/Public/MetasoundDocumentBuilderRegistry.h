@@ -11,6 +11,8 @@
 #include "Misc/Optional.h"
 #include "Misc/ScopeLock.h"
 
+#define UE_API METASOUNDENGINE_API
+
 
 // Forward Declarations
 class UMetaSoundSettings;
@@ -29,7 +31,7 @@ namespace Metasound::Engine
 
 	DECLARE_DELEGATE_RetVal_OneParam(FGuid, FOnResolvePage, const TArray<FGuid>& /* InPageIDs */);
 
-	class METASOUNDENGINE_API FDocumentBuilderRegistry : public Frontend::IDocumentBuilderRegistry
+	class FDocumentBuilderRegistry : public Frontend::IDocumentBuilderRegistry
 	{
 		mutable TMultiMap<FMetasoundFrontendClassName, TWeakObjectPtr<UMetaSoundBuilderBase>> Builders;
 
@@ -38,7 +40,7 @@ namespace Metasound::Engine
 
 	public:
 		FDocumentBuilderRegistry() = default;
-		virtual ~FDocumentBuilderRegistry();
+		UE_API virtual ~FDocumentBuilderRegistry();
 
 		static FDocumentBuilderRegistry& GetChecked()
 		{
@@ -126,51 +128,51 @@ namespace Metasound::Engine
 		// platform, allowing users to optimize away data and scale the amount of memory required for
 		// initial load of input UObjects and graph topology, which can also positively effect runtime
 		// performance as well, etc. Returns true if builder modified the document, false if not.
-		virtual bool CookPages(FName PlatformName, FMetaSoundFrontendDocumentBuilder& Builder) const override;
-		virtual FMetaSoundFrontendDocumentBuilder& FindOrBeginBuilding(TScriptInterface<IMetaSoundDocumentInterface> MetaSound) override;
+		UE_API virtual bool CookPages(FName PlatformName, FMetaSoundFrontendDocumentBuilder& Builder) const override;
+		UE_API virtual FMetaSoundFrontendDocumentBuilder& FindOrBeginBuilding(TScriptInterface<IMetaSoundDocumentInterface> MetaSound) override;
 #endif // WITH_EDITORONLY_DATA
 
-		virtual FMetaSoundFrontendDocumentBuilder* FindBuilder(TScriptInterface<IMetaSoundDocumentInterface> MetaSound) const override;
-		virtual FMetaSoundFrontendDocumentBuilder* FindBuilder(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath) const override;
+		UE_API virtual FMetaSoundFrontendDocumentBuilder* FindBuilder(TScriptInterface<IMetaSoundDocumentInterface> MetaSound) const override;
+		UE_API virtual FMetaSoundFrontendDocumentBuilder* FindBuilder(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath) const override;
 
-		virtual FMetaSoundFrontendDocumentBuilder* FindOutermostBuilder(const UObject& InSubObject) const override;
+		UE_API virtual FMetaSoundFrontendDocumentBuilder* FindOutermostBuilder(const UObject& InSubObject) const override;
 
-		virtual bool FinishBuilding(const FMetasoundFrontendClassName& InClassName, bool bForceUnregisterNodeClass = false) const override;
-		virtual bool FinishBuilding(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath, bool bForceUnregisterNodeClass = false) const override;
+		UE_API virtual bool FinishBuilding(const FMetasoundFrontendClassName& InClassName, bool bForceUnregisterNodeClass = false) const override;
+		UE_API virtual bool FinishBuilding(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath, bool bForceUnregisterNodeClass = false) const override;
 
 		// Returns the builder object associated with the given MetaSound asset if one is registered and active.
-		UMetaSoundBuilderBase* FindBuilderObject(TScriptInterface<const IMetaSoundDocumentInterface> MetaSound) const;
+		UE_API UMetaSoundBuilderBase* FindBuilderObject(TScriptInterface<const IMetaSoundDocumentInterface> MetaSound) const;
 
 		// Returns the builder object associated with the given ClassName if one is registered and active.
 		// Optionally, if provided the AssetPath and there is a conflict (i.e. more than one asset is registered
 		// with a given ClassName), will return the one with the provided AssetPath.  Otherwise, will arbitrarily
 		// return one.
-		UMetaSoundBuilderBase* FindBuilderObject(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath) const;
+		UE_API UMetaSoundBuilderBase* FindBuilderObject(const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath) const;
 
 		// Returns all builder objects registered and active associated with the given ClassName.
-		TArray<UMetaSoundBuilderBase*> FindBuilderObjects(const FMetasoundFrontendClassName& InClassName) const;
+		UE_API TArray<UMetaSoundBuilderBase*> FindBuilderObjects(const FMetasoundFrontendClassName& InClassName) const;
 
 #if WITH_EDITOR
-		FOnResolveEditorPage& GetOnResolveAuditionPageDelegate();
+		UE_API FOnResolveEditorPage& GetOnResolveAuditionPageDelegate();
 #endif // WITH_EDITOR
 
-		FOnResolvePage& GetOnResolveProjectPageOverrideDelegate();
+		UE_API FOnResolvePage& GetOnResolveProjectPageOverrideDelegate();
 
-		bool ReloadBuilder(const FMetasoundFrontendClassName& InClassName) const override;
+		UE_API bool ReloadBuilder(const FMetasoundFrontendClassName& InClassName) const override;
 
 		// Given the provided document and its respective pages, returns the PageID to be used for runtime IGraph and proxy generation.
-		virtual FGuid ResolveTargetPageID(const FMetasoundFrontendGraphClass& InGraphClass) const override;
-		virtual FGuid ResolveTargetPageID(const FMetasoundFrontendClassInput& InClassInput) const override;
-		virtual FGuid ResolveTargetPageID(const TArray<FMetasoundFrontendClassInputDefault>& Defaults) const override;
+		UE_API virtual FGuid ResolveTargetPageID(const FMetasoundFrontendGraphClass& InGraphClass) const override;
+		UE_API virtual FGuid ResolveTargetPageID(const FMetasoundFrontendClassInput& InClassInput) const override;
+		UE_API virtual FGuid ResolveTargetPageID(const TArray<FMetasoundFrontendClassInputDefault>& Defaults) const override;
 
-		void SetEventLogVerbosity(ELogEvent Event, ELogVerbosity::Type Verbosity);
+		UE_API void SetEventLogVerbosity(ELogEvent Event, ELogVerbosity::Type Verbosity);
 
 	private:
-		void AddBuilderInternal(const FMetasoundFrontendClassName& InClassName, UMetaSoundBuilderBase* NewBuilder) const;
-		bool CanPostEventLog(ELogEvent Event, ELogVerbosity::Type Verbosity) const;
-		void FinishBuildingInternal(UMetaSoundBuilderBase& Builder, bool bForceUnregisterNodeClass) const;
-		FGuid ResolveTargetPageIDInternal(const TArray<FGuid>& PageIdsToResolve) const;
-		FGuid ResolveTargetPageIDInternal(const UMetaSoundSettings& Settings, const TArray<FGuid>& PageIdsToResolve, const FGuid& TargetPageID, FName PlatformName) const;
+		UE_API void AddBuilderInternal(const FMetasoundFrontendClassName& InClassName, UMetaSoundBuilderBase* NewBuilder) const;
+		UE_API bool CanPostEventLog(ELogEvent Event, ELogVerbosity::Type Verbosity) const;
+		UE_API void FinishBuildingInternal(UMetaSoundBuilderBase& Builder, bool bForceUnregisterNodeClass) const;
+		UE_API FGuid ResolveTargetPageIDInternal(const TArray<FGuid>& PageIdsToResolve) const;
+		UE_API FGuid ResolveTargetPageIDInternal(const UMetaSoundSettings& Settings, const TArray<FGuid>& PageIdsToResolve, const FGuid& TargetPageID, FName PlatformName) const;
 
 #if WITH_EDITOR
 		FOnResolveEditorPage OnResolveAuditionPage;
@@ -186,3 +188,5 @@ namespace Metasound::Engine
 		TSortedMap<ELogEvent, ELogVerbosity::Type> EventLogVerbosity;
 	};
 } // namespace Metasound::Engine
+
+#undef UE_API

@@ -10,6 +10,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API LOCALIZATION_API
+
 class FInternationalizationManifest;
 
 struct FStructuredEntry
@@ -30,7 +32,7 @@ public:
 class FJsonObject;
 
 
-class LOCALIZATION_API FJsonInternationalizationManifestSerializer
+class FJsonInternationalizationManifestSerializer
 {
 public:
 
@@ -41,7 +43,7 @@ public:
 	 * @param Manifest The populated Internationalization manifest.
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeManifest( const FString& InStr, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName = FName() );
+	static UE_API bool DeserializeManifest( const FString& InStr, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName = FName() );
 
 	/**
 	 * Deserializes a Internationalization manifest from a JSON object.
@@ -50,7 +52,7 @@ public:
 	 * @param Manifest The populated Internationalization manifest.
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeManifest( TSharedRef< FJsonObject > InJsonObj, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName = FName() );
+	static UE_API bool DeserializeManifest( TSharedRef< FJsonObject > InJsonObj, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName = FName() );
 
 	/**
 	 * Deserializes a Internationalization manifest from a JSON file.
@@ -59,7 +61,7 @@ public:
 	 * @param Manifest The populated Internationalization manifest.
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeManifestFromFile( const FString& InJsonFile, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName = FName() );
+	static UE_API bool DeserializeManifestFromFile( const FString& InJsonFile, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName = FName() );
 
 	/**
 	 * Serializes a Internationalization manifest to a JSON string.
@@ -68,7 +70,7 @@ public:
 	 * @param Str The string to serialize into.
 	 * @return true if serialization was successful, false otherwise.
 	 */
-	static bool SerializeManifest( TSharedRef< const FInternationalizationManifest > Manifest, FString& Str );
+	static UE_API bool SerializeManifest( TSharedRef< const FInternationalizationManifest > Manifest, FString& Str );
 
 	/**
 	 * Serializes a Internationalization manifest to a JSON object.
@@ -77,7 +79,7 @@ public:
 	 * @param JsonObj The JSON object to serialize into.
 	 * @return true if serialization was successful, false otherwise.
 	 */
-	static bool SerializeManifest( TSharedRef< const FInternationalizationManifest > Manifest, TSharedRef< FJsonObject > JsonObj );
+	static UE_API bool SerializeManifest( TSharedRef< const FInternationalizationManifest > Manifest, TSharedRef< FJsonObject > JsonObj );
 
 	/**
 	 * Serializes a Internationalization manifest to a JSON file.
@@ -86,7 +88,7 @@ public:
 	 * @param InJsonFile The path to the JSON file to serialize to.
 	 * @return true if serialization was successful, false otherwise.
 	 */
-	static bool SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile );
+	static UE_API bool SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile );
 
 protected:
 
@@ -98,7 +100,7 @@ protected:
 	 *
 	 * @return true if deserialization was successful, false otherwise.
 	 */
-	static bool DeserializeInternal( const TSharedRef< FJsonObject > InJsonObj, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName );
+	static UE_API bool DeserializeInternal( const TSharedRef< FJsonObject > InJsonObj, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName );
 
 	/**
 	 * Convert a Internationalization manifest to a JSON object.
@@ -108,7 +110,7 @@ protected:
 	 *
 	 * @return true if serialization was successful, false otherwise.
 	 */
-	static bool SerializeInternal( TSharedRef< const FInternationalizationManifest > InManifest, TSharedRef< FJsonObject > JsonObj );
+	static UE_API bool SerializeInternal( TSharedRef< const FInternationalizationManifest > InManifest, TSharedRef< FJsonObject > JsonObj );
 
 	/**
 	 * Recursive function that will traverse the JSON object and populate a Internationalization manifest.
@@ -119,7 +121,7 @@ protected:
 	 *
 	 * @return true if successful, false otherwise.
 	 */
-	static bool JsonObjToManifest( TSharedRef< FJsonObject > InJsonObj, FString InNamespace, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName );
+	static UE_API bool JsonObjToManifest( TSharedRef< FJsonObject > InJsonObj, FString InNamespace, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName );
 
 	/**
 	 * Takes a Internationalization manifest and arranges the data into a hierarchy based on namespace.
@@ -127,14 +129,14 @@ protected:
 	 * @param InManifest The Internationalization manifest.
 	 * @param RootElement The root element of the structured data.
 	 */
-	static void GenerateStructuredData( TSharedRef< const FInternationalizationManifest > InManifest, TSharedPtr< FStructuredEntry > RootElement );
+	static UE_API void GenerateStructuredData( TSharedRef< const FInternationalizationManifest > InManifest, TSharedPtr< FStructuredEntry > RootElement );
 
 	/**
 	 * Goes through the structured, hierarchy based, manifest data and does a non-culture specific sort on namespaces, default text, and key.
 	 *
 	 * @param RootElement The root element of the structured data.
 	 */
-	static void SortStructuredData( TSharedPtr< FStructuredEntry > InElement );
+	static UE_API void SortStructuredData( TSharedPtr< FStructuredEntry > InElement );
 
 	/**
 	 * Populates a JSON object from Internationalization manifest data that has been structured based on namespace.
@@ -142,24 +144,26 @@ protected:
 	 * @param InElement Internationalization manifest data structured based on namespace.
 	 * @param JsonObj JSON object to be populated.
 	 */
-	static void StructuredDataToJsonObj( TSharedPtr< const FStructuredEntry> InElement, TSharedRef< FJsonObject > JsonObj );
+	static UE_API void StructuredDataToJsonObj( TSharedPtr< const FStructuredEntry> InElement, TSharedRef< FJsonObject > JsonObj );
 
 public:
 
-	static const FString TAG_FORMATVERSION;
-	static const FString TAG_NAMESPACE;
-	static const FString TAG_CHILDREN;
-	static const FString TAG_SUBNAMESPACES;
-	static const FString TAG_PATH;
-	static const FString TAG_OPTIONAL;
-	static const FString TAG_KEYCOLLECTION;
-	static const FString TAG_KEY;
-	static const FString TAG_DEPRECATED_DEFAULTTEXT;
-	static const FString TAG_SOURCE;
-	static const FString TAG_SOURCE_TEXT;
-	static const FString TAG_PLATFORM_NAME;
-	static const FString TAG_METADATA;
-	static const FString TAG_METADATA_INFO;
-	static const FString TAG_METADATA_KEY;
-	static const FString NAMESPACE_DELIMITER;
+	static UE_API const FString TAG_FORMATVERSION;
+	static UE_API const FString TAG_NAMESPACE;
+	static UE_API const FString TAG_CHILDREN;
+	static UE_API const FString TAG_SUBNAMESPACES;
+	static UE_API const FString TAG_PATH;
+	static UE_API const FString TAG_OPTIONAL;
+	static UE_API const FString TAG_KEYCOLLECTION;
+	static UE_API const FString TAG_KEY;
+	static UE_API const FString TAG_DEPRECATED_DEFAULTTEXT;
+	static UE_API const FString TAG_SOURCE;
+	static UE_API const FString TAG_SOURCE_TEXT;
+	static UE_API const FString TAG_PLATFORM_NAME;
+	static UE_API const FString TAG_METADATA;
+	static UE_API const FString TAG_METADATA_INFO;
+	static UE_API const FString TAG_METADATA_KEY;
+	static UE_API const FString NAMESPACE_DELIMITER;
 };
+
+#undef UE_API

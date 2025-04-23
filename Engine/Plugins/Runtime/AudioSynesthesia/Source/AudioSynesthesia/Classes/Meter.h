@@ -5,6 +5,8 @@
 #include "AudioSynesthesia.h"
 #include "Meter.generated.h"
 
+#define UE_API AUDIOSYNESTHESIA_API
+
 class UMeterAnalyzer;
 
 UENUM(BlueprintType)
@@ -20,8 +22,8 @@ enum class EMeterPeakType : uint8
  *
  * Settings for a UMeterAnalyzer.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API UMeterSettings : public UAudioSynesthesiaSettings
+UCLASS(MinimalAPI, Blueprintable)
+class UMeterSettings : public UAudioSynesthesiaSettings
 {
 	GENERATED_BODY()
 public:
@@ -53,18 +55,18 @@ public:
 	float ClippingThreshold = 1.0f;
 
 	/** Convert UMeterSettings to IAnalyzerSettings */
-	TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const;
+	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const;
 
 #if WITH_EDITOR
-	virtual FText GetAssetActionName() const override;
+	UE_API virtual FText GetAssetActionName() const override;
 
-	virtual UClass* GetSupportedClass() const override;
+	UE_API virtual UClass* GetSupportedClass() const override;
 #endif
 };
 
 /** The results of the meter analysis. */
 USTRUCT(BlueprintType)
-struct AUDIOSYNESTHESIA_API FMeterResults
+struct FMeterResults
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -118,14 +120,14 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLatestPerChannelMeterResultsNative, UM
  * UMeterAnalyzer calculates the current amplitude of an
  * audio bus in real-time.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API UMeterAnalyzer : public UAudioAnalyzer
+UCLASS(MinimalAPI, Blueprintable)
+class UMeterAnalyzer : public UAudioAnalyzer
 {
 	GENERATED_BODY()
 
 public:
 
-	UMeterAnalyzer();
+	UE_API UMeterAnalyzer();
 
 	/** The settings for the meter audio analyzer.  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioAnalyzer)
@@ -156,13 +158,15 @@ public:
 	FOnLatestPerChannelMeterResultsNative OnLatestPerChannelMeterResultsNative;
 
 	/** Convert UMeterSettings to IAnalyzerSettings */
-	TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const override;
+	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const override;
 
 	/** Broadcasts results to any delegates if hooked up. */
-	void BroadcastResults() override;
+	UE_API void BroadcastResults() override;
 
 protected:
 
 	/** Return the name of the IAudioAnalyzerFactory associated with this UAudioAnalyzer */
-	FName GetAnalyzerFactoryName() const override;
+	UE_API FName GetAnalyzerFactoryName() const override;
 };
+
+#undef UE_API

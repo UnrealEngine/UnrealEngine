@@ -62,10 +62,10 @@ struct FGroomID : public FElementID
 	HAIRSTRANDSCORE_API static const FGroomID Invalid;
 };
 
-class HAIRSTRANDSCORE_API FHairDescription
+class FHairDescription
 {
 public:
-	FHairDescription();
+	HAIRSTRANDSCORE_API FHairDescription();
 
 	~FHairDescription() = default;
 	FHairDescription(const FHairDescription&) = default;
@@ -73,14 +73,14 @@ public:
 	FHairDescription& operator=(const FHairDescription&) = default;
 	FHairDescription& operator=(FHairDescription&&) = default;
 
-	void InitializeVertices(int32 InNumVertices);
-	void InitializeStrands(int32 InNumStrands);
+	HAIRSTRANDSCORE_API void InitializeVertices(int32 InNumVertices);
+	HAIRSTRANDSCORE_API void InitializeStrands(int32 InNumStrands);
 
-	FVertexID AddVertex();
-	FStrandID AddStrand();
+	HAIRSTRANDSCORE_API FVertexID AddVertex();
+	HAIRSTRANDSCORE_API FStrandID AddStrand();
 
-	void Reset();
-	bool IsValid() const;
+	HAIRSTRANDSCORE_API void Reset();
+	HAIRSTRANDSCORE_API bool IsValid() const;
 
 	TAttributesSet<FVertexID>& VertexAttributes() { return VertexAttributesSet; }
 	const TAttributesSet<FVertexID>& VertexAttributes() const { return VertexAttributesSet; }
@@ -94,23 +94,23 @@ public:
 	int32 GetNumVertices() const { return NumVertices; }
 	int32 GetNumStrands() const { return NumStrands; }
 
-	void Serialize(FArchive& Ar);
+	HAIRSTRANDSCORE_API void Serialize(FArchive& Ar);
 
 	// #ueent_todo: Expose "remove" operations to allow editing HairDescription
-	bool HasAttribute(EHairAttribute InAttribute) const;
+	HAIRSTRANDSCORE_API bool HasAttribute(EHairAttribute InAttribute) const;
 
 	UE_DEPRECATED(5.3, "HasRootUV accessor is deprecated. Use HasAttribute instead")
-	bool HasRootUV() const;
+	HAIRSTRANDSCORE_API bool HasRootUV() const;
 	UE_DEPRECATED(5.3, "HasClumpID accessor is deprecated. Use HasAttribute instead")
-	bool HasClumpID() const;
+	HAIRSTRANDSCORE_API bool HasClumpID() const;
 	UE_DEPRECATED(5.3, "HasGuideWeights accessor is deprecated. Use HasAttribute instead")
-	bool HasGuideWeights() const;
+	HAIRSTRANDSCORE_API bool HasGuideWeights() const;
 	UE_DEPRECATED(5.3, "HasColorAttributes accessor is deprecated. Use HasAttribute instead")
-	bool HasColorAttributes() const;
+	HAIRSTRANDSCORE_API bool HasColorAttributes() const;
 	UE_DEPRECATED(5.3, "HasRoughnessAttributes accessor is deprecated. Use HasAttribute instead")
-	bool HasRoughnessAttributes() const;
+	HAIRSTRANDSCORE_API bool HasRoughnessAttributes() const;
 	UE_DEPRECATED(5.3, "HasAOAttributes accessor is deprecated. Use HasAttribute instead")
-	bool HasAOAttributes() const;
+	HAIRSTRANDSCORE_API bool HasAOAttributes() const;
 
 private:
 	TAttributesSet<FVertexID> VertexAttributesSet;
@@ -136,28 +136,28 @@ FArchive& operator<<(FArchive& Ar, FHairDescriptionVersion& Version);
 /**
  * Bulk data storage for FHairDescription
  */
-struct HAIRSTRANDSCORE_API FHairDescriptionBulkData
+struct FHairDescriptionBulkData
 {
 public:
 	FHairDescriptionBulkData() {}
 
 #if WITH_EDITORONLY_DATA
-	void Serialize(FArchive& Ar, UObject* Owner);
+	HAIRSTRANDSCORE_API void Serialize(FArchive& Ar, UObject* Owner);
 
 	/** Stores a new hair description in the bulk data */
-	void SaveHairDescription(FHairDescription& HairDescription);
+	HAIRSTRANDSCORE_API void SaveHairDescription(FHairDescription& HairDescription);
 
 	/** Loads the hair description from the bulk data */
-	void LoadHairDescription(FHairDescription& HairDescription);
+	HAIRSTRANDSCORE_API void LoadHairDescription(FHairDescription& HairDescription);
 
 	/** Empties the bulk data */
-	void Empty();
+	HAIRSTRANDSCORE_API void Empty();
 
 	/** Returns true if there is nothing in the bulk data */
 	bool IsEmpty() const { return !BulkData.HasPayloadData(); }
 
 	/** Returns unique ID string for this bulk data */
-	FString GetIdString() const;
+	HAIRSTRANDSCORE_API FString GetIdString() const;
 
 private:
 	/** Internally store bulk data as bytes */

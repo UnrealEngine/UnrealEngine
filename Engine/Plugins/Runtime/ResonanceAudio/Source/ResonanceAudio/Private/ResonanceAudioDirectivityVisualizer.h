@@ -11,19 +11,21 @@
 #include "ResonanceAudioSpatializationSourceSettings.h"
 #include "ResonanceAudioDirectivityVisualizer.generated.h"
 
+#define UE_API RESONANCEAUDIO_API
+
 class UResonanceAudioSpatializationSourceSettings;
 
-UCLASS()
-class RESONANCEAUDIO_API AResonanceAudioDirectivityVisualizer : public AActor
+UCLASS(MinimalAPI)
+class AResonanceAudioDirectivityVisualizer : public AActor
 {
 	GENERATED_BODY()
 
 public:
 	// Sets default values for this actor's properties.
-	AResonanceAudioDirectivityVisualizer();
+	UE_API AResonanceAudioDirectivityVisualizer();
 
 	// Draws given directivity pattern as a 2D mesh based on Settings.
-	void DrawPattern();
+	UE_API void DrawPattern();
 
 	void SetSettings(UResonanceAudioSpatializationSourceSettings* InSettings) { Settings = InSettings; };
 	UResonanceAudioSpatializationSourceSettings* GetSettings() const { return Settings; };
@@ -52,3 +54,5 @@ private:
 	UPROPERTY()
 	TObjectPtr<UResonanceAudioSpatializationSourceSettings> Settings;
 };
+
+#undef UE_API

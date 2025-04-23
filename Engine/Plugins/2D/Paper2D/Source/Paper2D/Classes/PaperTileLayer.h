@@ -5,6 +5,8 @@
 
 #include "PaperTileLayer.generated.h"
 
+#define UE_API PAPER2D_API
+
 class UBodySetup;
 class UPaperTileMap;
 class UPaperTileSet;
@@ -106,8 +108,8 @@ struct FPaperTileInfo
 };
 
 // This class represents a single layer in a tile map.  All layers in the map must have the size dimensions.
-UCLASS()
-class PAPER2D_API UPaperTileLayer : public UObject
+UCLASS(MinimalAPI)
+class UPaperTileLayer : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
@@ -179,47 +181,47 @@ private:
 	TArray<int32> AllocatedGrid_DEPRECATED;
 
 public:
-	void ConvertToTileSetPerCell();
+	UE_API void ConvertToTileSetPerCell();
 
 	// UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	// End of UObject interface
 
 	// Returns the parent tile map
-	UPaperTileMap* GetTileMap() const;
+	UE_API UPaperTileMap* GetTileMap() const;
 
 	// Returns the index of this layer in the parent tile map
-	int32 GetLayerIndex() const;
+	UE_API int32 GetLayerIndex() const;
 
 	// Returns whether the specified coordinates are in bounds for the layer
-	bool InBounds(int32 X, int32 Y) const;
+	UE_API bool InBounds(int32 X, int32 Y) const;
 
 	// Returns the tile information about the specified cell
-	FPaperTileInfo GetCell(int32 X, int32 Y) const;
+	UE_API FPaperTileInfo GetCell(int32 X, int32 Y) const;
 
 	// Sets the tile information about the specified cell
-	void SetCell(int32 X, int32 Y, const FPaperTileInfo& NewValue);
+	UE_API void SetCell(int32 X, int32 Y, const FPaperTileInfo& NewValue);
 
 	// Reallocates the map.  This is a destructive operation that does not copy data across!
-	void DestructiveAllocateMap(int32 NewWidth, int32 NewHeight);
+	UE_API void DestructiveAllocateMap(int32 NewWidth, int32 NewHeight);
 	
 	// Reallocates the map.  This tries to preserve contents.
-	void ResizeMap(int32 NewWidth, int32 NewHeight);
+	UE_API void ResizeMap(int32 NewWidth, int32 NewHeight);
 
 	// Adds collision to the specified body setup
-	void AugmentBodySetup(UBodySetup* ShapeBodySetup, float RenderSeparation);
+	UE_API void AugmentBodySetup(UBodySetup* ShapeBodySetup, float RenderSeparation);
 
 	// Gets the layer-specific color multiplier
-	FLinearColor GetLayerColor() const;
+	UE_API FLinearColor GetLayerColor() const;
 
 	// Sets the layer-specific color multiplier (Note: does not invalidate any components using this layer!)
-	void SetLayerColor(FLinearColor NewColor);
+	UE_API void SetLayerColor(FLinearColor NewColor);
 
 	// Checks to see if this layer uses the specified tile set
 	// Note: This is a slow operation, it scans each tile!
-	bool UsesTileSet(UPaperTileSet* TileSet) const;
+	UE_API bool UsesTileSet(UPaperTileSet* TileSet) const;
 
 #if WITH_EDITORONLY_DATA
 	// Should this layer be drawn (in the editor)?
@@ -239,10 +241,10 @@ public:
 	int32 GetLayerHeight() const { return LayerHeight; }
 
 	// Returns the transform for the given packed flag index (0..7)
-	static FTransform GetTileTransform(int32 FlagIndex);
+	static UE_API FTransform GetTileTransform(int32 FlagIndex);
 
 	// Returns the number of occupied cells in the layer
-	int32 GetNumOccupiedCells() const;
+	UE_API int32 GetNumOccupiedCells() const;
 
 	// Returns the raw pointer to the allocated cells, only for use when rendering the tile map and should never be held onto
 	const FPaperTileInfo* PRIVATE_GetAllocatedCells() const
@@ -269,6 +271,8 @@ public:
 	}
 
 protected:
-	void ReallocateAndCopyMap();
+	UE_API void ReallocateAndCopyMap();
 
 };
+
+#undef UE_API

@@ -12,6 +12,8 @@
 
 #include "FunctionalAITest.generated.h"
 
+#define UE_API FUNCTIONALTESTING_API
+
 class AAIController;
 class AFunctionalAITest;
 
@@ -23,7 +25,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FFunctionalTestAISpawned, AAIContro
 *	Base struct defining where & when to spawn. Used within a FAITestSpawnSetBase class.
 */
 USTRUCT(BlueprintType)
-struct FUNCTIONALTESTING_API FAITestSpawnInfoBase
+struct FAITestSpawnInfoBase
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -56,7 +58,7 @@ struct FUNCTIONALTESTING_API FAITestSpawnInfoBase
 
 	virtual bool IsValid() const { return SpawnLocation != NULL; }
 
-	virtual bool Spawn(AFunctionalAITestBase* AITest) const PURE_VIRTUAL(, return false;);
+	UE_API virtual bool Spawn(AFunctionalAITestBase* AITest) const PURE_VIRTUAL(, return false;);
 };
 
 template<>
@@ -74,7 +76,7 @@ struct TStructOpsTypeTraits<FAITestSpawnInfoBase> : public TStructOpsTypeTraitsB
 *	Generic AI Test Spawn Info used in FAITestSpawnSet within a generic AFunctionalAITest test.
 */
 USTRUCT(BlueprintType)
-struct FUNCTIONALTESTING_API FAITestSpawnInfo : public FAITestSpawnInfoBase
+struct FAITestSpawnInfo : public FAITestSpawnInfoBase
 {
 	GENERATED_BODY()
 
@@ -99,7 +101,7 @@ struct FUNCTIONALTESTING_API FAITestSpawnInfo : public FAITestSpawnInfoBase
 
 	FORCEINLINE virtual bool IsValid() const override { return PawnClass != NULL && FAITestSpawnInfoBase::IsValid(); }
 
-	virtual bool Spawn(AFunctionalAITestBase* AITest) const override;
+	UE_API virtual bool Spawn(AFunctionalAITestBase* AITest) const override;
 };
 
 
@@ -234,37 +236,37 @@ protected:
 *	Base abstract class defining a Functional AI Test.
 *	You can derive from this base class to create a test with a different type of SpawnSets.
 */
-UCLASS(Abstract, BlueprintType)
-class FUNCTIONALTESTING_API AFunctionalAITestBase : public AFunctionalTest
+UCLASS(MinimalAPI, Abstract, BlueprintType)
+class AFunctionalAITestBase : public AFunctionalTest
 {
 	GENERATED_BODY()
 
 public:
-	AFunctionalAITestBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UE_API AFunctionalAITestBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/** Iterate through the list of spawn sets and execute Predicate on each in a const-correct way. */
-	virtual void ForEachSpawnSet(TFunctionRef<void(const FAITestSpawnSetBase&)> Predicate) const PURE_VIRTUAL(, );
+	UE_API virtual void ForEachSpawnSet(TFunctionRef<void(const FAITestSpawnSetBase&)> Predicate) const PURE_VIRTUAL(, );
 
 	/** Iterate through the list of spawn sets and execute Predicate on each. */
-	virtual void ForEachSpawnSet(TFunctionRef<void(FAITestSpawnSetBase&)> Predicate) PURE_VIRTUAL(, );
+	UE_API virtual void ForEachSpawnSet(TFunctionRef<void(FAITestSpawnSetBase&)> Predicate) PURE_VIRTUAL(, );
 
 	/** Iterate through the list of spawn sets and remove the spawn set if Predicate returns true. */
-	virtual void RemoveSpawnSetIfPredicate(TFunctionRef<bool(FAITestSpawnSetBase&)> Predicate) PURE_VIRTUAL(, );
+	UE_API virtual void RemoveSpawnSetIfPredicate(TFunctionRef<bool(FAITestSpawnSetBase&)> Predicate) PURE_VIRTUAL(, );
 
 	/** Return the SpawnSet at this index of the SpawnSets array. Const-correct version. */
-	virtual const FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) const PURE_VIRTUAL(, return nullptr;);
+	UE_API virtual const FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) const PURE_VIRTUAL(, return nullptr;);
 
 	/** Return the SpawnSet at this index of the SpawnSets array. */
-	virtual FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) PURE_VIRTUAL(,return nullptr;);
+	UE_API virtual FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) PURE_VIRTUAL(,return nullptr;);
 	
 	/** Return the SpawnInfo at SpawnInfoIndexof the SpawnSet at SpawnSetIndex. Const-correct version. */
-	const FAITestSpawnInfoBase* GetSpawnInfo(const int32 SpawnSetIndex, const int32 SpawnInfoIndex) const;
+	UE_API const FAITestSpawnInfoBase* GetSpawnInfo(const int32 SpawnSetIndex, const int32 SpawnInfoIndex) const;
 
 	/** Return the SpawnInfo at SpawnInfoIndexof the SpawnSet at SpawnSetIndex. */
-	FAITestSpawnInfoBase* GetSpawnInfo(const int32 SpawnSetIndex, const int32 SpawnInfoIndex);
+	UE_API FAITestSpawnInfoBase* GetSpawnInfo(const int32 SpawnSetIndex, const int32 SpawnInfoIndex);
 
 	/** Return whether the index is valid in the SpawnSets array. */
-	virtual bool IsValidSpawnSetIndex(const int32 Index) const PURE_VIRTUAL(, return false;);
+	UE_API virtual bool IsValidSpawnSetIndex(const int32 Index) const PURE_VIRTUAL(, return false;);
 
 	/** 
 	* Spawn this AI at this SpawnInfoIndex of the SpawnSetIndex spawn set. 
@@ -274,7 +276,7 @@ public:
 	*
 	* @return True if spawn was successful.
 	*/
-	bool Spawn(const int32 SpawnSetIndex, const int32 SpawnInfoIndex);
+	UE_API bool Spawn(const int32 SpawnSetIndex, const int32 SpawnInfoIndex);
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AITest, meta = (UIMin = "0.0"))
 	float SpawnLocationRandomizationRange;
@@ -319,37 +321,37 @@ protected:
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Development")
-	virtual bool IsOneOfSpawnedPawns(AActor* Actor);
+	UE_API virtual bool IsOneOfSpawnedPawns(AActor* Actor);
 
 	// AActor interface begin
 protected:
-	virtual void BeginPlay() override;
+	UE_API virtual void BeginPlay() override;
 
 public:
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 	// AActor interface end
 
-	virtual bool RunTest(const TArray<FString>& Params = TArray<FString>()) override;
-	virtual void StartTest() override;
-	virtual void OnTimeout() override;
-	virtual bool IsReady_Implementation() override;
-	virtual bool WantsToRunAgain() const override;
-	virtual void GatherRelevantActors(TArray<AActor*>& OutActors) const override;
-	virtual void CleanUp() override;
-	virtual FString GetAdditionalTestFinishedMessage(EFunctionalTestResult TestResult) const override;
-	virtual FString GetReproString() const override;
+	UE_API virtual bool RunTest(const TArray<FString>& Params = TArray<FString>()) override;
+	UE_API virtual void StartTest() override;
+	UE_API virtual void OnTimeout() override;
+	UE_API virtual bool IsReady_Implementation() override;
+	UE_API virtual bool WantsToRunAgain() const override;
+	UE_API virtual void GatherRelevantActors(TArray<AActor*>& OutActors) const override;
+	UE_API virtual void CleanUp() override;
+	UE_API virtual FString GetAdditionalTestFinishedMessage(EFunctionalTestResult TestResult) const override;
+	UE_API virtual FString GetReproString() const override;
 
-	void AddSpawnedPawn(APawn& SpawnedPawn);
+	UE_API void AddSpawnedPawn(APawn& SpawnedPawn);
 
-	FVector GetRandomizedLocation(const FVector& Location) const;
+	UE_API FVector GetRandomizedLocation(const FVector& Location) const;
 
 protected:
 
-	void KillOffSpawnedPawns();
-	void ClearPendingDelayedSpawns();
-	void StartSpawning();
-	void OnSpawningFailure();
-	bool IsNavMeshReady() const;
+	UE_API void KillOffSpawnedPawns();
+	UE_API void ClearPendingDelayedSpawns();
+	UE_API void StartSpawning();
+	UE_API void OnSpawningFailure();
+	UE_API bool IsNavMeshReady() const;
 
 	FTimerHandle NavmeshDelayTimer;
 };
@@ -359,31 +361,33 @@ protected:
 *
 *	Functional AI Test using a regular FAITestSpawnSet as a default SpawnSet class type.
 */
-UCLASS(Blueprintable)
-class FUNCTIONALTESTING_API AFunctionalAITest : public AFunctionalAITestBase
+UCLASS(MinimalAPI, Blueprintable)
+class AFunctionalAITest : public AFunctionalAITestBase
 {
 	GENERATED_BODY()
 
 public:
 	/** Iterate through the list of spawn sets and execute Predicate on each in a const-correct way. */
-	virtual void ForEachSpawnSet(TFunctionRef<void(const FAITestSpawnSetBase&)> Predicate) const override;
+	UE_API virtual void ForEachSpawnSet(TFunctionRef<void(const FAITestSpawnSetBase&)> Predicate) const override;
 
 	/** Iterate through the list of spawn sets and execute Predicate on each. */
-	virtual void ForEachSpawnSet(TFunctionRef<void(FAITestSpawnSetBase&)> Predicate) override;
+	UE_API virtual void ForEachSpawnSet(TFunctionRef<void(FAITestSpawnSetBase&)> Predicate) override;
 
 	/** Iterate through the list of spawn sets and remove the spawn set if Predicate returns true. */
-	virtual void RemoveSpawnSetIfPredicate(TFunctionRef<bool(FAITestSpawnSetBase&)> Predicate) override;
+	UE_API virtual void RemoveSpawnSetIfPredicate(TFunctionRef<bool(FAITestSpawnSetBase&)> Predicate) override;
 
 	/** Return the SpawnSet at this index of the SpawnSets array. Const-correct version. */
-	virtual const FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) const override;
+	UE_API virtual const FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) const override;
 
 	/** Return the SpawnSet at this index of the SpawnSets array. */
-	virtual FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) override;
+	UE_API virtual FAITestSpawnSetBase* GetSpawnSet(const int32 SpawnSetIndex) override;
 
 	/** Return whether the index is valid in the SpawnSets array. */
-	virtual bool IsValidSpawnSetIndex(const int32 Index) const override;
+	UE_API virtual bool IsValidSpawnSetIndex(const int32 Index) const override;
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=AITest)
 	TArray<FAITestSpawnSet> SpawnSets;
 };
+
+#undef UE_API

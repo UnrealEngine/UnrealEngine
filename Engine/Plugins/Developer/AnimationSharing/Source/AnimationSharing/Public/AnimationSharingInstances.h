@@ -5,10 +5,12 @@
 #include "Animation/AnimInstance.h"
 #include "AnimationSharingInstances.generated.h"
 
+#define UE_API ANIMATIONSHARING_API
+
 class UAnimSequence;
 
-UCLASS(transient, Blueprintable)
-class ANIMATIONSHARING_API UAnimSharingStateInstance : public UAnimInstance
+UCLASS(MinimalAPI, transient, Blueprintable)
+class UAnimSharingStateInstance : public UAnimInstance
 {
 	friend class UAnimSharingInstance;
 
@@ -28,7 +30,7 @@ protected:
 	bool bStateBool;
 
 	UFUNCTION(BlueprintCallable, Category = AnimationSharing)
-	void GetInstancedActors(TArray<class AActor*>& Actors);
+	UE_API void GetInstancedActors(TArray<class AActor*>& Actors);
 
 private:
 	uint8 StateIndex;
@@ -78,3 +80,5 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Transient, Category = Additive)
 	bool bStateBool;
 };
+
+#undef UE_API

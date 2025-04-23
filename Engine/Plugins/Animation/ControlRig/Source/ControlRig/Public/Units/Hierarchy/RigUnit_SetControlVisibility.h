@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetControlVisibility.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetControlVisibility is used to retrieve the visibility of a control
  */
 USTRUCT(meta=(DisplayName="Get Control Visibility", Category="Controls", DocumentationPolicy="Strict", Keywords = "GetControlVisibility,Visibility,Hide,Show,Hidden,Visible,SetGizmoVisibility", TemplateName="GetControlVisibility", NodeColor="0, 0.364706, 1.0"))
-struct CONTROLRIG_API FRigUnit_GetControlVisibility : public FRigUnit
+struct FRigUnit_GetControlVisibility : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_GetControlVisibility : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the visibility for.
@@ -42,7 +44,7 @@ struct CONTROLRIG_API FRigUnit_GetControlVisibility : public FRigUnit
  * SetControlVisibility is used to change the visibility on a control at runtime
  */
 USTRUCT(meta=(DisplayName="Set Control Visibility", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlVisibility,Visibility,Hide,Show,Hidden,Visible,SetGizmoVisibility", TemplateName="SetControlVisibility", NodeColor="0, 0.364706, 1.0"))
-struct CONTROLRIG_API FRigUnit_SetControlVisibility : public FRigUnitMutable
+struct FRigUnit_SetControlVisibility : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -53,7 +55,7 @@ struct CONTROLRIG_API FRigUnit_SetControlVisibility : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the visibility for.
@@ -77,3 +79,5 @@ struct CONTROLRIG_API FRigUnit_SetControlVisibility : public FRigUnitMutable
 	UPROPERTY()
 	TArray<FCachedRigElement> CachedControlIndices;
 };
+
+#undef UE_API

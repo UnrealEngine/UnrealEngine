@@ -8,6 +8,8 @@
 #include "Rigs/RigHierarchyDefines.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 class USkeletalMeshComponent;
 class FProperty;
@@ -17,7 +19,7 @@ struct FCompactPose;
 struct FBoneContainer;
 struct FRigControlElement;
 
-struct CONTROLRIG_API FControlRigVariableMappings
+struct FControlRigVariableMappings
 {
 	struct FControlRigCurveMapping
 	{
@@ -95,30 +97,30 @@ struct CONTROLRIG_API FControlRigVariableMappings
 		TArray<FCustomPropertyData> Mappings;
 	};
 
-	void InitializeProperties(const UClass* InSourceClass
+	UE_API void InitializeProperties(const UClass* InSourceClass
 		, UObject* TargetInstance
 		, UClass* InTargetClass
 		, const TArray<FName>& SourcePropertyNames
 		, TArray<FName>& DestPropertyNames);
 
-	bool RequiresInitAfterConstruction() const;
+	UE_API bool RequiresInitAfterConstruction() const;
 
-	void InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping);
-	void ResetCustomProperties(int32 NewSize = 0);
+	UE_API void InitializeCustomProperties(UControlRig* TargetControlRig, const FCustomPropertyMappings& CustomPropertyMapping);
+	UE_API void ResetCustomProperties(int32 NewSize = 0);
 
-	void PropagateInputProperties(const UObject* InSourceInstance, UControlRig* InTargetInstance, TArray<FName>& InDestPropertyNames);
-	void PropagateCustomInputProperties(UControlRig* InTargetControlRig);
+	UE_API void PropagateInputProperties(const UObject* InSourceInstance, UControlRig* InTargetInstance, TArray<FName>& InDestPropertyNames);
+	UE_API void PropagateCustomInputProperties(UControlRig* InTargetControlRig);
 
-	void UpdateCurveInputs(UControlRig* InControlRig, const TMap<FName, FName>& InputMapping, const FBlendedCurve& CurveData);
+	UE_API void UpdateCurveInputs(UControlRig* InControlRig, const TMap<FName, FName>& InputMapping, const FBlendedCurve& CurveData);
 
-	void UpdateCurveOutputs(UControlRig* InControlRig, const TMap<FName, FName>& OutputMapping, FBlendedCurve& InCurveData);
+	UE_API void UpdateCurveOutputs(UControlRig* InControlRig, const TMap<FName, FName>& OutputMapping, FBlendedCurve& InCurveData);
 
 	void ResetCurvesInputToControlCache()
 	{
 		CurveInputToControlIndex.Reset();
 	}
 
-	void CacheCurveMappings(const TMap<FName, FName>& InInputMappings, const TMap<FName, FName>& InOutputMappings, URigHierarchy* InHierarchy);
+	UE_API void CacheCurveMappings(const TMap<FName, FName>& InInputMappings, const TMap<FName, FName>& InOutputMappings, URigHierarchy* InHierarchy);
 
 	const FCurveMappings& GetInputCurveMappings()
 	{
@@ -138,21 +140,21 @@ private:
 	 * Cached functions used to copy property values to avoid looking for them for every PropagateInputProperties calls.
 	 * They are stored in InitializeProperties and basically represent 'set value' functions on controls and variables.
 	 */
-	void AddControlFunction(FRigControlElement* InControlElement, FProperty* InSourceProperty, URigHierarchy* InTargetHierarchy);
-	void AddUpdateFunction(PropertyUpdateFunction&& InFunction);
-	void AddCustomUpdateFunction(CustomPropertyUpdateFunction&& InFunction);
-	void AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty);
+	UE_API void AddControlFunction(FRigControlElement* InControlElement, FProperty* InSourceProperty, URigHierarchy* InTargetHierarchy);
+	UE_API void AddUpdateFunction(PropertyUpdateFunction&& InFunction);
+	UE_API void AddCustomUpdateFunction(CustomPropertyUpdateFunction&& InFunction);
+	UE_API void AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty);
 
 	/**
 	 * Cached functions for non property based source data
 	 */
-	void AddCustomControlFunction(FRigControlElement* InControlElement, ERigControlType InControlType, const uint8* InSourcePropertyMemory, URigHierarchy* InTargetHierarchy);
-	void AddCustomVariableFunction(const FRigVMExternalVariable& InVariable, const FProperty* InSourceProperty, const uint8* InSourcePropertyMemory);
+	UE_API void AddCustomControlFunction(FRigControlElement* InControlElement, ERigControlType InControlType, const uint8* InSourcePropertyMemory, URigHierarchy* InTargetHierarchy);
+	UE_API void AddCustomVariableFunction(const FRigVMExternalVariable& InVariable, const FProperty* InSourceProperty, const uint8* InSourcePropertyMemory);
 	
 	/* This function is used to copy the property values going thru the hierarchy without any caching mechanism. */
-	void PropagateInputPropertiesNoCache(const UObject* InSourceInstance, const UControlRig* InTargetControlRig, URigHierarchy* InTargetHierarchy, TArray<FName>& InDestPropertyNames);
+	UE_API void PropagateInputPropertiesNoCache(const UObject* InSourceInstance, const UControlRig* InTargetControlRig, URigHierarchy* InTargetHierarchy, TArray<FName>& InDestPropertyNames);
 
-	void CacheCurveMappings(const TMap<FName, FName>& InMapping, FControlRigVariableMappings::FCurveMappings& InCurveMappings, URigHierarchy* InHierarchy);
+	UE_API void CacheCurveMappings(const TMap<FName, FName>& InMapping, FControlRigVariableMappings::FCurveMappings& InCurveMappings, URigHierarchy* InHierarchy);
 
 	TArray<FProperty*> SourceProperties;
 	TArray<FProperty*> DestProperties;
@@ -170,3 +172,5 @@ private:
 
 	TMap<FName, int32> CurveInputToControlIndex;
 };
+
+#undef UE_API

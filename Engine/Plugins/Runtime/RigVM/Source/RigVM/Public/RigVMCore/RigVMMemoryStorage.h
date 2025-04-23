@@ -56,7 +56,7 @@ enum class ERigVMExecuteResult : uint8
 
 // A description of a branch in the VM's bytecode
 USTRUCT()
-struct RIGVM_API FRigVMBranchInfo
+struct FRigVMBranchInfo
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -84,7 +84,7 @@ struct RIGVM_API FRigVMBranchInfo
 		return !IsOutputBranch();
 	}
 	
-	void Serialize(FArchive& Ar);
+	RIGVM_API void Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMBranchInfo& P)
 	{
 		P.Serialize(Ar);
@@ -135,7 +135,7 @@ struct RIGVM_API FRigVMBranchInfo
 /**
  * A branch which can be lazily executed
  */
-struct RIGVM_API FRigVMLazyBranch
+struct FRigVMLazyBranch
 {
 public:
 	
@@ -145,8 +145,8 @@ public:
 		, FunctionPtr(nullptr)
 	{}
 
-	ERigVMExecuteResult Execute(FRigVMExtendedExecuteContext& Context);
-	ERigVMExecuteResult ExecuteIfRequired(FRigVMExtendedExecuteContext& Context, uint32 InSliceHash);
+	RIGVM_API ERigVMExecuteResult Execute(FRigVMExtendedExecuteContext& Context);
+	RIGVM_API ERigVMExecuteResult ExecuteIfRequired(FRigVMExtendedExecuteContext& Context, uint32 InSliceHash);
 
 private:
 
@@ -161,7 +161,7 @@ private:
 /**
  * A template container for a lazily computed value
  */
-struct RIGVM_API TRigVMLazyValueBase
+struct TRigVMLazyValueBase
 {
 public:
 
@@ -172,7 +172,7 @@ public:
 	{
 	}
 
-	const uint8* GetData(const FRigVMExecuteContext& Context) const;
+	RIGVM_API const uint8* GetData(const FRigVMExecuteContext& Context) const;
 	const FRigVMMemoryHandle& GetMemoryHandle()const { return *MemoryHandle; }
 
 protected:
@@ -976,7 +976,7 @@ private:
  * The property description is used to provide all required information
  * to create a property for the memory storage class.
  */
-struct RIGVM_API FRigVMPropertyDescription
+struct FRigVMPropertyDescription
 {
 public:
 	
@@ -1009,25 +1009,25 @@ public:
 	{}
 
 	// Constructor from an existing property
-	FRigVMPropertyDescription(const FProperty* InProperty, const FString& InDefaultValue, const FName& InName = NAME_None);
+	RIGVM_API FRigVMPropertyDescription(const FProperty* InProperty, const FString& InDefaultValue, const FName& InName = NAME_None);
 
 	// Constructor from complete data
-	FRigVMPropertyDescription(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue);
+	RIGVM_API FRigVMPropertyDescription(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue);
 
 	// Returns a sanitized, valid name to use for a new property 
-	static FName SanitizeName(const FName& InName);
+	static RIGVM_API FName SanitizeName(const FName& InName);
 
 	// Sanitizes a name using a string ref, creating a valid name to use for a new property 
-	static void SanitizeName(FString& InString);
+	static RIGVM_API void SanitizeName(FString& InString);
 
 	// Sanitize the name of this description in line
-	void SanitizeName();
+	RIGVM_API void SanitizeName();
 
 	// Returns true if this property description is valid
 	bool IsValid() const { return !Name.IsNone(); }
 
 	// Returns the CPP type of the tail property, for ex: '[2].Translation' it is 'FVector'
-	FString GetTailCPPType() const;
+	RIGVM_API FString GetTailCPPType() const;
 
 private:
 	
@@ -1043,8 +1043,8 @@ private:
  * to be consumed by the RigVM. The memory storage objects can contain the literals
  * / constant values used by the virtual machine or work state.
  */
-UCLASS()
-class RIGVM_API URigVMMemoryStorageGeneratorClass :
+UCLASS(MinimalAPI)
+class URigVMMemoryStorageGeneratorClass :
 	public UClass
 {
 	GENERATED_BODY()
@@ -1068,16 +1068,16 @@ public:
 	{}
 	
 	// UClass overrides
-	void PurgeClass(bool bRecompilingOnLoad) override;
-	void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
-	void Serialize(FArchive& Ar) override;
-	virtual void PostLoad() override;
+	RIGVM_API void PurgeClass(bool bRecompilingOnLoad) override;
+	RIGVM_API void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	RIGVM_API void Serialize(FArchive& Ar) override;
+	RIGVM_API virtual void PostLoad() override;
 
 	// Returns the name of a storage class for a given memory type. The name is unique within the package.
-	static const FString& GetClassName(ERigVMMemoryType InMemoryType);
+	static RIGVM_API const FString& GetClassName(ERigVMMemoryType InMemoryType);
 
 	// Returns an existing class for a memory type within the package (or nullptr) 
-	static URigVMMemoryStorageGeneratorClass* GetStorageClass(UObject* InOuter, ERigVMMemoryType InMemoryType);
+	static RIGVM_API URigVMMemoryStorageGeneratorClass* GetStorageClass(UObject* InOuter, ERigVMMemoryType InMemoryType);
 
 	/**
 	 * Creates a new class provided a list of properties and property paths
@@ -1086,7 +1086,7 @@ public:
 	 * @param InProperties The descriptions for the properties to create
 	 * @param InPropertyPaths The descriptions for the property paths to create
 	 */
-	static URigVMMemoryStorageGeneratorClass* CreateStorageClass(
+	static RIGVM_API URigVMMemoryStorageGeneratorClass* CreateStorageClass(
 		UObject* InOuter,
 		ERigVMMemoryType InMemoryType,
 		const TArray<FRigVMPropertyDescription>& InProperties,
@@ -1097,7 +1097,7 @@ public:
 	 * @param InOuter The package or the outer object of this class
 	 * @param InMemoryType The memory type to use for this class (affects class name)
 	 */
-	static bool RemoveStorageClass(
+	static RIGVM_API bool RemoveStorageClass(
 		UObject* InOuter,
 		ERigVMMemoryType InMemoryType);
 
@@ -1105,7 +1105,7 @@ public:
 	ERigVMMemoryType GetMemoryType() const { return MemoryType; }
 
 	// Returns a hash of unique to the configuration of the memory
-	uint32 GetMemoryHash() const;
+	RIGVM_API uint32 GetMemoryHash() const;
 
 	// The properties stored within this class
 	const TArray<const FProperty*>& GetProperties() const { return LinkedProperties; }
@@ -1114,17 +1114,17 @@ public:
 	const TArray<FRigVMPropertyPath>& GetPropertyPaths() const { return PropertyPaths; }
 
 	// returns the statistics information
-	FRigVMMemoryStatistics GetStatistics() const;
+	RIGVM_API FRigVMMemoryStatistics GetStatistics() const;
 
 protected:
 
 	// Adds a single property to a class.
-	static FProperty* AddProperty(URigVMMemoryStorageGeneratorClass* InClass, const FRigVMPropertyDescription& InProperty, FField::FLinkedListBuilder& PropertyListBuilder);
+	static RIGVM_API FProperty* AddProperty(URigVMMemoryStorageGeneratorClass* InClass, const FRigVMPropertyDescription& InProperty, FField::FLinkedListBuilder& PropertyListBuilder);
 
 public:
 
-	void RefreshLinkedProperties();
-	void RefreshPropertyPaths();
+	RIGVM_API void RefreshLinkedProperties();
+	RIGVM_API void RefreshPropertyPaths();
 
 	bool IsValidPropertyPathDescriptionIndex(int32 Index) const
 	{
@@ -1164,8 +1164,8 @@ private:
  * The URigVMMemoryStorage represents an instance of heterogeneous memory.
  * The memory layout is defined by the URigVMMemoryStorageGeneratorClass.
  */
-UCLASS()
-class RIGVM_API URigVMMemoryStorage : public UObject
+UCLASS(MinimalAPI)
+class URigVMMemoryStorage : public UObject
 {
 	GENERATED_BODY()
 
@@ -1210,16 +1210,16 @@ public:
 	}
 
 	// Returns the properties provided by this instance
-	const TArray<const FProperty*>& GetProperties() const;
+	RIGVM_API const TArray<const FProperty*>& GetProperties() const;
 
 	// Returns the property paths provided by this instance
-	const TArray<FRigVMPropertyPath>& GetPropertyPaths() const;
+	RIGVM_API const TArray<FRigVMPropertyPath>& GetPropertyPaths() const;
 
 	// Returns the index of a property given the property itself
-	int32 GetPropertyIndex(const FProperty* InProperty) const;
+	RIGVM_API int32 GetPropertyIndex(const FProperty* InProperty) const;
 
 	// Returns the index of a property given its name
-	int32 GetPropertyIndexByName(const FName& InName) const;
+	RIGVM_API int32 GetPropertyIndexByName(const FName& InName) const;
 
 	// Returns a property given its index
 	const FProperty* GetProperty(int32 InPropertyIndex) const
@@ -1228,13 +1228,13 @@ public:
 	}
 
 	// Returns a property given its name (or nullptr if the name wasn't found)
-	FProperty* FindPropertyByName(const FName& InName) const;
+	RIGVM_API FProperty* FindPropertyByName(const FName& InName) const;
 
 	// Creates and returns a new operand for a property (and optionally a property path)
-	FRigVMOperand GetOperand(int32 InPropertyIndex, int32 InPropertyPathIndex = INDEX_NONE) const;
+	RIGVM_API FRigVMOperand GetOperand(int32 InPropertyIndex, int32 InPropertyPathIndex = INDEX_NONE) const;
 
 	// Creates and returns a new operand for a property (and optionally a property path)
-	FRigVMOperand GetOperandByName(const FName& InName, int32 InPropertyPathIndex = INDEX_NONE) const;
+	RIGVM_API FRigVMOperand GetOperandByName(const FName& InName, int32 InPropertyPathIndex = INDEX_NONE) const;
 
 	// returns the statistics information
 	FRigVMMemoryStatistics GetStatistics() const
@@ -1358,7 +1358,7 @@ public:
 	}
 
 	// Returns the exported text for a given property index
-	FString GetDataAsString(int32 InPropertyIndex, int32 PortFlags = PPF_None);
+	RIGVM_API FString GetDataAsString(int32 InPropertyIndex, int32 PortFlags = PPF_None);
 
 	// Returns the exported text for given property name 
 	FString GetDataAsStringByName(const FName& InName, int32 PortFlags = PPF_None)
@@ -1368,10 +1368,10 @@ public:
 	}
 
 	// Returns the exported text for a given operand
-	FString GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
+	RIGVM_API FString GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
 
 	// Returns the exported text for a given property index
-	FString GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags = PPF_None);
+	RIGVM_API FString GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags = PPF_None);
 
 	// Returns the exported text for given property name 
 	FString GetDataAsStringByNameSafe(const FName& InName, int32 PortFlags = PPF_None)
@@ -1381,10 +1381,10 @@ public:
 	}
 
 	// Returns the exported text for a given operand
-	FString GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
+	RIGVM_API FString GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
 
 	// Sets the content of a property by index given an exported string. Returns true if succeeded
-	bool SetDataFromString(int32 InPropertyIndex, const FString& InValue);
+	RIGVM_API bool SetDataFromString(int32 InPropertyIndex, const FString& InValue);
 
 	// Sets the content of a property by name given an exported string. Returns true if succeeded
 	bool SetDataFromStringByName(const FName& InName, const FString& InValue)
@@ -1394,7 +1394,7 @@ public:
 	}
 
 	// Returns the handle for a given property by index (and optionally property path)
-	FRigVMMemoryHandle GetHandle(int32 InPropertyIndex, const FRigVMPropertyPath* InPropertyPath = nullptr);
+	RIGVM_API FRigVMMemoryHandle GetHandle(int32 InPropertyIndex, const FRigVMPropertyPath* InPropertyPath = nullptr);
 
 	// Returns the handle for a given property by name (and optionally property path)
 	FRigVMMemoryHandle GetHandleByName(const FName& InName, const FRigVMPropertyPath* InPropertyPath = nullptr)
@@ -1411,7 +1411,7 @@ public:
 	 * @param InSourcePtr The memory of the source value to copy from
 	 * @return true if the copy operations was successful
 	 */ 
-	static bool CopyProperty(
+	static RIGVM_API bool CopyProperty(
 		const FProperty* InTargetProperty,
 		uint8* InTargetPtr,
 		const FProperty* InSourceProperty,
@@ -1428,7 +1428,7 @@ public:
 	 * @param InSourcePropertyPath The property path to use when traversing the source memory.
 	 * @return true if the copy operations was successful
 	 */ 
-	static bool CopyProperty(
+	static RIGVM_API bool CopyProperty(
 		const FProperty* InTargetProperty,
 		uint8* InTargetPtr,
 		const FRigVMPropertyPath& InTargetPropertyPath,
@@ -1447,7 +1447,7 @@ public:
 	 * @param InSourcePropertyPath The property path to use when traversing the source memory.
 	 * @return true if the copy operations was successful
 	 */ 
-	static bool CopyProperty(
+	static RIGVM_API bool CopyProperty(
 		URigVMMemoryStorage* InTargetStorage,
 		int32 InTargetPropertyIndex,
 		const FRigVMPropertyPath& InTargetPropertyPath,
@@ -1462,14 +1462,14 @@ public:
 	 * @param InSourceHandle The handle of the source memory to copy from
 	 * @return true if the copy operations was successful
 	 */ 
-	static bool CopyProperty(
+	static RIGVM_API bool CopyProperty(
 		FRigVMMemoryHandle& InTargetHandle,
 		FRigVMMemoryHandle& InSourceHandle);
 
-	void CopyFrom(URigVMMemoryStorage* InSourceMemory);
+	RIGVM_API void CopyFrom(URigVMMemoryStorage* InSourceMemory);
 
 private:
 	
-	static const TArray<const FProperty*> EmptyProperties;
-	static const TArray<FRigVMPropertyPath> EmptyPropertyPaths;
+	static RIGVM_API const TArray<const FProperty*> EmptyProperties;
+	static RIGVM_API const TArray<FRigVMPropertyPath> EmptyPropertyPaths;
 };

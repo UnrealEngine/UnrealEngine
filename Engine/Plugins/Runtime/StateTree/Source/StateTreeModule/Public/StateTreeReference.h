@@ -6,13 +6,15 @@
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 class UStateTree;
 
 /**
  * Struct to hold reference to a StateTree asset along with values to parameterized it.
  */
 USTRUCT(BlueprintType, meta = (DisableSplitPin, HasNativeMake = "/Script/StateTreeModule.StateTreeFunctionLibrary.MakeStateTreeReference"))
-struct STATETREEMODULE_API FStateTreeReference
+struct FStateTreeReference
 {
 	GENERATED_BODY()
 
@@ -58,16 +60,16 @@ struct STATETREEMODULE_API FStateTreeReference
 	/**
 	 * Enforce self parameters to be compatible with those exposed by the selected StateTree asset.
 	 */
-	void SyncParameters();
+	UE_API void SyncParameters();
 
 	/**
 	 * Indicates if current parameters are compatible with those available in the selected StateTree asset.
 	 * @return true when parameters requires to be synced to be compatible with those available in the selected StateTree asset, false otherwise.
 	 */
-	bool RequiresParametersSync() const;
+	UE_API bool RequiresParametersSync() const;
 
 	/** Sync parameters to match the asset if required. */
-	void ConditionallySyncParameters() const;
+	UE_API void ConditionallySyncParameters() const;
 
 	/** @return true if the property of specified ID is overridden. */
 	bool IsPropertyOverridden(const FGuid PropertyID) const
@@ -76,10 +78,10 @@ struct STATETREEMODULE_API FStateTreeReference
 	}
 
 	/** Sets the override status of specified property by ID. */
-	void SetPropertyOverridden(const FGuid PropertyID, const bool bIsOverridden);
+	UE_API void SetPropertyOverridden(const FGuid PropertyID, const bool bIsOverridden);
 
-	bool Serialize(FStructuredArchive::FSlot Slot);
-	void PostSerialize(const FArchive& Ar);
+	UE_API bool Serialize(FStructuredArchive::FSlot Slot);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "StateTree")
@@ -110,7 +112,7 @@ struct TStructOpsTypeTraits<FStateTreeReference> : public TStructOpsTypeTraitsBa
  * Item describing a state tree override for a state with a specific tag.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeReferenceOverrideItem
+struct FStateTreeReferenceOverrideItem
 {
 	GENERATED_BODY()
 
@@ -153,7 +155,7 @@ private:
  * If a linked state's tag is exact match of the tag specified on the table, the reference from the table is used instead.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeReferenceOverrides
+struct FStateTreeReferenceOverrides
 {
 	GENERATED_BODY()
 
@@ -214,3 +216,5 @@ private:
 
 	friend class FStateTreeReferenceOverridesDetails;
 };
+
+#undef UE_API

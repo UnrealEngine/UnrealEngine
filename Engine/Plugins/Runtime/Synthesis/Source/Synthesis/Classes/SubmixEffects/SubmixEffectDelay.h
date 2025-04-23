@@ -7,6 +7,8 @@
 #include "Sound/SoundEffectSubmix.h"
 #include "SubmixEffectDelay.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 namespace Audio { class FDelay; }
 
 // ========================================================================
@@ -15,7 +17,7 @@ namespace Audio { class FDelay; }
 // ========================================================================
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSubmixEffectDelaySettings
+struct FSubmixEffectDelaySettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -32,8 +34,8 @@ struct SYNTHESIS_API FSubmixEffectDelaySettings
 	float DelayLength = 1000.0f;
 };
 
-UCLASS()
-class SYNTHESIS_API USubmixEffectDelayStatics : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class USubmixEffectDelayStatics : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -63,29 +65,29 @@ public:
 	}
 };
 
-class SYNTHESIS_API FSubmixEffectDelay : public FSoundEffectSubmix
+class FSubmixEffectDelay : public FSoundEffectSubmix
 {
 public:
-	FSubmixEffectDelay();
-	~FSubmixEffectDelay();
+	UE_API FSubmixEffectDelay();
+	UE_API ~FSubmixEffectDelay();
 
 	//~ Begin FSoundEffectSubmix
-	virtual void Init(const FSoundEffectSubmixInitData& InData) override;
-	virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
+	UE_API virtual void Init(const FSoundEffectSubmixInitData& InData) override;
+	UE_API virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
 	//~ End FSoundEffectSubmix
 
 	//~ Begin FSoundEffectBase
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 	//~End FSoundEffectBase
 
 	// Sets the reverb effect parameters based from audio thread code
-	void SetEffectParameters(const FSubmixEffectDelaySettings& InTapEffectParameters);
+	UE_API void SetEffectParameters(const FSubmixEffectDelaySettings& InTapEffectParameters);
 
 	// Set the time it takes, in milliseconds, to arrive at a new parameter.
-	void SetInterpolationTime(float Time);
+	UE_API void SetInterpolationTime(float Time);
 
 	// Set how long the actually delay is, in milliseconds.
-	void SetDelayLineLength(float Length);
+	UE_API void SetDelayLineLength(float Length);
 
 private:
 	static const float MinLengthDelaySec;
@@ -122,8 +124,8 @@ private:
 // Class which processes audio streams and uses parameters defined in the preset class.
 // ========================================================================
 
-UCLASS()
-class SYNTHESIS_API USubmixEffectDelayPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI)
+class USubmixEffectDelayPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
@@ -133,12 +135,12 @@ public:
 	// Sets runtime delay settings. This will replace any dynamically added or modified settings without modifying
 	// the original UObject.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Delay", meta = (DisplayName = "Set Dynamic Settings"))
-	void SetSettings(const FSubmixEffectDelaySettings& InSettings);
+	UE_API void SetSettings(const FSubmixEffectDelaySettings& InSettings);
 
 	// Sets object's default settings. This will update both the default UObject settings (and mark it as dirty),
 	// as well as any dynamically set settings.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Delay")
-	void SetDefaultSettings(const FSubmixEffectDelaySettings& InSettings);
+	UE_API void SetDefaultSettings(const FSubmixEffectDelaySettings& InSettings);
 
 	// Get the maximum delay possible.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Delay")
@@ -149,14 +151,14 @@ public:
 
 	// Set the time it takes to interpolate between parameters, in milliseconds.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Delay")
-	void SetInterpolationTime(float Time);
+	UE_API void SetInterpolationTime(float Time);
 
 	// Set how long the delay actually is, in milliseconds.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Delay")
-	void SetDelay(float Length);
+	UE_API void SetDelay(float Length);
 
 public:
-	virtual void OnInit() override;
+	UE_API virtual void OnInit() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetDefaultSettings, Category = SubmixEffectPreset, Meta = (ShowOnlyInnerProperties))
 	FSubmixEffectDelaySettings Settings;
@@ -164,3 +166,5 @@ public:
 	UPROPERTY(transient)
 	FSubmixEffectDelaySettings DynamicSettings;
 };
+
+#undef UE_API

@@ -13,6 +13,8 @@
 
 #include "MetasoundSettings.generated.h"
 
+#define UE_API METASOUNDENGINE_API
+
 
 // Forward Declarations
 struct FMetasoundFrontendClassName;
@@ -35,7 +37,7 @@ enum class EMetaSoundMessageLevel : uint8
 };
 
 USTRUCT()
-struct METASOUNDENGINE_API FDefaultMetaSoundAssetAutoUpdateSettings
+struct FDefaultMetaSoundAssetAutoUpdateSettings
 {
 	GENERATED_BODY()
 
@@ -44,8 +46,8 @@ struct METASOUNDENGINE_API FDefaultMetaSoundAssetAutoUpdateSettings
 	FSoftObjectPath MetaSound;
 };
 
-UCLASS(Hidden)
-class METASOUNDENGINE_API UMetaSoundQualityHelper : public UObject
+UCLASS(MinimalAPI, Hidden)
+class UMetaSoundQualityHelper : public UObject
 {
 	GENERATED_BODY()
 
@@ -58,7 +60,7 @@ public:
 };
 
 USTRUCT()
-struct METASOUNDENGINE_API FMetaSoundPageSettings
+struct FMetaSoundPageSettings
 {
 	GENERATED_BODY()
 
@@ -95,20 +97,20 @@ private:
 public:
 #if WITH_EDITOR
 	// Returns whether or not page should be excluded from being cooked on the given platform/platform group.
-	bool GetExcludeFromCook(FName PlatformName) const;
+	UE_API bool GetExcludeFromCook(FName PlatformName) const;
 
 	// Returns array of platforms/platform groups page is valid target on.
-	TArray<FName> GetTargetPlatforms() const;
+	UE_API TArray<FName> GetTargetPlatforms() const;
 
 	// Returns whether platform/platform group provided can target the provided page.
-	bool PlatformCanTargetPage(FName PlatformName) const;
+	UE_API bool PlatformCanTargetPage(FName PlatformName) const;
 #endif //WITH_EDITOR
 
 	friend class UMetaSoundSettings;
 };
 
 USTRUCT()
-struct METASOUNDENGINE_API FMetaSoundQualitySettings
+struct FMetaSoundQualitySettings
 {
 	GENERATED_BODY()
 	
@@ -131,8 +133,8 @@ struct METASOUNDENGINE_API FMetaSoundQualitySettings
 };
 
 
-UCLASS(config = MetaSound, defaultconfig, meta = (DisplayName = "MetaSounds"))
-class METASOUNDENGINE_API UMetaSoundSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = MetaSound, defaultconfig, meta = (DisplayName = "MetaSounds"))
+class UMetaSoundSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -207,56 +209,56 @@ private:
 public:
 	// Returns the page settings with the provided name. If there are multiple settings
 	// with the same name, selection within the duplicates is undefined.
-	const FMetaSoundPageSettings* FindPageSettings(FName Name) const;
+	UE_API const FMetaSoundPageSettings* FindPageSettings(FName Name) const;
 
 	// Returns the page settings with the unique ID given.
-	const FMetaSoundPageSettings* FindPageSettings(const FGuid& InPageID) const;
+	UE_API const FMetaSoundPageSettings* FindPageSettings(const FGuid& InPageID) const;
 
 	// Returns the quality settings with the provided name. If there are multiple settings
 	// with the same name, selection within the duplicates is undefined.
-	const FMetaSoundQualitySettings* FindQualitySettings(FName Name) const;
+	UE_API const FMetaSoundQualitySettings* FindQualitySettings(FName Name) const;
 
 	// Returns the quality settings with the unique ID given.
-	const FMetaSoundQualitySettings* FindQualitySettings(const FGuid& InQualityID) const;
+	UE_API const FMetaSoundQualitySettings* FindQualitySettings(const FGuid& InQualityID) const;
 
-	const FMetaSoundPageSettings& GetDefaultPageSettings() const;
+	UE_API const FMetaSoundPageSettings& GetDefaultPageSettings() const;
 
 #if WITH_EDITORONLY_DATA
 	// Returns PageIDs to be cooked to the given platform/platform group.
-	TArray<FGuid> GetCookedTargetPageIDs(FName PlatformName) const;
+	UE_API TArray<FGuid> GetCookedTargetPageIDs(FName PlatformName) const;
 
 	// Iterates PageIDs cooked to the given platform/platform group.
-	void IterateCookedTargetPageIDs(FName PlatformName, TFunctionRef<void(const FGuid&)> Iter) const;
+	UE_API void IterateCookedTargetPageIDs(FName PlatformName, TFunctionRef<void(const FGuid&)> Iter) const;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 	// Returns superset of page platforms (and groups) that define page target(s).
-	TArray<FName> GetAllPlatformNamesImplementingTargets() const;
+	UE_API TArray<FName> GetAllPlatformNamesImplementingTargets() const;
 #endif // WITH_EDITOR
 
 	// Returns the project-specific page settings (does not include the required default settings).
 	const TArray<FMetaSoundPageSettings>& GetProjectPageSettings() const { return PageSettings; }
 
 	// Returns the currently targeted page settings.
-	const FMetaSoundPageSettings& GetTargetPageSettings() const;
+	UE_API const FMetaSoundPageSettings& GetTargetPageSettings() const;
 
 	const TArray<FMetaSoundQualitySettings>& GetQualitySettings() const { return QualitySettings; }
 
 #if WITH_EDITORONLY_DATA
-	Metasound::Engine::FOnSettingsDefaultConformed& GetOnDefaultRenamedDelegate();
-	Metasound::Engine::FOnPageSettingsUpdated& GetOnPageSettingsUpdatedDelegate();
+	UE_API Metasound::Engine::FOnSettingsDefaultConformed& GetOnDefaultRenamedDelegate();
+	UE_API Metasound::Engine::FOnPageSettingsUpdated& GetOnPageSettingsUpdatedDelegate();
 
-	static FName GetPageSettingPropertyName();
-	static FName GetQualitySettingPropertyName();
+	static UE_API FName GetPageSettingPropertyName();
+	static UE_API FName GetQualitySettingPropertyName();
 #endif // WITH_EDITORONLY_DATA
 
 	// Iterates possible page settings in order (including the default page settings, which is always last). If 
 	// optionally set to reverse, iterates in reverse.
-	void IteratePageSettings(TFunctionRef<void(const FMetaSoundPageSettings&)> Iter, bool bReverse = false) const;
+	UE_API void IteratePageSettings(TFunctionRef<void(const FMetaSoundPageSettings&)> Iter, bool bReverse = false) const;
 
 	// Sets the target page to the given name. Returns true if associated page settings were found
 	// and target set, false if not found and not set.
-	bool SetTargetPage(FName PageName);
+	UE_API bool SetTargetPage(FName PageName);
 
 #if WITH_EDITOR
 public:
@@ -265,31 +267,33 @@ public:
 	 * FName Page;
 	*/
 	UFUNCTION()
-	static TArray<FName> GetPageNames();
+	static UE_API TArray<FName> GetPageNames();
 
 	/* Returns an array of quality setting names. Can be used to present to a combobox. Ex:
 	 * UPROPERTY(... meta=(GetOptions="MetasoundEngine.MetaSoundSettings.GetQualityNames"))
 	 * FName QualitySetting;
 	*/
 	UFUNCTION()
-	static TArray<FName> GetQualityNames();
+	static UE_API TArray<FName> GetQualityNames();
 #endif // WITH_EDITOR
 
 private:
 #if WITH_EDITORONLY_DATA
-	const TArray<FGuid>& GetCookedTargetPageIDsInternal(FName PlatformName) const;
+	UE_API const TArray<FGuid>& GetCookedTargetPageIDsInternal(FName PlatformName) const;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	void ConformPageSettings(bool bNotifyDefaultRenamed);
+	UE_API void ConformPageSettings(bool bNotifyDefaultRenamed);
 
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 
 #if !NO_LOGGING
 	mutable bool bWarnAccessBeforeInit = true;
 #endif // !NO_LOGGING
 };
+
+#undef UE_API

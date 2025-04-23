@@ -9,6 +9,8 @@
 #include "Misc/ScopeLock.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 #ifndef UE_METASOUNDRENDERCOST_TRACK_NODE_HIERARCHY 
 #define UE_METASOUNDRENDERCOST_TRACK_NODE_HIERARCHY (!UE_BUILD_SHIPPING)
 #endif
@@ -23,7 +25,7 @@ namespace Metasound
 	 * The render cost of each node is added together to determine the graph's render
 	 * cost. 
 	 */
-	class METASOUNDGRAPHCORE_API FGraphRenderCost : public TSharedFromThis<FGraphRenderCost>
+	class FGraphRenderCost : public TSharedFromThis<FGraphRenderCost>
 	{
 		// Private token to enforce creation of shared reference. 
 		enum EPrivateToken { PrivateToken };
@@ -31,9 +33,9 @@ namespace Metasound
 
 	public:
 
-		FGraphRenderCost(EPrivateToken InToken);
+		UE_API FGraphRenderCost(EPrivateToken InToken);
 
-		static TSharedRef<FGraphRenderCost> MakeGraphRenderCost();
+		static UE_API TSharedRef<FGraphRenderCost> MakeGraphRenderCost();
 
 		/* Add a node to the graph's render cost.
 		 *
@@ -41,19 +43,19 @@ namespace Metasound
 		 * @param InEnv - The environment used to create the node. 
 		 *
 		 * @return FNodeRenderCost object for reporting the render cost of individual nodes. */
-		FNodeRenderCost AddNode(const FGuid& InNodeInstanceID, const FMetasoundEnvironment& InEnv);
+		UE_API FNodeRenderCost AddNode(const FGuid& InNodeInstanceID, const FMetasoundEnvironment& InEnv);
 
 		/** Reset the individual node render costs to zero. */
-		void ResetNodeRenderCosts();
+		UE_API void ResetNodeRenderCosts();
 
 		/** Adds all the individual node render costs and returns the result. */
-		float ComputeGraphRenderCost() const;
+		UE_API float ComputeGraphRenderCost() const;
 		
 	private:
-		void SetNodeRenderCost(int32 InNodeIndex, float InRenderCost);
+		UE_API void SetNodeRenderCost(int32 InNodeIndex, float InRenderCost);
 
 		TArray<float> NodeCosts;
-		void AddNodeHierarchy(const FGuid& InNodeInstanceID, const FMetasoundEnvironment& InEnv);
+		UE_API void AddNodeHierarchy(const FGuid& InNodeInstanceID, const FMetasoundEnvironment& InEnv);
 #if UE_METASOUNDRENDERCOST_TRACK_NODE_HIERARCHY
 		TArray<TArray<FGuid>> NodeHierarchies;
 #endif
@@ -63,10 +65,10 @@ namespace Metasound
 	 * 
 	 * FNodeRenderCost should be created with FGraphRenderCost::AddNode(...)
 	 */
-	class METASOUNDGRAPHCORE_API FNodeRenderCost
+	class FNodeRenderCost
 	{
 		friend class FGraphRenderCost;
-		FNodeRenderCost(int32 InNodeIndex, TSharedRef<FGraphRenderCost> InGraphRenderCost);
+		UE_API FNodeRenderCost(int32 InNodeIndex, TSharedRef<FGraphRenderCost> InGraphRenderCost);
 	public:
 		/** The default constructor is provided for convenience, but creating a
 		 * FNodeRenderCost with the default constructor will allow any method for
@@ -77,7 +79,7 @@ namespace Metasound
 		FNodeRenderCost() = default;
 
 		/** Set the render cost of this node. */
-		void SetRenderCost(float InCost);
+		UE_API void SetRenderCost(float InCost);
 
 	private:
 		int32 NodeIndex = INDEX_NONE;
@@ -85,3 +87,4 @@ namespace Metasound
 	};
 }
 
+#undef UE_API

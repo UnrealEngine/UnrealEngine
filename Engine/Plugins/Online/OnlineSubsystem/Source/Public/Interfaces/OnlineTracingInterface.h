@@ -5,6 +5,8 @@
 #include "Containers/ContainersFwd.h" // IWYU pragma: keep
 #include "Features/IModularFeature.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 class FName;
 
 class FOutputDevice;
@@ -12,7 +14,7 @@ class FOutputDevice;
 /**
  * Online Tracing Interface
  */
-class ONLINESUBSYSTEM_API IOnlineTracing
+class IOnlineTracing
 	: public IModularFeature
 {
 public:
@@ -22,23 +24,25 @@ public:
 	 * @param ContextName user-specified context name.
 	 */
 
-	static void StartContext(FName ContextName);
+	static UE_API void StartContext(FName ContextName);
 	
 	/**
 	 * Ends a context
 	 *
 	 * @param ContextName user-specified context name.
 	 */
-	static void EndContext(FName ContextName);
+	static UE_API void EndContext(FName ContextName);
 
 	virtual bool GetUncompressedTracingLog(TArray<uint8>& OutLog) = 0;
 
 	virtual FString GetFilename() = 0;
 
-	static IOnlineTracing* GetTracingHelper();
+	static UE_API IOnlineTracing* GetTracingHelper();
 
 protected:
 	virtual void StartContextImpl(FName ContextName) = 0;
 
 	virtual void EndContextImpl(FName ContextName) = 0;
 };
+
+#undef UE_API

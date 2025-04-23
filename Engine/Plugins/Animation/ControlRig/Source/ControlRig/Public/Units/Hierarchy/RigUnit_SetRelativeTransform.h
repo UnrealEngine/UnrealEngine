@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetRelativeTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * SetRelativeTransform is used to set a single transform from a hierarchy in the space of another item
  */
 USTRUCT(meta=(DisplayName="Set Relative Transform", Category="Transforms", TemplateName="Set Relative Transform", DocumentationPolicy = "Strict", Keywords = "Offset,Local", NodeColor="0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_SetRelativeTransformForItem : public FRigUnitMutable
+struct FRigUnit_SetRelativeTransformForItem : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -25,12 +27,12 @@ struct CONTROLRIG_API FRigUnit_SetRelativeTransformForItem : public FRigUnitMuta
 	{}
 
 #if WITH_EDITOR
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The child item to set the transform for
@@ -78,7 +80,7 @@ struct CONTROLRIG_API FRigUnit_SetRelativeTransformForItem : public FRigUnitMuta
  * SetRelativeTranslation is used to set a single translation from a hierarchy in the space of another item
  */
 USTRUCT(meta=(DisplayName="Set Relative Translation", Category="Transforms", TemplateName="Set Relative Transform", DocumentationPolicy = "Strict", Keywords = "Offset,Local", NodeColor="0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_SetRelativeTranslationForItem : public FRigUnitMutable
+struct FRigUnit_SetRelativeTranslationForItem : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -94,12 +96,12 @@ struct CONTROLRIG_API FRigUnit_SetRelativeTranslationForItem : public FRigUnitMu
 	{}
 
 #if WITH_EDITOR
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The child item to set the transform for
@@ -147,7 +149,7 @@ struct CONTROLRIG_API FRigUnit_SetRelativeTranslationForItem : public FRigUnitMu
  * SetRelativeRotation is used to set a single rotation from a hierarchy in the space of another item
  */
 USTRUCT(meta=(DisplayName="Set Relative Rotation", Category="Transforms", TemplateName="Set Relative Transform", DocumentationPolicy = "Strict", Keywords = "Offset,Local", NodeColor="0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_SetRelativeRotationForItem : public FRigUnitMutable
+struct FRigUnit_SetRelativeRotationForItem : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -163,12 +165,12 @@ struct CONTROLRIG_API FRigUnit_SetRelativeRotationForItem : public FRigUnitMutab
 	{}
 
 #if WITH_EDITOR
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The child item to set the transform for
@@ -211,3 +213,5 @@ struct CONTROLRIG_API FRigUnit_SetRelativeRotationForItem : public FRigUnitMutab
 	UPROPERTY()
 	FCachedRigElement CachedParent;
 };
+
+#undef UE_API

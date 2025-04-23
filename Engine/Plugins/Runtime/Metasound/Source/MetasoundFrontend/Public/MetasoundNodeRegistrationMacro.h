@@ -13,6 +13,8 @@
 #include "Traits/MetasoundNodeConstructorTraits.h"
 #include "Traits/MetasoundNodeStaticMemberTraits.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 // In UE 5.6, registered node are expected to support the constructor signature Constructor(FNodeData, TSharedRef<const FNodeClassMetadata>)
 // Because there are many existing nodes, it may take time to update them. For convenience, the deprecations related to this change are
 // configurable via a preprocessor macro so that the deprecation warnings do not drown out other compiler errors and warnings.
@@ -25,32 +27,32 @@ namespace Metasound::Frontend
 	namespace NodeRegistrationPrivate
 	{
 		// Utilize base class to reduce template bloat in TNodeRegistryEntry
-		class METASOUNDFRONTEND_API FNodeRegistryEntryBase : public INodeClassRegistryEntry
+		class FNodeRegistryEntryBase : public INodeClassRegistryEntry
 		{
 		public:
-			FNodeRegistryEntryBase(const Metasound::FNodeClassMetadata& InMetadata);
+			UE_API FNodeRegistryEntryBase(const Metasound::FNodeClassMetadata& InMetadata);
 
 			virtual ~FNodeRegistryEntryBase() = default;
 
-			virtual const FNodeClassInfo& GetClassInfo() const override;
+			UE_API virtual const FNodeClassInfo& GetClassInfo() const override;
 
-			virtual const FMetasoundFrontendClass& GetFrontendClass() const override;
+			UE_API virtual const FMetasoundFrontendClass& GetFrontendClass() const override;
 
 			// Unhide CreateNode overloads which exist on INodeClassRegistryEntry
 			using INodeClassRegistryEntry::CreateNode;
 
 			UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
-			virtual TUniquePtr<INode> CreateNode(const FNodeInitData& InInitData) const override;
+			UE_API virtual TUniquePtr<INode> CreateNode(const FNodeInitData& InInitData) const override;
 
-			virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const override;
+			UE_API virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const override;
 
-			virtual FVertexInterface GetDefaultVertexInterface() const override;
+			UE_API virtual FVertexInterface GetDefaultVertexInterface() const override;
 
-			virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override;
+			UE_API virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override;
 
 		protected:
 
-			TSharedRef<const FNodeClassMetadata> GetNodeClassMetadata() const;
+			UE_API TSharedRef<const FNodeClassMetadata> GetNodeClassMetadata() const;
 		private:
 
 			TSharedRef<FNodeClassMetadata> ClassMetadata;
@@ -138,15 +140,15 @@ namespace Metasound::Frontend
 		// FDeprecatedNodeAPIAdapterBase is used as a back compatible shim
 		// for nodes which have not been updated to support the new APIs for node
 		// registration.
-		class METASOUNDFRONTEND_API FDeprecatedNodeAPIAdapterBase : public FBasicNode
+		class FDeprecatedNodeAPIAdapterBase : public FBasicNode
 		{
 		protected:
-			FDeprecatedNodeAPIAdapterBase(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata, TUniquePtr<INode> InNode);
+			UE_API FDeprecatedNodeAPIAdapterBase(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata, TUniquePtr<INode> InNode);
 
 		public:
 
 			virtual ~FDeprecatedNodeAPIAdapterBase() = default;
-			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
+			UE_API virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override;
 
 		private:
 
@@ -300,3 +302,5 @@ Macros to help define various FText node fields.
 #define METASOUND_LOCTEXT(KEY, NAME_TEXT) FText::GetEmpty()
 #define METASOUND_LOCTEXT_FORMAT(KEY, NAME_TEXT, ...) FText::GetEmpty()
 #endif // WITH_EDITOR
+
+#undef UE_API

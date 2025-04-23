@@ -8,6 +8,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#define UE_API CONTROLRIG_API
+
 class URigHierarchy;
 class URigVM;
 
@@ -26,23 +28,23 @@ struct IDependenciesProvider
  * FNoDependenciesProvider is the default dependency provider (no dependency at all) 
  */
 
-struct CONTROLRIG_API FNoDependenciesProvider : public IDependenciesProvider
+struct FNoDependenciesProvider : public IDependenciesProvider
 {
 	virtual ~FNoDependenciesProvider() override = default;
-	virtual const TMap<int32, TArray<int32>>& GetDependencies() const override;
+	UE_API virtual const TMap<int32, TArray<int32>>& GetDependencies() const override;
 };
 
 /**
  * FRigVMDependenciesProvider builds a dependency map based on the provided RigVM's instructions
  */
 
-struct CONTROLRIG_API FRigVMDependenciesProvider : public IDependenciesProvider
+struct FRigVMDependenciesProvider : public IDependenciesProvider
 {
 	FRigVMDependenciesProvider() = default;
-	FRigVMDependenciesProvider(const URigHierarchy* InHierarchy, URigVM* InVM, FName InEventName = NAME_None);
+	UE_API FRigVMDependenciesProvider(const URigHierarchy* InHierarchy, URigVM* InVM, FName InEventName = NAME_None);
 	virtual ~FRigVMDependenciesProvider() override = default;
 	
-	virtual const TMap<int32, TArray<int32>>& GetDependencies() const override;
+	UE_API virtual const TMap<int32, TArray<int32>>& GetDependencies() const override;
 	
 private:
 		
@@ -54,3 +56,4 @@ private:
 	mutable uint32 TopologyHash = 0;
 };
 
+#undef UE_API

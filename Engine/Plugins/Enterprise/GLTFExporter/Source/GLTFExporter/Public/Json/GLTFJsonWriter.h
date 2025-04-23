@@ -7,7 +7,9 @@
 #include "Json/GLTFJsonExtensions.h"
 #include "Utilities/GLTFJsonUtilities.h"
 
-class GLTFEXPORTER_API IGLTFJsonWriter
+#define UE_API GLTFEXPORTER_API
+
+class IGLTFJsonWriter
 {
 public:
 
@@ -21,7 +23,7 @@ public:
 	{
 	}
 
-	static TSharedRef<IGLTFJsonWriter> Create(FArchive& Archive, bool bPrettyJson, FGLTFJsonExtensions& Extensions);
+	static UE_API TSharedRef<IGLTFJsonWriter> Create(FArchive& Archive, bool bPrettyJson, FGLTFJsonExtensions& Extensions);
 
 	virtual ~IGLTFJsonWriter() = default;
 
@@ -261,3 +263,5 @@ public:
 		EndObject();
 	}
 };
+
+#undef UE_API

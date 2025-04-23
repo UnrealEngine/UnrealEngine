@@ -15,6 +15,8 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 #define LOCTEXT_NAMESPACE "MetasoundGraphCore"
 
 namespace Metasound
@@ -51,16 +53,16 @@ namespace Metasound
 		virtual ~FMissingOutputNodeInputReferenceError() = default;
 	};
 
-	class METASOUNDFRONTEND_API FOutputNode : public FBasicNode
+	class FOutputNode : public FBasicNode
 	{
 	public:
-		FOutputNode(const FVertexName& InVertexName, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
+		UE_API FOutputNode(const FVertexName& InVertexName, FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
 
-		static FName GetVariantName(EVertexAccessType InVertexAccessType);
-		static FNodeClassMetadata CreateNodeClassMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
-		static FVertexInterface CreateVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
+		static UE_API FName GetVariantName(EVertexAccessType InVertexAccessType);
+		static UE_API FNodeClassMetadata CreateNodeClassMetadata(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
+		static UE_API FVertexInterface CreateVertexInterface(const FVertexName& InVertexName, const FName& InDataTypeName, EVertexAccessType InVertexAccessType);
 
-		virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
+		UE_API virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
 
 	private:
 		TSharedRef<OutputNodePrivate::FOutputOperatorFactory, ESPMode::ThreadSafe> Factory;
@@ -83,3 +85,5 @@ namespace Metasound
 	};
 }
 #undef LOCTEXT_NAMESPACE // MetasoundOutputNode
+
+#undef UE_API

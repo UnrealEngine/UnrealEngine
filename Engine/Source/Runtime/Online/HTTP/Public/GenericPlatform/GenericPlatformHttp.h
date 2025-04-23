@@ -39,7 +39,7 @@ public:
 	HTTP_API uint32 GetAgentVersion() const;
 
 private:
-	static HTTP_API FString BuildCommentString(const TArray<FString>& Comments, const TSet<FString>* AllowedCommentsFilter);
+	static FString BuildCommentString(const TArray<FString>& Comments, const TSet<FString>* AllowedCommentsFilter);
 
 	FString ProjectName;
 	FString ProjectVersion;

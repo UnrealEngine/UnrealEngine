@@ -6,8 +6,10 @@
 #include "CCDIK.h"
 #include "RigUnit_CCDIK.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_CCDIK_RotationLimit
+struct FRigUnit_CCDIK_RotationLimit
 {
 	GENERATED_BODY()
 
@@ -31,7 +33,7 @@ struct CONTROLRIG_API FRigUnit_CCDIK_RotationLimit
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_CCDIK_RotationLimitPerItem
+struct FRigUnit_CCDIK_RotationLimitPerItem
 {
 	GENERATED_BODY()
 
@@ -55,7 +57,7 @@ struct CONTROLRIG_API FRigUnit_CCDIK_RotationLimitPerItem
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_CCDIK_WorkData
+struct FRigUnit_CCDIK_WorkData
 {
 	GENERATED_BODY()
 
@@ -86,12 +88,12 @@ struct CONTROLRIG_API FRigUnit_CCDIK_WorkData
  * For now this node supports single effector chains only.
  */
 USTRUCT(meta=(DisplayName="CCDIK", Category="Hierarchy", Keywords="N-Bone,IK", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_CCDIK : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_CCDIK : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_CCDIK()
 	{
@@ -170,7 +172,7 @@ struct CONTROLRIG_API FRigUnit_CCDIK : public FRigUnit_HighlevelBaseMutable
 	FRigUnit_CCDIK_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -179,12 +181,12 @@ struct CONTROLRIG_API FRigUnit_CCDIK : public FRigUnit_HighlevelBaseMutable
  * For now this node supports single effector chains only.
  */
 USTRUCT(meta=(DisplayName="CCDIK", Category="Hierarchy", Keywords="N-Bone,IK", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_CCDIKPerItem : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_CCDIKPerItem : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_CCDIKPerItem()
 	{
@@ -257,7 +259,7 @@ struct CONTROLRIG_API FRigUnit_CCDIKPerItem : public FRigUnit_HighlevelBaseMutab
 	FRigUnit_CCDIK_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -266,12 +268,12 @@ struct CONTROLRIG_API FRigUnit_CCDIKPerItem : public FRigUnit_HighlevelBaseMutab
  * For now this node supports single effector chains only.
  */
 USTRUCT(meta=(DisplayName="CCDIK", Category="Hierarchy", Keywords="N-Bone,IK", NodeColor = "0 1 1"))
-struct CONTROLRIG_API FRigUnit_CCDIKItemArray : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_CCDIKItemArray : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	FRigUnit_CCDIKItemArray()
 	{
@@ -343,3 +345,5 @@ struct CONTROLRIG_API FRigUnit_CCDIKItemArray : public FRigUnit_HighlevelBaseMut
 	UPROPERTY()
 	FRigUnit_CCDIK_WorkData WorkData;
 };
+
+#undef UE_API

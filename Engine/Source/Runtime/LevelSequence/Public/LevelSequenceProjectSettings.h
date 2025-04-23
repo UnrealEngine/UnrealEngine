@@ -9,14 +9,16 @@
 #include "MovieSceneFwd.h"
 #include "LevelSequenceProjectSettings.generated.h"
 
+#define UE_API LEVELSEQUENCE_API
+
 // Settings for level sequences
-UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Level Sequence"))
-class LEVELSEQUENCE_API ULevelSequenceProjectSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig, meta=(DisplayName="Level Sequence"))
+class ULevelSequenceProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	ULevelSequenceProjectSettings();
+	UE_API ULevelSequenceProjectSettings();
 
 	UPROPERTY(config, EditAnywhere, Category=Timeline, meta=(ConsoleVariable="LevelSequence.DefaultLockEngineToDisplayRate", Tooltip="0: Playback locked to playback frames\n1: Unlocked playback with sub frame interpolation"))
 	bool bDefaultLockEngineToDisplayRate;
@@ -30,9 +32,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Timeline, meta=(ConsoleVariable="LevelSequence.DefaultClockSource", Tooltip="Specifies default clock source for newly created level sequences. Examples: 0: Tick, 1: Platform, 2: Audio, 3: RelativeTimecode, 4: Timecode, 5: Custom"))
 	EUpdateClockSource DefaultClockSource;
 
-	virtual void PostInitProperties() override;
+	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 };
 
+#undef UE_API

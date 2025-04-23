@@ -9,6 +9,8 @@
 
 #include "SynthComponentToneGenerator.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 
 class FToneGenerator : public ISoundGenerator
 {
@@ -35,13 +37,13 @@ private:
 	Audio::FAudioBufferDistanceAttenuationSettings DistanceAttenuationSettings;
 };
 
-UCLASS(ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USynthComponentToneGenerator : public USynthComponent
+UCLASS(MinimalAPI, ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
+class USynthComponentToneGenerator : public USynthComponent
 {
 	GENERATED_BODY()
 
 	USynthComponentToneGenerator(const FObjectInitializer& ObjInitializer);
-	virtual ~USynthComponentToneGenerator();
+	UE_API virtual ~USynthComponentToneGenerator();
 
 public:
 	// The frequency (in hz) of the tone generator.
@@ -66,16 +68,16 @@ public:
 
 	// Sets the frequency of the tone generator
 	UFUNCTION(BlueprintCallable, Category = "Tone Generator")
-	void SetFrequency(float InFrequency);
+	UE_API void SetFrequency(float InFrequency);
 
 	// Sets the volume of the tone generator
 	UFUNCTION(BlueprintCallable, Category = "Tone Generator")
-	void SetVolume(float InVolume);
+	UE_API void SetVolume(float InVolume);
 
 	// Tick this component to get the current position of the component to pass to the attenuator
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	virtual ISoundGeneratorPtr CreateSoundGenerator(const FSoundGeneratorInitParams& InParams) override;
+	UE_API virtual ISoundGeneratorPtr CreateSoundGenerator(const FSoundGeneratorInitParams& InParams) override;
 
 public:
 
@@ -83,3 +85,5 @@ private:
 	Audio::FAudioBufferDistanceAttenuationSettings DistanceAttenuationSettings;
 	ISoundGeneratorPtr ToneGenerator;
 };
+
+#undef UE_API

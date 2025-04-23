@@ -20,6 +20,8 @@
 
 #include "LocTextHelper.generated.h"
 
+#define UE_API LOCALIZATION_API
+
 class FArchiveEntry;
 class FInternationalizationArchive;
 class FLocMetadataObject;
@@ -85,13 +87,13 @@ public:
 /**
  * Utilities to get manage platforms to split.
  */
-struct LOCALIZATION_API FLocTextPlatformSplitUtils
+struct FLocTextPlatformSplitUtils
 {
 	/** True if the given split mode is actually splitting localization data */
-	static bool ShouldSplitPlatformData(const ELocTextPlatformSplitMode& InSplitMode);
+	static UE_API bool ShouldSplitPlatformData(const ELocTextPlatformSplitMode& InSplitMode);
 
 	/** Get the platforms names that should be split, based on the given split mode */
-	static const TArray<FString>& GetPlatformsToSplit(const ELocTextPlatformSplitMode& InSplitMode);
+	static UE_API const TArray<FString>& GetPlatformsToSplit(const ELocTextPlatformSplitMode& InSplitMode);
 };
 /** An enum representing all the formats the conflict report can be output in. */
 enum class EConflictReportFormat : uint8
@@ -104,7 +106,7 @@ enum class EConflictReportFormat : uint8
 /**
  * Class that tracks any conflicts that occur when gathering source text entries.
  */
-class LOCALIZATION_API FLocTextConflicts
+class FLocTextConflicts
 {
 private:
 	/** Internal conflict item. Maps a source identity to all of its conflicts. */
@@ -144,16 +146,16 @@ public:
 	 * @param InSource				The source info for the conflict.
 	 * @param InSourceLocation		The source location of the conflict.
 	 */
-	void AddConflict(const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadata, const FLocItem& InSource, const FString& InSourceLocation);
+	UE_API void AddConflict(const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadata, const FLocItem& InSource, const FString& InSourceLocation);
 	
 	/**
 	 * Convert the conflicts to a string format that can be easily saved as a .txt report summary.
 	 */
-	FString GetConflictReport() const;
+	UE_API FString GetConflictReport() const;
 	/**
 	 * Convert the conflicts to a string format that can be easily saved as a .csv report summary.
 	 */
-	FString GetConflictReportAsCSV() const;
+	UE_API FString GetConflictReportAsCSV() const;
 
 private:
 	FLocTextConflicts(const FLocTextConflicts&) = delete;
@@ -168,7 +170,7 @@ private:
 	 *
 	 * @return The entry, or null if there is no current entry for the given key.
 	 */
-	TSharedPtr<FConflict> FindEntryByKey(const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadata) const;
+	UE_API TSharedPtr<FConflict> FindEntryByKey(const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadata) const;
 
 private:
 	FConflictMap EntriesByKey;
@@ -177,7 +179,7 @@ private:
 /**
  * Class that manages the word count reporting of the various cultures.
  */
-class LOCALIZATION_API FLocTextWordCounts
+class FLocTextWordCounts
 {
 public:
 	/** Data representing a single word count row */
@@ -206,7 +208,7 @@ public:
 	 *
 	 * @return The row data.
 	 */
-	FRowData& AddRow(int32* OutIndex = nullptr);
+	UE_API FRowData& AddRow(int32* OutIndex = nullptr);
 
 	/**
 	 * Get the data for a row from its index.
@@ -215,18 +217,18 @@ public:
 	 *
 	 * @return The row data, or null if no row exists with that index.
 	 */
-	FRowData* GetRow(const int32 InIndex);
-	const FRowData* GetRow(const int32 InIndex) const;
+	UE_API FRowData* GetRow(const int32 InIndex);
+	UE_API const FRowData* GetRow(const int32 InIndex) const;
 
 	/**
 	 * @return The number of rows in this report.
 	 */
-	int32 GetRowCount() const;
+	UE_API int32 GetRowCount() const;
 
 	/**
 	 * Trim entries from the report for the cases where the word counts haven't changed between consecutive rows (as ordered by date).
 	 */
-	void TrimReport();
+	UE_API void TrimReport();
 
 	/**
 	 * Populate this word count report from a CSV string (clears any existing data).
@@ -236,14 +238,14 @@ public:
 	 *
 	 * @return True if the CSV string was imported, false otherwise.
 	 */
-	bool FromCSV(const FString& InCSVString, FText* OutError = nullptr);
+	UE_API bool FromCSV(const FString& InCSVString, FText* OutError = nullptr);
 
 	/**
 	 * Write this word count report to a CSV string.
 	 *
 	 * @return A string containing this report in CSV format.
 	 */
-	FString ToCSV();
+	UE_API FString ToCSV();
 
 private:
 	/**
@@ -263,7 +265,7 @@ private:
  * High-level access to the non-compiled localization resources (manifests and archives) in a way that abstracts some of their quirks.
  * Each instance gives access to a single localization target consisting of a single manifest and several archives (a native archive, and one for each foreign culture).
  */
-class LOCALIZATION_API FLocTextHelper
+class FLocTextHelper
 {
 public:
 	/**
@@ -274,7 +276,7 @@ public:
 	 * @param InTargetName			The name of the target we're working with (eg, Game).
 	 * @param InPlatformSplitMode	Should we split localization data per-platform?
 	 */
-	FLocTextHelper(FString InTargetName, TSharedPtr<ILocFileNotifies> InLocFileNotifies, const ELocTextPlatformSplitMode InPlatformSplitMode = ELocTextPlatformSplitMode::None);
+	UE_API FLocTextHelper(FString InTargetName, TSharedPtr<ILocFileNotifies> InLocFileNotifies, const ELocTextPlatformSplitMode InPlatformSplitMode = ELocTextPlatformSplitMode::None);
 
 	/**
 	 * Construct a helper for the given target information.
@@ -288,67 +290,67 @@ public:
 	 * @param InLocFileNotifies		Interface for allowing source control integration (may be null).
 	 * @param InPlatformSplitMode	Should we split localization data per-platform?
 	 */
-	FLocTextHelper(FString InTargetPath, FString InManifestName, FString InArchiveName, FString InNativeCulture, TArray<FString> InForeignCultures, TSharedPtr<ILocFileNotifies> InLocFileNotifies, const ELocTextPlatformSplitMode InPlatformSplitMode = ELocTextPlatformSplitMode::None);
+	UE_API FLocTextHelper(FString InTargetPath, FString InManifestName, FString InArchiveName, FString InNativeCulture, TArray<FString> InForeignCultures, TSharedPtr<ILocFileNotifies> InLocFileNotifies, const ELocTextPlatformSplitMode InPlatformSplitMode = ELocTextPlatformSplitMode::None);
 
 	/**
 	 * Are we splitting localization data per-platform?
 	 */
-	bool ShouldSplitPlatformData() const;
+	UE_API bool ShouldSplitPlatformData() const;
 
 	/**
 	 * How are we splitting localization data per-platform?
 	 */
-	ELocTextPlatformSplitMode GetPlatformSplitMode() const;
+	UE_API ELocTextPlatformSplitMode GetPlatformSplitMode() const;
 
 	/**
 	 * Get the platforms names that should be split, based on the active split mode.
 	 */
-	const TArray<FString>& GetPlatformsToSplit() const;
+	UE_API const TArray<FString>& GetPlatformsToSplit() const;
 
 	/**
 	 * @return The name of the target we're working with.
 	 */
-	const FString& GetTargetName() const;
+	UE_API const FString& GetTargetName() const;
 
 	/**
 	 * @return The path to the localization target (the root of this path should contain the manifest, and the archives should be under culture code directories).
 	 */
-	const FString& GetTargetPath() const;
+	UE_API const FString& GetTargetPath() const;
 
 	/**
 	 * @return The interface that allows source control integration (may be null).
 	 */
-	TSharedPtr<ILocFileNotifies> GetLocFileNotifies() const;
+	UE_API TSharedPtr<ILocFileNotifies> GetLocFileNotifies() const;
 
 	/**
 	 * Set the optional copyright notice to insert into files that support it.
 	 */
-	void SetCopyrightNotice(const FString& InCopyrightNotice);
+	UE_API void SetCopyrightNotice(const FString& InCopyrightNotice);
 
 	/**
 	 * @return Get the optional copyright notice to insert into files that support it.
 	 */
-	const FString& GetCopyrightNotice() const;
+	UE_API const FString& GetCopyrightNotice() const;
 
 	/**
 	 * @return Get the culture code of the native culture (eg, en), or an empty string if the native culture is unknown.
 	 */
-	const FString& GetNativeCulture() const;
+	UE_API const FString& GetNativeCulture() const;
 
 	/**
 	 * @return Get an array of culture codes for the foreign cultures (does not include the native culture).
 	 */
-	const TArray<FString>& GetForeignCultures() const;
+	UE_API const TArray<FString>& GetForeignCultures() const;
 
 	/**
 	 * @return Get an array of culture codes for all the cultures (native and foreign).
 	 */
-	TArray<FString> GetAllCultures(const bool bSingleCultureMode = false) const;
+	UE_API TArray<FString> GetAllCultures(const bool bSingleCultureMode = false) const;
 
 	/**
 	 * Check to see whether we've loaded the manifest.
 	 */
-	bool HasManifest() const;
+	UE_API bool HasManifest() const;
 
 	/**
 	 * Attempt to load (or create) the manifest file.
@@ -358,7 +360,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadManifest(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadManifest(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to load (or create) the manifest file from the given file path.
@@ -369,7 +371,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadManifest(const FString& InManifestFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadManifest(const FString& InManifestFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to save the manifest file.
@@ -378,14 +380,14 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveManifest(FText* OutError = nullptr) const;
+	UE_API bool SaveManifest(FText* OutError = nullptr) const;
 
 
 	/**
 	 * Attempt to serialize the entire manifest to an input json object
 	 * @return True if the serialization succeeds false otherwise.
 	 */
-	bool SerializeManifestToJson(TSharedRef<FJsonObject> JsonObject);
+	UE_API bool SerializeManifestToJson(TSharedRef<FJsonObject> JsonObject);
 
 	/**
 	 * Attempt to save the manifest file to the given file path.
@@ -395,17 +397,17 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveManifest(const FString& InManifestFilePath, FText* OutError = nullptr) const;
+	UE_API bool SaveManifest(const FString& InManifestFilePath, FText* OutError = nullptr) const;
 
 	/**
 	 * Trim the currently loaded manifest by remove all dependency entries from it.
 	 */
-	void TrimManifest();
+	UE_API void TrimManifest();
 
 	/**
 	 * Check to see whether we've loaded the native archive.
 	 */
-	bool HasNativeArchive() const;
+	UE_API bool HasNativeArchive() const;
 
 	/**
 	 * Attempt to load (or create) the native archive file.
@@ -417,7 +419,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadNativeArchive(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadNativeArchive(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to load (or create) the native archive file from the given file path.
@@ -430,7 +432,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadNativeArchive(const FString& InArchiveFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadNativeArchive(const FString& InArchiveFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to save the native archive file.
@@ -439,7 +441,7 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveNativeArchive(FText* OutError = nullptr) const;
+	UE_API bool SaveNativeArchive(FText* OutError = nullptr) const;
 
 	/**
 	 * Attempt to save the native archive file to the given file path.
@@ -449,13 +451,13 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveNativeArchive(const FString& InArchiveFilePath, FText* OutError = nullptr) const;
+	UE_API bool SaveNativeArchive(const FString& InArchiveFilePath, FText* OutError = nullptr) const;
 
 	/**
 	 * Check to see whether we've loaded the given foreign archive.
 	 * @note This requires that the given culture is in the list of foreign cultures set during construction.
 	 */
-	bool HasForeignArchive(const FString& InCulture) const;
+	UE_API bool HasForeignArchive(const FString& InCulture) const;
 
 	/**
 	 * Attempt to load (or create) a foreign archive file.
@@ -468,7 +470,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadForeignArchive(const FString& InCulture, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadForeignArchive(const FString& InCulture, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to load (or create) a foreign archive file from the given file path.
@@ -482,7 +484,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadForeignArchive(const FString& InCulture, const FString& InArchiveFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadForeignArchive(const FString& InCulture, const FString& InArchiveFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to save a foreign archive file.
@@ -493,7 +495,7 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveForeignArchive(const FString& InCulture, FText* OutError = nullptr) const;
+	UE_API bool SaveForeignArchive(const FString& InCulture, FText* OutError = nullptr) const;
 
 	/**
 	 * Attempt to save a foreign archive file to the given file path.
@@ -505,12 +507,12 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveForeignArchive(const FString& InCulture, const FString& InArchiveFilePath, FText* OutError = nullptr) const;
+	UE_API bool SaveForeignArchive(const FString& InCulture, const FString& InArchiveFilePath, FText* OutError = nullptr) const;
 
 	/**
 	 * Check to see whether we've loaded the given archive (native or foreign).
 	 */
-	bool HasArchive(const FString& InCulture) const;
+	UE_API bool HasArchive(const FString& InCulture) const;
 
 	/**
 	 * Attempt to load (or create) an archive file (native or foreign).
@@ -523,7 +525,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadArchive(const FString& InCulture, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadArchive(const FString& InCulture, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to load (or create) an foreign file (native or foreign) from the given file path.
@@ -537,7 +539,7 @@ public:
 	 *
 	 * @return True if the file was loaded (or created), false otherwise.
 	 */
-	bool LoadArchive(const FString& InCulture, const FString& InArchiveFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadArchive(const FString& InCulture, const FString& InArchiveFilePath, const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to save an archive file (native or foreign).
@@ -548,7 +550,7 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveArchive(const FString& InCulture, FText* OutError = nullptr) const;
+	UE_API bool SaveArchive(const FString& InCulture, FText* OutError = nullptr) const;
 
 	/**
 	 * Attempt to save an archive file (native or foreign) to the given file path.
@@ -560,7 +562,7 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveArchive(const FString& InCulture, const FString& InArchiveFilePath, FText* OutError = nullptr) const;
+	UE_API bool SaveArchive(const FString& InCulture, const FString& InArchiveFilePath, FText* OutError = nullptr) const;
 
 	/**
 	 * Attempt to load (or create) all archive files.
@@ -571,7 +573,7 @@ public:
 	 *
 	 * @return True if the files were loaded (or created), false otherwise.
 	 */
-	bool LoadAllArchives(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadAllArchives(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to save all (native and foreign) archive files.
@@ -580,14 +582,14 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveAllArchives(FText* OutError = nullptr) const;
+	UE_API bool SaveAllArchives(FText* OutError = nullptr) const;
 
 	/**
 	 * Trim the given archive by remove any entries that no longer exist in the manifest.
 	 *
 	 * @param InCulture				Culture code of the archive to load.
 	 */
-	void TrimArchive(const FString& InCulture);
+	UE_API void TrimArchive(const FString& InCulture);
 
 	/**
 	 * Attempt to load (or create) the manifest and all archive files specified during construction.
@@ -597,7 +599,7 @@ public:
 	 *
 	 * @return True if all files were loaded (or created), false otherwise.
 	 */
-	bool LoadAll(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
+	UE_API bool LoadAll(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError = nullptr);
 
 	/**
 	 * Attempt to save the manifest and all archive files specified during construction.
@@ -606,7 +608,7 @@ public:
 	 *
 	 * @return True if all files were saved, false otherwise.
 	 */
-	bool SaveAll(FText* OutError = nullptr) const;
+	UE_API bool SaveAll(FText* OutError = nullptr) const;
 
 	/**
 	 * Attempt to add a manifest dependency.
@@ -616,7 +618,7 @@ public:
 	 *
 	 * @return True if the file was load, false otherwise.
 	 */
-	bool AddDependency(const FString& InDependencyFilePath, FText* OutError = nullptr);
+	UE_API bool AddDependency(const FString& InDependencyFilePath, FText* OutError = nullptr);
 
 	/**
 	 * Find an dependency entry using its namespace and key.
@@ -628,7 +630,7 @@ public:
 	 *
 	 * @return The entry, or null if it couldn't be found.
 	 */
-	TSharedPtr<FManifestEntry> FindDependencyEntry(const FLocKey& InNamespace, const FLocKey& InKey, const FString* InSourceText = nullptr, FString* OutDependencyFilePath = nullptr) const;
+	UE_API TSharedPtr<FManifestEntry> FindDependencyEntry(const FLocKey& InNamespace, const FLocKey& InKey, const FString* InSourceText = nullptr, FString* OutDependencyFilePath = nullptr) const;
 
 	/**
 	 * Find an existing dependency entry using its namespace and context.
@@ -639,7 +641,7 @@ public:
 	 *
 	 * @return The entry, or null if it couldn't be found.
 	 */
-	TSharedPtr<FManifestEntry> FindDependencyEntry(const FLocKey& InNamespace, const FManifestContext& InContext, FString* OutDependencyFilePath = nullptr) const;
+	UE_API TSharedPtr<FManifestEntry> FindDependencyEntry(const FLocKey& InNamespace, const FManifestContext& InContext, FString* OutDependencyFilePath = nullptr) const;
 
 	/**
 	 * Add a new source text entry to the manifest.
@@ -651,7 +653,7 @@ public:
 	 *
 	 * @return Returns true if it was added successfully (or if a matching entry already exists), false if a duplicate entry was found with different text (an identity conflict).
 	 */
-	bool AddSourceText(const FLocKey& InNamespace, const FLocItem& InSource, const FManifestContext& InContext, const FString* InDescription = nullptr);
+	UE_API bool AddSourceText(const FLocKey& InNamespace, const FLocItem& InSource, const FManifestContext& InContext, const FString* InDescription = nullptr);
 
 	/**
 	 * Update an existing source text entry in the manifest.
@@ -659,7 +661,7 @@ public:
 	 * @param InOldEntry			Old entry to update.
 	 * @param InNewEntry			New entry to set.
 	 */
-	void UpdateSourceText(const TSharedRef<FManifestEntry>& InOldEntry, TSharedRef<FManifestEntry>& InNewEntry);
+	UE_API void UpdateSourceText(const TSharedRef<FManifestEntry>& InOldEntry, TSharedRef<FManifestEntry>& InNewEntry);
 
 	/**
 	 * Find an existing source text entry using its namespace and key.
@@ -670,7 +672,7 @@ public:
 	 *
 	 * @return The entry, or null if it couldn't be found.
 	 */
-	TSharedPtr<FManifestEntry> FindSourceText(const FLocKey& InNamespace, const FLocKey& InKey, const FString* InSourceText = nullptr) const;
+	UE_API TSharedPtr<FManifestEntry> FindSourceText(const FLocKey& InNamespace, const FLocKey& InKey, const FString* InSourceText = nullptr) const;
 
 	/**
 	 * Find an existing source text entry using its namespace and context.
@@ -680,7 +682,7 @@ public:
 	 *
 	 * @return The entry, or null if it couldn't be found.
 	 */
-	TSharedPtr<FManifestEntry> FindSourceText(const FLocKey& InNamespace, const FManifestContext& InContext) const;
+	UE_API TSharedPtr<FManifestEntry> FindSourceText(const FLocKey& InNamespace, const FManifestContext& InContext) const;
 
 	/**
 	 * Enumerate all the source texts in the manifest, optionally skipping those entries from a dependent manifest.
@@ -689,7 +691,7 @@ public:
 	 * @param InCheckDependencies	True to skip entries that can be found in a dependent manifest, false to include them.
 	 */
 	typedef TFunctionRef<bool(TSharedRef<FManifestEntry>)> FEnumerateSourceTextsFuncPtr;
-	void EnumerateSourceTexts(const FEnumerateSourceTextsFuncPtr& InCallback, const bool InCheckDependencies) const;
+	UE_API void EnumerateSourceTexts(const FEnumerateSourceTextsFuncPtr& InCallback, const bool InCheckDependencies) const;
 
 	/**
 	 * Add a new translation to the given archive.
@@ -704,7 +706,7 @@ public:
 	 *
 	 * @return Returns true if it was added successfully, false otherwise.
 	 */
-	bool AddTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadataObj, const FLocItem& InSource, const FLocItem& InTranslation, const bool InOptional);
+	UE_API bool AddTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadataObj, const FLocItem& InSource, const FLocItem& InTranslation, const bool InOptional);
 
 	/**
 	 * Add a new translation to the given archive.
@@ -714,7 +716,7 @@ public:
 	 *
 	 * @return Returns true if it was added successfully, false otherwise.
 	 */
-	bool AddTranslation(const FString& InCulture, const TSharedRef<FArchiveEntry>& InEntry);
+	UE_API bool AddTranslation(const FString& InCulture, const TSharedRef<FArchiveEntry>& InEntry);
 
 	/**
 	 * Update an existing translation in the given archive.
@@ -728,7 +730,7 @@ public:
 	 *
 	 * @return Returns true if it was updated successfully, false otherwise.
 	 */
-	bool UpdateTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadataObj, const FLocItem& InSource, const FLocItem& InTranslation);
+	UE_API bool UpdateTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadataObj, const FLocItem& InSource, const FLocItem& InTranslation);
 
 	/**
 	 * Update an existing translation in the given archive.
@@ -737,7 +739,7 @@ public:
 	 * @param InOldEntry			Old entry to update.
 	 * @param InNewEntry			New entry to set.
 	 */
-	void UpdateTranslation(const FString& InCulture, const TSharedRef<FArchiveEntry>& InOldEntry, const TSharedRef<FArchiveEntry>& InNewEntry);
+	UE_API void UpdateTranslation(const FString& InCulture, const TSharedRef<FArchiveEntry>& InOldEntry, const TSharedRef<FArchiveEntry>& InNewEntry);
 
 	/**
 	 * Import a previously exported translation (generated using GetExportText) back into the archive.
@@ -753,7 +755,7 @@ public:
 	 *
 	 * @return Returns true if it was imported successfully, false otherwise.
 	 */
-	bool ImportTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const FLocItem& InSource, const FLocItem& InTranslation, const bool InOptional);
+	UE_API bool ImportTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const FLocItem& InSource, const FLocItem& InTranslation, const bool InOptional);
 
 	/**
 	 * Find an existing translation entry from its source text.
@@ -765,7 +767,7 @@ public:
 	 *
 	 * @return The entry, or null if it couldn't be found.
 	 */
-	TSharedPtr<FArchiveEntry> FindTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj) const;
+	UE_API TSharedPtr<FArchiveEntry> FindTranslation(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj) const;
 
 	/**
 	 * Enumerate all the translations for the given culture.
@@ -776,7 +778,7 @@ public:
 	 * @param InCheckDependencies	True to skip entries that can be found in a dependent manifest, false to include them.
 	 */
 	typedef TFunctionRef<bool(TSharedRef<FArchiveEntry>)> FEnumerateTranslationsFuncPtr;
-	void EnumerateTranslations(const FString& InCulture, const FEnumerateTranslationsFuncPtr& InCallback, const bool InCheckDependencies) const;
+	UE_API void EnumerateTranslations(const FString& InCulture, const FEnumerateTranslationsFuncPtr& InCallback, const bool InCheckDependencies) const;
 
 	/**
 	 * Given some source text, work out which text should be exported (eg, when exporting to PO).
@@ -790,7 +792,7 @@ public:
 	 * @param OutSource				The source to export.
 	 * @param OutTranslation		The translation to export.
 	 */
-	void GetExportText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutSource, FLocItem& OutTranslation) const;
+	UE_API void GetExportText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutSource, FLocItem& OutTranslation) const;
 
 	/**
 	 * Given some source text, work out which text is our current "best" translation (eg, when compiling to LocRes).
@@ -804,7 +806,7 @@ public:
 	 * @param OutTranslation		The translation to use.
 	 * @param bSkipSourceCheck		True to skip the source check and just return any matching translation.
 	 */
-	void GetRuntimeText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutTranslation, const bool bSkipSourceCheck) const;
+	UE_API void GetRuntimeText(const FString& InCulture, const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, const ELocTextExportSourceMethod InSourceMethod, const FLocItem& InSource, FLocItem& OutTranslation, const bool bSkipSourceCheck) const;
 
 	/**
 	 * Add a new conflict entry.
@@ -815,12 +817,12 @@ public:
 	 * @param InSource				The source info for the conflict.
 	 * @param InSourceLocation		The source location of the conflict.
 	 */
-	void AddConflict(const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadata, const FLocItem& InSource, const FString& InSourceLocation);
+	UE_API void AddConflict(const FLocKey& InNamespace, const FLocKey& InKey, const TSharedPtr<FLocMetadataObject>& InKeyMetadata, const FLocItem& InSource, const FString& InSourceLocation);
 
 	/**
 	 * Get a conflict report that can be easily saved as a report summary.
 	 */
-	FString GetConflictReport() const;
+	UE_API FString GetConflictReport() const;
 	
 
 	/**
@@ -832,7 +834,7 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveConflictReport(const FString& InReportFilePath, EConflictReportFormat InConflictReportFormat, FText* OutError = nullptr) const;
+	UE_API bool SaveConflictReport(const FString& InReportFilePath, EConflictReportFormat InConflictReportFormat, FText* OutError = nullptr) const;
 
 	/**
 	 * Get a word count report for the current state of the manifest and archives.
@@ -842,7 +844,7 @@ public:
 	 *
 	 * @return The word count report.
 	 */
-	FLocTextWordCounts GetWordCountReport(const FDateTime& InTimestamp, const TCHAR* InBaseReportFilePath = nullptr) const;
+	UE_API FLocTextWordCounts GetWordCountReport(const FDateTime& InTimestamp, const TCHAR* InBaseReportFilePath = nullptr) const;
 
 	/**
 	 * Save the word count report for the current state of the manifest and archives to disk.
@@ -853,13 +855,13 @@ public:
 	 *
 	 * @return True if the file was saved, false otherwise.
 	 */
-	bool SaveWordCountReport(const FDateTime& InTimestamp, const FString& InReportFilePath, FText* OutError = nullptr) const;
+	UE_API bool SaveWordCountReport(const FDateTime& InTimestamp, const FString& InReportFilePath, FText* OutError = nullptr) const;
 
 	/**
 	 * Sanitize any output from the given string that may cause the build machine to generate erroneous errors.
 	 */
-	static FString SanitizeLogOutput(FStringView InString);
-	static FString SanitizeLogOutput(FString&& InString);
+	static UE_API FString SanitizeLogOutput(FStringView InString);
+	static UE_API FString SanitizeLogOutput(FString&& InString);
 
 	/**
 	 * Given a culture, try and find all the keys that the source string should use by checking the manifest.
@@ -873,7 +875,7 @@ public:
 	 *
 	 * @return True if keys were found, false otherwise.
 	 */
-	bool FindKeysForLegacyTranslation(const FString& InCulture, const FLocKey& InNamespace, const FString& InSource, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, TArray<FLocKey>& OutKeys) const;
+	UE_API bool FindKeysForLegacyTranslation(const FString& InCulture, const FLocKey& InNamespace, const FString& InSource, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, TArray<FLocKey>& OutKeys) const;
 
 	/**
 	 * Given a manifest and (optional) native archive, try and find all the keys that the source string should use by checking the manifest.
@@ -888,7 +890,7 @@ public:
 	 *
 	 * @return True if keys were found, false otherwise.
 	 */
-	static bool FindKeysForLegacyTranslation(const TSharedRef<const FInternationalizationManifest>& InManifest, const TSharedPtr<const FInternationalizationArchive>& InNativeArchive, const FLocKey& InNamespace, const FString& InSource, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, TArray<FLocKey>& OutKeys);
+	static UE_API bool FindKeysForLegacyTranslation(const TSharedRef<const FInternationalizationManifest>& InManifest, const TSharedPtr<const FInternationalizationArchive>& InNativeArchive, const FLocKey& InNamespace, const FString& InSource, const TSharedPtr<FLocMetadataObject> InKeyMetadataObj, TArray<FLocKey>& OutKeys);
 
 private:
 	/** Non-copyable */
@@ -991,3 +993,5 @@ private:
 	/** Conflict tracker instance */
 	FLocTextConflicts ConflictTracker;
 };
+
+#undef UE_API

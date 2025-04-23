@@ -7,14 +7,16 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "ArchVisCharMovementComponent.generated.h"
 
-UCLASS()
-class ARCHVISCHARACTER_API UArchVisCharMovementComponent : public UCharacterMovementComponent
+#define UE_API ARCHVISCHARACTER_API
+
+UCLASS(MinimalAPI)
+class UArchVisCharMovementComponent : public UCharacterMovementComponent
 {
 	GENERATED_BODY()
 
 public:
 	/** Ctor */
-	UArchVisCharMovementComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UArchVisCharMovementComponent(const FObjectInitializer& ObjectInitializer);
 
 	/** Controls how fast the character's turn rate accelerates when rotating and looking up/down */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "ArchVis Controls")
@@ -50,7 +52,7 @@ public:
 
 public:
 	/** Adds rotational input. */
-	void AddRotInput(float Pitch, float Yaw, float Roll);
+	UE_API void AddRotInput(float Pitch, float Yaw, float Roll);
 
 protected:
 
@@ -58,8 +60,9 @@ protected:
 
 	FRotator CurrentRotInput;
 
-	virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
-	virtual void OnRegister() override;
+	UE_API virtual void PhysWalking(float DeltaTime, int32 Iterations) override;
+	UE_API virtual void OnRegister() override;
 };
 
 
+#undef UE_API

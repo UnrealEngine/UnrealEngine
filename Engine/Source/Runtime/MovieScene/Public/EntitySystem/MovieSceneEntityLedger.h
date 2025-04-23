@@ -84,7 +84,7 @@ struct FEntityLedger
 	/*
 	* Check whether the ledger has been invalidated.
 	*/
-	MOVIESCENE_API bool IsInvalidated() const { return bInvalidated;}
+	bool IsInvalidated() const { return bInvalidated;}
 
 public:
 

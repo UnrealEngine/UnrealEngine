@@ -14,6 +14,8 @@
 
 #include "OptimusDataInterfaceRawBuffer.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class FOptimusPersistentBufferPool;
 class FTransientBufferDataInterfaceParameters;
 class FImplicitPersistentBufferDataInterfaceParameters;
@@ -40,27 +42,27 @@ enum class EOptimusBufferWriteType : uint8
 	Count UMETA(Hidden),
 };
 
-UCLASS(Abstract)
-class OPTIMUSCORE_API UOptimusRawBufferDataInterface : public UOptimusComputeDataInterface
+UCLASS(MinimalAPI, Abstract)
+class UOptimusRawBufferDataInterface : public UOptimusComputeDataInterface
 {
 	GENERATED_BODY()
 
 public:
-	static int32 GetReadValueInputIndex(EOptimusBufferReadType ReadType = EOptimusBufferReadType::Default);
-	static int32 GetWriteValueOutputIndex(EOptimusBufferWriteType WriteType);
+	static UE_API int32 GetReadValueInputIndex(EOptimusBufferReadType ReadType = EOptimusBufferReadType::Default);
+	static UE_API int32 GetWriteValueOutputIndex(EOptimusBufferWriteType WriteType);
 	
 	//~ Begin UOptimusComputeDataInterface Interface
-	TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
+	UE_API TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
 	bool IsVisible() const override	{ return false;	}
-	TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
+	UE_API TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
 	//~ End UOptimusComputeDataInterface Interface
 
 	//~ Begin UComputeDataInterface Interface
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	TCHAR const* GetShaderVirtualPath() const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API TCHAR const* GetShaderVirtualPath() const override;
+	UE_API void GetShaderHash(FString& InOutKey) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	//~ End UComputeDataInterface Interface
 
 	/** The value type we should be allocating elements for */
@@ -81,7 +83,7 @@ public:
 protected:
 	virtual bool UseSplitBuffers() const { return true; }
 
-	int32 GetRawStride() const;
+	UE_API int32 GetRawStride() const;
 
 	template<typename U>
 	U* CreateProvider(TObjectPtr<UObject> InBinding) const
@@ -99,30 +101,30 @@ protected:
 	}
 
 private:
-	static TCHAR const* TemplateFilePath;
+	static UE_API TCHAR const* TemplateFilePath;
 
-	const UOptimusComponentSource* GetComponentSource() const;
-	bool SupportsAtomics() const;
-	FString GetRawType() const;
+	UE_API const UOptimusComponentSource* GetComponentSource() const;
+	UE_API bool SupportsAtomics() const;
+	UE_API FString GetRawType() const;
 };
 
 
 /** Compute Framework Data Interface for a transient buffer. */
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusTransientBufferDataInterface : public UOptimusRawBufferDataInterface
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusTransientBufferDataInterface : public UOptimusRawBufferDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
+	UE_API FString GetDisplayName() const override;
 	//~ End UOptimusComputeDataInterface Interface
 
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("TransientBuffer"); }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 	UPROPERTY()
@@ -130,22 +132,22 @@ public:
 };
 
 /** Compute Framework Data Interface for a implicit persistent buffer. */
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusImplicitPersistentBufferDataInterface : public UOptimusRawBufferDataInterface
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusImplicitPersistentBufferDataInterface : public UOptimusRawBufferDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
+	UE_API FString GetDisplayName() const override;
 	//~ End UOptimusComputeDataInterface Interface
 
 
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("ImplicitPersistentBuffer"); }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 	UPROPERTY()
@@ -154,22 +156,22 @@ public:
 
 
 /** Compute Framework Data Interface for a transient buffer. */
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusPersistentBufferDataInterface : public UOptimusRawBufferDataInterface
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusPersistentBufferDataInterface : public UOptimusRawBufferDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
+	UE_API FString GetDisplayName() const override;
 	//~ End UOptimusComputeDataInterface Interface
 
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("PersistentBuffer"); }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 	UPROPERTY()
@@ -182,8 +184,8 @@ protected:
 
 
 /** Compute Framework Data Provider for a transient buffer. */
-UCLASS(Abstract)
-class OPTIMUSCORE_API UOptimusRawBufferDataProvider :
+UCLASS(MinimalAPI, Abstract)
+class UOptimusRawBufferDataProvider :
 	public UComputeDataProvider
 {
 	GENERATED_BODY()
@@ -193,7 +195,7 @@ public:
 	 *  object and a data domain. Uses the execution domains to compute the information. Returns false if the
 	 *  data domain is not valid for computation.
 	 */
-	bool GetLodAndInvocationElementCounts(
+	UE_API bool GetLodAndInvocationElementCounts(
 		int32& OutLodIndex,
 		TArray<int32>& OutInvocationElementCounts
 		) const;
@@ -212,14 +214,14 @@ public:
 
 
 /** Compute Framework Data Provider for a transient buffer. */
-UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusTransientBufferDataProvider : public UOptimusRawBufferDataProvider
+UCLASS(MinimalAPI, BlueprintType, editinlinenew, Category = ComputeFramework)
+class UOptimusTransientBufferDataProvider : public UOptimusRawBufferDataProvider
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataProvider Interface
-	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	UE_API FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
 	bool bZeroInitForAtomicWrites = false;
@@ -227,8 +229,8 @@ public:
 
 
 /** Compute Framework Data Provider for a transient buffer. */
-UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusImplicitPersistentBufferDataProvider :
+UCLASS(MinimalAPI, BlueprintType, editinlinenew, Category = ComputeFramework)
+class UOptimusImplicitPersistentBufferDataProvider :
 	public UOptimusRawBufferDataProvider,
 	public IOptimusPersistentBufferProvider
 {
@@ -236,7 +238,7 @@ class OPTIMUSCORE_API UOptimusImplicitPersistentBufferDataProvider :
 
 public:
 	//~ Begin UComputeDataProvider Interface
-	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	UE_API FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
 	//~ Begin IOptimusPersistentBufferPoolUser Interface
@@ -254,8 +256,8 @@ private:
 };
 
 /** Compute Framework Data Provider for a transient buffer. */
-UCLASS(BlueprintType, editinlinenew, Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusPersistentBufferDataProvider :
+UCLASS(MinimalAPI, BlueprintType, editinlinenew, Category = ComputeFramework)
+class UOptimusPersistentBufferDataProvider :
 	public UOptimusRawBufferDataProvider,
 	public IOptimusPersistentBufferProvider
 {
@@ -263,7 +265,7 @@ class OPTIMUSCORE_API UOptimusPersistentBufferDataProvider :
 
 public:
 	//~ Begin UComputeDataProvider Interface
-	FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	UE_API FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 	
 	//~ Begin IOptimusPersistentBufferPoolUser Interface
@@ -382,3 +384,5 @@ private:
 	FRDGBufferRef Buffer;
 	TArray<FRDGBufferUAVRef> BufferUAVs;
 };
+
+#undef UE_API

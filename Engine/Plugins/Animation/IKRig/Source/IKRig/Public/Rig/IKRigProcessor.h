@@ -9,6 +9,8 @@
 
 #include "IKRigProcessor.generated.h"
 
+#define UE_API IKRIG_API
+
 class UIKRigDefinition;
 struct FIKRigSolverBase;
 
@@ -32,7 +34,7 @@ struct FGoalBone
 * 5. Copy output transforms with GetOutputPoseGlobal()
 * 
 */
-struct IKRIG_API FIKRigProcessor
+struct FIKRigProcessor
 {
 	
 public:
@@ -43,7 +45,7 @@ public:
 	 *  @param SkeletalMesh - the skeletal mesh you want to solve the IK on
 	 *  @param GoalContainer - an optional list of goals to initialize with, if empty it will use the goals from the IK Rig asset
 	 */
-	void Initialize(
+	UE_API void Initialize(
 		const UIKRigDefinition* InRigAsset,
 		const USkeletalMesh* InSkeletalMesh,
 		const FIKRigGoalContainer& InOptionalGoals);
@@ -55,46 +57,46 @@ public:
 	//
 	
 	/** Set all bone transforms in global space. This is the pose the IK solve will start from */
-	void SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneTransforms);
+	UE_API void SetInputPoseGlobal(const TArray<FTransform>& InGlobalBoneTransforms);
 
 	/** Optionally can be called before Solve() to use the reference pose as start pose */
-	void SetInputPoseToRefPose();
+	UE_API void SetInputPoseToRefPose();
 
 	/** Assign an entire container of goals to the rig. */
-	void ApplyGoalsFromOtherContainer(const FIKRigGoalContainer& InGoalContainer);
+	UE_API void ApplyGoalsFromOtherContainer(const FIKRigGoalContainer& InGoalContainer);
 
 	/** Set a named IK goal to go to a specific location, rotation and space, blended by separate position/rotation alpha (0-1)*/
-	void SetIKGoal(const FIKRigGoal& Goal);
+	UE_API void SetIKGoal(const FIKRigGoal& Goal);
 
 	/** Set a named IK goal to go to a specific location, rotation and space, blended by separate position/rotation alpha (0-1)*/
-	void SetIKGoal(const UIKRigEffectorGoal* Goal);
+	UE_API void SetIKGoal(const UIKRigEffectorGoal* Goal);
 
 	/** Run entire stack of solvers.
 	 * If any Goals were supplied in World Space, a valid WorldToComponent transform must be provided.  */
-	void Solve(const FTransform& WorldToComponent = FTransform::Identity);
+	UE_API void Solve(const FTransform& WorldToComponent = FTransform::Identity);
 
 	/** Get the results after calling Solve() */
-	void GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const;
+	UE_API void GetOutputPoseGlobal(TArray<FTransform>& OutputPoseGlobal) const;
 
 	/** Reset all internal data structures. Will require re-initialization before solving again. */
-	void Reset();
+	UE_API void Reset();
 
 	//
 	// END UPDATE SEQUENCE FUNCTIONS
 	//
 
 	/** Get access to the internal goal data (read only) */
-	const FIKRigGoalContainer& GetGoalContainer() const;
+	UE_API const FIKRigGoalContainer& GetGoalContainer() const;
 	/** Get the bone associated with a goal */
-	const FGoalBone* GetGoalBone(const FName& GoalName) const;
+	UE_API const FGoalBone* GetGoalBone(const FName& GoalName) const;
 	
 	/** Get read/write access to the internal skeleton data */
-	FIKRigSkeleton& GetSkeletonWriteable();
+	UE_API FIKRigSkeleton& GetSkeletonWriteable();
 	/** Get read-only access to the internal skeleton data */
-	const FIKRigSkeleton& GetSkeleton() const;
+	UE_API const FIKRigSkeleton& GetSkeleton() const;
 
 	/** Used to determine if the IK Rig asset is compatible with a given skeleton. */
-	static bool IsIKRigCompatibleWithSkeleton(
+	static UE_API bool IsIKRigCompatibleWithSkeleton(
 		const UIKRigDefinition* InRigAsset,
 		const FIKRigInputSkeleton& InputSkeleton,
 		const FIKRigLogger* Log);
@@ -103,14 +105,14 @@ public:
 	bool IsInitialized() const { return bInitialized; };
 
 	/** force the processor to reinitialize */
-	void SetNeedsInitialized();
+	UE_API void SetNeedsInitialized();
 
 	/** Get read-only access to a currently running solver */
-	const FIKRigSolverBase* GetSolver(const int32 InSolverIndex) const;
+	UE_API const FIKRigSolverBase* GetSolver(const int32 InSolverIndex) const;
 	
 	/** Used to propagate setting values from the source asset at runtime (settings that do not require re-initialization)
 	 * This allows the user to edit their IK Rig asset and see the effects in PIE. */
-	void CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset);
+	UE_API void CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset);
 
 	/** logging system */
 	FIKRigLogger Log;
@@ -118,7 +120,7 @@ public:
 private:
 
 	/** Update the final pos/rot of all the goals based on their alpha values and their space settings. */
-	void ResolveFinalGoalTransforms(const FTransform& WorldToComponent);
+	UE_API void ResolveFinalGoalTransforms(const FTransform& WorldToComponent);
 
 	/** the stack of solvers to run in order */
 	TArray<FInstancedStruct> Solvers;
@@ -225,3 +227,5 @@ IKRIG_API UIKRigProcessor : public UObject
 private:
 	FIKRigProcessor Processor;
 };
+
+#undef UE_API

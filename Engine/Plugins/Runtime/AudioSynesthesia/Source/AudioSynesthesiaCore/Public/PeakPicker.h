@@ -4,6 +4,8 @@
 
 #include "Containers/ArrayView.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio
 {
 	struct FPeakPickerSettings
@@ -16,12 +18,12 @@ namespace Audio
 		float MeanDelta = 0.07f;
 	};
 
-	class AUDIOSYNESTHESIACORE_API FPeakPicker
+	class FPeakPicker
 	{
 		public:
-			FPeakPicker(const FPeakPickerSettings& InSettings);
+			UE_API FPeakPicker(const FPeakPickerSettings& InSettings);
 
-			void PickPeaks(TArrayView<const float> InView, TArray<int32>& OutPeakIndices);
+			UE_API void PickPeaks(TArrayView<const float> InView, TArray<int32>& OutPeakIndices);
 
 		private:
 			FPeakPickerSettings Settings;
@@ -29,3 +31,5 @@ namespace Audio
 
 	};
 }
+
+#undef UE_API

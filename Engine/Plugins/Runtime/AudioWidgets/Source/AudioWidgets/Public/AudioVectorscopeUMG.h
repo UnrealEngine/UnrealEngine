@@ -10,6 +10,8 @@
 
 #include "AudioVectorscopeUMG.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 namespace AudioWidgets { class FWaveformAudioSamplesDataProvider; }
 class SAudioVectorscopePanelWidget;
 
@@ -19,8 +21,8 @@ class SAudioVectorscopePanelWidget;
  * Supports displaying waveforms in 2D (Left channel X axis, Right channel Y axis) from incoming audio samples.
  * 
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioVectorscope: public UWidget
+UCLASS(MinimalAPI)
+class UAudioVectorscope: public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -28,20 +30,20 @@ public:
 	DECLARE_DYNAMIC_DELEGATE_RetVal(TArray<float>, FGetVectorscopeAudioSamples);
 
 	// UWidget overrides
-	virtual void SynchronizeProperties() override;
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void SynchronizeProperties() override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 	/** Starts the vectorscope processing. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Vectorscope")
-	void StartProcessing();
+	UE_API void StartProcessing();
 
 	/** Stops the vectorscope processing. */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Vectorscope")
-	void StopProcessing();
+	UE_API void StopProcessing();
 
 	/** The vectorscope panel style */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Style", meta=(DisplayName="Style"))
@@ -81,7 +83,7 @@ private:
 	void CreateVectorscopeWidget();
 
 	// UWidget overrides
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 
 	static constexpr float AnalysisPeriodMs = 10.0f;
 
@@ -95,3 +97,5 @@ private:
 	TArray<float> DummyAudioSamples;
 	FFixedSampledSequenceView DummyDataView;
 };
+
+#undef UE_API

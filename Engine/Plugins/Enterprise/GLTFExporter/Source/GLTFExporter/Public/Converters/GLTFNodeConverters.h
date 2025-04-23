@@ -6,6 +6,8 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class AActor;
 class USceneComponent;
 class UStaticMesh;
@@ -19,7 +21,7 @@ typedef TGLTFConverter<FGLTFJsonNode*, FGLTFJsonNode*, const UStaticMesh*, FName
 typedef TGLTFConverter<FGLTFJsonNode*, FGLTFJsonNode*, const USkeletalMesh*, FName> IGLTFSkeletalSocketConverter;
 typedef TGLTFConverter<FGLTFJsonNode*, FGLTFJsonNode*, const USkeletalMesh*, int32> IGLTFSkeletalBoneConverter;
 
-class GLTFEXPORTER_API FGLTFActorConverter : public FGLTFBuilderContext, public IGLTFActorConverter
+class FGLTFActorConverter : public FGLTFBuilderContext, public IGLTFActorConverter
 {
 public:
 
@@ -27,10 +29,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonNode* Convert(const AActor* Actor) override;
+	UE_API virtual FGLTFJsonNode* Convert(const AActor* Actor) override;
 };
 
-class GLTFEXPORTER_API FGLTFComponentConverter : public FGLTFBuilderContext, public IGLTFComponentConverter
+class FGLTFComponentConverter : public FGLTFBuilderContext, public IGLTFComponentConverter
 {
 public:
 
@@ -38,12 +40,12 @@ public:
 
 protected:
 
-	virtual FGLTFJsonNode* Convert(const USceneComponent* SceneComponent) override;
+	UE_API virtual FGLTFJsonNode* Convert(const USceneComponent* SceneComponent) override;
 
-	void ConvertComponentSpecialization(const USceneComponent* SceneComponent, const AActor* Owner, FGLTFJsonNode* Node);
+	UE_API void ConvertComponentSpecialization(const USceneComponent* SceneComponent, const AActor* Owner, FGLTFJsonNode* Node);
 };
 
-class GLTFEXPORTER_API FGLTFComponentSocketConverter : public FGLTFBuilderContext, public IGLTFComponentSocketConverter
+class FGLTFComponentSocketConverter : public FGLTFBuilderContext, public IGLTFComponentSocketConverter
 {
 public:
 
@@ -51,10 +53,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonNode* Convert(const USceneComponent* SceneComponent, FName SocketName) override;
+	UE_API virtual FGLTFJsonNode* Convert(const USceneComponent* SceneComponent, FName SocketName) override;
 };
 
-class GLTFEXPORTER_API FGLTFStaticSocketConverter : public FGLTFBuilderContext, public IGLTFStaticSocketConverter
+class FGLTFStaticSocketConverter : public FGLTFBuilderContext, public IGLTFStaticSocketConverter
 {
 public:
 
@@ -62,10 +64,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonNode* Convert(FGLTFJsonNode* RootNode, const UStaticMesh* StaticMesh, FName SocketName) override;
+	UE_API virtual FGLTFJsonNode* Convert(FGLTFJsonNode* RootNode, const UStaticMesh* StaticMesh, FName SocketName) override;
 };
 
-class GLTFEXPORTER_API FGLTFSkeletalSocketConverter : public FGLTFBuilderContext, public IGLTFSkeletalSocketConverter
+class FGLTFSkeletalSocketConverter : public FGLTFBuilderContext, public IGLTFSkeletalSocketConverter
 {
 public:
 
@@ -73,10 +75,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonNode* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh, FName SocketName) override;
+	UE_API virtual FGLTFJsonNode* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh, FName SocketName) override;
 };
 
-class GLTFEXPORTER_API FGLTFSkeletalBoneConverter : public FGLTFBuilderContext, public IGLTFSkeletalBoneConverter
+class FGLTFSkeletalBoneConverter : public FGLTFBuilderContext, public IGLTFSkeletalBoneConverter
 {
 public:
 
@@ -84,5 +86,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonNode* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh, int32 BoneIndex) override;
+	UE_API virtual FGLTFJsonNode* Convert(FGLTFJsonNode* RootNode, const USkeletalMesh* SkeletalMesh, int32 BoneIndex) override;
 };
+
+#undef UE_API

@@ -7,8 +7,10 @@
 #include "Curves/CurveFloat.h"
 #include "RigUnit_ChainHarmonics.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ChainHarmonics_Reach
+struct FRigUnit_ChainHarmonics_Reach
 {
 	GENERATED_BODY()
 
@@ -42,7 +44,7 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonics_Reach
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ChainHarmonics_Wave
+struct FRigUnit_ChainHarmonics_Wave
 {
 	GENERATED_BODY()
 
@@ -84,7 +86,7 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonics_Wave
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ChainHarmonics_Pendulum
+struct FRigUnit_ChainHarmonics_Pendulum
 {
 	GENERATED_BODY()
 
@@ -138,7 +140,7 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonics_Pendulum
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_ChainHarmonics_WorkData
+struct FRigUnit_ChainHarmonics_WorkData
 {
 	GENERATED_BODY()
 
@@ -176,7 +178,7 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonics_WorkData
 };
 
 USTRUCT(meta=(DisplayName="ChainHarmonics", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_ChainHarmonics : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_ChainHarmonics : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -198,7 +200,7 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonics : public FRigUnit_HighlevelBaseMut
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FName ChainRoot;
@@ -228,14 +230,14 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonics : public FRigUnit_HighlevelBaseMut
 	FRigUnit_ChainHarmonics_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Given a root will drive all items underneath in a chain based harmonics spectrum
  */
 USTRUCT(meta=(DisplayName="Chain Harmonics", Category = "Simulation"))
-struct CONTROLRIG_API FRigUnit_ChainHarmonicsPerItem : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_ChainHarmonicsPerItem : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -257,7 +259,7 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonicsPerItem : public FRigUnit_Highlevel
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey ChainRoot;
@@ -286,3 +288,5 @@ struct CONTROLRIG_API FRigUnit_ChainHarmonicsPerItem : public FRigUnit_Highlevel
 	UPROPERTY(transient)
 	FRigUnit_ChainHarmonics_WorkData WorkData;
 };
+
+#undef UE_API

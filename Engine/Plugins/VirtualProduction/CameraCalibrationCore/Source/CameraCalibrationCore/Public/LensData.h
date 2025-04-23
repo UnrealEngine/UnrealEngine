@@ -18,7 +18,7 @@
  * Information about the lens rig
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FLensInfo
+struct FLensInfo
 {
 	GENERATED_BODY()
 
@@ -68,7 +68,7 @@ public:
  * The camera feed represents (potentially) an inner rect of a media input, excluding any masks / extractions that may surround it.
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FCameraFeedInfo
+struct FCameraFeedInfo
 {
 	GENERATED_BODY()
 
@@ -138,7 +138,7 @@ private:
  * Information about the simulcam composition
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FSimulcamInfo
+struct FSimulcamInfo
 {
 	GENERATED_BODY()
 
@@ -160,7 +160,7 @@ public:
  * Lens distortion parameters
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FDistortionInfo
+struct FDistortionInfo
 {
 	GENERATED_BODY()
 
@@ -176,7 +176,7 @@ public:
  * If focal length is in mm, normalize using sensor dimensions
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FFocalLengthInfo
+struct FFocalLengthInfo
 {
 	GENERATED_BODY()
 
@@ -191,7 +191,7 @@ public:
  * Pre generate STMap and normalized focal length information
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FSTMapInfo
+struct FSTMapInfo
 {
 	GENERATED_BODY()
 
@@ -209,7 +209,7 @@ public:
  * Lens camera image center parameters
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FImageCenterInfo
+struct FImageCenterInfo
 {
 	GENERATED_BODY()
 
@@ -223,7 +223,7 @@ public:
  * Lens nodal point offset
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FNodalPointOffset
+struct FNodalPointOffset
 {
 	GENERATED_BODY()
 
@@ -240,7 +240,7 @@ public:
 * Distortion data evaluated for given FZ pair based on lens parameters
 */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FDistortionData
+struct FDistortionData
 {
 	GENERATED_BODY()
 
@@ -259,7 +259,7 @@ struct CAMERACALIBRATIONCORE_API FDistortionData
  * Child classes should hold the point info itself
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FDataTablePointInfoBase
+struct FDataTablePointInfoBase
 {
 	GENERATED_BODY()
 
@@ -287,7 +287,7 @@ struct CAMERACALIBRATIONCORE_API FDataTablePointInfoBase
  * Distortion Point Info struct
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FDistortionPointInfo : public FDataTablePointInfoBase
+struct FDistortionPointInfo : public FDataTablePointInfoBase
 {
 	GENERATED_BODY()
 
@@ -312,7 +312,7 @@ struct CAMERACALIBRATIONCORE_API FDistortionPointInfo : public FDataTablePointIn
  * Focal Length Point Info struct
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FFocalLengthPointInfo : public FDataTablePointInfoBase
+struct FFocalLengthPointInfo : public FDataTablePointInfoBase
 {
 	GENERATED_BODY()
 
@@ -336,7 +336,7 @@ struct CAMERACALIBRATIONCORE_API FFocalLengthPointInfo : public FDataTablePointI
  * ST Map Point Info struct
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FSTMapPointInfo : public FDataTablePointInfoBase
+struct FSTMapPointInfo : public FDataTablePointInfoBase
 {
 	GENERATED_BODY()
 
@@ -360,7 +360,7 @@ struct CAMERACALIBRATIONCORE_API FSTMapPointInfo : public FDataTablePointInfoBas
  * Image Center Point Info struct
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FImageCenterPointInfo : public FDataTablePointInfoBase
+struct FImageCenterPointInfo : public FDataTablePointInfoBase
 {
 	GENERATED_BODY()
 
@@ -384,7 +384,7 @@ struct CAMERACALIBRATIONCORE_API FImageCenterPointInfo : public FDataTablePointI
  * Nodal Point Point Info struct
  */
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FNodalOffsetPointInfo : public FDataTablePointInfoBase
+struct FNodalOffsetPointInfo : public FDataTablePointInfoBase
 {
 	GENERATED_BODY()
 

@@ -6,8 +6,10 @@
 #include "Math/ControlRigMathLibrary.h"
 #include "RigUnit_DebugBezier.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(DisplayName="Draw Bezier", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_DebugBezier : public FRigVMFunction_DebugBaseMutable
+struct FRigUnit_DebugBezier : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -24,7 +26,7 @@ struct CONTROLRIG_API FRigUnit_DebugBezier : public FRigVMFunction_DebugBaseMuta
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigVMFourPointBezier Bezier;
@@ -54,11 +56,11 @@ struct CONTROLRIG_API FRigUnit_DebugBezier : public FRigVMFunction_DebugBaseMuta
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta=(DisplayName="Draw Bezier", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_DebugBezierItemSpace : public FRigVMFunction_DebugBaseMutable
+struct FRigUnit_DebugBezierItemSpace : public FRigVMFunction_DebugBaseMutable
 {
 	GENERATED_BODY()
 
@@ -76,7 +78,7 @@ struct CONTROLRIG_API FRigUnit_DebugBezierItemSpace : public FRigVMFunction_Debu
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	FRigVMFourPointBezier Bezier;
@@ -106,7 +108,9 @@ struct CONTROLRIG_API FRigUnit_DebugBezierItemSpace : public FRigVMFunction_Debu
 	bool bEnabled;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
-	static void DrawBezier(const FRigVMExecuteContext& InContext, const FTransform& WorldOffset, const FRigVMFourPointBezier& InBezier, float MinimumU, float MaximumU, const FLinearColor& Color, float Thickness, int32 Detail);
+	static UE_API void DrawBezier(const FRigVMExecuteContext& InContext, const FTransform& WorldOffset, const FRigVMFourPointBezier& InBezier, float MinimumU, float MaximumU, const FLinearColor& Color, float Thickness, int32 Detail);
 };
+
+#undef UE_API

@@ -13,15 +13,15 @@ class FTranslationEditor;
 /**
  * Translation Editor menu
  */
-class TRANSLATIONEDITOR_API FTranslationEditorMenu
+class FTranslationEditorMenu
 {
 public:
-	static void SetupTranslationEditorMenu( TSharedPtr< FExtender > Extender, FTranslationEditor& TranslationEditor);
-	static void SetupTranslationEditorToolbar( TSharedPtr< FExtender > Extender, FTranslationEditor& TranslationEditor);
+	static TRANSLATIONEDITOR_API void SetupTranslationEditorMenu( TSharedPtr< FExtender > Extender, FTranslationEditor& TranslationEditor);
+	static TRANSLATIONEDITOR_API void SetupTranslationEditorToolbar( TSharedPtr< FExtender > Extender, FTranslationEditor& TranslationEditor);
 	
 protected:
 
-	static void FillTranslationMenu( FMenuBuilder& MenuBuilder/*, FTranslationEditor& TranslationEditor*/ );
+	static TRANSLATIONEDITOR_API void FillTranslationMenu( FMenuBuilder& MenuBuilder/*, FTranslationEditor& TranslationEditor*/ );
 };
 
 

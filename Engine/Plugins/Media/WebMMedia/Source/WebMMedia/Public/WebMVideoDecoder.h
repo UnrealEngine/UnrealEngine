@@ -17,16 +17,16 @@ class FWebMMediaTextureSample;
 class FWebMMediaTextureSamplePool;
 struct FWebMFrame;
 
-class WEBMMEDIA_API FWebMVideoDecoder
+class FWebMVideoDecoder
 {
 public:
-	FWebMVideoDecoder(IWebMSamplesSink& InSamples);
-	~FWebMVideoDecoder();
+	WEBMMEDIA_API FWebMVideoDecoder(IWebMSamplesSink& InSamples);
+	WEBMMEDIA_API ~FWebMVideoDecoder();
 
 public:
-	bool Initialize(const char* CodecName);
-	void DecodeVideoFramesAsync(const TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
-	bool IsBusy() const;
+	WEBMMEDIA_API bool Initialize(const char* CodecName);
+	WEBMMEDIA_API void DecodeVideoFramesAsync(const TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
+	WEBMMEDIA_API bool IsBusy() const;
 
 private:
 	struct FConvertParams

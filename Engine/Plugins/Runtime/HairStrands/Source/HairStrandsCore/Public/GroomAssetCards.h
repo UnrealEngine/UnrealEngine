@@ -7,6 +7,8 @@
 
 #include "GroomAssetCards.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 
 class UMaterialInterface;
 class UStaticMesh;
@@ -42,7 +44,7 @@ HAIRSTRANDSCORE_API uint32 GetHairTextureLayoutTextureCount(EHairTextureLayout I
 HAIRSTRANDSCORE_API const TCHAR* GetHairTextureLayoutTextureName(EHairTextureLayout InLayout, uint32 InIndex, bool bDetail);
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupCardsInfo
+struct FHairGroupCardsInfo
 {
 	GENERATED_BODY()
 
@@ -54,7 +56,7 @@ struct HAIRSTRANDSCORE_API FHairGroupCardsInfo
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupCardsTextures
+struct FHairGroupCardsTextures
 {
 	GENERATED_BODY()
 
@@ -82,8 +84,8 @@ struct HAIRSTRANDSCORE_API FHairGroupCardsTextures
 	UPROPERTY()
 	TObjectPtr<UTexture2D> MaterialTexture_DEPRECATED = nullptr;
 
-	void SetLayout(EHairTextureLayout InLayout);
-	void SetTexture(int32 SlotID, UTexture2D* Texture);
+	UE_API void SetLayout(EHairTextureLayout InLayout);
+	UE_API void SetTexture(int32 SlotID, UTexture2D* Texture);
 
 	bool bNeedToBeSaved = false;
 };
@@ -93,20 +95,20 @@ struct HAIRSTRANDSCORE_API FHairGroupCardsTextures
  * provides a way for those external generators a way to store their own 
  * generation data along with the groom/cards-entry.
  */
-UCLASS(Abstract, EditInlineNew)
-class HAIRSTRANDSCORE_API UHairCardGenerationSettings : public UObject
+UCLASS(MinimalAPI, Abstract, EditInlineNew)
+class UHairCardGenerationSettings : public UObject
 {
 	GENERATED_BODY()
 public:
-	virtual void BuildDDCKey(FArchive& Ar) PURE_VIRTUAL(BuildDDCKey,);
+	UE_API virtual void BuildDDCKey(FArchive& Ar) PURE_VIRTUAL(BuildDDCKey,);
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupsCardsSourceDescription
+struct FHairGroupsCardsSourceDescription
 {
 	GENERATED_BODY()
 
-	FHairGroupsCardsSourceDescription();
+	UE_API FHairGroupsCardsSourceDescription();
 
 	/* Deprecated */
 	UPROPERTY()
@@ -153,11 +155,12 @@ struct HAIRSTRANDSCORE_API FHairGroupsCardsSourceDescription
 	UPROPERTY(Transient)
 	FString ImportedMeshKey;
 
-	bool operator==(const FHairGroupsCardsSourceDescription& A) const;
+	UE_API bool operator==(const FHairGroupsCardsSourceDescription& A) const;
 
-	UStaticMesh* GetMesh() const;
-	FString GetMeshKey() const;
-	bool HasMeshChanged() const;
-	void UpdateMeshKey();
+	UE_API UStaticMesh* GetMesh() const;
+	UE_API FString GetMeshKey() const;
+	UE_API bool HasMeshChanged() const;
+	UE_API void UpdateMeshKey();
 };
 
+#undef UE_API

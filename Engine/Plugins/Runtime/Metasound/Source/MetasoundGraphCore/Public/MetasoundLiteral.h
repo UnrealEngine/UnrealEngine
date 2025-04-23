@@ -8,6 +8,8 @@
 #include "Misc/TVariant.h"
 #include <type_traits>
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 #define METASOUND_DEBUG_LITERALS 0
 
 // Forward Declare
@@ -65,7 +67,7 @@ namespace Metasound
 	 *     //...
 	 * }
 	 */
-	struct METASOUNDGRAPHCORE_API FLiteral
+	struct FLiteral
 	{
 	private:
 		// Forward declare
@@ -112,12 +114,12 @@ namespace Metasound
 		FVariantType Value;
 
 		// builds an invalid FLiteral.
-		static FLiteral CreateInvalid();
-		static FLiteral GetDefaultForType(ELiteralType InType);
+		static UE_API FLiteral CreateInvalid();
+		static UE_API FLiteral GetDefaultForType(ELiteralType InType);
 
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 
-		ELiteralType GetType() const;
+		UE_API ELiteralType GetType() const;
 
 		template<typename ArgType>
 		void Set(ArgType&& Arg)
@@ -133,7 +135,7 @@ namespace Metasound
 
 		FString DebugString;
 
-		void InitDebugString() const;
+		UE_API void InitDebugString() const;
 
 #endif // METAOUND_DEBUG_LITERALS
 		
@@ -349,3 +351,5 @@ namespace Metasound
 }
 
 METASOUNDGRAPHCORE_API FString LexToString(const Metasound::FLiteral& InLiteral);
+
+#undef UE_API

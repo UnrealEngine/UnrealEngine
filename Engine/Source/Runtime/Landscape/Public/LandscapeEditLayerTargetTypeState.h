@@ -125,7 +125,7 @@ public:
 
 	/** Returns the target type mask (i.e. same as ELandscapeToolTargetType, but as bit flags) */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
-	LANDSCAPE_API ELandscapeToolTargetTypeFlags GetTargetTypeMask() const { return TargetTypeMask; }
+	ELandscapeToolTargetTypeFlags GetTargetTypeMask() const { return TargetTypeMask; }
 
 	/** Sets the target type mask (i.e. same as ELandscapeToolTargetType, but as bit flags) */
 	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL

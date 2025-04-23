@@ -10,7 +10,7 @@ struct FSimpleDebugDrawMesh : public IDataflowDebugDrawInterface::IDebugDrawMesh
 	TArray<FIntVector3> Triangles;
 	TArray<FVector> VertexNormals;
 
-	DATAFLOWCORE_API virtual ~FSimpleDebugDrawMesh() = default;
+	virtual ~FSimpleDebugDrawMesh() = default;
 	DATAFLOWCORE_API virtual int32 GetMaxVertexIndex() const override;
 	DATAFLOWCORE_API virtual bool IsValidVertex(int32 VertexIndex) const override;
 	DATAFLOWCORE_API virtual FVector GetVertexPosition(int32 VertexIndex) const override;

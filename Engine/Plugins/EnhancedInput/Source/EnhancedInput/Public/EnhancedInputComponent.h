@@ -7,6 +7,8 @@
 
 #include "EnhancedInputComponent.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 // TODO: Disable in test too?
 #define DEV_ONLY_KEY_BINDINGS_AVAILABLE (!UE_BUILD_SHIPPING)
 
@@ -348,8 +350,8 @@ inline void FEnhancedInputActionEventDelegateBinding<FEnhancedInputActionHandler
  *
  * @see https://docs.unrealengine.com/latest/INT/Gameplay/Input/index.html
  */
-UCLASS(transient, config=Input, hidecategories=(Activation, "Components|Activation"))
-class ENHANCEDINPUT_API UEnhancedInputComponent
+UCLASS(MinimalAPI, transient, config=Input, hidecategories=(Activation, "Components|Activation"))
+class UEnhancedInputComponent
 	: public UInputComponent
 {
 	GENERATED_UCLASS_BODY()
@@ -375,7 +377,7 @@ protected:
 
 public:
 
-	void SetShouldFireDelegatesInEditor(const bool bInNewValue);
+	UE_API void SetShouldFireDelegatesInEditor(const bool bInNewValue);
 	
 	bool ShouldFireDelegatesInEditor() const { return bShouldFireDelegatesInEditor; }
 
@@ -384,7 +386,7 @@ public:
 	 *
 	 * @return true if any bindings are set, false otherwise.
 	 */
-	virtual bool HasBindings() const override;
+	UE_API virtual bool HasBindings() const override;
 
 	/**
 	 * Removes all action bindings.
@@ -395,10 +397,10 @@ public:
 	void ClearDebugKeyBindings() { DebugKeyBindings.Reset(); }
 
 	/** Removes all action bindings. */
-	virtual void ClearActionBindings() override;
+	UE_API virtual void ClearActionBindings() override;
 	
 	/** Clears any input callback delegates from the given UObject */
-	virtual void ClearBindingsForObject(UObject* InOwner) override;
+	UE_API virtual void ClearBindingsForObject(UObject* InOwner) override;
 
 	/**
 	 * Gets all action bindings of type
@@ -416,9 +418,9 @@ public:
 	 * @return Whether the binding was successfully removed.
 	 * @see BindAction, ClearActionEventBindings, GetActionEventBinding, GetNumActionEventBindings
 	 */
-	bool RemoveActionEventBinding(const int32 BindingIndex);
-	bool RemoveDebugKeyBinding(const int32 BindingIndex);
-	bool RemoveActionValueBinding(const int32 BindingIndex);
+	UE_API bool RemoveActionEventBinding(const int32 BindingIndex);
+	UE_API bool RemoveDebugKeyBinding(const int32 BindingIndex);
+	UE_API bool RemoveActionValueBinding(const int32 BindingIndex);
 
 	/**
 	 * Removes the binding with the specified handle. Binding handles are unique across all bindings.
@@ -427,7 +429,7 @@ public:
 	 * @return Whether the binding was successfully removed.
 	 * @see BindAction, ClearActionEventBindings, GetActionEventBinding, GetNumActionEventBindings
 	 */
-	bool RemoveBindingByHandle(const uint32 Handle);
+	UE_API bool RemoveBindingByHandle(const uint32 Handle);
 
 	/**
 	 * Removes an arbitrary binding
@@ -436,7 +438,7 @@ public:
 	 * @return Whether the binding was successfully removed.
 	 * @see BindAction, BindDebugKey, ClearActionEventBindings, ClearDebugKeyBindings
 	 */
-	bool RemoveBinding(const FInputBindingHandle& BindingToRemove);
+	UE_API bool RemoveBinding(const FInputBindingHandle& BindingToRemove);
 
 	/**
 	 * Binds a delegate function matching any of the handler signatures to a UInputAction assigned via UInputMappingContext to the owner of this component.
@@ -557,7 +559,7 @@ public:
 	 * Helper function to pull the action value for a bound action value.
 	 */
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true", HideSelfPin = "true", HidePin = "Action"))
-	FInputActionValue GetBoundActionValue(const UInputAction* Action) const;
+	UE_API FInputActionValue GetBoundActionValue(const UInputAction* Action) const;
 
 	// Delete all InputComponent binding helpers. Indicates intentions going forward and improves intellisense/VAX when working with EnhancedInputCompoennts.
 	template<class UserClass>
@@ -584,3 +586,5 @@ public:
 	template<class UserClass>
 	FInputGestureBinding& BindGesture(const FKey GestureKey, UserClass* Object, typename FInputGestureHandlerSignature::TMethodPtr< UserClass > Func) = delete;
 };
+
+#undef UE_API

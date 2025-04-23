@@ -8,6 +8,8 @@
 #include "MetasoundVertex.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 namespace Metasound
 {
@@ -15,7 +17,7 @@ namespace Metasound
 	{
 		using FNodeVertexDataReferenceMap = TMap<FGuid, FDataReferenceCollection>;
 
-		class METASOUNDFRONTEND_API FGraphAnalyzerAddress : public FTransmissionAddress
+		class FGraphAnalyzerAddress : public FTransmissionAddress
 		{
 			uint64 InstanceID = INDEX_NONE;
 
@@ -66,7 +68,7 @@ namespace Metasound
 
 		// Handles intrinsic analysis operations within a given graph
 		// should the graph's operator be enabled for analysis.
-		class METASOUNDFRONTEND_API FGraphAnalyzer
+		class FGraphAnalyzer
 		{
 			const FOperatorSettings OperatorSettings;
 			const uint64 InstanceID = INDEX_NONE;
@@ -76,11 +78,13 @@ namespace Metasound
 			FNodeVertexDataReferenceMap InternalDataReferences;
 
 		public:
-			FGraphAnalyzer(const FOperatorSettings& InSettings, uint64 InInstanceID, FNodeVertexDataReferenceMap&& InGraphReferences);
+			UE_API FGraphAnalyzer(const FOperatorSettings& InSettings, uint64 InInstanceID, FNodeVertexDataReferenceMap&& InGraphReferences);
 			~FGraphAnalyzer() = default;
 
 			// Execute analysis for the current block
-			void Execute();
+			UE_API void Execute();
 		};
 	} // namespace Frontend
 } // namespace Metasound
+
+#undef UE_API

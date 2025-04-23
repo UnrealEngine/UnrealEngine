@@ -5,26 +5,28 @@
 #include "Units/RigDispatchFactory.h"
 #include "RigUnit_Component.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta=(Abstract, Category="Hierarchy", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigDispatch_ComponentBase : public FRigDispatchFactory
+struct FRigDispatch_ComponentBase : public FRigDispatchFactory
 {
 	GENERATED_BODY()
 
-	virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const override;
+	UE_API virtual void RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const override;
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FControlRigExecuteContext::StaticStruct(); }
-	virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
+	UE_API virtual const TArray<FRigVMExecuteArgument>& GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const override;
 
 #if WITH_EDITOR
-	virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
-	virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FText GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 #endif
 
 protected:
 
 	virtual bool IsMutable() const { return false; }
-	static bool IsTypeSupported(const TRigVMTypeIndex& InTypeIndex);
-	static const TRigVMTypeIndex& GetElementKeyType();
-	static const TRigVMTypeIndex& GetComponentKeyType();
+	static UE_API bool IsTypeSupported(const TRigVMTypeIndex& InTypeIndex);
+	static UE_API const TRigVMTypeIndex& GetElementKeyType();
+	static UE_API const TRigVMTypeIndex& GetComponentKeyType();
 
 	mutable TArray<FRigVMTemplateArgumentInfo> Infos;
 	mutable TArray<FRigVMExecuteArgument> ExecuteInfos;
@@ -49,7 +51,7 @@ protected:
  * Adds a component under an element in the hierarchy
  */
 USTRUCT(meta=(DisplayName="Spawn Component"))
-struct CONTROLRIG_API FRigDispatch_SpawnComponent : public FRigDispatch_ComponentBase
+struct FRigDispatch_SpawnComponent : public FRigDispatch_ComponentBase
 {
 	GENERATED_BODY()
 
@@ -59,9 +61,9 @@ struct CONTROLRIG_API FRigDispatch_SpawnComponent : public FRigDispatch_Componen
 		FactoryScriptStruct = FRigDispatch_SpawnComponent::StaticStruct();
 	}
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 #if WITH_EDITOR
-	virtual FString GetKeywords() const override;
+	UE_API virtual FString GetKeywords() const override;
 #endif
 
 protected:
@@ -72,14 +74,14 @@ protected:
 	{
 		return &Execute;
 	}
-	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
 };
 
 /**
  * Spawns a top level component
  */
 USTRUCT(meta=(DisplayName="Spawn Top Level Component"))
-struct CONTROLRIG_API FRigDispatch_SpawnTopLevelComponent : public FRigDispatch_ComponentBase
+struct FRigDispatch_SpawnTopLevelComponent : public FRigDispatch_ComponentBase
 {
 	GENERATED_BODY()
 
@@ -89,9 +91,9 @@ struct CONTROLRIG_API FRigDispatch_SpawnTopLevelComponent : public FRigDispatch_
 		FactoryScriptStruct = FRigDispatch_SpawnTopLevelComponent::StaticStruct();
 	}
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 #if WITH_EDITOR
-	virtual FString GetKeywords() const override;
+	UE_API virtual FString GetKeywords() const override;
 #endif
 
 protected:
@@ -102,14 +104,14 @@ protected:
 	{
 		return &Execute;
 	}
-	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
 };
 
 /**
  * Gets the component
  */
 USTRUCT(meta=(DisplayName="Get Component"))
-struct CONTROLRIG_API FRigDispatch_GetComponentContent : public FRigDispatch_ComponentBase
+struct FRigDispatch_GetComponentContent : public FRigDispatch_ComponentBase
 {
 	GENERATED_BODY()
 
@@ -119,7 +121,7 @@ struct CONTROLRIG_API FRigDispatch_GetComponentContent : public FRigDispatch_Com
 		FactoryScriptStruct = FRigDispatch_GetComponentContent::StaticStruct();
 	}
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 
 protected:
 
@@ -127,14 +129,14 @@ protected:
 	{
 		return &Execute;
 	}
-	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
 };
 
 /**
  * Set the content of a component
  */
 USTRUCT(meta=(DisplayName="Set Component"))
-struct CONTROLRIG_API FRigDispatch_SetComponentContent : public FRigDispatch_ComponentBase
+struct FRigDispatch_SetComponentContent : public FRigDispatch_ComponentBase
 {
 	GENERATED_BODY()
 
@@ -144,7 +146,7 @@ struct CONTROLRIG_API FRigDispatch_SetComponentContent : public FRigDispatch_Com
 		FactoryScriptStruct = FRigDispatch_SetComponentContent::StaticStruct();
 	}
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 
 protected:
 
@@ -154,14 +156,14 @@ protected:
 	{
 		return &Execute;
 	}
-	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
 };
 
 /**
  * Gets the top level component
  */
 USTRUCT(meta=(DisplayName="Get Top Level Component"))
-struct CONTROLRIG_API FRigDispatch_GetTopLevelComponentContent : public FRigDispatch_ComponentBase
+struct FRigDispatch_GetTopLevelComponentContent : public FRigDispatch_ComponentBase
 {
 	GENERATED_BODY()
 
@@ -171,9 +173,9 @@ struct CONTROLRIG_API FRigDispatch_GetTopLevelComponentContent : public FRigDisp
 		FactoryScriptStruct = FRigDispatch_GetTopLevelComponentContent::StaticStruct();
 	}
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 #if WITH_EDITOR
-	virtual FString GetKeywords() const override;
+	UE_API virtual FString GetKeywords() const override;
 #endif
 
 protected:
@@ -182,14 +184,14 @@ protected:
 	{
 		return &Execute;
 	}
-	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
 };
 
 /**
  * Set the content of a component
  */
 USTRUCT(meta=(DisplayName="Set Top Level Component"))
-struct CONTROLRIG_API FRigDispatch_SetTopLevelComponentContent : public FRigDispatch_ComponentBase
+struct FRigDispatch_SetTopLevelComponentContent : public FRigDispatch_ComponentBase
 {
 	GENERATED_BODY()
 
@@ -199,9 +201,9 @@ struct CONTROLRIG_API FRigDispatch_SetTopLevelComponentContent : public FRigDisp
 		FactoryScriptStruct = FRigDispatch_SetTopLevelComponentContent::StaticStruct();
 	}
 
-	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
+	UE_API virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 #if WITH_EDITOR
-	virtual FString GetKeywords() const override;
+	UE_API virtual FString GetKeywords() const override;
 #endif
 
 protected:
@@ -212,5 +214,7 @@ protected:
 	{
 		return &Execute;
 	}
-	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
+	static UE_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray /* not needed */);
 };
+
+#undef UE_API

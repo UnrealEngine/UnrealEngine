@@ -8,6 +8,8 @@
 #include "ControlRigDefines.h"
 #include "RigUnit_ApplyFK.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 UENUM()
 enum class EApplyTransformMode : uint8
 {
@@ -22,12 +24,12 @@ enum class EApplyTransformMode : uint8
 };
 
 USTRUCT(meta=(DisplayName="Apply FK", Category="Transforms", Deprecated = "4.23.0"))
-struct CONTROLRIG_API FRigUnit_ApplyFK : public FRigUnitMutable
+struct FRigUnit_ApplyFK : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = "ApplyFK", meta = (Input))
 	FName Joint;
@@ -54,5 +56,7 @@ struct CONTROLRIG_API FRigUnit_ApplyFK : public FRigUnitMutable
 	FName BaseJoint;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

@@ -8,6 +8,8 @@
 #include "OnlineDelegateMacros.h"
 #include "OnlineKeyValuePair.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogOnlinePresence, Log, All);
 
 #define UE_LOG_ONLINE_PRESENCE(Verbosity, Format, ...) \
@@ -292,7 +294,7 @@ typedef FOnPresenceArrayUpdated::FDelegate FOnPresenceArrayUpdatedDelegate;
 /**
  *	Interface class for getting and setting rich presence information.
  */
-class ONLINESUBSYSTEM_API IOnlinePresence
+class IOnlinePresence
 {
 public:
 	/** Virtual destructor to force proper child cleanup */
@@ -322,7 +324,7 @@ public:
 	 * @param Status The collection of state and key/value pairs to set as the user's presence data.
 	 * @param Delegate The delegate to be executed when the potentially asynchronous set operation completes.
 	 */
-	virtual void SetPresence(const FUniqueNetId& User, FOnlinePresenceSetPresenceParameters&& Parameters, const FOnPresenceTaskCompleteDelegate& Delegate = FOnPresenceTaskCompleteDelegate());
+	UE_API virtual void SetPresence(const FUniqueNetId& User, FOnlinePresenceSetPresenceParameters&& Parameters, const FOnPresenceTaskCompleteDelegate& Delegate = FOnPresenceTaskCompleteDelegate());
 
 	/**
 	 * Starts an async operation that will update the cache with presence data from all users in the Users array.
@@ -379,3 +381,5 @@ public:
 	*/
 	virtual EOnlineCachedResult::Type GetCachedPresenceForApp(const FUniqueNetId& LocalUserId, const FUniqueNetId& User, const FString& AppId, TSharedPtr<FOnlineUserPresence>& OutPresence) = 0;
 };
+
+#undef UE_API

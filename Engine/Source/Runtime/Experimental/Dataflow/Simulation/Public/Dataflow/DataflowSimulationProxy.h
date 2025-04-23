@@ -1,15 +1,17 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "DataflowSimulationProxy.generated.h"
 
+#define UE_API DATAFLOWSIMULATION_API
+
 /**
  * Dataflow simulation proxy used for simulation (PT)
  */
 USTRUCT()
-struct DATAFLOWSIMULATION_API FDataflowSimulationProxy
+struct FDataflowSimulationProxy
 {
 	GENERATED_BODY()
 	
@@ -53,13 +55,13 @@ struct DATAFLOWSIMULATION_API FDataflowSimulationProxy
 	const TSet<FString>& GetSimulationGroups() const {return SimulationGroups;};
 
 	/** Set the simulation groups onto the proxy */
-	void SetSimulationGroups(const TSet<FString>& InSimulationGroups);
+	UE_API void SetSimulationGroups(const TSet<FString>& InSimulationGroups);
 
 	/** Check if the given group is within the proxy simulation groups*/
-	bool HasSimulationGroup(const FString& SimulationGroup) const;
+	UE_API bool HasSimulationGroup(const FString& SimulationGroup) const;
 
 	/** Check if the proxy has at least one valid bit */
-    bool HasGroupBit(const TBitArray<>& SimulationBits) const;
+    UE_API bool HasGroupBit(const TBitArray<>& SimulationBits) const;
 
 	/** Bit array matching the simulation groups for fast access */
 	TBitArray<> GroupBits;
@@ -68,3 +70,5 @@ private:
 	/** List of simulation groups this proxy belongs to */
 	TSet<FString> SimulationGroups;
 };
+
+#undef UE_API

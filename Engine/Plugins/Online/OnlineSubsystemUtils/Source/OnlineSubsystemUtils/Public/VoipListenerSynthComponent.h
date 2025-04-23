@@ -6,6 +6,8 @@
 #include "DSP/MultithreadedPatching.h"
 #include "VoipListenerSynthComponent.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 class FVoicePacketBuffer;
 enum class EVoipStreamDataFormat : uint8;
 
@@ -32,20 +34,20 @@ private:
 };
 #endif
 
-UCLASS()
-class ONLINESUBSYSTEMUTILS_API UVoipListenerSynthComponent : public USynthComponent
+UCLASS(MinimalAPI)
+class UVoipListenerSynthComponent : public USynthComponent
 {
 
 	GENERATED_BODY()
 
 	// Called when synth is created
-	virtual bool Init(int32& SampleRate) override;
+	UE_API virtual bool Init(int32& SampleRate) override;
 
 	// Called to generate more audio
-	virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+	UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
 
 public:
-	~UVoipListenerSynthComponent();
+	UE_API ~UVoipListenerSynthComponent();
 
 	/**
 	 * Start accepting packets with a given delay for buffering.
@@ -54,19 +56,19 @@ public:
 	 * @param BufferSize that amount of packets we should reserve memory for.
 	 * @param JitterDelay the amount of time we wait before we start playing audio from submitted packets.
 	*/
-	void OpenPacketStream(uint64 BeginningSampleCount, int32 BufferSize, float JitterDelay);
+	UE_API void OpenPacketStream(uint64 BeginningSampleCount, int32 BufferSize, float JitterDelay);
 
 	/**
 	 * Close an open packet stream and start outputting silence.
 	*/
-	void ClosePacketStream();
+	UE_API void ClosePacketStream();
 
 	/*
 	 * Reset the packet stream buffer if it's already open. Using this call prevents memory churn.
 	 * @param InStartSample The expected sample count of the first packet buffered after this function is called.
 	 * @param JitterDelay The amount of time we wait before we start playing audio from submitted packets.
 	*/
-	void ResetBuffer(int32 InStartSample, float JitterDelay);
+	UE_API void ResetBuffer(int32 InStartSample, float JitterDelay);
 
 	/*
 	 * Submit a packet to be enqueued for playback. This should be called AFTER a the stream is opened with OpenPacketStream().
@@ -75,12 +77,12 @@ public:
 	 * @param InStartSample the Starting Sample associated with this packet.
 	 * @param DataFormat the format of this sample (float, fixed16, etc.)
 	*/
-	void SubmitPacket(void* InBuffer, int32 NumBytes, int64 InStartSample, EVoipStreamDataFormat DataFormat);
+	UE_API void SubmitPacket(void* InBuffer, int32 NumBytes, int64 InStartSample, EVoipStreamDataFormat DataFormat);
 
 	/**
 	 * Optionally connect this VOIP Synth Component to a splitter.
 	 */
-	void ConnectToSplitter(Audio::FPatchMixerSplitter& InSplitter);
+	UE_API void ConnectToSplitter(Audio::FPatchMixerSplitter& InSplitter);
 
 	/*
 	 * Thread safe way to get whether this synth component still has buffered packets of audio to play back.
@@ -90,17 +92,17 @@ public:
 	 * @returns true if this synth component is out of audio to play. 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Voice|Sender")
-	bool IsIdling();
+	UE_API bool IsIdling();
 
 	/*
 	 * This function returns the more recent sample counter of the packet currently getting played.
 	 * This may prove useful for strongly timing events off of VOIP playback, since VOIP playback has
 	 * a highly variable amount of delay.
 	*/
-	uint64 GetSampleCounter();
+	UE_API uint64 GetSampleCounter();
 
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
 private:
 	/**
@@ -128,3 +130,5 @@ private:
 #endif
 
 };
+
+#undef UE_API

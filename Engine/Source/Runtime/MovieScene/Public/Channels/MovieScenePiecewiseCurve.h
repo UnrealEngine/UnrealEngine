@@ -7,6 +7,8 @@
 #include "Channels/MovieSceneInterpolation.h"
 #include "MovieSceneTransformTypes.h"
 
+#define UE_API MOVIESCENE_API
+
 struct FFrameTime;
 enum ERichCurveExtrapolation : int;
 
@@ -91,25 +93,27 @@ public:
 };
 
 
-struct MOVIESCENE_API FPiecewiseCurveData
+struct FPiecewiseCurveData
 {
 	const FPiecewiseCurve* Channel;
 
-	bool HasDefaultValue() const;
-	double GetDefaultValue() const;
-	double PreExtrapolate(const FFrameTime& Time) const;
-	double PostExtrapolate(const FFrameTime& Time) const;
-	int32 NumPieces() const;
-	int32 GetIndexOfPieceByTime(const FFrameTime& Time) const;
-	Interpolation::FCachedInterpolation GetPieceByIndex(int32 Index) const;
-	Interpolation::FCachedInterpolation GetPieceByTime(const FFrameTime& Time) const;
-	FFrameNumber GetFiniteStart() const;
-	FFrameNumber GetFiniteEnd() const;
-	ERichCurveExtrapolation GetPreExtrapolation() const;
-	ERichCurveExtrapolation GetPostExtrapolation() const;
-	double GetStartingValue() const;
-	double GetEndingValue() const;
+	UE_API bool HasDefaultValue() const;
+	UE_API double GetDefaultValue() const;
+	UE_API double PreExtrapolate(const FFrameTime& Time) const;
+	UE_API double PostExtrapolate(const FFrameTime& Time) const;
+	UE_API int32 NumPieces() const;
+	UE_API int32 GetIndexOfPieceByTime(const FFrameTime& Time) const;
+	UE_API Interpolation::FCachedInterpolation GetPieceByIndex(int32 Index) const;
+	UE_API Interpolation::FCachedInterpolation GetPieceByTime(const FFrameTime& Time) const;
+	UE_API FFrameNumber GetFiniteStart() const;
+	UE_API FFrameNumber GetFiniteEnd() const;
+	UE_API ERichCurveExtrapolation GetPreExtrapolation() const;
+	UE_API ERichCurveExtrapolation GetPostExtrapolation() const;
+	UE_API double GetStartingValue() const;
+	UE_API double GetEndingValue() const;
 };
 
 
 } // namespace UE::MovieScene
+
+#undef UE_API

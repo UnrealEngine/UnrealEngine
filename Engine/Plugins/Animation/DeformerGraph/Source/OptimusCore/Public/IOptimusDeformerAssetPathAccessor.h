@@ -10,8 +10,8 @@
 class UOptimusDeformerInstance;
 struct FTopLevelAssetPath;
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusDeformerAssetPathAccessor :
+UINTERFACE(MinimalAPI)
+class UOptimusDeformerAssetPathAccessor :
 	public UInterface
 {
 	GENERATED_BODY()

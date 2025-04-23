@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetRelativeTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetRelativeTransform is used to retrieve a single transform from a hierarchy in the space of another transform
  */
 USTRUCT(meta=(DisplayName="Get Relative Transform", Category="Transforms", DocumentationPolicy = "Strict", Keywords = "Offset,Local", NodeColor="0.462745, 1,0, 0.329412", Varying))
-struct CONTROLRIG_API FRigUnit_GetRelativeTransformForItem : public FRigUnit
+struct FRigUnit_GetRelativeTransformForItem : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -24,7 +26,7 @@ struct CONTROLRIG_API FRigUnit_GetRelativeTransformForItem : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The child item to retrieve the transform for
@@ -65,3 +67,5 @@ struct CONTROLRIG_API FRigUnit_GetRelativeTransformForItem : public FRigUnit
 	UPROPERTY()
 	FCachedRigElement CachedParent;
 };
+
+#undef UE_API

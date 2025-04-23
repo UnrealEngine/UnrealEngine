@@ -7,12 +7,14 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class UVariant;
 class UPropertyValueMaterial;
 
 typedef TGLTFConverter<FGLTFJsonMaterialVariant*, const UVariant*> IGLTFMaterialVariantConverter;
 
-class GLTFEXPORTER_API FGLTFMaterialVariantConverter : public FGLTFBuilderContext, public IGLTFMaterialVariantConverter
+class FGLTFMaterialVariantConverter : public FGLTFBuilderContext, public IGLTFMaterialVariantConverter
 {
 public:
 
@@ -20,9 +22,11 @@ public:
 
 protected:
 
-	virtual FGLTFJsonMaterialVariant* Convert(const UVariant* Variant) override;
+	UE_API virtual FGLTFJsonMaterialVariant* Convert(const UVariant* Variant) override;
 
 private:
 
 	bool TryParseMaterialProperty(FGLTFJsonPrimitive*& OutPrimitive, FGLTFJsonMaterial*& OutMaterial, const UPropertyValueMaterial* Property) const;
 };
+
+#undef UE_API

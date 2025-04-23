@@ -7,6 +7,8 @@
 #include "UObject/NameTypes.h"
 #include "MetasoundFrontendController.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 // Forward Declarations
 struct FMetasoundFrontendVersion;
 
@@ -85,11 +87,13 @@ namespace Metasound
 
 			METASOUNDFRONTEND_API Audio::FParameterInterfacePtr CreateInterface(const UClass& InClass);
 
-			class METASOUNDFRONTEND_API FUpdateInterface : public Frontend::IDocumentTransform
+			class FUpdateInterface : public Frontend::IDocumentTransform
 			{
 			public:
-				virtual bool Transform(Frontend::FDocumentHandle InDocument) const override;
+				UE_API virtual bool Transform(Frontend::FDocumentHandle InDocument) const override;
 			};
 		}
 	} // namespace Frontend
 } // namespace Metasound
+
+#undef UE_API

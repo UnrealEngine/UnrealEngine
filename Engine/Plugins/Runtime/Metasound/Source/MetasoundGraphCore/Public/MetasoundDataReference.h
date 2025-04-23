@@ -11,6 +11,8 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 
 namespace Audio
 {
@@ -111,10 +113,10 @@ namespace Metasound
 	 *
 	 * A parameter references provides information and access to a shared object in the graph.
 	 */
-	class METASOUNDGRAPHCORE_API IDataReference
+	class IDataReference
 	{
 		public:
-		static const FName RouterName;
+		static UE_API const FName RouterName;
 
 		virtual ~IDataReference() = default;
 
@@ -850,3 +852,4 @@ namespace Metasound
 	};
 }
 
+#undef UE_API

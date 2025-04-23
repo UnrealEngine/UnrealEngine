@@ -8,12 +8,14 @@
 
 #include "InterchangeMaterialXTranslator.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class UInterchangeTextureNode;
 class UInterchangeBaseLightNode;
 class UInterchangeSceneNode;
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeMaterialXTranslator : public UInterchangeTranslatorBase, public IInterchangeTexturePayloadInterface
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialXTranslator : public UInterchangeTranslatorBase, public IInterchangeTexturePayloadInterface
 {
 	GENERATED_BODY()
 
@@ -21,11 +23,11 @@ public:
 
 	/** Begin UInterchangeTranslatorBase API*/
 
-	virtual EInterchangeTranslatorType GetTranslatorType() const override;
+	UE_API virtual EInterchangeTranslatorType GetTranslatorType() const override;
 
-	virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
+	UE_API virtual EInterchangeTranslatorAssetType GetSupportedAssetTypes() const override;
 
-	virtual TArray<FString> GetSupportedFormats() const override;
+	UE_API virtual TArray<FString> GetSupportedFormats() const override;
 
 	/**
 	 * Translate the associated source data into a node hold by the specified nodes container.
@@ -33,8 +35,10 @@ public:
 	 * @param BaseNodeContainer - The container where to add the translated Interchange nodes.
 	 * @return true if the translator can translate the source data, false otherwise.
 	 */
-	virtual bool Translate( UInterchangeBaseNodeContainer& BaseNodeContainer ) const override;
+	UE_API virtual bool Translate( UInterchangeBaseNodeContainer& BaseNodeContainer ) const override;
 	/** End UInterchangeTranslatorBase API*/
 
-	virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
+	UE_API virtual TOptional<UE::Interchange::FImportImage> GetTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath) const override;
 };
+
+#undef UE_API

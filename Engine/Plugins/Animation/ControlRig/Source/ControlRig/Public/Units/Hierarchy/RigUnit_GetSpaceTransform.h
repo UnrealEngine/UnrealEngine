@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_GetSpaceTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * GetSpaceTransform is used to retrieve a single transform from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Space Transform", Category="Spaces", DocumentationPolicy = "Strict", Keywords="GetSpaceTransform", Varying, Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_GetSpaceTransform : public FRigUnit
+struct FRigUnit_GetSpaceTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -19,7 +21,7 @@ struct CONTROLRIG_API FRigUnit_GetSpaceTransform : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Space to retrieve the transform for.
@@ -43,5 +45,7 @@ struct CONTROLRIG_API FRigUnit_GetSpaceTransform : public FRigUnit
 	FCachedRigElement CachedSpaceIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

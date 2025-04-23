@@ -6,20 +6,22 @@
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "ComputeKernelSource.generated.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 class UComputeSource;
 
 /** 
  * Class representing the source for a UComputeKernel 
  * We derive from this for each authoring mechanism. (HLSL text, VPL graph, ML Meta Lang, etc.)
  */
-UCLASS(Abstract, EditInlineNew)
-class COMPUTEFRAMEWORK_API UComputeKernelSource : public UObject
+UCLASS(MinimalAPI, Abstract, EditInlineNew)
+class UComputeKernelSource : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Get kernel source code ready for HLSL compilation. */
-	virtual FString GetSource() const PURE_VIRTUAL(UComputeKernelSource::GetSource, return {};);
+	UE_API virtual FString GetSource() const PURE_VIRTUAL(UComputeKernelSource::GetSource, return {};);
 
 public:
 	/** Kernel entry point. */
@@ -50,3 +52,5 @@ public:
 	UPROPERTY(VisibleAnywhere, EditFixedSize, Category = "External")
 	TArray<FShaderFunctionDefinition> ExternalOutputs;
 };
+
+#undef UE_API

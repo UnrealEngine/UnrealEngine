@@ -19,7 +19,7 @@
 class IPropertyTableRow;
 class IPropertyTableWidgetHandle;
 
-class TRANSLATIONEDITOR_API FTranslationEditor :  public ITranslationEditor
+class FTranslationEditor :  public ITranslationEditor
 {
 public:
 	/**
@@ -61,8 +61,8 @@ public:
 
 	virtual ~FTranslationEditor() {}
 
-	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
-	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+	TRANSLATIONEDITOR_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
+	TRANSLATIONEDITOR_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& TabManager) override;
 
 	/**
 	 * Edits the specified table
@@ -71,19 +71,19 @@ public:
 	 * @param	InitToolkitHost			When Mode is WorldCentric, this is the level editor instance to spawn this editor within
 	 * @param	ObjectToEdit			The object to edit
 	 */
-	void InitTranslationEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost );
+	TRANSLATIONEDITOR_API void InitTranslationEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost );
 
 	/** IToolkit interface */
-	virtual FName GetToolkitFName() const override;
-	virtual FText GetBaseToolkitName() const override;
-	virtual FText GetToolkitName() const override;
-	virtual FText GetToolkitToolTipText() const override;
-	virtual FString GetWorldCentricTabPrefix() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
+	TRANSLATIONEDITOR_API virtual FName GetToolkitFName() const override;
+	TRANSLATIONEDITOR_API virtual FText GetBaseToolkitName() const override;
+	TRANSLATIONEDITOR_API virtual FText GetToolkitName() const override;
+	TRANSLATIONEDITOR_API virtual FText GetToolkitToolTipText() const override;
+	TRANSLATIONEDITOR_API virtual FString GetWorldCentricTabPrefix() const override;
+	TRANSLATIONEDITOR_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
 protected:
 	/** Called when "Save" is clicked for this asset */
-	virtual void SaveAsset_Execute() override;
+	TRANSLATIONEDITOR_API virtual void SaveAsset_Execute() override;
 
 private:
 
@@ -102,36 +102,36 @@ private:
 	{}
 
 	/** Does some things we can't do in the constructor because we can't get a SharedRef to "this" there */ 
-	void Initialize();
+	TRANSLATIONEDITOR_API void Initialize();
 
 	/**	Spawns the untranslated tab */
-	TSharedRef<SDockTab> SpawnTab_Untranslated( const FSpawnTabArgs& Args );
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_Untranslated( const FSpawnTabArgs& Args );
 	/** Getter function bound to the label attribute for the untranslated tab. */
-	FText GetTabLabel_Untranslated() const;
+	TRANSLATIONEDITOR_API FText GetTabLabel_Untranslated() const;
 	/**	Spawns the review tab */
-	TSharedRef<SDockTab> SpawnTab_Review( const FSpawnTabArgs& Args );
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_Review( const FSpawnTabArgs& Args );
 	/** Getter function bound to the label attribute for the review tab. */
-	FText GetTabLabel_Review() const;
+	TRANSLATIONEDITOR_API FText GetTabLabel_Review() const;
 	/**	Spawns the completed tab */
-	TSharedRef<SDockTab> SpawnTab_Completed( const FSpawnTabArgs& Args );
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_Completed( const FSpawnTabArgs& Args );
 	/** Getter function bound to the label attribute for the completed tab. */
-	FText GetTabLabel_Completed() const;
+	TRANSLATIONEDITOR_API FText GetTabLabel_Completed() const;
 	/**	Spawns the preview tab */
-	TSharedRef<SDockTab> SpawnTab_Preview( const FSpawnTabArgs& Args );
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_Preview( const FSpawnTabArgs& Args );
 	/**	Spawns the context tab */
-	TSharedRef<SDockTab> SpawnTab_Context( const FSpawnTabArgs& Args );
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_Context( const FSpawnTabArgs& Args );
 	/**	Spawns the history tab */
-	TSharedRef<SDockTab> SpawnTab_History( const FSpawnTabArgs& Args );
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_History( const FSpawnTabArgs& Args );
 	/**	Spawns the search tab */
-	TSharedRef<SDockTab> SpawnTab_Search( const FSpawnTabArgs& Args );
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_Search( const FSpawnTabArgs& Args );
 	/**	Spawns the Changed on Import tab */
-	TSharedRef<SDockTab> SpawnTab_ChangedOnImport(const FSpawnTabArgs& Args);
+	TRANSLATIONEDITOR_API TSharedRef<SDockTab> SpawnTab_ChangedOnImport(const FSpawnTabArgs& Args);
 
 	/** Map actions for the UI_COMMANDS */
-	void MapActions();
+	TRANSLATIONEDITOR_API void MapActions();
 
 	/** Change the font for the source language */
-	void ChangeSourceFont();
+	TRANSLATIONEDITOR_API void ChangeSourceFont();
 
 	/** For button delegate */
 	FReply ChangeSourceFont_FReply()
@@ -142,7 +142,7 @@ private:
 	}
 
 	/** Change the font for the target translation language */
-	void ChangeTranslationTargetFont();
+	TRANSLATIONEDITOR_API void ChangeTranslationTargetFont();
 
 	/** For button delegate */
 	FReply ChangeTranslationTargetFont_FReply()
@@ -166,78 +166,78 @@ private:
 	}
 
 	/** Open the file dialog prompt (at the DefaultFile location) to allow the user to pick a font, then return the user's selection, and a boolean of whether something was selected */
-	bool OpenFontPicker(const FString DefaultFile, FString& OutFile);
+	TRANSLATIONEDITOR_API bool OpenFontPicker(const FString DefaultFile, FString& OutFile);
 
 	/** Reset all of the UI after a new font is chosen */
-	void RefreshUI();
+	TRANSLATIONEDITOR_API void RefreshUI();
 
 	/** Update content when a new translation unit selection is made */
-	void UpdateTranslationUnitSelection(TSet<TSharedRef<IPropertyTableRow>>& SelectedRows);
+	TRANSLATIONEDITOR_API void UpdateTranslationUnitSelection(TSet<TSharedRef<IPropertyTableRow>>& SelectedRows);
 
 	/** Update content when a new translation unit selection is made in the Untranslated PropertyTable */
-	void UpdateUntranslatedSelection();
+	TRANSLATIONEDITOR_API void UpdateUntranslatedSelection();
 
 	/** Update content when a new translation unit selection is made in the Needs Review PropertyTable */
-	void UpdateNeedsReviewSelection();
+	TRANSLATIONEDITOR_API void UpdateNeedsReviewSelection();
 
 	/** Update content when a new translation unit selection is made in the Completed PropertyTable */
-	void UpdateCompletedSelection();
+	TRANSLATIONEDITOR_API void UpdateCompletedSelection();
 
 	/** Update content when a new translation unit selection is made in the Search PropertyTable */
-	void UpdateSearchSelection();
+	TRANSLATIONEDITOR_API void UpdateSearchSelection();
 
 	/** Update content when a new translation unit selection is made in the ChangedOnImport PropertyTable */
-	void UpdateChangedOnImportSelection();
+	TRANSLATIONEDITOR_API void UpdateChangedOnImportSelection();
 
 	/** Update content when a new context selection is made */
-	void UpdateContextSelection();
+	TRANSLATIONEDITOR_API void UpdateContextSelection();
 
 	/** Called when "Preview in Editor" is clicked for this Localization Target */
-	void PreviewAllTranslationsInEditor_Execute();
+	TRANSLATIONEDITOR_API void PreviewAllTranslationsInEditor_Execute();
 	
 	/** Called when "Import from Localization Service" is clicked for this Localization Target */
-	void ImportLatestFromLocalizationService_Execute();
+	TRANSLATIONEDITOR_API void ImportLatestFromLocalizationService_Execute();
 
 	/** Callback for when the Localization Service operation started when "Import from Localization Service" was clicked finishes */
-	void DownloadLatestFromLocalizationServiceComplete(const FLocalizationServiceOperationRef& Operation, ELocalizationServiceOperationCommandResult::Type Result);
+	TRANSLATIONEDITOR_API void DownloadLatestFromLocalizationServiceComplete(const FLocalizationServiceOperationRef& Operation, ELocalizationServiceOperationCommandResult::Type Result);
 
 	/** Called when "Export to .PO" is clicked for this Localization Target */
-	void ExportToPortableObjectFormat_Execute();
+	TRANSLATIONEDITOR_API void ExportToPortableObjectFormat_Execute();
 
 	/** Called when "Import from .PO" is clicked for this Localization Target */
-	void ImportFromPortableObjectFormat_Execute();
+	TRANSLATIONEDITOR_API void ImportFromPortableObjectFormat_Execute();
 
 	/** Import from the specified .po file into this localization target */
-	void ImportFromPoFile(FString FileToImport);
+	TRANSLATIONEDITOR_API void ImportFromPoFile(FString FileToImport);
 
 	/** Open the search tab */
-	void OpenSearchTab_Execute();
+	TRANSLATIONEDITOR_API void OpenSearchTab_Execute();
 
 	/** Called when the filter text in the SearchBox is changed */
-	void OnFilterTextChanged(const FText& InFilterText);
+	TRANSLATIONEDITOR_API void OnFilterTextChanged(const FText& InFilterText);
 
 	/** Called when text is committed to the SearchBox */
-	void OnFilterTextCommitted(const FText& InFilterText, ETextCommit::Type CommitInfo);
+	TRANSLATIONEDITOR_API void OnFilterTextCommitted(const FText& InFilterText, ETextCommit::Type CommitInfo);
 
 	/** Called when the get history button is clicked to retrieve history from source control */
-	FReply OnGetHistoryButtonClicked();
+	TRANSLATIONEDITOR_API FReply OnGetHistoryButtonClicked();
 
 	/**	The tab id for the untranslated tab */
-	static const FName UntranslatedTabId;
+	static TRANSLATIONEDITOR_API const FName UntranslatedTabId;
 	/**	The tab id for the review tab */
-	static const FName ReviewTabId;
+	static TRANSLATIONEDITOR_API const FName ReviewTabId;
 	/**	The tab id for the completed tab */
-	static const FName CompletedTabId;
+	static TRANSLATIONEDITOR_API const FName CompletedTabId;
 	/**	The tab id for the preview tab */
-	static const FName PreviewTabId;
+	static TRANSLATIONEDITOR_API const FName PreviewTabId;
 	/**	The tab id for the context tab */
-	static const FName ContextTabId;
+	static TRANSLATIONEDITOR_API const FName ContextTabId;
 	/**	The tab id for the history tab */
-	static const FName HistoryTabId;
+	static TRANSLATIONEDITOR_API const FName HistoryTabId;
 	/**	The tab id for the search tab */
-	static const FName SearchTabId;
+	static TRANSLATIONEDITOR_API const FName SearchTabId;
 	/**	The tab id for the changed on import tab */
-	static const FName ChangedOnImportTabId;
+	static TRANSLATIONEDITOR_API const FName ChangedOnImportTabId;
 
 	/** The Untranslated Tab */
 	TWeakPtr<SDockTab> UntranslatedTab;

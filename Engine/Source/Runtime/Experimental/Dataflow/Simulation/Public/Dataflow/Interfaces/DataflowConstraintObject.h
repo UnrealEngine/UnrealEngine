@@ -1,19 +1,21 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "Dataflow/DataflowSimulationInterface.h"
 #include "Dataflow/DataflowSimulationProxy.h"
 #include "DataflowConstraintObject.generated.h"
 
+#define UE_API DATAFLOWSIMULATION_API
+
 /**
  * Dataflow collision object proxy (PT)
  */
 USTRUCT()
-struct DATAFLOWSIMULATION_API FDataflowConstraintObjectProxy : public FDataflowSimulationProxy
+struct FDataflowConstraintObjectProxy : public FDataflowSimulationProxy
 {
 	GENERATED_BODY()
 	
-	FDataflowConstraintObjectProxy();
+	UE_API FDataflowConstraintObjectProxy();
 	virtual ~FDataflowConstraintObjectProxy() override = default;
 
 	/** Get the proxy script struct */
@@ -23,8 +25,8 @@ struct DATAFLOWSIMULATION_API FDataflowConstraintObjectProxy : public FDataflowS
 	}
 };
 
-UINTERFACE()
-class DATAFLOWSIMULATION_API UDataflowConstraintObjectInterface : public UDataflowSimulationInterface
+UINTERFACE(MinimalAPI)
+class UDataflowConstraintObjectInterface : public UDataflowSimulationInterface
 {
 	GENERATED_BODY()
 };
@@ -32,12 +34,12 @@ class DATAFLOWSIMULATION_API UDataflowConstraintObjectInterface : public UDatafl
 /**
  * Dataflow collision object interface to send/receive datas (GT <-> PT)
  */
-class DATAFLOWSIMULATION_API IDataflowConstraintObjectInterface : public IDataflowSimulationInterface
+class IDataflowConstraintObjectInterface : public IDataflowSimulationInterface
 {
 	GENERATED_BODY()
 	
 public:
-	IDataflowConstraintObjectInterface();
+	UE_API IDataflowConstraintObjectInterface();
 
 	/** Get the simulation type */
 	virtual FString GetSimulationType() const override
@@ -45,3 +47,5 @@ public:
 		return FDataflowConstraintObjectProxy::StaticStruct()->GetName();
 	}
 };
+
+#undef UE_API

@@ -5,8 +5,10 @@
 #include "ISoundfieldFormat.h"
 #include "SoundFields.generated.h"
 
-UCLASS(config = Engine, editinlinenew, BlueprintType)
-class SOUNDFIELDS_API UAmbisonicsEncodingSettings : public USoundfieldEncodingSettingsBase
+#define UE_API SOUNDFIELDS_API
+
+UCLASS(MinimalAPI, config = Engine, editinlinenew, BlueprintType)
+class UAmbisonicsEncodingSettings : public USoundfieldEncodingSettingsBase
 {
 	GENERATED_BODY()
 
@@ -16,7 +18,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = EncodingSettings, meta=(ClampMin="1", ClampMax="5", UIMin="1", UIMax="5"))
 	int32 AmbisonicsOrder;
 
-	virtual TUniquePtr<ISoundfieldEncodingSettingsProxy> GetProxy() const override;
+	UE_API virtual TUniquePtr<ISoundfieldEncodingSettingsProxy> GetProxy() const override;
 
 	friend class FAmbisonicsSoundfieldFormat;
 };
@@ -44,3 +46,5 @@ public:
 	virtual bool CanTranscodeToSoundfieldFormat(FName DestinationFormat, const ISoundfieldEncodingSettingsProxy& DestinationEncodingSettings) override;
 	//~End ISoundfieldFactory
 };
+
+#undef UE_API

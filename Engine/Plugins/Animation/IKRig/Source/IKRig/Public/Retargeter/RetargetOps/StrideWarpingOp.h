@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/IKRetargetSettings.h"
 #include "StrideWarpingOp.generated.h"
+
+#define UE_API IKRIG_API
 
 #define LOCTEXT_NAMESPACE "StrideWarpingOp"
 
@@ -18,7 +20,7 @@ enum class EWarpingDirectionSource
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FRetargetStrideWarpChainSettings
+struct FRetargetStrideWarpChainSettings
 {
 	GENERATED_BODY()
 
@@ -33,11 +35,11 @@ struct IKRIG_API FRetargetStrideWarpChainSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
 	bool EnableStrideWarping = true;
 
-	bool operator==(const FRetargetStrideWarpChainSettings& Other) const;
+	UE_API bool operator==(const FRetargetStrideWarpChainSettings& Other) const;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stride Warp Settings"))
-struct IKRIG_API FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -93,13 +95,13 @@ struct IKRIG_API FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettin
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug)
 	double DebugDrawThickness = 5.0;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
-	static FVector GetAxisVector(const EBasicAxis& Axis);
+	static UE_API FVector GetAxisVector(const EBasicAxis& Axis);
 
-	bool operator==(const FIKRetargetStrideWarpingOpSettings& Other) const;
+	UE_API bool operator==(const FIKRetargetStrideWarpingOpSettings& Other) const;
 };
 
 struct FStrideWarpGoalData
@@ -113,62 +115,62 @@ struct FStrideWarpGoalData
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stride Warp IK Goals"))
-struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
+struct FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
-	virtual void Run(
+	UE_API virtual void Run(
 		FIKRetargetProcessor& InProcessor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 	
-	virtual const UScriptStruct* GetParentOpType() const override;
+	UE_API virtual const UScriptStruct* GetParentOpType() const override;
 	
-	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+	UE_API virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
 
-	virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
+	UE_API virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 	UPROPERTY()
 	FIKRetargetStrideWarpingOpSettings Settings;
 
 #if WITH_EDITOR
-	virtual void DebugDraw(
+	UE_API virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 	FTransform DebugStrideWarpingFrame;
-	static FCriticalSection DebugDataMutex;
+	static UE_API FCriticalSection DebugDataMutex;
 
-	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
-	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
+	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
-	void RegenerateChainSettings(const FIKRetargetOpBase* InParentOp);
+	UE_API void RegenerateChainSettings(const FIKRetargetOpBase* InParentOp);
 	
 	TArray<FStrideWarpGoalData> GoalsToWarp;
 	TObjectPtr<const UIKRigDefinition> TargetIKRig;
 };
 
 /* The blueprint/python API for editing a Stride Warping Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetStrideWarpingController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetStrideWarpingController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -177,12 +179,14 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetStrideWarpingOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetStrideWarpingOpSettings GetSettings();
+	UE_API FIKRetargetStrideWarpingOpSettings GetSettings();
 
 	/* Set the solver settings. Input is a custom struct type for this solver.
 	 * @param InSettings a FIKRetargetStrideWarpingOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetStrideWarpingOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetStrideWarpingOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

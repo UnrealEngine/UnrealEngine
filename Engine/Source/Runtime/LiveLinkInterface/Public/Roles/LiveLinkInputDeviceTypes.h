@@ -11,7 +11,7 @@
  * Struct for static Gamepad Input Device data
  */
 USTRUCT(BlueprintType)
-struct LIVELINKINTERFACE_API FLiveLinkGamepadInputDeviceStaticData : public FLiveLinkBaseStaticData
+struct FLiveLinkGamepadInputDeviceStaticData : public FLiveLinkBaseStaticData
 {
 	GENERATED_BODY()
 };
@@ -20,7 +20,7 @@ struct LIVELINKINTERFACE_API FLiveLinkGamepadInputDeviceStaticData : public FLiv
  * Struct for dynamic (per-frame) Gampead Input Device data
  */
 USTRUCT(BlueprintType)
-struct LIVELINKINTERFACE_API FLiveLinkGamepadInputDeviceFrameData : public FLiveLinkBaseFrameData
+struct FLiveLinkGamepadInputDeviceFrameData : public FLiveLinkBaseFrameData
 {
 	GENERATED_BODY()
 
@@ -125,7 +125,7 @@ struct LIVELINKINTERFACE_API FLiveLinkGamepadInputDeviceFrameData : public FLive
  * Facility structure to handle Preston MDR data in blueprint
  */
 USTRUCT(BlueprintType)
-struct LIVELINKINTERFACE_API FLiveLinkGamepadInputDeviceBlueprintData : public FLiveLinkBaseBlueprintData
+struct FLiveLinkGamepadInputDeviceBlueprintData : public FLiveLinkBaseBlueprintData
 {
 	GENERATED_BODY()
 

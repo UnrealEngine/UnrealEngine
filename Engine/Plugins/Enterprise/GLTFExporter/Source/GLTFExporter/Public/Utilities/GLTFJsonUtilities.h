@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 #include "Json/GLTFJsonEnums.h"
 
-struct GLTFEXPORTER_API FGLTFJsonUtilities
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonUtilities
 {
 	template <typename EnumType, typename = typename TEnableIf<TIsEnum<EnumType>::Value>::Type>
 	static int32 GetValue(EnumType Enum)
@@ -13,13 +15,15 @@ struct GLTFEXPORTER_API FGLTFJsonUtilities
 		return static_cast<int32>(Enum);
 	}
 
-	static const TCHAR* GetValue(EGLTFJsonExtension Enum);
-	static const TCHAR* GetValue(EGLTFJsonAlphaMode Enum);
-	static const TCHAR* GetValue(EGLTFJsonMimeType Enum);
-	static const TCHAR* GetValue(EGLTFJsonAccessorType Enum);
-	static const TCHAR* GetValue(EGLTFJsonCameraType Enum);
-	static const TCHAR* GetValue(EGLTFJsonLightType Enum);
-	static const TCHAR* GetValue(EGLTFJsonInterpolation Enum);
-	static const TCHAR* GetValue(EGLTFJsonTargetPath Enum);
-	static const TCHAR* GetValue(EGLTFJsonShadingModel Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonExtension Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonAlphaMode Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonMimeType Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonAccessorType Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonCameraType Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonLightType Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonInterpolation Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonTargetPath Enum);
+	static UE_API const TCHAR* GetValue(EGLTFJsonShadingModel Enum);
 };
+
+#undef UE_API

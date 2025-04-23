@@ -4,12 +4,16 @@
 
 #include "Modules/ModuleInterface.h"
 
+#define UE_API LOCALIZABLEMESSAGE_API
+
 class FLocalizableMessageProcessor;
 
-class LOCALIZABLEMESSAGE_API ILocalizableMessageModule : public IModuleInterface
+class ILocalizableMessageModule : public IModuleInterface
 {
 public:
-	static ILocalizableMessageModule& Get();
+	static UE_API ILocalizableMessageModule& Get();
 
 	virtual FLocalizableMessageProcessor& GetLocalizableMessageProcessor() = 0;
 };
+
+#undef UE_API

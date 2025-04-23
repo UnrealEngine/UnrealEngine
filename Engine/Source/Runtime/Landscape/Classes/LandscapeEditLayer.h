@@ -13,7 +13,7 @@ enum class ELandscapeToolTargetType : uint8;
 
 struct FOnLandscapeEditLayerDataChangedParams
 {
-	LANDSCAPE_API FOnLandscapeEditLayerDataChangedParams(const FPropertyChangedEvent& InPropertyChangedEvent = FPropertyChangedEvent(/*InProperty = */nullptr))
+	FOnLandscapeEditLayerDataChangedParams(const FPropertyChangedEvent& InPropertyChangedEvent = FPropertyChangedEvent(/*InProperty = */nullptr))
 		: PropertyChangedEvent(InPropertyChangedEvent)
 	{}
 
@@ -58,7 +58,7 @@ public:
 			FExecuteParams() = delete;
 
 		public:
-			LANDSCAPE_API FExecuteParams(const ULandscapeEditLayerBase* InEditLayer, ALandscape* InLandscape)
+			FExecuteParams(const ULandscapeEditLayerBase* InEditLayer, ALandscape* InLandscape)
 				: EditLayer(InEditLayer)
 				, Landscape(InLandscape)
 			{
@@ -66,7 +66,7 @@ public:
 			}
 
 			UE_DEPRECATED(5.6, "This FLandscapeLayer constructor is deprecated. Use ULandscapeEditLayerBase constructor.")
-			LANDSCAPE_API FExecuteParams(const FLandscapeLayer* InLayer, ALandscape* InLandscape)
+			FExecuteParams(const FLandscapeLayer* InLayer, ALandscape* InLandscape)
 				: Layer(InLayer)
 				, Landscape(InLandscape)
 			{
@@ -86,8 +86,8 @@ public:
 
 		struct FExecuteResult
 		{
-			LANDSCAPE_API FExecuteResult() = default;
-			LANDSCAPE_API FExecuteResult(bool bInSuccess, const FText& InReason = FText())
+			FExecuteResult() = default;
+			FExecuteResult(bool bInSuccess, const FText& InReason = FText())
 				: bSuccess(bInSuccess)
 				, Reason(InReason)
 			{}
@@ -99,7 +99,7 @@ public:
 		DECLARE_DELEGATE_RetVal_OneParam(FExecuteResult, FExecuteDelegate, const FExecuteParams& /*InParams*/);
 		DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanExecuteDelegate, const FExecuteParams& /*InParams*/, FText& /*OutReason*/);
 
-		LANDSCAPE_API FEditLayerAction(const FText& InLabel, const FExecuteDelegate& InExecuteDelegate, const FCanExecuteDelegate& InCanExecuteDelegate)
+		FEditLayerAction(const FText& InLabel, const FExecuteDelegate& InExecuteDelegate, const FCanExecuteDelegate& InCanExecuteDelegate)
 			: Label(InLabel)
 			, ExecuteDelegate(InExecuteDelegate)
 			, CanExecuteDelegate(InCanExecuteDelegate)

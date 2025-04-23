@@ -5,15 +5,17 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneGroomCacheSection.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 USTRUCT()
- struct HAIRSTRANDSCORE_API FMovieSceneGroomCacheParams
+ struct FMovieSceneGroomCacheParams
 {
 	GENERATED_BODY()
 
-	FMovieSceneGroomCacheParams();
+	UE_API FMovieSceneGroomCacheParams();
 
 	/** Gets the animation sequence length, not modified by play rate */
-	 float GetSequenceLength() const;
+	 UE_API float GetSequenceLength() const;
 	/** The animation this section plays */
 	UPROPERTY(EditAnywhere, Category = GroomCache)
 	TObjectPtr<class UGroomCache> GroomCache;
@@ -75,3 +77,5 @@ public:
 
 #endif
 };
+
+#undef UE_API

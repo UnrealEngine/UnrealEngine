@@ -6,6 +6,8 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/SWindow.h"
 
+#define UE_API TOOLWIDGETS_API
+
 /**
  * This is a custom dialog class, which allows any Slate widget to be used as the contents,
  * with any number of buttons that have any text. 
@@ -28,7 +30,7 @@
 
  * Note: If the content is only text, see SMessageDialog.  
  */
-class TOOLWIDGETS_API SCustomDialog : public SWindow
+class SCustomDialog : public SWindow
 {
 public:
 	
@@ -162,17 +164,17 @@ public:
 
 	SLATE_END_ARGS()
 	
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Show the dialog.
 	 * This method will return immediately.
 	 */ 
-	void Show();
+	UE_API void Show();
 
 	/** Show a modal dialog. Will block until an input is received.
 	 * Returns the index of the button that was pressed.
 	 */
-	int32 ShowModal();
+	UE_API int32 ShowModal();
 
 private:
 
@@ -188,3 +190,5 @@ private:
 
 	bool bAutoCloseOnButtonPress;
 };
+
+#undef UE_API

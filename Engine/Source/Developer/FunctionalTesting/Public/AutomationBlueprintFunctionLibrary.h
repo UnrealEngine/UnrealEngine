@@ -12,6 +12,8 @@
 #include "UObject/ObjectMacros.h"
 #include "AutomationBlueprintFunctionLibrary.generated.h"
 
+#define UE_API FUNCTIONALTESTING_API
+
 class ACameraActor;
 
 /**
@@ -32,8 +34,8 @@ protected:
 /**
  * UAutomationEditorTask
  */
-UCLASS(BlueprintType, Transient)
-class FUNCTIONALTESTING_API UAutomationEditorTask : public UObject
+UCLASS(MinimalAPI, BlueprintType, Transient)
+class UAutomationEditorTask : public UObject
 {
 	GENERATED_BODY()
 
@@ -42,13 +44,13 @@ public:
 
 	/** Query if the Editor task is done  */
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	bool IsTaskDone() const;
+	UE_API bool IsTaskDone() const;
 
 	/** Query if a task was setup */
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	bool IsValidTask() const;
+	UE_API bool IsValidTask() const;
 
-	void BindTask(TUniquePtr<FAutomationTaskStatusBase> inTask);
+	UE_API void BindTask(TUniquePtr<FAutomationTaskStatusBase> inTask);
 
 private:
 	TUniquePtr<FAutomationTaskStatusBase> Task;
@@ -68,77 +70,77 @@ public:
 /**
  * 
  */
-UCLASS(meta=(ScriptName="AutomationLibrary"))
-class FUNCTIONALTESTING_API UAutomationBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI, meta=(ScriptName="AutomationLibrary"))
+class UAutomationBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 	
 public:
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void FinishLoadingBeforeScreenshot();
+	static UE_API void FinishLoadingBeforeScreenshot();
 
-	static bool TakeAutomationScreenshotInternal(UObject* WorldContextObject, const FString& ScreenShotName, const FString& Notes, FAutomationScreenshotOptions Options);
+	static UE_API bool TakeAutomationScreenshotInternal(UObject* WorldContextObject, const FString& ScreenShotName, const FString& Notes, FAutomationScreenshotOptions Options);
 
-	static FAutomationScreenshotData BuildScreenshotData(const FString& MapOrContext, const FString& ScreenShotName, int32 Width, int32 Height);
-	static FAutomationScreenshotData BuildScreenshotData(UWorld* InWorld, const FString& ScreenShotName, int32 Width, int32 Height);
+	static UE_API FAutomationScreenshotData BuildScreenshotData(const FString& MapOrContext, const FString& ScreenShotName, int32 Width, int32 Height);
+	static UE_API FAutomationScreenshotData BuildScreenshotData(UWorld* InWorld, const FString& ScreenShotName, int32 Width, int32 Height);
 
-	static FIntPoint GetAutomationScreenshotSize(const FAutomationScreenshotOptions& Options);
+	static UE_API FIntPoint GetAutomationScreenshotSize(const FAutomationScreenshotOptions& Options);
 
 	/**
 	 * Takes a screenshot of the game's viewport.  Does not capture any UI.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (Latent, HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject", LatentInfo = "LatentInfo", Name = "" ))
-	static void TakeAutomationScreenshot(UObject* WorldContextObject, FLatentActionInfo LatentInfo, const FString& Name, const FString& Notes, const FAutomationScreenshotOptions& Options);
+	static UE_API void TakeAutomationScreenshot(UObject* WorldContextObject, FLatentActionInfo LatentInfo, const FString& Name, const FString& Notes, const FAutomationScreenshotOptions& Options);
 
 	/**
 	 * Takes a screenshot of the game's viewport, from a particular camera actors POV.  Does not capture any UI.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (Latent, HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject", LatentInfo = "LatentInfo", NameOverride = "" ))
-	static void TakeAutomationScreenshotAtCamera(UObject* WorldContextObject, FLatentActionInfo LatentInfo, ACameraActor* Camera, const FString& NameOverride, const FString& Notes, const FAutomationScreenshotOptions& Options);
+	static UE_API void TakeAutomationScreenshotAtCamera(UObject* WorldContextObject, FLatentActionInfo LatentInfo, ACameraActor* Camera, const FString& NameOverride, const FString& Notes, const FAutomationScreenshotOptions& Options);
 
 	/**
 	 * 
 	 */
-	static bool TakeAutomationScreenshotOfUI_Immediate(UObject* WorldContextObject, const FString& Name, const FAutomationScreenshotOptions& Options);
+	static UE_API bool TakeAutomationScreenshotOfUI_Immediate(UObject* WorldContextObject, const FString& Name, const FAutomationScreenshotOptions& Options);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = ( Latent, HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject", LatentInfo = "LatentInfo", NameOverride = "" ))
-	static void TakeAutomationScreenshotOfUI(UObject* WorldContextObject, FLatentActionInfo LatentInfo, const FString& Name, const FAutomationScreenshotOptions& Options);
+	static UE_API void TakeAutomationScreenshotOfUI(UObject* WorldContextObject, FLatentActionInfo LatentInfo, const FString& Name, const FAutomationScreenshotOptions& Options);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static void EnableStatGroup(UObject* WorldContextObject, FName GroupName);
+	static UE_API void EnableStatGroup(UObject* WorldContextObject, FName GroupName);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static void DisableStatGroup(UObject* WorldContextObject, FName GroupName);
+	static UE_API void DisableStatGroup(UObject* WorldContextObject, FName GroupName);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static float GetStatIncAverage(FName StatName);
+	static UE_API float GetStatIncAverage(FName StatName);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static float GetStatIncMax(FName StatName);
+	static UE_API float GetStatIncMax(FName StatName);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static float GetStatExcAverage(FName StatName);
+	static UE_API float GetStatExcAverage(FName StatName);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static float GetStatExcMax(FName StatName);
+	static UE_API float GetStatExcMax(FName StatName);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static float GetStatCallCount(FName StatName);
+	static UE_API float GetStatCallCount(FName StatName);
 
 	/**
 	 * Lets you know if any automated tests are running, or are about to run and the automation system is spinning up tests.
 	 */
 	UFUNCTION(BlueprintPure, Category="Automation")
-	static bool AreAutomatedTestsRunning();
+	static UE_API bool AreAutomatedTestsRunning();
 
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (Latent, HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject", LatentInfo = "LatentInfo"))
-	static void AutomationWaitForLoading(UObject* WorldContextObject, FLatentActionInfo LatentInfo, FAutomationWaitForLoadingOptions Options);
+	static UE_API void AutomationWaitForLoading(UObject* WorldContextObject, FLatentActionInfo LatentInfo, FAutomationWaitForLoadingOptions Options);
 
 	/**
 	* take high res screenshot in editor.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (AdvancedDisplay="Camera, bMaskEnabled, bCaptureHDR, ComparisonTolerance, ComparisonNotes, bForceGameView"))
-	static UAutomationEditorTask* TakeHighResScreenshot(int32 ResX, int32 ResY, FString Filename, ACameraActor* Camera = nullptr, bool bMaskEnabled = false, bool bCaptureHDR = false, EComparisonTolerance ComparisonTolerance = EComparisonTolerance::Low, FString ComparisonNotes = TEXT(""), float Delay = 0.0, bool bForceGameView = true);
+	static UE_API UAutomationEditorTask* TakeHighResScreenshot(int32 ResX, int32 ResY, FString Filename, ACameraActor* Camera = nullptr, bool bMaskEnabled = false, bool bCaptureHDR = false, EComparisonTolerance ComparisonTolerance = EComparisonTolerance::Low, FString ComparisonNotes = TEXT(""), float Delay = 0.0, bool bForceGameView = true);
 
 	/**
 	* request image comparison.
@@ -147,111 +149,111 @@ public:
 	* @return				True if comparison was successfully enqueued
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (AdvancedDisplay = "ComparisonName, ComparisonTolerance, ComparisonNotes", HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static bool CompareImageAgainstReference(FString ImageFilePath, FString ComparisonName = TEXT(""), EComparisonTolerance ComparisonTolerance = EComparisonTolerance::Low, FString ComparisonNotes = TEXT(""), UObject* WorldContextObject = nullptr);
+	static UE_API bool CompareImageAgainstReference(FString ImageFilePath, FString ComparisonName = TEXT(""), EComparisonTolerance ComparisonTolerance = EComparisonTolerance::Low, FString ComparisonNotes = TEXT(""), UObject* WorldContextObject = nullptr);
 
 	/**
 	* Add Telemetry data to currently running automated test.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (AdvancedDisplay = "Context"))
-	static void AddTestTelemetryData(FString DataPoint, float Measurement, FString Context = TEXT(""));
+	static UE_API void AddTestTelemetryData(FString DataPoint, float Measurement, FString Context = TEXT(""));
 
 	/**
 	* Set Telemetry data storage name of currently running automated test.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void SetTestTelemetryStorage(FString StorageName);
+	static UE_API void SetTestTelemetryStorage(FString StorageName);
 
 	/**
 	 * 
 	 */
 	UFUNCTION(BlueprintPure, Category="Automation")
-	static FAutomationScreenshotOptions GetDefaultScreenshotOptionsForGameplay(EComparisonTolerance Tolerance = EComparisonTolerance::Low, float Delay = 0.2);
+	static UE_API FAutomationScreenshotOptions GetDefaultScreenshotOptionsForGameplay(EComparisonTolerance Tolerance = EComparisonTolerance::Low, float Delay = 0.2);
 
 	/**
 	 * 
 	 */
 	UFUNCTION(BlueprintPure, Category="Automation")
-	static FAutomationScreenshotOptions GetDefaultScreenshotOptionsForRendering(EComparisonTolerance Tolerance = EComparisonTolerance::Low, float Delay = 0.2);
+	static UE_API FAutomationScreenshotOptions GetDefaultScreenshotOptionsForRendering(EComparisonTolerance Tolerance = EComparisonTolerance::Low, float Delay = 0.2);
 
 	/**
 	 * Mute the report of log error and warning matching a pattern during an automated test. Treat the pattern as regex by default.
 	 * @param ExpectedPatternString	Expects a Regex pattern.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (AdvancedDisplay = "Occurrences, ExactMatch, IsRegex"))
-	static void AddExpectedLogError(FString ExpectedPatternString, int32 Occurrences = 1, bool ExactMatch = false, bool IsRegex = true);
+	static UE_API void AddExpectedLogError(FString ExpectedPatternString, int32 Occurrences = 1, bool ExactMatch = false, bool IsRegex = true);
 
 	/**
 	 * Mute the report of log error and warning matching a plain string during an automated test
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (AdvancedDisplay = "Occurrences, ExactMatch"))
-	static void AddExpectedPlainLogError(FString ExpectedString, int32 Occurrences = 1, bool ExactMatch = false);
+	static UE_API void AddExpectedPlainLogError(FString ExpectedString, int32 Occurrences = 1, bool ExactMatch = false);
 
 	/**
 	 * Expect a specific log message to match a pattern during an automated test regardless of its verbosity. Treat the pattern as regex by default.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (AdvancedDisplay = "Occurrences, ExactMatch, IsRegex"))
-	static void AddExpectedLogMessage(FString ExpectedPatternString, int32 Occurrences = 1, bool ExactMatch = false, bool IsRegex = true);
+	static UE_API void AddExpectedLogMessage(FString ExpectedPatternString, int32 Occurrences = 1, bool ExactMatch = false, bool IsRegex = true);
 
 	/**
 	 * Expect a specific log message to match a plain string during an automated test regardless of its verbosity
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (AdvancedDisplay = "Occurrences, ExactMatch"))
-	static void AddExpectedPlainLogMessage(FString ExpectedString, int32 Occurrences = 1, bool ExactMatch = false);
+	static UE_API void AddExpectedPlainLogMessage(FString ExpectedString, int32 Occurrences = 1, bool ExactMatch = false);
 
 	/**
 	 * Sets all other settings based on an overall value
 	 * @param Value 0:Cinematic, 1:Epic...etc.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static void SetScalabilityQualityLevelRelativeToMax(UObject* WorldContextObject, int32 Value = 1);
+	static UE_API void SetScalabilityQualityLevelRelativeToMax(UObject* WorldContextObject, int32 Value = 1);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static void SetScalabilityQualityToEpic(UObject* WorldContextObject);
+	static UE_API void SetScalabilityQualityToEpic(UObject* WorldContextObject);
 
 	UFUNCTION(BlueprintCallable, Category = "Automation", meta = (HidePin = "WorldContextObject", DefaultToSelf = "WorldContextObject"))
-	static void SetScalabilityQualityToLow(UObject* WorldContextObject);
+	static UE_API void SetScalabilityQualityToLow(UObject* WorldContextObject);
 
 	/** Sets all viewports of the first found level editor to have the given ViewMode (Lit/Unlit/etc.) **/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void SetEditorViewportViewMode(EViewModeIndex Index);
+	static UE_API void SetEditorViewportViewMode(EViewModeIndex Index);
 
 	/** Sets ViewMode (Lit/Unlit/etc.) of the first active viewport found **/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void SetEditorActiveViewportViewMode(EViewModeIndex Index);
+	static UE_API void SetEditorActiveViewportViewMode(EViewModeIndex Index);
 
 	/** Get the ViewMode (Lit/Unlit/etc.) of the active viewport. Returns VMI_Unknown if fails to get the active viewport view mode index. **/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static EViewModeIndex GetEditorActiveViewportViewMode();
+	static UE_API EViewModeIndex GetEditorActiveViewportViewMode();
 
 	/** Sets the opacity for wireframe viewport view modes of the active viewport. **/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void SetEditorActiveViewportWireframeOpacity(float Opacity);
+	static UE_API void SetEditorActiveViewportWireframeOpacity(float Opacity);
 
 	/** Retrieves the opacity for wireframe viewport view modes of the active viewport. **/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static float GetEditorActiveViewportWireframeOpacity();
+	static UE_API float GetEditorActiveViewportWireframeOpacity();
 
 	/** Sets all viewports of the first found level editor to have the VisualizeBuffer ViewMode and also display a given buffer (BaseColor/Metallic/Roughness/etc.) **/
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void SetEditorViewportVisualizeBuffer(FName BufferName);
+	static UE_API void SetEditorViewportVisualizeBuffer(FName BufferName);
 
 	/**
 	 * Add info to currently running automated test.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void AddTestInfo(const FString& InLogItem);
+	static UE_API void AddTestInfo(const FString& InLogItem);
 
 	/**
 	 * Add warning to currently running automated test.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void AddTestWarning(const FString& InLogItem);
+	static UE_API void AddTestWarning(const FString& InLogItem);
 
 	/**
 	 * Add error to currently running automated test.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Automation")
-	static void AddTestError(const FString& InLogItem);
+	static UE_API void AddTestError(const FString& InLogItem);
 };
 
 #if WITH_AUTOMATION_TESTS
@@ -307,3 +309,5 @@ private:
 };
 
 #endif
+
+#undef UE_API

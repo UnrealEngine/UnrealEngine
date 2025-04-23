@@ -9,6 +9,8 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class UObject;
 struct FAudioMaterialButtonStyle;
 
@@ -16,7 +18,7 @@ struct FAudioMaterialButtonStyle;
  * A simple slate that renders button in single material and modifies the material on pressed state change.
  *
  */
-class AUDIOWIDGETS_API SAudioMaterialButton : public SLeafWidget
+class SAudioMaterialButton : public SLeafWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioMaterialButton)
@@ -41,16 +43,16 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Press the button */
-	void SetPressedState(bool InPressedState);
+	UE_API void SetPressedState(bool InPressedState);
 
 	/** Apply new material to be used to render the Slate.*/
-	UMaterialInstanceDynamic* ApplyNewMaterial();
+	UE_API UMaterialInstanceDynamic* ApplyNewMaterial();
 
 	/**Set desired size of the Slate*/
-	void SetDesiredSizeOverride(const FVector2D InSize);
+	UE_API void SetDesiredSizeOverride(const FVector2D InSize);
 
 public:
 
@@ -62,10 +64,10 @@ public:
 protected:
 
 	// SWidget overrides
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)override;
 
 private:
 
@@ -90,3 +92,5 @@ private:
 	TAttribute<TOptional<FVector2D>> DesiredSizeOverride;
 
 };
+
+#undef UE_API

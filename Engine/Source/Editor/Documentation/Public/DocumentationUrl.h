@@ -7,7 +7,7 @@
 #include "DocumentationUrl.generated.h"
 
 USTRUCT()
-struct DOCUMENTATION_API FDocumentationUrl
+struct FDocumentationUrl
 {
 	GENERATED_BODY()
 

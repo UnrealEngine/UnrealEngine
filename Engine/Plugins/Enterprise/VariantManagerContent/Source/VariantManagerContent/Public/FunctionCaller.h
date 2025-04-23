@@ -4,6 +4,8 @@
 
 #include "FunctionCaller.generated.h"
 
+#define UE_API VARIANTMANAGERCONTENT_API
+
 #define TARGET_PIN_NAME TEXT("Target")
 #define LEVEL_VARIANT_SETS_PIN_NAME TEXT("Level Variant Sets")
 #define VARIANT_SET_PIN_NAME TEXT("Variant Set")
@@ -16,14 +18,14 @@ class UK2Node_FunctionEntry;
 class UFunctionCallerSectionBase;
 
 USTRUCT()
-struct VARIANTMANAGERCONTENT_API FFunctionCaller
+struct FFunctionCaller
 {
 	GENERATED_BODY()
 
 	/**
 	 * Called after this event has been serialized in order to cache the function pointer if necessary
 	 */
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 	/**
 	 * The function that should be called to invoke this event.
@@ -38,24 +40,24 @@ public:
 	/**
 	 * Get the order with which the VariantManager should display this in a property list. Lower values will be shown higher up
 	 */
-	uint32 GetDisplayOrder() const;
+	UE_API uint32 GetDisplayOrder() const;
 
 	/**
 	 * Set the order with which the VariantManager should display this in a property list. Lower values will be shown higher up
 	 */
-	void SetDisplayOrder(uint32 InDisplayOrder);
+	UE_API void SetDisplayOrder(uint32 InDisplayOrder);
 
 	/**
 	 * Cache the function name to call from the blueprint function entry node. Will only cache the function if it has a valid signature.
 	 */
-	void CacheFunctionName();
+	UE_API void CacheFunctionName();
 
 	/**
 	 * Check whether this event is bound to a valid blueprint entry node
 	 *
 	 * @return true if this event is bound to a function entry node with a valid signature, false otherwise.
 	 */
-	bool IsBoundToBlueprint() const;
+	UE_API bool IsBoundToBlueprint() const;
 
 	/**
 	 * Helper function to determine whether the specified function entry is valid for this event
@@ -63,7 +65,7 @@ public:
 	 * @param Node         The node to test
 	 * @return true if the function entry node is compatible with a moviescene event, false otherwise
 	 */
-	static bool IsValidFunction(UK2Node_FunctionEntry* Node);
+	static UE_API bool IsValidFunction(UK2Node_FunctionEntry* Node);
 
 	/**
 	 * Retrieve the function entry node this event is bound to
@@ -72,14 +74,14 @@ public:
 	 * @see SetFunctionEntry, IsValidFunction
 	 * @return The function entry node if still available, nullptr if it has been destroyed, or was never assigned.
 	 */
-	UK2Node_FunctionEntry* GetFunctionEntry() const;
+	UE_API UK2Node_FunctionEntry* GetFunctionEntry() const;
 
 	/**
 	 * Set the function entry that this event should trigger
 	 *
 	 * @param Entry        The graph node to bind to
 	 */
-	void SetFunctionEntry(UK2Node_FunctionEntry* Entry);
+	UE_API void SetFunctionEntry(UK2Node_FunctionEntry* Entry);
 
 private:
 	/** Weak pointer to the function entry within the blueprint graph for this event. Stored as an editor-only UObject so UHT can parse it when building for non-editor. */
@@ -98,3 +100,4 @@ struct TStructOpsTypeTraits<FFunctionCaller> : TStructOpsTypeTraitsBase2<FFuncti
 	enum { WithPostSerialize = true };
 };
 
+#undef UE_API

@@ -5,16 +5,20 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFMeshAttributesArray.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class UMaterialInterface;
 struct FMeshDescription;
 
-class GLTFEXPORTER_API FGLTFUVOverlapChecker : public TGLTFConverter<float, const FMeshDescription*, FGLTFIndexArray, int32>
+class FGLTFUVOverlapChecker : public TGLTFConverter<float, const FMeshDescription*, FGLTFIndexArray, int32>
 {
 protected:
 
-	virtual float Convert(const FMeshDescription* Description, FGLTFIndexArray SectionIndices, int32 TexCoord) override;
+	UE_API virtual float Convert(const FMeshDescription* Description, FGLTFIndexArray SectionIndices, int32 TexCoord) override;
 
 private:
 
 	static UMaterialInterface* GetMaterial();
 };
+
+#undef UE_API

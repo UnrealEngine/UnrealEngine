@@ -7,6 +7,8 @@
 #include "Sound/SampleBufferIO.h"
 #include "SynthComponentWaveTable.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 UENUM(BlueprintType)
 enum class ESamplePlayerSeekType : uint8
 {
@@ -24,8 +26,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSampleLoaded);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSamplePlaybackProgress, float, ProgressPercent, float, ProgressTimeSeconds);
 
 
-UCLASS(ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USynthSamplePlayer : public USynthComponent
+UCLASS(MinimalAPI, ClassGroup = Synth, meta = (BlueprintSpawnableComponent))
+class USynthSamplePlayer : public USynthComponent
 {
 	GENERATED_BODY()
 
@@ -33,15 +35,15 @@ class SYNTHESIS_API USynthSamplePlayer : public USynthComponent
 	~USynthSamplePlayer();
 
 	// Initialize the synth component
-	virtual bool Init(int32& SampleRate) override;
+	UE_API virtual bool Init(int32& SampleRate) override;
 
 	// Called to generate more audio
-	virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
+	UE_API virtual int32 OnGenerateAudio(float* OutAudio, int32 NumSamples) override;
 
 	//~ Begin ActorComponent Interface.
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 	//~ End ActorComponent Interface
 
 public:
@@ -57,34 +59,34 @@ public:
 
 	// This will override the current sound wave if one is set, stop audio, and reload the new sound wave
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetSoundWave(USoundWave* InSoundWave);
+	UE_API void SetSoundWave(USoundWave* InSoundWave);
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetPitch(float InPitch, float TimeSec);
+	UE_API void SetPitch(float InPitch, float TimeSec);
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SeekToTime(float TimeSec, ESamplePlayerSeekType SeekType, bool bWrap = true);
+	UE_API void SeekToTime(float TimeSec, ESamplePlayerSeekType SeekType, bool bWrap = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetScrubMode(bool bScrubMode);
+	UE_API void SetScrubMode(bool bScrubMode);
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	void SetScrubTimeWidth(float InScrubTimeWidthSec);
+	UE_API void SetScrubTimeWidth(float InScrubTimeWidthSec);
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	float GetSampleDuration() const;
+	UE_API float GetSampleDuration() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	float GetCurrentPlaybackProgressTime() const;
+	UE_API float GetCurrentPlaybackProgressTime() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	float GetCurrentPlaybackProgressPercent() const;
+	UE_API float GetCurrentPlaybackProgressPercent() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Synth|Components|Audio")
-	bool IsLoaded() const;
+	UE_API bool IsLoaded() const;
 
 protected:
-	void LoadSoundWaveInternal();
+	UE_API void LoadSoundWaveInternal();
 
 	Audio::FSampleBufferReader SampleBufferReader;
 	Audio::TSampleBuffer<int16> SampleBuffer;
@@ -95,3 +97,5 @@ protected:
 
 	bool bIsLoaded;
 };
+
+#undef UE_API

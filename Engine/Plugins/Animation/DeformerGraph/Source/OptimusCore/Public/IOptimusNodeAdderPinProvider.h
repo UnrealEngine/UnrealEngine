@@ -7,8 +7,8 @@
 
 #include "IOptimusNodeAdderPinProvider.generated.h"
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusNodeAdderPinProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusNodeAdderPinProvider :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -17,7 +17,7 @@ class OPTIMUSCORE_API UOptimusNodeAdderPinProvider :
 /**
 * Interface that provides a mechanism to add pins to node from existing pins
 */
-class OPTIMUSCORE_API IOptimusNodeAdderPinProvider
+class IOptimusNodeAdderPinProvider
 {
 	GENERATED_BODY()
 

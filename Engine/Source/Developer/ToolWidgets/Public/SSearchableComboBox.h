@@ -16,7 +16,7 @@ class SEditableTextBox;
 /**
  * A searchable text combo box
  */
-class TOOLWIDGETS_API SSearchableComboBox : public SComboButton
+class SSearchableComboBox : public SComboButton
 {
 public:
 	/** Type of list used for showing menu options. */
@@ -91,9 +91,9 @@ public:
 	 *
 	 * @param InArgs   Declaration from which to construct the combo box
 	 */
-	void Construct(const FArguments& InArgs);
+	TOOLWIDGETS_API void Construct(const FArguments& InArgs);
 
-	void ClearSelection();
+	TOOLWIDGETS_API void ClearSelection();
 
 	/**
 	 * Sets the selected item.  By default, registers as a navigation request, which *does not*
@@ -102,21 +102,21 @@ public:
 	 * @param InSelectedItem Item to select
 	 * @param InSelectInfo (optional) How the selected item is being committed (default: OnNavigation)
 	 */
-	void SetSelectedItem(TSharedPtr<FString> InSelectedItem, ESelectInfo::Type InSelectInfo = ESelectInfo::OnNavigation);
+	TOOLWIDGETS_API void SetSelectedItem(TSharedPtr<FString> InSelectedItem, ESelectInfo::Type InSelectInfo = ESelectInfo::OnNavigation);
 
 	/** @return the item currently selected by the combo box. */
-	TSharedPtr<FString> GetSelectedItem();
+	TOOLWIDGETS_API TSharedPtr<FString> GetSelectedItem();
 
 	/**
 	 * Requests a list refresh after updating options
 	 * Call SetSelectedItem to update the selected item if required
 	 * @see SetSelectedItem
 	 */
-	void RefreshOptions();
+	TOOLWIDGETS_API void RefreshOptions();
 
 protected:
 	/** Set ths source data for this combo box */
-	void SetOptionsSource(const TArray< TSharedPtr<FString> >* InOptionsSource);
+	TOOLWIDGETS_API void SetOptionsSource(const TArray< TSharedPtr<FString> >* InOptionsSource);
 
 private:
 
@@ -136,7 +136,7 @@ private:
 	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InCommitType);
 
 	/** Handle clicking on the content menu */
-	virtual FReply OnButtonClicked() override;
+	TOOLWIDGETS_API virtual FReply OnButtonClicked() override;
 
 	FReply OnKeyDownHandler(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 

@@ -11,8 +11,10 @@
 #include "Math/Simulation/CRSimPointContainer.h"
 #include "RigUnit_PointSimulation.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_PointSimulation_DebugSettings
+struct FRigUnit_PointSimulation_DebugSettings
 {
 	GENERATED_BODY()
 
@@ -64,7 +66,7 @@ struct CONTROLRIG_API FRigUnit_PointSimulation_DebugSettings
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_PointSimulation_BoneTarget
+struct FRigUnit_PointSimulation_BoneTarget
 {
 	GENERATED_BODY()
 
@@ -102,7 +104,7 @@ struct CONTROLRIG_API FRigUnit_PointSimulation_BoneTarget
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_PointSimulation_WorkData
+struct FRigUnit_PointSimulation_WorkData
 {
 	GENERATED_BODY()
 
@@ -118,7 +120,7 @@ struct CONTROLRIG_API FRigUnit_PointSimulation_WorkData
  * Note: Disabled for now.
  */
 USTRUCT(meta=(DisplayName="Point Simulation", Keywords="Simulate,Verlet,Springs", Deprecated="4.25"))
-struct CONTROLRIG_API FRigUnit_PointSimulation : public FRigVMFunction_SimBaseMutable
+struct FRigUnit_PointSimulation : public FRigVMFunction_SimBaseMutable
 {
 	GENERATED_BODY()
 	
@@ -136,7 +138,7 @@ struct CONTROLRIG_API FRigUnit_PointSimulation : public FRigVMFunction_SimBaseMu
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** The points to simulate */
 	UPROPERTY(meta = (Input))
@@ -205,6 +207,7 @@ struct CONTROLRIG_API FRigUnit_PointSimulation : public FRigVMFunction_SimBaseMu
 	FRigUnit_PointSimulation_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
+#undef UE_API

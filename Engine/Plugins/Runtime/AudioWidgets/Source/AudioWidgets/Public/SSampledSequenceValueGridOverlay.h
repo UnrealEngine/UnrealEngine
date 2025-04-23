@@ -8,6 +8,8 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 namespace SampledSequenceValueGridOverlay
 {
 	enum class EGridDivideMode
@@ -18,7 +20,7 @@ namespace SampledSequenceValueGridOverlay
 	};
 }
 
-class AUDIOWIDGETS_API SSampledSequenceValueGridOverlay : public SLeafWidget
+class SSampledSequenceValueGridOverlay : public SLeafWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SSampledSequenceValueGridOverlay)
@@ -48,19 +50,19 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	void OnStyleUpdated(const FSampledSequenceValueGridOverlayStyle UpdatedStyle);
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API void OnStyleUpdated(const FSampledSequenceValueGridOverlayStyle UpdatedStyle);
 
-	void SetLabelGenerator(TFunction<FText(const double)> InLabelGenerator);
-	void SetMaxDivisionParameter(const uint32 InDivisionParameter);
-	void SetHideLabels(const bool InHideLabels);
-	void SetHideGrid(const bool InHideGrid);
+	UE_API void SetLabelGenerator(TFunction<FText(const double)> InLabelGenerator);
+	UE_API void SetMaxDivisionParameter(const uint32 InDivisionParameter);
+	UE_API void SetHideLabels(const bool InHideLabels);
+	UE_API void SetHideGrid(const bool InHideGrid);
 
-	void ForceRedraw();
+	UE_API void ForceRedraw();
 
 private:
 	void CacheDrawElements(const FGeometry& AllottedGeometry, const uint32 InDivisionParameter);
@@ -102,3 +104,5 @@ private:
 	TArray<FGridLabelData> CachedLabelData;
 
 };
+
+#undef UE_API

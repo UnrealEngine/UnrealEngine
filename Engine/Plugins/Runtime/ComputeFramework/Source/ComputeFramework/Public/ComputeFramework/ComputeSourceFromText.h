@@ -6,11 +6,13 @@
 #include "Engine/EngineTypes.h"
 #include "ComputeSourceFromText.generated.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 /**
  * Class responsible for loading HLSL text and parsing any metadata available.
  */
-UCLASS(BlueprintType)
-class COMPUTEFRAMEWORK_API UComputeSourceFromText : public UComputeSource
+UCLASS(MinimalAPI, BlueprintType)
+class UComputeSourceFromText : public UComputeSource
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ public:
 
 #if WITH_EDITOR
 	/** Parse the source to get metadata. */
-	void ReparseSourceText();
+	UE_API void ReparseSourceText();
 #endif
 
 protected:
@@ -38,9 +40,9 @@ protected:
 
 #if WITH_EDITOR
 	//~ Begin UObject Interface.
-	void PostLoad() override;
-	void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
-	void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API void PostLoad() override;
+	UE_API void PreEditChange(FEditPropertyChain& PropertyAboutToChange) override;
+	UE_API void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface.
 #endif
 
@@ -50,3 +52,5 @@ private:
 	FFilePath PrevSourceFile;
 #endif
 };
+
+#undef UE_API

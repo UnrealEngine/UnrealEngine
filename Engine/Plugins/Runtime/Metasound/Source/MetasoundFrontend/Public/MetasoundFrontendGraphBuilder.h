@@ -17,6 +17,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound
 {
 	// Forward declare
@@ -31,7 +33,7 @@ namespace Metasound::Frontend
 	/** FGraphBuilder builds a FFrontendGraph from a FMetasoundDocument
 	 * or FMetasoundFrontendClass.
 	 */
-	class METASOUNDFRONTEND_API FGraphBuilder
+	class FGraphBuilder
 	{
 	public:
 
@@ -65,7 +67,7 @@ namespace Metasound::Frontend
 		 *
 		 * Note: This does not connect the node or place it in any graph. 
 		 */
-		static TUniquePtr<INode> CreateNode(const FCreateNodeParams& InParams);
+		static UE_API TUniquePtr<INode> CreateNode(const FCreateNodeParams& InParams);
 
 		/** Check that all dependencies are C++ class dependencies. 
 		 * 
@@ -74,22 +76,22 @@ namespace Metasound::Frontend
 		 * @return True if all dependencies are C++ classes. False otherwise.
 		 */
 		UE_DEPRECATED(5.5, "No longer supported (not useful nor maintainable with paged graph support")
-		static bool IsFlat(const FMetasoundFrontendDocument& InDocument);
+		static UE_API bool IsFlat(const FMetasoundFrontendDocument& InDocument);
 
 		UE_DEPRECATED(5.5, "No longer supported (not useful nor maintainable with paged graph support")
-		static bool IsFlat(const FMetasoundFrontendGraphClass& InRoot, const TArray<FMetasoundFrontendClass>& InDependencies);
+		static UE_API bool IsFlat(const FMetasoundFrontendGraphClass& InRoot, const TArray<FMetasoundFrontendClass>& InDependencies);
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName);
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName);
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument retrieving proxies from a FProxyDataCache.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxies, const FString& InDebugAssetName, const FGuid InGraphId = Frontend::CreateLocallyUniqueId());
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendDocument& InDocument, const Frontend::FProxyDataCache& InProxies, const FString& InDebugAssetName, const FGuid InGraphId = Frontend::CreateLocallyUniqueId());
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName);
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(const FMetasoundFrontendGraphClass& InGraph, const TArray<FMetasoundFrontendGraphClass>& InSubgraphs, const TArray<FMetasoundFrontendClass>& InDependencies, const FString& InDebugAssetName);
 
 		/* Create a FFrontendGraph from a FMetasoundFrontendDocument and subobjects, retrieving proxies from a FProxyDataCache.*/
-		static TUniquePtr<FFrontendGraph> CreateGraph(
+		static UE_API TUniquePtr<FFrontendGraph> CreateGraph(
 			const FMetasoundFrontendGraphClass& InGraph,
 			const TArray<FMetasoundFrontendGraphClass>& InSubgraphs,
 			const TArray<FMetasoundFrontendClass>& InDependencies,
@@ -99,3 +101,5 @@ namespace Metasound::Frontend
 
 	};
 }
+
+#undef UE_API

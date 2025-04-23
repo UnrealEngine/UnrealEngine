@@ -20,7 +20,7 @@ enum class EFollicleMaskChannel : uint8
 
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FFollicleMaskOptions
+struct FFollicleMaskOptions
 {
 	GENERATED_BODY()
 
@@ -33,8 +33,8 @@ struct HAIRSTRANDSCORE_API FFollicleMaskOptions
 	EFollicleMaskChannel Channel = EFollicleMaskChannel::R;
 };
 
-UCLASS(BlueprintType, config = EditorPerProjectUserSettings, HideCategories = ("Hidden"))
-class HAIRSTRANDSCORE_API UGroomCreateFollicleMaskOptions : public UObject
+UCLASS(MinimalAPI, BlueprintType, config = EditorPerProjectUserSettings, HideCategories = ("Hidden"))
+class UGroomCreateFollicleMaskOptions : public UObject
 {
 	GENERATED_UCLASS_BODY()
 

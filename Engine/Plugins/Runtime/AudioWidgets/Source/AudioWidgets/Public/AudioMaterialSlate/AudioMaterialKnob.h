@@ -7,6 +7,8 @@
 #include "Delegates/Delegate.h"
 #include "AudioMaterialKnob.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioMaterialKnob;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnKnobValueChangedEvent, float, Value);
@@ -18,14 +20,14 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnKnobValueChangedEvent, float, Val
  *
  * * No Children
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioMaterialKnob : public UWidget
+UCLASS(MinimalAPI)
+class UAudioMaterialKnob : public UWidget
 {
 	GENERATED_BODY()
 
 public:
 
-	UAudioMaterialKnob(const FObjectInitializer& ObjectInitializer);
+	UE_API UAudioMaterialKnob(const FObjectInitializer& ObjectInitializer);
 
 	/** The button's style */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style", meta = (DisplayName = "Style", ShowOnlyInnerProperties))
@@ -33,64 +35,64 @@ public:
 
 public:
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif // WITH_EDITOR
 
 	// UWidget
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget
 
 	// UVisual
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual
 
 	/** Get the current value of the knob.*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Knob")
-	float GetValue();
+	UE_API float GetValue();
 
 	/** Set the current value of the knob. InValue is Clamped between 0.f - 1.f */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Knob")
-	void SetValue(float InValue);	
+	UE_API void SetValue(float InValue);	
 	
 	/** Set the knobs tune speed. InValue is Clamped between 0.f - 1.f */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Knob")
-	void SetTuneSpeed(float InValue);	
+	UE_API void SetTuneSpeed(float InValue);	
 
 	/** Get the Knobs tune speed*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Knob")
-	float GetTuneSpeed() const;
+	UE_API float GetTuneSpeed() const;
 	
 	/** Set the knobs fine-tune speed. InValue is Clamped between 0.f - 1.f */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Knob")
-	void SetFineTuneSpeed(float InValue);
+	UE_API void SetFineTuneSpeed(float InValue);
 
 	/** Get the Knobs fine-tune speed*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Knob")
-	float GetFineTuneSpeed() const;
+	UE_API float GetFineTuneSpeed() const;
 	
 	/** Set the knob to be interactive or fixed */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Knob")
-	void SetLocked(bool InLocked);	
+	UE_API void SetLocked(bool InLocked);	
 
 	/** Get whether the knob is interactive or fixed.*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Knob")
-	bool GetIsLocked() const;
+	UE_API bool GetIsLocked() const;
 	
 	/** Set the knob to use steps when turning On Mouse move */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Knob")
-	void SetMouseUsesStep(bool InUsesStep);
+	UE_API void SetMouseUsesStep(bool InUsesStep);
 
 	/** Get whether the knob uses steps when tuning On Mouse move*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Knob")
-	bool GetMouseUsesStep() const;
+	UE_API bool GetMouseUsesStep() const;
 
 	/** Set the amount to adjust the value when using steps*/
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Knob")
-	void SetStepSize(float InValue);
+	UE_API void SetStepSize(float InValue);
 
 	/** Get Step Size*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Knob")
-	float GetStepSize() const;
+	UE_API float GetStepSize() const;
 
 public:
 
@@ -101,10 +103,10 @@ public:
 protected:
 
 	// UWidget
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget
 
-	void HandleOnKnobValueChanged(float InValue);
+	UE_API void HandleOnKnobValueChanged(float InValue);
 
 private:
 
@@ -138,3 +140,5 @@ private:
 	TSharedPtr<SAudioMaterialKnob> Knob;
 
 };
+
+#undef UE_API

@@ -4,25 +4,29 @@
 
 #include "BackChannel/Types.h"
 
+#define UE_API BACKCHANNEL_API
 
 
-class BACKCHANNEL_API FBackChannelDispatchMap
+
+class FBackChannelDispatchMap
 {
 
 public:
 
-	FBackChannelDispatchMap();
+	UE_API FBackChannelDispatchMap();
 
 	virtual ~FBackChannelDispatchMap() {}
 
-	FDelegateHandle AddRoute(FStringView Path, FBackChannelRouteDelegate::FDelegate Delegate);
+	UE_API FDelegateHandle AddRoute(FStringView Path, FBackChannelRouteDelegate::FDelegate Delegate);
 	
-	void RemoveRoute(FStringView Path, FDelegateHandle DelegateHandle);
+	UE_API void RemoveRoute(FStringView Path, FDelegateHandle DelegateHandle);
 
-	bool	DispatchMessage(IBackChannelPacket& Message);
+	UE_API bool	DispatchMessage(IBackChannelPacket& Message);
 
 protected:
 
 	TMap<FString, FBackChannelRouteDelegate> DispatchMap;
 
 };
+
+#undef UE_API

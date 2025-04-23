@@ -10,16 +10,18 @@
 
 #include "InterchangeSparseVolumeTexturePipeline.generated.h"
 
+#define UE_API INTERCHANGEPIPELINES_API
+
 class UInterchangeTextureFactoryNode;
 class UInterchangeTextureNode;
 
-UCLASS(BlueprintType, editinlinenew)
-class INTERCHANGEPIPELINES_API UInterchangeSparseVolumeTexturePipeline : public UInterchangePipelineBase
+UCLASS(MinimalAPI, BlueprintType, editinlinenew)
+class UInterchangeSparseVolumeTexturePipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 
 public:
-	static FString GetPipelineCategory(UClass* AssetClass);
+	static UE_API FString GetPipelineCategory(UClass* AssetClass);
 
 	UPROPERTY(
 		EditAnywhere,
@@ -45,19 +47,21 @@ public:
 	FString AssetName;
 
 public:
-	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
-	virtual void ExecutePipeline(
+	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
+	UE_API virtual void ExecutePipeline(
 		UInterchangeBaseNodeContainer* InBaseNodeContainer,
 		const TArray<UInterchangeSourceData*>& InSourceDatas,
 		const FString& ContentBasePath
 	) override;
 #if WITH_EDITOR
-	virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override;
-	virtual void FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer) override;
-	virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const override;
+	UE_API virtual bool IsPropertyChangeNeedRefresh(const FPropertyChangedEvent& PropertyChangedEvent) const override;
+	UE_API virtual void FilterPropertiesFromTranslatedData(UInterchangeBaseNodeContainer* InBaseNodeContainer) override;
+	UE_API virtual void GetSupportAssetClasses(TArray<UClass*>& PipelineSupportAssetClasses) const override;
 #endif	  // WITH_EDITOR
 
 private:
 	UPROPERTY()
 	TObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer;
 };
+
+#undef UE_API

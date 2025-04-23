@@ -12,6 +12,8 @@
 
 #include "RigLogic.generated.h"
 
+#define UE_API RIGLOGICMODULE_API
+
 class FRigInstance;
 class IDNAReader;
 
@@ -176,11 +178,11 @@ struct FRigLogicConfiguration
 	float ScalePruningThreshold;
 };
 
-class RIGLOGICMODULE_API FRigLogic
+class FRigLogic
 {
 public:
-	explicit FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config = FRigLogicConfiguration());
-	~FRigLogic();
+	UE_API explicit FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config = FRigLogicConfiguration());
+	UE_API ~FRigLogic();
 
 	FRigLogic(const FRigLogic&) = delete;
 	FRigLogic& operator=(const FRigLogic&) = delete;
@@ -188,39 +190,39 @@ public:
 	FRigLogic(FRigLogic&&) = default;
 	FRigLogic& operator=(FRigLogic&&) = default;
 
-	const FRigLogicConfiguration& GetConfiguration() const;
-	uint16 GetLODCount() const;
-	TArrayView<const uint16> GetRBFSolverIndicesForLOD(uint16_t LOD) const;
-	TArrayView<const uint32> GetNeuralNetworkIndicesForLOD(uint16_t LOD) const;
-	TArrayView<const uint16> GetBlendShapeChannelIndicesForLOD(uint16_t LOD) const;
-	TArrayView<const uint16> GetAnimatedMapIndicesForLOD(uint16_t LOD) const;
-	TArrayView<const uint16> GetJointIndicesForLOD(uint16_t LOD) const;
-	TArrayView<const float> GetNeutralJointValues() const;
-	TArrayView<const uint16> GetJointVariableAttributeIndices(uint16 LOD) const;
-	uint16 GetJointGroupCount() const;
-	uint16 GetNeuralNetworkCount() const;
-	uint16 GetRBFSolverCount() const;
-	uint16 GetMeshCount() const;
-	uint16 GetMeshRegionCount(uint16 MeshIndex) const;
-	TArrayView<const uint16> GetNeuralNetworkIndices(uint16 MeshIndex, uint16 RegionIndex) const;
+	UE_API const FRigLogicConfiguration& GetConfiguration() const;
+	UE_API uint16 GetLODCount() const;
+	UE_API TArrayView<const uint16> GetRBFSolverIndicesForLOD(uint16_t LOD) const;
+	UE_API TArrayView<const uint32> GetNeuralNetworkIndicesForLOD(uint16_t LOD) const;
+	UE_API TArrayView<const uint16> GetBlendShapeChannelIndicesForLOD(uint16_t LOD) const;
+	UE_API TArrayView<const uint16> GetAnimatedMapIndicesForLOD(uint16_t LOD) const;
+	UE_API TArrayView<const uint16> GetJointIndicesForLOD(uint16_t LOD) const;
+	UE_API TArrayView<const float> GetNeutralJointValues() const;
+	UE_API TArrayView<const uint16> GetJointVariableAttributeIndices(uint16 LOD) const;
+	UE_API uint16 GetJointGroupCount() const;
+	UE_API uint16 GetNeuralNetworkCount() const;
+	UE_API uint16 GetRBFSolverCount() const;
+	UE_API uint16 GetMeshCount() const;
+	UE_API uint16 GetMeshRegionCount(uint16 MeshIndex) const;
+	UE_API TArrayView<const uint16> GetNeuralNetworkIndices(uint16 MeshIndex, uint16 RegionIndex) const;
 
-	void MapGUIToRawControls(FRigInstance* Instance) const;
-	void MapRawToGUIControls(FRigInstance* Instance) const;
-	void CalculateControls(FRigInstance* Instance) const;
-	void CalculateMachineLearnedBehaviorControls(FRigInstance* Instance) const;
-	void CalculateMachineLearnedBehaviorControls(FRigInstance* Instance, uint16 NeuralNetIndex) const;
-	void CalculateRBFControls(FRigInstance* Instance) const;
-	void CalculateRBFControls(FRigInstance* Instance, uint16 SolverIndex) const;
-	void CalculateJoints(FRigInstance* Instance) const;
-	void CalculateJoints(FRigInstance* Instance, uint16 JointGroupIndex) const;
-	void CalculateBlendShapes(FRigInstance* Instance) const;
-	void CalculateAnimatedMaps(FRigInstance* Instance) const;
-	void Calculate(FRigInstance* Instance) const;
-	void CollectCalculationStats(FRigInstance* Instance) const;
+	UE_API void MapGUIToRawControls(FRigInstance* Instance) const;
+	UE_API void MapRawToGUIControls(FRigInstance* Instance) const;
+	UE_API void CalculateControls(FRigInstance* Instance) const;
+	UE_API void CalculateMachineLearnedBehaviorControls(FRigInstance* Instance) const;
+	UE_API void CalculateMachineLearnedBehaviorControls(FRigInstance* Instance, uint16 NeuralNetIndex) const;
+	UE_API void CalculateRBFControls(FRigInstance* Instance) const;
+	UE_API void CalculateRBFControls(FRigInstance* Instance, uint16 SolverIndex) const;
+	UE_API void CalculateJoints(FRigInstance* Instance) const;
+	UE_API void CalculateJoints(FRigInstance* Instance, uint16 JointGroupIndex) const;
+	UE_API void CalculateBlendShapes(FRigInstance* Instance) const;
+	UE_API void CalculateAnimatedMaps(FRigInstance* Instance) const;
+	UE_API void Calculate(FRigInstance* Instance) const;
+	UE_API void CollectCalculationStats(FRigInstance* Instance) const;
 
 private:
 	friend FRigInstance;
-	rl4::RigLogic* Unwrap() const;
+	UE_API rl4::RigLogic* Unwrap() const;
 
 private:
 	TSharedPtr<FMemoryResource> MemoryResource;
@@ -233,3 +235,4 @@ private:
 	FRigLogicConfiguration Configuration;
 };
 
+#undef UE_API

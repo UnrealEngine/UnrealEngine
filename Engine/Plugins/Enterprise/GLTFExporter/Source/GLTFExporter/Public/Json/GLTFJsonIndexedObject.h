@@ -4,7 +4,7 @@
 
 #include "Json/GLTFJsonObject.h"
 
-struct GLTFEXPORTER_API IGLTFJsonIndexedObject : IGLTFJsonObject
+struct IGLTFJsonIndexedObject : IGLTFJsonObject
 {
 	int32 Index;
 

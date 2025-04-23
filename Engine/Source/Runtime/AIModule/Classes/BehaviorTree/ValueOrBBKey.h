@@ -86,9 +86,9 @@ struct FValueOrBlackboardKeyBase
 	friend FValueOrBBKeyDetails;
 
 #if WITH_EDITOR
-	AIMODULE_API virtual ~FValueOrBlackboardKeyBase() = default;
-	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const { return false; };
-	AIMODULE_API virtual FString ToString() const { return FString(); }
+	virtual ~FValueOrBlackboardKeyBase() = default;
+	virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const { return false; };
+	virtual FString ToString() const { return FString(); }
 	AIMODULE_API void PreSave(const UObject* Outer, const UBlackboardData& Blackboard, FName PropertyName);
 #endif // WITH_EDITOR
 
@@ -137,7 +137,7 @@ struct FValueOrBBKey_Bool : public FValueOrBlackboardKeyBase
 
 	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
-	AIMODULE_API FString ToString() const { return ToStringInternal(DefaultValue); }
+	FString ToString() const { return ToStringInternal(DefaultValue); }
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator bool() const { return DefaultValue; }
@@ -154,7 +154,7 @@ struct FValueOrBBKey_Class : public FValueOrBlackboardKeyBase
 
 	friend class FValueOrBBKeyDetails_Class;
 
-	AIMODULE_API FValueOrBBKey_Class() = default;
+	FValueOrBBKey_Class() = default;
 
 	template <typename T>
 	FValueOrBBKey_Class(TSubclassOf<T> Default)
@@ -199,7 +199,7 @@ struct FValueOrBBKey_Enum : public FValueOrBlackboardKeyBase
 
 	friend class FValueOrBBKeyDetails_Enum;
 
-	AIMODULE_API FValueOrBBKey_Enum() = default;
+	FValueOrBBKey_Enum() = default;
 
 	template <typename T>
 	FValueOrBBKey_Enum(T Default)
@@ -287,7 +287,7 @@ struct FValueOrBBKey_Int32 : public FValueOrBlackboardKeyBase
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const override;
 #endif // WITH_EDITOR
 
-	AIMODULE_API FString ToString() const { return ToStringInternal(DefaultValue); }
+	FString ToString() const { return ToStringInternal(DefaultValue); }
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator int32() const { return DefaultValue; }
@@ -346,7 +346,7 @@ struct FValueOrBBKey_String : public FValueOrBlackboardKeyBase
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator FString() const { return DefaultValue; }
 
-	AIMODULE_API FString ToString() const { return ToStringInternal(DefaultValue); }
+	FString ToString() const { return ToStringInternal(DefaultValue); }
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Value")

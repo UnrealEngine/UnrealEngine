@@ -5,6 +5,8 @@
 
 #include "WaveTableSettings.generated.h"
 
+#define UE_API WAVETABLE_API
+
 
 // Forward Declarations
 class UWaveTableBank;
@@ -74,7 +76,7 @@ enum class EWaveTableSamplingMode : uint8
 
 
 USTRUCT()
-struct WAVETABLE_API FWaveTableSettings
+struct FWaveTableSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -133,15 +135,15 @@ struct WAVETABLE_API FWaveTableSettings
 	}
 
 #if WITH_EDITOR
-	void VersionPCMData();
+	UE_API void VersionPCMData();
 #endif // WITH_EDITOR
 
 	// Returns the respective offset & number of samples that
 	// characterize the source data to apply light edits to.
-	void GetEditSourceBounds(int32& OutSourceTopOffset, int32& OutSourceNumSamples) const;
+	UE_API void GetEditSourceBounds(int32& OutSourceTopOffset, int32& OutSourceNumSamples) const;
 
 	UE_DEPRECATED(5.3, "Source now supports multiple bit depths. Use 'GetEditSourceBounds' & apply to SourceData WaveTableData TArrayView in proper format using 'GetDataView'.")
-	TArrayView<const float> GetEditSourceView() const;
+	UE_API TArrayView<const float> GetEditSourceView() const;
 
 private:
 #if WITH_EDITORONLY_DATA
@@ -180,3 +182,5 @@ namespace WaveTable
 	UE_DEPRECATED(5.3, "Removed from public API as banks now support different bit depths and sampling mode (i.e. sample count can no longer be conflated with generic size metric)")
 	WAVETABLE_API int32 GetWaveTableSize(EWaveTableResolution InWaveTableResolution, EWaveTableCurve InCurve, int32 InMaxPCMSize = INDEX_NONE);
 } // namespace WaveTable
+
+#undef UE_API

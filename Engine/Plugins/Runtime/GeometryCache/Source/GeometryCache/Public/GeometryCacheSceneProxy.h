@@ -8,6 +8,8 @@
 #include "GeometryCacheVertexFactory.h"
 #include "DynamicMeshBuilder.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 class FDynamicPrimitiveUniformBuffer;
 class FHitProxyId;
 
@@ -18,7 +20,7 @@ struct FVisibilitySample;
 class UGeometryCacheTrack;
 
 /** Resource array to pass  */
-class GEOMETRYCACHE_API FGeomCacheVertexBuffer : public FVertexBuffer
+class FGeomCacheVertexBuffer : public FVertexBuffer
 {
 public:
 
@@ -29,9 +31,9 @@ public:
 	}
 
 	/* Create on rhi thread. Uninitialized with NumVertices space.*/
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 
-	virtual void ReleaseRHI() override;
+	UE_API virtual void ReleaseRHI() override;
 
 	/**
 	 * Sugar function to update from a typed array.
@@ -63,12 +65,12 @@ public:
 	/**
 	 * Update the raw contents of the buffer, possibly reallocate if needed.
 	 */
-	void UpdateRaw(FRHICommandListBase& RHICmdList, const void* Data, int32 NumItems, int32 ItemSizeBytes, int32 ItemStrideBytes);
+	UE_API void UpdateRaw(FRHICommandListBase& RHICmdList, const void* Data, int32 NumItems, int32 ItemSizeBytes, int32 ItemStrideBytes);
 
 	/**
 	 * Resize the buffer but don't initialize it with any data.
 	 */
-	void UpdateSize(FRHICommandListBase& RHICmdList, int32 NewSizeInBytes);
+	UE_API void UpdateSize(FRHICommandListBase& RHICmdList, int32 NewSizeInBytes);
 
 	/**
 	* Resize the buffer but don't initialize it with any data.
@@ -92,35 +94,35 @@ protected:
 	FShaderResourceViewRHIRef BufferSRV;
 };
 
-class GEOMETRYCACHE_API FGeomCacheTangentBuffer : public FGeomCacheVertexBuffer
+class FGeomCacheTangentBuffer : public FGeomCacheVertexBuffer
 {
 public:
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };
 
-class GEOMETRYCACHE_API FGeomCacheColorBuffer : public FGeomCacheVertexBuffer
+class FGeomCacheColorBuffer : public FGeomCacheVertexBuffer
 {
 public:
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };
 
 /** Index Buffer */
-class GEOMETRYCACHE_API FGeomCacheIndexBuffer : public FIndexBuffer
+class FGeomCacheIndexBuffer : public FIndexBuffer
 {
 public:
 	int32 NumAllocatedIndices = 0; // Total allocated GPU index buffer size in elements
 	int32 NumValidIndices = 0; // Current valid data region of the index buffer (may be smaller than allocated buffer)
 
 	/* Create on rhi thread. Uninitialized with NumIndices space.*/
-	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	UE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 
-	virtual void ReleaseRHI() override;
+	UE_API virtual void ReleaseRHI() override;
 
 	/**
 		Update the data and possibly reallocate if needed.
 	*/
-	void Update(FRHICommandListBase& RHICmdList, const TArray<uint32>& Indices);
-	void UpdateSizeOnly(FRHICommandListBase& RHICmdList, int32 NewNumIndices);
+	UE_API void Update(FRHICommandListBase& RHICmdList, const TArray<uint32>& Indices);
+	UE_API void UpdateSizeOnly(FRHICommandListBase& RHICmdList, int32 NewNumIndices);
 
 	unsigned SizeInBytes() { return NumAllocatedIndices * sizeof(uint32); }
 
@@ -131,12 +133,12 @@ protected:
 };
 
 /** Vertex Factory */
-class GEOMETRYCACHE_API FGeomCacheVertexFactory : public FGeometryCacheVertexVertexFactory
+class FGeomCacheVertexFactory : public FGeometryCacheVertexVertexFactory
 {
 public:
-	FGeomCacheVertexFactory(ERHIFeatureLevel::Type InFeatureLevel);
+	UE_API FGeomCacheVertexFactory(ERHIFeatureLevel::Type InFeatureLevel);
 
-	void Init(FRHICommandListBase& RHICmdList, const FVertexBuffer* PositionBuffer, const FVertexBuffer* MotionBlurDataBuffer, const FVertexBuffer* TangentXBuffer, const FVertexBuffer* TangentZBuffer, const FVertexBuffer* TextureCoordinateBuffer, const FVertexBuffer* ColorBuffer);
+	UE_API void Init(FRHICommandListBase& RHICmdList, const FVertexBuffer* PositionBuffer, const FVertexBuffer* MotionBlurDataBuffer, const FVertexBuffer* TangentXBuffer, const FVertexBuffer* TangentZBuffer, const FVertexBuffer* TextureCoordinateBuffer, const FVertexBuffer* ColorBuffer);
 };
 
 // Hacky base class to avoid 8 bytes of padding after the vtable
@@ -153,7 +155,7 @@ public:
  * Secondly we have two position buffers. The one for the current rendered frame and the one from the previous rendered frame (this is not the same as
  * the mesh frame, the mesh may be at say 10 fps then get interpolated to 60 fps rendered frames)
  */
-class GEOMETRYCACHE_API FGeomCacheTrackProxy : FGeomCacheTrackProxyFixLayout
+class FGeomCacheTrackProxy : FGeomCacheTrackProxyFixLayout
 {
 public:
 
@@ -172,7 +174,7 @@ public:
 	 * @param OutMeshData - Will hold the new MeshData if the SampleIndex changed
 	 * @return true if the SampleIndex and MeshData were updated
 	 */
-	virtual bool UpdateMeshData(float Time, bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData& OutMeshData);
+	UE_API virtual bool UpdateMeshData(float Time, bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData& OutMeshData);
 
 	/**
 	 * Get the MeshData for a given SampleIndex
@@ -181,7 +183,7 @@ public:
 	 * @param OutMeshData - Will hold the MeshData if it could be retrieved
 	 * @return true if the MeshData was retrieved successfully
 	 */
-	virtual bool GetMeshData(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData);
+	UE_API virtual bool GetMeshData(int32 SampleIndex, FGeometryCacheMeshData& OutMeshData);
 
 	/**
 	 * Check if the topology of two given SampleIndexes are compatible (ie. same topology)
@@ -190,7 +192,7 @@ public:
 	 * @param SampleIndexB - The second sample index to compare the topology
 	 * @return true if the topology is the same
 	 */
-	virtual bool IsTopologyCompatible(int32 SampleIndexA, int32 SampleIndexB);
+	UE_API virtual bool IsTopologyCompatible(int32 SampleIndexA, int32 SampleIndexB);
 
 	/**
 	 * Get the VisibilitySample for a given time
@@ -199,7 +201,7 @@ public:
 	 * @param bLooping - Whether or not the animation is being played in a loop
 	 * @return the VisibilitySample that corresponds to the given time
 	 */
-	virtual const FVisibilitySample& GetVisibilitySample(float Time, const bool bLooping) const;
+	UE_API virtual const FVisibilitySample& GetVisibilitySample(float Time, const bool bLooping) const;
 
 	/**
 	 * Find the two frames closest to the given time
@@ -216,7 +218,7 @@ public:
 	 * @param OutNextFrameIndex - The frame index that follows OutFrameIndex
 	 * @param InterpolationFactor - The interpolation value between the two frame times
 	 */
-	virtual void FindSampleIndexesFromTime(float Time, bool bLooping, bool bIsPlayingBackwards, int32& OutFrameIndex, int32& OutNextFrameIndex, float& InInterpolationFactor);
+	UE_API virtual void FindSampleIndexesFromTime(float Time, bool bLooping, bool bIsPlayingBackwards, int32& OutFrameIndex, int32& OutNextFrameIndex, float& InInterpolationFactor);
 
 	/**
 	 * Initialize the render resources. Must be called before the render resources are used.
@@ -224,7 +226,7 @@ public:
 	 * @param NumVertices - The initial number of vertices to initialize the buffers with. Must be greater than 0
 	 * @param NumIndices - The initial number of indices to initialize the buffers with. Must be greater than 0
 	 */
-	virtual void InitRenderResources(FRHICommandListBase& RHICmdList, int32 NumVertices, int32 NumIndices);
+	UE_API virtual void InitRenderResources(FRHICommandListBase& RHICmdList, int32 NumVertices, int32 NumIndices);
 
 	/** MeshData storing information used for rendering this Track */
 	FGeometryCacheMeshData* MeshData;
@@ -278,43 +280,43 @@ public:
 };
 
 /** Procedural mesh scene proxy */
-class GEOMETRYCACHE_API FGeometryCacheSceneProxy : public FPrimitiveSceneProxy
+class FGeometryCacheSceneProxy : public FPrimitiveSceneProxy
 {
 public:
-	SIZE_T GetTypeHash() const override;
+	UE_API SIZE_T GetTypeHash() const override;
 
-	FGeometryCacheSceneProxy(class UGeometryCacheComponent* Component);
-	FGeometryCacheSceneProxy(class UGeometryCacheComponent* Component, TFunction<FGeomCacheTrackProxy*()> TrackProxyCreator);
+	UE_API FGeometryCacheSceneProxy(class UGeometryCacheComponent* Component);
+	UE_API FGeometryCacheSceneProxy(class UGeometryCacheComponent* Component, TFunction<FGeomCacheTrackProxy*()> TrackProxyCreator);
 
-	virtual ~FGeometryCacheSceneProxy();
+	UE_API virtual ~FGeometryCacheSceneProxy();
 
 	// Begin FPrimitiveSceneProxy interface.
 #if WITH_EDITOR
-	virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
+	UE_API virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
 #endif
-	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
-	virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
+	UE_API virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
+	UE_API virtual FPrimitiveViewRelevance GetViewRelevance(const FSceneView* View) const override;
 
-	virtual bool CanBeOccluded() const override;
-	virtual bool IsUsingDistanceCullFade() const override;
-	virtual uint32 GetMemoryFootprint(void) const;
-	uint32 GetAllocatedSize(void) const;
+	UE_API virtual bool CanBeOccluded() const override;
+	UE_API virtual bool IsUsingDistanceCullFade() const override;
+	UE_API virtual uint32 GetMemoryFootprint(void) const;
+	UE_API uint32 GetAllocatedSize(void) const;
 	// End FPrimitiveSceneProxy interface.
 
-	void UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bLooping, bool bIsPlayingBackwards, float PlaybackSpeed, float MotionVectorScale);
+	UE_API void UpdateAnimation(FRHICommandListBase& RHICmdList, float NewTime, bool bLooping, bool bIsPlayingBackwards, float PlaybackSpeed, float MotionVectorScale);
 
 	/** Update world matrix for specific section */
-	void UpdateSectionWorldMatrix(const int32 SectionIndex, const FMatrix& WorldMatrix);
+	UE_API void UpdateSectionWorldMatrix(const int32 SectionIndex, const FMatrix& WorldMatrix);
 	/** Update vertex buffer for specific section */
-	void UpdateSectionVertexBuffer(const int32 SectionIndex, FGeometryCacheMeshData* MeshData);
+	UE_API void UpdateSectionVertexBuffer(const int32 SectionIndex, FGeometryCacheMeshData* MeshData);
 	/** Update index buffer for specific section */
-	void UpdateSectionIndexBuffer(const int32 SectionIndex, const TArray<uint32>& Indices);
+	UE_API void UpdateSectionIndexBuffer(const int32 SectionIndex, const TArray<uint32>& Indices);
 
 	/** Clears the Sections array*/
-	void ClearSections();
+	UE_API void ClearSections();
 
 #if RHI_RAYTRACING
-	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override final;
+	UE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override final;
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool HasRayTracingRepresentation() const override { return true; }
 #endif
@@ -322,13 +324,13 @@ public:
 	const TArray<FGeomCacheTrackProxy*>& GetTracks() const { return Tracks; }
 
 private:
-	void FrameUpdate(FRHICommandListBase& RHICmdList) const;
+	UE_API void FrameUpdate(FRHICommandListBase& RHICmdList) const;
 
 #if RHI_RAYTRACING
-	void InitRayTracing(FRHICommandListBase& RHICmdList);
+	UE_API void InitRayTracing(FRHICommandListBase& RHICmdList);
 #endif
 
-	void CreateMeshBatch(
+	UE_API void CreateMeshBatch(
 		FRHICommandListBase& RHICmdList,
 		const FGeomCacheTrackProxy* TrackProxy,
 		const struct FGeometryCacheMeshBatchInfo& BatchInfo,
@@ -426,3 +428,5 @@ static constexpr bool GGeometryCacheSceneProxyUseIspc = INTEL_ISPC && GEOMETRY_C
 #else
 extern bool GGeometryCacheSceneProxyUseIspc;
 #endif
+
+#undef UE_API

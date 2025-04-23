@@ -5,11 +5,13 @@
 #include "StateTreeTaskBase.h"
 #include "StateTreeDebugTextTask.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 enum class EStateTreeRunStatus : uint8;
 struct FStateTreeTransitionResult;
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeDebugTextTaskInstanceData
+struct FStateTreeDebugTextTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -25,20 +27,20 @@ struct STATETREEMODULE_API FStateTreeDebugTextTaskInstanceData
  * Draws debug text on the HUD associated to the player controller.
  */
 USTRUCT(meta = (DisplayName = "Debug Text Task"))
-struct STATETREEMODULE_API FStateTreeDebugTextTask : public FStateTreeTaskCommonBase
+struct FStateTreeDebugTextTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
 	using FInstanceDataType = FStateTreeDebugTextTaskInstanceData;
 	
-	FStateTreeDebugTextTask();
+	UE_API FStateTreeDebugTextTask();
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
-	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
 		return FName("StateTreeEditorStyle|Node.Text");
@@ -64,3 +66,5 @@ struct STATETREEMODULE_API FStateTreeDebugTextTask : public FStateTreeTaskCommon
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bEnabled = true;
 };
+
+#undef UE_API

@@ -14,7 +14,7 @@
  * Represents the appearance of a trigger threshold line
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FTriggerThresholdLineStyle : public FSlateWidgetStyle
+struct FTriggerThresholdLineStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 

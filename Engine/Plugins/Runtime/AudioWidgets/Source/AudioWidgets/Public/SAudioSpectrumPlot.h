@@ -11,6 +11,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "SAudioSpectrumPlot.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 UENUM(BlueprintType)
 enum class EAudioSpectrumPlotTilt : uint8
 {
@@ -127,7 +129,7 @@ DECLARE_DELEGATE_RetVal(FAudioPowerSpectrumData, FGetAudioSpectrumData);
 /**
  * Slate Widget for plotting an audio power spectrum, with linear or log frequency scale, and decibels sound levels.
  */
-class AUDIOWIDGETS_API SAudioSpectrumPlot : public SCompoundWidget
+class SAudioSpectrumPlot : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioSpectrumPlot)
@@ -183,7 +185,7 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	void SetViewMinFrequency(float InViewMinFrequency) { ViewMinFrequency = InViewMinFrequency; }
 	void SetViewMaxFrequency(float InViewMaxFrequency) { ViewMaxFrequency = InViewMaxFrequency; }
@@ -201,56 +203,56 @@ public:
 	void SetFrequencyAxisPixelBucketMode(EAudioSpectrumPlotFrequencyAxisPixelBucketMode InFrequencyAxisPixelBucketMode) { FrequencyAxisPixelBucketMode = InFrequencyAxisPixelBucketMode; }
 	void SetAllowContextMenu(bool bInAllowContextMenu) { bAllowContextMenu = bInAllowContextMenu; }
 
-	TSharedRef<const FExtensionBase> AddContextMenuExtension(EExtensionHook::Position HookPosition, const TSharedPtr<FUICommandList>& CommandList, const FMenuExtensionDelegate& MenuExtensionDelegate);
-	void RemoveContextMenuExtension(const TSharedRef<const FExtensionBase>& Extension);
+	UE_API TSharedRef<const FExtensionBase> AddContextMenuExtension(EExtensionHook::Position HookPosition, const TSharedPtr<FUICommandList>& CommandList, const FMenuExtensionDelegate& MenuExtensionDelegate);
+	UE_API void RemoveContextMenuExtension(const TSharedRef<const FExtensionBase>& Extension);
 
 	// Begin SWidget overrides.
-	virtual FReply OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 	// End SWidget overrides.
 
 	void UnbindOnGetAudioSpectrumData() { OnGetAudioSpectrumData.Unbind(); }
 
-	FAudioSpectrumPlotScaleInfo GetScaleInfo() const;
+	UE_API FAudioSpectrumPlotScaleInfo GetScaleInfo() const;
 
-	static float GetTiltExponentValue(const EAudioSpectrumPlotTilt InTilt);
+	static UE_API float GetTiltExponentValue(const EAudioSpectrumPlotTilt InTilt);
 
 private:
 	// Begin SWidget overrides.
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	// End SWidget overrides.
 
-	int32 DrawSolidBackgroundRectangle(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const;
+	UE_API int32 DrawSolidBackgroundRectangle(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle) const;
 
-	int32 DrawGrid(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, const FAudioSpectrumPlotScaleInfo& ScaleInfo) const;
-	void GetGridLineSoundLevels(TArray<float>& GridLineSoundLevels) const;
-	void GetGridLineFrequencies(TArray<float>& AllGridLineFrequencies, TArray<float>& MajorGridLineFrequencies) const;
+	UE_API int32 DrawGrid(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, const FAudioSpectrumPlotScaleInfo& ScaleInfo) const;
+	UE_API void GetGridLineSoundLevels(TArray<float>& GridLineSoundLevels) const;
+	UE_API void GetGridLineFrequencies(TArray<float>& AllGridLineFrequencies, TArray<float>& MajorGridLineFrequencies) const;
 
-	int32 DrawPowerSpectrum(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, const FAudioSpectrumPlotScaleInfo& ScaleInfo) const;
-	FAudioPowerSpectrumData GetPowerSpectrum() const;
+	UE_API int32 DrawPowerSpectrum(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, const FAudioSpectrumPlotScaleInfo& ScaleInfo) const;
+	UE_API FAudioPowerSpectrumData GetPowerSpectrum() const;
 
-	int32 DrawCrosshairAndAxisLabels(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, const FAudioSpectrumPlotScaleInfo& ScaleInfo, TConstArrayView<FVector2f> LinePoints) const;
+	UE_API int32 DrawCrosshairAndAxisLabels(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, const FAudioSpectrumPlotScaleInfo& ScaleInfo, TConstArrayView<FVector2f> LinePoints) const;
 
 	// This is a function to reduce the given array of data points to a possibly shorter array of points that will form the line to be plotted.
 	// Where multiple data points map to the same frequency axis pixel bucket, the given 'cost function' will be used to select the best data point (the data point with the lowest 'cost').
-	static void GetSpectrumLinePoints(TArray<FVector2f>& OutLinePoints, TConstArrayView<FVector2f> DataPoints, const FAudioSpectrumPlotScaleInfo& ScaleInfo, TFunctionRef<float(const FVector2f& DataPoint)> CostFunction);
+	static UE_API void GetSpectrumLinePoints(TArray<FVector2f>& OutLinePoints, TConstArrayView<FVector2f> DataPoints, const FAudioSpectrumPlotScaleInfo& ScaleInfo, TFunctionRef<float(const FVector2f& DataPoint)> CostFunction);
 
-	FLinearColor GetBackgroundColor(const FWidgetStyle& InWidgetStyle) const;
-	FLinearColor GetGridColor(const FWidgetStyle& InWidgetStyle) const;
-	FLinearColor GetAxisLabelColor(const FWidgetStyle& InWidgetStyle) const;
-	FLinearColor GetCrosshairColor(const FWidgetStyle& InWidgetStyle) const;
-	FLinearColor GetSpectrumColor(const FWidgetStyle& InWidgetStyle) const;	
+	UE_API FLinearColor GetBackgroundColor(const FWidgetStyle& InWidgetStyle) const;
+	UE_API FLinearColor GetGridColor(const FWidgetStyle& InWidgetStyle) const;
+	UE_API FLinearColor GetAxisLabelColor(const FWidgetStyle& InWidgetStyle) const;
+	UE_API FLinearColor GetCrosshairColor(const FWidgetStyle& InWidgetStyle) const;
+	UE_API FLinearColor GetSpectrumColor(const FWidgetStyle& InWidgetStyle) const;	
 
-	TSharedRef<SWidget> BuildDefaultContextMenu();
-	void BuildTiltSpectrumSubMenu(FMenuBuilder& SubMenu);
-	void BuildFrequencyAxisScaleSubMenu(FMenuBuilder& SubMenu);
-	void BuildFrequencyAxisPixelBucketModeSubMenu(FMenuBuilder& SubMenu);
+	UE_API TSharedRef<SWidget> BuildDefaultContextMenu();
+	UE_API void BuildTiltSpectrumSubMenu(FMenuBuilder& SubMenu);
+	UE_API void BuildFrequencyAxisScaleSubMenu(FMenuBuilder& SubMenu);
+	UE_API void BuildFrequencyAxisPixelBucketModeSubMenu(FMenuBuilder& SubMenu);
 
-	static const float ClampMinSoundLevel;
+	static UE_API const float ClampMinSoundLevel;
 
-	static FName ContextMenuExtensionHook;
+	static UE_API FName ContextMenuExtensionHook;
 	TSharedPtr<FExtender> ContextMenuExtender;
 
 	const FAudioSpectrumPlotStyle* Style;
@@ -282,3 +284,5 @@ private:
 	FOnDisplayAxisLabelsButtonToggled OnDisplaySoundLevelAxisLabelsButtonToggled;
 	FGetAudioSpectrumData OnGetAudioSpectrumData;
 };
+
+#undef UE_API

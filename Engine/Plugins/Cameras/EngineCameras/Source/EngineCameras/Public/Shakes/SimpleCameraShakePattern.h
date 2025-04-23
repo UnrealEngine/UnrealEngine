@@ -5,11 +5,13 @@
 #include "Camera/CameraShakeBase.h"
 #include "SimpleCameraShakePattern.generated.h"
 
+#define UE_API ENGINECAMERAS_API
+
 /**
  * A base class for a simple camera shake.
  */
-UCLASS(Abstract)
-class ENGINECAMERAS_API USimpleCameraShakePattern : public UCameraShakePattern
+UCLASS(MinimalAPI, Abstract)
+class USimpleCameraShakePattern : public UCameraShakePattern
 {
 public:
 
@@ -34,11 +36,11 @@ public:
 protected:
 
 	// UCameraShakePattern interface
-	virtual void GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const override;
-	virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
-	virtual bool IsFinishedImpl() const override;
-	virtual void StopShakePatternImpl(const FCameraShakePatternStopParams& Params) override;
-	virtual void TeardownShakePatternImpl()  override;
+	UE_API virtual void GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const override;
+	UE_API virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
+	UE_API virtual bool IsFinishedImpl() const override;
+	UE_API virtual void StopShakePatternImpl(const FCameraShakePatternStopParams& Params) override;
+	UE_API virtual void TeardownShakePatternImpl()  override;
 
 protected:
 
@@ -46,3 +48,4 @@ protected:
 	FCameraShakeState State;
 };
 
+#undef UE_API

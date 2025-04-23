@@ -10,8 +10,8 @@
 
 
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeTexture2DArrayNode : public UInterchangeTextureNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeTexture2DArrayNode : public UInterchangeTextureNode
 {
 	GENERATED_BODY()
 

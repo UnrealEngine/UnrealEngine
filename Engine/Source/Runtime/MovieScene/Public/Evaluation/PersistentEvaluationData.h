@@ -128,7 +128,7 @@ public:
 	/**
 	 * Get the player
 	 */
-	MOVIESCENE_API IMovieScenePlayer& GetMovieScenePlayer() const { return Player; }
+	IMovieScenePlayer& GetMovieScenePlayer() const { return Player; }
 
 	/**
 	 * Find the current sequence's instance data as the templated type, provided its type matches

@@ -3,6 +3,8 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 
 namespace Metasound
 {
@@ -33,7 +35,7 @@ namespace Metasound
 	 *
 	 * Settings for building IGraphs into IOperators.
 	 */
-	struct METASOUNDGRAPHCORE_API FOperatorBuilderSettings
+	struct FOperatorBuilderSettings
 	{
 		/** Desired node pruning behavior. */
 		EOperatorBuilderNodePruning PruningMode = EOperatorBuilderNodePruning::None;
@@ -92,18 +94,20 @@ namespace Metasound
 		bool bProfileOperators = false;
 
 		/** Return the default settings for the current build environment. */
-		static const FOperatorBuilderSettings& GetDefaultSettings();
+		static UE_API const FOperatorBuilderSettings& GetDefaultSettings();
 
 		/** Return the default settings for a debug build environment. */
-		static const FOperatorBuilderSettings& GetDefaultDebugSettings();
+		static UE_API const FOperatorBuilderSettings& GetDefaultDebugSettings();
 
 		/** Return the default settings for a development build environment. */
-		static const FOperatorBuilderSettings& GetDefaultDevelopementSettings();
+		static UE_API const FOperatorBuilderSettings& GetDefaultDevelopementSettings();
 
 		/** Return the default settings for a test build environment. */
-		static const FOperatorBuilderSettings& GetDefaultTestSettings();
+		static UE_API const FOperatorBuilderSettings& GetDefaultTestSettings();
 
 		/** Return the default settings for a shipping build environment. */
-		static const FOperatorBuilderSettings& GetDefaultShippingSettings();
+		static UE_API const FOperatorBuilderSettings& GetDefaultShippingSettings();
 	};
 } // namespace Metasound
+
+#undef UE_API

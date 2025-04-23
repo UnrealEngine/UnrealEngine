@@ -3,8 +3,10 @@
 
 #include "Misc/Guid.h"
 
+#define UE_API CONTROLRIG_API
+
 // Custom serialization version for changes made in Dev-Anim stream
-struct CONTROLRIG_API FControlRigObjectVersion
+struct FControlRigObjectVersion
 {
 	enum Type
 	{
@@ -131,8 +133,10 @@ struct CONTROLRIG_API FControlRigObjectVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FControlRigObjectVersion() {}
 };
+
+#undef UE_API

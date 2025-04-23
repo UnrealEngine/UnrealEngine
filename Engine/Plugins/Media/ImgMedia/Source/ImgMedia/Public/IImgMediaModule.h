@@ -9,6 +9,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
+#define UE_API IMGMEDIA_API
+
 class FImgMediaGlobalCache;
 struct FImgMediaMipMapCameraInfo;
 class FImgMediaPlayer;
@@ -24,7 +26,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnImgMediaPlayerCreated, const TSharedPtr<F
 /**
  * Interface for the ImgMedia module.
  */
-class IMGMEDIA_API IImgMediaModule
+class IImgMediaModule
 	: public IModuleInterface
 {
 public:
@@ -72,16 +74,18 @@ public:
 	static FImgMediaGlobalCache* GetGlobalCache() { return GlobalCache.Get(); }
 
 	/** Name of attribute in the Exr file that marks it as our custom format. */
-	static FLazyName CustomFormatAttributeName;
+	static UE_API FLazyName CustomFormatAttributeName;
 	/** Name of attribute in the Exr file for the tile width for our custom format. */
-	static FLazyName CustomFormatTileWidthAttributeName;
+	static UE_API FLazyName CustomFormatTileWidthAttributeName;
 	/** Name of attribute in the Exr file for the tile height for our custom format. */
-	static FLazyName CustomFormatTileHeightAttributeName;
+	static UE_API FLazyName CustomFormatTileHeightAttributeName;
 	/** Name of attribute in the Exr file for the tile border size for our custom format. */
-	static FLazyName CustomFormatTileBorderAttributeName;
+	static UE_API FLazyName CustomFormatTileBorderAttributeName;
 
 protected:
 
 	/** Holds the global cache. */
-	static TSharedPtr<FImgMediaGlobalCache, ESPMode::ThreadSafe> GlobalCache;
+	static UE_API TSharedPtr<FImgMediaGlobalCache, ESPMode::ThreadSafe> GlobalCache;
 };
+
+#undef UE_API

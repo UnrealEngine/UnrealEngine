@@ -17,7 +17,7 @@ struct FMassExecutionContext;
 class UObject;
 
 USTRUCT()
-struct MASSENTITY_API FMassDebugLogFragment : public FMassFragment
+struct FMassDebugLogFragment : public FMassFragment
 {
 	GENERATED_BODY()
 

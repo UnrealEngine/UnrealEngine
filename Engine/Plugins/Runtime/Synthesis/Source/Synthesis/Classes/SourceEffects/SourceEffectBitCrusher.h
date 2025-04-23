@@ -7,12 +7,14 @@
 
 #include "SourceEffectBitCrusher.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 
 // Forward Declarations
 class USoundModulatorBase;
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectBitCrusherBaseSettings
+struct FSourceEffectBitCrusherBaseSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -26,7 +28,7 @@ struct SYNTHESIS_API FSourceEffectBitCrusherBaseSettings
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectBitCrusherSettings
+struct FSourceEffectBitCrusherSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -45,23 +47,23 @@ struct SYNTHESIS_API FSourceEffectBitCrusherSettings
 	}
 };
 
-class SYNTHESIS_API FSourceEffectBitCrusher : public FSoundEffectSource
+class FSourceEffectBitCrusher : public FSoundEffectSource
 {
 public:
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
-	void SetBitModulator(const USoundModulatorBase* Modulator);
-	void SetBitModulators(const TSet<USoundModulatorBase*>& InModulators);
+	UE_API void SetBitModulator(const USoundModulatorBase* Modulator);
+	UE_API void SetBitModulators(const TSet<USoundModulatorBase*>& InModulators);
 
-	void SetSampleRateModulator(const USoundModulatorBase* Modulator);
-	void SetSampleRateModulators(const TSet<USoundModulatorBase*>& InModulators);
+	UE_API void SetSampleRateModulator(const USoundModulatorBase* Modulator);
+	UE_API void SetSampleRateModulators(const TSet<USoundModulatorBase*>& InModulators);
 
 protected:
 	Audio::FBitCrusher BitCrusher;
@@ -72,43 +74,45 @@ protected:
 	Audio::FModulationDestination BitMod;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectBitCrusherPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectBitCrusherPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
 public:
 	EFFECT_PRESET_METHODS(SourceEffectBitCrusher)
 
-	virtual void OnInit() override;
+	UE_API virtual void OnInit() override;
 
 	virtual FColor GetPresetColor() const override { return FColor(196.0f, 185.0f, 121.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetBits(float Bits);
+	UE_API void SetBits(float Bits);
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetBitModulator(const USoundModulatorBase* Modulator);
+	UE_API void SetBitModulator(const USoundModulatorBase* Modulator);
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetBitModulators(const TSet<USoundModulatorBase*>& InModulators);
+	UE_API void SetBitModulators(const TSet<USoundModulatorBase*>& InModulators);
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetSampleRate(float SampleRate);
+	UE_API void SetSampleRate(float SampleRate);
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetSampleRateModulator(const USoundModulatorBase* Modulator);
+	UE_API void SetSampleRateModulator(const USoundModulatorBase* Modulator);
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetSampleRateModulators(const TSet<USoundModulatorBase*>& InModulators);
+	UE_API void SetSampleRateModulators(const TSet<USoundModulatorBase*>& InModulators);
 
 	// Sets just base (i.e. carrier) setting values without modifying modulation source references
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetSettings(const FSourceEffectBitCrusherBaseSettings& Settings);
+	UE_API void SetSettings(const FSourceEffectBitCrusherBaseSettings& Settings);
 
 	UFUNCTION(BlueprintCallable, Category = SourceEffectPreset)
-	void SetModulationSettings(const FSourceEffectBitCrusherSettings& ModulationSettings);
+	UE_API void SetModulationSettings(const FSourceEffectBitCrusherSettings& ModulationSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectBitCrusherSettings Settings;
 };
+
+#undef UE_API

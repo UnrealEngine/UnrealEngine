@@ -8,8 +8,8 @@
 /**
  * Default StateTree settings
  */
-UCLASS(config = StateTree, defaultconfig, DisplayName = "StateTree")
-class STATETREEMODULE_API UStateTreeSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = StateTree, defaultconfig, DisplayName = "StateTree")
+class UStateTreeSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 

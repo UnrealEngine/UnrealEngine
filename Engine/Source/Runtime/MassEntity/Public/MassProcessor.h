@@ -93,7 +93,7 @@ public:
 	 */
 	bool ShouldAllowMultipleInstances() const;
 
-	UE_API void DebugOutputDescription(FOutputDevice& Ar) const;
+	void DebugOutputDescription(FOutputDevice& Ar) const;
 	UE_API virtual void DebugOutputDescription(FOutputDevice& Ar, int32 Indent) const;
 	UE_API virtual FString GetProcessorName() const;
 	
@@ -327,7 +327,7 @@ public:
 	UE_API virtual void SetProcessingPhase(EMassProcessingPhase Phase) override;
 
 	UE_API void SetGroupName(FName NewName);
-	UE_API FName GetGroupName() const;
+	FName GetGroupName() const;
 
 	UE_API virtual void SetProcessors(TArrayView<UMassProcessor*> InProcessorInstances, const TSharedPtr<FMassEntityManager>& EntityManager = nullptr);
 
@@ -352,11 +352,11 @@ public:
 
 	UE_API virtual FGraphEventRef DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites = FGraphEventArray()) override;
 
-	UE_API bool IsEmpty() const;
+	bool IsEmpty() const;
 
 	UE_API virtual FString GetProcessorName() const override;
 
-	UE_API TConstArrayView<UMassProcessor*> GetChildProcessorsView() const;
+	TConstArrayView<UMassProcessor*> GetChildProcessorsView() const;
 
 protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;

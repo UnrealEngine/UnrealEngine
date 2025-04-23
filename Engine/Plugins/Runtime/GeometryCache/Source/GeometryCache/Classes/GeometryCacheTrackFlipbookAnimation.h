@@ -5,22 +5,24 @@
 
 #include "GeometryCacheTrackFlipbookAnimation.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 /** Derived GeometryCacheTrack class, used for Transform animation. */
-UCLASS(collapsecategories, hidecategories = Object, BlueprintType, config = Engine, deprecated)
-class GEOMETRYCACHE_API UDEPRECATED_GeometryCacheTrack_FlipbookAnimation : public UGeometryCacheTrack
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, BlueprintType, config = Engine, deprecated)
+class UDEPRECATED_GeometryCacheTrack_FlipbookAnimation : public UGeometryCacheTrack
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~UDEPRECATED_GeometryCacheTrack_FlipbookAnimation();
+	UE_API virtual ~UDEPRECATED_GeometryCacheTrack_FlipbookAnimation();
 
 	//~ Begin UObject Interface.
-	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
-	virtual void BeginDestroy() override;
+	UE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface.
 
 	//~ Begin UGeometryCacheTrack Interface.
-	virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData) override;
-	virtual const float GetMaxSampleTime() const override;
+	UE_API virtual const bool UpdateMeshData(const float Time, const bool bLooping, int32& InOutMeshSampleIndex, FGeometryCacheMeshData*& OutMeshData) override;
+	UE_API virtual const float GetMaxSampleTime() const override;
 	//~ End UGeometryCacheTrack Interface.
 
 	/**
@@ -31,7 +33,7 @@ class GEOMETRYCACHE_API UDEPRECATED_GeometryCacheTrack_FlipbookAnimation : publi
 	* @return void
 	*/
 	UFUNCTION()
-	void AddMeshSample(const FGeometryCacheMeshData& MeshData, const float SampleTime);
+	UE_API void AddMeshSample(const FGeometryCacheMeshData& MeshData, const float SampleTime);
 
 private:
 	/** Number of Mesh Sample within this track */
@@ -42,3 +44,5 @@ private:
 	TArray<FGeometryCacheMeshData> MeshSamples;
 	TArray<float> MeshSampleTimes;
 };
+
+#undef UE_API

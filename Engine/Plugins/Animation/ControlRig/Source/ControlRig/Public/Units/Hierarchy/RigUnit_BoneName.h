@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_BoneName.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * The Item node is used to share a specific item across the graph
  */
 USTRUCT(meta=(DisplayName="Item", Category="Hierarchy", NodeColor = "0.4627450108528137 1.0 0.3294120132923126", DocumentationPolicy = "Strict", Constant))
-struct CONTROLRIG_API FRigUnit_Item : public FRigUnit
+struct FRigUnit_Item : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -17,7 +19,7 @@ struct CONTROLRIG_API FRigUnit_Item : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The item
@@ -30,7 +32,7 @@ struct CONTROLRIG_API FRigUnit_Item : public FRigUnit
  * The Item Array node is used to share an array of items across the graph
  */
 USTRUCT(meta=(DisplayName="Item Array", Category="Hierarchy", NodeColor = "0.4627450108528137 1.0 0.3294120132923126", DocumentationPolicy = "Strict", Constant))
-struct CONTROLRIG_API FRigUnit_ItemArray : public FRigUnit
+struct FRigUnit_ItemArray : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -38,7 +40,7 @@ struct CONTROLRIG_API FRigUnit_ItemArray : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The items
@@ -51,7 +53,7 @@ struct CONTROLRIG_API FRigUnit_ItemArray : public FRigUnit
  * BoneName is used to represent a bone name in the graph
  */
 USTRUCT(meta=(DisplayName="Bone Name", Category="Hierarchy", DocumentationPolicy = "Strict", Constant, Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_BoneName : public FRigUnit
+struct FRigUnit_BoneName : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -59,7 +61,7 @@ struct CONTROLRIG_API FRigUnit_BoneName : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone
@@ -68,14 +70,14 @@ struct CONTROLRIG_API FRigUnit_BoneName : public FRigUnit
 	FName Bone;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * SpaceName is used to represent a Space name in the graph
  */
 USTRUCT(meta=(DisplayName="Space Name", Category="Hierarchy", DocumentationPolicy = "Strict", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_SpaceName : public FRigUnit
+struct FRigUnit_SpaceName : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -83,7 +85,7 @@ struct CONTROLRIG_API FRigUnit_SpaceName : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Space
@@ -92,14 +94,14 @@ struct CONTROLRIG_API FRigUnit_SpaceName : public FRigUnit
 	FName Space;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * ControlName is used to represent a Control name in the graph
  */
 USTRUCT(meta=(DisplayName="Control Name", Category="Hierarchy", DocumentationPolicy = "Strict", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_ControlName : public FRigUnit
+struct FRigUnit_ControlName : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -107,7 +109,7 @@ struct CONTROLRIG_API FRigUnit_ControlName : public FRigUnit
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control
@@ -116,5 +118,7 @@ struct CONTROLRIG_API FRigUnit_ControlName : public FRigUnit
 	FName Control;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

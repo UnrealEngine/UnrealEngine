@@ -9,20 +9,22 @@
 
 #include "ScreenshotFunctionalTest.generated.h"
 
+#define UE_API FUNCTIONALTESTING_API
+
 class FAutomationTestScreenshotEnvSetup;
 
 /**
  * No UI
  */
-UCLASS(Blueprintable)
-class FUNCTIONALTESTING_API AScreenshotFunctionalTest : public AScreenshotFunctionalTestBase
+UCLASS(MinimalAPI, Blueprintable)
+class AScreenshotFunctionalTest : public AScreenshotFunctionalTestBase
 {
 	GENERATED_BODY()
 
 public:
-	AScreenshotFunctionalTest(const FObjectInitializer& ObjectInitializer);
+	UE_API AScreenshotFunctionalTest(const FObjectInitializer& ObjectInitializer);
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	// Tests not relying on temporal effects can force a camera cut to flush stale data
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera", SimpleDisplay)
@@ -30,14 +32,14 @@ public:
 
 
 protected:
-	virtual bool RunTest(const TArray<FString>& Params = TArray<FString>()) override;
-	virtual void PrepareTest() override;
-	virtual bool IsReady_Implementation() override;
-	virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual bool RunTest(const TArray<FString>& Params = TArray<FString>()) override;
+	UE_API virtual void PrepareTest() override;
+	UE_API virtual bool IsReady_Implementation() override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
 
-	virtual void RequestScreenshot() override;
-	virtual void OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData) override;
-	virtual void OnScreenshotTakenAndCompared() override;
+	UE_API virtual void RequestScreenshot() override;
+	UE_API virtual void OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData) override;
+	UE_API virtual void OnScreenshotTakenAndCompared() override;
 	
 
 private:
@@ -70,3 +72,5 @@ private:
 	float VariantTime;
 	bool bVariantQueued;
 };
+
+#undef UE_API

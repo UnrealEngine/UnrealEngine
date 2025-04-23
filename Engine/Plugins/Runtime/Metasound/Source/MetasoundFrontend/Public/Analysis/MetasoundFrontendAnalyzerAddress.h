@@ -9,6 +9,8 @@
 #include "Misc/Guid.h"
 #include "UObject/NameTypes.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 #define METASOUND_ANALYZER_PATH_SEPARATOR TEXT("/")
 
@@ -18,26 +20,26 @@ namespace Metasound
 	{
 		// String serializable (as key) channel of analyzer or its internal members
 		// that can be written to or read from using the Transmission System.
-		class METASOUNDFRONTEND_API FAnalyzerAddress : public FTransmissionAddress
+		class FAnalyzerAddress : public FTransmissionAddress
 		{
 		public:
-			FAnalyzerAddress(const FString& InAddressString);
+			UE_API FAnalyzerAddress(const FString& InAddressString);
 			FAnalyzerAddress() = default;
 
 			virtual ~FAnalyzerAddress() = default;
 
-			virtual FName GetAddressType() const override;
+			UE_API virtual FName GetAddressType() const override;
 
-			virtual FName GetDataType() const override;
+			UE_API virtual FName GetDataType() const override;
 
-			virtual TUniquePtr<FTransmissionAddress> Clone() const override;
+			UE_API virtual TUniquePtr<FTransmissionAddress> Clone() const override;
 
 			// Converts AnalyzerAddress to String representation using the PathSeparator
-			virtual FString ToString() const override;
+			UE_API virtual FString ToString() const override;
 
-			virtual uint32 GetHash() const override;
+			UE_API virtual uint32 GetHash() const override;
 
-			virtual bool IsEqual(const FTransmissionAddress& InOther) const override;
+			UE_API virtual bool IsEqual(const FTransmissionAddress& InOther) const override;
 
 			// Active Instance ID to monitor
 			uint64 InstanceID = TNumericLimits<uint64>::Max();
@@ -74,3 +76,5 @@ namespace Metasound
 
 	DECLARE_METASOUND_DATA_REFERENCE_TYPES(Frontend::FAnalyzerAddress, METASOUNDFRONTEND_API, FAnalyzerAddressTypeInfo, FAnalyzerAddressReadRef, FAnalyzerAddressWriteRef)
 } // namespace Metasound
+
+#undef UE_API

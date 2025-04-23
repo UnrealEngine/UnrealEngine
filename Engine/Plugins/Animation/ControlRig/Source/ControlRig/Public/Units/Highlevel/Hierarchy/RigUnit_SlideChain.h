@@ -6,8 +6,10 @@
 #include "Math/ControlRigMathLibrary.h"
 #include "RigUnit_SlideChain.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SlideChain_WorkData
+struct FRigUnit_SlideChain_WorkData
 {
 	GENERATED_BODY()
 
@@ -36,7 +38,7 @@ struct CONTROLRIG_API FRigUnit_SlideChain_WorkData
  * Slides an existing chain along itself with control over extrapolation.
  */
 USTRUCT(meta=(DisplayName="Slide Chain", Category="Hierarchy", Keywords="Fit,Refit", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_SlideChain: public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_SlideChain: public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -48,7 +50,7 @@ struct CONTROLRIG_API FRigUnit_SlideChain: public FRigUnit_HighlevelBaseMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the first bone to slide
@@ -80,14 +82,14 @@ struct CONTROLRIG_API FRigUnit_SlideChain: public FRigUnit_HighlevelBaseMutable
 	FRigUnit_SlideChain_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Slides an existing chain along itself with control over extrapolation.
  */
 USTRUCT(meta=(DisplayName="Slide Chain", Category="Hierarchy", Keywords="Fit,Refit", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_SlideChainPerItem: public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_SlideChainPerItem: public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -98,7 +100,7 @@ struct CONTROLRIG_API FRigUnit_SlideChainPerItem: public FRigUnit_HighlevelBaseM
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The items to slide
@@ -124,14 +126,14 @@ struct CONTROLRIG_API FRigUnit_SlideChainPerItem: public FRigUnit_HighlevelBaseM
 	FRigUnit_SlideChain_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Slides an existing chain along itself with control over extrapolation.
  */
 USTRUCT(meta=(DisplayName="Slide Chain", Category="Hierarchy", Keywords="Fit,Refit"))
-struct CONTROLRIG_API FRigUnit_SlideChainItemArray: public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_SlideChainItemArray: public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -142,7 +144,7 @@ struct CONTROLRIG_API FRigUnit_SlideChainItemArray: public FRigUnit_HighlevelBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The items to slide
@@ -167,3 +169,5 @@ struct CONTROLRIG_API FRigUnit_SlideChainItemArray: public FRigUnit_HighlevelBas
 	UPROPERTY(transient)
 	FRigUnit_SlideChain_WorkData WorkData;
 };
+
+#undef UE_API

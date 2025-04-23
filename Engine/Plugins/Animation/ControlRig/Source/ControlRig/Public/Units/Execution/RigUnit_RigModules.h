@@ -6,14 +6,16 @@
 #include "ControlRigDefines.h" 
 #include "RigUnit_RigModules.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules"))
-struct CONTROLRIG_API FRigUnit_RigModulesBase : public FRigUnit
+struct FRigUnit_RigModulesBase : public FRigUnit
 {
 	GENERATED_BODY()
 };
 
 USTRUCT(meta = (Abstract, NodeColor="0.262745, 0.8, 0, 0.229412", Category = "Modules"))
-struct CONTROLRIG_API FRigUnit_RigModulesBaseMutable : public FRigUnitMutable
+struct FRigUnit_RigModulesBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
@@ -22,7 +24,7 @@ struct CONTROLRIG_API FRigUnit_RigModulesBaseMutable : public FRigUnitMutable
 * Returns the resolved item of the connector.
 */
 USTRUCT(meta=(DisplayName="Get Connection", Keywords="Connector,GetResolved,Target,Resolve", Varying))
-struct CONTROLRIG_API FRigUnit_ResolveConnector : public FRigUnit_RigModulesBase
+struct FRigUnit_ResolveConnector : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -34,7 +36,7 @@ struct CONTROLRIG_API FRigUnit_ResolveConnector : public FRigUnit_RigModulesBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The key of the connector to resolve
@@ -66,7 +68,7 @@ struct CONTROLRIG_API FRigUnit_ResolveConnector : public FRigUnit_RigModulesBase
 * Returns the resolved item of the connector.
 */
 USTRUCT(meta=(DisplayName="Get Array Connection", Keywords="Connector,GetResolved,Target,Resolve", Varying))
-struct CONTROLRIG_API FRigUnit_ResolveArrayConnector : public FRigUnit_RigModulesBase
+struct FRigUnit_ResolveArrayConnector : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -78,7 +80,7 @@ struct CONTROLRIG_API FRigUnit_ResolveArrayConnector : public FRigUnit_RigModule
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The key of the connector to resolve
@@ -110,7 +112,7 @@ struct CONTROLRIG_API FRigUnit_ResolveArrayConnector : public FRigUnit_RigModule
  * Returns the currently used namespace of the module.
  */
 USTRUCT(meta=(DisplayName="Get NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
-struct CONTROLRIG_API FRigUnit_GetCurrentNameSpace : public FRigUnit_RigModulesBase
+struct FRigUnit_GetCurrentNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -120,10 +122,10 @@ struct CONTROLRIG_API FRigUnit_GetCurrentNameSpace : public FRigUnit_RigModulesB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	/*
 	 * The current namespace of the rig module
@@ -136,7 +138,7 @@ struct CONTROLRIG_API FRigUnit_GetCurrentNameSpace : public FRigUnit_RigModulesB
  * Returns the short name of the given item (without the namespace)
  */
 USTRUCT(meta=(DisplayName="Get Short Name", Keywords="NameSpace", Varying, Deprecated=5.6))
-struct CONTROLRIG_API FRigUnit_GetItemShortName : public FRigUnit_RigModulesBase
+struct FRigUnit_GetItemShortName : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -147,10 +149,10 @@ struct CONTROLRIG_API FRigUnit_GetItemShortName : public FRigUnit_RigModulesBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	/*
 	 * The key of the item to return the short name for
@@ -169,7 +171,7 @@ struct CONTROLRIG_API FRigUnit_GetItemShortName : public FRigUnit_RigModulesBase
  * Returns the namespace of a given item. This may be an empty string if the item doesn't have a namespace.
  */
 USTRUCT(meta=(DisplayName="Get Item NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
-struct CONTROLRIG_API FRigUnit_GetItemNameSpace : public FRigUnit_RigModulesBase
+struct FRigUnit_GetItemNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -181,10 +183,10 @@ struct CONTROLRIG_API FRigUnit_GetItemNameSpace : public FRigUnit_RigModulesBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	/*
 	 * The key of the item to return the namespace for
@@ -210,7 +212,7 @@ struct CONTROLRIG_API FRigUnit_GetItemNameSpace : public FRigUnit_RigModulesBase
  * which means that the item's namespace is the module namespace.
  */
 USTRUCT(meta=(DisplayName="Is In Current NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
-struct CONTROLRIG_API FRigUnit_IsItemInCurrentNameSpace : public FRigUnit_RigModulesBase
+struct FRigUnit_IsItemInCurrentNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -221,10 +223,10 @@ struct CONTROLRIG_API FRigUnit_IsItemInCurrentNameSpace : public FRigUnit_RigMod
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	/*
 	 * The key of the item to return the namespace for
@@ -243,7 +245,7 @@ struct CONTROLRIG_API FRigUnit_IsItemInCurrentNameSpace : public FRigUnit_RigMod
  * Returns all items (based on a filter) in the current namespace. 
  */
 USTRUCT(meta=(DisplayName="Get Items In NameSpace", Keywords="NameSpace", Varying, Deprecated=5.6))
-struct CONTROLRIG_API FRigUnit_GetItemsInNameSpace : public FRigUnit_RigModulesBase
+struct FRigUnit_GetItemsInNameSpace : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -254,10 +256,10 @@ struct CONTROLRIG_API FRigUnit_GetItemsInNameSpace : public FRigUnit_RigModulesB
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
@@ -273,7 +275,7 @@ struct CONTROLRIG_API FRigUnit_GetItemsInNameSpace : public FRigUnit_RigModulesB
  * Returns the name of the current module instance.
  */
 USTRUCT(meta=(DisplayName="Get Module Name", Keywords="NameSpace", Varying))
-struct CONTROLRIG_API FRigUnit_GetModuleName : public FRigUnit_RigModulesBase
+struct FRigUnit_GetModuleName : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -283,7 +285,7 @@ struct CONTROLRIG_API FRigUnit_GetModuleName : public FRigUnit_RigModulesBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The name of the module
@@ -296,7 +298,7 @@ struct CONTROLRIG_API FRigUnit_GetModuleName : public FRigUnit_RigModulesBase
  * Returns the namespace of a given item. This may be an empty string if the item doesn't have a namespace.
  */
 USTRUCT(meta=(DisplayName="Get Item Module", Keywords="NameSpace", Varying))
-struct CONTROLRIG_API FRigUnit_GetItemModuleName : public FRigUnit_RigModulesBase
+struct FRigUnit_GetItemModuleName : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -308,7 +310,7 @@ struct CONTROLRIG_API FRigUnit_GetItemModuleName : public FRigUnit_RigModulesBas
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The key of the item to return the module for
@@ -333,7 +335,7 @@ struct CONTROLRIG_API FRigUnit_GetItemModuleName : public FRigUnit_RigModulesBas
  * Returns true if the given item has been created by this module. 
  */
 USTRUCT(meta=(DisplayName="Is In Current Module", Keywords="NameSpace", Varying))
-struct CONTROLRIG_API FRigUnit_IsItemInCurrentModule : public FRigUnit_RigModulesBase
+struct FRigUnit_IsItemInCurrentModule : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -344,7 +346,7 @@ struct CONTROLRIG_API FRigUnit_IsItemInCurrentModule : public FRigUnit_RigModule
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/*
 	 * The key of the item to check the module for
@@ -363,7 +365,7 @@ struct CONTROLRIG_API FRigUnit_IsItemInCurrentModule : public FRigUnit_RigModule
  * Returns all items (based on a filter) in the current module. 
  */
 USTRUCT(meta=(DisplayName="Get Items In Module", Keywords="NameSpace", Varying))
-struct CONTROLRIG_API FRigUnit_GetItemsInModule : public FRigUnit_RigModulesBase
+struct FRigUnit_GetItemsInModule : public FRigUnit_RigModulesBase
 {
 	GENERATED_BODY()
 
@@ -374,7 +376,7 @@ struct CONTROLRIG_API FRigUnit_GetItemsInModule : public FRigUnit_RigModulesBase
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	ERigElementType TypeToSearch;
@@ -385,3 +387,5 @@ struct CONTROLRIG_API FRigUnit_GetItemsInModule : public FRigUnit_RigModulesBase
 	UPROPERTY(meta = (Output))
 	TArray<FRigElementKey> Items;
 };
+
+#undef UE_API

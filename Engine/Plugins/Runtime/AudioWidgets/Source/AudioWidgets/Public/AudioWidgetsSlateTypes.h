@@ -7,24 +7,26 @@
 
 #include "AudioWidgetsSlateTypes.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 /**
  * Represents the appearance of an Audio Text Box 
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioTextBoxStyle : public FSlateWidgetStyle
+struct FAudioTextBoxStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FAudioTextBoxStyle();
+	UE_API FAudioTextBoxStyle();
 
 	virtual ~FAudioTextBoxStyle() {}
 
-	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
+	UE_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FAudioTextBoxStyle& GetDefault();
+	static UE_API const FAudioTextBoxStyle& GetDefault();
 
 	/** Image for the label border */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -50,20 +52,20 @@ struct AUDIOWIDGETS_API FAudioTextBoxStyle : public FSlateWidgetStyle
  * Represents the appearance of an Audio Slider
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioSliderStyle : public FSlateWidgetStyle
+struct FAudioSliderStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FAudioSliderStyle();
+	UE_API FAudioSliderStyle();
 
 	virtual ~FAudioSliderStyle() {}
 
-	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
+	UE_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FAudioSliderStyle& GetDefault();
+	static UE_API const FAudioSliderStyle& GetDefault();
 
 	/** The style to use for the underlying SSlider. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -125,20 +127,20 @@ struct AUDIOWIDGETS_API FAudioSliderStyle : public FSlateWidgetStyle
  * Represents the appearance of an Audio Radial Slider
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FAudioRadialSliderStyle : public FSlateWidgetStyle
+struct FAudioRadialSliderStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FAudioRadialSliderStyle();
+	UE_API FAudioRadialSliderStyle();
 
 	virtual ~FAudioRadialSliderStyle() {}
 
 	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override {}
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FAudioRadialSliderStyle& GetDefault();
+	static UE_API const FAudioRadialSliderStyle& GetDefault();
 	
 	/** The style to use for the audio text box widget. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
@@ -175,17 +177,17 @@ struct AUDIOWIDGETS_API FAudioRadialSliderStyle : public FSlateWidgetStyle
  * Represents the appearance of a Sampled Sequence Viewer
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FSampledSequenceViewerStyle : public FSlateWidgetStyle
+struct FSampledSequenceViewerStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FSampledSequenceViewerStyle();
+	UE_API FSampledSequenceViewerStyle();
 
-	static const FSampledSequenceViewerStyle& GetDefault();
+	static UE_API const FSampledSequenceViewerStyle& GetDefault();
 	virtual const FName GetTypeName() const override { return TypeName; };
-	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
+	UE_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateColor SequenceColor;
@@ -236,16 +238,16 @@ struct AUDIOWIDGETS_API FSampledSequenceViewerStyle : public FSlateWidgetStyle
  * Represents the appearance of a Waveform Viewer Overlay style
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FPlayheadOverlayStyle : public FSlateWidgetStyle
+struct FPlayheadOverlayStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FPlayheadOverlayStyle();
+	UE_API FPlayheadOverlayStyle();
 
-	static const FPlayheadOverlayStyle& GetDefault();
+	static UE_API const FPlayheadOverlayStyle& GetDefault();
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateColor PlayheadColor;
@@ -268,17 +270,17 @@ struct AUDIOWIDGETS_API FPlayheadOverlayStyle : public FSlateWidgetStyle
  * Represents the appearance of a Sampled Sequence Time Ruler
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FFixedSampleSequenceRulerStyle : public FSlateWidgetStyle
+struct FFixedSampleSequenceRulerStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FFixedSampleSequenceRulerStyle();
+	UE_API FFixedSampleSequenceRulerStyle();
 
-	static const FFixedSampleSequenceRulerStyle& GetDefault();
+	static UE_API const FFixedSampleSequenceRulerStyle& GetDefault();
 	virtual const FName GetTypeName() const override { return TypeName; };
-	virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
+	UE_API virtual void GetResources(TArray< const FSlateBrush* >& OutBrushes) const override;
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	float HandleWidth;
@@ -330,16 +332,16 @@ struct AUDIOWIDGETS_API FFixedSampleSequenceRulerStyle : public FSlateWidgetStyl
  * Represents the appearance of a Sampled Sequence Value Grid Overlay
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FSampledSequenceValueGridOverlayStyle : public FSlateWidgetStyle
+struct FSampledSequenceValueGridOverlayStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 
-	FSampledSequenceValueGridOverlayStyle();
+	UE_API FSampledSequenceValueGridOverlayStyle();
 
-	static const FSampledSequenceValueGridOverlayStyle& GetDefault();
+	static UE_API const FSampledSequenceValueGridOverlayStyle& GetDefault();
 	virtual const FName GetTypeName() const override { return TypeName; };
 
-	static const FName TypeName;
+	static UE_API const FName TypeName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FSlateColor GridColor;
@@ -367,3 +369,5 @@ struct AUDIOWIDGETS_API FSampledSequenceValueGridOverlayStyle : public FSlateWid
 	FSampledSequenceValueGridOverlayStyle& SetDesiredHeight(const float InDesiredHeight) { DesiredHeight = InDesiredHeight; return *this; }
 
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "MassArchetypeTypes.h"
 #include "Containers/StaticArray.h"
 
+#define UE_API MASSENTITY_API
+
 
 class UMassProcessor;
 namespace UE::Mass
@@ -62,13 +64,13 @@ struct TMassExecutionAccess<FMassConstSharedFragmentBitSet>
 	}
 };
 
-struct MASSENTITY_API FMassExecutionRequirements
+struct FMassExecutionRequirements
 {
-	void Append(const FMassExecutionRequirements& Other);
-	void CountResourcesUsed();
-	int32 GetTotalBitsUsedCount();
-	bool IsEmpty() const;
-	FMassArchetypeCompositionDescriptor AsCompositionDescriptor() const;
+	UE_API void Append(const FMassExecutionRequirements& Other);
+	UE_API void CountResourcesUsed();
+	UE_API int32 GetTotalBitsUsedCount();
+	UE_API bool IsEmpty() const;
+	UE_API FMassArchetypeCompositionDescriptor AsCompositionDescriptor() const;
 
 	TMassExecutionAccess<FMassFragmentBitSet> Fragments;
 	TMassExecutionAccess<FMassChunkFragmentBitSet> ChunkFragments;
@@ -237,3 +239,5 @@ protected:
 	/** Stores the subsystems we know of that handle multithreaded access well - we filter those out, we don't need to consider them. */
 	FMassExternalSubsystemBitSet MultiThreadedSystemsBitSet;
 };
+
+#undef UE_API

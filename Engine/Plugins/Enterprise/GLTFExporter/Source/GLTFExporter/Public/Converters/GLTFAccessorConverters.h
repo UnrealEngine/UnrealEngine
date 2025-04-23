@@ -8,6 +8,8 @@
 #include "Converters/GLTFMeshSection.h"
 #include "Converters/GLTFMeshAttributesArray.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class FPositionVertexBuffer;
 class FColorVertexBuffer;
 class FStaticMeshVertexBuffer;
@@ -32,7 +34,7 @@ typedef TGLTFConverter<FGLTFJsonAccessor*, FGLTFJointInfluenceArray> IGLTFBoneIn
 typedef TGLTFConverter<FGLTFJsonAccessor*, FGLTFJointWeightArray> IGLTFBoneWeightBufferConverterRaw;
 
 
-class GLTFEXPORTER_API FGLTFPositionBufferConverter : public FGLTFBuilderContext, public IGLTFPositionBufferConverter
+class FGLTFPositionBufferConverter : public FGLTFBuilderContext, public IGLTFPositionBufferConverter
 {
 public:
 
@@ -40,10 +42,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FPositionVertexBuffer* VertexBuffer) override;
 };
 
-class GLTFEXPORTER_API FGLTFColorBufferConverter : public FGLTFBuilderContext, public IGLTFColorBufferConverter
+class FGLTFColorBufferConverter : public FGLTFBuilderContext, public IGLTFColorBufferConverter
 {
 public:
 
@@ -51,10 +53,10 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FColorVertexBuffer* VertexBuffer) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FColorVertexBuffer* VertexBuffer) override;
 };
 
-class GLTFEXPORTER_API FGLTFNormalBufferConverter : public FGLTFBuilderContext, public IGLTFNormalBufferConverter
+class FGLTFNormalBufferConverter : public FGLTFBuilderContext, public IGLTFNormalBufferConverter
 {
 public:
 
@@ -62,7 +64,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer) override;
 
 private:
 
@@ -70,7 +72,7 @@ private:
 	FGLTFJsonBufferView* ConvertBufferView(const FGLTFMeshSection* MeshSection, const void* TangentData);
 };
 
-class GLTFEXPORTER_API FGLTFTangentBufferConverter : public FGLTFBuilderContext, public IGLTFTangentBufferConverter
+class FGLTFTangentBufferConverter : public FGLTFBuilderContext, public IGLTFTangentBufferConverter
 {
 public:
 
@@ -78,7 +80,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer) override;
 
 private:
 
@@ -86,7 +88,7 @@ private:
 	FGLTFJsonBufferView* ConvertBufferView(const FGLTFMeshSection* MeshSection, const void* TangentData);
 };
 
-class GLTFEXPORTER_API FGLTFUVBufferConverter : public FGLTFBuilderContext, public IGLTFUVBufferConverter
+class FGLTFUVBufferConverter : public FGLTFBuilderContext, public IGLTFUVBufferConverter
 {
 public:
 
@@ -94,7 +96,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, uint32 UVIndex) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, uint32 UVIndex) override;
 
 private:
 
@@ -102,7 +104,7 @@ private:
 	FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FStaticMeshVertexBuffer* VertexBuffer, uint32 UVIndex, const uint8* SourceData) const;
 };
 
-class GLTFEXPORTER_API FGLTFBoneIndexBufferConverter : public FGLTFBuilderContext, public IGLTFBoneIndexBufferConverter
+class FGLTFBoneIndexBufferConverter : public FGLTFBuilderContext, public IGLTFBoneIndexBufferConverter
 {
 public:
 
@@ -110,7 +112,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset) override;
 
 private:
 
@@ -124,7 +126,7 @@ private:
 	FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset, const uint8* SourceData, CallbackType GetVertexInfluenceOffsetCount) const;
 };
 
-class GLTFEXPORTER_API FGLTFBoneWeightBufferConverter : public FGLTFBuilderContext, public IGLTFBoneWeightBufferConverter
+class FGLTFBoneWeightBufferConverter : public FGLTFBuilderContext, public IGLTFBoneWeightBufferConverter
 {
 public:
 
@@ -132,7 +134,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset) override;
 
 private:
 
@@ -143,7 +145,7 @@ private:
 	FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection, const FSkinWeightVertexBuffer* VertexBuffer, uint32 InfluenceOffset, const uint8* SourceData, CallbackType GetVertexInfluenceOffsetCount) const;
 };
 
-class GLTFEXPORTER_API FGLTFIndexBufferConverter : public FGLTFBuilderContext, public IGLTFIndexBufferConverter
+class FGLTFIndexBufferConverter : public FGLTFBuilderContext, public IGLTFIndexBufferConverter
 {
 public:
 
@@ -151,79 +153,81 @@ public:
 
 protected:
 
-	virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(const FGLTFMeshSection* MeshSection) override;
 };
 
 
-class GLTFEXPORTER_API FGLTFPositionBufferConverterRaw : public FGLTFBuilderContext, public IGLTFPositionBufferConverterRaw
+class FGLTFPositionBufferConverterRaw : public FGLTFBuilderContext, public IGLTFPositionBufferConverterRaw
 {
 public:
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFPositionArray VertexBuffer) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFPositionArray VertexBuffer) override;
 };
 
-class GLTFEXPORTER_API FGLTFIndexBufferConverterRaw : public FGLTFBuilderContext, public IGLTFIndexBufferConverterRaw
+class FGLTFIndexBufferConverterRaw : public FGLTFBuilderContext, public IGLTFIndexBufferConverterRaw
 {
 public:
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFIndexArray IndexBuffer, FString MeshName) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFIndexArray IndexBuffer, FString MeshName) override;
 };
 
-class GLTFEXPORTER_API FGLTFNormalBufferConverterRaw : public FGLTFBuilderContext, public IGLTFNormalBufferConverterRaw
+class FGLTFNormalBufferConverterRaw : public FGLTFBuilderContext, public IGLTFNormalBufferConverterRaw
 {
 public:
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFNormalArray NormalsSource) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFNormalArray NormalsSource) override;
 };
 
-class GLTFEXPORTER_API FGLTFUVBufferConverterRaw : public FGLTFBuilderContext, public IGLTFUVBufferConverterRaw
+class FGLTFUVBufferConverterRaw : public FGLTFBuilderContext, public IGLTFUVBufferConverterRaw
 {
 public:
 
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFUVArray UVSource) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFUVArray UVSource) override;
 };
 
-class GLTFEXPORTER_API FGLTFColorBufferConverterRaw : public FGLTFBuilderContext, public IGLTFColorBufferConverterRaw
+class FGLTFColorBufferConverterRaw : public FGLTFBuilderContext, public IGLTFColorBufferConverterRaw
 {
 public:
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFColorArray VertexColorBuffer) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFColorArray VertexColorBuffer) override;
 };
 
-class GLTFEXPORTER_API FGLTFTangentBufferConverterRaw : public FGLTFBuilderContext, public IGLTFTangentBufferConverterRaw
+class FGLTFTangentBufferConverterRaw : public FGLTFBuilderContext, public IGLTFTangentBufferConverterRaw
 {
 public:
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFTangentArray TangentSource) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFTangentArray TangentSource) override;
 };
 
-class GLTFEXPORTER_API FGLTFBoneIndexBufferConverterRaw : public FGLTFBuilderContext, public IGLTFBoneIndexBufferConverterRaw
+class FGLTFBoneIndexBufferConverterRaw : public FGLTFBuilderContext, public IGLTFBoneIndexBufferConverterRaw
 {
 public:
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFJointInfluenceArray Joints) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFJointInfluenceArray Joints) override;
 };
 
-class GLTFEXPORTER_API FGLTFBoneWeightBufferConverterRaw : public FGLTFBuilderContext, public IGLTFBoneWeightBufferConverterRaw
+class FGLTFBoneWeightBufferConverterRaw : public FGLTFBuilderContext, public IGLTFBoneWeightBufferConverterRaw
 {
 public:
 	using FGLTFBuilderContext::FGLTFBuilderContext;
 
 protected:
-	virtual FGLTFJsonAccessor* Convert(FGLTFJointWeightArray Weights) override;
+	UE_API virtual FGLTFJsonAccessor* Convert(FGLTFJointWeightArray Weights) override;
 };
+
+#undef UE_API

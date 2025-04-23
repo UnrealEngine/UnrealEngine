@@ -173,7 +173,7 @@ struct FMovieSceneLabelParams
 
 /* Metadata tied to a track row. */
 USTRUCT()
-struct MOVIESCENE_API FMovieSceneTrackRowMetadata
+struct FMovieSceneTrackRowMetadata
 {
 	GENERATED_BODY()
 	

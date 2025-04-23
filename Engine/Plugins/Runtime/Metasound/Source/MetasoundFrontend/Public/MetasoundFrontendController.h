@@ -17,6 +17,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 
 /* Metasound Controllers and Handles provide a object oriented interface for  manipulating Metasound Documents. 
  *
@@ -145,7 +147,7 @@ namespace Metasound
 		 * each other without exposing that interface publicly or requiring friendship 
 		 * between various controller implementation classes. 
 		 */
-		class METASOUNDFRONTEND_API IDocumentAccessor
+		class IDocumentAccessor
 		{
 			protected:
 				/** Share access to FMetasoundFrontendDocument objects. 
@@ -173,17 +175,17 @@ namespace Metasound
 				virtual FConstDocumentAccess ShareAccess() const = 0;
 
 				/** Returns the shared access from an IDocumentAccessor. */
-				static FDocumentAccess GetSharedAccess(IDocumentAccessor& InDocumentAccessor);
+				static UE_API FDocumentAccess GetSharedAccess(IDocumentAccessor& InDocumentAccessor);
 
 				/** Returns the shared access from an IDocumentAccessor. */
-				static FConstDocumentAccess GetSharedAccess(const IDocumentAccessor& InDocumentAccessor);
+				static UE_API FConstDocumentAccess GetSharedAccess(const IDocumentAccessor& InDocumentAccessor);
 		};
 		
 		/* An IOutputController provides methods for querying and manipulating a metasound output vertex. */
-		class METASOUNDFRONTEND_API IOutputController : public TSharedFromThis<IOutputController>, public IDocumentAccessor
+		class IOutputController : public TSharedFromThis<IOutputController>, public IDocumentAccessor
 		{
 		public:
-			static FOutputHandle GetInvalidHandle();
+			static UE_API FOutputHandle GetInvalidHandle();
 
 			IOutputController() = default;
 			virtual ~IOutputController() = default;
@@ -262,10 +264,10 @@ namespace Metasound
 
 		};
 
-		class METASOUNDFRONTEND_API IVariableController : public TSharedFromThis<IVariableController>, public IDocumentAccessor
+		class IVariableController : public TSharedFromThis<IVariableController>, public IDocumentAccessor
 		{
 		public:
-			static FVariableHandle GetInvalidHandle();
+			static UE_API FVariableHandle GetInvalidHandle();
 
 			IVariableController() = default;
 			virtual ~IVariableController() = default;
@@ -331,10 +333,10 @@ namespace Metasound
 		};
 
 		/* An IInputController provides methods for querying and manipulating a metasound input vertex. */
-		class METASOUNDFRONTEND_API IInputController : public TSharedFromThis<IInputController>, public IDocumentAccessor
+		class IInputController : public TSharedFromThis<IInputController>, public IDocumentAccessor
 		{
 		public:
-			static FInputHandle GetInvalidHandle();
+			static UE_API FInputHandle GetInvalidHandle();
 
 			IInputController() = default;
 			virtual ~IInputController() = default;
@@ -434,11 +436,11 @@ namespace Metasound
 		};
 
 		/* An INodeController provides methods for querying and manipulating a Metasound node. */
-		class METASOUNDFRONTEND_API INodeController : public TSharedFromThis<INodeController>, public IDocumentAccessor
+		class INodeController : public TSharedFromThis<INodeController>, public IDocumentAccessor
 		{
 
 		public:
-			static FNodeHandle GetInvalidHandle();
+			static UE_API FNodeHandle GetInvalidHandle();
 
 			using FVertexNameAndType = TTuple<FVertexName, FName>;
 
@@ -626,10 +628,10 @@ namespace Metasound
 		};
 
 		/* An IGraphController provides methods for querying and manipulating a Metasound graph. */
-		class METASOUNDFRONTEND_API IGraphController : public TSharedFromThis<IGraphController>, public IDocumentAccessor
+		class IGraphController : public TSharedFromThis<IGraphController>, public IDocumentAccessor
 		{
 			public:
-			static FGraphHandle GetInvalidHandle();
+			static UE_API FGraphHandle GetInvalidHandle();
 
 			IGraphController() = default;
 			virtual ~IGraphController() = default;
@@ -1024,18 +1026,18 @@ namespace Metasound
 		};
 
 		/* An IDocumentController provides methods for querying and manipulating a Metasound document. */
-		class METASOUNDFRONTEND_API IDocumentController : public TSharedFromThis<IDocumentController>, public IDocumentAccessor
+		class IDocumentController : public TSharedFromThis<IDocumentController>, public IDocumentAccessor
 		{
 		public:
-			static FDocumentHandle GetInvalidHandle();
+			static UE_API FDocumentHandle GetInvalidHandle();
 
 			/** Create a document from FMetasoundFrontendDocument description pointer. */
-			static FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument);
-			static FDocumentHandle CreateDocumentHandle(FMetasoundFrontendDocument& InDocument);
+			static UE_API FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument);
+			static UE_API FDocumentHandle CreateDocumentHandle(FMetasoundFrontendDocument& InDocument);
 
 			/** Create a document from FMetasoundFrontendDocument description pointer. */
-			static FConstDocumentHandle CreateDocumentHandle(FConstDocumentAccessPtr InDocument);
-			static FConstDocumentHandle CreateDocumentHandle(const FMetasoundFrontendDocument& InDocument);
+			static UE_API FConstDocumentHandle CreateDocumentHandle(FConstDocumentAccessPtr InDocument);
+			static UE_API FConstDocumentHandle CreateDocumentHandle(const FMetasoundFrontendDocument& InDocument);
 
 			IDocumentController() = default;
 			virtual ~IDocumentController() = default;
@@ -1163,3 +1165,5 @@ namespace Metasound
 		METASOUNDFRONTEND_API void IterateReroutedInputs(FConstInputHandle InHandleToCheck, TFunctionRef<void(FConstInputHandle)> Func);
 	} // namespace Frontend
 } // namespace Metasound
+
+#undef UE_API

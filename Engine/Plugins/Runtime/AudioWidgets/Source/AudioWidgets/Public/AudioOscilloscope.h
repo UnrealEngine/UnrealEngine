@@ -11,18 +11,20 @@
 #include "UObject/StrongObjectPtr.h"
 #include "WaveformAudioSamplesDataProvider.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioOscilloscopePanelWidget;
 
 namespace AudioWidgets
 {
 	class FWaveformAudioSamplesDataProvider;
 
-	class AUDIOWIDGETS_API FAudioOscilloscope : public IAudioAnalyzerRackUnit
+	class FAudioOscilloscope : public IAudioAnalyzerRackUnit
 	{
 	public:
-		static const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
+		static UE_API const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
 
-		FAudioOscilloscope(Audio::FDeviceId InAudioDeviceId,
+		UE_API FAudioOscilloscope(Audio::FDeviceId InAudioDeviceId,
 			const uint32 InNumChannels,
 			const float InTimeWindowMs,
 			const float InMaxTimeWindowMs,
@@ -31,25 +33,25 @@ namespace AudioWidgets
 			const FAudioOscilloscopePanelStyle* InOscilloscopePanelStyle = nullptr,
 			TObjectPtr<UAudioBus> InExternalAudioBus = nullptr);
 
-		void CreateAudioBus(const uint32 InNumChannels);
+		UE_API void CreateAudioBus(const uint32 InNumChannels);
 
-		void CreateDataProvider(Audio::FDeviceId InAudioDeviceId,
+		UE_API void CreateDataProvider(Audio::FDeviceId InAudioDeviceId,
 			const float InTimeWindowMs,
 			const float InMaxTimeWindowMs,
 			const float InAnalysisPeriodMs,
 			const EAudioPanelLayoutType InPanelLayoutType);
 
-		void CreateOscilloscopeWidget(const uint32 InNumChannels, const EAudioPanelLayoutType InPanelLayoutType, const FAudioOscilloscopePanelStyle* InOscilloscopePanelStyle = nullptr);
+		UE_API void CreateOscilloscopeWidget(const uint32 InNumChannels, const EAudioPanelLayoutType InPanelLayoutType, const FAudioOscilloscopePanelStyle* InOscilloscopePanelStyle = nullptr);
 
-		virtual void StartProcessing() override;
-		virtual void StopProcessing() override;
+		UE_API virtual void StartProcessing() override;
+		UE_API virtual void StopProcessing() override;
 
-		UAudioBus* GetAudioBus() const;
-		TSharedRef<SWidget> GetPanelWidget() const;
+		UE_API UAudioBus* GetAudioBus() const;
+		UE_API TSharedRef<SWidget> GetPanelWidget() const;
 
 		// Begin IAudioAnalyzerRackUnit overrides.
-		virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override;
-		virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
+		UE_API virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override;
+		UE_API virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
 		// End IAudioAnalyzerRackUnit overrides.
 
 	private:
@@ -67,3 +69,5 @@ namespace AudioWidgets
 		TStrongObjectPtr<UAudioBus> AudioBus = nullptr;
 	};
 } // namespace AudioWidgets
+
+#undef UE_API

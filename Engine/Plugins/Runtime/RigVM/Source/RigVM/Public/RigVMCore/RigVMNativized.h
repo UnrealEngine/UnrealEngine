@@ -29,34 +29,36 @@
 
 #include "RigVMNativized.generated.h"
 
+#define UE_API RIGVM_API
+
 class FArchive;
 class UObject;
 struct FRigVMInstructionArray;
 
-UCLASS(BlueprintType, Abstract)
-class RIGVM_API URigVMNativized : public URigVM
+UCLASS(MinimalAPI, BlueprintType, Abstract)
+class URigVMNativized : public URigVM
 {
 	GENERATED_BODY()
 
 public:
 
-	URigVMNativized();
-	virtual ~URigVMNativized();
+	UE_API URigVMNativized();
+	UE_API virtual ~URigVMNativized();
 
 	// URigVM interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override { return; }
-	virtual void Reset(bool IsIgnoringArchetypeRef = false) override;
+	UE_API virtual void Reset(bool IsIgnoringArchetypeRef = false) override;
 	virtual bool IsNativized() const override { return true; }
 	virtual void Empty(FRigVMExtendedExecuteContext& Context) override { return; }
 	virtual void CopyFrom(URigVM* InVM, bool bDeferCopy = false, bool bReferenceLiteralMemory = false, bool bReferenceByteCode = false, bool bCopyExternalVariables = false, bool bCopyDynamicRegisters = false) override { return; }
-	virtual bool Initialize(FRigVMExtendedExecuteContext& Context) override;
-	virtual ERigVMExecuteResult ExecuteVM(FRigVMExtendedExecuteContext& Context, const FName& InEntryName = NAME_None) override;
+	UE_API virtual bool Initialize(FRigVMExtendedExecuteContext& Context) override;
+	UE_API virtual ERigVMExecuteResult ExecuteVM(FRigVMExtendedExecuteContext& Context, const FName& InEntryName = NAME_None) override;
 	virtual int32 AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMethodName) override { return INDEX_NONE; }
 	virtual FString GetRigVMFunctionName(int32 InFunctionIndex) const override { return FString(); }
 	virtual FRigVMMemoryStorageStruct* GetMemoryByType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType) override { return nullptr; }
 	virtual void ClearMemory() override { return; }
-	virtual const FRigVMInstructionArray& GetInstructions() override;
+	UE_API virtual const FRigVMInstructionArray& GetInstructions() override;
 	virtual bool ContainsEntry(const FName& InEntryName) const override { return GetEntryNames().Contains(InEntryName); }
 	virtual int32 FindEntry(const FName& InEntryName) const override { return GetEntryNames().Find(InEntryName); }
 	virtual const TArray<FName>& GetEntryNames() const override { static const TArray<FName> EmptyEntries; return EmptyEntries; }
@@ -88,7 +90,7 @@ public:
 	virtual void SetInstructionIndex(uint16 InInstructionIndex) {}
 
 #if WITH_EDITOR
-	void SetByteCode(const FRigVMByteCode& InByteCode);
+	UE_API void SetByteCode(const FRigVMByteCode& InByteCode);
 #endif
 	
 protected:
@@ -529,7 +531,7 @@ protected:
 
 	int32 TemporaryArrayIndex;
 
-	const FRigVMMemoryHandle& GetLazyMemoryHandle(int32 InIndex, uint8* InMemory, const FProperty* InProperty, TFunction<ERigVMExecuteResult()> InLambda);
+	UE_API const FRigVMMemoryHandle& GetLazyMemoryHandle(int32 InIndex, uint8* InMemory, const FProperty* InProperty, TFunction<ERigVMExecuteResult()> InLambda);
 	
 	template<typename T>
 	TRigVMLazyValue<T> GetLazyValue(int32 InIndex, T& InMemory, const FProperty* InProperty, TFunction<ERigVMExecuteResult()> InLambda)
@@ -538,8 +540,10 @@ protected:
 		return Handle.GetDataLazily<T>(false, INDEX_NONE);
 	}
 
-	void AllocateLazyMemoryHandles(int32 InCount);
+	UE_API void AllocateLazyMemoryHandles(int32 InCount);
 
 	TArray<FRigVMLazyBranch> LazyMemoryBranches;
 	TArray<FRigVMMemoryHandle> LazyMemoryHandles;
 };
+
+#undef UE_API

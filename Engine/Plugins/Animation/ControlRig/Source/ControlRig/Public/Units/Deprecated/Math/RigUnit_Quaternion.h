@@ -6,9 +6,11 @@
 #include "MathLibrary.h"
 #include "RigUnit_Quaternion.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /** Two args and a result of Quaternion type */
 USTRUCT(meta=(Abstract, NodeColor = "0.1 0.7 0.1"))
-struct CONTROLRIG_API FRigUnit_BinaryQuaternionOp : public FRigUnit
+struct FRigUnit_BinaryQuaternionOp : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -29,20 +31,20 @@ struct CONTROLRIG_API FRigUnit_BinaryQuaternionOp : public FRigUnit
 };
 
 USTRUCT(meta=(DisplayName="Multiply(Quaternion)", Category="Math|Quaternion", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_MultiplyQuaternion : public FRigUnit_BinaryQuaternionOp
+struct FRigUnit_MultiplyQuaternion : public FRigUnit_BinaryQuaternionOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /** Two args and a result of Quaternion type */
 USTRUCT(meta=(Abstract, NodeColor = "0.1 0.7 0.1"))
-struct CONTROLRIG_API FRigUnit_UnaryQuaternionOp : public FRigUnit
+struct FRigUnit_UnaryQuaternionOp : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -54,19 +56,19 @@ struct CONTROLRIG_API FRigUnit_UnaryQuaternionOp : public FRigUnit
 };
 
 USTRUCT(meta = (DisplayName = "Inverse(Quaternion)", Category = "Math|Quaternion", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_InverseQuaterion: public FRigUnit_UnaryQuaternionOp
+struct FRigUnit_InverseQuaterion: public FRigUnit_UnaryQuaternionOp
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "To Axis And Angle(Quaternion)", Category = "Math|Quaternion", NodeColor = "0.1 0.7 0.1", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_QuaternionToAxisAndAngle : public FRigUnit
+struct FRigUnit_QuaternionToAxisAndAngle : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -80,14 +82,14 @@ struct CONTROLRIG_API FRigUnit_QuaternionToAxisAndAngle : public FRigUnit
 	float Angle = 0.f;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "From Axis And Angle(Quaternion)", Category = "Math|Quaternion", NodeColor = "0.1 0.7 0.1", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_QuaternionFromAxisAndAngle : public FRigUnit
+struct FRigUnit_QuaternionFromAxisAndAngle : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -107,14 +109,14 @@ struct CONTROLRIG_API FRigUnit_QuaternionFromAxisAndAngle : public FRigUnit
 	FQuat Result;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 USTRUCT(meta = (DisplayName = "Get Angle Around Axis", Category = "Math|Quaternion", NodeColor = "0.1 0.7 0.1", Deprecated="4.23.0"))
-struct CONTROLRIG_API FRigUnit_QuaternionToAngle : public FRigUnit
+struct FRigUnit_QuaternionToAngle : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -134,9 +136,10 @@ struct CONTROLRIG_API FRigUnit_QuaternionToAngle : public FRigUnit
 	float Angle;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 	
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
+#undef UE_API

@@ -51,10 +51,10 @@ class UBTDecorator : public UBTAuxiliaryNode
 	AIMODULE_API void WrappedOnNodeProcessed(FBehaviorTreeSearchData& SearchData, EBTNodeResult::Type& NodeResult) const;
 
 	/** @return flow controller's abort mode */
-	AIMODULE_API EBTFlowAbortMode::Type GetFlowAbortMode() const;
+	EBTFlowAbortMode::Type GetFlowAbortMode() const;
 
 	/** @return true if condition should be inversed */
-	AIMODULE_API bool IsInversed() const;
+	bool IsInversed() const;
 
 	AIMODULE_API virtual FString GetStaticDescription() const override;
 

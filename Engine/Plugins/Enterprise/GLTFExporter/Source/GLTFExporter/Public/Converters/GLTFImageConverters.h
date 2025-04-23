@@ -8,9 +8,11 @@
 #include "Converters/GLTFSuperfluous.h"
 #include "Converters/GLTFSharedArray.h"
 
+#define UE_API GLTFEXPORTER_API
+
 typedef TGLTFConverter<FGLTFJsonImage*, TGLTFSuperfluous<FString>, bool, FIntPoint, TGLTFSharedArray<FColor>> IGLTFImageConverter;
 
-class GLTFEXPORTER_API FGLTFImageConverter : public FGLTFBuilderContext, public IGLTFImageConverter
+class FGLTFImageConverter : public FGLTFBuilderContext, public IGLTFImageConverter
 {
 public:
 
@@ -18,9 +20,11 @@ public:
 
 protected:
 
-	virtual FGLTFJsonImage* Convert(TGLTFSuperfluous<FString> Name, bool bIgnoreAlpha, FIntPoint Size, TGLTFSharedArray<FColor> Pixels) override;
+	UE_API virtual FGLTFJsonImage* Convert(TGLTFSuperfluous<FString> Name, bool bIgnoreAlpha, FIntPoint Size, TGLTFSharedArray<FColor> Pixels) override;
 
 private:
 
 	EGLTFJsonMimeType GetMimeType(const FColor* Pixels, FIntPoint Size, bool bIgnoreAlpha) const;
 };
+
+#undef UE_API

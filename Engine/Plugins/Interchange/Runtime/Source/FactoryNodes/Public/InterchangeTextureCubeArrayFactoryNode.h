@@ -12,8 +12,8 @@
 
 #include "InterchangeTextureCubeArrayFactoryNode.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEFACTORYNODES_API UInterchangeTextureCubeArrayFactoryNode : public UInterchangeTextureFactoryNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeTextureCubeArrayFactoryNode : public UInterchangeTextureFactoryNode
 {
 	GENERATED_BODY()
 

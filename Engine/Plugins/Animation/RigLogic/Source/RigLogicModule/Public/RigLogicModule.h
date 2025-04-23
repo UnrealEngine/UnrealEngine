@@ -6,6 +6,8 @@
 #include "Modules/ModuleInterface.h"
 #include "Stats/Stats.h"
 
+#define UE_API RIGLOGICMODULE_API
+
 DECLARE_LOG_CATEGORY_EXTERN(LogRigLogic, Log, All);
 
 #if STATS
@@ -32,9 +34,11 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("Calculate Blend Shapes Time"), STAT_RigLogic_Cal
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Calculate Animated Maps Time"), STAT_RigLogic_CalculateAnimatedMapsTime, STATGROUP_RigLogic, RIGLOGICMODULE_API);
 #endif  // STATS
 
-class RIGLOGICMODULE_API FRigLogicModule: public IModuleInterface
+class FRigLogicModule: public IModuleInterface
 {
 public:
-	void StartupModule() override;
-	void ShutdownModule() override;
+	UE_API void StartupModule() override;
+	UE_API void ShutdownModule() override;
 };
+
+#undef UE_API

@@ -8,11 +8,13 @@
 #include "Modules/ModuleManager.h"
 #include "SteamSharedPackage.h"
 
+#define UE_API STEAMSHARED_API
+
 #define LOADING_STEAM_CLIENT_LIBRARY_DYNAMICALLY		(PLATFORM_WINDOWS || PLATFORM_MAC || (PLATFORM_LINUX && !IS_MONOLITHIC))
 #define LOADING_STEAM_SERVER_LIBRARY_DYNAMICALLY		(PLATFORM_WINDOWS || (PLATFORM_LINUX && !IS_MONOLITHIC) || PLATFORM_MAC)
 #define LOADING_STEAM_LIBRARIES_DYNAMICALLY				(LOADING_STEAM_CLIENT_LIBRARY_DYNAMICALLY || LOADING_STEAM_SERVER_LIBRARY_DYNAMICALLY)
 
-class STEAMSHARED_API FSteamSharedModule : public ISteamSharedModule
+class FSteamSharedModule : public ISteamSharedModule
 {
 public:
 
@@ -28,8 +30,8 @@ public:
 	virtual ~FSteamSharedModule() {}
 
 	// IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 	// Due to the loading of the DLLs and how the Steamworks API is initialized, we cannot support dynamic reloading.
 	virtual bool SupportsDynamicReloading() override
@@ -43,7 +45,7 @@ public:
 	 *
 	 * @return A handler to the Steam Client API, use IsValid to check if the handle is initialized.
 	 */
-	virtual TSharedPtr<class FSteamClientInstanceHandler> ObtainSteamClientInstanceHandle() override;
+	UE_API virtual TSharedPtr<class FSteamClientInstanceHandler> ObtainSteamClientInstanceHandle() override;
 
 	/**
 	 * Initializes Steam Server API and provides a handler that will keep the API valid for the lifetime of the
@@ -51,21 +53,21 @@ public:
 	 *
 	 * @return A handler to the Steam Server API, use IsValid to check if the handle is initialized.
 	 */
-	TSharedPtr<class FSteamServerInstanceHandler> ObtainSteamServerInstanceHandle();
+	UE_API TSharedPtr<class FSteamServerInstanceHandler> ObtainSteamServerInstanceHandle();
 	
 	/**
 	 * Are the Steamworks Dlls loaded
 	 *
 	 * @return if the steam dlls are currently loaded (if we are loading them dynamically, statically linked are always true)
 	 */
-	bool AreSteamDllsLoaded() const;
+	UE_API bool AreSteamDllsLoaded() const;
 	
 	/**
 	 * The path to where the Steam binaries are stored, for use in debugging.
 	 *
 	 * @return The directory path of the location of the steam dlls
 	 */
-	FString GetSteamModulePath() const;
+	UE_API FString GetSteamModulePath() const;
 
 	/**
 	 * If the module will be loading the client dlls for the dedicated server instance.
@@ -80,7 +82,7 @@ public:
 	 * 
 	 * @return On dedicated servers on windows, this returns true, for other platforms this returns false (as feature is unnecessary)
 	 */
-	bool CanLoadClientDllsOnServer() const;
+	UE_API bool CanLoadClientDllsOnServer() const;
 
 	/**
 	 * Singleton-like access to this module's interface.  This is just for convenience!
@@ -119,14 +121,14 @@ private:
 	TWeakPtr<class FSteamServerInstanceHandler> SteamServerObserver;
 
 	/** Load the required modules for Steam */
-	void LoadSteamModules();
+	UE_API void LoadSteamModules();
 
 	/** Unload the required modules for Steam */
-	void UnloadSteamModules();
+	UE_API void UnloadSteamModules();
 };
 
 /** Base instance handler class for the Steam shared classes, this allows for less code redundancy between the shared modules. */
-class STEAMSHARED_API FSteamInstanceHandlerBase
+class FSteamInstanceHandlerBase
 {
 public:
 	virtual ~FSteamInstanceHandlerBase() {}
@@ -134,18 +136,18 @@ public:
 	int32 GetGamePort() const { return GamePort; }
 
 protected:
-	FSteamInstanceHandlerBase();
+	UE_API FSteamInstanceHandlerBase();
 
 	bool bInitialized;
 	int32 GamePort;
 
-	virtual bool CanCleanUp() const;
-	virtual void Destroy();
+	UE_API virtual bool CanCleanUp() const;
+	UE_API virtual void Destroy();
 	virtual void InternalShutdown() = 0;
 };
 
 /** A simple instance handler that creates and uninitializes the client SteamAPI automatically. */
-class STEAMSHARED_API FSteamClientInstanceHandler final : public FSteamInstanceHandlerBase
+class FSteamClientInstanceHandler final : public FSteamInstanceHandlerBase
 {
 public:
 	virtual ~FSteamClientInstanceHandler() { Destroy(); }
@@ -155,7 +157,7 @@ PACKAGE_SCOPE:
 	FSteamClientInstanceHandler(FSteamSharedModule* SteamInitializer);
 
 protected:
-	virtual void InternalShutdown() override;
+	UE_API virtual void InternalShutdown() override;
 
 private:
 	FSteamClientInstanceHandler() : 
@@ -165,7 +167,7 @@ private:
 };
 
 /** A simple instance handler that creates and uninitializes the server SteamAPI automatically. */
-class STEAMSHARED_API FSteamServerInstanceHandler final : public FSteamInstanceHandlerBase
+class FSteamServerInstanceHandler final : public FSteamInstanceHandlerBase
 {
 public:
 	virtual ~FSteamServerInstanceHandler() { Destroy(); }
@@ -178,7 +180,7 @@ PACKAGE_SCOPE:
 
 protected:
 	int32 QueryPort;
-	virtual void InternalShutdown() override;
+	UE_API virtual void InternalShutdown() override;
 
 private:
 	FSteamServerInstanceHandler() : 
@@ -187,3 +189,5 @@ private:
 	{
 	}
 };
+
+#undef UE_API

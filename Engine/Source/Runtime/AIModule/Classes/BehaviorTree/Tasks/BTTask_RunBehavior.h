@@ -33,10 +33,10 @@ class UBTTask_RunBehavior : public UBTTaskNode
 #endif // WITH_EDITOR
 
 	/** @returns number of injected nodes */
-	AIMODULE_API int32 GetInjectedNodesCount() const;
+	int32 GetInjectedNodesCount() const;
 
 	/** @returns subtree asset */
-	AIMODULE_API UBehaviorTree* GetSubtreeAsset() const;
+	UBehaviorTree* GetSubtreeAsset() const;
 
 protected:
 

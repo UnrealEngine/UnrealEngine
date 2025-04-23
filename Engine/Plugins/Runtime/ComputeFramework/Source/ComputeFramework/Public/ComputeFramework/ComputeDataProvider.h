@@ -18,8 +18,8 @@ class FRDGExternalAccessQueue;
  * A concrete instance of this is responsible for supplying data declared by a UComputeDataInterface.
  * One of these must be created for each UComputeDataInterface object in an instance of a Compute Graph.
  */
-UCLASS(Abstract)
-class COMPUTEFRAMEWORK_API UComputeDataProvider : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UComputeDataProvider : public UObject
 {
 	GENERATED_BODY()
 
@@ -45,7 +45,7 @@ public:
  * Compute Framework Data Provider Proxy. 
  * A concrete instance of this is created by the UComputeDataProvider gathering of data for a Compute Kernel on the render thread. 
  */
-class COMPUTEFRAMEWORK_API FComputeDataProviderRenderProxy
+class FComputeDataProviderRenderProxy
 {
 public:
 	virtual ~FComputeDataProviderRenderProxy() {}

@@ -8,6 +8,8 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeNodeBlueprintBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeEvent;
 struct FStateTreeEventQueue;
 struct FStateTreeInstanceStorage;
@@ -28,41 +30,41 @@ enum class EStateTreeBlueprintPropertyCategory : uint8
 
 
 /** Struct use to copy external data to the Blueprint item instance, resolved during StateTree linking. */
-struct STATETREEMODULE_API FStateTreeBlueprintExternalDataHandle
+struct FStateTreeBlueprintExternalDataHandle
 {
 	const FProperty* Property = nullptr;
 	FStateTreeExternalDataHandle Handle;
 };
 
 
-UCLASS(Abstract)
-class STATETREEMODULE_API UStateTreeNodeBlueprintBase : public UObject
+UCLASS(MinimalAPI, Abstract)
+class UStateTreeNodeBlueprintBase : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/** Sends event to the StateTree. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true", DisplayName = "StateTree Send Event"))
-	void SendEvent(const FStateTreeEvent& Event);
+	UE_API void SendEvent(const FStateTreeEvent& Event);
 
 	/** Request state transition. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true", DisplayName = "StateTree Request Transition"))
-	void RequestTransition(const FStateTreeStateLink& TargetState, const EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal);
+	UE_API void RequestTransition(const FStateTreeStateLink& TargetState, const EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal);
 
 	/** Returns a reference to selected property in State Tree. */
 	UFUNCTION(CustomThunk)
-	void GetPropertyReference(const FStateTreeBlueprintPropertyRef& PropertyRef) const;
+	UE_API void GetPropertyReference(const FStateTreeBlueprintPropertyRef& PropertyRef) const;
 
 	/** Returns true if reference to selected property in State Tree is accessible. */
 	UFUNCTION()
-	bool IsPropertyRefValid(const FStateTreeBlueprintPropertyRef& PropertyRef) const;
+	UE_API bool IsPropertyRefValid(const FStateTreeBlueprintPropertyRef& PropertyRef) const;
 
 	/** @return text describing the property, either direct value or binding description. Used internally. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta=( BlueprintInternalUseOnly="true" ))
-	FText GetPropertyDescriptionByPropertyName(FName PropertyName) const;
+	UE_API FText GetPropertyDescriptionByPropertyName(FName PropertyName) const;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 
 	FName GetIconName() const
 	{
@@ -79,14 +81,14 @@ protected:
 
 	/** Event to implement to get node description. */
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "Get Description"))
-	FText ReceiveGetDescription(EStateTreeNodeFormatting Formatting) const;
+	UE_API FText ReceiveGetDescription(EStateTreeNodeFormatting Formatting) const;
 
-	virtual UWorld* GetWorld() const override;
-	AActor* GetOwnerActor(const FStateTreeExecutionContext& Context) const;
+	UE_API virtual UWorld* GetWorld() const override;
+	UE_API AActor* GetOwnerActor(const FStateTreeExecutionContext& Context) const;
 
 	/** These methods are const as they set mutable variables and need to be called from a const method. */
-	void SetCachedInstanceDataFromContext(const FStateTreeExecutionContext& Context) const;
-	void ClearCachedInstanceData() const;
+	UE_API void SetCachedInstanceDataFromContext(const FStateTreeExecutionContext& Context) const;
+	UE_API void ClearCachedInstanceData() const;
 
 	FStateTreeWeakExecutionContext GetWeakExecutionContext() const
 	{
@@ -96,7 +98,7 @@ protected:
 private:
 	DECLARE_FUNCTION(execGetPropertyReference);
 
-	void* GetMutablePtrToProperty(const FStateTreeBlueprintPropertyRef& PropertyRef, FProperty*& OutSourceProperty) const;
+	UE_API void* GetMutablePtrToProperty(const FStateTreeBlueprintPropertyRef& PropertyRef, FProperty*& OutSourceProperty) const;
 	
 	/** Cached execution context while the node is active for async nodes. */
 	mutable FStateTreeWeakExecutionContext WeakExecutionContext;
@@ -132,7 +134,9 @@ private:
 
 #if WITH_EDITOR
 	/** Cached values used during editor to make some BP nodes simpler to use. */
-	static FGuid CachedNodeID;
-	static const IStateTreeBindingLookup* CachedBindingLookup;
+	static UE_API FGuid CachedNodeID;
+	static UE_API const IStateTreeBindingLookup* CachedBindingLookup;
 #endif	
 };
+
+#undef UE_API

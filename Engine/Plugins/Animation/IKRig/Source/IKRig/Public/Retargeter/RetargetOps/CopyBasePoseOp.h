@@ -1,14 +1,16 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
 
 #include "CopyBasePoseOp.generated.h"
 
+#define UE_API IKRIG_API
+
 #define LOCTEXT_NAMESPACE "CopyBasePoseOp"
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Scale Source Settings"))
-struct IKRIG_API FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 	
@@ -21,20 +23,20 @@ struct IKRIG_API FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSetting
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases, meta = (EditCondition = "bCopyBasePose"))
 	FName CopyBasePoseRoot = NAME_None;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Copy Base Pose"))
-struct IKRIG_API FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
+struct FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 	
 	// NOTE: this op does not do anything in Initialize() or Run().
 	// It is a special case op that the retargeter reads from when it needs to copy the base pose
 	
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
@@ -47,11 +49,11 @@ struct IKRIG_API FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override {};
 
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 
 	virtual bool IsSingleton() const override { return true; };
 
@@ -60,8 +62,8 @@ struct IKRIG_API FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 };
 
 /* The blueprint/python API for editing a Copy Base Pose Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetCopyBasePoseController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetCopyBasePoseController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -69,12 +71,14 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetCopyBasePoseOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetCopyBasePoseOpSettings GetSettings();
+	UE_API FIKRetargetCopyBasePoseOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetCopyBasePoseOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetCopyBasePoseOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetCopyBasePoseOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

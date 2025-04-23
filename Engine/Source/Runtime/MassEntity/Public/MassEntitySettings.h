@@ -19,8 +19,8 @@ struct FPropertyChangedEvent;
 /**
  * Implements the settings for MassEntity plugin
  */
-UCLASS(config = Mass, defaultconfig, DisplayName = "Mass Entity")
-class MASSENTITY_API UMassEntitySettings : public UMassModuleSettings
+UCLASS(MinimalAPI, config = Mass, defaultconfig, DisplayName = "Mass Entity")
+class UMassEntitySettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
 public:
@@ -29,12 +29,12 @@ public:
 #endif // WITH_EDITORONLY_DATA
 	DECLARE_MULTICAST_DELEGATE(FOnInitialized);
 
-	UMassEntitySettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	MASSENTITY_API UMassEntitySettings(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	void BuildProcessorListAndPhases();
-	void AddToActiveProcessorsList(TSubclassOf<UMassProcessor> ProcessorClass);
+	MASSENTITY_API void BuildProcessorListAndPhases();
+	MASSENTITY_API void AddToActiveProcessorsList(TSubclassOf<UMassProcessor> ProcessorClass);
 
-	TConstArrayView<FMassProcessingPhaseConfig> GetProcessingPhasesConfig();
+	MASSENTITY_API TConstArrayView<FMassProcessingPhaseConfig> GetProcessingPhasesConfig();
 	const FMassProcessingPhaseConfig& GetProcessingPhaseConfig(const EMassProcessingPhase ProcessingPhase) const { check(ProcessingPhase != EMassProcessingPhase::MAX); return ProcessingPhasesConfig[int(ProcessingPhase)]; }
 
 	static FOnInitialized& GetOnInitializedEvent() { return GET_MASS_CONFIG_VALUE(OnInitializedEvent); }
@@ -44,16 +44,16 @@ public:
 	static bool IsInitialized() { return GET_MASS_CONFIG_VALUE(bInitialized); }
 
 protected:
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	MASSENTITY_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	MASSENTITY_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	virtual void PostInitProperties() override;
-	virtual void BeginDestroy() override;
+	MASSENTITY_API virtual void PostInitProperties() override;
+	MASSENTITY_API virtual void BeginDestroy() override;
 
-	void OnPostEngineInit();
-	void BuildPhases();
-	void BuildProcessorList();
+	MASSENTITY_API void OnPostEngineInit();
+	MASSENTITY_API void BuildPhases();
+	MASSENTITY_API void BuildProcessorList();
 
 public:
 	UPROPERTY(EditDefaultsOnly, Category = Mass, config, AdvancedDisplay)

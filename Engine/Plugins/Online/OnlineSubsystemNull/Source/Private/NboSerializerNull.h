@@ -8,7 +8,7 @@
 /**
  * Serializes data in network byte order form into a buffer
  */
-class ONLINESUBSYSTEMNULL_API FNboSerializeToBufferNull : public FNboSerializeToBufferOSS
+class FNboSerializeToBufferNull : public FNboSerializeToBufferOSS
 {
 public:
 	/** Default constructor zeros num bytes*/
@@ -48,7 +48,7 @@ public:
 /**
  * Class used to write data into packets for sending via system link
  */
-class ONLINESUBSYSTEMNULL_API FNboSerializeFromBufferNull : public FNboSerializeFromBufferOSS
+class FNboSerializeFromBufferNull : public FNboSerializeFromBufferOSS
 {
 public:
 	/**

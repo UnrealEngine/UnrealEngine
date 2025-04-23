@@ -7,6 +7,8 @@
 #include "OnlineDelegateMacros.h"
 #include "OnlineError.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 typedef FString FChatRoomId;
 struct FOnlineError;
 
@@ -104,7 +106,7 @@ typedef TSharedPtr<const FOnlinePartyMember> FOnlinePartyMemberConstPtr;
 /**
  * Data associated with the entire party
  */
-class ONLINESUBSYSTEM_API FOnlinePartyData
+class FOnlinePartyData
 	: public TSharedFromThis<FOnlinePartyData>
 {
 public:
@@ -123,14 +125,14 @@ public:
 	 * @param Other the FOnlinePartyData to compare against
 	 * @return true if considered equal, false otherwise
 	 */
-	bool operator==(const FOnlinePartyData& Other) const;
+	UE_API bool operator==(const FOnlinePartyData& Other) const;
 	/**
 	 * Inequality operator
 	 *
 	 * @param Other the FOnlinePartyData to compare against
 	 * @return true if considered not equal, false otherwise
 	 */
-	bool operator!=(const FOnlinePartyData& Other) const;
+	UE_API bool operator!=(const FOnlinePartyData& Other) const;
 
 	/**
 	 * Get an attribute from the party data
@@ -230,7 +232,7 @@ public:
 	 * @param OutDirtyAttrs the dirty attributes
 	 * @param OutRemovedAttrs the removed attributes
 	 */
-	void GetDirtyKeyValAttrs(FOnlineKeyValuePairs<FString, FVariantData>& OutDirtyAttrs, TArray<FString>& OutRemovedAttrs) const;
+	UE_API void GetDirtyKeyValAttrs(FOnlineKeyValuePairs<FString, FVariantData>& OutDirtyAttrs, TArray<FString>& OutRemovedAttrs) const;
 
 	/**
 	 * Clear the attributes map
@@ -272,33 +274,33 @@ public:
 	 * 
 	 * @param JsonString - [out] string containing the resulting JSON output
 	 */
-	void ToJsonFull(FString& JsonString) const;
+	UE_API void ToJsonFull(FString& JsonString) const;
 	
 	/** 
 	 * Generate a JSON packet containing only the dirty key-value attributes for a delta update
 	 *
 	 * @param JsonString - [out] string containing the resulting JSON output
 	 */
-	void ToJsonDirty(FString& JsonString) const;
+	UE_API void ToJsonDirty(FString& JsonString) const;
 
 	/**
 	 * Create a JSON object containing all key-value attributes
 	 * @return a JSON object containing all key-value attributes
 	 */
-	TSharedRef<FJsonObject> GetAllAttributesAsJsonObject() const;
+	UE_API TSharedRef<FJsonObject> GetAllAttributesAsJsonObject() const;
 
 	/**
 	 * Create a string representing a JSON object containing all key-value attributes
 	 * @return a string representing a JSON object containing all key-value attributes
 	 */
-	FString GetAllAttributesAsJsonObjectString() const;
+	UE_API FString GetAllAttributesAsJsonObjectString() const;
 
 	/** 
 	 * Update attributes from a JSON packet
 	 *
 	 * @param JsonString - string containing the JSON packet
 	 */
-	void FromJson(const FString& JsonString);
+	UE_API void FromJson(const FString& JsonString);
 
 	/** Accessor functions for KeyValAttrs map */
 	FOnlineKeyValuePairs<FString, FVariantData>& GetKeyValAttrs() { return KeyValAttrs; }
@@ -435,7 +437,7 @@ typedef TSharedPtr<const IOnlinePartyPendingJoinRequestInfo> IOnlinePartyPending
 /**
  * Info needed to join a party
  */
-class ONLINESUBSYSTEM_API IOnlinePartyJoinInfo
+class IOnlinePartyJoinInfo
 	: public TSharedFromThis<IOnlinePartyJoinInfo>
 {
 public:
@@ -524,7 +526,7 @@ public:
 	 */
 	virtual bool CanRequestAnInvite() const = 0;
 
-	virtual FString ToDebugString() const;
+	UE_API virtual FString ToDebugString() const;
 
 };
 
@@ -561,7 +563,7 @@ enum class EJoinRequestAction : uint8
 /**
  * Options for configuring a new party or for updating an existing party
  */
-struct ONLINESUBSYSTEM_API FPartyConfiguration
+struct FPartyConfiguration
 	: public TSharedFromThis<FPartyConfiguration>
 {
 	FPartyConfiguration()
@@ -581,14 +583,14 @@ struct ONLINESUBSYSTEM_API FPartyConfiguration
 	 * @param Other the FPartyConfiguration to compare against
 	 * @return true if considered equal, false otherwise
 	 */
-	bool operator==(const FPartyConfiguration& Other) const;
+	UE_API bool operator==(const FPartyConfiguration& Other) const;
 	/**
 	 * Inequality operator
 	 *
 	 * @param Other the FPartyConfiguration to compare against
 	 * @return true if considered not equal, false otherwise
 	 */
-	bool operator!=(const FPartyConfiguration& Other) const;
+	UE_API bool operator!=(const FPartyConfiguration& Other) const;
 
 	/** should publish info to presence */
 	EJoinRequestAction JoinRequestAction;
@@ -2118,3 +2120,5 @@ ONLINESUBSYSTEM_API FString ToDebugString(const IOnlinePartyJoinInfo& JoinInfo);
 ONLINESUBSYSTEM_API FString ToDebugString(const FOnlineKeyValuePairs<FString, FVariantData>& KeyValAttrs);
 /** Dump state about the party data for debugging */
 ONLINESUBSYSTEM_API FString ToDebugString(const FOnlinePartyData& PartyData);
+
+#undef UE_API

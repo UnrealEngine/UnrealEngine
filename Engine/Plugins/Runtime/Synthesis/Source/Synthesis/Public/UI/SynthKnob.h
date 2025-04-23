@@ -6,6 +6,8 @@
 #include "Components/Slider.h"
 #include "SynthKnob.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 class SSynthKnob;
 
 /**
@@ -13,8 +15,8 @@ class SSynthKnob;
  *
  * * No Children
  */
-UCLASS()
-class SYNTHESIS_API USynthKnob : public UWidget
+UCLASS(MinimalAPI)
+class USynthKnob : public UWidget
 {
 	GENERATED_UCLASS_BODY()
 
@@ -89,30 +91,30 @@ public:
 
 	/** Gets the current value of the slider. */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	float GetValue() const;
+	UE_API float GetValue() const;
 
 	/** Sets the current value of the slider. */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	void SetValue(float InValue);
+	UE_API void SetValue(float InValue);
 
 	/** Sets the handle to be interactive or fixed */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	void SetLocked(bool InValue);
+	UE_API void SetLocked(bool InValue);
 
 	/** Sets the amount to adjust the value by, when using a controller or keyboard */
 	UFUNCTION(BlueprintCallable, Category="Behavior")
-	void SetStepSize(float InValue);
+	UE_API void SetStepSize(float InValue);
 
 	// UWidget interface
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget interface
 
 	// UVisual interface
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual interface
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 protected:
@@ -120,15 +122,17 @@ protected:
  	TSharedPtr<SSynthKnob> MySynthKnob;
 
 	// UWidget interface
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget interface
 
-	void HandleOnValueChanged(float InValue);
-	void HandleOnMouseCaptureBegin();
-	void HandleOnMouseCaptureEnd();
-	void HandleOnControllerCaptureBegin();
-	void HandleOnControllerCaptureEnd();
+	UE_API void HandleOnValueChanged(float InValue);
+	UE_API void HandleOnMouseCaptureBegin();
+	UE_API void HandleOnMouseCaptureEnd();
+	UE_API void HandleOnControllerCaptureBegin();
+	UE_API void HandleOnControllerCaptureEnd();
 
 protected:
 	PROPERTY_BINDING_IMPLEMENTATION(float, Value);
 };
+
+#undef UE_API

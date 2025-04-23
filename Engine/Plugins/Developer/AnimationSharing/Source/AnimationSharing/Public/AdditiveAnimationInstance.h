@@ -3,25 +3,27 @@
 
 #include "HAL/Platform.h"
 
+#define UE_API ANIMATIONSHARING_API
+
 class UClass;
 class USkeletalMeshComponent;
 
 class UAnimSharingAdditiveInstance;
 class UAnimSequence;
 
-struct ANIMATIONSHARING_API FAdditiveAnimationInstance
+struct FAdditiveAnimationInstance
 {
 public:
-	FAdditiveAnimationInstance();
+	UE_API FAdditiveAnimationInstance();
 
-	void Initialise(USkeletalMeshComponent* InSkeletalMeshComponent, UClass* InAnimationBP);
-	void Setup(USkeletalMeshComponent* InBaseComponent, UAnimSequence* InAnimSequence);
-	void UpdateBaseComponent(USkeletalMeshComponent* InBaseComponent);
-	void Stop();
-	void Start();
+	UE_API void Initialise(USkeletalMeshComponent* InSkeletalMeshComponent, UClass* InAnimationBP);
+	UE_API void Setup(USkeletalMeshComponent* InBaseComponent, UAnimSequence* InAnimSequence);
+	UE_API void UpdateBaseComponent(USkeletalMeshComponent* InBaseComponent);
+	UE_API void Stop();
+	UE_API void Start();
 
-	USkeletalMeshComponent* GetComponent() const;
-	USkeletalMeshComponent* GetBaseComponent() const;	
+	UE_API USkeletalMeshComponent* GetComponent() const;
+	UE_API USkeletalMeshComponent* GetBaseComponent() const;	
 
 protected:
 	USkeletalMeshComponent * SkeletalMeshComponent;
@@ -30,3 +32,5 @@ protected:
 	USkeletalMeshComponent* BaseComponent;
 	bool bLoopingState;
 };
+
+#undef UE_API

@@ -6,8 +6,10 @@
 #include "DSP/FoldbackDistortion.h"
 #include "SourceEffectFoldbackDistortion.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectFoldbackDistortionSettings
+struct FSourceEffectFoldbackDistortionSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -24,24 +26,24 @@ struct SYNTHESIS_API FSourceEffectFoldbackDistortionSettings
 	float OutputGainDb = -3.0f;
 };
 
-class SYNTHESIS_API FSourceEffectFoldbackDistortion : public FSoundEffectSource
+class FSourceEffectFoldbackDistortion : public FSoundEffectSource
 {
 public:
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData);
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData);
 
 protected:
 	Audio::FFoldbackDistortion FoldbackDistortion;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectFoldbackDistortionPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectFoldbackDistortionPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -51,8 +53,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(56.0f, 225.0f, 156.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectFoldbackDistortionSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectFoldbackDistortionSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectFoldbackDistortionSettings Settings;
 };
+
+#undef UE_API

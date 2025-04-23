@@ -3,6 +3,8 @@
 
 #include "Containers/ArrayView.h"
 
+#define UE_API WAVETABLE_API
+
 
 struct FWaveTableData;
 
@@ -10,7 +12,7 @@ namespace WaveTable
 {
 	struct FWaveTableView;
 
-	class WAVETABLE_API FWaveTableSampler
+	class FWaveTableSampler
 	{
 	public:
 		// Interpolation mode when sampling values between indices
@@ -47,7 +49,7 @@ namespace WaveTable
 			Loop,
 		};
 
-		struct WAVETABLE_API FSettings
+		struct FSettings
 		{
 			float Amplitude = 1.0f;
 			float Offset = 0.0f;
@@ -64,38 +66,38 @@ namespace WaveTable
 			bool bOneShot = false;
 		};
 
-		FWaveTableSampler();
-		FWaveTableSampler(FSettings&& InSettings);
+		UE_API FWaveTableSampler();
+		UE_API FWaveTableSampler(FSettings&& InSettings);
 
 		// Interpolates and converts values in the given table for each provided index in the index-to-samples TArrayView (an array of sub-sample, floating point indices)
-		static void Interpolate(const FWaveTableData& InTableData, TArrayView<float> InOutIndexToSamplesView, EInterpolationMode InterpMode = EInterpolationMode::Linear);
-		static void Interpolate(TArrayView<const int16> InTableView, TArrayView<float> InOutIndexToSamplesView, EInterpolationMode InterpMode = EInterpolationMode::Linear);
-		static void Interpolate(TArrayView<const float> InTableView, TArrayView<float> InOutIndexToSamplesView, EInterpolationMode InterpMode = EInterpolationMode::Linear);
+		static UE_API void Interpolate(const FWaveTableData& InTableData, TArrayView<float> InOutIndexToSamplesView, EInterpolationMode InterpMode = EInterpolationMode::Linear);
+		static UE_API void Interpolate(TArrayView<const int16> InTableView, TArrayView<float> InOutIndexToSamplesView, EInterpolationMode InterpMode = EInterpolationMode::Linear);
+		static UE_API void Interpolate(TArrayView<const float> InTableView, TArrayView<float> InOutIndexToSamplesView, EInterpolationMode InterpMode = EInterpolationMode::Linear);
 
 		// Retrieves the sample value at the currently set phase, returning the floating point index which the current phase corresponds to.
-		float Process(const FWaveTableView& InTableView, float& OutSample, ESingleSampleMode InMode = ESingleSampleMode::Zero);
-		float Process(const FWaveTableData& InTableData, float& OutSample, ESingleSampleMode InMode = ESingleSampleMode::Zero);
+		UE_API float Process(const FWaveTableView& InTableView, float& OutSample, ESingleSampleMode InMode = ESingleSampleMode::Zero);
+		UE_API float Process(const FWaveTableData& InTableData, float& OutSample, ESingleSampleMode InMode = ESingleSampleMode::Zero);
 
 		// Resamples entire table length into given view
-		float Process(const FWaveTableView& InTableView, TArrayView<float> OutSamplesView);
-		float Process(const FWaveTableData& InTableData, TArrayView<float> OutSamplesView);
-		float Process(const FWaveTableView& InTableView, TArrayView<const float> InFreqModulator, TArrayView<const float> InPhaseModulator, TArrayView<const float> InSyncTriggers, TArrayView<float> OutSamplesView);
-		float Process(const FWaveTableData& InTableData, TArrayView<const float> InFreqModulator, TArrayView<const float> InPhaseModulator, TArrayView<const float> InSyncTriggers, TArrayView<float> OutSamplesView);
+		UE_API float Process(const FWaveTableView& InTableView, TArrayView<float> OutSamplesView);
+		UE_API float Process(const FWaveTableData& InTableData, TArrayView<float> OutSamplesView);
+		UE_API float Process(const FWaveTableView& InTableView, TArrayView<const float> InFreqModulator, TArrayView<const float> InPhaseModulator, TArrayView<const float> InSyncTriggers, TArrayView<float> OutSamplesView);
+		UE_API float Process(const FWaveTableData& InTableData, TArrayView<const float> InFreqModulator, TArrayView<const float> InPhaseModulator, TArrayView<const float> InSyncTriggers, TArrayView<float> OutSamplesView);
 
 		// Resets the last index operated on, restarting the interpolation process for subsequent calls.
-		void Reset();
+		UE_API void Reset();
 
-		const FSettings& GetSettings() const;
+		UE_API const FSettings& GetSettings() const;
 
 		// If set to one-shot, returns the first index where a reverse or stall occurred in the provided
 		// interpolated index, ignoring samples where a "sync" request took place. If set to looping,
 		// always INDEX_NONE as looping does not support a "finished" state.
-		int32 GetIndexFinished() const;
+		UE_API int32 GetIndexFinished() const;
 
-		void SetInterpolationMode(EInterpolationMode InMode);
-		void SetFreq(float InFreq);
-		void SetOneShot(bool bInLooping);
-		void SetPhase(float InPhase);
+		UE_API void SetInterpolationMode(EInterpolationMode InMode);
+		UE_API void SetFreq(float InFreq);
+		UE_API void SetOneShot(bool bInLooping);
+		UE_API void SetPhase(float InPhase);
 
 	private:
 		void ComputeIndexFrequency(int32 NumInputSamples, TArrayView<const float> InFreqModulator, TArrayView<const float> InSyncTriggers, TArrayView<float> OutIndicesView);
@@ -125,3 +127,5 @@ namespace WaveTable
 
 	};
 } // namespace WaveTable
+
+#undef UE_API

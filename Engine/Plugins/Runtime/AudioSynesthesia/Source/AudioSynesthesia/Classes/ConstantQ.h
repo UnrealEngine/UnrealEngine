@@ -7,12 +7,14 @@
 #include "Sound/SoundSubmix.h"
 #include "ConstantQ.generated.h"
 
+#define UE_API AUDIOSYNESTHESIA_API
+
 /** UConstantQSettings
  *
  * Settings for a UConstantQ analyzer.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API UConstantQSettings : public UAudioSynesthesiaSettings
+UCLASS(MinimalAPI, Blueprintable)
+class UConstantQSettings : public UAudioSynesthesiaSettings
 {
 	GENERATED_BODY()
 public:
@@ -64,18 +66,18 @@ public:
 	float NoiseFloorDb = -60.0f;
 
 	/** Convert UConstantQSettings to FConstantQSettings */
-	TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const float InSampleRate, const int32 InNumChannels) const;
+	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const float InSampleRate, const int32 InNumChannels) const;
 
 #if WITH_EDITOR
-	virtual FText GetAssetActionName() const override;
+	UE_API virtual FText GetAssetActionName() const override;
 
-	virtual UClass* GetSupportedClass() const override;
+	UE_API virtual UClass* GetSupportedClass() const override;
 #endif // WITH_EDITOR
 };
 
 /** The results of the ConstantQ analysis. */
 USTRUCT(BlueprintType)
-struct AUDIOSYNESTHESIA_API FConstantQResults
+struct FConstantQResults
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -105,12 +107,12 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLatestConstantQResultsNative, UConstan
  * UConstantQAnalyzer calculates the temporal evolution of constant q transform for a given
  * audio bus in real-time. ConstantQ is available for individual channels or the overall audio bus.
  */
-UCLASS(Blueprintable)
-class AUDIOSYNESTHESIA_API UConstantQAnalyzer : public UAudioAnalyzer
+UCLASS(MinimalAPI, Blueprintable)
+class UConstantQAnalyzer : public UAudioAnalyzer
 {
 	GENERATED_BODY()
 public:
-	UConstantQAnalyzer();
+	UE_API UConstantQAnalyzer();
 
 	/** The settings for the audio analyzer.  */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioAnalyzer)
@@ -129,19 +131,21 @@ public:
 	FOnLatestConstantQResultsNative OnLatestConstantQResultsNative;
 
 	/** Convert UConstantQSettings to FConstantQSettings */
-	TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const override;
+	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const override;
 
 	/** Broadcasts results to any delegates if hooked up. */
-	void BroadcastResults() override;
+	UE_API void BroadcastResults() override;
 
 	UFUNCTION(BlueprintCallable, Category = "Audio Analyzer")
-	void GetCenterFrequencies(UPARAM(DisplayName = "Center Frequencies") TArray<float>& OutCenterFrequencies);
+	UE_API void GetCenterFrequencies(UPARAM(DisplayName = "Center Frequencies") TArray<float>& OutCenterFrequencies);
 
 	UFUNCTION(BlueprintCallable, Category = "Audio Analyzer")
-	UPARAM(DisplayName = "Num Center Frequencies") const int32 GetNumCenterFrequencies() const;
+	UE_API UPARAM(DisplayName = "Num Center Frequencies") const int32 GetNumCenterFrequencies() const;
 
 protected:
 
 	/** Return the name of the IAudioAnalyzerFactory associated with this UAudioAnalyzer */
-	FName GetAnalyzerFactoryName() const override;
+	UE_API FName GetAnalyzerFactoryName() const override;
 };
+
+#undef UE_API

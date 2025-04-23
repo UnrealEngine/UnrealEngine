@@ -5,8 +5,10 @@
 #include "Units/Highlevel/RigUnit_HighlevelBase.h"
 #include "RigUnit_TwoBoneIKSimple.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_TwoBoneIKSimple_DebugSettings
+struct FRigUnit_TwoBoneIKSimple_DebugSettings
 {
 	GENERATED_BODY()
 
@@ -41,7 +43,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimple_DebugSettings
  * Note: This node operates in world space!
  */
 USTRUCT(meta=(DisplayName="Basic IK", Category="Hierarchy", Keywords="TwoBone,IK", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_TwoBoneIKSimple : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_TwoBoneIKSimple : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -69,7 +71,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimple : public FRigUnit_HighlevelBaseMu
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of first bone
@@ -194,7 +196,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimple : public FRigUnit_HighlevelBaseMu
 	FCachedRigElement CachedPoleVectorSpaceIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
@@ -202,7 +204,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimple : public FRigUnit_HighlevelBaseMu
  * Note: This node operates in world space!
  */
 USTRUCT(meta=(DisplayName="Basic IK", Category="Hierarchy", Keywords="TwoBone,IK", NodeColor="0 1 1"))
-struct CONTROLRIG_API FRigUnit_TwoBoneIKSimplePerItem : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_TwoBoneIKSimplePerItem : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -230,12 +232,12 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimplePerItem : public FRigUnit_Highleve
 	}
 
 #if WITH_EDITOR
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
 #endif
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of first item
@@ -365,7 +367,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimplePerItem : public FRigUnit_Highleve
  * Note: This node operates in world space!
  */
 USTRUCT(meta = (DisplayName = "Basic IK Positions", Category = "Hierarchy", Keywords = "TwoBone,IK", NodeColor = "0 1 1"))
-struct CONTROLRIG_API FRigUnit_TwoBoneIKSimpleVectors : public FRigUnit_HighlevelBase
+struct FRigUnit_TwoBoneIKSimpleVectors : public FRigUnit_HighlevelBase
 {
 	GENERATED_BODY()
 
@@ -379,7 +381,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimpleVectors : public FRigUnit_Highleve
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The position of the root of the triangle
@@ -443,7 +445,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimpleVectors : public FRigUnit_Highleve
  * Note: This node operates in world space!
  */
 USTRUCT(meta = (DisplayName = "Basic IK Transforms", Category = "Hierarchy", Keywords = "TwoBone,IK", NodeColor = "0 1 1"))
-struct CONTROLRIG_API FRigUnit_TwoBoneIKSimpleTransforms : public FRigUnit_HighlevelBase
+struct FRigUnit_TwoBoneIKSimpleTransforms : public FRigUnit_HighlevelBase
 {
 	GENERATED_BODY()
 
@@ -461,7 +463,7 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimpleTransforms : public FRigUnit_Highl
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The transform of the root of the triangle
@@ -536,3 +538,5 @@ struct CONTROLRIG_API FRigUnit_TwoBoneIKSimpleTransforms : public FRigUnit_Highl
 	UPROPERTY(meta = (Input, Output))
 	FTransform Elbow;
 };
+
+#undef UE_API

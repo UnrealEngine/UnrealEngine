@@ -9,12 +9,14 @@
 #include "EulerTransform.h"
 #include "RigControlHierarchy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 class UStaticMesh;
 struct FRigHierarchyContainer;
 
 USTRUCT()
-struct CONTROLRIG_API FRigControl : public FRigElement
+struct FRigControl : public FRigElement
 {
 	GENERATED_BODY()
 
@@ -222,7 +224,7 @@ struct CONTROLRIG_API FRigControl : public FRigElement
 		return Value;
 	}
 
-	void ApplyLimits(FRigControlValue& InOutValue) const;
+	UE_API void ApplyLimits(FRigControlValue& InOutValue) const;
 
 	static FProperty* FindPropertyForValueType(ERigControlValueType InValueType)
 	{
@@ -248,17 +250,17 @@ struct CONTROLRIG_API FRigControl : public FRigElement
 		return nullptr;
 	}
 
-	FTransform GetTransformFromValue(ERigControlValueType InValueType = ERigControlValueType::Current) const;
-	void SetValueFromTransform(const FTransform& InTransform, ERigControlValueType InValueType = ERigControlValueType::Current);
+	UE_API FTransform GetTransformFromValue(ERigControlValueType InValueType = ERigControlValueType::Current) const;
+	UE_API void SetValueFromTransform(const FTransform& InTransform, ERigControlValueType InValueType = ERigControlValueType::Current);
 
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigControlHierarchy
+struct FRigControlHierarchy
 {
 	GENERATED_BODY()
 
-	FRigControlHierarchy();
+	UE_API FRigControlHierarchy();
 
 	int32 Num() const { return Controls.Num(); }
 	TArray<FRigControl>::RangedForIteratorType      begin()       { return Controls.begin(); }
@@ -266,7 +268,7 @@ struct CONTROLRIG_API FRigControlHierarchy
 	TArray<FRigControl>::RangedForIteratorType      end()         { return Controls.end();   }
 	TArray<FRigControl>::RangedForConstIteratorType end() const   { return Controls.end();   }
 
-	FRigControl& Add(
+	UE_API FRigControl& Add(
 	    const FName& InNewName,
 	    ERigControlType InControlType,
 	    const FName& InParentName,
@@ -278,7 +280,7 @@ struct CONTROLRIG_API FRigControlHierarchy
 	    const FLinearColor& InGizmoColor
 	);
 
-	void PostLoad();
+	UE_API void PostLoad();
 
 	// Pretty weird that this type is copy/move assignable (needed for USTRUCTs) but not copy/move constructible
 	FRigControlHierarchy(FRigControlHierarchy&& InOther) = delete;
@@ -296,3 +298,5 @@ private:
 	friend class UControlRig;
 	friend class UControlRigBlueprint;
 };
+
+#undef UE_API

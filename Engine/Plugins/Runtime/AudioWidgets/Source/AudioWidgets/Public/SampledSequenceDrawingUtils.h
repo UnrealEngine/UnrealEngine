@@ -6,6 +6,8 @@
 #include "Math/Vector2D.h"
 #include "Math/Range.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 struct FGeometry;
 
 namespace SampledSequenceDrawingUtils
@@ -125,9 +127,9 @@ namespace SampledSequenceDrawingUtils
 	/**
 	* Represents a dimensional slot in which samples, sample bins or a grid can be drawn
 	*/
-	struct AUDIOWIDGETS_API FDimensionSlot
+	struct FDimensionSlot
 	{
-		explicit FDimensionSlot(const uint16 DimensionToDraw, const uint16 TotalNumDimensions, const FGeometry& InAllottedGeometry, const FSampledSequenceDrawingParams& Params);
+		UE_API explicit FDimensionSlot(const uint16 DimensionToDraw, const uint16 TotalNumDimensions, const FGeometry& InAllottedGeometry, const FSampledSequenceDrawingParams& Params);
 
 		float Top;
 		float Center;
@@ -202,3 +204,5 @@ namespace SampledSequenceDrawingUtils
 	
 	void AUDIOWIDGETS_API GenerateMidpointSplitGridForLine(TArray<double>& OutDrawCoordinates, TArray<float>& OutLinePositionRatios, const float LineLength, const uint32 DivisionDepth = 3, bool bEmptyOutArrays = true);
 }
+
+#undef UE_API

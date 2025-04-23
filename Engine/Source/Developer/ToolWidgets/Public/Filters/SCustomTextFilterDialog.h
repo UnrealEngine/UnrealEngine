@@ -5,10 +5,12 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Filters/CustomTextFilters.h"
 
+#define UE_API TOOLWIDGETS_API
+
 class SColorBlock;
 class SEditableTextBox;
 
-class TOOLWIDGETS_API SCustomTextFilterDialog : public SCompoundWidget
+class SCustomTextFilterDialog : public SCompoundWidget
 {
 public:
 
@@ -44,24 +46,24 @@ public:
     SLATE_END_ARGS()
     	
     /** Constructs this widget with InArgs */
-    void Construct( const FArguments& InArgs );
+    UE_API void Construct( const FArguments& InArgs );
 
 protected:
 
 	/* Handler for when the color block is clicked to open the color picker */
-	FReply ColorBlock_OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	UE_API FReply ColorBlock_OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
-	void HandleColorValueChanged(FLinearColor NewValue);
+	UE_API void HandleColorValueChanged(FLinearColor NewValue);
 	
-	FReply OnDeleteButtonClicked() const;
+	UE_API FReply OnDeleteButtonClicked() const;
 	
-	FReply OnCreateFilterButtonClicked(bool bApplyFilter) const;
+	UE_API FReply OnCreateFilterButtonClicked(bool bApplyFilter) const;
 	
-	FReply OnCancelButtonClicked() const;
+	UE_API FReply OnCancelButtonClicked() const;
 
-	FReply OnModifyButtonClicked() const;
+	UE_API FReply OnModifyButtonClicked() const;
 
-	bool CheckFilterValidity() const;
+	UE_API bool CheckFilterValidity() const;
 	
 protected:
 
@@ -90,3 +92,5 @@ protected:
 	/* The widget that edits the filter label */
 	TSharedPtr<SEditableTextBox> FilterLabelTextBox;
 };
+
+#undef UE_API

@@ -5,6 +5,8 @@
 #include "Engine/DataAsset.h"
 #include "PaperTerrainMaterial.generated.h"
 
+#define UE_API PAPER2D_API
+
 struct FPropertyChangedEvent;
 
 // Rule for a single section of a terrain material
@@ -69,8 +71,8 @@ struct FPaperTerrainMaterialRule
  * 'Material' setup for a 2D terrain spline (stores references to sprites that will be instanced along the spline path, not actually related to UMaterialInterface).
  */
 
-UCLASS(BlueprintType)
-class PAPER2D_API UPaperTerrainMaterial : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UPaperTerrainMaterial : public UDataAsset
 {
 	GENERATED_UCLASS_BODY()
 
@@ -83,7 +85,9 @@ class PAPER2D_API UPaperTerrainMaterial : public UDataAsset
 
 #if WITH_EDITOR
 	// UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End of UObject interface
 #endif
 };
+
+#undef UE_API

@@ -9,6 +9,8 @@
 #include "Engine/NetConnection.h"
 #include "IpConnection.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 class FInternetAddr;
 class ISocketSubsystem;
 class FSocket;
@@ -20,8 +22,8 @@ namespace UE::Net::Private
 	class FNetConnectionAddressResolution;
 }
 
-UCLASS(transient, config=Engine)
-class ONLINESUBSYSTEMUTILS_API UIpConnection : public UNetConnection
+UCLASS(MinimalAPI, transient, config=Engine)
+class UIpConnection : public UNetConnection
 {
     GENERATED_UCLASS_BODY()
 
@@ -30,23 +32,23 @@ class ONLINESUBSYSTEMUTILS_API UIpConnection : public UNetConnection
 
 public:
 	//~ Begin NetConnection Interface
-	virtual void InitBase(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
-	virtual void InitRemoteConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, const class FInternetAddr& InRemoteAddr, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
-	virtual void InitLocalConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
-	virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
-	FString LowLevelGetRemoteAddress(bool bAppendPort=false) override;
-	FString LowLevelDescribe() override;
-	virtual void Tick(float DeltaSeconds) override;
-	virtual void CleanUp() override;
-	virtual void ReceivedRawPacket(void* Data, int32 Count) override;
-	virtual float GetTimeoutValue() override;
+	UE_API virtual void InitBase(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
+	UE_API virtual void InitRemoteConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, const class FInternetAddr& InRemoteAddr, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
+	UE_API virtual void InitLocalConnection(UNetDriver* InDriver, class FSocket* InSocket, const FURL& InURL, EConnectionState InState, int32 InMaxPacket = 0, int32 InPacketOverhead = 0) override;
+	UE_API virtual void LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& Traits) override;
+	UE_API FString LowLevelGetRemoteAddress(bool bAppendPort=false) override;
+	UE_API FString LowLevelDescribe() override;
+	UE_API virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void CleanUp() override;
+	UE_API virtual void ReceivedRawPacket(void* Data, int32 Count) override;
+	UE_API virtual float GetTimeoutValue() override;
 	//~ End NetConnection Interface
 
 	/**
 	 * If CVarNetIpConnectionUseSendTasks is true, blocks until there are no outstanding send tasks.
 	 * Since these tasks need to access the socket, this is called before the net driver closes the socket.
 	 */
-	void WaitForSendTasks();
+	UE_API void WaitForSendTasks();
 
 	/**
 	 * Gets the cached socket for this connection.
@@ -116,19 +118,19 @@ private:
 
 private:
 	/** Performs the work of LowLevelSend once we have confirmed that we want to send data to remote. */
-	void SendToRemote(uint8* Data, int32 CountBits, FOutPacketTraits& Traits);
+	UE_API void SendToRemote(uint8* Data, int32 CountBits, FOutPacketTraits& Traits);
 
 	/** Sets the local socket pointer, and safely cleans up any references to old sockets */
-	void SetSocket_Local(const TSharedPtr<FSocket>& InSocket);
+	UE_API void SetSocket_Local(const TSharedPtr<FSocket>& InSocket);
 
 	/** Safe/non-blocking cleanup of a shared socket, which may be in use by async sends, or may be at risk of triggering ICMP unreachable errors */
-	void SafeDeferredSocketCleanup(const TSharedPtr<FSocket>& InSocket);
+	UE_API void SafeDeferredSocketCleanup(const TSharedPtr<FSocket>& InSocket);
 
 	/** Handles any SendTo errors on the game thread. */
-	void HandleSocketSendResult(const FSocketSendResult& Result, ISocketSubsystem* SocketSubsystem);
+	UE_API void HandleSocketSendResult(const FSocketSendResult& Result, ISocketSubsystem* SocketSubsystem);
 
 	/** Notifies us that we've encountered an error while receiving a packet. */
-	void HandleSocketRecvError(class UNetDriver* NetDriver, const FString& ErrorString);
+	UE_API void HandleSocketRecvError(class UNetDriver* NetDriver, const FString& ErrorString);
 
 	/** NetDriver level early address resolution (may pass work on to NetConnection level address resolution) */
 	TPimplPtr<UE::Net::Private::FNetConnectionAddressResolution> Resolver;
@@ -138,12 +140,14 @@ protected:
 	/**
 	 * Disables address resolution by pushing the disabled flag into the status field.
 	 */
-	void DisableAddressResolution();
+	UE_API void DisableAddressResolution();
 
 	/**
 	 * Handles a NetConnection timeout. Overridden in order to handle parsing multiple GAI results during resolution.
 	 * 
 	 * @param ErrorStr A string containing the current error message for either usage or writing into.
 	 */
-	virtual void HandleConnectionTimeout(const FString& ErrorStr) override;
+	UE_API virtual void HandleConnectionTimeout(const FString& ErrorStr) override;
 };
+
+#undef UE_API

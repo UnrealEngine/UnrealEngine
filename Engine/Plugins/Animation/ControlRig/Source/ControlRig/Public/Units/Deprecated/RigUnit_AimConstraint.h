@@ -8,6 +8,8 @@
 #include "ControlRigDefines.h"
 #include "RigUnit_AimConstraint.generated.h"
 
+#define UE_API CONTROLRIG_API
+
  /*
  ENUM: Aim Mode (Default: Aim At Target Transform )  # How to perform an aim
  Aim At Target Transforms
@@ -46,7 +48,7 @@ struct FAimTarget
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_AimConstraint_WorkData
+struct FRigUnit_AimConstraint_WorkData
 {
 	GENERATED_BODY()
 
@@ -56,12 +58,12 @@ struct CONTROLRIG_API FRigUnit_AimConstraint_WorkData
 };
 
 USTRUCT(meta=(DisplayName="Aim Constraint", Category="Transforms", Deprecated = "4.23.0"))
-struct CONTROLRIG_API FRigUnit_AimConstraint : public FRigUnitMutable
+struct FRigUnit_AimConstraint : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(EditAnywhere, Category = FRigUnit_AimConstraint, meta = (Input))
 	FName Joint;
@@ -93,5 +95,7 @@ struct CONTROLRIG_API FRigUnit_AimConstraint : public FRigUnitMutable
 	FRigUnit_AimConstraint_WorkData WorkData;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

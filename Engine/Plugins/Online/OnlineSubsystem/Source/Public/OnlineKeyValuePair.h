@@ -3,6 +3,8 @@
 
 #include "Templates/SharedPointer.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 class FJsonObject;
 class UStruct;
 
@@ -142,7 +144,7 @@ public:
 /**
  *	Container for storing data of variable type
  */
-class ONLINESUBSYSTEM_API FVariantData
+class FVariantData
 {
 
 private:
@@ -193,28 +195,28 @@ public:
 	 *
 	 * @param Other the other structure to copy
 	 */
-	FVariantData(const FVariantData& Other);
+	UE_API FVariantData(const FVariantData& Other);
 
 	/**
 	 * Move constructor. Moves the other into this object
 	 *
 	 * @param Other the other structure to move
 	 */
-	FVariantData(FVariantData&& Other);
+	UE_API FVariantData(FVariantData&& Other);
 
 	/**
 	 * Assignment operator. Copies the other into this object
 	 *
 	 * @param Other the other structure to copy
 	 */
-	FVariantData& operator=(const FVariantData& Other);
+	UE_API FVariantData& operator=(const FVariantData& Other);
 
 	/**
 	 * Move Assignment operator. Moves the other into this object
 	 *
 	 * @param Other the other structure to move
 	 */
-	FVariantData& operator=(FVariantData&& Other);
+	UE_API FVariantData& operator=(FVariantData&& Other);
 
 	/**
 	 * Cleans up the data to prevent leaks
@@ -227,7 +229,7 @@ public:
 	/**
 	 * Cleans up the existing data and sets the type to ODT_Empty
 	 */
-	void Empty();
+	UE_API void Empty();
 
 	/**
 	 *	Get the key for this key value pair
@@ -242,56 +244,56 @@ public:
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(const FString& InData);
+	UE_API void SetValue(const FString& InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(const TCHAR* InData);
+	UE_API void SetValue(const TCHAR* InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(int32 InData);
+	UE_API void SetValue(int32 InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(uint32 InData);
+	UE_API void SetValue(uint32 InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(bool InData);
+	UE_API void SetValue(bool InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(double InData);
+	UE_API void SetValue(double InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(float InData);
+	UE_API void SetValue(float InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(const TArray<uint8>& InData);
+	UE_API void SetValue(const TArray<uint8>& InData);
 
 	/**
 	 * Copies the data and sets the type
@@ -299,91 +301,91 @@ public:
 	 * @param Size the length of the buffer to copy
 	 * @param InData the new data to assign
 	 */
-	void SetValue(uint32 Size, const uint8* InData);
+	UE_API void SetValue(uint32 Size, const uint8* InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(int64 InData);
+	UE_API void SetValue(int64 InData);
 
 	/**
 	 * Copies the data and sets the type
 	 *
 	 * @param InData the new data to assign
 	 */
-	void SetValue(uint64 InData);
+	UE_API void SetValue(uint64 InData);
 
 	/**
 	* Copies the data and sets the type
 	*
 	* @param InData the new data to assign
 	*/
-	void SetValue(const TSharedRef<class FJsonObject>& InData);
+	UE_API void SetValue(const TSharedRef<class FJsonObject>& InData);
 
 	/**
 	* Copies the data and sets the type
 	*
 	* @param InData the new data to assign
 	*/
-	void SetJsonValueFromString(const FString& InData);
+	UE_API void SetJsonValueFromString(const FString& InData);
 
 	/**
 	 * Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(FString& OutData) const;
+	UE_API void GetValue(FString& OutData) const;
 
 	/**
 	 * Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(int32& OutData) const;
+	UE_API void GetValue(int32& OutData) const;
 
 	/**
 	 * Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(uint32& OutData) const;
+	UE_API void GetValue(uint32& OutData) const;
 
 	/**
 	 * Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(bool& OutData) const;
+	UE_API void GetValue(bool& OutData) const;
 
 	/**
 	  Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(int64& OutData) const;
+	UE_API void GetValue(int64& OutData) const;
 
 	/**
 	  Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(uint64& OutData) const;
+	UE_API void GetValue(uint64& OutData) const;
 
 	/**
 	 * Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(float& OutData) const;
+	UE_API void GetValue(float& OutData) const;
 
 	/**
 	 * Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(TArray<uint8>& OutData) const;
+	UE_API void GetValue(TArray<uint8>& OutData) const;
 
 	/**
 	 * Copies the data after verifying the type.
@@ -392,31 +394,31 @@ public:
 	 * @param OutSize out value that receives the size of the copied data
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(uint32& OutSize,uint8** OutData) const;
+	UE_API void GetValue(uint32& OutSize,uint8** OutData) const;
 
 	/**
 	 * Copies the data after verifying the type
 	 *
 	 * @param OutData out value that receives the copied data
 	 */
-	void GetValue(double& OutData) const;
+	UE_API void GetValue(double& OutData) const;
 
 	/**
 	* Copies the data after verifying the type
 	*
 	* @param OutData out value that receives the copied data
 	*/
-	void GetValue(TSharedPtr<class FJsonObject>& OutData) const;
+	UE_API void GetValue(TSharedPtr<class FJsonObject>& OutData) const;
 
 	/**
 	* Copies the data after verifying the type
 	*
 	* @param OutData out value that receives the copied data
 	*/
-	void GetValue(TArray<TSharedPtr<class FJsonValue>>& OutData) const;
+	UE_API void GetValue(TArray<TSharedPtr<class FJsonValue>>& OutData) const;
 
 	/** Returns the estimated maximum size of the value when encoded as an escaped string. */
-	int GetEstimatedMaxEscapedStringSize() const;
+	UE_API int GetEstimatedMaxEscapedStringSize() const;
 
 	/**
 	 * Returns true if Type is numeric
@@ -446,7 +448,7 @@ public:
 	/**
 	 * Increments the numeric value by 1
 	 */
-	void Increment();
+	UE_API void Increment();
 
 	/**
 	 * Decrements the value by the specified amount
@@ -466,12 +468,12 @@ public:
 	/**
 	 * Decrements the numeric value by 1
 	 */
-	void Decrement();
+	UE_API void Decrement();
 
 	/**
 	 * Converts the data into a string representation
 	 */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	/**
 	 * Converts the string to the specified type of data for this setting
@@ -480,7 +482,7 @@ public:
 	 *
 	 * @return true if it was converted, false otherwise
 	 */
-	bool FromString(const FString& NewValue);
+	UE_API bool FromString(const FString& NewValue);
 
 	/** @return The type as a string */
 	const TCHAR* GetTypeString() const
@@ -493,7 +495,7 @@ public:
 	 *
 	 * @return json object representation
 	 */
-	TSharedRef<class FJsonObject> ToJson() const;
+	UE_API TSharedRef<class FJsonObject> ToJson() const;
 
 	/**
 	 * Convert json object to variant data from "type,value" fields
@@ -501,14 +503,14 @@ public:
 	 * @param JsonObject json to convert from
 	 * @return true if conversion was successful
 	 */
-	bool FromJson(const TSharedRef<class FJsonObject>& JsonObject);
+	UE_API bool FromJson(const TSharedRef<class FJsonObject>& JsonObject);
 
 	/**
 	 * Combine the type suffix given this variant's type
 	 *
 	 * @return the the type suffix
 	 */
-	FString GetTypeSuffix() const;
+	UE_API FString GetTypeSuffix() const;
 	
 	/**
 	* Insert variant data into json object
@@ -517,7 +519,7 @@ public:
 	* @param Name field name for value
 	* @param bWithTypeSuffix True if you would like the type suffix appended to the name
 	*/
-	void AddToJsonObject(const TSharedRef<FJsonObject>& JsonObject, const FString& Name, const bool bWithTypeSuffix = true) const;
+	UE_API void AddToJsonObject(const TSharedRef<FJsonObject>& JsonObject, const FString& Name, const bool bWithTypeSuffix = true) const;
 
 	/**
 	* Convert json object to variant data from Name_
@@ -527,7 +529,7 @@ public:
 	* @param OutName returns the name with the type suffix stripped
 	* @return true if conversion was successful
 	*/
-	bool FromJsonValue(const FString& Name, const TSharedRef<class FJsonValue>& JsonValue, FString& OutName);
+	UE_API bool FromJsonValue(const FString& Name, const TSharedRef<class FJsonValue>& JsonValue, FString& OutName);
 
 	/**
 	 * Comparison of two settings data classes
@@ -536,15 +538,15 @@ public:
 	 *
 	 * @return true if they are equal, false otherwise
 	 */
-	bool operator==(const FVariantData& Other) const;
-	bool operator!=(const FVariantData& Other) const;
+	UE_API bool operator==(const FVariantData& Other) const;
+	UE_API bool operator!=(const FVariantData& Other) const;
 };
 
 /**
  * Helper class for converting from UStruct to FVariantData and back
  * only very basic flat UStructs with POD types are supported
  */
-class ONLINESUBSYSTEM_API FVariantDataConverter
+class FVariantDataConverter
 {
 public:
 	/**
@@ -558,7 +560,7 @@ public:
 	 * 
 	 * @return true if it was successful, false otherwise
 	 */
-	static bool UStructToVariantMap(const UStruct* StructDefinition, const void* Struct, FOnlineKeyValuePairs<FString, FVariantData>& OutVariantMap, int64 CheckFlags, int64 SkipFlags);
+	static UE_API bool UStructToVariantMap(const UStruct* StructDefinition, const void* Struct, FOnlineKeyValuePairs<FString, FVariantData>& OutVariantMap, int64 CheckFlags, int64 SkipFlags);
 
 	/**
 	 * Convert a single FProperty to an FVariantData
@@ -571,7 +573,7 @@ public:
 	 * 
 	 * @return true if it was successful, false otherwise
 	 */
-	static bool FPropertyToVariantData(FProperty* Property, const void* Value, int64 CheckFlags, int64 SkipFlags, FVariantData& OutVariantData);
+	static UE_API bool FPropertyToVariantData(FProperty* Property, const void* Value, int64 CheckFlags, int64 SkipFlags, FVariantData& OutVariantData);
 
 public:
 
@@ -586,7 +588,7 @@ public:
 	 * 
 	 * @return true if it was successful, false otherwise
 	 */
-	static bool VariantMapToUStruct(const FOnlineKeyValuePairs<FString, FVariantData>& VariantMap, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags, int64 SkipFlags);
+	static UE_API bool VariantMapToUStruct(const FOnlineKeyValuePairs<FString, FVariantData>& VariantMap, const UStruct* StructDefinition, void* OutStruct, int64 CheckFlags, int64 SkipFlags);
 
 	/**
 	 * Convert an FVariantData to a FProperty
@@ -599,7 +601,7 @@ public:
 	 * 
 	 * @return true if it was successful, false otherwise
 	 */
-	static bool VariantDataToFProperty(const FVariantData* Variant, FProperty* Property, void* OutValue, int64 CheckFlags, int64 SkipFlags);
+	static UE_API bool VariantDataToFProperty(const FVariantData* Variant, FProperty* Property, void* OutValue, int64 CheckFlags, int64 SkipFlags);
 	
 private:
 
@@ -629,3 +631,5 @@ private:
 	 */
 	static bool ConvertScalarVariantToFProperty(const FVariantData* Variant, FProperty* Property, void* OutValue, int64 CheckFlags, int64 SkipFlags);
 };
+
+#undef UE_API

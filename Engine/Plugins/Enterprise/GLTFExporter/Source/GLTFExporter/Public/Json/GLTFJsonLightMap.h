@@ -5,7 +5,9 @@
 #include "Json/GLTFJsonCore.h"
 #include "Json/GLTFJsonMaterial.h"
 
-struct GLTFEXPORTER_API FGLTFJsonLightMap : IGLTFJsonIndexedObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonLightMap : IGLTFJsonIndexedObject
 {
 	FString              Name;
 	FGLTFJsonTextureInfo Texture;
@@ -13,7 +15,7 @@ struct GLTFEXPORTER_API FGLTFJsonLightMap : IGLTFJsonIndexedObject
 	FGLTFJsonVector4     LightMapAdd;
 	FGLTFJsonVector4     CoordinateScaleBias;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
 protected:
 
@@ -27,3 +29,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

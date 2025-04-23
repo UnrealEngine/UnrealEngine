@@ -9,6 +9,8 @@
 
 #include "InterchangeSceneNode.generated.h"
 
+#define UE_API INTERCHANGENODES_API
+
 class UInterchangeBaseNodeContainer;
 //Interchange namespace
 namespace UE
@@ -16,19 +18,19 @@ namespace UE
 	namespace Interchange
 	{
 
-		struct INTERCHANGENODES_API FSceneNodeStaticData : public FBaseNodeStaticData
+		struct FSceneNodeStaticData : public FBaseNodeStaticData
 		{
-			static const FAttributeKey& GetNodeSpecializeTypeBaseKey();
-			static const FAttributeKey& GetMaterialDependencyUidsBaseKey();
-			static const FString& GetTransformSpecializeTypeString();
-			static const FString& GetJointSpecializeTypeString();
-			static const FString& GetLodGroupSpecializeTypeString();
-			static const FString& GetMeshToGlobalBindPoseReferencesString();
-			static const FString& GetSlotMaterialDependenciesString();
-			static const FString& GetMorphTargetCurveWeightsKey();
-			static const FString& GetLayerNamesKey();
-			static const FString& GetTagsKey();
-			static const FString& GetCurveAnimationTypesKey();
+			static UE_API const FAttributeKey& GetNodeSpecializeTypeBaseKey();
+			static UE_API const FAttributeKey& GetMaterialDependencyUidsBaseKey();
+			static UE_API const FString& GetTransformSpecializeTypeString();
+			static UE_API const FString& GetJointSpecializeTypeString();
+			static UE_API const FString& GetLodGroupSpecializeTypeString();
+			static UE_API const FString& GetMeshToGlobalBindPoseReferencesString();
+			static UE_API const FString& GetSlotMaterialDependenciesString();
+			static UE_API const FString& GetMorphTargetCurveWeightsKey();
+			static UE_API const FString& GetLayerNamesKey();
+			static UE_API const FString& GetTagsKey();
+			static UE_API const FString& GetCurveAnimationTypesKey();
 		};
 
 	}//ns Interchange
@@ -38,13 +40,13 @@ namespace UE
  * The scene node represents a transform node in the scene.
  * Scene nodes can have user-defined attributes. Use UInterchangeUserDefinedAttributesAPI to get and set user-defined attribute data.
  */
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeSceneNode : public UInterchangeBaseNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSceneNode : public UInterchangeBaseNode
 {
 	GENERATED_BODY()
 
 public:
-	UInterchangeSceneNode();
+	UE_API UInterchangeSceneNode();
 
 	/**
 	 * Override Serialize() to restore SlotMaterialDependencies on load.
@@ -62,44 +64,44 @@ public:
 	/**
 	 * Return the node type name of the class. This is used when reporting errors.
 	 */
-	virtual FString GetTypeName() const override;
+	UE_API virtual FString GetTypeName() const override;
 
 #if WITH_EDITOR
-	virtual FString GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
+	UE_API virtual FString GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
 
-	virtual FString GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
+	UE_API virtual FString GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
 #endif //WITH_EDITOR
 	/**
 	 * Icon names are created by adding "InterchangeIcon_" in front of the specialized type. If there is no special type, the function will return NAME_None, which will use the default icon.
 	 */
-	virtual FName GetIconName() const override;
+	UE_API virtual FName GetIconName() const override;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool IsSpecializedTypeContains(const FString& SpecializedType) const;
+	UE_API bool IsSpecializedTypeContains(const FString& SpecializedType) const;
 
 	/** Get the specialized type this scene node represents (for example, Joint or LODGroup). */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	int32 GetSpecializedTypeCount() const;
+	UE_API int32 GetSpecializedTypeCount() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	void GetSpecializedType(const int32 Index, FString& OutSpecializedType) const;
+	UE_API void GetSpecializedType(const int32 Index, FString& OutSpecializedType) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	void GetSpecializedTypes(TArray<FString>& OutSpecializedTypes) const;
+	UE_API void GetSpecializedTypes(TArray<FString>& OutSpecializedTypes) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool AddSpecializedType(const FString& SpecializedType);
+	UE_API bool AddSpecializedType(const FString& SpecializedType);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool RemoveSpecializedType(const FString& SpecializedType);
+	UE_API bool RemoveSpecializedType(const FString& SpecializedType);
 
 	/** Get which asset, if any, a scene node is instantiating. Return false if the Attribute was not set previously.*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool GetCustomAssetInstanceUid(FString& AttributeValue) const;
+	UE_API bool GetCustomAssetInstanceUid(FString& AttributeValue) const;
 
 	/** Add an asset for this scene node to instantiate. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool SetCustomAssetInstanceUid(const FString& AttributeValue);
+	UE_API bool SetCustomAssetInstanceUid(const FString& AttributeValue);
 
 
 	/**
@@ -107,51 +109,51 @@ public:
 	 * The default transform is the local transform of the node (no bind pose, no time evaluation).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool GetCustomLocalTransform(FTransform& AttributeValue) const;
+	UE_API bool GetCustomLocalTransform(FTransform& AttributeValue) const;
 
 	/**
 	 * Set the default scene node local transform.
 	 * The default transform is the local transform of the node (no bind pose, no time evaluation).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+	UE_API bool SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
 
 	/** Get the default scene node global transform. This value is computed from the local transforms of all parent scene nodes. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+	UE_API bool GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
 
 
 	/** Get the geometric offset. Any mesh attached to this scene node will be offset using this transform. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool GetCustomGeometricTransform(FTransform& AttributeValue) const;
+	UE_API bool GetCustomGeometricTransform(FTransform& AttributeValue) const;
 
 	/** Set the geometric offset. Any mesh attached to this scene node will be offset using this transform. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool SetCustomGeometricTransform(const FTransform& AttributeValue);
+	UE_API bool SetCustomGeometricTransform(const FTransform& AttributeValue);
 
 	/** Get the node pivot geometric offset. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool GetCustomPivotNodeTransform(FTransform& AttributeValue) const;
+	UE_API bool GetCustomPivotNodeTransform(FTransform& AttributeValue) const;
 
 	/** Set the node pivot geometric offset. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool SetCustomPivotNodeTransform(const FTransform& AttributeValue);
+	UE_API bool SetCustomPivotNodeTransform(const FTransform& AttributeValue);
 
 	/** Gets whether components spawned from this node should be visible */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool GetCustomComponentVisibility(bool& bOutIsVisible) const;
+	UE_API bool GetCustomComponentVisibility(bool& bOutIsVisible) const;
 
 	/** Sets whether components spawned from this node should be visible */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool SetCustomComponentVisibility(bool bInIsVisible);
+	UE_API bool SetCustomComponentVisibility(bool bInIsVisible);
 
 	/** Gets whether actors spawned from this node should be visible */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool GetCustomActorVisibility(bool& bOutIsVisible) const;
+	UE_API bool GetCustomActorVisibility(bool& bOutIsVisible) const;
 
 	/** Sets whether actors spawned from this node should be visible */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	bool SetCustomActorVisibility(bool bInIsVisible);
+	UE_API bool SetCustomActorVisibility(bool bInIsVisible);
 
 	/***********************************************************************************************
 	* Skeleton bind bone API Begin
@@ -167,128 +169,128 @@ public:
 
 	/** Get the local transform of the bind pose scene node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool GetCustomBindPoseLocalTransform(FTransform& AttributeValue) const;
+	UE_API bool GetCustomBindPoseLocalTransform(FTransform& AttributeValue) const;
 
 	/** Set the local transform of the bind pose scene node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
 
 	/** Get the global transform of the bind pose scene node. This value is computed from the local transforms of all parent bind poses. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
 
 	//Time zero transform is the transform of the node at time zero.
 	//This is useful when there is no bind pose or when we import rigid mesh.
 
 	/** Get the local transform of the time-zero scene node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool GetCustomTimeZeroLocalTransform(FTransform& AttributeValue) const;
+	UE_API bool GetCustomTimeZeroLocalTransform(FTransform& AttributeValue) const;
 
 	/** Set the local transform of the time-zero scene node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
 
 	/** Get the global transform of the time-zero scene node. This value is computed from the local transforms of all parent time-zero scene nodes. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
 
 	/*
 	* Skeleton bone API End
 	***********************************************************************************************/
 
 	/** This static function ensures all the global transform caches are reset for all the UInterchangeSceneNode nodes in the UInterchangeBaseNodeContainer. */
-	static void ResetAllGlobalTransformCaches(const UInterchangeBaseNodeContainer* BaseNodeContainer);
+	static UE_API void ResetAllGlobalTransformCaches(const UInterchangeBaseNodeContainer* BaseNodeContainer);
 
 	/** This static function ensures all the global transform caches are reset for all the UInterchangeSceneNode nodes children in the UInterchangeBaseNodeContainer. */
-	static void ResetGlobalTransformCachesOfNodeAndAllChildren(const UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeBaseNode* ParentNode);
+	static UE_API void ResetGlobalTransformCachesOfNodeAndAllChildren(const UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeBaseNode* ParentNode);
 
 	/**
 	 * Retrieve the correspondence table between slot names and assigned materials for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Meshes")
-	void GetSlotMaterialDependencies(TMap<FString, FString>& OutMaterialDependencies) const;
+	UE_API void GetSlotMaterialDependencies(TMap<FString, FString>& OutMaterialDependencies) const;
 
 	/**
 	 * Retrieve the Material dependency for a given slot of this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Meshes")
-	bool GetSlotMaterialDependencyUid(const FString& SlotName, FString& OutMaterialDependency) const;
+	UE_API bool GetSlotMaterialDependencyUid(const FString& SlotName, FString& OutMaterialDependency) const;
 
 	/**
 	 * Add the specified Material dependency to a specific slot name of this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Meshes")
-	bool SetSlotMaterialDependencyUid(const FString& SlotName, const FString& MaterialDependencyUid);
+	UE_API bool SetSlotMaterialDependencyUid(const FString& SlotName, const FString& MaterialDependencyUid);
 
 	/**
 	 * Remove the Material dependency associated with the given slot name from this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Meshes")
-	bool RemoveSlotMaterialDependencyUid(const FString& SlotName);
+	UE_API bool RemoveSlotMaterialDependencyUid(const FString& SlotName);
 
 	/** Set MorphTarget with given weight. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetMorphTargetCurveWeight(const FString& MorphTargetName, const float& Weight);
+	UE_API bool SetMorphTargetCurveWeight(const FString& MorphTargetName, const float& Weight);
 
 	/** Get MorphTargets and their weights. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	void GetMorphTargetCurveWeights(TMap<FString, float>& OutMorphTargetCurveWeights) const;
+	UE_API void GetMorphTargetCurveWeights(TMap<FString, float>& OutMorphTargetCurveWeights) const;
 
 
 	/** Set the Animation Asset To Play by this Scene Node. Only relevant for SkeletalMeshActors (that is, SceneNodes that are instantiating Skeletal Meshes). */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool SetCustomAnimationAssetUidToPlay(const FString& AttributeValue);
+	UE_API bool SetCustomAnimationAssetUidToPlay(const FString& AttributeValue);
 	/** Get the Animation Asset To Play by this Scene Node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
-	bool GetCustomAnimationAssetUidToPlay(FString& AttributeValue) const;
+	UE_API bool GetCustomAnimationAssetUidToPlay(FString& AttributeValue) const;
 
 	/** Set the Global Bind Pose Referenced for MeshUIDs. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	void SetGlobalBindPoseReferenceForMeshUIDs(const TMap<FString, FMatrix>& GlobalBindPoseReferenceForMeshUIDs);
+	UE_API void SetGlobalBindPoseReferenceForMeshUIDs(const TMap<FString, FMatrix>& GlobalBindPoseReferenceForMeshUIDs);
 
 	/** Get the Global Bind Pose Reference for given MeshUID. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool GetGlobalBindPoseReferenceForMeshUID(const FString& MeshUID, FMatrix& GlobalBindPoseReference) const;
+	UE_API bool GetGlobalBindPoseReferenceForMeshUID(const FString& MeshUID, FMatrix& GlobalBindPoseReference) const;
 
 
 	/** Sets if Joint has Bind Pose. Automatic T0 usage will be configured in case if the Skeleton contanis at least 1 Joint without BindPose. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool SetCustomHasBindPose(const bool& bHasBindPose);
+	UE_API bool SetCustomHasBindPose(const bool& bHasBindPose);
 
 	/** Gets if the joint has BindPose (if the setter was used, otherwise returns with false and T0 evaluation presumes bHasBindPose==true). */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool GetCustomHasBindPose(bool &bHasBindPose) const;
+	UE_API bool GetCustomHasBindPose(bool &bHasBindPose) const;
 
 	/** Gets the LayerNames that this SceneNode (Actor) is supposed to be part of. */
-	void GetLayerNames(TArray<FString>& OutLayerNames) const;
+	UE_API void GetLayerNames(TArray<FString>& OutLayerNames) const;
 
 	/** Add LayerName that this SceneNode (Actor) is supposed to be part of. */
-	bool AddLayerName(const FString& LayerName);
+	UE_API bool AddLayerName(const FString& LayerName);
 
 	/** Remove LayerName that this SceneNode (Actor) is supposed to be part of. */
-	bool RemoveLayerName(const FString& LayerName);
+	UE_API bool RemoveLayerName(const FString& LayerName);
 
 	/** Gets the Tags that this SceneNode (Actor) is supposed to have. */
-	void GetTags(TArray<FString>& OutTags) const;
+	UE_API void GetTags(TArray<FString>& OutTags) const;
 
 	/** Add Tag that this SceneNode (Actor) is supposed to have. */
-	bool AddTag(const FString& Tag);
+	UE_API bool AddTag(const FString& Tag);
 
 	/** Remove Tag that this SceneNode (Actor) is supposed to have. */
-	bool RemoveTag(const FString& Tag);
+	UE_API bool RemoveTag(const FString& Tag);
 
 	
 	/** Sets the Animation Curve Type for the given CurveName (StepCurve or Curve). (Mostly used for tracking Custom Attributes' Animation Types) */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool SetAnimationCurveTypeForCurveName(const FString& CurveName, const EInterchangeAnimationPayLoadType& AnimationCurveType);
+	UE_API bool SetAnimationCurveTypeForCurveName(const FString& CurveName, const EInterchangeAnimationPayLoadType& AnimationCurveType);
 
 	/** Gets the Animation Curve Type for the given CurveName. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	bool GetAnimationCurveTypeForCurveName(const FString& CurveName, EInterchangeAnimationPayLoadType& OutCurveAnimationType) const;
+	UE_API bool GetAnimationCurveTypeForCurveName(const FString& CurveName, EInterchangeAnimationPayLoadType& OutCurveAnimationType) const;
 
 private:
 
-	bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
+	UE_API bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
 		, TOptional<FTransform>& CacheTransform
 		, const UInterchangeBaseNodeContainer* BaseNodeContainer
 		, const FTransform& GlobalOffsetTransform
@@ -349,3 +351,5 @@ private:
 	mutable TOptional<FTransform> CacheBindPoseGlobalTransform;
 	mutable TOptional<FTransform> CacheTimeZeroGlobalTransform;
 };
+
+#undef UE_API

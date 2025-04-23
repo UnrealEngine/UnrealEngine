@@ -12,6 +12,8 @@
 
 #include "InterchangeMaterialXPipeline.generated.h"
 
+#define UE_API INTERCHANGEPIPELINES_API
+
 class UMaterialFunction;
 class UMaterialInterface;
 
@@ -21,17 +23,17 @@ uint32 INTERCHANGEPIPELINES_API GetTypeHash(EInterchangeMaterialXSettings Key);
 
 bool INTERCHANGEPIPELINES_API operator==(EInterchangeMaterialXSettings Lhs, EInterchangeMaterialXSettings Rhs);
 
-UCLASS(config = Interchange, meta = (DisplayName = "MaterialX Settings", ToolTip = "Interchange MaterialX Pipeline Settings"))
-class INTERCHANGEPIPELINES_API UMaterialXPipelineSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Interchange, meta = (DisplayName = "MaterialX Settings", ToolTip = "Interchange MaterialX Pipeline Settings"))
+class UMaterialXPipelineSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UMaterialXPipelineSettings();
+	UE_API UMaterialXPipelineSettings();
 
-	bool AreRequiredPackagesLoaded();
+	UE_API bool AreRequiredPackagesLoaded();
 
-	FString GetAssetPathString(EInterchangeMaterialXSettings EnumType) const;
+	UE_API FString GetAssetPathString(EInterchangeMaterialXSettings EnumType) const;
 
 	template<typename EnumT>
 	FString GetAssetPathString(EnumT EnumValue) const
@@ -59,7 +61,7 @@ public:
 
 #if WITH_EDITOR
 	/** Init the Predefined with Substrate assets, since the default value is set in BaseInterchange.ini and we have no way in the config file to conditionally init a property*/
-	void InitPredefinedAssets();
+	UE_API void InitPredefinedAssets();
 
 private:
 	friend class FInterchangeMaterialXPipelineSettingsCustomization;
@@ -67,9 +69,9 @@ private:
 
 	using FMaterialXSettings = TMap<EInterchangeMaterialXSettings, TPair<TSet<FName>, TSet<FName>>>;
 
-	static bool ShouldFilterAssets(UMaterialFunction* Asset, const TSet<FName>& Inputs, const TSet<FName>& Outputs);
+	static UE_API bool ShouldFilterAssets(UMaterialFunction* Asset, const TSet<FName>& Inputs, const TSet<FName>& Outputs);
 
-	static EInterchangeMaterialXSettings ToEnumKey(uint8 EnumType, uint8 EnumValue);
+	static UE_API EInterchangeMaterialXSettings ToEnumKey(uint8 EnumType, uint8 EnumValue);
 
 	template<typename EnumT>
 	static EInterchangeMaterialXSettings ToEnumKey(EnumT EnumValue)
@@ -84,25 +86,25 @@ private:
 	}
 
 	/** The key is a combination of the index in the variant + the corresponding enum */
-	static FMaterialXSettings SettingsInputsOutputs;
+	static UE_API FMaterialXSettings SettingsInputsOutputs;
 
 	bool bIsSubstrateEnabled{ false };
 #endif // WITH_EDITOR
 };
 
-UCLASS(BlueprintType)
-class INTERCHANGEPIPELINES_API UInterchangeMaterialXPipeline : public UInterchangePipelineBase
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeMaterialXPipeline : public UInterchangePipelineBase
 {
 	GENERATED_BODY()
 
-	UInterchangeMaterialXPipeline();
+	UE_API UInterchangeMaterialXPipeline();
 
 public:
 	TObjectPtr<UMaterialXPipelineSettings> MaterialXSettings;
 
 protected:
-	virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
-	virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath) override;
+	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
+	UE_API virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath) override;
 
 	virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask) override
 	{
@@ -112,5 +114,7 @@ protected:
 
 private:
 
-	static TMap<FString, EInterchangeMaterialXSettings> PathToEnumMapping;
+	static UE_API TMap<FString, EInterchangeMaterialXSettings> PathToEnumMapping;
 };
+
+#undef UE_API

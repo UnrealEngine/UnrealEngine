@@ -7,9 +7,11 @@
 
 #include "InterchangeDecalActorFactory.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeDecalActorFactory : public UInterchangeActorFactory
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeDecalActorFactory : public UInterchangeActorFactory
 {
 	GENERATED_BODY()
 public:
@@ -17,7 +19,7 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
@@ -25,9 +27,10 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange actor factory interface begin
 
-	virtual UObject* ProcessActor(class AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params) override;
+	UE_API virtual UObject* ProcessActor(class AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params) override;
 
 	// Interchange actor factory interface end
 	//////////////////////////////////////////////////////////////////////////
 };
 
+#undef UE_API

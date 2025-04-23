@@ -9,6 +9,8 @@
 #include "HAL/CriticalSection.h"
 #include "Sockets.h"
 
+#define UE_API INTERCHANGEDISPATCHER_API
+
 namespace UE
 {
 	namespace Interchange
@@ -42,18 +44,18 @@ namespace UE
 		};
 
 
-		class INTERCHANGEDISPATCHER_API FNetworkNode
+		class FNetworkNode
 		{
 		public:
-			virtual ~FNetworkNode();
+			UE_API virtual ~FNetworkNode();
 
 			// Send a byte buffer as an atomic message
 			// returns true when a message is successfully sent
-			bool SendMessage(const TArray<uint8>& Buffer, double Timeout_s);
+			UE_API bool SendMessage(const TArray<uint8>& Buffer, double Timeout_s);
 
 			// Receive a byte buffer as an atomic message
 			// returns true when a message is fetched. In that case, OutBuffer contains the message.
-			bool ReceiveMessage(TArray<uint8>& OutBuffer, double Timeout_s);
+			UE_API bool ReceiveMessage(TArray<uint8>& OutBuffer, double Timeout_s);
 
 			bool IsValid() const { return !bReadError && !bWriteError; }
 
@@ -63,9 +65,9 @@ namespace UE
 				FMessageHeader Header;
 				TArray<uint8> Content;
 			};
-			FSocket* CreateInternalSocket(const FString& Description);
-			void CloseSocket(FSocket*& Socket);
-			bool IsConnected();
+			UE_API FSocket* CreateInternalSocket(const FString& Description);
+			UE_API void CloseSocket(FSocket*& Socket);
+			UE_API bool IsConnected();
 
 		protected:
 			FSocket* ConnectedSocket = nullptr;
@@ -82,13 +84,13 @@ namespace UE
 
 
 		// Create, Bind, Listen, Accept sequence
-		class INTERCHANGEDISPATCHER_API FNetworkServerNode : public FNetworkNode
+		class FNetworkServerNode : public FNetworkNode
 		{
 		public:
-			FNetworkServerNode();
-			~FNetworkServerNode();
-			int32 GetListeningPort();
-			bool Accept(const FString& Description, double Timeout_s);
+			UE_API FNetworkServerNode();
+			UE_API ~FNetworkServerNode();
+			UE_API int32 GetListeningPort();
+			UE_API bool Accept(const FString& Description, double Timeout_s);
 
 		private:
 			FSocket* ListeningSocket;
@@ -97,28 +99,28 @@ namespace UE
 
 
 		// Create, Connect sequence
-		class INTERCHANGEDISPATCHER_API FNetworkClientNode : public FNetworkNode
+		class FNetworkClientNode : public FNetworkNode
 		{
 		public:
-			bool Connect(const FString& Description, int32 ServerPort, double Timeout_s);
+			UE_API bool Connect(const FString& Description, int32 ServerPort, double Timeout_s);
 		};
 
 
 
-		class INTERCHANGEDISPATCHER_API FCommandQueue
+		class FCommandQueue
 		{
 		public:
-			void SetNetworkInterface(FNetworkNode* InNetworkInterface);
+			UE_API void SetNetworkInterface(FNetworkNode* InNetworkInterface);
 
-			TSharedPtr<ICommand> GetNextCommand(double Timeout_s);
-			bool SendCommand(ICommand& Commmand, double Timeout_s);
+			UE_API TSharedPtr<ICommand> GetNextCommand(double Timeout_s);
+			UE_API bool SendCommand(ICommand& Commmand, double Timeout_s);
 
 			bool IsValid() { return NetworkInterface ? NetworkInterface->IsValid() : true; }
 
-			void Disconnect(double Timeout_s);
+			UE_API void Disconnect(double Timeout_s);
 
 		private:
-			bool Poll(double Timeout_s);
+			UE_API bool Poll(double Timeout_s);
 			TQueue<TSharedPtr<ICommand>> InCommands;
 
 		private:
@@ -128,3 +130,5 @@ namespace UE
 
 	} //ns Interchange
 }//ns UE
+
+#undef UE_API

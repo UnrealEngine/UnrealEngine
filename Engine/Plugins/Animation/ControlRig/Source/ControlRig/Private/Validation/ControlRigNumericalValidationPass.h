@@ -5,19 +5,21 @@
 
 #include "ControlRigNumericalValidationPass.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /** Used to perform a numerical comparison of the poses */
-UCLASS(DisplayName="Numerical Comparison")
-class CONTROLRIG_API UControlRigNumericalValidationPass : public UControlRigValidationPass
+UCLASS(MinimalAPI, DisplayName="Numerical Comparison")
+class UControlRigNumericalValidationPass : public UControlRigValidationPass
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 
 	// UControlRigValidationPass interface
-	virtual void OnSubjectChanged(UControlRig* InControlRig, FControlRigValidationContext* InContext) override;
-	virtual void OnInitialize(UControlRig* InControlRig, FControlRigValidationContext* InContext) override;
-	virtual void OnEvent(UControlRig* InControlRig, const FName& InEventName, FControlRigValidationContext* InContext) override;
+	UE_API virtual void OnSubjectChanged(UControlRig* InControlRig, FControlRigValidationContext* InContext) override;
+	UE_API virtual void OnInitialize(UControlRig* InControlRig, FControlRigValidationContext* InContext) override;
+	UE_API virtual void OnEvent(UControlRig* InControlRig, const FName& InEventName, FControlRigValidationContext* InContext) override;
 
 	// If set to true the pass will validate the poses of all bones
 	UPROPERTY(EditAnywhere, Category = "Settings")
@@ -58,3 +60,5 @@ private:
 	UPROPERTY(transient)
 	FRigPose Pose;
 };
+
+#undef UE_API

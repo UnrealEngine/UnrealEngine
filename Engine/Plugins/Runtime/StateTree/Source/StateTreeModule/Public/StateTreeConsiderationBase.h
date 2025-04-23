@@ -5,6 +5,8 @@
 #include "StateTreeNodeBase.h"
 #include "StateTreeConsiderationBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 enum class EStateTreeExpressionOperand : uint8;
 
@@ -13,14 +15,14 @@ enum class EStateTreeExpressionOperand : uint8;
  * Base struct for all utility considerations.
  */
 USTRUCT(meta = (Hidden))
-struct STATETREEMODULE_API FStateTreeConsiderationBase : public FStateTreeNodeBase
+struct FStateTreeConsiderationBase : public FStateTreeNodeBase
 {
 	GENERATED_BODY()
 
-	FStateTreeConsiderationBase();
+	UE_API FStateTreeConsiderationBase();
 
 public:
-	float GetNormalizedScore(FStateTreeExecutionContext& Context) const;
+	UE_API float GetNormalizedScore(FStateTreeExecutionContext& Context) const;
 
 protected:
 	virtual float GetScore(FStateTreeExecutionContext& Context) const { return 0.f; };
@@ -38,7 +40,9 @@ public:
  * This allows schemas to safely include all considerations child of this struct.
  */
 USTRUCT(meta = (Hidden))
-struct STATETREEMODULE_API FStateTreeConsiderationCommonBase : public FStateTreeConsiderationBase
+struct FStateTreeConsiderationCommonBase : public FStateTreeConsiderationBase
 {
 	GENERATED_BODY()
 };
+
+#undef UE_API

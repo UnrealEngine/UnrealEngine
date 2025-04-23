@@ -8,23 +8,27 @@
 
 #include "AnamorphicLensDistortionModelHandler.generated.h"
 
+#define UE_API CAMERACALIBRATIONCORE_API
+
 /** Lens distortion handler for an Anamorphic lens model that implements the 3DE4 Anamorphic - Standard Degree 4 model */
-UCLASS(BlueprintType)
-class CAMERACALIBRATIONCORE_API UAnamorphicLensDistortionModelHandler : public ULensDistortionModelHandlerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UAnamorphicLensDistortionModelHandler : public ULensDistortionModelHandlerBase
 {
 	GENERATED_BODY()
 
 protected:
 	//~ Begin ULensDistortionModelHandlerBase interface
-	virtual void InitializeHandler() override;
-	virtual FVector2D ComputeDistortedUV(const FVector2D& InScreenUV) const override;
-	virtual FVector2D ComputeUndistortedUV(const FVector2D& InScreenUV) const override;
-	virtual void InitDistortionMaterials() override;
-	virtual void UpdateMaterialParameters() override;
-	virtual void InterpretDistortionParameters() override;
+	UE_API virtual void InitializeHandler() override;
+	UE_API virtual FVector2D ComputeDistortedUV(const FVector2D& InScreenUV) const override;
+	UE_API virtual FVector2D ComputeUndistortedUV(const FVector2D& InScreenUV) const override;
+	UE_API virtual void InitDistortionMaterials() override;
+	UE_API virtual void UpdateMaterialParameters() override;
+	UE_API virtual void InterpretDistortionParameters() override;
 	//~ End ULensDistortionModelHandlerBase interface
 
 private:
 	/** Anamorphic lens distortion parameters */
 	FAnamorphicDistortionParameters AnamorphicParameters;
 };
+
+#undef UE_API

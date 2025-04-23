@@ -10,6 +10,8 @@
 #include "SSampledSequenceValueGridOverlay.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class FFixedSampledSequenceGridData;
 class FSparseSampledSequenceTransportCoordinator;
 class FWaveformEditorGridData;
@@ -18,7 +20,7 @@ class SFixedSampledSequenceRuler;
 class SFixedSampledSequenceViewer;
 class SPlayheadOverlay;
 
-class AUDIOWIDGETS_API SFixedSampledSequenceViewerPanel : public SCompoundWidget, public IFixedSampledSequenceViewReceiver
+class SFixedSampledSequenceViewerPanel : public SCompoundWidget, public IFixedSampledSequenceViewReceiver
 {
 public:
 
@@ -81,21 +83,21 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InData);
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InData);
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	/*IFixedSampledSequenceViewReceiver Interface*/
-	virtual void ReceiveSequenceView(const FFixedSampledSequenceView InData, const uint32 FirstSampleIndex) override;
+	UE_API virtual void ReceiveSequenceView(const FFixedSampledSequenceView InData, const uint32 FirstSampleIndex) override;
 	
-	void SetPlayheadRatio(const float InRatio);
+	UE_API void SetPlayheadRatio(const float InRatio);
 
-	void UpdateSequenceViewerStyle(const FSampledSequenceViewerStyle UpdatedStyle);
-	void UpdateRulerStyle(const FFixedSampleSequenceRulerStyle UpdatedStyle);
-	void UpdatePlayheadOverlayStyle(const FPlayheadOverlayStyle UpdatedStyle);
-	void UpdateValueGridOverlayStyle(const FSampledSequenceValueGridOverlayStyle UpdatedStyle);
+	UE_API void UpdateSequenceViewerStyle(const FSampledSequenceViewerStyle UpdatedStyle);
+	UE_API void UpdateRulerStyle(const FFixedSampleSequenceRulerStyle UpdatedStyle);
+	UE_API void UpdatePlayheadOverlayStyle(const FPlayheadOverlayStyle UpdatedStyle);
+	UE_API void UpdateValueGridOverlayStyle(const FSampledSequenceValueGridOverlayStyle UpdatedStyle);
 	
 private:
-	virtual void CreateLayout();
+	UE_API virtual void CreateLayout();
 
 	TSharedPtr<FFixedSampledSequenceGridData> SamplesGridData;
 	TSharedPtr<SBorder> BackgroundBorder;
@@ -127,3 +129,5 @@ private:
 	bool bHideSamplesRuler = false;
 	bool bHideValueGrid = false;
 };
+
+#undef UE_API

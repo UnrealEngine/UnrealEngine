@@ -5,13 +5,15 @@
 #include "CoreMinimal.h"
 #include "Widgets/Layout/SBorder.h"
 
+#define UE_API TOOLWIDGETS_API
+
 enum class EMessageStyle
 {
 	Warning,
 	Error
 };
 
-class TOOLWIDGETS_API SWarningOrErrorBox : public SBorder
+class SWarningOrErrorBox : public SBorder
 {
 public:
 	SLATE_BEGIN_ARGS(SWarningOrErrorBox)
@@ -31,8 +33,10 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 	TAttribute<EMessageStyle> MessageStyle;
 };
+
+#undef UE_API

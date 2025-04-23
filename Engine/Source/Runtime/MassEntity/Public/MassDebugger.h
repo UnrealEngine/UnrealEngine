@@ -50,7 +50,7 @@ namespace UE::Mass::Debug
 } // namespace UE::Mass::Debug
 
 USTRUCT()
-struct MASSENTITY_API FMassGenericDebugEvent
+struct FMassGenericDebugEvent
 {
 	GENERATED_BODY()
 	explicit FMassGenericDebugEvent(const UObject* InContext = nullptr)
@@ -93,7 +93,7 @@ enum class EMassDebugMessageSeverity : uint8
 
 namespace UE::Mass::Debug
 {
-	struct MASSENTITY_API FQueryRequirementsView
+	struct FQueryRequirementsView
 	{
 		TConstArrayView<FMassFragmentRequirementDescription> FragmentRequirements;
 		TConstArrayView<FMassFragmentRequirementDescription> ChunkRequirements;
@@ -136,7 +136,7 @@ namespace UE::Mass::Debug
 	}
 } // namespace UE::Mass::Debug
 
-struct MASSENTITY_API FMassDebugger
+struct FMassDebugger
 {
 	struct FEnvironment
 	{
@@ -169,59 +169,59 @@ struct MASSENTITY_API FMassDebugger
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnEnvironmentEvent, const FEnvironment&);
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnDebugEvent, const FName /*EventName*/, FConstStructView /*Payload*/, const EMassDebugMessageSeverity /*SeverityOverride*/);
 
-	static TConstArrayView<FMassEntityQuery*> GetProcessorQueries(const UMassProcessor& Processor);
+	static MASSENTITY_API TConstArrayView<FMassEntityQuery*> GetProcessorQueries(const UMassProcessor& Processor);
 	/** fetches all queries registered for given Processor. Note that in order to get up to date information
 	 *  FMassEntityQuery::CacheArchetypes will be called on each query */
-	static TConstArrayView<FMassEntityQuery*> GetUpToDateProcessorQueries(const FMassEntityManager& EntityManager, UMassProcessor& Processor);
+	static MASSENTITY_API TConstArrayView<FMassEntityQuery*> GetUpToDateProcessorQueries(const FMassEntityManager& EntityManager, UMassProcessor& Processor);
 
-	static UE::Mass::Debug::FQueryRequirementsView GetQueryRequirements(const FMassEntityQuery& Query);
-	static void GetQueryExecutionRequirements(const FMassEntityQuery& Query, FMassExecutionRequirements& OutExecutionRequirements);
-	static TArray<FMassEntityHandle> GetEntitiesMatchingQuery(const FMassEntityManager& EntityManager, const FMassEntityQuery& Query);
+	static MASSENTITY_API UE::Mass::Debug::FQueryRequirementsView GetQueryRequirements(const FMassEntityQuery& Query);
+	static MASSENTITY_API void GetQueryExecutionRequirements(const FMassEntityQuery& Query, FMassExecutionRequirements& OutExecutionRequirements);
+	static MASSENTITY_API TArray<FMassEntityHandle> GetEntitiesMatchingQuery(const FMassEntityManager& EntityManager, const FMassEntityQuery& Query);
 
-	static void ForEachArchetype(const FMassEntityManager& EntityManager, const UE::Mass::Debug::FArchetypeFunction& Function);
-	static TArray<FMassArchetypeHandle> GetAllArchetypes(const FMassEntityManager& EntityManager);
-	static const FMassArchetypeCompositionDescriptor& GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API void ForEachArchetype(const FMassEntityManager& EntityManager, const UE::Mass::Debug::FArchetypeFunction& Function);
+	static MASSENTITY_API TArray<FMassArchetypeHandle> GetAllArchetypes(const FMassEntityManager& EntityManager);
+	static MASSENTITY_API const FMassArchetypeCompositionDescriptor& GetArchetypeComposition(const FMassArchetypeHandle& ArchetypeHandle);
 
-	static uint64 GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData);
-	static uint64 GetArchetypeTraceID(const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API uint64 GetArchetypeTraceID(const FMassArchetypeData& ArchetypeData);
+	static MASSENTITY_API uint64 GetArchetypeTraceID(const FMassArchetypeHandle& ArchetypeHandle);
 	
-	static TConstArrayView<FMassEntityHandle> GetEntitiesViewOfArchetype(
+	static MASSENTITY_API TConstArrayView<FMassEntityHandle> GetEntitiesViewOfArchetype(
 		const FMassArchetypeData& ArchetypeData,
 		const FMassArchetypeChunk& Chunk);
 
-	static const FMassArchetypeData* GetArchetypeData(const FMassArchetypeHandle& ArchetypeHandle);
-	static void EnumerateChunks(const FMassArchetypeData& Archetype, TFunctionRef<void(const FMassArchetypeChunk&)> Fn);
+	static MASSENTITY_API const FMassArchetypeData* GetArchetypeData(const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API void EnumerateChunks(const FMassArchetypeData& Archetype, TFunctionRef<void(const FMassArchetypeChunk&)> Fn);
 
-	static void GetArchetypeEntityStats(const FMassArchetypeHandle & ArchetypeHandle, UE::Mass::Debug::FArchetypeStats & OutStats);
-	static const TConstArrayView<FName> GetArchetypeDebugNames(const FMassArchetypeHandle& ArchetypeHandle);
-	static TArray<FMassEntityHandle> GetEntitiesOfArchetype(const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API void GetArchetypeEntityStats(const FMassArchetypeHandle & ArchetypeHandle, UE::Mass::Debug::FArchetypeStats & OutStats);
+	static MASSENTITY_API const TConstArrayView<FName> GetArchetypeDebugNames(const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API TArray<FMassEntityHandle> GetEntitiesOfArchetype(const FMassArchetypeHandle& ArchetypeHandle);
 
-	static TConstArrayView<UMassCompositeProcessor::FDependencyNode> GetProcessingGraph(const UMassCompositeProcessor& GraphOwner);
-	static TConstArrayView<TObjectPtr<UMassProcessor>> GetHostedProcessors(const UMassCompositeProcessor& GraphOwner);
+	static MASSENTITY_API TConstArrayView<UMassCompositeProcessor::FDependencyNode> GetProcessingGraph(const UMassCompositeProcessor& GraphOwner);
+	static MASSENTITY_API TConstArrayView<TObjectPtr<UMassProcessor>> GetHostedProcessors(const UMassCompositeProcessor& GraphOwner);
 	
-	static FString GetSingleRequirementDescription(const FMassFragmentRequirementDescription& Requirement);
-	static FString GetRequirementsDescription(const FMassFragmentRequirements& Requirements);
-	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeHandle& ArchetypeHandle);
-	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeCompositionDescriptor& ArchetypeComposition);
+	static MASSENTITY_API FString GetSingleRequirementDescription(const FMassFragmentRequirementDescription& Requirement);
+	static MASSENTITY_API FString GetRequirementsDescription(const FMassFragmentRequirements& Requirements);
+	static MASSENTITY_API FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeHandle& ArchetypeHandle);
+	static MASSENTITY_API FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements& Requirements, const FMassArchetypeCompositionDescriptor& ArchetypeComposition);
 
-	static void OutputArchetypeDescription(FOutputDevice& Ar, const FMassArchetypeHandle& Archetype);
-	static void OutputEntityDescription(FOutputDevice& Ar, const FMassEntityManager& EntityManager, const int32 EntityIndex, const TCHAR* InPrefix = TEXT(""));
-	static void OutputEntityDescription(FOutputDevice& Ar, const FMassEntityManager& EntityManager, const FMassEntityHandle Entity, const TCHAR* InPrefix = TEXT(""));
+	static MASSENTITY_API void OutputArchetypeDescription(FOutputDevice& Ar, const FMassArchetypeHandle& Archetype);
+	static MASSENTITY_API void OutputEntityDescription(FOutputDevice& Ar, const FMassEntityManager& EntityManager, const int32 EntityIndex, const TCHAR* InPrefix = TEXT(""));
+	static MASSENTITY_API void OutputEntityDescription(FOutputDevice& Ar, const FMassEntityManager& EntityManager, const FMassEntityHandle Entity, const TCHAR* InPrefix = TEXT(""));
 
-	static void SelectEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
-	static FMassEntityHandle GetSelectedEntity(const FMassEntityManager& EntityManager);
+	static MASSENTITY_API void SelectEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
+	static MASSENTITY_API FMassEntityHandle GetSelectedEntity(const FMassEntityManager& EntityManager);
 
-	static void HighlightEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
-	static FMassEntityHandle GetHighlightedEntity(const FMassEntityManager& EntityManager);
+	static MASSENTITY_API void HighlightEntity(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
+	static MASSENTITY_API FMassEntityHandle GetHighlightedEntity(const FMassEntityManager& EntityManager);
 
-	static FOnBreakpointsChanged OnBreakpointsChangedDelegate;
-	static FOnEntitySelected OnEntitySelectedDelegate;
+	static MASSENTITY_API FOnBreakpointsChanged OnBreakpointsChangedDelegate;
+	static MASSENTITY_API FOnEntitySelected OnEntitySelectedDelegate;
 
-	static FOnMassEntityManagerEvent OnEntityManagerInitialized;
-	static FOnMassEntityManagerEvent OnEntityManagerDeinitialized;
-	static FOnEnvironmentEvent OnProcessorProviderRegistered;
+	static MASSENTITY_API FOnMassEntityManagerEvent OnEntityManagerInitialized;
+	static MASSENTITY_API FOnMassEntityManagerEvent OnEntityManagerDeinitialized;
+	static MASSENTITY_API FOnEnvironmentEvent OnProcessorProviderRegistered;
 
-	static FOnDebugEvent OnDebugEvent;
+	static MASSENTITY_API FOnDebugEvent OnDebugEvent;
 	
 	static void DebugEvent(const FName EventName, FConstStructView Payload, const EMassDebugMessageSeverity SeverityOverride = EMassDebugMessageSeverity::Default)
 	{
@@ -239,8 +239,8 @@ struct MASSENTITY_API FMassDebugger
 	 * Registers given EntityManager with the debugger, creating a new entry in ActiveEnvironments.
 	 * @return the index of newly created environment
 	 */
-	static int32 RegisterEntityManager(FMassEntityManager& EntityManager);
-	static void UnregisterEntityManager(FMassEntityManager& EntityManager);
+	static MASSENTITY_API int32 RegisterEntityManager(FMassEntityManager& EntityManager);
+	static MASSENTITY_API void UnregisterEntityManager(FMassEntityManager& EntityManager);
 	/**
 	 * Registers the given ProviderFunction with the existing FEnvironment associated with the provided EntityManager.
 	 * If one doesn't exist yet, it will be created (i.e. will automatically call RegisterEntityManager() with the provided EntityManager).
@@ -248,131 +248,131 @@ struct MASSENTITY_API FMassDebugger
 	 * NOTE: there's no UnregisterProcessorDataProvider, the registered providers will automatically get removed along with
 	 * the rest of the data associated with the relevant EntityManager as part of UnregisterEntityManager call.
 	 */
-	static void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction);
+	static MASSENTITY_API void RegisterProcessorDataProvider(FName ProviderName, const TSharedRef<FMassEntityManager>& EntityManager, const UE::Mass::Debug::FProcessorProviderFunction& ProviderFunction);
 
 	static TConstArrayView<FEnvironment> GetEnvironments() { return ActiveEnvironments; }
-	static FEnvironment* FindEnvironmentForEntityManager(const FMassEntityManager& EntityManager);
+	static MASSENTITY_API FEnvironment* FindEnvironmentForEntityManager(const FMassEntityManager& EntityManager);
 
 	/**
 	 * Determines whether given Archetype matches given Requirements. In case of a mismatch description of failed conditions will be added to OutputDevice.
 	 */
-	static bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle, const FMassFragmentRequirements& Requirements, FOutputDevice& OutputDevice);
+	static MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle, const FMassFragmentRequirements& Requirements, FOutputDevice& OutputDevice);
 
 	/**
 	 * Checks if a processor should break on execute for a given entity.
 	 */
-	static bool ShouldProcessorBreak(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
+	static MASSENTITY_API bool ShouldProcessorBreak(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
 
 	/**
 	 * Checks if a processor has any breakpoints set for any entity.
 	 */
-	static bool HasAnyProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor);
+	static MASSENTITY_API bool HasAnyProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor);
 
 	/**
 	 * Checks if a break should be triggered for a processor that's about to write a given fragment on an entity.
 	 */
-	static bool ShouldBreakOnFragmentWrite(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API bool ShouldBreakOnFragmentWrite(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
 	 * Checks if there are any breakpoints set for writing a fragment for any entity
 	 * Use FragmentType = nullptr (default) to check for ANY fragment types.
 	 */
-	static bool HasAnyFragmentWriteBreakpoints(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType = nullptr);
+	static MASSENTITY_API bool HasAnyFragmentWriteBreakpoints(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType = nullptr);
 
 	/**
 	 * Sets a break to be triggered on processor execute for an entity.
 	 */
-	static void SetProcessorBreakpoint(const FMassEntityManager& EntityManager, TNotNull<const UMassProcessor*>, FMassEntityHandle Entity);
+	static MASSENTITY_API void SetProcessorBreakpoint(const FMassEntityManager& EntityManager, TNotNull<const UMassProcessor*>, FMassEntityHandle Entity);
 
 	/**
 	 * Sets a break to be triggered for a processor that's about to write a given fragment on an entity.
 	 */
-	static void SetFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API void SetFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
 	 * Clears a breakpoint triggered on processor execute for an entity.
 	 */
-	static void ClearProcessorBreakpoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
+	static MASSENTITY_API void ClearProcessorBreakpoint(const FMassEntityManager& EntityManager, const UMassProcessor* Processor, FMassEntityHandle Entity);
 
 	/**
 	 * Clears all breakpoints set for a given processor.
 	 */
-	static void ClearAllProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor);
+	static MASSENTITY_API void ClearAllProcessorBreakpoints(const FMassEntityManager& EntityManager, const UMassProcessor* Processor);
 
 	/**
 	 * Clears a fragment write breakpoint for a given fragment type and entity.
 	 */
-	static void ClearFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API void ClearFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 	
 	/**
 	 * Clears all write breakpoints set for a given fragment type.
 	 */
-	static void ClearAllFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType);
+	static MASSENTITY_API void ClearAllFragmentWriteBreak(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType);
 
 	/**
 	 * Clears all breakpoints set for a given entity.
 	 */
-	static void ClearAllEntityBreakpoints(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
+	static MASSENTITY_API void ClearAllEntityBreakpoints(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 
 	/**
 	 * Sets a write breakpoint for the specified fragment on the selcected entity
 	 * @see SelectEntity
 	 */
-	static void BreakOnFragmentWriteForSelectedEntity(FName FragmentName);
+	static MASSENTITY_API void BreakOnFragmentWriteForSelectedEntity(FName FragmentName);
 
 	/**
 	 * Gets the UScriptStruct type for fragment of the specified name.
 	 */
-	static const UScriptStruct* GetFragmentTypeFromName(FName FragmentName);
+	static MASSENTITY_API const UScriptStruct* GetFragmentTypeFromName(FName FragmentName);
 
 	/**
 	 * Finds the fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
-	static TSharedPtr<FStructOnScope> GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API TSharedPtr<FStructOnScope> GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
 	 * Finds the fragment data of the specified type in the entity data. Returns false if not found.
 	 */
-	static bool GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
+	static MASSENTITY_API bool GetFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
 
 	/**
 	 * Get the shared fragment value container for this entity
 	 */
-	static const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
+	static MASSENTITY_API const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 	
 	/**
 	 * Finds the shared fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
-	static TSharedPtr<FStructOnScope> GetSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API TSharedPtr<FStructOnScope> GetSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
 	 * Finds the shared fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
-	static bool GetSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
+	static MASSENTITY_API bool GetSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
 	
 	/**
 	 * Finds the const shared fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
-	static TSharedPtr<FStructOnScope> GetConstSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
+	static MASSENTITY_API TSharedPtr<FStructOnScope> GetConstSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity);
 
 	/**
 	 * Finds the const shared fragment data of the specified type in the entity data. Returns nullptr if not found.
 	 */
-	static bool GetConstSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
+	static MASSENTITY_API bool GetConstSharedFragmentData(const FMassEntityManager& EntityManager, const UScriptStruct* FragmentType, FMassEntityHandle Entity, TSharedPtr<FStructOnScope>& OutStructData);
 
 	/**
 	 * Clears all breakpoints in all environments.
 	 */
-	static void ClearAllBreakpoints();
+	static MASSENTITY_API void ClearAllBreakpoints();
 	
 private:
-	static TArray<FEnvironment> ActiveEnvironments;
-	static UE::FSpinLock EntityManagerRegistrationLock;
-	static bool bHasBreakpoint;
-	static TMap<FName, const UScriptStruct*> FragmentsByName;
+	static MASSENTITY_API TArray<FEnvironment> ActiveEnvironments;
+	static MASSENTITY_API UE::FSpinLock EntityManagerRegistrationLock;
+	static MASSENTITY_API bool bHasBreakpoint;
+	static MASSENTITY_API TMap<FName, const UScriptStruct*> FragmentsByName;
 
-	static void UpdateHasBreakpoint();
-	static FEnvironment& GetActiveEnvironment(const FMassEntityManager& EntityManager);
+	static MASSENTITY_API void UpdateHasBreakpoint();
+	static MASSENTITY_API FEnvironment& GetActiveEnvironment(const FMassEntityManager& EntityManager);
 };
 
 #else
@@ -382,7 +382,7 @@ struct FMassFragmentRequirements;
 struct FMassFragmentRequirementDescription;
 struct FMassArchetypeCompositionDescriptor;
 
-struct MASSENTITY_API FMassDebugger
+struct FMassDebugger
 {
 	static FString GetSingleRequirementDescription(const FMassFragmentRequirementDescription&) { return TEXT("[no debug information]"); }
 	static FString GetRequirementsDescription(const FMassFragmentRequirements&) { return TEXT("[no debug information]"); }

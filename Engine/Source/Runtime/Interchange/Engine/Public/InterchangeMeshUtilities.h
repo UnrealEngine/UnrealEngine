@@ -9,24 +9,26 @@
 
 #include "InterchangeMeshUtilities.generated.h"
 
+#define UE_API INTERCHANGEENGINE_API
+
 class UInterchangeSourceData;
 class USkeletalMesh;
 
-class INTERCHANGEENGINE_API FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask : public FInterchangePostImportTask
+class FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask : public FInterchangePostImportTask
 {
 public:
-	FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask(USkeletalMesh* InSkeletalMesh);
+	UE_API FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask(USkeletalMesh* InSkeletalMesh);
 
 	virtual ~FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask() {};
 
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// This delegate should execute the following editor function (since we are a runtime module we need this delegate to call the editor function)
 	// FSkinWeightsUtilities::ReimportAlternateSkinWeight(SkeletalMesh, LodIndex);
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FInterchangeReimportAlternateSkinWeight, USkeletalMesh*, int32 LodIndex);
 	FInterchangeReimportAlternateSkinWeight ReimportAlternateSkinWeightDelegate;
 
-	bool AddLodToReimportAlternate(int32 LodToAdd);
+	UE_API bool AddLodToReimportAlternate(int32 LodToAdd);
 	
 private:
 	TObjectPtr<USkeletalMesh> SkeletalMesh;
@@ -87,7 +89,7 @@ public:
 	 *
 	 */
 	UFUNCTION(BlueprintCallable, Category = "SkeletalMesh | MorphTarget")
-	INTERCHANGEENGINE_API bool ScriptedImportMorphTarget(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const UInterchangeSourceData* SourceData, const FString& MorphTargetName) const
+	bool ScriptedImportMorphTarget(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const UInterchangeSourceData* SourceData, const FString& MorphTargetName) const
 	{
 		constexpr bool bAsyncFalse = false;
 		return ImportMorphTarget(SkeletalMesh, LodIndex, SourceData, bAsyncFalse, MorphTargetName).Get();
@@ -100,3 +102,4 @@ private:
 };
 
 
+#undef UE_API

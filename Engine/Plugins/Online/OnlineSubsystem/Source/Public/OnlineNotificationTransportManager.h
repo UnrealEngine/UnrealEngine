@@ -4,6 +4,8 @@
 
 #include "Interfaces/OnlineNotificationTransportInterface.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 struct FOnlineNotification;
 
 //forward declare
@@ -13,7 +15,7 @@ struct FOnlineNotification;
 
 
 /** This class is a static manager used to track notification transports and map the delivered notifications to subscribed notification handlers */
-class ONLINESUBSYSTEM_API FOnlineNotificationTransportManager
+class FOnlineNotificationTransportManager
 {
 
 protected:
@@ -28,27 +30,27 @@ public:
 	{
 	}
 
-	virtual ~FOnlineNotificationTransportManager();
+	UE_API virtual ~FOnlineNotificationTransportManager();
 	
 	/** Send a notification using a specific transport */
-	bool SendNotification(FNotificationTransportId TransportType, const FOnlineNotification& Notification);
+	UE_API bool SendNotification(FNotificationTransportId TransportType, const FOnlineNotification& Notification);
 
 	/** Receive a message from a specific transport, convert to notification, and pass on for delivery */
-	bool ReceiveTransportMessage(FNotificationTransportId TransportType, const IOnlineNotificationTransportMessage& TransportMessage);
+	UE_API bool ReceiveTransportMessage(FNotificationTransportId TransportType, const IOnlineNotificationTransportMessage& TransportMessage);
 
 	// NOTIFICATION TRANSPORTS
 
 	/** Get a notification transport of a specific type */
-	IOnlineNotificationTransportPtr GetNotificationTransport(FNotificationTransportId TransportType);
+	UE_API IOnlineNotificationTransportPtr GetNotificationTransport(FNotificationTransportId TransportType);
 
 	/** Add a notification transport */
-	void AddNotificationTransport(IOnlineNotificationTransportPtr Transport);
+	UE_API void AddNotificationTransport(IOnlineNotificationTransportPtr Transport);
 
 	/** Remove a notification transport */
-	void RemoveNotificationTransport(FNotificationTransportId TransportType);
+	UE_API void RemoveNotificationTransport(FNotificationTransportId TransportType);
 
 	/** Resets all transports */
-	void ResetNotificationTransports();
+	UE_API void ResetNotificationTransports();
 
 	/** Base function for letting the notifications flow */
 	virtual FOnlineTransportTapHandle OpenTap(const FUniqueNetId& User, const FOnlineTransportTap& Tap)
@@ -63,3 +65,5 @@ public:
 };
 
 typedef TSharedPtr<FOnlineNotificationTransportManager, ESPMode::ThreadSafe> FOnlineNotificationTransportManagerPtr;
+
+#undef UE_API

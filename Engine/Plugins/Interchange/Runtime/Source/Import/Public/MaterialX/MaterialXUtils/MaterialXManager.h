@@ -17,13 +17,13 @@ class UInterchangeShaderNode;
 class FMaterialXSurfaceShaderAbstract;
 class UInterchangeTranslatorBase;
 
-class INTERCHANGEIMPORT_API FMaterialXManager
+class FMaterialXManager
 {
 public:
 
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FMaterialXBase>, FOnGetMaterialXInstance, UInterchangeBaseNodeContainer&);
 
-	static FMaterialXManager& GetInstance();
+	static INTERCHANGEIMPORT_API FMaterialXManager& GetInstance();
 
 	/** 
 	 * Translate a MaterialX file
@@ -33,49 +33,49 @@ public:
 	 * 
 	 * @return true if the file has been successfully translated
 	 */
-	bool Translate(const FString& Filename, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator = nullptr);
+	INTERCHANGEIMPORT_API bool Translate(const FString& Filename, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator = nullptr);
 
 	/** Translate a MaterialX Document */
-	bool Translate(MaterialX::DocumentPtr Document, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator = nullptr);
+	INTERCHANGEIMPORT_API bool Translate(MaterialX::DocumentPtr Document, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator = nullptr);
 
 	/** Find a corresponding Material Expression Input given a (Category [NodeGroup], Input) pair*/
-	const FString* FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup = {}) const;
+	INTERCHANGEIMPORT_API const FString* FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup = {}) const;
 
 	/** Find a stored Material Expression Input */
-	const FString* FindMaterialExpressionInput(const FString& InputKey) const;
+	INTERCHANGEIMPORT_API const FString* FindMaterialExpressionInput(const FString& InputKey) const;
 
 	/** Find a matching Material Expression given a MaterialX category*/
-	const FString* FindMatchingMaterialExpression(const FString& CategoryKey, const FString& NodeGroup = {}) const;
+	INTERCHANGEIMPORT_API const FString* FindMatchingMaterialExpression(const FString& CategoryKey, const FString& NodeGroup = {}) const;
 
 	/** Find a matching Material Function given a MaterialX category*/
-	bool FindMatchingMaterialFunction(const FString& CategoryKey, const FString*& MaterialFunctionPath, uint8& EnumType, uint8& EnumValue) const;
+	INTERCHANGEIMPORT_API bool FindMatchingMaterialFunction(const FString& CategoryKey, const FString*& MaterialFunctionPath, uint8& EnumType, uint8& EnumValue) const;
 
-	TSharedPtr<FMaterialXBase> GetShaderTranslator(const FString& CategoryShader, UInterchangeBaseNodeContainer& NodeContainer);
+	INTERCHANGEIMPORT_API TSharedPtr<FMaterialXBase> GetShaderTranslator(const FString& CategoryShader, UInterchangeBaseNodeContainer& NodeContainer);
 
-	void RegisterMaterialXInstance(const FString& CategoryShader, FOnGetMaterialXInstance MaterialXInstanceDelegate);
+	INTERCHANGEIMPORT_API void RegisterMaterialXInstance(const FString& CategoryShader, FOnGetMaterialXInstance MaterialXInstanceDelegate);
 	
-	bool IsSubstrateEnabled() const;
+	INTERCHANGEIMPORT_API bool IsSubstrateEnabled() const;
 
 	/** Return true if the node category should be filtered out during the flattening of the subgraphs*/
-	bool FilterNodeGraph(MaterialX::NodePtr Node) const;
+	INTERCHANGEIMPORT_API bool FilterNodeGraph(MaterialX::NodePtr Node) const;
 
 	/** Remove the inputs of a node with no match in UE Material Expressions*/
-	void RemoveInputs(MaterialX::NodePtr Node) const;
+	INTERCHANGEIMPORT_API void RemoveInputs(MaterialX::NodePtr Node) const;
 
 	/** Find or Add a Texture Node UID, if not found it creates a hash of the path*/
-	FString FindOrAddTextureNodeUid(const FString& TexturePath);
+	INTERCHANGEIMPORT_API FString FindOrAddTextureNodeUid(const FString& TexturePath);
 
 	/**
 	 * Add all the inputs from the nodedef in case the node doesn't have them all (we don't have a 1:1 match on the default values otherwise)
 	 * For exemple 'min' defaults to (0, 0) whereas UE to (0, 1)
 	 * We don't want to add every node, since we don't a have perfect match for each input
 	 */
-	void AddInputsFromNodeDef(MaterialX::NodePtr Node) const;
+	INTERCHANGEIMPORT_API void AddInputsFromNodeDef(MaterialX::NodePtr Node) const;
 
 	FMaterialXManager(const FMaterialXManager&) = delete;
 	FMaterialXManager& operator=(const FMaterialXManager&) = delete;
 
-	static const TCHAR TexturePayloadSeparator;
+	static INTERCHANGEIMPORT_API const TCHAR TexturePayloadSeparator;
 
 private:
 
@@ -112,10 +112,10 @@ private:
 		FString NodeGroup; // node group is optional, some nodes in MaterialX have different material expressions in UE
 	};
 
-	FMaterialXManager();
+	INTERCHANGEIMPORT_API FMaterialXManager();
 
 	/** Helper function that returns the input as a string by also adding it in the MaterialExpressionInputs container*/
-	const TCHAR* ExpressionInput(const TCHAR* Input);
+	INTERCHANGEIMPORT_API const TCHAR* ExpressionInput(const TCHAR* Input);
 
 	/** The different inputs of material expression that we may encounter, the MaterialX Document is modified consequently regarding those*/
 	TSet<FString> MaterialExpressionInputs;

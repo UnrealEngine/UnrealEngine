@@ -6,9 +6,11 @@
 #include "SourceEffects/SourceEffectStereoDelay.h"
 #include "SubmixEffectStereoDelay.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSubmixEffectStereoDelaySettings
+struct FSubmixEffectStereoDelaySettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -53,19 +55,19 @@ struct SYNTHESIS_API FSubmixEffectStereoDelaySettings
 	float FilterQ = 2.0f;
 };
 
-class SYNTHESIS_API FSubmixEffectStereoDelay : public FSoundEffectSubmix
+class FSubmixEffectStereoDelay : public FSoundEffectSubmix
 {
 public:
-	FSubmixEffectStereoDelay();
-	~FSubmixEffectStereoDelay();
+	UE_API FSubmixEffectStereoDelay();
+	UE_API ~FSubmixEffectStereoDelay();
 
 	//~ Begin FSoundEffectSubmix
-	virtual void Init(const FSoundEffectSubmixInitData& InData) override;
-	virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
+	UE_API virtual void Init(const FSoundEffectSubmixInitData& InData) override;
+	UE_API virtual void OnProcessAudio(const FSoundEffectSubmixInputData& InData, FSoundEffectSubmixOutputData& OutData) override;
 	//~ End FSoundEffectSubmix
 
 	//~ Begin FSoundEffectBase
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 	//~End FSoundEffectBase
 
 private:
@@ -79,8 +81,8 @@ private:
 // Class which processes audio streams and uses parameters defined in the preset class.
 // ========================================================================
 
-UCLASS()
-class SYNTHESIS_API USubmixEffectStereoDelayPreset : public USoundEffectSubmixPreset
+UCLASS(MinimalAPI)
+class USubmixEffectStereoDelayPreset : public USoundEffectSubmixPreset
 {
 	GENERATED_BODY()
 
@@ -89,12 +91,14 @@ public:
 
 	// Set all tap delay settings. This will replace any dynamically added or modified taps.
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects|Delay")
-	void SetSettings(const FSubmixEffectStereoDelaySettings& InSettings);
+	UE_API void SetSettings(const FSubmixEffectStereoDelaySettings& InSettings);
 
 
 public:
-	virtual void OnInit() override;
+	UE_API virtual void OnInit() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, Meta = (ShowOnlyInnerProperties))
 	FSubmixEffectStereoDelaySettings Settings;
 };
+
+#undef UE_API

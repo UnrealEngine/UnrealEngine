@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_ControlChannel.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Get Animation Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(Abstract, Category="Controls", DocumentationPolicy = "Strict", NodeColor="0.462745, 1,0, 0.329412",Varying))
-struct CONTROLRIG_API FRigUnit_GetAnimationChannelBase : public FRigUnit
+struct FRigUnit_GetAnimationChannelBase : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ struct CONTROLRIG_API FRigUnit_GetAnimationChannelBase : public FRigUnit
 		CachedChannelHash = INDEX_NONE;
 	}
 
-	static bool UpdateCache(const URigHierarchy* InHierarchy, const FName& Control, const FName& Channel, FRigElementKey& Key, int32& Hash);
+	static UE_API bool UpdateCache(const URigHierarchy* InHierarchy, const FName& Control, const FName& Channel, FRigElementKey& Key, int32& Hash);
 
 	/**
 	 * The name of the Control to retrieve the value for.
@@ -54,7 +56,7 @@ struct CONTROLRIG_API FRigUnit_GetAnimationChannelBase : public FRigUnit
  * Get Bool Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Get Bool Channel", Keywords="Animation,Channel", TemplateName="GetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_GetBoolAnimationChannel : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_GetBoolAnimationChannel : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -64,7 +66,7 @@ struct CONTROLRIG_API FRigUnit_GetBoolAnimationChannel : public FRigUnit_GetAnim
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The current value of the animation channel
 	UPROPERTY(meta=(Output))
@@ -75,7 +77,7 @@ struct CONTROLRIG_API FRigUnit_GetBoolAnimationChannel : public FRigUnit_GetAnim
  * Get Float Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Get Float Channel", Keywords="Animation,Channel", TemplateName="GetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_GetFloatAnimationChannel : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_GetFloatAnimationChannel : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -85,7 +87,7 @@ struct CONTROLRIG_API FRigUnit_GetFloatAnimationChannel : public FRigUnit_GetAni
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The current value of the animation channel
 	UPROPERTY(meta=(Output, UIMin=0, UIMax=1))
@@ -96,7 +98,7 @@ struct CONTROLRIG_API FRigUnit_GetFloatAnimationChannel : public FRigUnit_GetAni
  * Get Int Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Get Int Channel", Keywords="Animation,Channel", TemplateName="GetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_GetIntAnimationChannel : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_GetIntAnimationChannel : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -106,7 +108,7 @@ struct CONTROLRIG_API FRigUnit_GetIntAnimationChannel : public FRigUnit_GetAnima
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The current value of the animation channel
 	UPROPERTY(meta=(Output))
@@ -117,7 +119,7 @@ struct CONTROLRIG_API FRigUnit_GetIntAnimationChannel : public FRigUnit_GetAnima
  * Get Vector2D Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Get Vector2D Channel", Keywords="Animation,Channel", TemplateName="GetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_GetVector2DAnimationChannel : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_GetVector2DAnimationChannel : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -127,7 +129,7 @@ struct CONTROLRIG_API FRigUnit_GetVector2DAnimationChannel : public FRigUnit_Get
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The current value of the animation channel
 	UPROPERTY(meta=(Output))
@@ -138,7 +140,7 @@ struct CONTROLRIG_API FRigUnit_GetVector2DAnimationChannel : public FRigUnit_Get
  * Get Vector Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Get Vector Channel", Keywords="Animation,Channel", TemplateName="GetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_GetVectorAnimationChannel : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_GetVectorAnimationChannel : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -148,7 +150,7 @@ struct CONTROLRIG_API FRigUnit_GetVectorAnimationChannel : public FRigUnit_GetAn
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The current value of the animation channel
 	UPROPERTY(meta=(Output))
@@ -159,7 +161,7 @@ struct CONTROLRIG_API FRigUnit_GetVectorAnimationChannel : public FRigUnit_GetAn
  * Get Rotator Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Get Rotator Channel", Keywords="Animation,Channel", TemplateName="GetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_GetRotatorAnimationChannel : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_GetRotatorAnimationChannel : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -169,7 +171,7 @@ struct CONTROLRIG_API FRigUnit_GetRotatorAnimationChannel : public FRigUnit_GetA
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The current value of the animation channel
 	UPROPERTY(meta=(Output))
@@ -180,7 +182,7 @@ struct CONTROLRIG_API FRigUnit_GetRotatorAnimationChannel : public FRigUnit_GetA
  * Get Transform Channel is used to retrieve a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Get Transform Channel", Keywords="Animation,Channel", TemplateName="GetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_GetTransformAnimationChannel : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_GetTransformAnimationChannel : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -190,7 +192,7 @@ struct CONTROLRIG_API FRigUnit_GetTransformAnimationChannel : public FRigUnit_Ge
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The current value of the animation channel
 	UPROPERTY(meta=(Output))
@@ -201,7 +203,7 @@ struct CONTROLRIG_API FRigUnit_GetTransformAnimationChannel : public FRigUnit_Ge
  * Set Animation Channel is used to change a control's animation channel value
  */
 USTRUCT(meta = (Abstract))
-struct CONTROLRIG_API FRigUnit_SetAnimationChannelBase : public FRigUnit_GetAnimationChannelBase
+struct FRigUnit_SetAnimationChannelBase : public FRigUnit_GetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -218,7 +220,7 @@ struct CONTROLRIG_API FRigUnit_SetAnimationChannelBase : public FRigUnit_GetAnim
  * Set Bool Channel is used to set a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Set Bool Channel", Keywords="Animation,Channel", TemplateName="SetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_SetBoolAnimationChannel : public FRigUnit_SetAnimationChannelBase
+struct FRigUnit_SetBoolAnimationChannel : public FRigUnit_SetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -228,7 +230,7 @@ struct CONTROLRIG_API FRigUnit_SetBoolAnimationChannel : public FRigUnit_SetAnim
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The new value of the animation channel
 	UPROPERTY(meta=(Input))
@@ -239,7 +241,7 @@ struct CONTROLRIG_API FRigUnit_SetBoolAnimationChannel : public FRigUnit_SetAnim
  * Set Float Channel is used to set a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Set Float Channel", Keywords="Animation,Channel", TemplateName="SetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_SetFloatAnimationChannel : public FRigUnit_SetAnimationChannelBase
+struct FRigUnit_SetFloatAnimationChannel : public FRigUnit_SetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -249,7 +251,7 @@ struct CONTROLRIG_API FRigUnit_SetFloatAnimationChannel : public FRigUnit_SetAni
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The new value of the animation channel
 	UPROPERTY(meta=(Input, UIMin=0, UIMax=1))
@@ -260,7 +262,7 @@ struct CONTROLRIG_API FRigUnit_SetFloatAnimationChannel : public FRigUnit_SetAni
  * Set Int Channel is used to set a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Set Int Channel", Keywords="Animation,Channel", TemplateName="SetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_SetIntAnimationChannel : public FRigUnit_SetAnimationChannelBase
+struct FRigUnit_SetIntAnimationChannel : public FRigUnit_SetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -270,7 +272,7 @@ struct CONTROLRIG_API FRigUnit_SetIntAnimationChannel : public FRigUnit_SetAnima
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The new value of the animation channel
 	UPROPERTY(meta=(Input))
@@ -281,7 +283,7 @@ struct CONTROLRIG_API FRigUnit_SetIntAnimationChannel : public FRigUnit_SetAnima
  * Set Vector2D Channel is used to set a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Set Vector2D Channel", Keywords="Animation,Channel", TemplateName="SetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_SetVector2DAnimationChannel : public FRigUnit_SetAnimationChannelBase
+struct FRigUnit_SetVector2DAnimationChannel : public FRigUnit_SetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -291,7 +293,7 @@ struct CONTROLRIG_API FRigUnit_SetVector2DAnimationChannel : public FRigUnit_Set
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The new value of the animation channel
 	UPROPERTY(meta=(Input))
@@ -302,7 +304,7 @@ struct CONTROLRIG_API FRigUnit_SetVector2DAnimationChannel : public FRigUnit_Set
  * Set Vector Channel is used to set a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Set Vector Channel", Keywords="Animation,Channel", TemplateName="SetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_SetVectorAnimationChannel : public FRigUnit_SetAnimationChannelBase
+struct FRigUnit_SetVectorAnimationChannel : public FRigUnit_SetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -312,7 +314,7 @@ struct CONTROLRIG_API FRigUnit_SetVectorAnimationChannel : public FRigUnit_SetAn
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The new value of the animation channel
 	UPROPERTY(meta=(Input))
@@ -323,7 +325,7 @@ struct CONTROLRIG_API FRigUnit_SetVectorAnimationChannel : public FRigUnit_SetAn
  * Set Rotator Channel is used to set a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Set Rotator Channel", Keywords="Animation,Channel", TemplateName="SetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_SetRotatorAnimationChannel : public FRigUnit_SetAnimationChannelBase
+struct FRigUnit_SetRotatorAnimationChannel : public FRigUnit_SetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -333,7 +335,7 @@ struct CONTROLRIG_API FRigUnit_SetRotatorAnimationChannel : public FRigUnit_SetA
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The new value of the animation channel
 	UPROPERTY(meta=(Input))
@@ -344,7 +346,7 @@ struct CONTROLRIG_API FRigUnit_SetRotatorAnimationChannel : public FRigUnit_SetA
  * Set Transform Channel is used to set a control's animation channel value
  */
 USTRUCT(meta=(DisplayName="Set Transform Channel", Keywords="Animation,Channel", TemplateName="SetAnimationChannel"))
-struct CONTROLRIG_API FRigUnit_SetTransformAnimationChannel : public FRigUnit_SetAnimationChannelBase
+struct FRigUnit_SetTransformAnimationChannel : public FRigUnit_SetAnimationChannelBase
 {
 	GENERATED_BODY()
 
@@ -354,9 +356,11 @@ struct CONTROLRIG_API FRigUnit_SetTransformAnimationChannel : public FRigUnit_Se
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	// The new value of the animation channel
 	UPROPERTY(meta=(Input))
 	FTransform Value;
 };
+
+#undef UE_API

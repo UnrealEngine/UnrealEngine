@@ -46,7 +46,7 @@ enum class EStateTreeNodeFormatting : uint8
  * Base struct of StateTree Conditions, Considerations, Evaluators, and Tasks.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeNodeBase
+struct FStateTreeNodeBase
 {
 	GENERATED_BODY()
 

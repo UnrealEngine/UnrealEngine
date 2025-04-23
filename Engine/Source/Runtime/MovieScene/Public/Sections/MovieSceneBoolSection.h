@@ -11,14 +11,16 @@
 
 #include "MovieSceneBoolSection.generated.h"
 
+#define UE_API MOVIESCENE_API
+
 class FArchive;
 class UObject;
 
 /**
  * A single bool section.
  */
-UCLASS()
-class MOVIESCENE_API UMovieSceneBoolSection 
+UCLASS(MinimalAPI)
+class UMovieSceneBoolSection 
 	: public UMovieSceneSection
 {
 	GENERATED_UCLASS_BODY()
@@ -37,15 +39,15 @@ public:
 public:
 
 	//~ UObject interface
-	virtual void PostEditImport() override;
-	virtual void PostLoad() override;
+	UE_API virtual void PostEditImport() override;
+	UE_API virtual void PostLoad() override;
 
 protected:
 
 	/**
 	 * Update the channel proxy to ensure it has the correct flags and pointers
 	 */
-	void ReconstructChannelProxy();
+	UE_API void ReconstructChannelProxy();
 
 	/** Ordered curve data */
 	UPROPERTY()
@@ -58,12 +60,12 @@ public:
 	/**
 	 * Set a flag indicating that the actual property that this bool represents is the opposite of the values stored in this section
 	 */
-	void SetIsExternallyInverted(bool bInIsExternallyInverted);
+	UE_API void SetIsExternallyInverted(bool bInIsExternallyInverted);
 
 protected:
 
 	/** Overloaded serializer to ensure that the channel proxy is updated correctly on load and duplicate */
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 	/** True if this section represents a property that is the inversion of the values stored on this channel */
 	UPROPERTY()
@@ -71,3 +73,5 @@ protected:
 
 #endif
 };
+
+#undef UE_API

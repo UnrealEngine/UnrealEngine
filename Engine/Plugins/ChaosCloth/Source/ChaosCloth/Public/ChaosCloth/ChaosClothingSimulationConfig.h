@@ -44,7 +44,7 @@ namespace Chaos
 
 		/** Return a property collection facade for reading properties from this configuration. */
 		CHAOSCLOTH_API const Softs::FCollectionPropertyConstFacade& GetProperties(int32 LODIndex) const;
-		CHAOSCLOTH_API const Softs::FCollectionPropertyConstFacade& GetProperties() const 
+		const Softs::FCollectionPropertyConstFacade& GetProperties() const 
 		{
 			ensureMsgf(bIsLegacySingleLOD, TEXT("LODIndex-less version should only be used with legacy single LOD configs."));
 			return GetProperties(0); 
@@ -52,7 +52,7 @@ namespace Chaos
 
 		/** Return a property collection facade for setting properties for this configuration. */
 		CHAOSCLOTH_API Softs::FCollectionPropertyFacade& GetProperties(int32 LODIndex);
-		CHAOSCLOTH_API Softs::FCollectionPropertyFacade& GetProperties() 
+		Softs::FCollectionPropertyFacade& GetProperties() 
 		{
 			ensureMsgf(bIsLegacySingleLOD, TEXT("LODIndex-less version should only be used with legacy single LOD configs."));
 			return GetProperties(0); 

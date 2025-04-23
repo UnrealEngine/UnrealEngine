@@ -9,6 +9,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Framework/ColorGrading/ColorGradingCommon.h"
 
+#define UE_API ADVANCEDWIDGETS_API
+
 namespace UE::ColorGrading
 {
 
@@ -19,7 +21,7 @@ class SColorGradingComponentSpinBox;
  * Allows mouse-based control or direct input via a textbox.
  * Shows a gradient representing the controlled color component.
  */
-class ADVANCEDWIDGETS_API SColorGradingComponentViewer
+class SColorGradingComponentViewer
 	: public SCompoundWidget
 {
 public:
@@ -107,31 +109,31 @@ public:
 
 	SColorGradingComponentViewer() = default;
 
-	virtual ~SColorGradingComponentViewer();
+	UE_API virtual ~SColorGradingComponentViewer();
 
 	/**
 	 * Construct the widget
 	 *
 	 * @param InArgs   A declaration from which to construct the widget
 	 */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** Get the maximum slider value */
-	float GetMaxSliderValue() const;
+	UE_API float GetMaxSliderValue() const;
 
 	/** Get the minimum slider value */
-	float GetMinSliderValue() const;
+	UE_API float GetMinSliderValue() const;
 
 private:
 
 	/** Get the value as a non-optional float */
-	float GetValue() const;
+	UE_API float GetValue() const;
 
 	/** Get the component's name as shown on a short label */
-	FText GetComponentLabelText() const;
+	UE_API FText GetComponentLabelText() const;
 
 	/** Get the component's name as shown in a tooltip */
-	FText GetComponentToolTipText() const;
+	UE_API FText GetComponentToolTipText() const;
 
 	/** The default minimum fractional digits */
 	static constexpr int32 DefaultMinFractionalDigits = 1;
@@ -150,3 +152,5 @@ private:
 };
 
 } //namespace
+
+#undef UE_API

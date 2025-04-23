@@ -7,6 +7,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API TOOLWIDGETS_API
+
 class SSidebar;
 class SSidebarDrawer;
 
@@ -14,7 +16,7 @@ class SSidebarDrawer;
  * A container for a sidebar widget that manages the slider drawer overlay widgets
  * and a default docking location for all drawers.
  */
-class TOOLWIDGETS_API SSidebarContainer : public SCompoundWidget
+class SSidebarContainer : public SCompoundWidget
 {
 public:
 	friend class SSidebar;
@@ -23,80 +25,80 @@ public:
 	{}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	void RebuildSidebar(const TSharedRef<SSidebar>& InSidebarWidget, const FSidebarState& InState);
+	UE_API void RebuildSidebar(const TSharedRef<SSidebar>& InSidebarWidget, const FSidebarState& InState);
 
-	float GetContentSlotSize() const;
-	float GetSidebarSlotSize() const;
+	UE_API float GetContentSlotSize() const;
+	UE_API float GetSidebarSlotSize() const;
 
-	EOrientation GetSplitterOrientation() const;
-	ESidebarTabLocation GetTabLocation() const;
-	float GetCurrentDrawerSize() const;
-	UE::Slate::FDeprecateVector2DResult GetOverlaySize() const;
+	UE_API EOrientation GetSplitterOrientation() const;
+	UE_API ESidebarTabLocation GetTabLocation() const;
+	UE_API float GetCurrentDrawerSize() const;
+	UE_API UE::Slate::FDeprecateVector2DResult GetOverlaySize() const;
 
-	void CloseAllDrawerWidgets(const bool bInAnimate);
+	UE_API void CloseAllDrawerWidgets(const bool bInAnimate);
 
 	/** Reopens the pinned tab only if there are no other open drawers. This should be used to bring pinned tabs back after other tabs lose focus/are closed. */
-	void SummonPinnedTabIfNothingOpened();
+	UE_API void SummonPinnedTabIfNothingOpened();
 
 	/** Updates the appearance of drawer tabs. */
-	void UpdateDrawerTabAppearance();
+	UE_API void UpdateDrawerTabAppearance();
 
-	FName GetOpenedDrawerId() const;
+	UE_API FName GetOpenedDrawerId() const;
 
 protected:
-	void Reconstruct(const FSidebarState& InState = FSidebarState());
+	UE_API void Reconstruct(const FSidebarState& InState = FSidebarState());
 
-	TSharedRef<SWidget> ConstructBoxPanel(const FSidebarState& InState);
-	void ConstructSplitterPanel(const FSidebarState& InState);
+	UE_API TSharedRef<SWidget> ConstructBoxPanel(const FSidebarState& InState);
+	UE_API void ConstructSplitterPanel(const FSidebarState& InState);
 
-	FMargin CalculateSlotMargin() const;
+	UE_API FMargin CalculateSlotMargin() const;
 
-	void CreateDrawerWidget(const TSharedRef<FSidebarDrawer>& InDrawer);
+	UE_API void CreateDrawerWidget(const TSharedRef<FSidebarDrawer>& InDrawer);
 
-	TSharedRef<SWidget> GetSidebarDrawerContent(const TSharedRef<FSidebarDrawer>& InDrawer) const;
+	UE_API TSharedRef<SWidget> GetSidebarDrawerContent(const TSharedRef<FSidebarDrawer>& InDrawer) const;
 
-	bool AddDrawerOverlaySlot(const TSharedRef<FSidebarDrawer>& InDrawer);
-	bool RemoveDrawerOverlaySlot(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate);
+	UE_API bool AddDrawerOverlaySlot(const TSharedRef<FSidebarDrawer>& InDrawer);
+	UE_API bool RemoveDrawerOverlaySlot(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate);
 
-	void AddContentDockSlot();
-	void RemoveContentDockSlot();
+	UE_API void AddContentDockSlot();
+	UE_API void RemoveContentDockSlot();
 
-	void AddSidebarDockSlot(const FName InDockDrawerId);
-	void RemoveSidebarDockSlot();
+	UE_API void AddSidebarDockSlot(const FName InDockDrawerId);
+	UE_API void RemoveSidebarDockSlot();
 
-	void OnTabDrawerFocusLost(const TSharedRef<SSidebarDrawer>& InDrawerWidget);
-	void OnOpenAnimationFinish(const TSharedRef<SSidebarDrawer>& InDrawerWidget);
-	void OnCloseAnimationFinish(const TSharedRef<SSidebarDrawer>& InDrawerWidget);
-	void OnDrawerSizeChanged(const TSharedRef<SSidebarDrawer>& InDrawerWidget, const float InNewPixelSize);
+	UE_API void OnTabDrawerFocusLost(const TSharedRef<SSidebarDrawer>& InDrawerWidget);
+	UE_API void OnOpenAnimationFinish(const TSharedRef<SSidebarDrawer>& InDrawerWidget);
+	UE_API void OnCloseAnimationFinish(const TSharedRef<SSidebarDrawer>& InDrawerWidget);
+	UE_API void OnDrawerSizeChanged(const TSharedRef<SSidebarDrawer>& InDrawerWidget, const float InNewPixelSize);
 
-	EActiveTimerReturnType OnOpenPendingDrawerTimer(const double InCurrentTime, const float InDeltaTime);
+	UE_API EActiveTimerReturnType OnOpenPendingDrawerTimer(const double InCurrentTime, const float InDeltaTime);
 
-	void OpenDrawerNextFrame(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
-	void OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
-	void CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
+	UE_API void OpenDrawerNextFrame(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
+	UE_API void OpenDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
+	UE_API void CloseDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer, const bool bInAnimate = true);
 
-	void DockDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer);
-	void UndockDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer);
+	UE_API void DockDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer);
+	UE_API void UndockDrawer_Internal(const TSharedRef<FSidebarDrawer>& InDrawer);
 
-	TSharedPtr<FSidebarDrawer> FindDrawer(const FName InDrawerId) const;
-	TSharedPtr<FSidebarDrawer> FindFirstPinnedTab() const;
+	UE_API TSharedPtr<FSidebarDrawer> FindDrawer(const FName InDrawerId) const;
+	UE_API TSharedPtr<FSidebarDrawer> FindFirstPinnedTab() const;
 
-	TSharedPtr<SSidebarDrawer> FindOpenDrawerWidget(const TSharedRef<FSidebarDrawer>& InDrawer) const;
+	UE_API TSharedPtr<SSidebarDrawer> FindOpenDrawerWidget(const TSharedRef<FSidebarDrawer>& InDrawer) const;
 
-	TSharedPtr<FSidebarDrawer> GetForegroundDrawer() const;
+	UE_API TSharedPtr<FSidebarDrawer> GetForegroundDrawer() const;
 
 	/** Event that occurs when the docked main content slot is being resized by the user (while mouse down). */
-	void OnContentSlotResizing(const float InFillPercent);
+	UE_API void OnContentSlotResizing(const float InFillPercent);
 	/** Event that occurs when the docked sidebar slot is being resized by the user (while mouse down). */
-	void OnSidebarSlotResizing(const float InFillPercent);
+	UE_API void OnSidebarSlotResizing(const float InFillPercent);
 
 	/** Event that occurs when the main splitter widget has finished being resized by the user (mouse up). */
-	void OnSplitterResized();
+	UE_API void OnSplitterResized();
 
-	int32 GetContentSlotIndex() const;
-	int32 GetSidebarSlotIndex() const;
+	UE_API int32 GetContentSlotIndex() const;
+	UE_API int32 GetSidebarSlotIndex() const;
 
 	/** The sidebar widget associated with this container. One sidebar widget per container. */
 	TSharedPtr<SSidebar> SidebarWidget;
@@ -128,3 +130,5 @@ protected:
 	float ContentSizeBeforeResize = 0.f;
 	float SidebarSizeBeforeResize = 0.f;
 };
+
+#undef UE_API

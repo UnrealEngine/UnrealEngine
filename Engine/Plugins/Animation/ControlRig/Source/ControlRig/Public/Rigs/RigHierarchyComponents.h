@@ -9,6 +9,8 @@
 #include "Serialization/CustomVersion.h"
 #include "RigHierarchyComponents.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class URigHierarchy;
 class URigHierarchyController;
 
@@ -39,14 +41,14 @@ static bool IsClassOf(const FRigBaseComponent* InComponent) \
 	return InComponent->GetScriptStruct()->IsChildOf(StaticStruct()); \
 }
 
-struct CONTROLRIG_API FRigComponentState
+struct FRigComponentState
 {
 public:
 
-	bool IsValid() const;
-	const UScriptStruct* GetComponentStruct() const;
+	UE_API bool IsValid() const;
+	UE_API const UScriptStruct* GetComponentStruct() const;
 
-	bool operator == (const FRigComponentState& InOther) const;
+	UE_API bool operator == (const FRigComponentState& InOther) const;
 
 private:
 
@@ -58,14 +60,14 @@ private:
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigBaseComponent
+struct FRigBaseComponent
 {
 	GENERATED_BODY()
 
 public:
 
 	FRigBaseComponent() = default;
-	virtual ~FRigBaseComponent();
+	UE_API virtual ~FRigBaseComponent();
 
 	FRigBaseComponent(const FRigBaseComponent& InOther)
 	{
@@ -85,7 +87,7 @@ public:
 	}
 
 	// returns the default name to use when instantiating the component.
-	virtual FName GetDefaultComponentName() const;
+	UE_API virtual FName GetDefaultComponentName() const;
 
 	// returns true if this component can be renamed
 	virtual bool CanBeRenamed() const { return true; }
@@ -102,10 +104,10 @@ public:
 	virtual void OnAddedToHierarchy(URigHierarchy* InHierarchy, URigHierarchyController* InController) {}
 
 	// return the icon to use for this component in the UI
-	virtual const FSlateIcon& GetIconForUI() const;
+	UE_API virtual const FSlateIcon& GetIconForUI() const;
 
 	// returns the color to use for this component in the UI
-	virtual FSlateColor GetColorForUI() const;
+	UE_API virtual FSlateColor GetColorForUI() const;
 
 	// react to an element or component being renamed / reparented in the hierarchy
 	virtual void OnRigHierarchyKeyChanged(const FRigHierarchyKey& InOldKey, const FRigHierarchyKey& InNewKey) {}
@@ -132,7 +134,7 @@ public:
 
 	virtual UScriptStruct* GetScriptStruct() const { return FRigBaseComponent::StaticStruct(); }
 
-	static TArray<UScriptStruct*> GetAllComponentScriptStructs(bool bSorted = false);
+	static UE_API TArray<UScriptStruct*> GetAllComponentScriptStructs(bool bSorted = false);
 
 	const FRigComponentKey& GetKey() const { return Key; }
 	const FName& GetFName() const { return Key.Name; }
@@ -159,14 +161,14 @@ public:
 	const FRigBaseElement* GetElement() const { return Element; }
 	FRigBaseElement* GetElement() { return Element; }
 
-	bool Serialize(FArchive& Ar);
-	virtual void Save(FArchive& Ar);
-	virtual void Load(FArchive& Ar);
+	UE_API bool Serialize(FArchive& Ar);
+	UE_API virtual void Save(FArchive& Ar);
+	UE_API virtual void Load(FArchive& Ar);
 
-	FRigComponentState GetState() const;
-	bool SetState(const FRigComponentState& InState);
+	UE_API FRigComponentState GetState() const;
+	UE_API bool SetState(const FRigComponentState& InState);
 
-	FString GetContentAsText() const;
+	UE_API FString GetContentAsText() const;
 
 	bool IsA(const UScriptStruct* InScriptStruct) const
 	{
@@ -235,3 +237,5 @@ struct TStructOpsTypeTraits<FRigBaseComponent> : public TStructOpsTypeTraitsBase
 		WithSerializer = true,
 	};
 };
+
+#undef UE_API

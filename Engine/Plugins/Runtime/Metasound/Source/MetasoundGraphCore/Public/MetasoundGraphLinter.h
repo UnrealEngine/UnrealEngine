@@ -7,6 +7,8 @@
 #include "MetasoundNodeInterface.h"
 #include "MetasoundBuilderInterface.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	// Forward declaration
@@ -16,7 +18,7 @@ namespace Metasound
 	 *
 	 * Functions for detecting issues and errors in an IGraph.
 	 */
-	class METASOUNDGRAPHCORE_API FGraphLinter
+	class FGraphLinter
 	{
 		public:
 			using FBuildErrorPtr = TUniquePtr<IOperatorBuildError>;
@@ -32,7 +34,7 @@ namespace Metasound
 			 *
 			 * @return True if no errors detected. False otherwise.
 			 */
-			static bool ValidateEdgeDataTypesMatch(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
+			static UE_API bool ValidateEdgeDataTypesMatch(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
 
 			/** 
 			 * Validate each FDataEdge in the IGraph by checking that the corresponding 
@@ -44,7 +46,7 @@ namespace Metasound
 			 *
 			 * @return True if no errors detected. False otherwise.
 			 */
-			static bool ValidateVerticesExist(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
+			static UE_API bool ValidateVerticesExist(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
 
 			/** 
 			 * Validate the IGraph by checking for duplicate inputs connected to 
@@ -56,7 +58,7 @@ namespace Metasound
 			 *
 			 * @return True if no errors detected. False otherwise.
 			 */
-			static bool ValidateNoDuplicateInputs(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
+			static UE_API bool ValidateNoDuplicateInputs(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
 
 			/** 
 			 * Validate the IGraph by checking for cycles. Errors will be generated
@@ -67,7 +69,7 @@ namespace Metasound
 			 *
 			 * @return True if no errors detected. False otherwise.
 			 */
-			static bool ValidateNoCyclesInGraph(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
+			static UE_API bool ValidateNoCyclesInGraph(const IGraph& InGraph, TArray<FBuildErrorPtr>& OutErrors);
 
 			/** 
 			 * Validate the IGraph by checking for cycles. Errors will be generated
@@ -78,6 +80,8 @@ namespace Metasound
 			 *
 			 * @return True if no errors detected. False otherwise.
 			 */
-			static bool ValidateNoCyclesInGraph(const FDirectedGraphAlgoAdapter& InAdapter, TArray<FBuildErrorPtr>& OutErrors);
+			static UE_API bool ValidateNoCyclesInGraph(const FDirectedGraphAlgoAdapter& InAdapter, TArray<FBuildErrorPtr>& OutErrors);
 	};
 }
+
+#undef UE_API

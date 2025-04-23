@@ -6,10 +6,12 @@
 
 #include "InterchangeTextureBlurNode.generated.h"
 
+#define UE_API INTERCHANGENODES_API
+
 class UInterchangeBaseNodeContainer;
 
-UCLASS(BlueprintType)
-class INTERCHANGENODES_API UInterchangeTextureBlurNode : public UInterchangeTexture2DNode
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeTextureBlurNode : public UInterchangeTexture2DNode
 {
 	GENERATED_BODY()
 
@@ -18,12 +20,12 @@ public:
 	/**
 	 * Build and return a UID name for a texture 2D node.
 	 */
-	static FString MakeNodeUid(const FStringView NodeName);
+	static UE_API FString MakeNodeUid(const FStringView NodeName);
 
 	/**
 	 * Creates a new UInterchangeTexture2DNode and adds it to NodeContainer as a translated node.
 	 */
-	static UInterchangeTextureBlurNode* Create(UInterchangeBaseNodeContainer* NodeContainer, const FStringView TextureNodeName);
+	static UE_API UInterchangeTextureBlurNode* Create(UInterchangeBaseNodeContainer* NodeContainer, const FStringView TextureNodeName);
 
 	/**
 	 * Return the node type name of the class. This is used when reporting errors.
@@ -33,3 +35,5 @@ public:
 		return TEXT("TextureBlurNode");
 	}
 };
+
+#undef UE_API

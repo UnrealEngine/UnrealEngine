@@ -6,8 +6,8 @@
 
 #include "IOptimusNonCollapsibleNode.generated.h"
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusNonCollapsibleNode :
+UINTERFACE(MinimalAPI)
+class UOptimusNonCollapsibleNode :
 	public UInterface
 {
 	GENERATED_BODY()
@@ -16,7 +16,7 @@ class OPTIMUSCORE_API UOptimusNonCollapsibleNode :
 /**
 * Interface that provides a mechanism to prevent node from being included in a subgraph
 */
-class OPTIMUSCORE_API IOptimusNonCollapsibleNode
+class IOptimusNonCollapsibleNode
 {
 	GENERATED_BODY()
 

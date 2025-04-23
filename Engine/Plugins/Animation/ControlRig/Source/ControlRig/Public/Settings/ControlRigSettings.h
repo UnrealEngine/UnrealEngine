@@ -32,8 +32,8 @@ struct FControlRigSettingsPerPinBool
 /**
  * Default ControlRig settings.
  */
-UCLASS(config=Engine, defaultconfig, meta=(DisplayName="Control Rig"))
-class CONTROLRIG_API UControlRigSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig, meta=(DisplayName="Control Rig"))
+class UControlRigSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
@@ -53,8 +53,8 @@ public:
 /**
  * Customize Control Rig Editor.
  */
-UCLASS(config = EditorPerProjectUserSettings, meta=(DisplayName="Control Rig Editor"))
-class CONTROLRIG_API UControlRigEditorSettings : public URigVMEditorSettings
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, meta=(DisplayName="Control Rig Editor"))
+class UControlRigEditorSettings : public URigVMEditorSettings
 {
 	GENERATED_UCLASS_BODY()
 

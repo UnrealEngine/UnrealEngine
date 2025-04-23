@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetSpaceTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * SetSpaceTransform is used to perform a change in the hierarchy by setting a single space's transform.
  */
 USTRUCT(meta=(DisplayName="Set Space", Category="Hierarchy", DocumentationPolicy="Strict", Keywords = "SetSpaceTransform", Deprecated="4.25"))
-struct CONTROLRIG_API FRigUnit_SetSpaceTransform : public FRigUnitMutable
+struct FRigUnit_SetSpaceTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ struct CONTROLRIG_API FRigUnit_SetSpaceTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Space to set the transform for.
@@ -53,5 +55,7 @@ struct CONTROLRIG_API FRigUnit_SetSpaceTransform : public FRigUnitMutable
 	FCachedRigElement CachedSpaceIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

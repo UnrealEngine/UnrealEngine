@@ -11,6 +11,8 @@
 
 #include "EnhancedInputUserSettings.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 class UCanvas;
 class UEnhancedPlayerInput;
 class UInputAction;
@@ -48,11 +50,11 @@ ENUM_RANGE_BY_FIRST_AND_LAST(EPlayerMappableKeySlot, EPlayerMappableKeySlot::Fir
 
 /** Arguments that can be used when mapping a player key */
 USTRUCT(BlueprintType)
-struct ENHANCEDINPUT_API FMapPlayerKeyArgs final
+struct FMapPlayerKeyArgs final
 {
 	GENERATED_BODY()
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMapPlayerKeyArgs();	
 	~FMapPlayerKeyArgs() = default;
 	FMapPlayerKeyArgs(const FMapPlayerKeyArgs&) = default;
@@ -104,99 +106,99 @@ struct ENHANCEDINPUT_API FMapPlayerKeyArgs final
 
 /** Represents a single key mapping that is set by the player */
 USTRUCT(BlueprintType)
-struct ENHANCEDINPUT_API FPlayerKeyMapping final
+struct FPlayerKeyMapping final
 {
 	GENERATED_BODY()
 	friend class UEnhancedInputUserSettings;
 	
 public:
 	
-	FPlayerKeyMapping();
+	UE_API FPlayerKeyMapping();
 	
-	FPlayerKeyMapping(
+	UE_API FPlayerKeyMapping(
 		const FEnhancedActionKeyMapping& OriginalMapping,
 		EPlayerMappableKeySlot InSlot = EPlayerMappableKeySlot::Unspecified,
 		const FHardwareDeviceIdentifier& InHardwareDevice = FHardwareDeviceIdentifier::Invalid);
 
 	/** A static invalid player key mapping to be used for easy comparisons in blueprint */
-	static FPlayerKeyMapping InvalidMapping;
+	static UE_API FPlayerKeyMapping InvalidMapping;
 
 	/** Returns true if this mapping has been customized by the player, and false if it has not been. */
-	bool IsCustomized() const;
+	UE_API bool IsCustomized() const;
 
 	/** Returns true if this player mapping is valid */
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Returns the key that the player has mapped. If the player has not mapped one yet, then this returns the
 	 * default key mapping from the input mapping context.
 	 */
-	const FKey& GetCurrentKey() const;
+	UE_API const FKey& GetCurrentKey() const;
 
 	/** Returns the default key that this mapping is to */
-	const FKey& GetDefaultKey() const;
+	UE_API const FKey& GetDefaultKey() const;
 
 	/** Print out some debug information about this player key mappings */
-	FString ToString() const;
+	UE_API FString ToString() const;
 
 	/**
 	 * The unique FName associated with this mapping. This is defined by this mappings owning Input Action
 	 * or the individual Enhanced Action Key Mapping if it is overridden
 	 */
-	const FName GetMappingName() const;
+	UE_API const FName GetMappingName() const;
 
 	/** The localized display name to use for this mapping */
-	const FText& GetDisplayName() const;
+	UE_API const FText& GetDisplayName() const;
 
 	/** The localized display name for the category to use for this mapping */
-	const FText& GetDisplayCategory() const;
+	UE_API const FText& GetDisplayCategory() const;
 
 	/** Returns what player mappable slot this mapping is in */
-	EPlayerMappableKeySlot GetSlot() const;
+	UE_API EPlayerMappableKeySlot GetSlot() const;
 
 	/** Returns the optional hardware device ID that this mapping is specific to */
-	const FHardwareDeviceIdentifier& GetHardwareDeviceId() const;
+	UE_API const FHardwareDeviceIdentifier& GetHardwareDeviceId() const;
 
 	/** Gets the primary device type associated with this key mapping. Taken from the HardwareDeviceId. */
-	EHardwareDevicePrimaryType GetPrimaryDeviceType() const;
+	UE_API EHardwareDevicePrimaryType GetPrimaryDeviceType() const;
 
 	/** Gets the supported hardware device feature flags associated with this key mapping. Taken from the HardwareDeviceId. */
-	EHardwareDeviceSupportedFeatures::Type GetHardwareDeviceSupportedFeatures() const;
+	UE_API EHardwareDeviceSupportedFeatures::Type GetHardwareDeviceSupportedFeatures() const;
 
 	/** Returns the input action asset associated with this player key mapping */
-	const UInputAction* GetAssociatedInputAction() const;
+	UE_API const UInputAction* GetAssociatedInputAction() const;
 
 	/** Resets the current mapping to the default one */
-	void ResetToDefault();
+	UE_API void ResetToDefault();
 
 	/** Sets the value of the current key to the one given */
-	void SetCurrentKey(const FKey& NewKey);
+	UE_API void SetCurrentKey(const FKey& NewKey);
 
 	/** Sets the value of the hardware device ID that this custom key mapping is associated with. This can be used to filter key mappings per input device */
-	void SetHardwareDeviceId(const FHardwareDeviceIdentifier& InDeviceId);
+	UE_API void SetHardwareDeviceId(const FHardwareDeviceIdentifier& InDeviceId);
 
 	/**
 	 * Sets the Default Key on this mapping to that of the given ActionKeyMapping.
 	 * Checks for customization of this key. This is for use during player key registration.
 	 */
-	void UpdateDefaultKeyFromActionKeyMapping(const FEnhancedActionKeyMapping& OriginalMapping);
+	UE_API void UpdateDefaultKeyFromActionKeyMapping(const FEnhancedActionKeyMapping& OriginalMapping);
 
 	/**
 	 * Updates the metadata properties on this player mapped key based on the given
 	 * enhanced action mapping. This will populate the fields on this struct that are not editable
 	 * by the player such as the localized display name and default key.  
 	 */
-	void UpdateMetadataFromActionKeyMapping(const FEnhancedActionKeyMapping& OriginalMapping);
+	UE_API void UpdateMetadataFromActionKeyMapping(const FEnhancedActionKeyMapping& OriginalMapping);
 	
 	ENHANCEDINPUT_API friend uint32 GetTypeHash(const FPlayerKeyMapping& InMapping);
-	bool operator==(const FPlayerKeyMapping& Other) const;
-	bool operator!=(const FPlayerKeyMapping& Other) const;
-	FPlayerKeyMapping& operator=(FPlayerKeyMapping& Other);
-	FPlayerKeyMapping& operator=(const FPlayerKeyMapping& Other);
-	FPlayerKeyMapping(const FPlayerKeyMapping& Other);
+	UE_API bool operator==(const FPlayerKeyMapping& Other) const;
+	UE_API bool operator!=(const FPlayerKeyMapping& Other) const;
+	UE_API FPlayerKeyMapping& operator=(FPlayerKeyMapping& Other);
+	UE_API FPlayerKeyMapping& operator=(const FPlayerKeyMapping& Other);
+	UE_API FPlayerKeyMapping(const FPlayerKeyMapping& Other);
 
 	/** Returns true if this mapping has been modified since it was registered from an IMC */
-	const bool IsDirty() const;
+	UE_API const bool IsDirty() const;
 	
 protected:
 	
@@ -248,7 +250,7 @@ protected:
  * this needs to be a struct (blueprint don't support nested containers).
  */
 USTRUCT(BlueprintType)
-struct ENHANCEDINPUT_API FKeyMappingRow final
+struct FKeyMappingRow final
 {
 	GENERATED_BODY()
 
@@ -256,7 +258,7 @@ struct ENHANCEDINPUT_API FKeyMappingRow final
 	TSet<FPlayerKeyMapping> Mappings;
 
 	/** Returns true if this row has any mappings in it */
-	bool HasAnyMappings() const;
+	UE_API bool HasAnyMappings() const;
 };
 
 /** 
@@ -264,11 +266,11 @@ struct ENHANCEDINPUT_API FKeyMappingRow final
 * key profile. 
 */
 USTRUCT(BlueprintType)
-struct ENHANCEDINPUT_API FPlayerMappableKeyQueryOptions final
+struct FPlayerMappableKeyQueryOptions final
 {
 	GENERATED_BODY()
 
-	FPlayerMappableKeyQueryOptions();
+	UE_API FPlayerMappableKeyQueryOptions();
 
 	/** The mapping name to search for */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Query Options")
@@ -300,8 +302,8 @@ struct ENHANCEDINPUT_API FPlayerMappableKeyQueryOptions final
 };
 
 /** Represents one "Profile" that a user can have for their player mappable keys */
-UCLASS(BlueprintType)
-class ENHANCEDINPUT_API UEnhancedPlayerMappableKeyProfile : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UEnhancedPlayerMappableKeyProfile : public UObject
 {
 	GENERATED_BODY()
 
@@ -316,21 +318,21 @@ public:
      * If you need to add custom serialization logic then you can create a struct UPROPERTY and override the struct's
      * serialization logic, which will prevent you from running into possible issues with subobjects.
      */
-    virtual void Serialize(FArchive& Ar) override final;
+    UE_API virtual void Serialize(FArchive& Ar) override final;
     //~ End UObject Interface
 
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual void SetDisplayName(const FText& NewDisplayName);
+	UE_API virtual void SetDisplayName(const FText& NewDisplayName);
 
 	UE_DEPRECATED(5.6, "Use GetProfileIdString instead")
-	const FGameplayTag& GetProfileIdentifer() const;
+	UE_API const FGameplayTag& GetProfileIdentifer() const;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	const FString& GetProfileIdString() const;
+	UE_API const FString& GetProfileIdString() const;
 
 	/** Get the localized display name for this profile */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	const FText& GetProfileDisplayName() const;
+	UE_API const FText& GetProfileDisplayName() const;
 
 	/**
 	 * Get all known key mappings for this profile.
@@ -338,25 +340,25 @@ public:
 	 * This returns a map of "Mapping Name" -> Player Mappings to that name
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	const TMap<FName, FKeyMappingRow>& GetPlayerMappingRows() const;
+	UE_API const TMap<FName, FKeyMappingRow>& GetPlayerMappingRows() const;
 
 	/** Resets every player key mapping to this mapping back to it's default value */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	void ResetMappingToDefault(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName InMappingName);
+	UE_API void ResetMappingToDefault(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName InMappingName);
 	
 	/** Get all the key mappings associated with the given mapping name on this profile */
-	FKeyMappingRow* FindKeyMappingRowMutable(const FName InMappingName);
+	UE_API FKeyMappingRow* FindKeyMappingRowMutable(const FName InMappingName);
 
 	/** Get all the key mappings associated with the given mapping name on this profile */
-	const FKeyMappingRow* FindKeyMappingRow(const FName InMappingName) const;
+	UE_API const FKeyMappingRow* FindKeyMappingRow(const FName InMappingName) const;
 
 	/** A helper function to print out all the current profile settings to the log. */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual void DumpProfileToLog() const;
+	UE_API virtual void DumpProfileToLog() const;
 
 	/** Returns a string that can be used to debug the current key mappings.  */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual FString ToString() const;
+	UE_API virtual FString ToString() const;
 	
 	/**
 	 * Returns all FKey's bound to the given mapping Name on this profile.
@@ -364,7 +366,7 @@ public:
 	 * Returns the number of keys for the given mapping name
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (ReturnDisplayName = "Number of keys"))
-	virtual int32 GetMappedKeysInRow(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, /*OUT*/ TArray<FKey>& OutKeys) const;
+	UE_API virtual int32 GetMappedKeysInRow(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName, /*OUT*/ TArray<FKey>& OutKeys) const;
 
 	/**
 	 * Called during IEnhancedInputSubsystemInterface::RebuildControlMappings, this provides your user settings
@@ -374,7 +376,7 @@ public:
 	 *
 	 * If the given Out Array is empty, then the Default Mapping will be applied to the player, but no player mapped keys will be.
 	 */
-	virtual int32 GetPlayerMappedKeysForRebuildControlMappings(const FEnhancedActionKeyMapping& DefaultMapping, /*OUT*/ TArray<FKey>& OutKeys) const;
+	UE_API virtual int32 GetPlayerMappedKeysForRebuildControlMappings(const FEnhancedActionKeyMapping& DefaultMapping, /*OUT*/ TArray<FKey>& OutKeys) const;
 
 	/** 
 	* Populates the OutKeys array with any player mapped FKeys for the given default mapping. 
@@ -385,7 +387,7 @@ public:
 	* Returns the number of player mapped keys to the given Default Mapping
 	*/
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (ReturnDisplayName = "Number of mappings"))
-	virtual int32 QueryPlayerMappedKeys(const FPlayerMappableKeyQueryOptions& Options, /*OUT*/ TArray<FKey>& OutKeys) const;
+	UE_API virtual int32 QueryPlayerMappedKeys(const FPlayerMappableKeyQueryOptions& Options, /*OUT*/ TArray<FKey>& OutKeys) const;
 
 	/**
 	 * Populates the OutMappedMappingNames with every mapping on this profile that has a mapping to the given key.
@@ -393,25 +395,25 @@ public:
 	 * Returns the number of mappings to this key
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (ReturnDisplayName = "Number of mappings"))
-	virtual int32 GetMappingNamesForKey(const FKey& InKey, /*OUT*/ TArray<FName>& OutMappingNames) const;
+	UE_API virtual int32 GetMappingNamesForKey(const FKey& InKey, /*OUT*/ TArray<FName>& OutMappingNames) const;
 
 	/** Returns a pointer to the player key mapping that fits with the given arguments. Returns null if none exist. */
-	virtual FPlayerKeyMapping* FindKeyMapping(const FMapPlayerKeyArgs& InArgs) const;
+	UE_API virtual FPlayerKeyMapping* FindKeyMapping(const FMapPlayerKeyArgs& InArgs) const;
 	
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(DisplayName="Find Key Mapping", AutoCreateRefTerm="OutKeyMapping"))
-	void K2_FindKeyMapping(FPlayerKeyMapping& OutKeyMapping, const FMapPlayerKeyArgs& InArgs) const;
+	UE_API void K2_FindKeyMapping(FPlayerKeyMapping& OutKeyMapping, const FMapPlayerKeyArgs& InArgs) const;
 
 	/**
 	 * Resets all the key mappings in this profile to their default value from their Input Mapping Context.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual void ResetToDefault();
+	UE_API virtual void ResetToDefault();
 	
 	/**
 	 * Returns true if the given player key mapping passes the query filter provided. 
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual bool DoesMappingPassQueryOptions(const FPlayerKeyMapping& PlayerMapping, const FPlayerMappableKeyQueryOptions& Options) const;
+	UE_API virtual bool DoesMappingPassQueryOptions(const FPlayerKeyMapping& PlayerMapping, const FPlayerMappableKeyQueryOptions& Options) const;
 
 protected:
 	
@@ -422,7 +424,7 @@ protected:
 	 * 
 	 * This function will only ever be called by UEnhancedInputUserSettings::SetKeyProfile.
 	 */
-	virtual void EquipProfile();
+	UE_API virtual void EquipProfile();
 
 	/**
 	 * UnEquips the current profile. Make any changes to the given Enhanced Player input object that may be necessary for
@@ -430,7 +432,7 @@ protected:
 	 * 
 	 * This function will only ever be called by UEnhancedInputUserSettings::SetKeyProfile
 	 */
-	virtual void UnEquipProfile();
+	UE_API virtual void UnEquipProfile();
 	
 	/** The ID of this profile. This can be used by each Key Mapping to filter down which profile is required for it be equipped. */
 	UE_DEPRECATED(5.6, "Use ProfileIdentifierString instead")	
@@ -459,11 +461,11 @@ protected:
 
 /** Arguments that can be used when creating a new mapping profile */
 USTRUCT(BlueprintType)
-struct ENHANCEDINPUT_API FPlayerMappableKeyProfileCreationArgs final
+struct FPlayerMappableKeyProfileCreationArgs final
 {
 	GENERATED_BODY()
 	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPlayerMappableKeyProfileCreationArgs();
 	~FPlayerMappableKeyProfileCreationArgs() = default;
 	FPlayerMappableKeyProfileCreationArgs(const FPlayerMappableKeyProfileCreationArgs&) = default;
@@ -510,34 +512,34 @@ struct ENHANCEDINPUT_API FPlayerMappableKeyProfileCreationArgs final
  * To customize this for your game, you can create a subclass of it and change the "UserSettingsClass" in the
  * Enhanced Input Project Settings.
  */
-UCLASS(config=GameUserSettings, DisplayName="Enhanced Input User Settings", Category="Enhanced Input|User Settings")
-class ENHANCEDINPUT_API UEnhancedInputUserSettings : public USaveGame
+UCLASS(MinimalAPI, config=GameUserSettings, DisplayName="Enhanced Input User Settings", Category="Enhanced Input|User Settings")
+class UEnhancedInputUserSettings : public USaveGame
 {
 	GENERATED_BODY()
 
 public:
 
 	//~ Begin UObject Interface
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 	
 	/** Loads or creates new user settings for the owning local player of the given player input */
-	static UEnhancedInputUserSettings* LoadOrCreateSettings(ULocalPlayer* LP);
-	virtual void Initialize(ULocalPlayer* LP);
+	static UE_API UEnhancedInputUserSettings* LoadOrCreateSettings(ULocalPlayer* LP);
+	UE_API virtual void Initialize(ULocalPlayer* LP);
 
 	/**
 	 * Apply any custom input settings to your user. By default, this will just broadcast the OnSettingsApplied delegate
 	 * which is a useful hook to maybe rebuild some UI or do other user facing updates.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual void ApplySettings();
+	UE_API virtual void ApplySettings();
 
 	/**
 	 * Synchronously save the settings to a hardcoded save game slot. This will work for simple games,
 	 * but if you need to integrate it into an advanced save system you should Serialize this object out with the rest of your save data.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual void SaveSettings();
+	UE_API virtual void SaveSettings();
 
 	/**
 	 * Asynchronously save the settings to a hardcoded save game slot. This will work for simple games,
@@ -546,7 +548,7 @@ public:
 	 * OnAsyncSaveComplete will be called upon save completion.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual void AsyncSaveSettings();
+	UE_API virtual void AsyncSaveSettings();
 
 private:
 	
@@ -555,7 +557,7 @@ private:
 	 * 
 	 * @param OldSettingsObject Pointer to the old user settings object
 	 */
-	void HandleSettingsClassChangedOnLoad(UEnhancedInputUserSettings* OldSettingsObject);
+	UE_API void HandleSettingsClassChangedOnLoad(UEnhancedInputUserSettings* OldSettingsObject);
 	
 protected:
 	
@@ -564,14 +566,14 @@ protected:
 	 * 
 	 * @param OldSettingsObject Pointer to the old user settings object
 	 */
-	virtual void HandleSettingsClassChangedOnLoad_Impl(UEnhancedInputUserSettings* OldSettingsObject);
+	UE_API virtual void HandleSettingsClassChangedOnLoad_Impl(UEnhancedInputUserSettings* OldSettingsObject);
 
 	/**
 	* Returns the save file name to use when saving the settings file for the given local player
 	*/
-	static FString GetSaveFilename(const ULocalPlayer* LP);
+	static UE_API FString GetSaveFilename(const ULocalPlayer* LP);
 	
-	virtual void OnAsyncSaveComplete(const FString& SlotName, const int32 UserIndex, bool bSuccess);
+	UE_API virtual void OnAsyncSaveComplete(const FString& SlotName, const int32 UserIndex, bool bSuccess);
 
 	/**
 	 * A virtual function that will be called whenever a player key mapping has been updated, before OnSettingsChanged is called.
@@ -584,7 +586,7 @@ protected:
 	 * @param InArgs			The arguments that were used to change this mapping.
 	 * @param bIsBeingUnmapped	True if this key mapping is being unmapped. False if the key mapping is just being changed
 	 */
-	virtual void OnKeyMappingUpdated(FPlayerKeyMapping* ChangedMapping, const FMapPlayerKeyArgs& InArgs, const bool bIsBeingUnmapped);
+	UE_API virtual void OnKeyMappingUpdated(FPlayerKeyMapping* ChangedMapping, const FMapPlayerKeyArgs& InArgs, const bool bIsBeingUnmapped);
 
 
 	/**
@@ -599,11 +601,11 @@ protected:
 	 * @param RegisteredMapping		The newly registered player key mapping
 	 * @param SourceMapping			The source mapping that the registered mapping was created from. 
 	 */
-	virtual void OnKeyMappingRegistered(FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping);
+	UE_API virtual void OnKeyMappingRegistered(FPlayerKeyMapping& RegisteredMapping, const FEnhancedActionKeyMapping& SourceMapping);
 
 public:
 	
-	ULocalPlayer* GetLocalPlayer() const;
+	UE_API ULocalPlayer* GetLocalPlayer() const;
 
 protected:
 	// Used to track when a settings change callback has been deferred till the next frame.
@@ -626,13 +628,13 @@ public:
 	 * Sets the player mapped key on the current key profile.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (AutoCreateRefTerm = "FailureReason"))
-	virtual void MapPlayerKey(const FMapPlayerKeyArgs& InArgs, FGameplayTagContainer& FailureReason);
+	UE_API virtual void MapPlayerKey(const FMapPlayerKeyArgs& InArgs, FGameplayTagContainer& FailureReason);
 
 	/** 
 	* Unmaps a single player mapping that matches the given Mapping name, slot, and hardware device.
 	*/
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (AutoCreateRefTerm = "FailureReason"))
-	virtual void UnMapPlayerKey(const FMapPlayerKeyArgs& InArgs, FGameplayTagContainer& FailureReason);
+	UE_API virtual void UnMapPlayerKey(const FMapPlayerKeyArgs& InArgs, FGameplayTagContainer& FailureReason);
 
 	/**
 	* Resets each player mapped key to it's default value from the Input Mapping Context that it was registered from.
@@ -642,7 +644,7 @@ public:
 	* @param FailureReason		Populated with failure reasons if the operation fails.
 	*/
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (AutoCreateRefTerm = "FailureReason"))
-	virtual void ResetAllPlayerKeysInRow(const FMapPlayerKeyArgs& InArgs, FGameplayTagContainer& FailureReason);
+	UE_API virtual void ResetAllPlayerKeysInRow(const FMapPlayerKeyArgs& InArgs, FGameplayTagContainer& FailureReason);
 
 	/**
 	 * Resets the given key profile to default key mappings
@@ -652,7 +654,7 @@ public:
 	 */
 	UE_DEPRECATED(5.6, "Use the version which takes an FString instead.")
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (AutoCreateRefTerm = "FailureReason"))
-	virtual void ResetKeyProfileToDefault(const FGameplayTag& ProfileId, FGameplayTagContainer& FailureReason) final;
+	UE_API virtual void ResetKeyProfileToDefault(const FGameplayTag& ProfileId, FGameplayTagContainer& FailureReason) final;
 
 	/**
 	 * Resets the given key profile to default key mappings
@@ -661,17 +663,17 @@ public:
 	 * @param FailureReason	Populated with failure reasons if the operation fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (AutoCreateRefTerm = "FailureReason"))
-	virtual void ResetKeyProfileIdToDefault(const FString& ProfileId, FGameplayTagContainer& FailureReason);
+	UE_API virtual void ResetKeyProfileIdToDefault(const FString& ProfileId, FGameplayTagContainer& FailureReason);
 
 	/** Returns a set of all player key mappings for the given mapping name. */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual const TSet<FPlayerKeyMapping>& FindMappingsInRow(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName) const;
+	UE_API virtual const TSet<FPlayerKeyMapping>& FindMappingsInRow(UPARAM(Meta=(GetOptions="EnhancedInput.PlayerMappableKeySettings.GetKnownMappingNames")) const FName MappingName) const;
 
 	/** Returns the current player key mapping for the given row name in the given slot */
-	virtual const FPlayerKeyMapping* FindCurrentMappingForSlot(const FName MappingName, const EPlayerMappableKeySlot InSlot) const;
+	UE_API virtual const FPlayerKeyMapping* FindCurrentMappingForSlot(const FName MappingName, const EPlayerMappableKeySlot InSlot) const;
 
 	/** Returns the Input Action associated with the given player mapping name */
-	const UInputAction* FindInputActionForMapping(const FName MappingName) const;
+	UE_API const UInputAction* FindInputActionForMapping(const FName MappingName) const;
 	
 	// Modifying key profile
 
@@ -683,29 +685,29 @@ public:
 	 * Changes the currently active key profile to the one with the given name. Returns true if the operation was successful.
 	 */
 	UE_DEPRECATED(5.6, "Use the version that takes an FString instead.")
-	virtual bool SetKeyProfile(const FGameplayTag& InProfileId) final;
+	UE_API virtual bool SetKeyProfile(const FGameplayTag& InProfileId) final;
 
 	/**
 	 * Changes the currently active key profile to the one with the given name. Returns true if the operation was successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta=(ReturnDisplayName = "Was Successful"))
-	virtual bool SetActiveKeyProfile(const FString& InProfileId);
+	UE_API virtual bool SetActiveKeyProfile(const FString& InProfileId);
 	
 	/** Gets the currently selected key profile */
 	UE_DEPRECATED(5.6, "Use GetActiveKeyProfileId instead ")
-	virtual const FGameplayTag& GetCurrentKeyProfileIdentifier() const final;
+	UE_API virtual const FGameplayTag& GetCurrentKeyProfileIdentifier() const final;
 
 	/** Gets the currently selected key profile */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	virtual const FString& GetActiveKeyProfileId() const;
+	UE_API virtual const FString& GetActiveKeyProfileId() const;
 
 	/** Get the current key profile that the user has set */
 	UE_DEPRECATED(5.6, "Use GetActiveKeyProfile instead.")
-	UEnhancedPlayerMappableKeyProfile* GetCurrentKeyProfile() const;
+	UE_API UEnhancedPlayerMappableKeyProfile* GetCurrentKeyProfile() const;
 
 	/** Get the currently active key profile that the user has set */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	UEnhancedPlayerMappableKeyProfile* GetActiveKeyProfile() const;
+	UE_API UEnhancedPlayerMappableKeyProfile* GetActiveKeyProfile() const;
 
 	/** Get the current key profile that the user has set */
 	template<class T> UE_DEPRECATED(5.6, "Use GetActiveKeyProfileAs instead.")
@@ -725,23 +727,23 @@ public:
 
 	/** Returns all player saved key profiles */
 	UE_DEPRECATED(5.6, "Use GetAllAvailableKeyProfiles instead.")
-	const TMap<FGameplayTag, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& GetAllSavedKeyProfiles() const;
+	UE_API const TMap<FGameplayTag, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& GetAllSavedKeyProfiles() const;
 
 	/** Returns all player saved key profiles */
-	const TMap<FString, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& GetAllAvailableKeyProfiles() const;
+	UE_API const TMap<FString, TObjectPtr<UEnhancedPlayerMappableKeyProfile>>& GetAllAvailableKeyProfiles() const;
 
 	/**
 	 * Creates a new profile with this name and type.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings", meta = (DeterminesOutputType = "InArgs.ProfileType"))
-	virtual UEnhancedPlayerMappableKeyProfile* CreateNewKeyProfile(const FPlayerMappableKeyProfileCreationArgs& InArgs);
+	UE_API virtual UEnhancedPlayerMappableKeyProfile* CreateNewKeyProfile(const FPlayerMappableKeyProfileCreationArgs& InArgs);
 
 	/** Returns the key profile with the given name if one exists. Null if one doesn't exist */
 	UE_DEPRECATED(5.6, "Use the version which takes an FString instead")
-	virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithIdentifier(const FGameplayTag& ProfileId) const final;
+	UE_API virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithIdentifier(const FGameplayTag& ProfileId) const final;
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithId(const FString& ProfileId) const;
+	UE_API virtual UEnhancedPlayerMappableKeyProfile* GetKeyProfileWithId(const FString& ProfileId) const;
 
 	/** Returns the key profile with the given name if one exists. Null if one doesn't exist */
 	template<class T>
@@ -772,29 +774,29 @@ public:
 	 * in the context and create an initial Player Mappable Key for every mapping that is marked as mappable.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual bool RegisterInputMappingContext(const UInputMappingContext* IMC);
+	UE_API virtual bool RegisterInputMappingContext(const UInputMappingContext* IMC);
 
 	/** Registers multiple mapping contexts with the settings */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	bool RegisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts);
+	UE_API bool RegisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts);
 
 	/** Removes this mapping context from the registered mapping contexts */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	virtual bool UnregisterInputMappingContext(const UInputMappingContext* IMC);
+	UE_API virtual bool UnregisterInputMappingContext(const UInputMappingContext* IMC);
 
 	/** Removes multiple mapping contexts from the registered mapping contexts */
 	UFUNCTION(BlueprintCallable, Category="Enhanced Input|User Settings")
-	bool UnregisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts);
+	UE_API bool UnregisterInputMappingContexts(const TSet<UInputMappingContext*>& MappingContexts);
 
 	/** Gets all the currently registered mapping contexts with the settings */
-	const TSet<TObjectPtr<const UInputMappingContext>>& GetRegisteredInputMappingContexts() const;
+	UE_API const TSet<TObjectPtr<const UInputMappingContext>>& GetRegisteredInputMappingContexts() const;
 
 	/** Returns true if this mapping context is currently registered with the settings */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings")
-	bool IsMappingContextRegistered(const UInputMappingContext* IMC) const;
+	UE_API bool IsMappingContextRegistered(const UInputMappingContext* IMC) const;
 	
 	/** Draw debug information on the screen for these user settings. */
-	void ShowDebugInfo(UCanvas* Canvas) const;
+	UE_API void ShowDebugInfo(UCanvas* Canvas) const;
 
 protected:
 
@@ -807,7 +809,7 @@ protected:
 	 * This will be called for each key profile when users initially call RegisterInputMappingContext, and on
 	 * load during Serialize to correctly populate a loaded profile with all the known registered IMC's mappings.
 	 */
-	virtual bool RegisterKeyMappingsToProfile(UEnhancedPlayerMappableKeyProfile& Profile, const UInputMappingContext* IMC);
+	UE_API virtual bool RegisterKeyMappingsToProfile(UEnhancedPlayerMappableKeyProfile& Profile, const UInputMappingContext* IMC);
 
 	UE_DEPRECATED(5.6, "Use DetermineHardwareDeviceForActionMapping which takes in a mapping context instead")
 	virtual FHardwareDeviceIdentifier DetermineHardwareDeviceForActionMapping(const FEnhancedActionKeyMapping& ActionMapping) const final
@@ -822,13 +824,13 @@ protected:
 	 * devices based on some metadata on the UPlayerMappableKeySettings of the action mapping, or infer a device based
 	 * on the type of FKey it is.
 	 */
-	virtual FHardwareDeviceIdentifier DetermineHardwareDeviceForActionMapping(const FEnhancedActionKeyMapping& ActionMapping, const UInputMappingContext* IMC = nullptr) const;
+	UE_API virtual FHardwareDeviceIdentifier DetermineHardwareDeviceForActionMapping(const FEnhancedActionKeyMapping& ActionMapping, const UInputMappingContext* IMC = nullptr) const;
 	
 	/** 
 	* Provides a space for subclasses to add additional debug info if desired.
 	* By default, this will draw info about all player mapped keys.
 	*/
-	virtual void ShowDebugInfoInternal(UCanvas* Canvas) const;
+	UE_API virtual void ShowDebugInfoInternal(UCanvas* Canvas) const;
 
 	/** The current key profile that is equipped by the user. */
 	UE_DEPRECATED(5.6, "Use the CurrentProfileIdentifierString instead.")
@@ -865,3 +867,5 @@ protected:
 	UPROPERTY(Transient)
 	TSet<TObjectPtr<const UInputMappingContext>> RegisteredMappingContexts;
 };
+
+#undef UE_API

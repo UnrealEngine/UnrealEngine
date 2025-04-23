@@ -5,19 +5,21 @@
 #include "Builders/GLTFTaskBuilder.h"
 #include "Builders/GLTFMemoryArchive.h"
 
-class GLTFEXPORTER_API FGLTFFileBuilder : public FGLTFTaskBuilder
+#define UE_API GLTFEXPORTER_API
+
+class FGLTFFileBuilder : public FGLTFTaskBuilder
 {
 public:
 
-	FGLTFFileBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions = nullptr);
+	UE_API FGLTFFileBuilder(const FString& FileName, const UGLTFExportOptions* ExportOptions = nullptr);
 
-	FString AddExternalFile(const FString& DesiredURI, const TSharedPtr<FGLTFMemoryArchive>& Archive);
+	UE_API FString AddExternalFile(const FString& DesiredURI, const TSharedPtr<FGLTFMemoryArchive>& Archive);
 
-	void GetExternalFiles(TArray<FString>& OutFilePaths, const FString& DirPath = TEXT("")) const;
+	UE_API void GetExternalFiles(TArray<FString>& OutFilePaths, const FString& DirPath = TEXT("")) const;
 
-	const TMap<FString, TSharedPtr<FGLTFMemoryArchive>>& GetExternalArchives() const;
+	UE_API const TMap<FString, TSharedPtr<FGLTFMemoryArchive>>& GetExternalArchives() const;
 
-	bool WriteExternalFiles(const FString& DirPath, uint32 WriteFlags = 0);
+	UE_API bool WriteExternalFiles(const FString& DirPath, uint32 WriteFlags = 0);
 
 private:
 
@@ -31,5 +33,7 @@ private:
 
 protected:
 
-	bool SaveToFile(const FString& FilePath, const TArray64<uint8>& FileData, uint32 WriteFlags);
+	UE_API bool SaveToFile(const FString& FilePath, const TArray64<uint8>& FileData, uint32 WriteFlags);
 };
+
+#undef UE_API

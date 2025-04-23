@@ -7,6 +7,8 @@
 #include "Components/ActorComponent.h"
 #include "SourceEffectEnvelopeFollower.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 class UEnvelopeFollowerListener;
 
 UENUM(BlueprintType)
@@ -19,7 +21,7 @@ enum class EEnvelopeFollowerPeakMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectEnvelopeFollowerSettings
+struct FSourceEffectEnvelopeFollowerSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -47,19 +49,19 @@ struct SYNTHESIS_API FSourceEffectEnvelopeFollowerSettings
 	{}
 };
 
-class SYNTHESIS_API FSourceEffectEnvelopeFollower : public FSoundEffectSource
+class FSourceEffectEnvelopeFollower : public FSoundEffectSource
 {
 public:
-	~FSourceEffectEnvelopeFollower();
+	UE_API ~FSourceEffectEnvelopeFollower();
 
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 
@@ -80,8 +82,8 @@ public:
 	virtual void UnregisterEnvelopeFollowerListener(uint32 PresetUniqueId, UEnvelopeFollowerListener* EnvFollowerListener) = 0;
 };
 
-UCLASS(ClassGroup = Synth, hidecategories = (Object, ActorComponent, Physics, Rendering, Mobility, LOD), meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API UEnvelopeFollowerListener : public UActorComponent
+UCLASS(MinimalAPI, ClassGroup = Synth, hidecategories = (Object, ActorComponent, Physics, Rendering, Mobility, LOD), meta = (BlueprintSpawnableComponent))
+class UEnvelopeFollowerListener : public UActorComponent
 {
 	GENERATED_BODY()
 
@@ -123,8 +125,8 @@ protected:
 	IEnvelopeFollowerNotifier* EnvelopeFollowerNotifier;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectEnvelopeFollowerPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectEnvelopeFollowerPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -134,16 +136,18 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(248.0f, 218.0f, 78.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectEnvelopeFollowerSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectEnvelopeFollowerSettings& InSettings);
 
 	/** Registers an envelope follower listener with the effect. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects", meta = (WorldContext = "WorldContextObject"))
-	void RegisterEnvelopeFollowerListener(UEnvelopeFollowerListener* EnvelopeFollowerListener);
+	UE_API void RegisterEnvelopeFollowerListener(UEnvelopeFollowerListener* EnvelopeFollowerListener);
 
 	/** Unregisters an envelope follower listener with the effect. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects", meta = (WorldContext = "WorldContextObject"))
-	void UnregisterEnvelopeFollowerListener(UEnvelopeFollowerListener* EnvelopeFollowerListener);
+	UE_API void UnregisterEnvelopeFollowerListener(UEnvelopeFollowerListener* EnvelopeFollowerListener);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectEnvelopeFollowerSettings Settings;
 };
+
+#undef UE_API

@@ -5,11 +5,13 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_DrawContainer.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * Get Imported Draw Container curve transform and color
  */
 USTRUCT(meta=(DisplayName="Get Draw Instruction", Category="Drawing", NodeColor = "0.83077 0.846873 0.049707", Keywords = "Curve,Shape", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_DrawContainerGetInstruction : public FRigUnit
+struct FRigUnit_DrawContainerGetInstruction : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -21,7 +23,7 @@ struct CONTROLRIG_API FRigUnit_DrawContainerGetInstruction : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Constant, CustomWidget = "DrawingName"))
 	FName InstructionName;
@@ -33,14 +35,14 @@ struct CONTROLRIG_API FRigUnit_DrawContainerGetInstruction : public FRigUnit
 	FTransform Transform;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Set Imported Draw Container curve color
  */
 USTRUCT(meta = (DisplayName = "Set Draw Color", Category = "Drawing", NodeColor = "0.83077 0.846873 0.049707", Keywords = "Curve,Shape", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_DrawContainerSetColor: public FRigUnitMutable
+struct FRigUnit_DrawContainerSetColor: public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -51,7 +53,7 @@ struct CONTROLRIG_API FRigUnit_DrawContainerSetColor: public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Constant, CustomWidget = "DrawingName"))
 	FName InstructionName;
@@ -60,14 +62,14 @@ struct CONTROLRIG_API FRigUnit_DrawContainerSetColor: public FRigUnitMutable
 	FLinearColor Color;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Set Imported Draw Container curve thickness
  */
 USTRUCT(meta = (DisplayName = "Set Draw Thickness", Category = "Drawing", NodeColor = "0.83077 0.846873 0.049707", Keywords = "Curve,Shape", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_DrawContainerSetThickness : public FRigUnitMutable
+struct FRigUnit_DrawContainerSetThickness : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -78,7 +80,7 @@ struct CONTROLRIG_API FRigUnit_DrawContainerSetThickness : public FRigUnitMutabl
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Constant, CustomWidget = "DrawingName"))
 	FName InstructionName;
@@ -87,14 +89,14 @@ struct CONTROLRIG_API FRigUnit_DrawContainerSetThickness : public FRigUnitMutabl
 	float Thickness;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
 
 /**
  * Set Imported Draw Container curve transform
  */
 USTRUCT(meta = (DisplayName = "Set Draw Transform", Category = "Drawing", NodeColor = "0.83077 0.846873 0.049707", Keywords = "Curve,Shape", Deprecated = "5.0"))
-struct CONTROLRIG_API FRigUnit_DrawContainerSetTransform : public FRigUnitMutable
+struct FRigUnit_DrawContainerSetTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -105,7 +107,7 @@ struct CONTROLRIG_API FRigUnit_DrawContainerSetTransform : public FRigUnitMutabl
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input, Constant, CustomWidget = "DrawingName"))
 	FName InstructionName;
@@ -114,5 +116,7 @@ struct CONTROLRIG_API FRigUnit_DrawContainerSetTransform : public FRigUnitMutabl
 	FTransform Transform;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

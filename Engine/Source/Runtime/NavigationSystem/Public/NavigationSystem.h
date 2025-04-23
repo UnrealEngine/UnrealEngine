@@ -300,7 +300,7 @@ class UNavigationSystemV1 : public UNavigationSystemBase
 
 public:
 	NAVIGATIONSYSTEM_API UNavigationSystemV1(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-	NAVIGATIONSYSTEM_API virtual ~UNavigationSystemV1() = default;
+	virtual ~UNavigationSystemV1() = default;
 
 	NAVIGATIONSYSTEM_API void GatherDebugLabels(TArray<FString>& InOutDebugLabels) const;
 

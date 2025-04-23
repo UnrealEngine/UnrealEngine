@@ -12,6 +12,8 @@
 
 #include "MetasoundGeneratorHandle.generated.h"
 
+#define UE_API METASOUNDENGINE_API
+
 struct FMetaSoundOutput;
 class UAudioComponent;
 class UMetaSoundSource;
@@ -35,7 +37,7 @@ namespace Metasound
 	/**
 	 * User-facing interface to a FMetasoundGenerator on a UAudioComponent.
 	 */
-	class METASOUNDENGINE_API FMetasoundGeneratorHandle : public TSharedFromThis<FMetasoundGeneratorHandle>
+	class FMetasoundGeneratorHandle : public TSharedFromThis<FMetasoundGeneratorHandle>
 	{
 		struct FPrivateToken { explicit FPrivateToken() = default; };
 		
@@ -45,7 +47,7 @@ namespace Metasound
 		 * (see TIntrusiveReferenceController for explanation)
 		 * Use FMetasoundGeneratorHandle::Create instead
 		 */
-		explicit FMetasoundGeneratorHandle(FPrivateToken, TWeakObjectPtr<UAudioComponent>&& InAudioComponent);
+		UE_API explicit FMetasoundGeneratorHandle(FPrivateToken, TWeakObjectPtr<UAudioComponent>&& InAudioComponent);
 
 		/**
 		 * Create a handle to a MetaSound generator on the given audio component
@@ -53,16 +55,16 @@ namespace Metasound
 		 * @param InAudioComponent The audio component to attach to
 		 * @return The generator handle, if successfully created
 		 */
-		static TSharedPtr<FMetasoundGeneratorHandle> Create(TWeakObjectPtr<UAudioComponent>&& InAudioComponent);
+		static UE_API TSharedPtr<FMetasoundGeneratorHandle> Create(TWeakObjectPtr<UAudioComponent>&& InAudioComponent);
 		
-		~FMetasoundGeneratorHandle();
+		UE_API ~FMetasoundGeneratorHandle();
 
 		/**
 		 * Find out if this handle is still valid.
 		 * 
 		 * @return Whether this handle is still valid
 		 */
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 
 		/**
 		 * Get the id for the UAudioComponent associated with this handle.
@@ -70,9 +72,9 @@ namespace Metasound
 		 *
 		 * @returns The audio component's id, or INDEX_NONE if the component is no longer valid.
 		 */
-		uint64 GetAudioComponentId() const;
+		UE_API uint64 GetAudioComponentId() const;
 
-		TSharedPtr<FMetasoundGenerator> GetGenerator() const;
+		UE_API TSharedPtr<FMetasoundGenerator> GetGenerator() const;
 	
 		DECLARE_DELEGATE_OneParam(FOnGeneratorSet, TWeakPtr<FMetasoundGenerator>&&);
 
@@ -109,7 +111,7 @@ namespace Metasound
 		 * @param ParameterPack The parameter pack to set, which will be merged with the current state.
 		 * @return true if parameters were updated, false otherwise
 		 */
-		void UpdateParameters(const UMetasoundParameterPack& ParameterPack);
+		UE_API void UpdateParameters(const UMetasoundParameterPack& ParameterPack);
 		
 		/**
 		 * Watch an output value.
@@ -120,13 +122,13 @@ namespace Metasound
 		 * @param AnalyzerOutputName - (optional) The name of the output on the analyzer to watch, defaults to the passthrough output
 		 * @returns true if the watch setup succeeded, false otherwise
 		 */
-		bool WatchOutput(
+		UE_API bool WatchOutput(
 			FName OutputName,
 			const FOnMetasoundOutputValueChanged& OnOutputValueChanged,
 			FName AnalyzerName = NAME_None,
 			FName AnalyzerOutputName = NAME_None);
 
-		bool WatchOutput(
+		UE_API bool WatchOutput(
 			FName OutputName,
 			const FOnMetasoundOutputValueChangedNative& OnOutputValueChanged,
 			FName AnalyzerName = NAME_None,
@@ -141,25 +143,25 @@ namespace Metasound
 		 * @param AnalyzerOutputName - (optional) The name of the output on the analyzer to watch, defaults to the passthrough output
 		 * @returns true if the unwatch setup succeeded, false otherwise
 		 */
-		bool UnwatchOutput(
+		UE_API bool UnwatchOutput(
 			FName OutputName,
 			const FOnMetasoundOutputValueChanged& OnOutputValueChanged,
 			FName AnalyzerName = NAME_None,
 			FName AnalyzerOutputName = NAME_None);
 
-		bool UnwatchOutput(
+		UE_API bool UnwatchOutput(
 			FName OutputName,
 			const FOnMetasoundOutputValueChangedNative& OnOutputValueChanged,
 			FName AnalyzerName = NAME_None,
 			FName AnalyzerOutputName = NAME_None);
 
-		bool UnwatchOutput(
+		UE_API bool UnwatchOutput(
 			FName OutputName,
 			const FDelegateHandle& OnOutputValueChanged,
 			FName AnalyzerName = NAME_None,
 			FName AnalyzerOutputName = NAME_None);
 
-		bool TryCreateAnalyzerAddress(
+		UE_API bool TryCreateAnalyzerAddress(
 			const FName OutputName,
 			const FName AnalyzerName,
 			const FName AnalyzerOutputName,
@@ -178,37 +180,37 @@ namespace Metasound
 		 * @param AnalyzerName - The name of the analyzer to use
 		 * @param OutputName - The name of the output in the analyzer
 		 */
-		static void RegisterPassthroughAnalyzerForType(FName TypeName, FName AnalyzerName, FName OutputName);
+		static UE_API void RegisterPassthroughAnalyzerForType(FName TypeName, FName AnalyzerName, FName OutputName);
 
 		/**
 		* Enable the profiling of the MetaSound render for this playing instance. You
 		* must call this before calling "GetRuntimeCPUCoreUtilization" (below) or you will just 
 		* get 0.0 back for core utilization.
 		*/
-		void EnableRuntimeRenderTiming(bool Enable);
+		UE_API void EnableRuntimeRenderTiming(bool Enable);
 
 		/**
 		* Get the CPU usage as "fraction of real time" used to render this metasound. 
 		* NOTE: The MetasoundSource asset MUST have had its EnableRenderTiming function called
 		* before the metasound is started!
 		*/
-		double GetCPUCoreUtilization() const;
+		UE_API double GetCPUCoreUtilization() const;
 
 		/**
 		* Returns a text representation of this generator handle, useful for logging
 		*/
-		FString ToString() const;
+		UE_API FString ToString() const;
 
 	private:
-		void SetGenerator(TWeakPtr<FMetasoundGenerator>&& InGenerator);
+		UE_API void SetGenerator(TWeakPtr<FMetasoundGenerator>&& InGenerator);
 
-		void RegisterGeneratorEvents();
+		UE_API void RegisterGeneratorEvents();
 
-		void UnregisterGeneratorEvents() const;
+		UE_API void UnregisterGeneratorEvents() const;
 
-		TWeakObjectPtr<UMetaSoundSource> GetMetaSoundSource() const;
+		UE_API TWeakObjectPtr<UMetaSoundSource> GetMetaSoundSource() const;
 
-		void SendParametersToGenerator() const;
+		UE_API void SendParametersToGenerator() const;
 		
 		struct FWatchOutputUnifiedDelegate
 		{
@@ -222,26 +224,26 @@ namespace Metasound
 			FWatchOutputUnifiedDelegate(const FDelegateHandle& DelegateHandle) : NativeWatchDelegateHandle(DelegateHandle) {}
 		};
 
-		bool WatchOutputInternal(
+		UE_API bool WatchOutputInternal(
 			FName OutputName,
 			const FWatchOutputUnifiedDelegate& OnOutputValueChanged,
 			FName AnalyzerName = NAME_None,
 			FName AnalyzerOutputName = NAME_None);
 
-		bool UnwatchOutputInternal(
+		UE_API bool UnwatchOutputInternal(
 			FName OutputName,
 			const FWatchOutputUnifiedDelegate& OnOutputValueChanged,
 			FName AnalyzerName = NAME_None,
 			FName AnalyzerOutputName = NAME_None);
 
-		void UpdateOutputWatchersInternal();
-		void FixUpOutputWatchers();
+		UE_API void UpdateOutputWatchersInternal();
+		UE_API void FixUpOutputWatchers();
 
-		void CreateOutputWatcher(
+		UE_API void CreateOutputWatcher(
 			const Frontend::FAnalyzerAddress& AnalyzerAddress,
 			const FWatchOutputUnifiedDelegate& OnOutputValueChanged);
 
-		void RemoveOutputWatcher(
+		UE_API void RemoveOutputWatcher(
 			const Frontend::FAnalyzerAddress& AnalyzerAddress,
 			const FWatchOutputUnifiedDelegate& OnOutputValueChanged);
 
@@ -251,19 +253,19 @@ namespace Metasound
 		/**
 		 * Delegate management
 		 */
-		void HandleGeneratorCreated(const FGeneratorInstanceInfo& GeneratorInfo);
+		UE_API void HandleGeneratorCreated(const FGeneratorInstanceInfo& GeneratorInfo);
 		FDelegateHandle GeneratorCreatedDelegateHandle;
 
-		void HandleGeneratorDestroyed(const FGeneratorInstanceInfo& GeneratorInfo);
+		UE_API void HandleGeneratorDestroyed(const FGeneratorInstanceInfo& GeneratorInfo);
 		FDelegateHandle GeneratorDestroyedDelegateHandle;
 
-		void HandleGeneratorGraphSet();
+		UE_API void HandleGeneratorGraphSet();
 		FDelegateHandle GeneratorGraphSetDelegateHandle;
 
-		void HandleGeneratorVertexInterfaceChanged(const TArray<FVertexInterfaceChange>& VertexInterfaceData);
+		UE_API void HandleGeneratorVertexInterfaceChanged(const TArray<FVertexInterfaceChange>& VertexInterfaceData);
 		FDelegateHandle GeneratorVertexInterfaceChangedDelegateHandle;
 
-		void HandleOutputChanged(
+		UE_API void HandleOutputChanged(
 			FName AnalyzerName,
 			FName OutputName,
 			FName AnalyzerOutputName,
@@ -279,7 +281,7 @@ namespace Metasound
 			FName AnalyzerName;
 			FName OutputName;
 		};
-		static TMap<FName, FPassthroughAnalyzerInfo> PassthroughAnalyzers;
+		static UE_API TMap<FName, FPassthroughAnalyzerInfo> PassthroughAnalyzers;
 
 		struct FOutputWatcherKey
 		{
@@ -412,18 +414,18 @@ namespace Metasound
 /**
  * Blueprint-facing interface to a FMetasoundGenerator on a UAudioComponent.
  */
-UCLASS(BlueprintType, Category = "MetaSound", meta = (DisplayName = "MetaSound Generator Handle"))
-class METASOUNDENGINE_API UMetasoundGeneratorHandle : public UObject
+UCLASS(MinimalAPI, BlueprintType, Category = "MetaSound", meta = (DisplayName = "MetaSound Generator Handle"))
+class UMetasoundGeneratorHandle : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	UFUNCTION(BlueprintCallable, Category="MetaSound")
-	static UMetasoundGeneratorHandle* CreateMetaSoundGeneratorHandle(UAudioComponent* OnComponent);
+	static UE_API UMetasoundGeneratorHandle* CreateMetaSoundGeneratorHandle(UAudioComponent* OnComponent);
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	/**
 	 * Get the id for the UAudioComponent associated with this handle.
@@ -431,7 +433,7 @@ public:
 	 *
 	 * @returns The audio component's id, or INDEX_NONE if the component is no longer valid.
 	 */
-	uint64 GetAudioComponentId() const;
+	UE_API uint64 GetAudioComponentId() const;
 
 	/**
 	 * Makes a copy of the supplied parameter pack and passes it to the MetaSoundGenerator
@@ -440,7 +442,7 @@ public:
 	 * "unvirtualized".
 	 */
 	UFUNCTION(BlueprintCallable, Category="MetaSoundParameterPack")
-	bool ApplyParameterPack(UMetasoundParameterPack* Pack);
+	UE_API bool ApplyParameterPack(UMetasoundParameterPack* Pack);
 
 	/**
 	 * Get a shared pointer to the generator, if available.
@@ -449,7 +451,7 @@ public:
 	 * 
 	 * @return A shared pointer to the generator, if available.
 	 */
-	TSharedPtr<Metasound::FMetasoundGenerator> GetGenerator() const;
+	UE_API TSharedPtr<Metasound::FMetasoundGenerator> GetGenerator() const;
 
 	// UMetasoundGeneratorHandle shields its "clients" from "cross thread" issues
 	// related to callbacks coming in the audio control or rendering threads that 
@@ -465,8 +467,8 @@ public:
 	FOnDetached OnGeneratorHandleDetached;
 	
 	DECLARE_MULTICAST_DELEGATE(FOnSetGraph);
-	FDelegateHandle AddGraphSetCallback(UMetasoundGeneratorHandle::FOnSetGraph::FDelegate&& Delegate);
-	bool RemoveGraphSetCallback(const FDelegateHandle& Handle);
+	UE_API FDelegateHandle AddGraphSetCallback(UMetasoundGeneratorHandle::FOnSetGraph::FDelegate&& Delegate);
+	UE_API bool RemoveGraphSetCallback(const FDelegateHandle& Handle);
 
 	DECLARE_MULTICAST_DELEGATE(FOnIOUpdated)
 	UE_DEPRECATED(5.5, "Use OnIOUpdatedWithChanges.")
@@ -475,7 +477,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIOUpdatedWithChanges, const TArray<Metasound::FVertexInterfaceChange>&)
 	FOnIOUpdatedWithChanges OnIOUpdatedWithChanges;
 
-	bool TryCreateAnalyzerAddress(
+	UE_API bool TryCreateAnalyzerAddress(
 		const FName OutputName,
 		const FName AnalyzerName,
 		const FName AnalyzerOutputName,
@@ -491,13 +493,13 @@ public:
 	 * @returns true if the watch setup succeeded, false otherwise
 	 */
 	UFUNCTION(BlueprintCallable, Category="MetaSoundOutput", meta=(AdvancedDisplay = "2"))
-	bool WatchOutput(
+	UE_API bool WatchOutput(
 		FName OutputName,
 		const FOnMetasoundOutputValueChanged& OnOutputValueChanged,
 		FName AnalyzerName = NAME_None,
 		FName AnalyzerOutputName = NAME_None);
 
-	bool WatchOutput(
+	UE_API bool WatchOutput(
 		FName OutputName,
 		const FOnMetasoundOutputValueChangedNative& OnOutputValueChanged,
 		FName AnalyzerName = NAME_None,
@@ -510,14 +512,14 @@ public:
 	 * @param AnalyzerName - The name of the analyzer to use
 	 * @param OutputName - The name of the output in the analyzer
 	 */
-	static void RegisterPassthroughAnalyzerForType(FName TypeName, FName AnalyzerName, FName OutputName);
+	static UE_API void RegisterPassthroughAnalyzerForType(FName TypeName, FName AnalyzerName, FName OutputName);
 
 	/**
 	 * Update any watched outputs
 	 */
 	UE_DEPRECATED(5.5, "Directly calling UpdateWatchers() is no longer necessary.")
 	UFUNCTION(BlueprintCallable, Category="MetaSoundOutput")
-	void UpdateWatchers() const;
+	UE_API void UpdateWatchers() const;
 
 	/**
 	* Enable the profiling of the MetaSound render for this playing instance. You
@@ -525,7 +527,7 @@ public:
 	* get 0.0 back for core utilization.
 	*/
 	UFUNCTION(BlueprintCallable, Category="MetaSoundPerf")
-	void EnableRuntimeRenderTiming(bool Enable) const;
+	UE_API void EnableRuntimeRenderTiming(bool Enable) const;
 
 	/**
 	* Get the CPU usage as "fraction of real time" used to render this metasound. 
@@ -533,7 +535,7 @@ public:
 	* before the metasound is started!
 	*/
 	UFUNCTION(BlueprintCallable, Category="MetaSoundPerf")
-	double GetCPUCoreUtilization() const;
+	UE_API double GetCPUCoreUtilization() const;
 	
 private:
 	bool InitGeneratorHandle(TWeakObjectPtr<UAudioComponent>&& AudioComponent);
@@ -543,3 +545,5 @@ private:
 	DECLARE_MULTICAST_DELEGATE(FOnSetGraphMulticast);
 	FOnSetGraphMulticast OnGeneratorsGraphChanged;
 };
+
+#undef UE_API

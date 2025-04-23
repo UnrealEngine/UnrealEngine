@@ -6,7 +6,9 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 
-class TOOLWIDGETS_API SPrimaryButton
+#define UE_API TOOLWIDGETS_API
+
+class SPrimaryButton
 	: public SButton
 {
 public:
@@ -24,5 +26,7 @@ public:
 		SLATE_EVENT(FOnClicked, OnClicked)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 };
+
+#undef UE_API

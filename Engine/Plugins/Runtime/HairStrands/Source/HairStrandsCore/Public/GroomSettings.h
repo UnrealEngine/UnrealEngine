@@ -7,7 +7,7 @@
 #include "GroomSettings.generated.h"
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FGroomConversionSettings
+struct FGroomConversionSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -44,7 +44,7 @@ enum class EGroomInterpolationWeight : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FGroomBuildSettings
+struct FGroomBuildSettings
 {
 	GENERATED_USTRUCT_BODY()
 

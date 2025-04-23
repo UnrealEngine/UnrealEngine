@@ -7,17 +7,19 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Rigs/RigHierarchyDefines.h"
 
+#define UE_API CONTROLRIG_API
+
 class FSampleTrackContainer;
 
-struct CONTROLRIG_API FSampleTrackIndex
+struct FSampleTrackIndex
 {
 public:
-	FSampleTrackIndex();
-	explicit FSampleTrackIndex(int32 NumTracks);
-	explicit FSampleTrackIndex(const FSampleTrackContainer& InContainer);
-	int32& GetSample(int32 InTrackIndex);
-	static FSampleTrackIndex MakeSingleton();
-	void Update(const FSampleTrackContainer& InContainer);
+	UE_API FSampleTrackIndex();
+	UE_API explicit FSampleTrackIndex(int32 NumTracks);
+	UE_API explicit FSampleTrackIndex(const FSampleTrackContainer& InContainer);
+	UE_API int32& GetSample(int32 InTrackIndex);
+	static UE_API FSampleTrackIndex MakeSingleton();
+	UE_API void Update(const FSampleTrackContainer& InContainer);
 
 private:
 	void Allocate(int32 NumTracks);
@@ -26,7 +28,7 @@ private:
 	bool bIsSingleton;
 };
 
-class CONTROLRIG_API FSampleTrackBase : public TSharedFromThis<FSampleTrackBase>
+class FSampleTrackBase : public TSharedFromThis<FSampleTrackBase>
 {
 public:
 
@@ -70,14 +72,14 @@ public:
 		EMode_Raw, // unstructured data - used for referencing into from other tracks
 	};
 	
-	FSampleTrackBase();
-	FSampleTrackBase(const FName& InName);
+	UE_API FSampleTrackBase();
+	UE_API FSampleTrackBase(const FName& InName);
 	virtual ~FSampleTrackBase() {}
 
 	bool IsValid() const { return Mode != EMode_Invalid; }
 
 	// the first name of this track
-	const FName& GetName() const;
+	UE_API const FName& GetName() const;
 
 	// all names this track is using / this track represents
 	const TArray<FName>& GetAllNames() const { return Names; }
@@ -95,28 +97,28 @@ public:
 	EMode GetMode() const { return Mode; }
 
 	// the number of global time indices within the container
-	int32 NumTimes() const;
+	UE_API int32 NumTimes() const;
 
 	// the number of samples stored within this track
-	int32 NumSamples() const;
+	UE_API int32 NumSamples() const;
 
 	// the number of stored values - which can be less than NumSamples if there is an atlas present
 	virtual int32 NumStoredValues() const = 0;
 
 	// returns the sample index within the track given a time index
-	bool GetSampleIndexForTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const;
+	UE_API bool GetSampleIndexForTimeIndex(int32 InTimeIndex, FSampleTrackIndex& InOutIndex) const;
 
 	// returns true if the track stores a value specifically at a given time index
-	bool StoresValueForTimeIndex(int32 InTimeIndex) const;
+	UE_API bool StoresValueForTimeIndex(int32 InTimeIndex) const;
 
 	// returns true if this track is identical to another one
-	virtual bool IsIdentical(const FSampleTrackBase* InOther, float InTolerance = KINDA_SMALL_NUMBER);
+	UE_API virtual bool IsIdentical(const FSampleTrackBase* InOther, float InTolerance = KINDA_SMALL_NUMBER);
 
-	virtual void Reserve(int32 InSampleCount, int32 InValueCount);
-	virtual void Reset();
-	virtual void Shrink();
-	virtual void Empty();
-	virtual void Serialize(FArchive& InArchive);
+	UE_API virtual void Reserve(int32 InSampleCount, int32 InValueCount);
+	UE_API virtual void Reset();
+	UE_API virtual void Shrink();
+	UE_API virtual void Empty();
+	UE_API virtual void Serialize(FArchive& InArchive);
 
 	template<typename T>
 	static bool Equals(const T& InA, const T& InB, float InTolerance)
@@ -164,14 +166,14 @@ public:
 
 protected:
 
-	const FSampleTrackBase* GetReferencedTrack() const;
-	FSampleTrackBase* GetReferencedTrack();
-	virtual void UpdateArrayViews();
-	void UpdateTimeAndAtlasArrayViews();
-	bool UsesAtlas(int32 InAtlasIndex = INDEX_NONE) const;
-	void AddTimeIndex(bool bOnlyIncreaseUpperBound);
+	UE_API const FSampleTrackBase* GetReferencedTrack() const;
+	UE_API FSampleTrackBase* GetReferencedTrack();
+	UE_API virtual void UpdateArrayViews();
+	UE_API void UpdateTimeAndAtlasArrayViews();
+	UE_API bool UsesAtlas(int32 InAtlasIndex = INDEX_NONE) const;
+	UE_API void AddTimeIndex(bool bOnlyIncreaseUpperBound);
 	virtual int32 AppendValuesFromTrack(const FSampleTrackBase* InOtherTrack) = 0;
-	virtual const TArray<int32>& GetChildTracks() const;
+	UE_API virtual const TArray<int32>& GetChildTracks() const;
 	virtual void SetChildTracks(const TArray<int32>& InChildTrackIndices) {}
 	virtual void UpdateChildTracks() {}
 
@@ -183,7 +185,7 @@ protected:
 	 * @param InRemoveTimeIndexArray A bool array with a true value for each time index to remove (.Count(true) == InNumTimesToRemove
 	 * @param InOldTimeIndexToNewTimeIndex An array mapping the time indices from old to new
 	 */
-	virtual int32 RemoveObsoleteTimes(int32 InNumTimesToRemove, const TArray<bool>& InRemoveTimeIndexArray, const TArray<int32>& InOldTimeIndexToNewTimeIndex);
+	UE_API virtual int32 RemoveObsoleteTimes(int32 InNumTimesToRemove, const TArray<bool>& InRemoveTimeIndexArray, const TArray<int32>& InOldTimeIndexToNewTimeIndex);
 
 public:
 	
@@ -213,7 +215,7 @@ public:
 	/**
 	 * Localizes values if this track is referenced
 	 */
-	virtual bool LocalizeValues();
+	UE_API virtual bool LocalizeValues();
 	
 protected:
 
@@ -450,3 +452,5 @@ inline uint32 FSampleTrackBase::GetSingleValueHash<FInstancedStruct>(const FInst
 	}
 	return 0;
 }
+
+#undef UE_API

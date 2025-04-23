@@ -443,9 +443,9 @@ public:
 	UE_DEPRECATED(5.6, "Use GetLayersConst().Num()")
 	LANDSCAPE_API uint8 GetLayerCount() const;
 	UE_DEPRECATED(5.6, "Use GetLayersConst")
-	LANDSCAPE_API TArrayView<const FLandscapeLayer> GetLayers() const { return MakeArrayView(LandscapeEditLayers); }
+	TArrayView<const FLandscapeLayer> GetLayers() const { return MakeArrayView(LandscapeEditLayers); }
 	UE_DEPRECATED(5.5, "This has moved to private (GetLayerInternal), use the appropriate setters to mutate the edit layer")
-	LANDSCAPE_API FLandscapeLayer* GetLayer(int32 InLayerIndex) { return nullptr; }
+	FLandscapeLayer* GetLayer(int32 InLayerIndex) { return nullptr; }
 	UE_DEPRECATED(5.5, "Use GetLayerConst")
 	LANDSCAPE_API const FLandscapeLayer* GetLayer(int32 InLayerIndex) const;
 	UE_DEPRECATED(5.5, "Use GetLayerConst")

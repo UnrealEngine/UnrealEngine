@@ -10,6 +10,8 @@
 
 #include <type_traits>
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	/** Name of a given vertex.  Only unique for a given node interface. */
@@ -503,26 +505,26 @@ namespace Metasound
 		 */
 
 		/** Base class for an interface builder which supports sub interfaces. */
-		class METASOUNDGRAPHCORE_API FSubInterfaceDeclarationBuilder
+		class FSubInterfaceDeclarationBuilder
 		{
 		public:
-			FSubInterfaceDeclarationBuilder(TArray<FSubInterfaceLayout>& OutSubInterfaceLayouts);
-			virtual ~FSubInterfaceDeclarationBuilder();
+			UE_API FSubInterfaceDeclarationBuilder(TArray<FSubInterfaceLayout>& OutSubInterfaceLayouts);
+			UE_API virtual ~FSubInterfaceDeclarationBuilder();
 
 			// Handler for the beginning of a sub interface. 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+UE_API PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			void Add(FBeginSubInterface&& InSubInterface);
 
 			// Handler for the ending of a sub interface. 
-			void Add(FEndSubInterface&& InSubInterface);
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			UE_API void Add(FEndSubInterface&& InSubInterface);
+UE_API PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 			// Allocate memory for a known number of sub interfaces.
 			void ReserveSubInterfaces(int32 Num);
 
 		protected:
 			// Called when a vertex is added to adjust internal counters. 
-			void OnVertexAdded(const FVertexName& InVertexName);
+			UE_API void OnVertexAdded(const FVertexName& InVertexName);
 
 		private:
 
@@ -535,10 +537,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		};
 
 		/** Interface builder for FInputVertexInterface declarations. */
-		class METASOUNDGRAPHCORE_API FInputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
+		class FInputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
 		{
 		public:
-			FInputVertexInterfaceDeclarationBuilder(TArray<FInputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
+			UE_API FInputVertexInterfaceDeclarationBuilder(TArray<FInputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
 			template<typename... ArgTypes>
 			void Build(ArgTypes&&... InArgs)
 			{
@@ -567,16 +569,16 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		private:
 
 			using FSubInterfaceDeclarationBuilder::Add; // Unhide Add(...) function overloads in FSubInterfaceDeclarationBuilder
-			void Add(FInputDataVertex&& InVertex);
+			UE_API void Add(FInputDataVertex&& InVertex);
 
 			TArray<FInputDataVertex>& Vertices;
 		};
 
 		/** Interface builder for FOutputVertexInterface declarations. */
-		class METASOUNDGRAPHCORE_API FOutputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
+		class FOutputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
 		{
 		public:
-			FOutputVertexInterfaceDeclarationBuilder(TArray<FOutputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
+			UE_API FOutputVertexInterfaceDeclarationBuilder(TArray<FOutputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
 
 			template<typename... ArgTypes>
 			void Build(ArgTypes&&... InArgs)
@@ -605,16 +607,16 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		private:
 			using FSubInterfaceDeclarationBuilder::Add; // Unhide Add(...) function overloads in FSubInterfaceDeclarationBuilder
-			void Add(FOutputDataVertex&& InVertex);
+			UE_API void Add(FOutputDataVertex&& InVertex);
 
 			TArray<FOutputDataVertex>& Vertices;
 		};
 
 		/** Interface builder for FEnvironmentInterface declarations. */
-		class METASOUNDGRAPHCORE_API FEnvironmentDeclarationBuilder 
+		class FEnvironmentDeclarationBuilder 
 		{
 		public:
-			FEnvironmentDeclarationBuilder(TArray<FEnvironmentVertex>& OutVertices);
+			UE_API FEnvironmentDeclarationBuilder(TArray<FEnvironmentVertex>& OutVertices);
 
 			template<typename... ArgTypes>
 			void Build(ArgTypes&&... InArgs)
@@ -636,7 +638,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 
 	/** Interface representing the inputs of a node. */
-	class METASOUNDGRAPHCORE_API FInputVertexInterface : public TVertexInterfaceImpl<FInputDataVertex>
+	class FInputVertexInterface : public TVertexInterfaceImpl<FInputDataVertex>
 	{
 	public:
 		FInputVertexInterface() = default;
@@ -662,23 +664,23 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
-		FInputVertexInterface(TArray<FInputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces={});
+		UE_API FInputVertexInterface(TArray<FInputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces={});
 
 		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FInputDataVertex>)> Callable) const;
+		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FInputDataVertex>)> Callable) const;
 		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FInputDataVertex>)> Callable);
-		TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
+		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FInputDataVertex>)> Callable);
+		UE_API TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
 
 	private:
 		friend class VertexPrivate::FInputInterfaceConfigurationBuilder;
-		const VertexPrivate::FSubInterfaceLayout* FindSubInterfaceLayout(const FName& InName) const;
+		UE_API const VertexPrivate::FSubInterfaceLayout* FindSubInterfaceLayout(const FName& InName) const;
 
 		TArray<VertexPrivate::FSubInterfaceLayout> SubInterfaces;
 	};
 
 	/** Interface representing the outputs of a node. */
-	class METASOUNDGRAPHCORE_API FOutputVertexInterface : public TVertexInterfaceImpl<FOutputDataVertex>
+	class FOutputVertexInterface : public TVertexInterfaceImpl<FOutputDataVertex>
 	{
 	public:
 		FOutputVertexInterface() = default;
@@ -704,26 +706,26 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
-		FOutputVertexInterface(TArray<FOutputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces={});
+		UE_API FOutputVertexInterface(TArray<FOutputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces={});
 
 		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FOutputDataVertex>)> Callable) const;
+		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FOutputDataVertex>)> Callable) const;
 		/** Iterate through all repetitions of a sub interface. */
-		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FOutputDataVertex>)> Callable);
+		UE_API void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TArrayView<FOutputDataVertex>)> Callable);
 
-		TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
+		UE_API TConstArrayView<VertexPrivate::FSubInterfaceLayout> GetSubInterfaces(const VertexPrivate::FPrivateAccessTag& InTag) const;
 
 	private:
 
 		friend class VertexPrivate::FOutputInterfaceConfigurationBuilder;
 
-		const VertexPrivate::FSubInterfaceLayout* FindSubInterfaceLayout(const FName& InName) const;
+		UE_API const VertexPrivate::FSubInterfaceLayout* FindSubInterfaceLayout(const FName& InName) const;
 
 		TArray<VertexPrivate::FSubInterfaceLayout> SubInterfaces;
 	};
 
 	/** Interface representing the environment variables used by a node. */
-	class METASOUNDGRAPHCORE_API FEnvironmentVertexInterface : public TVertexInterfaceImpl<FEnvironmentVertex>
+	class FEnvironmentVertexInterface : public TVertexInterfaceImpl<FEnvironmentVertex>
 	{
 	public:
 		FEnvironmentVertexInterface() = default;
@@ -735,13 +737,13 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
-		explicit FEnvironmentVertexInterface(TArray<FEnvironmentVertex> InVertices);
+		UE_API explicit FEnvironmentVertexInterface(TArray<FEnvironmentVertex> InVertices);
 	};
 
 	/** FVertexInterface provides access to a collection of input and output vertex
 	 * interfaces. 
 	 */
-	class METASOUNDGRAPHCORE_API FVertexInterface
+	class FVertexInterface
 	{
 		public:
 
@@ -749,46 +751,46 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			FVertexInterface() = default;
 
 			/** Construct with an input and output interface. */
-			FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs);
+			UE_API FVertexInterface(const FInputVertexInterface& InInputs, const FOutputVertexInterface& InOutputs);
 
 			/** Construct with input, output and environment interface. */
-			FVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironmentVariables);
+			UE_API FVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironmentVariables);
 
 			/** Return the input interface. */
-			const FInputVertexInterface& GetInputInterface() const;
+			UE_API const FInputVertexInterface& GetInputInterface() const;
 
 			/** Return the input interface. */
-			FInputVertexInterface& GetInputInterface();
+			UE_API FInputVertexInterface& GetInputInterface();
 
 			/** Return an input vertex. */
-			const FInputDataVertex& GetInputVertex(const FVertexName& InKey) const;
+			UE_API const FInputDataVertex& GetInputVertex(const FVertexName& InKey) const;
 
 			/** Returns true if an input vertex with the given key exists. */
-			bool ContainsInputVertex(const FVertexName& InKey) const;
+			UE_API bool ContainsInputVertex(const FVertexName& InKey) const;
 
 			/** Return the output interface. */
-			const FOutputVertexInterface& GetOutputInterface() const;
+			UE_API const FOutputVertexInterface& GetOutputInterface() const;
 
 			/** Return the output interface. */
-			FOutputVertexInterface& GetOutputInterface();
+			UE_API FOutputVertexInterface& GetOutputInterface();
 
 			/** Return an output vertex. */
-			const FOutputDataVertex& GetOutputVertex(const FVertexName& InName) const;
+			UE_API const FOutputDataVertex& GetOutputVertex(const FVertexName& InName) const;
 
 			/** Returns true if an output vertex with the given name exists. */
-			bool ContainsOutputVertex(const FVertexName& InName) const;
+			UE_API bool ContainsOutputVertex(const FVertexName& InName) const;
 
 			/** Return the output interface. */
-			const FEnvironmentVertexInterface& GetEnvironmentInterface() const;
+			UE_API const FEnvironmentVertexInterface& GetEnvironmentInterface() const;
 
 			/** Return the output interface. */
-			FEnvironmentVertexInterface& GetEnvironmentInterface();
+			UE_API FEnvironmentVertexInterface& GetEnvironmentInterface();
 
 			/** Return an output vertex. */
-			const FEnvironmentVertex& GetEnvironmentVertex(const FVertexName& InKey) const;
+			UE_API const FEnvironmentVertex& GetEnvironmentVertex(const FVertexName& InKey) const;
 
 			/** Returns true if an output vertex with the given key exists. */
-			bool ContainsEnvironmentVertex(const FVertexName& InKey) const;
+			UE_API bool ContainsEnvironmentVertex(const FVertexName& InKey) const;
 
 			/** Test for equality between two interfaces. */
 			friend bool METASOUNDGRAPHCORE_API operator==(const FVertexInterface& InLHS, const FVertexInterface& InRHS);
@@ -826,18 +828,18 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	 * immutable factory for FVertexInterfaces. */
 	class UE_EXPERIMENTAL(5.6, "FClassVertexInterfaces are experimental") FClassVertexInterface;
 
-	class METASOUNDGRAPHCORE_API FClassVertexInterface
+	class FClassVertexInterface
 	{
 	public:
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		FClassVertexInterface() = default;
 		~FClassVertexInterface() = default;
-		FClassVertexInterface(FVertexInterface InInterface);
-		FClassVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
-		FClassVertexInterface(TArray<FSubInterfaceDescription> InSubInterfactDescriptions, FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
+		UE_API FClassVertexInterface(FVertexInterface InInterface);
+		UE_API FClassVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
+		UE_API FClassVertexInterface(TArray<FSubInterfaceDescription> InSubInterfactDescriptions, FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
 
 		/** Create a FVertexInterface with the given configuration. */
-		FVertexInterface CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations) const;
+		UE_API FVertexInterface CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations) const;
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	private:
@@ -864,3 +866,4 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 /** Convert EVertexAccessType to string */
 METASOUNDGRAPHCORE_API FString LexToString(Metasound::EVertexAccessType InAccessType);
 
+#undef UE_API

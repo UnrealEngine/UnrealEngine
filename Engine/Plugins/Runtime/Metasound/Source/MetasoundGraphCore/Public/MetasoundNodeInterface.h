@@ -11,6 +11,8 @@
 #include "MetasoundLiteral.h"
 #include "Misc/Guid.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 // This define helps in migrating code which has not yet implemented the purevirtual
 // INode::SetDefaultInput(...) which was introduced in UE 5.6. In later releases
 // the method will become pure virtual and this macro will no longer exist. 
@@ -34,11 +36,11 @@ namespace Metasound
 	extern const FText METASOUNDGRAPHCORE_API PluginNodeMissingPrompt;
 
 	/** Data used to construct a Node. */
-	struct METASOUNDGRAPHCORE_API FNodeData
+	struct FNodeData
 	{
 		FNodeData() = default;
-		FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface);
-		FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface, TSharedPtr<const IOperatorData> InOperatorData);
+		UE_API FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface);
+		UE_API FNodeData(const FName& InName, const FGuid& InID, FVertexInterface InInterface, TSharedPtr<const IOperatorData> InOperatorData);
 
 		FName Name;
 		FGuid ID;
@@ -77,36 +79,36 @@ namespace Metasound
 	 * to be interoperable. They can be used to define nodes that perform the same
 	 * function, but have differing vertex types.
 	 */
-	class METASOUNDGRAPHCORE_API FNodeClassName
+	class FNodeClassName
 	{
 	public:
-		FNodeClassName();
+		UE_API FNodeClassName();
 
-		FNodeClassName(const FName& InNamespace, const FName& InName, const FName& InVariant);
+		UE_API FNodeClassName(const FName& InNamespace, const FName& InName, const FName& InVariant);
 
 		/** Namespace of node class. */
-		const FName& GetNamespace() const;
+		UE_API const FName& GetNamespace() const;
 
 		/** Name of node class. */
-		const FName& GetName() const;
+		UE_API const FName& GetName() const;
 
 		/** Variant of node class. */
-		const FName& GetVariant() const;
+		UE_API const FName& GetVariant() const;
 
 		/** The full name of the Node formatted Namespace.Name and optionally appended with .Variant if valid */
-		const FString ToString() const;
+		UE_API const FString ToString() const;
 
 		/** Whether or not this instance of a node class name is a valid name.*/
-		bool IsValid() const;
+		UE_API bool IsValid() const;
 
-		static FName FormatFullName(const FName& InNamespace, const FName& InName, const FName& InVariant);
-		static FName FormatScopedName(const FName& InNamespace, const FName& InName);
+		static UE_API FName FormatFullName(const FName& InNamespace, const FName& InName, const FName& InVariant);
+		static UE_API FName FormatScopedName(const FName& InNamespace, const FName& InName);
 
-		static void FormatFullName(FNameBuilder& InBuilder, const FName& InNamespace, const FName& InName, const FName& InVariant);
-		static void FormatScopedName(FNameBuilder& InBuilder, const FName& InNamespace, const FName& InName);
+		static UE_API void FormatFullName(FNameBuilder& InBuilder, const FName& InNamespace, const FName& InName, const FName& InVariant);
+		static UE_API void FormatScopedName(FNameBuilder& InBuilder, const FName& InNamespace, const FName& InName);
 
 		/** Invalid form of node class name (i.e. empty namespace, name, and variant)*/
-		static const FNodeClassName InvalidNodeClassName;
+		static UE_API const FNodeClassName InvalidNodeClassName;
 
 		friend FORCEINLINE bool operator==(const FNodeClassName& InLHS, const FNodeClassName& InRHS)
 		{
@@ -367,3 +369,5 @@ namespace Metasound
 	};
 
 }
+
+#undef UE_API

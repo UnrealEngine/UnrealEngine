@@ -6,8 +6,10 @@
 #include "Math/Simulation/CRSimPointContainer.h"
 #include "RigUnit_SpringIK.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SpringIK_DebugSettings
+struct FRigUnit_SpringIK_DebugSettings
 {
 	GENERATED_BODY()
 
@@ -45,7 +47,7 @@ struct CONTROLRIG_API FRigUnit_SpringIK_DebugSettings
 };
 
 USTRUCT()
-struct CONTROLRIG_API FRigUnit_SpringIK_WorkData
+struct FRigUnit_SpringIK_WorkData
 {
 	GENERATED_BODY()
 
@@ -73,7 +75,7 @@ struct CONTROLRIG_API FRigUnit_SpringIK_WorkData
  * Note: This node operates in world space!
  */
 USTRUCT(meta=(DisplayName="Spring IK", Category="Hierarchy", Keywords="IK", NodeColor="0 1 1"))
-struct CONTROLRIG_API FRigUnit_SpringIK : public FRigUnit_HighlevelBaseMutable
+struct FRigUnit_SpringIK : public FRigUnit_HighlevelBaseMutable
 {
 	GENERATED_BODY()
 
@@ -97,12 +99,12 @@ struct CONTROLRIG_API FRigUnit_SpringIK : public FRigUnit_HighlevelBaseMutable
 	}
 
 #if WITH_EDITOR
-	virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
-	virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateHierarchyForDirectManipulation(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
+	UE_API virtual bool UpdateDirectManipulationFromHierarchy(const URigVMUnitNode* InNode, TSharedPtr<FStructOnScope> InInstance, FControlRigExecuteContext& InContext, TSharedPtr<FRigDirectManipulationInfo> InInfo) override;
 #endif
 	
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/** 
 	 * The name of the first bone to solve
@@ -226,3 +228,5 @@ struct CONTROLRIG_API FRigUnit_SpringIK : public FRigUnit_HighlevelBaseMutable
 	UPROPERTY(transient)
 	FRigUnit_SpringIK_WorkData WorkData;
 };
+
+#undef UE_API

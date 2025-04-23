@@ -148,7 +148,7 @@ return Buffer;
 
 
 	// This empty base class is used so that we can specialize various nodes (Send, Receive, etc.) for subclasses of IAudioDatatype.
-	class METASOUNDGRAPHCORE_API IAudioDataType
+	class IAudioDataType
 	{
 		/**
 		 * Audio datatypes require the following member functions:

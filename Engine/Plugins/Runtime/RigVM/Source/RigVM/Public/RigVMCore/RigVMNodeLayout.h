@@ -5,8 +5,10 @@
 #include "RigVMObjectVersion.h"
 #include "RigVMNodeLayout.generated.h"
 
+#define UE_API RIGVM_API
+
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMPinCategory
+struct FRigVMPinCategory
 {
 	GENERATED_BODY()
 	
@@ -25,7 +27,7 @@ struct RIGVM_API FRigVMPinCategory
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=FunctionArgument)
 	bool bExpandedByDefault;
 
-	FString GetName() const;
+	UE_API FString GetName() const;
 
 	friend uint32 GetTypeHash(const FRigVMPinCategory& Category)
 	{
@@ -65,13 +67,13 @@ struct RIGVM_API FRigVMPinCategory
 		return Ar;
 	}
 
-	bool IsDefaultCategory() const;
+	UE_API bool IsDefaultCategory() const;
 
-	static const FString& GetDefaultCategoryName();
+	static UE_API const FString& GetDefaultCategoryName();
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMNodeLayout
+struct FRigVMNodeLayout
 {
 	GENERATED_BODY()
 	
@@ -96,7 +98,7 @@ struct RIGVM_API FRigVMNodeLayout
 		DisplayNames.Reset();
 	}
 
-	bool IsValid() const;
+	UE_API bool IsValid() const;
 
 	friend uint32 GetTypeHash(const FRigVMNodeLayout& Layout)
 	{
@@ -128,7 +130,8 @@ struct RIGVM_API FRigVMNodeLayout
 	
 	friend RIGVM_API FArchive& operator<<(FArchive& Ar, FRigVMNodeLayout& Layout);
 
-	const FString* FindCategory(const FString& InElement) const;
-	const FString* FindDisplayName(const FString& InElement) const;
+	UE_API const FString* FindCategory(const FString& InElement) const;
+	UE_API const FString* FindDisplayName(const FString& InElement) const;
 };
 
+#undef UE_API

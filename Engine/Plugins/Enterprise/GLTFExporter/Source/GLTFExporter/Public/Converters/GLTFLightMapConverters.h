@@ -6,11 +6,13 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFBuilderContext.h"
 
+#define UE_API GLTFEXPORTER_API
+
 class UStaticMeshComponent;
 
 typedef TGLTFConverter<FGLTFJsonLightMap*, const UStaticMeshComponent*> IGLTFLightMapConverter;
 
-class GLTFEXPORTER_API FGLTFLightMapConverter : public FGLTFBuilderContext, public IGLTFLightMapConverter
+class FGLTFLightMapConverter : public FGLTFBuilderContext, public IGLTFLightMapConverter
 {
 public:
 
@@ -18,5 +20,7 @@ public:
 
 protected:
 
-	virtual FGLTFJsonLightMap* Convert(const UStaticMeshComponent* StaticMeshComponent) override;
+	UE_API virtual FGLTFJsonLightMap* Convert(const UStaticMeshComponent* StaticMeshComponent) override;
 };
+
+#undef UE_API

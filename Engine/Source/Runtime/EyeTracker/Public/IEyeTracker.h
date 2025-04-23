@@ -8,7 +8,7 @@
 
 #include "EyeTrackerTypes.h"
 
-class EYETRACKER_API IEyeTracker
+class IEyeTracker
 {
 public:
 

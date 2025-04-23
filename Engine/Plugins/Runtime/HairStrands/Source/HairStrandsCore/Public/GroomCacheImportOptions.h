@@ -19,7 +19,7 @@ enum class EGroomCacheImportType : uint8
 ENUM_CLASS_FLAGS(EGroomCacheImportType);
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FGroomCacheImportSettings
+struct FGroomCacheImportSettings
 {
 	GENERATED_BODY()
 
@@ -60,8 +60,8 @@ struct HAIRSTRANDSCORE_API FGroomCacheImportSettings
 	FGroomConversionSettings ConversionSettings;
 };
 
-UCLASS(BlueprintType)
-class HAIRSTRANDSCORE_API UGroomCacheImportOptions : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UGroomCacheImportOptions : public UObject
 {
 	GENERATED_BODY()
 
@@ -72,8 +72,8 @@ public:
 };
 
 /** The asset import data to store the import settings within the GroomCache asset */
-UCLASS()
-class HAIRSTRANDSCORE_API UGroomCacheImportData : public UAssetImportData
+UCLASS(MinimalAPI)
+class UGroomCacheImportData : public UAssetImportData
 {
 	GENERATED_BODY()
 

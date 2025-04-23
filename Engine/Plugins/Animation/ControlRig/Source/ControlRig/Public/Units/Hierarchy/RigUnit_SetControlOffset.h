@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetControlOffset.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
  * SetControlOffset is used to perform a change in the hierarchy by setting a single control's transform.
  * This is typically only used during the Construction Event.
  */
 USTRUCT(meta=(DisplayName="Set Control Offset", Category="Controls", TemplateName="SetControlOffset", DocumentationPolicy="Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform", NodeColor="0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_SetControlOffset : public FRigUnitMutable
+struct FRigUnit_SetControlOffset : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -21,10 +23,10 @@ struct CONTROLRIG_API FRigUnit_SetControlOffset : public FRigUnitMutable
 	{
 	}
 
-	virtual FString GetUnitLabel() const override;
+	UE_API virtual FString GetUnitLabel() const override;
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -55,7 +57,7 @@ struct CONTROLRIG_API FRigUnit_SetControlOffset : public FRigUnitMutable
  * This is typically only used during the Construction Event.
  */
 USTRUCT(meta = (DisplayName = "Set Control Translation Offset", Category = "Controls", TemplateName="SetControlOffset", DocumentationPolicy = "Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform,SetControlTranslationOffset,SetInitialTranslation,SetInitialLocation", NodeColor = "0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_SetControlTranslationOffset : public FRigUnitMutable
+struct FRigUnit_SetControlTranslationOffset : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -66,10 +68,10 @@ struct CONTROLRIG_API FRigUnit_SetControlTranslationOffset : public FRigUnitMuta
 	{
 	}
 
-	virtual FString GetUnitLabel() const override;
+	UE_API virtual FString GetUnitLabel() const override;
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -101,7 +103,7 @@ struct CONTROLRIG_API FRigUnit_SetControlTranslationOffset : public FRigUnitMuta
  * This is typically only used during the Construction Event.
  */
 USTRUCT(meta = (DisplayName = "Set Control Rotation Offset", Category = "Controls", TemplateName="SetControlOffset", DocumentationPolicy = "Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform,SetControlRotationOffset,SetInitialRotation,SetInitialRotation", NodeColor = "0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_SetControlRotationOffset : public FRigUnitMutable
+struct FRigUnit_SetControlRotationOffset : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -112,10 +114,10 @@ struct CONTROLRIG_API FRigUnit_SetControlRotationOffset : public FRigUnitMutable
 	{
 	}
 
-	virtual FString GetUnitLabel() const override;
+	UE_API virtual FString GetUnitLabel() const override;
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -146,7 +148,7 @@ struct CONTROLRIG_API FRigUnit_SetControlRotationOffset : public FRigUnitMutable
  * This is typically only used during the Construction Event.
  */
 USTRUCT(meta = (DisplayName = "Set Control Scale Offset", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform,SetControlScaleOffset,SetInitialScale,SetInitialScale", NodeColor = "0, 0.364706, 1.0", Varying))
-struct CONTROLRIG_API FRigUnit_SetControlScaleOffset : public FRigUnitMutable
+struct FRigUnit_SetControlScaleOffset : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -157,10 +159,10 @@ struct CONTROLRIG_API FRigUnit_SetControlScaleOffset : public FRigUnitMutable
 	{
 	}
 
-	virtual FString GetUnitLabel() const override;
+	UE_API virtual FString GetUnitLabel() const override;
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -191,7 +193,7 @@ struct CONTROLRIG_API FRigUnit_SetControlScaleOffset : public FRigUnitMutable
  * This is typically only used during the Construction Event.
  */
 USTRUCT(meta=(DisplayName="Get Shape Transform", Category="Controls", DocumentationPolicy="Strict", Keywords = "GetControlShapeTransform,Gizmo,GizmoTransform,MeshTransform", NodeColor="0, 0.364706, 1.0"))
-struct CONTROLRIG_API FRigUnit_GetShapeTransform : public FRigUnit
+struct FRigUnit_GetShapeTransform : public FRigUnit
 {
 	GENERATED_BODY()
 
@@ -202,7 +204,7 @@ struct CONTROLRIG_API FRigUnit_GetShapeTransform : public FRigUnit
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -226,7 +228,7 @@ struct CONTROLRIG_API FRigUnit_GetShapeTransform : public FRigUnit
  * This is typically only used during the Construction Event.
  */
 USTRUCT(meta=(DisplayName="Set Shape Transform", Category="Controls", DocumentationPolicy="Strict", Keywords = "SetControlShapeTransform,Gizmo,GizmoTransform,MeshTransform", NodeColor="0, 0.364706, 1.0"))
-struct CONTROLRIG_API FRigUnit_SetShapeTransform : public FRigUnitMutable
+struct FRigUnit_SetShapeTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -237,7 +239,7 @@ struct CONTROLRIG_API FRigUnit_SetShapeTransform : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Control to set the transform for.
@@ -255,3 +257,5 @@ struct CONTROLRIG_API FRigUnit_SetShapeTransform : public FRigUnitMutable
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
+
+#undef UE_API

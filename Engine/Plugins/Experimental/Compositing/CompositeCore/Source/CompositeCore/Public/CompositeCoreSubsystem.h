@@ -7,6 +7,8 @@
 
 #include "CompositeCoreSubsystem.generated.h"
 
+#define UE_API COMPOSITECORE_API
+
 class FCompositeCoreSceneViewExtension;
 struct FCompositeCoreSettings;
 class SNotificationItem;
@@ -22,63 +24,63 @@ namespace UE::CompositeCore
 /**
  * Composite subsytem used as an interface to the (private) scene view extension.
  */
-UCLASS(BlueprintType, Transient)
-class COMPOSITECORE_API UCompositeCoreSubsystem : public UTickableWorldSubsystem
+UCLASS(MinimalAPI, BlueprintType, Transient)
+class UCompositeCoreSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UCompositeCoreSubsystem();
+	UE_API UCompositeCoreSubsystem();
 
 	// USubsystem implementation Begin
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	// USubsystem implementation End
 
 	// FTickableGameObject implementation Begin
 	virtual bool IsTickableInEditor() const override { return true; }
-	virtual void Tick(float DeltaTime) override;
+	UE_API virtual void Tick(float DeltaTime) override;
 	// FTickableGameObject implementation End
 
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UCompositeCoreSubsystem, STATGROUP_Tickables); }
 
 	/* Register a single primitive for compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Composite Core")
-	void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
+	UE_API void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
 
 	/* Register multiple primitives for compositing. */
-	void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	UE_API void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
 	/* Unregister a single primitive from compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Composite Core")
-	void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
+	UE_API void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
 
 	/* Unregister multiple primitives from compositing. */
-	void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	UE_API void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
 
 	/* Set post-processing frame render work. */
-	void SetPostRenderWork(UE::CompositeCore::FPostRenderWork&& InWork);
+	UE_API void SetPostRenderWork(UE::CompositeCore::FPostRenderWork&& InWork);
 
 	/* Reset post-processing frame render work. */
-	void ResetPostRenderWork();
+	UE_API void ResetPostRenderWork();
 
 	/* Set built-in composite render pass options. */
-	void SetBuiltInRenderPassOptions(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);
+	UE_API void SetBuiltInRenderPassOptions(const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions);
 
 	/* Reset built-in composite render pass options. */
-	void ResetBuiltInRenderPassOptions();
+	UE_API void ResetBuiltInRenderPassOptions();
 
 	/** True if the project settings are valid for the CompositeCore plugin to work. */
-	static bool IsProjectSettingsValid();
+	static UE_API bool IsProjectSettingsValid();
 
 private:
 
 	/* Returns true if the (renderer) project settings are correctly enabled for the composite to be active. */
-	bool ValidateProjectSettings();
+	UE_API bool ValidateProjectSettings();
 
 #if WITH_EDITOR
 	/* Toast notification to ask users to enable the missing project settings. */
-	void PrimitiveHoldoutSettingsNotification(URendererSettings* RendererSettings);
+	UE_API void PrimitiveHoldoutSettingsNotification(URendererSettings* RendererSettings);
 
 	/* Toast notification item. */
 	TWeakPtr<SNotificationItem> HoldoutNotificationItem;
@@ -88,3 +90,4 @@ private:
 	TSharedPtr<FCompositeCoreSceneViewExtension, ESPMode::ThreadSafe> CompositeCoreViewExtension;
 };
 
+#undef UE_API

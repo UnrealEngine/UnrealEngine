@@ -5,6 +5,8 @@
 #include "Camera/CameraShakeBase.h"
 #include "SequenceCameraShake.generated.h"
 
+#define UE_API TEMPLATESEQUENCE_API
+
 struct FMinimalViewInfo;
 
 class UCameraAnimationSequenceCameraStandIn;
@@ -15,14 +17,14 @@ class UCameraAnimationSequencePlayer;
 /**
  * A camera shake pattern that plays a sequencer animation.
  */
-UCLASS()
-class TEMPLATESEQUENCE_API USequenceCameraShakePattern : public UCameraShakePattern
+UCLASS(MinimalAPI)
+class USequenceCameraShakePattern : public UCameraShakePattern
 {
 public:
 
 	GENERATED_BODY()
 
-	USequenceCameraShakePattern(const FObjectInitializer& ObjInit);
+	UE_API USequenceCameraShakePattern(const FObjectInitializer& ObjInit);
 
 public:
 
@@ -62,13 +64,13 @@ public:
 private:
 
 	// UCameraShakeBase interface
-	virtual void GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const override;
-	virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
-	virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
-	virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
-	virtual bool IsFinishedImpl() const override;
-	virtual void StopShakePatternImpl(const FCameraShakePatternStopParams& Params) override;
-	virtual void TeardownShakePatternImpl() override;
+	UE_API virtual void GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const override;
+	UE_API virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
+	UE_API virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual bool IsFinishedImpl() const override;
+	UE_API virtual void StopShakePatternImpl(const FCameraShakePatternStopParams& Params) override;
+	UE_API virtual void TeardownShakePatternImpl() override;
 
 	void UpdateCamera(FFrameTime NewPosition, const FMinimalViewInfo& InPOV, FCameraShakePatternUpdateResult& OutResult);
 
@@ -85,3 +87,5 @@ private:
 	/** State tracking */
 	FCameraShakeState State;
 };
+
+#undef UE_API

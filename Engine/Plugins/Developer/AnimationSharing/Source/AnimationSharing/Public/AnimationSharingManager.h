@@ -10,6 +10,8 @@
 #include "Engine/World.h"
 #include "AnimationSharingManager.generated.h"
 
+#define UE_API ANIMATIONSHARING_API
+
 class UAnimationSharingManager;
 class UAnimationSharingSetup;
 struct FTransitionBlendInstance;
@@ -271,58 +273,58 @@ struct FPerActorData
 	FUpdateActorHandle UpdateActorHandleDelegate;	
 };
 
-UCLASS()
-class ANIMATIONSHARING_API UAnimSharingInstance : public UObject
+UCLASS(MinimalAPI)
+class UAnimSharingInstance : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// Begin UObject overrides
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	// End UObject overrides
 
 	/** This uses the StateProcessor to determine the state index the actor is currently in */
-	uint8 DetermineStateForActor(uint32 ActorIndex, bool& bShouldProcess);
+	UE_API uint8 DetermineStateForActor(uint32 ActorIndex, bool& bShouldProcess);
 
 	/** Initial set up of all animation sharing data and states */
-	bool Setup(UAnimationSharingManager* AnimationSharingManager, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const FAnimationSharingScalability* ScalabilitySettings, uint32 Index);
+	UE_API bool Setup(UAnimationSharingManager* AnimationSharingManager, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, const FAnimationSharingScalability* ScalabilitySettings, uint32 Index);
 	/** Populates data for a state setup */
-	void SetupState(FPerStateData& StateData, const FAnimationStateEntry& StateEntry, USkeletalMesh* SkeletalMesh, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, uint32 Index);
+	UE_API void SetupState(FPerStateData& StateData, const FAnimationStateEntry& StateEntry, USkeletalMesh* SkeletalMesh, const FPerSkeletonAnimationSharingSetup& SkeletonSetup, uint32 Index);
 
 	/** Retrieves a blend instance, this could either mean reusing an already in progress one or a brand new one (if available according to scalability settings)
 	returns whether or not the setup was successful */
-	uint32 SetupBlend(uint8 FromState, uint8 ToState, uint32 ActorIndex);
+	UE_API uint32 SetupBlend(uint8 FromState, uint8 ToState, uint32 ActorIndex);
 
 	/** Retrieves a blend instance, and sets up a blend from a currently running On-Demand instance to ToState */
-	uint32 SetupBlendFromOnDemand(uint8 ToState, uint32 OnDemandInstanceIndex, uint32 ActorIndex);
+	UE_API uint32 SetupBlendFromOnDemand(uint8 ToState, uint32 OnDemandInstanceIndex, uint32 ActorIndex);
 
 	/** Retrieves a blend instance, and sets up a blend between a currently running On-Demand instance and another one which was started this frame */
-	uint32 SetupBlendBetweenOnDemands(uint8 FromOnDemandInstanceIndex, uint32 ToOnDemandInstanceIndex, uint32 ActorIndex);
+	UE_API uint32 SetupBlendBetweenOnDemands(uint8 FromOnDemandInstanceIndex, uint32 ToOnDemandInstanceIndex, uint32 ActorIndex);
 
 	/** Retrieves a blend instance, and setups up a blend to an On-Demand instance from a regular animation state */
-	uint32 SetupBlendToOnDemand(uint8 FromState, uint32 ToOnDemandInstanceIndex, uint32 ActorIndex);
+	UE_API uint32 SetupBlendToOnDemand(uint8 FromState, uint32 ToOnDemandInstanceIndex, uint32 ActorIndex);
 
 	/** Switches between on-demand instances directly, without blending */
-	void SwitchBetweenOnDemands(uint32 FromOnDemandInstanceIndex, uint32 ToOnDemandInstanceIndex, uint32 ActorIndex);
+	UE_API void SwitchBetweenOnDemands(uint32 FromOnDemandInstanceIndex, uint32 ToOnDemandInstanceIndex, uint32 ActorIndex);
 
 	/** Retrieves a blend instance, this could either mean reusing an already in progress one or a brand new one (if available according to scalability settings)
 	returns an index into OnDemandInstances array or INDEX_NONE if unable to setup an instance */
-	uint32 SetupOnDemandInstance(uint8 StateIndex);
+	UE_API uint32 SetupOnDemandInstance(uint8 StateIndex);
 
 	/** Retrieves an additive instance, these are unique and cannot be reused */
-	uint32 SetupAdditiveInstance(uint8 StateIndex, uint8 FromState, uint8 StateComponentIndex);
+	UE_API uint32 SetupAdditiveInstance(uint8 StateIndex, uint8 FromState, uint8 StateComponentIndex);
 
 	/** Retrieves the blend-time for this specific state */
-	float CalculateBlendTime(uint8 StateIndex) const;
+	UE_API float CalculateBlendTime(uint8 StateIndex) const;
 
 	/** Kicks off the blend and on-demand instances at the end of the current frame tick, this sets up the blend instance with the correct components to blend between */
-	void KickoffInstances();
+	UE_API void KickoffInstances();
 
 	/** Ticks all currently running blend instances, checks whether or not the blend is finished and forwards the actor/components to the correct animation state */
-	void TickBlendInstances();
+	UE_API void TickBlendInstances();
 
 	/** Ticks all currently running on-demand instances, this checks whether or not the animation has finished or if we have to start blending out of the state already */
-	void TickOnDemandInstances();
+	UE_API void TickOnDemandInstances();
 
 	template <typename InstanceType>
 	bool DoAnyActorsRequireTicking(const InstanceType& Instance)
@@ -341,62 +343,62 @@ public:
 	}
 
 	/** Ticks all currently running additive animation instances, this checks whether or not it has finished yet and sets the base-component as the leader component when it has */
-	void TickAdditiveInstances();
+	UE_API void TickAdditiveInstances();
 
 	/** Ticks all Actor Data entries and determines their current state, if changed since last tick it will alter their animation accordingly */
-	void TickActorStates();
+	UE_API void TickActorStates();
 
 	/** Ticks various types of debugging data / drawing (not active in shipping build) */
-	void TickDebugInformation();
+	UE_API void TickDebugInformation();
 
 	/** Ticks all unique animation states, this checks which components are currently used and turns of those which currently don't have any followerss */
-	void TickAnimationStates();
+	UE_API void TickAnimationStates();
 
 	/** Removal functions which also make sure that indices of other data-structres are correctly remapped */
-	void RemoveBlendInstance(int32 InstanceIndex);
-	void RemoveOnDemandInstance(int32 InstanceIndex);
-	void RemoveAdditiveInstance(int32 InstanceIndex);
-	void RemoveComponent(int32 ComponentIndex);
+	UE_API void RemoveBlendInstance(int32 InstanceIndex);
+	UE_API void RemoveOnDemandInstance(int32 InstanceIndex);
+	UE_API void RemoveAdditiveInstance(int32 InstanceIndex);
+	UE_API void RemoveComponent(int32 ComponentIndex);
 
 	/** Removal functions which also make sure the actor is set to the correct leader pose component */
-	void RemoveFromCurrentBlend(int32 ActorIndex);
-	void RemoveFromCurrentOnDemand(int32 ActorIndex);
+	UE_API void RemoveFromCurrentBlend(int32 ActorIndex);
+	UE_API void RemoveFromCurrentOnDemand(int32 ActorIndex);
 
 	/** Frees up a Blend instance and resets its state */
-	void FreeBlendInstance(FTransitionBlendInstance* Instance);
+	UE_API void FreeBlendInstance(FTransitionBlendInstance* Instance);
 
 	/**  Frees up an Additive Animation instance and resets it state*/
-	void FreeAdditiveInstance(uint8 StateIndex, FAdditiveAnimationInstance* Instance);
+	UE_API void FreeAdditiveInstance(uint8 StateIndex, FAdditiveAnimationInstance* Instance);
 
 	/** Sets up all components of an actor to be followers of Component */
-	void SetLeaderComponentForActor(uint32 ActorIndex, USkeletalMeshComponent* Component);
+	UE_API void SetLeaderComponentForActor(uint32 ActorIndex, USkeletalMeshComponent* Component);
 
 	UE_DEPRECATED(5.1, "This function has been deprecated. Please use SetLeaderComponentForActor instead.")
 	void SetMasterComponentForActor(uint32 ActorIndex, USkeletalMeshComponent* Component) { SetLeaderComponentForActor(ActorIndex, Component); }
 
 	/** Sets up the correct LeaderPoseComponent for the passed in Component and State indices */
-	void SetupFollowerComponent(uint8 CurrentState, uint32 ActorIndex);
+	UE_API void SetupFollowerComponent(uint8 CurrentState, uint32 ActorIndex);
 
 	UE_DEPRECATED(5.1, "This function has been deprecated. Please use SetupFollowerComponent instead.")
 	void SetupSlaveComponent(uint8 CurrentState, uint32 ActorIndex) { SetupFollowerComponent(CurrentState, ActorIndex); }
 
 	/** Sets up the correct LeaderPoseComponent according to the state and permutation indices */
-	void SetPermutationFollowerComponent(uint8 StateIndex, uint32 ActorIndex, uint32 PermutationIndex);
+	UE_API void SetPermutationFollowerComponent(uint8 StateIndex, uint32 ActorIndex, uint32 PermutationIndex);
 
 	UE_DEPRECATED(5.1, "This function has been deprecated. Please use SetPermutationFollowerComponent instead.")
 	void SetPermutationSlaveComponent(uint8 StateIndex, uint32 ActorIndex, uint32 PermutationIndex) { SetPermutationFollowerComponent(StateIndex, ActorIndex, PermutationIndex); }
 	
 	/** Determines a permutation index for the given actor and state */
-	virtual uint32 DeterminePermutationIndex(uint32 ActorIndex, uint8 State) const;
+	UE_API virtual uint32 DeterminePermutationIndex(uint32 ActorIndex, uint8 State) const;
 
 	/** Marks the component as either used/not-used, this is used to disable ticking of components which are not in use*/
-	void SetComponentUsage(bool bUsage, uint8 StateIndex, uint32 ComponentIndex);
+	UE_API void SetComponentUsage(bool bUsage, uint8 StateIndex, uint32 ComponentIndex);
 
 	/** Sets the whether or not any of the follower components are visible */
-	void SetComponentTick(uint8 StateIndex, uint32 ComponentIndex);
+	UE_API void SetComponentTick(uint8 StateIndex, uint32 ComponentIndex);
 
 	/** Retrieves USkeletalMeshComponent with validation of reachability */
-	USkeletalMeshComponent* GetComponent(const FPerComponentData& ComponentData);
+	UE_API USkeletalMeshComponent* GetComponent(const FPerComponentData& ComponentData);
 
 	/** Actors currently registered to be animation driven by the AnimManager using this setup */
 	UPROPERTY(VisibleAnywhere, Transient, Category = AnimationSharing)
@@ -457,8 +459,8 @@ public:
 private:
 
 #if UE_BUILD_DEVELOPMENT
-	void GetAnimAssetNameAndData(const uint32 StateIdx, const uint32 CompIdx, FString& AnimAssetName, float& AnimTime, float& AnimLength) const;
-	FString GetDebugStateString(uint8 State, const uint32 CompIdx, uint32 OnDemandInstanceIndex) const;
+	UE_API void GetAnimAssetNameAndData(const uint32 StateIdx, const uint32 CompIdx, FString& AnimAssetName, float& AnimTime, float& AnimLength) const;
+	UE_API FString GetDebugStateString(uint8 State, const uint32 CompIdx, uint32 OnDemandInstanceIndex) const;
 #endif // #if UE_BUILD_DEVELOPMENT
 
 };
@@ -489,87 +491,87 @@ struct TStructOpsTypeTraits<FTickAnimationSharingFunction> : public TStructOpsTy
 	};
 };
 
-UCLASS(config = Engine, defaultconfig)
-class ANIMATIONSHARING_API UAnimationSharingManager : public UObject
+UCLASS(MinimalAPI, config = Engine, defaultconfig)
+class UAnimationSharingManager : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	// Begin UObject overrides
-	virtual void BeginDestroy() override;
-	virtual UWorld* GetWorld()const override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual UWorld* GetWorld()const override;
 	// End UObject overrides
 
 	/** Returns the AnimationSharing Manager, nullptr if none was set up */
 	UFUNCTION(BlueprintCallable, Category = AnimationSharing, meta = (WorldContext = "WorldContextObject"))
-	static UAnimationSharingManager* GetAnimationSharingManager(UObject* WorldContextObject);
+	static UE_API UAnimationSharingManager* GetAnimationSharingManager(UObject* WorldContextObject);
 
 	/** Create an Animation Sharing Manager using the provided Setup */
 	UFUNCTION(BlueprintCallable, Category = AnimationSharing, meta = (WorldContext = "WorldContextObject"))
-	static bool CreateAnimationSharingManager(UObject* WorldContextObject, const UAnimationSharingSetup* Setup);
+	static UE_API bool CreateAnimationSharingManager(UObject* WorldContextObject, const UAnimationSharingSetup* Setup);
 
 	/** Register an Actor with this Animation Sharing manager, according to the SharingSkeleton */
 	UFUNCTION(BlueprintCallable, Category = AnimationSharing, meta = (DisplayName = "Register Actor"))
-	void RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton);
+	UE_API void RegisterActorWithSkeletonBP(AActor* InActor, const USkeleton* SharingSkeleton);
 
 	/** Returns whether or not the animation sharing is enabled */
 	UFUNCTION(BlueprintPure, Category = AnimationSharing)
-	static bool AnimationSharingEnabled();
+	static UE_API bool AnimationSharingEnabled();
 
 	/** Returns the AnimationSharing Manager for a specific UWorld, nullptr if none was set up */
-	static UAnimationSharingManager* GetManagerForWorld(UWorld* InWorld);
+	static UE_API UAnimationSharingManager* GetManagerForWorld(UWorld* InWorld);
 
 	/** Registers actor with the animation sharing system */
-	void RegisterActor(AActor* InActor, FUpdateActorHandle Delegate);
+	UE_API void RegisterActor(AActor* InActor, FUpdateActorHandle Delegate);
 
 	/** Registers actor with the animation sharing system according to the SharingSkeleton's sharing setup (if available) */
-	void RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle Delegate);
+	UE_API void RegisterActorWithSkeleton(AActor* InActor, const USkeleton* SharingSkeleton, FUpdateActorHandle Delegate);
 
 	/** Unregisters actor with the animation sharing system */
-	void UnregisterActor(AActor* InActor);
+	UE_API void UnregisterActor(AActor* InActor);
 
 	/** Update cached significance for registered actor */
-	void UpdateSignificanceForActorHandle(uint32 InHandle, float InValue);
+	UE_API void UpdateSignificanceForActorHandle(uint32 InHandle, float InValue);
 
 	/** Ensures all actor data is cleared */
-	void ClearActorData();
+	UE_API void ClearActorData();
 
 	/** Ensures all currently registered actors are removed */
-	void UnregisterAllActors();	
+	UE_API void UnregisterAllActors();	
 
 	/** Sets the visibility of currently used Leader Pose Components */
-	void SetLeaderComponentsVisibility(bool bVisible);
+	UE_API void SetLeaderComponentsVisibility(bool bVisible);
 	
 	UE_DEPRECATED(5.1, "This member has been deprecated. Please use SetLeaderComponentsVisibility")
 	void SetMasterComponentsVisibility(bool bVisible) { SetLeaderComponentsVisibility(bVisible); }
 
 	/** Initialize sharing data structures */
-	void Initialise(const UAnimationSharingSetup* InSetup);
+	UE_API void Initialise(const UAnimationSharingSetup* InSetup);
 
 	/** Returns current scalability settings */
-	const FAnimationSharingScalability& GetScalabilitySettings() const;
+	UE_API const FAnimationSharingScalability& GetScalabilitySettings() const;
 
-	void Tick(float DeltaTime);
-	FTickAnimationSharingFunction& GetTickFunction();
+	UE_API void Tick(float DeltaTime);
+	UE_API FTickAnimationSharingFunction& GetTickFunction();
 
 	/** Checks whether the supplied actor is registered and all its data is valid */
-	bool CheckDataForActor(AActor* InActor) const;
+	UE_API bool CheckDataForActor(AActor* InActor) const;
 
 	/** Log out internal data */
-	void LogData() const;
+	UE_API void LogData() const;
 
 protected:
 	
 	/** Populates all data required for a Skeleton setup */
-	void SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup);
+	UE_API void SetupPerSkeletonData(const FPerSkeletonAnimationSharingSetup& SkeletonSetup);
 
-	virtual UAnimSharingInstance* CreateAnimSharingInstance();
+	UE_API virtual UAnimSharingInstance* CreateAnimSharingInstance();
 
 	/** Dealing with Actor data and handles */
-	uint32 CreateActorHandle(uint8 SkeletonIndex, uint32 ActorIndex) const;
-	uint8 GetSkeletonIndexFromHandle(uint32 InHandle) const;
-	uint32 GetActorIndexFromHandle(uint32 InHandle) const;
-	FPerActorData* GetActorDataByHandle(uint32 InHandle);
+	UE_API uint32 CreateActorHandle(uint8 SkeletonIndex, uint32 ActorIndex) const;
+	UE_API uint8 GetSkeletonIndexFromHandle(uint32 InHandle) const;
+	UE_API uint32 GetActorIndexFromHandle(uint32 InHandle) const;
+	UE_API FPerActorData* GetActorDataByHandle(uint32 InHandle);
 protected:
 	/** Array of unique skeletons, matches PerSkeletonData array entries*/
 	UPROPERTY(Transient)
@@ -586,12 +588,14 @@ protected:
 	FTickAnimationSharingFunction TickFunction;
 public:
 #if DEBUG_MATERIALS 	
-	static TArray<TObjectPtr<UMaterialInterface>> DebugMaterials;	
+	static UE_API TArray<TObjectPtr<UMaterialInterface>> DebugMaterials;	
 #endif
-	static void SetDebugMaterial(USkeletalMeshComponent* Component, uint8 State);
-	static void SetDebugMaterialForActor(UAnimSharingInstance* Data, uint32 ActorIndex, uint8 State);
+	static UE_API void SetDebugMaterial(USkeletalMeshComponent* Component, uint8 State);
+	static UE_API void SetDebugMaterialForActor(UAnimSharingInstance* Data, uint32 ActorIndex, uint8 State);
 
 #if WITH_EDITOR
-	static FName GetPlatformName();
+	static UE_API FName GetPlatformName();
 #endif
 };
+
+#undef UE_API

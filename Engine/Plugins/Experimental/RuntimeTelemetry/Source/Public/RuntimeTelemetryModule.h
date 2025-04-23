@@ -5,12 +5,16 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 
-class RUNTIMETELEMETRY_API FRuntimeTelemetryModule : public IModuleInterface
+#define UE_API RUNTIMETELEMETRY_API
+
+class FRuntimeTelemetryModule : public IModuleInterface
 {
 public:
 	// IModuleInterface
-	virtual void StartupModule() override;
-	virtual void ShutdownModule() override;
+	UE_API virtual void StartupModule() override;
+	UE_API virtual void ShutdownModule() override;
 
 private:
 };
+
+#undef UE_API

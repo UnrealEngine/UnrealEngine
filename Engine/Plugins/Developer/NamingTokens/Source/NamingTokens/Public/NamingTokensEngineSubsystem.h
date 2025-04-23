@@ -8,6 +8,8 @@
 
 #include "NamingTokensEngineSubsystem.generated.h"
 
+#define UE_API NAMINGTOKENS_API
+
 class UNamingTokens;
 
 DECLARE_DELEGATE_OneParam(FFilterNamespace, TSet<FString>& /*Namespaces*/);
@@ -32,8 +34,8 @@ struct FNamingTokenFilterArgs
 /**
  * An editor subsystem for registering global tokens and evaluating strings across the entire project.
  */
-UCLASS()
-class NAMINGTOKENS_API UNamingTokensEngineSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI)
+class UNamingTokensEngineSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
@@ -47,7 +49,7 @@ public:
 	 * @return The found Naming Tokens object, or nullptr.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	UNamingTokens* GetNamingTokens(const FString& InNamespace) const;
+	UE_API UNamingTokens* GetNamingTokens(const FString& InNamespace) const;
 
 	/**
 	 * Lookup multiple naming tokens from multiple namespaces.
@@ -56,7 +58,7 @@ public:
 	 * @return An array of matching tokens objects.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	TArray<UNamingTokens*> GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const;
+	UE_API TArray<UNamingTokens*> GetMultipleNamingTokens(const TArray<FString>& InNamespaces) const;
 
 	/**
 	 * Parse and evaluate token text.
@@ -68,8 +70,8 @@ public:
 	 * @return The result of the evaluation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens", meta = (AutoCreateRefTerm = "InFilter,InContexts"))
-	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
-	FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
+	UE_API FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
+	UE_API FNamingTokenResultData EvaluateTokenText(const FText& InTokenText, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
 	
 	/**
 	 * Parse and evaluate token string.
@@ -81,53 +83,53 @@ public:
 	 * @return The result of the evaluation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens", meta = (AutoCreateRefTerm = "InFilter,InContexts"))
-	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
-	FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
+	UE_API FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter, const TArray<UObject*>& InContexts);
+	UE_API FNamingTokenResultData EvaluateTokenString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs());
 	
 	/**
 	 * Register tokens as a global namespace. This prevents the need to include the namespace in a token string.
 	 * @param InNamespace The namespace of the tokens to register.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	void RegisterGlobalNamespace(const FString& InNamespace);
+	UE_API void RegisterGlobalNamespace(const FString& InNamespace);
 
 	/**
 	 * Remove tokens from a global namespace.
 	 * @param InNamespace The namespace of the tokens to unregister.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	void UnregisterGlobalNamespace(const FString& InNamespace);
+	UE_API void UnregisterGlobalNamespace(const FString& InNamespace);
 
 	/** Checks if a namespace is registered globally. */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	bool IsGlobalNamespaceRegistered(const FString& InNamespace) const;
+	UE_API bool IsGlobalNamespaceRegistered(const FString& InNamespace) const;
 	
 	/** Retrieve the registered global namespaces. */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	TArray<FString> GetGlobalNamespaces() const;
+	UE_API TArray<FString> GetGlobalNamespaces() const;
 
 	/** Retrieve all discovered namespaces. */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	TArray<FString> GetAllNamespaces() const;
+	UE_API TArray<FString> GetAllNamespaces() const;
 
 	/** Register a delegate to filter the list of namespaces that can be used to evaluate tokens */
-	void RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate);
+	UE_API void RegisterNamespaceFilter(const FName OwnerName, FFilterNamespace Delegate);
 
 	/** Remove a delegate from the list of namespace filters */
-	void UnregisterNamespaceFilter(const FName OwnerName);
+	UE_API void UnregisterNamespaceFilter(const FName OwnerName);
 
 	/** Locate all reference naming token namespaces from a given string. */
-	TSet<FString> GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs()) const;
+	UE_API TSet<FString> GetNamingTokenNamespacesFromString(const FString& InTokenString, const FNamingTokenFilterArgs& InFilter = FNamingTokenFilterArgs()) const;
 	
 	/** Creates a friendly display string of all tokens. */
-	FString GetFormattedTokensStringForDisplay(const FNamingTokenFilterArgs& InFilter) const;
+	UE_API FString GetFormattedTokensStringForDisplay(const FNamingTokenFilterArgs& InFilter) const;
 
 	/**
 	 * Clears all currently cached naming tokens. They will be loaded on demand when required.
 	 * This can avoid an editor restart if a namespace is adjusted on a BP asset, and you don't want the old namespace to access it.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "NamingTokens")
-	void ClearCachedNamingTokens();
+	UE_API void ClearCachedNamingTokens();
 	
 private:
 	/** Naming tokens currently loaded from assets. */
@@ -140,3 +142,5 @@ private:
 	/** Filters that will execute just before evaluating a token string */
 	TMap<FName, FFilterNamespace> FilterNamespaceDelegates;
 };
+
+#undef UE_API

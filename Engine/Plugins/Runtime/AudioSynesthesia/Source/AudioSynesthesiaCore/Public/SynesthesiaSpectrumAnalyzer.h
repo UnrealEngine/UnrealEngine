@@ -4,6 +4,8 @@
 
 #include "DSP/AudioFFT.h"
 
+#define UE_API AUDIOSYNESTHESIACORE_API
+
 namespace Audio { class IFFTAlgorithm; }
 
 namespace Audio
@@ -20,7 +22,7 @@ namespace Audio
 		Decibel,
 	};
 
-	struct AUDIOSYNESTHESIACORE_API FSynesthesiaSpectrumAnalyzerSettings 
+	struct FSynesthesiaSpectrumAnalyzerSettings 
 	{	
 		int32 FFTSize = 512;
 
@@ -31,22 +33,22 @@ namespace Audio
 		bool bDownmixToMono = true;
 	};
 
-	class AUDIOSYNESTHESIACORE_API FSynesthesiaSpectrumAnalyzer
+	class FSynesthesiaSpectrumAnalyzer
 	{
 	public:
 
 		/** Construct analyzer */
-		FSynesthesiaSpectrumAnalyzer(float InSampleRate, const FSynesthesiaSpectrumAnalyzerSettings& InSettings);
+		UE_API FSynesthesiaSpectrumAnalyzer(float InSampleRate, const FSynesthesiaSpectrumAnalyzerSettings& InSettings);
 
 		/**
 		 * Calculate the spectrum values for the input samples. OutSpectrum should have (num input samples / 2) + 1 values. 
 		 */
-		void ProcessAudio(TArrayView<const float> InSampleView, TArrayView<float> OutSpectrum);
+		UE_API void ProcessAudio(TArrayView<const float> InSampleView, TArrayView<float> OutSpectrum);
 
 		/**
 		 * Return const reference to settings used inside this analyzer.
 		 */
-		const FSynesthesiaSpectrumAnalyzerSettings& GetSettings() const;
+		UE_API const FSynesthesiaSpectrumAnalyzerSettings& GetSettings() const;
 
 	protected:
 		FSynesthesiaSpectrumAnalyzerSettings Settings;
@@ -59,3 +61,5 @@ namespace Audio
 		TUniquePtr<IFFTAlgorithm> FFT;
 	};
 }
+
+#undef UE_API

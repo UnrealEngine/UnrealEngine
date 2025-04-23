@@ -14,15 +14,17 @@
 #include "Tracks/IMovieSceneSectionsToKey.h"
 #include "MovieSceneControlRigParameterTrack.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 struct FEndLoadPackageContext;
 struct FRigControlElement;
 
 USTRUCT()
-struct CONTROLRIG_API FControlRotationOrder
+struct FControlRotationOrder
 {
 	GENERATED_BODY()
 
-	FControlRotationOrder();
+	UE_API FControlRotationOrder();
 
 	/* Rotation Order*/
 	UPROPERTY()
@@ -101,7 +103,7 @@ public:
 	CONTROLRIG_API void RenameParameterName(const FName& OldParameterName, const FName& NewParameterName);
 
 public:
-	CONTROLRIG_API UControlRig* GetControlRig() const { return ControlRig; }
+	UControlRig* GetControlRig() const { return ControlRig; }
 
 	/**
 	* Find all sections at the current time.
@@ -163,7 +165,7 @@ public:
 	CONTROLRIG_API UMovieSceneSection* GetSectionToKey(const FName& InControlName) const;
 	CONTROLRIG_API void SetSectionToKey(UMovieSceneSection* InSection, const FName& inControlName);
 
-	CONTROLRIG_API void SetTrackName(FName InName) { TrackName = InName; }
+	void SetTrackName(FName InName) { TrackName = InName; }
 
 	UMovieSceneControlRigParameterSection::FSpaceChannelAddedEvent& SpaceChannelAdded() { return OnSpaceChannelAdded; }
 	IMovieSceneConstrainedSection::FConstraintChannelAddedEvent& ConstraintChannelAdded() { return OnConstraintChannelAdded; }
@@ -282,3 +284,5 @@ struct FControlRigParameterTrackSectionToKeyRestore
 	UMovieSceneSection* OldSectionToKey;
 	TMap<FName, TWeakObjectPtr<UMovieSceneSection>> OldSectionToKeyPerControl;
 };
+
+#undef UE_API

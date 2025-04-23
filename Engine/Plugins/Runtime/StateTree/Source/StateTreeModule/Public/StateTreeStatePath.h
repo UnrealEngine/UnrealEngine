@@ -7,6 +7,8 @@
 #include "Misc/NotNull.h"
 #include "StateTreeTypes.h"
 
+#define UE_API STATETREEMODULE_API
+
 class UStateTree;
 struct FStateTreeExecutionFrame;
 
@@ -83,7 +85,7 @@ namespace UE::StateTree
 	 *   StateD(7)
 	 * The path to get to StateD can be RootA.StateB.LinkedStateA.SubTreeA.StateD(0.2.3.6.7)
 	 */
-	class STATETREEMODULE_API FActiveStatePath
+	class FActiveStatePath
 	{
 	public:
 		/** An state entry in the state path. */
@@ -121,8 +123,8 @@ namespace UE::StateTree
 
 	public:
 		explicit FActiveStatePath() = default;
-		explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, const TArrayView<const FElement> InElements);
-		explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, TArray<FElement> InElements);
+		UE_API explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, const TArrayView<const FElement> InElements);
+		UE_API explicit FActiveStatePath(TNotNull<const UStateTree*> InStateTree, TArray<FElement> InElements);
 
 		/** @return the number of elements in the path. */
 		[[nodiscard]] int32 Num() const
@@ -137,34 +139,36 @@ namespace UE::StateTree
 		}
 
 		/** @return true if both paths match exactly. */
-		[[nodiscard]] bool Matches(const FActiveStatePath& Other) const;
+		[[nodiscard]] UE_API bool Matches(const FActiveStatePath& Other) const;
 
 		/** @return true if the last element in the path matches. */
-		[[nodiscard]] bool Matches(FElement Other) const;
+		[[nodiscard]] UE_API bool Matches(FElement Other) const;
 
 		/** @return true if the last element in the path matches. */
-		[[nodiscard]] bool Matches(FActiveStateID Other) const;
+		[[nodiscard]] UE_API bool Matches(FActiveStateID Other) const;
 
 		/** @return the path where the 2 paths intersect. */
-		[[nodiscard]] const TArrayView<const FElement> Intersect(const FActiveStatePath& Other) const;
+		[[nodiscard]] UE_API const TArrayView<const FElement> Intersect(const FActiveStatePath& Other) const;
 
 		/** @return the path that is not in the other path. */
-		[[nodiscard]] const TArrayView<const FElement> Difference(const FActiveStatePath& Other) const;
+		[[nodiscard]] UE_API const TArrayView<const FElement> Difference(const FActiveStatePath& Other) const;
 
 		/** @return true if this path starts with and contains the other path. */
-		[[nodiscard]] bool StartsWith(const FActiveStatePath& Other) const;
+		[[nodiscard]] UE_API bool StartsWith(const FActiveStatePath& Other) const;
 
 		/** @return true if this path contains anywhere the other element. */
-		[[nodiscard]] bool Contains(FElement Other) const;
+		[[nodiscard]] UE_API bool Contains(FElement Other) const;
 
 		/** @return true if this path contains anywhere the other element. */
-		[[nodiscard]] bool Contains(FActiveStateID Other) const;
+		[[nodiscard]] UE_API bool Contains(FActiveStateID Other) const;
 
 		/** @return debugging information about the path. */
-		[[nodiscard]] TValueOrError<FString, void> Describe() const;
+		[[nodiscard]] UE_API TValueOrError<FString, void> Describe() const;
 
 	private:
 		TWeakObjectPtr<const UStateTree> StateTree;
 		TArray<FElement> States;
 	};
 }
+
+#undef UE_API

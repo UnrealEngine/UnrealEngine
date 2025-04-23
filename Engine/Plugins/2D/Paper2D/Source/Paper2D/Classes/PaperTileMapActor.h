@@ -6,6 +6,8 @@
 
 #include "PaperTileMapActor.generated.h"
 
+#define UE_API PAPER2D_API
+
 class UPaperTileMapComponent;
 
 /**
@@ -14,8 +16,8 @@ class UPaperTileMapComponent;
  * This actor is created when you drag a tile map asset from the content browser into the level, and
  * it is just a thin wrapper around a UPaperTileMapComponent that actually references the asset.
  */
-UCLASS(ComponentWrapperClass)
-class PAPER2D_API APaperTileMapActor : public AActor
+UCLASS(MinimalAPI, ComponentWrapperClass)
+class APaperTileMapActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
@@ -26,10 +28,12 @@ public:
 
 	// AActor interface
 #if WITH_EDITOR
-	virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
+	UE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
 #endif
 	// End of AActor interface
 
 	/** Returns RenderComponent subobject **/
 	FORCEINLINE class UPaperTileMapComponent* GetRenderComponent() const { return RenderComponent; }
 };
+
+#undef UE_API

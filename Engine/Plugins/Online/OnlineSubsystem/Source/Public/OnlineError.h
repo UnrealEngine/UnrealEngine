@@ -4,6 +4,8 @@
 
 #include "Internationalization/Internationalization.h" // IWYU pragma: keep
 
+#define UE_API ONLINESUBSYSTEM_API
+
 #define ONLINE_ERROR_LEGACY 1
 
 namespace EOnlineServerConnectionStatus {
@@ -62,44 +64,44 @@ enum class EOnlineErrorResult : uint8
 #define ONLINE_ERROR_CONTEXT_SEPARATOR TEXT(":")
 
 /** Generic Error response for OSS calls */
-struct ONLINESUBSYSTEM_API FOnlineError
+struct FOnlineError
 {
 
 private:
 
 	/** Ctors. Use ONLINE_ERROR macro instead */
 	
-	explicit FOnlineError(EOnlineErrorResult InResult, const FString& InErrorCode, const FText& InErrorMessage);
+	UE_API explicit FOnlineError(EOnlineErrorResult InResult, const FString& InErrorCode, const FText& InErrorMessage);
 
 public:
 
 #if ONLINE_ERROR_LEGACY
-	explicit FOnlineError(const TCHAR* const ErrorCode);
-	explicit FOnlineError(const int32 ErrorCode);
-	void SetFromErrorCode(const int32 ErrorCode);
-	void SetFromErrorMessage(const FText& ErrorMessage, const int32 ErrorCode);
+	UE_API explicit FOnlineError(const TCHAR* const ErrorCode);
+	UE_API explicit FOnlineError(const int32 ErrorCode);
+	UE_API void SetFromErrorCode(const int32 ErrorCode);
+	UE_API void SetFromErrorMessage(const FText& ErrorMessage, const int32 ErrorCode);
 #endif
 
-	explicit FOnlineError(EOnlineErrorResult InResult = EOnlineErrorResult::Unknown);
+	UE_API explicit FOnlineError(EOnlineErrorResult InResult = EOnlineErrorResult::Unknown);
 
 	/** Create factory for proper namespacing. Use ONLINE_ERROR macro  */
-	static FOnlineError CreateError(const FString& ErrorNamespace, EOnlineErrorResult Result, const FString& ErrorCode, const FText& ErrorMessage = FText::GetEmpty());
+	static UE_API FOnlineError CreateError(const FString& ErrorNamespace, EOnlineErrorResult Result, const FString& ErrorCode, const FText& ErrorMessage = FText::GetEmpty());
 	
 	/** Use a default error code / display text */
-	static FOnlineError CreateError(const FString& ErrorNamespace, EOnlineErrorResult Result);
+	static UE_API FOnlineError CreateError(const FString& ErrorNamespace, EOnlineErrorResult Result);
 
 	// helpers for the most common error types
-	static const FOnlineError& Success();
+	static UE_API const FOnlineError& Success();
 
-	explicit FOnlineError(bool bSucceeded);
-	explicit FOnlineError(const FString& ErrorCode);
-	explicit FOnlineError(FString&& ErrorCode);
-	explicit FOnlineError(const FText& ErrorMessage);
+	UE_API explicit FOnlineError(bool bSucceeded);
+	UE_API explicit FOnlineError(const FString& ErrorCode);
+	UE_API explicit FOnlineError(FString&& ErrorCode);
+	UE_API explicit FOnlineError(const FText& ErrorMessage);
 
 	/** Same as the Ctors but can be called any time (does NOT set bSucceeded to false) */
-	void SetFromErrorCode(const FString& ErrorCode);
-	void SetFromErrorCode(FString&& ErrorCode);
-	void SetFromErrorMessage(const FText& ErrorMessage);
+	UE_API void SetFromErrorCode(const FString& ErrorCode);
+	UE_API void SetFromErrorCode(FString&& ErrorCode);
+	UE_API void SetFromErrorMessage(const FText& ErrorMessage);
 
 	/** Accessors */
 	inline EOnlineErrorResult GetErrorResult() const { return Result; }
@@ -112,12 +114,12 @@ public:
 	inline FOnlineError& SetErrorRaw(const FString& Val) { ErrorRaw = Val; return *this; }
 
 	/** Code useful when all you have is raw error info from old APIs */
-	static const FString GetGenericErrorCode();
+	static UE_API const FString GetGenericErrorCode();
 
 	/** prints out everything, need something like this!!! */
-	FString GetErrorLegacy();
+	UE_API FString GetErrorLegacy();
 	/** Call this if you want to log this out (will pick the best string representation) */
-	FString ToLogString() const;
+	UE_API FString ToLogString() const;
 
 	bool operator==(const FOnlineError& Other) const
 	{
@@ -171,11 +173,11 @@ public:
 
 protected:
 
-	static FString DefaultErrorCode(EOnlineErrorResult Result);
+	static UE_API FString DefaultErrorCode(EOnlineErrorResult Result);
 	/** Default messaging for common errors */
-	static FText DefaultErrorMsg(EOnlineErrorResult Result);
+	static UE_API FText DefaultErrorMsg(EOnlineErrorResult Result);
 	/** Default namespace for online errors */
-	static const FString& GetDefaultErrorNamespace();
+	static UE_API const FString& GetDefaultErrorNamespace();
 
 	/** Setters for updating individual values directly */
 	inline FOnlineError& SetResult(EOnlineErrorResult Val) { Result = Val; return *this; }
@@ -183,9 +185,9 @@ protected:
 	inline FOnlineError& SetErrorMessage(const FText& Val) { ErrorMessage = Val; return *this; }
 
 	/** Helpers for constructing errors */
-	void SetFromErrorCode(EOnlineErrorResult InResult);
-	void SetFromErrorCode(EOnlineErrorResult InResult, const FString& InErrorCode);
-	void SetFromErrorCode(EOnlineErrorResult InResult, const FString& InErrorCode, const FText& InErrorText);
+	UE_API void SetFromErrorCode(EOnlineErrorResult InResult);
+	UE_API void SetFromErrorCode(EOnlineErrorResult InResult, const FString& InErrorCode);
+	UE_API void SetFromErrorCode(EOnlineErrorResult InResult, const FString& InErrorCode, const FText& InErrorText);
 
 	/** If successful result then the rest of the struct probably doesn't matter */
 	EOnlineErrorResult Result;
@@ -194,3 +196,5 @@ protected:
 /** must be defined to a valid namespace for using ONLINE_ERROR factory macro */
 #undef ONLINE_ERROR_NAMESPACE
 #define ONLINE_ERROR(...) FOnlineError::CreateError(TEXT(ONLINE_ERROR_NAMESPACE), __VA_ARGS__)
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "MassProcessor.h"
 #include "MassObserverRegistry.generated.h"
 
+#define UE_API MASSENTITY_API
+
 
 struct FMassObserverManager;
 
@@ -45,18 +47,18 @@ private:
 	TMap<TObjectPtr<const UScriptStruct>, FMassProcessorClassCollection> Container;
 };
 
-UCLASS()
-class MASSENTITY_API UMassObserverRegistry : public UObject
+UCLASS(MinimalAPI)
+class UMassObserverRegistry : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UMassObserverRegistry();
+	UE_API UMassObserverRegistry();
 
 	static UMassObserverRegistry& GetMutable() { return *GetMutableDefault<UMassObserverRegistry>(); }
 	static const UMassObserverRegistry& Get() { return *GetDefault<UMassObserverRegistry>(); }
 
-	void RegisterObserver(const UScriptStruct& ObservedType, const EMassObservedOperation Operation, TSubclassOf<UMassProcessor> ObserverClass);
+	UE_API void RegisterObserver(const UScriptStruct& ObservedType, const EMassObservedOperation Operation, TSubclassOf<UMassProcessor> ObserverClass);
 
 protected:
 	friend FMassObserverManager;
@@ -67,3 +69,5 @@ protected:
 	UPROPERTY()
 	FMassEntityObserverClassesMap TagObservers[(uint8)EMassObservedOperation::MAX];
 };
+
+#undef UE_API

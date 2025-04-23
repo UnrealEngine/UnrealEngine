@@ -20,6 +20,8 @@
 #include <atomic>
 #include <type_traits>
 
+#define UE_API METASOUNDFRONTEND_API
+
 /**
  * METASOUND TRANSMISSION SYSTEM
  * This allows for transmission of arbitrary data types using transmission addresses.
@@ -54,7 +56,7 @@ namespace Metasound
 	 * to construct and store address information in their desired format while
 	 * all utilizing the same system for transmission.
 	 */
-	class METASOUNDFRONTEND_API FTransmissionAddress
+	class FTransmissionAddress
 	{
 	public:
 		FTransmissionAddress() = default;
@@ -68,8 +70,8 @@ namespace Metasound
 		 */
 		virtual FName GetAddressType() const = 0;
 
-		bool operator==(const FTransmissionAddress& InOther) const;
-		bool operator!=(const FTransmissionAddress& InOther) const;
+		UE_API bool operator==(const FTransmissionAddress& InOther) const;
+		UE_API bool operator!=(const FTransmissionAddress& InOther) const;
 
 		/** Return the data type. */
 		virtual FName GetDataType() const = 0;
@@ -140,31 +142,31 @@ namespace Metasound
 	/** FSendAddress is used as a addressing system for MetaSound Send nodes, Recieve
 	 * nodes and MetaSound script communication
 	 */
-	class METASOUNDFRONTEND_API FSendAddress : public FTransmissionAddress
+	class FSendAddress : public FTransmissionAddress
 	{
 	public:
-		static const FLazyName AddressType;
+		static UE_API const FLazyName AddressType;
 
 		FSendAddress() = default;
 
 		// Create an address without a data type or instance ID
-		FSendAddress(const FString& InChannelName);
+		UE_API FSendAddress(const FString& InChannelName);
 
 		// Create an address with a channel name, data type and optionally an instance ID. 
-		FSendAddress(const FName& InChannelName, const FName& InDataType, uint64 InInstanceID=INDEX_NONE);
+		UE_API FSendAddress(const FName& InChannelName, const FName& InDataType, uint64 InInstanceID=INDEX_NONE);
 
-		virtual FName GetAddressType() const override;
-		virtual FName GetDataType() const override;
-		virtual TUniquePtr<FTransmissionAddress> Clone() const override;
-		virtual FString ToString() const override;
+		UE_API virtual FName GetAddressType() const override;
+		UE_API virtual FName GetDataType() const override;
+		UE_API virtual TUniquePtr<FTransmissionAddress> Clone() const override;
+		UE_API virtual FString ToString() const override;
 
-		const FName& GetChannelName() const;
-		uint64 GetInstanceID() const;
+		UE_API const FName& GetChannelName() const;
+		UE_API uint64 GetInstanceID() const;
 
 	private:
 
-		virtual uint32 GetHash() const override;
-		virtual bool IsEqual(const FTransmissionAddress& InOther) const override;
+		UE_API virtual uint32 GetHash() const override;
+		UE_API virtual bool IsEqual(const FTransmissionAddress& InOther) const override;
 
 		FName ChannelName;
 		FName DataType;
@@ -179,7 +181,7 @@ namespace Metasound
 	}
 
 	// Base class that defines shared state and utilities for senders, receivers, and the shared channel state.
-	class METASOUNDFRONTEND_API IDataTransmissionBase
+	class IDataTransmissionBase
 	{
 	public:
 		IDataTransmissionBase() = delete;
@@ -226,7 +228,7 @@ namespace Metasound
 
 	// This is a handle to something that will retrieve a datatype.
 	// Intentionally opaque- to use, one will need to call IReceiver::GetAs<TReceiver<YourDataType>>().
-	class METASOUNDFRONTEND_API IReceiver : public IDataTransmissionBase
+	class IReceiver : public IDataTransmissionBase
 	{
 	public:
 		IReceiver(TSharedPtr<IDataChannel, ESPMode::ThreadSafe> InDataChannel, FName DataType)
@@ -235,7 +237,7 @@ namespace Metasound
 		{}
 
 
-		virtual ~IReceiver();
+		UE_API virtual ~IReceiver();
 
 	protected:
 		TSharedPtr<IDataChannel, ESPMode::ThreadSafe> DataChannel;
@@ -243,7 +245,7 @@ namespace Metasound
 
 	// This is a handle to something that will retrieve a datatype.
 	// Intentionally opaque- to use, one will need to call ISender::GetAs<TSender<YourDataType>>().
-	class METASOUNDFRONTEND_API ISender : public IDataTransmissionBase
+	class ISender : public IDataTransmissionBase
 	{
 	public:
 		ISender(TSharedPtr<IDataChannel, ESPMode::ThreadSafe> InDataChannel, FName DataType)
@@ -251,7 +253,7 @@ namespace Metasound
 			, DataChannel(InDataChannel)
 		{}
 
-		virtual ~ISender();
+		UE_API virtual ~ISender();
 
 		virtual int64 GetPayloadID() const = 0;
 
@@ -275,7 +277,7 @@ namespace Metasound
 
 	// This contains an intermediary buffer for use between the send and receive nodes.
 	// Typically only used by ISender and IReceiver implementations.
-	class METASOUNDFRONTEND_API IDataChannel : public IDataTransmissionBase, public TSharedFromThis<IDataChannel, ESPMode::ThreadSafe>
+	class IDataChannel : public IDataTransmissionBase, public TSharedFromThis<IDataChannel, ESPMode::ThreadSafe>
 	{
 	public:
 		virtual ~IDataChannel() = default;
@@ -1002,16 +1004,16 @@ namespace Metasound
 	}
 
 	// Basic router that takes an FName address, 
-	class METASOUNDFRONTEND_API FAddressRouter
+	class FAddressRouter
 	{
 
 	public:
 
-		TSharedPtr<IDataChannel, ESPMode::ThreadSafe> FindDataChannel(const FTransmissionAddress& InAddress);
-		TSharedPtr<IDataChannel, ESPMode::ThreadSafe> GetDataChannel(const FTransmissionAddress& InAddress, const FOperatorSettings& InOperatorSettings);
+		UE_API TSharedPtr<IDataChannel, ESPMode::ThreadSafe> FindDataChannel(const FTransmissionAddress& InAddress);
+		UE_API TSharedPtr<IDataChannel, ESPMode::ThreadSafe> GetDataChannel(const FTransmissionAddress& InAddress, const FOperatorSettings& InOperatorSettings);
 
-		TUniquePtr<ISender> RegisterNewSender(const FTransmissionAddress& InAddress, const FSenderInitParams& InitParams);
-		TUniquePtr<IReceiver> RegisterNewReceiver(const FTransmissionAddress& InAddress, const FReceiverInitParams& InitParams);
+		UE_API TUniquePtr<ISender> RegisterNewSender(const FTransmissionAddress& InAddress, const FSenderInitParams& InitParams);
+		UE_API TUniquePtr<IReceiver> RegisterNewReceiver(const FTransmissionAddress& InAddress, const FReceiverInitParams& InitParams);
 
 		template<typename TDataType>
 		TReceiverPtr<TDataType> RegisterNewReceiver(const FTransmissionAddress& InAddress, const FReceiverInitParams& InitParams)
@@ -1042,12 +1044,12 @@ namespace Metasound
 		}
 
 		UE_DEPRECATED(5.1, "Pushing literals from the Metasound::FAddressRouter will no longer be supported in future released.")
-		bool PushLiteral(const FName& InDataTypeName, const FName& InChannelName, const FLiteral& InParam);
+		UE_API bool PushLiteral(const FName& InDataTypeName, const FName& InChannelName, const FLiteral& InParam);
 
-		bool UnregisterDataChannel(const FTransmissionAddress& InAddress);
-		bool UnregisterDataChannelIfUnconnected(const FTransmissionAddress& InAddress);
+		UE_API bool UnregisterDataChannel(const FTransmissionAddress& InAddress);
+		UE_API bool UnregisterDataChannelIfUnconnected(const FTransmissionAddress& InAddress);
 
-		FAddressRouter(const FAddressRouter& Other);
+		UE_API FAddressRouter(const FAddressRouter& Other);
 		FAddressRouter() = default;
 
 	private:
@@ -1082,17 +1084,17 @@ namespace Metasound
 
 
 	// Main entry point for all sender/receiver registration.
-	class METASOUNDFRONTEND_API FDataTransmissionCenter
+	class FDataTransmissionCenter
 	{
 
 	public:
 
 		// Returns the universal router.
-		static FDataTransmissionCenter& Get();
+		static UE_API FDataTransmissionCenter& Get();
 
 		// Creates a new object to push data to an address.
 		// Returns a new sender, or nullptr if registration failed.
-		TUniquePtr<ISender> RegisterNewSender(const FTransmissionAddress& InAddress, const FSenderInitParams& InitParams);
+		UE_API TUniquePtr<ISender> RegisterNewSender(const FTransmissionAddress& InAddress, const FSenderInitParams& InitParams);
 
 		// Creates a new object to push data to an address.
 		// Returns a new sender, or nullptr if registration failed.
@@ -1112,7 +1114,7 @@ namespace Metasound
 
 		// Registers a new object to poll data from an address.
 		// Returns a new receiver, or nullptr if registration failed.
-		TUniquePtr<IReceiver> RegisterNewReceiver(const FTransmissionAddress& InAddress, const FReceiverInitParams& InitParams);
+		UE_API TUniquePtr<IReceiver> RegisterNewReceiver(const FTransmissionAddress& InAddress, const FReceiverInitParams& InitParams);
 
 		// Registers a new object to poll data from an address.
 		// Returns a new receiver, or nullptr if registration failed.
@@ -1131,15 +1133,15 @@ namespace Metasound
 		}
 
 		// Unregisters DataChannel irrespective of number of receivers or senders still active.
-		bool UnregisterDataChannel(const FTransmissionAddress& InAddress);
+		UE_API bool UnregisterDataChannel(const FTransmissionAddress& InAddress);
 
 		// Unregister a data channel if there are no senders or receivers
-		bool UnregisterDataChannelIfUnconnected(const FTransmissionAddress& InAddress);
+		UE_API bool UnregisterDataChannelIfUnconnected(const FTransmissionAddress& InAddress);
 
 		// Pushes a literal parameter to a specific data channel in the global router.
 		// returns false if the literal type isn't supported.
 		UE_DEPRECATED(5.1, "Pushing literals from the Metasound::FDataTransmissionCenter will no longer be supported in future released.")
-		bool PushLiteral(FName DataTypeName, FName GlobalChannelName, const FLiteral& InParam);
+		UE_API bool PushLiteral(FName DataTypeName, FName GlobalChannelName, const FLiteral& InParam);
 
 	private:
 		// Single map of FNames to IDataChannels
@@ -1152,3 +1154,4 @@ namespace Metasound
 }
 
 
+#undef UE_API

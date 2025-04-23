@@ -34,6 +34,8 @@
 
 #include "RigVMExecuteContext.generated.h"
 
+#define UE_API RIGVM_API
+
 class URigVM;
 struct FRigVMDispatchFactory;
 struct FRigVMExecuteContext;
@@ -43,7 +45,7 @@ struct FRigVMLogSettings;
 extern RIGVM_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
 
 USTRUCT()
-struct RIGVM_API FRigVMSlice
+struct FRigVMSlice
 {
 public:
 
@@ -200,7 +202,7 @@ private:
 };
 
 USTRUCT()
-struct RIGVM_API FRigVMRuntimeSettings
+struct FRigVMRuntimeSettings
 {
 	GENERATED_BODY()
 
@@ -258,7 +260,7 @@ struct FRigVMExecuteContextFixLayout
 // on your node you can add the ExecuteContext=FMyExecuteContext
 // meta data tag on the USTRUCT macro.
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMExecutePin
+struct FRigVMExecutePin
 #if CPP
 	: public FRigVMExecuteContextFixLayout
 #endif
@@ -580,7 +582,7 @@ struct TStructOpsTypeTraits<FRigVMExecuteContext> : public TStructOpsTypeTraitsB
 	};
 };
 
-struct RIGVM_API FRigVMExternalVariableRuntimeData
+struct FRigVMExternalVariableRuntimeData
 {
 	explicit FRigVMExternalVariableRuntimeData(uint8* InMemory)
 		: Memory(InMemory)
@@ -595,7 +597,7 @@ struct RIGVM_API FRigVMExternalVariableRuntimeData
  * indicate execution order.
  */
 USTRUCT(Blueprintable)
-struct RIGVM_API FRigVMExtendedExecuteContext
+struct FRigVMExtendedExecuteContext
 {
 	GENERATED_BODY()
 
@@ -622,24 +624,24 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 		*this = InOther;
 	}
 
-	virtual ~FRigVMExtendedExecuteContext();
+	UE_API virtual ~FRigVMExtendedExecuteContext();
 
 	// /** Full context reset */
-	void Reset();
+	UE_API void Reset();
 
 	/** Resets VM execution state */
-	void ResetExecutionState();
+	UE_API void ResetExecutionState();
 
-	void CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other);
+	UE_API void CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other);
 
 	UE_DEPRECATED(5.4, "This function has been deprecated. Please, use CopyMemoryStorage with Context param.")
 	void CopyMemoryStorage(const FRigVMExtendedExecuteContext& Other, UObject* Outer) {}
 	UE_DEPRECATED(5.4, "This function has been deprecated. Please, use CopyMemoryStorage with Context param.")
 	static void CopyMemoryStorage(TObjectPtr<URigVMMemoryStorage>& TargetMemory, const TObjectPtr <URigVMMemoryStorage>& SourceMemory, UObject* Outer) {}
 
-	FRigVMExtendedExecuteContext& operator =(const FRigVMExtendedExecuteContext& Other);
+	UE_API FRigVMExtendedExecuteContext& operator =(const FRigVMExtendedExecuteContext& Other);
 
-	virtual void Initialize(const UScriptStruct* InScriptStruct);
+	UE_API virtual void Initialize(const UScriptStruct* InScriptStruct);
 
 	const UScriptStruct* GetContextPublicDataStruct() const
 	{
@@ -911,3 +913,5 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

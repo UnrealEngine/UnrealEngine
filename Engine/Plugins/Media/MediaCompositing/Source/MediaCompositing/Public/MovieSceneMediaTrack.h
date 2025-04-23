@@ -10,6 +10,8 @@
 
 #include "MovieSceneMediaTrack.generated.h"
 
+#define UE_API MEDIACOMPOSITING_API
+
 class FMovieSceneMediaTrackClockSink;
 class UMediaPlayer;
 class UMediaSource;
@@ -20,8 +22,8 @@ struct FMovieSceneObjectBindingID;
 /**
  * Implements a movie scene track for media playback.
  */
-UCLASS()
-class MEDIACOMPOSITING_API UMovieSceneMediaTrack
+UCLASS(MinimalAPI)
+class UMovieSceneMediaTrack
 	: public UMovieSceneNameableTrack
 	, public IMovieSceneTrackTemplateProducer
 {
@@ -34,14 +36,14 @@ public:
 	 *
 	 * @param ObjectInitializer The object initializer.
 	 */
-	UMovieSceneMediaTrack(const FObjectInitializer& ObjectInitializer);
+	UE_API UMovieSceneMediaTrack(const FObjectInitializer& ObjectInitializer);
 
 public:
 
 	/** Adds a new media source to the track. */
-	virtual UMovieSceneSection* AddNewMediaSourceOnRow(UMediaSource& MediaSource, FFrameNumber Time, int32 RowIndex);
+	UE_API virtual UMovieSceneSection* AddNewMediaSourceOnRow(UMediaSource& MediaSource, FFrameNumber Time, int32 RowIndex);
 	/** Adds a new media source to the track. */
-	virtual UMovieSceneSection* AddNewMediaSourceProxyOnRow(UMediaSource* MediaSource, const FMovieSceneObjectBindingID& ObjectBinding, int32 MediaSourceProxyIndex, FFrameNumber Time, int32 RowIndex);
+	UE_API virtual UMovieSceneSection* AddNewMediaSourceProxyOnRow(UMediaSource* MediaSource, const FMovieSceneObjectBindingID& ObjectBinding, int32 MediaSourceProxyIndex, FFrameNumber Time, int32 RowIndex);
 
 	/** Adds a new media source on the next available/non-overlapping row. */
 	virtual UMovieSceneSection* AddNewMediaSource(UMediaSource& MediaSource, FFrameNumber Time) { return AddNewMediaSourceOnRow(MediaSource, Time, INDEX_NONE); }
@@ -54,29 +56,29 @@ public:
 	/**
 	 * Called from the media clock.
 	 */
-	void TickOutput();
+	UE_API void TickOutput();
 
 public:
 
 	//~ UMovieSceneTrack interface
 
-	virtual void AddSection(UMovieSceneSection& Section) override;
-	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
-	virtual UMovieSceneSection* CreateNewSection() override;
-	virtual FMovieSceneEvalTemplatePtr CreateTemplateForSection(const UMovieSceneSection& InSection) const override;
-	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
-	virtual bool HasSection(const UMovieSceneSection& Section) const override;
-	virtual bool IsEmpty() const override;
-	virtual void RemoveSection(UMovieSceneSection& Section) override;
-	virtual void RemoveSectionAt(int32 SectionIndex) override;
+	UE_API virtual void AddSection(UMovieSceneSection& Section) override;
+	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
+	UE_API virtual UMovieSceneSection* CreateNewSection() override;
+	UE_API virtual FMovieSceneEvalTemplatePtr CreateTemplateForSection(const UMovieSceneSection& InSection) const override;
+	UE_API virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
+	UE_API virtual bool HasSection(const UMovieSceneSection& Section) const override;
+	UE_API virtual bool IsEmpty() const override;
+	UE_API virtual void RemoveSection(UMovieSceneSection& Section) override;
+	UE_API virtual void RemoveSectionAt(int32 SectionIndex) override;
 	virtual bool SupportsMultipleRows() const override { return true; }
 
 
 #if WITH_EDITOR
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	
-	virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params);
+	UE_API virtual EMovieSceneSectionMovedResult OnSectionMoved(UMovieSceneSection& Section, const FMovieSceneSectionMovedParams& Params);
 
 #endif // WITH_EDITOR
 
@@ -91,7 +93,7 @@ public:
 
 private:
 	/** Base function to add a new section. */
-	UMovieSceneMediaSection* AddNewSectionOnRow(FFrameNumber Time, int32 RowIndex);
+	UE_API UMovieSceneMediaSection* AddNewSectionOnRow(FFrameNumber Time, int32 RowIndex);
 
 	/** List of all media sections. */
 	UPROPERTY()
@@ -112,7 +114,7 @@ private:
 	 * Updates all our sections so they have correct texture indices
 	 * so the proxy can blend all the sections together correctly.
 	 */
-	void UpdateSectionTextureIndices();
+	UE_API void UpdateSectionTextureIndices();
 
 #if WITH_EDITOR
 	/**
@@ -122,7 +124,7 @@ private:
 	 * @param MediaSource		Media to inspect.
 	 * @param Section			Will set this sequencer section to the length of the media.
 	*/
-	void StartGetDuration(UMediaSource* MediaSource, UMovieSceneSection* Section);
+	UE_API void StartGetDuration(UMediaSource* MediaSource, UMovieSceneSection* Section);
 
 	/**
 	 * Call this after StartGetDuration to try and get the duration of the media.
@@ -131,10 +133,12 @@ private:
 	 * @param NewSection		Movie section will be set to the media duration.
 	 * @return True if it is done and the player can be removed.
 	 */
-	bool GetDuration(const TStrongObjectPtr<UMediaPlayer>& MediaPlayer,
+	UE_API bool GetDuration(const TStrongObjectPtr<UMediaPlayer>& MediaPlayer,
 		TWeakObjectPtr<UMovieSceneSection>& NewSection);
 #else  // WITH_EDITOR
 	void StartGetDuration(UMediaSource* MediaSource, UMovieSceneSection* Section) {}
 #endif // WITH_EDITOR
 
 };
+
+#undef UE_API

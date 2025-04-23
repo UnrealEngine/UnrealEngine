@@ -14,6 +14,8 @@
 
 #include "OodleNetworkHandlerComponent.generated.h"
 
+#define UE_API OODLENETWORKHANDLERCOMPONENT_API
+
 struct FBitWriter;
 struct FOodleNetAnalyticsData;
 struct FOutPacketTraits;
@@ -269,32 +271,32 @@ public:
  *
  * Implementation uses trained/dictionary-based UDP compression.
  */
-class OODLENETWORKHANDLERCOMPONENT_API OodleNetworkHandlerComponent : public HandlerComponent
+class OodleNetworkHandlerComponent : public HandlerComponent
 {
 public:
 	/** Initializes default data */
-	OodleNetworkHandlerComponent();
+	UE_API OodleNetworkHandlerComponent();
 
 	/** Default Destructor */
-	~OodleNetworkHandlerComponent();
+	UE_API ~OodleNetworkHandlerComponent();
 
-	virtual void CountBytes(FArchive& Ar) const override;
+	UE_API virtual void CountBytes(FArchive& Ar) const override;
 
 	/**
 	 * Initializes first-run config settings
 	 */
-	static void InitFirstRunConfig();
+	static UE_API void InitFirstRunConfig();
 
 
 	/**
 	 * Initializes all required dictionaries
 	 */
-	void InitializeDictionaries();
+	UE_API void InitializeDictionaries();
 
 	/**
 	 * Lazy dictionary initialization, triggered by receiving a compressed packet from the remote connection
 	 */
-	void RemoteInitializeDictionaries();
+	UE_API void RemoteInitializeDictionaries();
 
 	/**
 	 * Initializes FOodleNetworkDictionary data, from the specified dictionary file
@@ -302,14 +304,14 @@ public:
 	 * @param FilePath			The dictionary file path
 	 * @param OutDictionary		The FOodleNetworkDictionary shared pointer to write to
 	 */
-	void InitializeDictionary(FString FilePath, TSharedPtr<FOodleNetworkDictionary>& OutDictionary);
+	UE_API void InitializeDictionary(FString FilePath, TSharedPtr<FOodleNetworkDictionary>& OutDictionary);
 
 	/**
 	 * Frees the local reference to FOodleNetworkDictionary data, and removes it from memory if it was the last reference
 	 *
 	 * @param InDictionary		The FOodleNetworkDictionary shared pointer being freed
 	 */
-	void FreeDictionary(TSharedPtr<FOodleNetworkDictionary>& InDictionary);
+	UE_API void FreeDictionary(TSharedPtr<FOodleNetworkDictionary>& InDictionary);
 
 	/**
 	 * Resolves and returns the default dictionary file paths.
@@ -319,7 +321,7 @@ public:
 	 * @param bFailFatal			Whether or not failure to set the dictionary paths, should be fatal
 	 * @return						Whether or not the dictionary paths were successfully set
 	 */
-	bool GetDictionaryPaths(FString& OutServerDictionary, FString& OutClientDictionary, bool bFailFatal=true);
+	UE_API bool GetDictionaryPaths(FString& OutServerDictionary, FString& OutClientDictionary, bool bFailFatal=true);
 
 #if !UE_BUILD_SHIPPING || OODLE_DEV_SHIPPING
 	/**
@@ -331,18 +333,18 @@ public:
 	 * @param bTestOnly				Whether this is being used to test for presence of alternate dictionaries (disables some logging)
 	 * @return						Whether or not alternate dictionaries were found
 	 */
-	bool FindFallbackDictionaries(FString& OutServerDictionary, FString& OutClientDictionary, bool bTestOnly=false);
+	UE_API bool FindFallbackDictionaries(FString& OutServerDictionary, FString& OutClientDictionary, bool bTestOnly=false);
 
 
 	/**
 	 * Initializes the packet capture archives
 	 */
-	void InitializePacketLogs();
+	UE_API void InitializePacketLogs();
 
 	/**
 	 * Frees the packet capture archives
 	 */
-	void FreePacketLogs();
+	UE_API void FreePacketLogs();
 #endif
 
 	/** 
@@ -350,15 +352,15 @@ public:
 	 *
 	 * @return	Whether or not compression is active
 	 */
-	bool IsCompressionActive() const;
+	UE_API bool IsCompressionActive() const;
 
-	virtual void Initialize() override;
-	virtual void InitFaultRecovery(UE::Net::FNetConnectionFaultRecoveryBase* InFaultRecovery) override;
-	virtual bool IsValid() const override;
-	virtual void Incoming(FIncomingPacketRef PacketRef) override;
-	virtual void Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits) override;
-	virtual int32 GetReservedPacketBits() const override;
-	virtual void NotifyAnalyticsProvider() override;
+	UE_API virtual void Initialize() override;
+	UE_API virtual void InitFaultRecovery(UE::Net::FNetConnectionFaultRecoveryBase* InFaultRecovery) override;
+	UE_API virtual bool IsValid() const override;
+	UE_API virtual void Incoming(FIncomingPacketRef PacketRef) override;
+	UE_API virtual void Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits) override;
+	UE_API virtual int32 GetReservedPacketBits() const override;
+	UE_API virtual void NotifyAnalyticsProvider() override;
 
 
 protected:
@@ -427,3 +429,5 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 };
+
+#undef UE_API

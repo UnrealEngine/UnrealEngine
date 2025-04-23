@@ -10,6 +10,8 @@
 #include "Styling/SlateStyle.h"
 #include "UI/Synth2DSliderStyle.h"
 
+#define UE_API SYNTHESIS_API
+
 class FPaintArgs;
 class FSlateWindowElementList;
 struct FSynth2DSliderStyle;
@@ -17,7 +19,7 @@ struct FSynth2DSliderStyle;
 /**
 * A Slate slider control is a linear scale and draggable handle.
 */
-class SYNTHESIS_API SSynth2DSlider : public SLeafWidget
+class SSynth2DSlider : public SLeafWidget
 {
 public:
 
@@ -81,52 +83,52 @@ public:
 		*
 		* @param InDeclaration A declaration from which to construct the widget.
 		*/
-		void Construct(const SSynth2DSlider::FArguments& InDeclaration);
+		UE_API void Construct(const SSynth2DSlider::FArguments& InDeclaration);
 
 	/** See the Value attribute */
-	float GetValueX() const;
-	float GetValueY() const;
+	UE_API float GetValueX() const;
+	UE_API float GetValueY() const;
 
 	/** See the Value attribute */
-	void SetValueX(const TAttribute<float>& InValueAttribute);
-	void SetValueY(const TAttribute<float>& InValueAttribute);
+	UE_API void SetValueX(const TAttribute<float>& InValueAttribute);
+	UE_API void SetValueY(const TAttribute<float>& InValueAttribute);
 
 	/** See the IndentHandle attribute */
-	void SetIndentHandle(const TAttribute<bool>& InIndentHandle);
+	UE_API void SetIndentHandle(const TAttribute<bool>& InIndentHandle);
 
 	/** See the Locked attribute */
-	void SetLocked(const TAttribute<bool>& InLocked);
+	UE_API void SetLocked(const TAttribute<bool>& InLocked);
 
 	/** See the Orientation attribute */
-	void SetOrientation(EOrientation InOrientation);
+	UE_API void SetOrientation(EOrientation InOrientation);
 
 	/** See the SliderBarColor attribute */
-	void SetSliderBarColor(FSlateColor InSliderBarColor);
+	UE_API void SetSliderBarColor(FSlateColor InSliderBarColor);
 
 	/** See the SliderHandleColor attribute */
-	void SetSliderHandleColor(FSlateColor InSliderHandleColor);
+	UE_API void SetSliderHandleColor(FSlateColor InSliderHandleColor);
 
 	/** See the StepSize attribute */
-	void SetStepSize(const TAttribute<float>& InStepSize);
+	UE_API void SetStepSize(const TAttribute<float>& InStepSize);
 
 public:
 
 	// SWidget overrides
 
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	UE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
 
-	virtual bool SupportsKeyboardFocus() const override;
-	virtual bool IsInteractable() const override;
+	UE_API virtual bool SupportsKeyboardFocus() const override;
+	UE_API virtual bool IsInteractable() const override;
 
 	/** @return Is the handle locked or not? Defaults to false */
-	bool IsLocked() const;
+	UE_API bool IsLocked() const;
 
 protected:
 
@@ -135,7 +137,7 @@ protected:
 	*
 	* @param NewValue The value to commit.
 	*/
-	void CommitValue(float NewValueX, float NewValueY);
+	UE_API void CommitValue(float NewValueX, float NewValueY);
 
 	/**
 	* Calculates the new value based on the given absolute coordinates.
@@ -144,7 +146,7 @@ protected:
 	* @param AbsolutePosition The absolute position of the slider.
 	* @return The new value.
 	*/
-	FVector2D PositionToValue(const FGeometry& MyGeometry, const FVector2D& AbsolutePosition);
+	UE_API FVector2D PositionToValue(const FGeometry& MyGeometry, const FVector2D& AbsolutePosition);
 
 private:
 
@@ -200,3 +202,5 @@ private:
 	FOnFloatValueChanged OnValueChangedX;
 	FOnFloatValueChanged OnValueChangedY;
 };
+
+#undef UE_API

@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 struct FShaderValueTypeHandle;
 class FShaderParametersMetadataBuilder;
 class FShaderParametersMetadata;
@@ -13,15 +15,17 @@ namespace ComputeFramework
 	COMPUTEFRAMEWORK_API void AddParamForType(FShaderParametersMetadataBuilder& InOutBuilder, TCHAR const* InName, FShaderValueTypeHandle const& InValueType, TArray<FShaderParametersMetadata*>& OutNestedStructs);
 
 	/** Helper struct to convert shader value type to shader parameter metadata */
-	 struct COMPUTEFRAMEWORK_API FTypeMetaData
+	 struct FTypeMetaData
 	{
-		FTypeMetaData(FShaderValueTypeHandle InType);
+		UE_API FTypeMetaData(FShaderValueTypeHandle InType);
 		FTypeMetaData(const FTypeMetaData& InOther) = delete;
 		FTypeMetaData& operator=(const FTypeMetaData& InOther) = delete;
-		~FTypeMetaData();
+		UE_API ~FTypeMetaData();
 
 		const FShaderParametersMetadata* Metadata;
 		
 		TArray<FShaderParametersMetadata*> AllocatedMetadatas;
 	};	
 }
+
+#undef UE_API

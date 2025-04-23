@@ -6,6 +6,8 @@
 #include "MetasoundFrontendDocument.h"
 #include "UObject/NoExportTypes.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 namespace Metasound::Frontend
 {
 	using FInterfaceRegistryKey = FString;
@@ -15,7 +17,7 @@ namespace Metasound::Frontend
 	METASOUNDFRONTEND_API FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendVersion& InInterfaceVersion);
 	METASOUNDFRONTEND_API FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendInterface& InInterface);
 
-	class METASOUNDFRONTEND_API IInterfaceRegistryEntry
+	class IInterfaceRegistryEntry
 	{
 	public:
 		virtual ~IInterfaceRegistryEntry() = default;
@@ -33,7 +35,7 @@ namespace Metasound::Frontend
 		virtual bool UpdateRootGraphInterface(FDocumentHandle InDocument) const = 0;
 	};
 
-	class METASOUNDFRONTEND_API FInterfaceRegistryTransaction
+	class FInterfaceRegistryTransaction
 	{
 	public:
 		using FTimeType = uint64;
@@ -46,12 +48,12 @@ namespace Metasound::Frontend
 			Invalid
 		};
 
-		FInterfaceRegistryTransaction(ETransactionType InType, const FInterfaceRegistryKey& InKey, const FMetasoundFrontendVersion& InInterfaceVersion, FTimeType InTimestamp);
+		UE_API FInterfaceRegistryTransaction(ETransactionType InType, const FInterfaceRegistryKey& InKey, const FMetasoundFrontendVersion& InInterfaceVersion, FTimeType InTimestamp);
 
-		ETransactionType GetTransactionType() const;
-		const FMetasoundFrontendVersion& GetInterfaceVersion() const;
-		const FInterfaceRegistryKey& GetInterfaceRegistryKey() const;
-		FTimeType GetTimestamp() const;
+		UE_API ETransactionType GetTransactionType() const;
+		UE_API const FMetasoundFrontendVersion& GetInterfaceVersion() const;
+		UE_API const FInterfaceRegistryKey& GetInterfaceRegistryKey() const;
+		UE_API FTimeType GetTimestamp() const;
 
 	private:
 
@@ -61,10 +63,10 @@ namespace Metasound::Frontend
 		FTimeType Timestamp;
 	};
 
-	class METASOUNDFRONTEND_API IInterfaceRegistry
+	class IInterfaceRegistry
 	{
 	public:
-		static IInterfaceRegistry& Get();
+		static UE_API IInterfaceRegistry& Get();
 
 		virtual ~IInterfaceRegistry() = default;
 
@@ -78,3 +80,5 @@ namespace Metasound::Frontend
 		virtual bool FindInterface(const FInterfaceRegistryKey& InKey, FMetasoundFrontendInterface& OutInterface) const = 0;
 	};
 } // namespace Metasound::Frontend
+
+#undef UE_API

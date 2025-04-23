@@ -11,6 +11,8 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "SAudioRadialSlider.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioTextBox;
 class SImage;
 class SWidgetSwitcher;
@@ -33,7 +35,7 @@ enum EAudioRadialSliderLayout : int
  * Slate audio radial sliders that wrap SRadialSlider and provides additional audio specific functionality.
  * This is a nativized version of the previous Audio Knob Small/Large widgets. 
  */
-class AUDIOWIDGETS_API SAudioRadialSlider
+class SAudioRadialSlider
 	: public SAudioInputWidget
 {
 public:
@@ -91,7 +93,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	SAudioRadialSlider();
+	UE_API SAudioRadialSlider();
 	virtual ~SAudioRadialSlider() {};
 
 	// Holds a delegate that is executed when the slider's value changed.
@@ -103,30 +105,30 @@ public:
 	// Holds a delegate that is executed when the mouse is let up and a capture ends.
 	FSimpleDelegate OnMouseCaptureEnd;
 	
-	void SetCenterBackgroundColor(FSlateColor InColor);
-	void SetSliderProgressColor(FSlateColor InColor);
-	void SetSliderBarColor(FSlateColor InColor);
-	void SetHandStartEndRatio(const FVector2D InHandStartEndRatio);
-	void SetSliderThickness(const float Thickness);
-	void SetWidgetLayout(EAudioRadialSliderLayout InLayout);
-	FVector2D ComputeDesiredSize(float) const;
-	void SetDesiredSizeOverride(const FVector2D DesiredSize);
+	UE_API void SetCenterBackgroundColor(FSlateColor InColor);
+	UE_API void SetSliderProgressColor(FSlateColor InColor);
+	UE_API void SetSliderBarColor(FSlateColor InColor);
+	UE_API void SetHandStartEndRatio(const FVector2D InHandStartEndRatio);
+	UE_API void SetSliderThickness(const float Thickness);
+	UE_API void SetWidgetLayout(EAudioRadialSliderLayout InLayout);
+	UE_API FVector2D ComputeDesiredSize(float) const;
+	UE_API void SetDesiredSizeOverride(const FVector2D DesiredSize);
 
-	virtual void Construct(const SAudioRadialSlider::FArguments& InArgs);
-	void SetSliderValue(float InSliderValue);
-	virtual const float GetOutputValue(const float InSliderValue);
-	virtual const float GetSliderValue(const float OutputValue);
-	virtual const float GetOutputValueForText(const float InSliderValue);
-	virtual const float GetSliderValueForText(const float OutputValue);
-	virtual void SetOutputRange(const FVector2D Range);
+	UE_API virtual void Construct(const SAudioRadialSlider::FArguments& InArgs);
+	UE_API void SetSliderValue(float InSliderValue);
+	UE_API virtual const float GetOutputValue(const float InSliderValue);
+	UE_API virtual const float GetSliderValue(const float OutputValue);
+	UE_API virtual const float GetOutputValueForText(const float InSliderValue);
+	UE_API virtual const float GetSliderValueForText(const float OutputValue);
+	UE_API virtual void SetOutputRange(const FVector2D Range);
 
 	// Text label functions 
-	void SetLabelBackgroundColor(FSlateColor InColor);
-	void SetUnitsText(const FText Units);
-	void SetUnitsTextReadOnly(const bool bIsReadOnly);
-	void SetValueTextReadOnly(const bool bIsReadOnly);
-	void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
-	void SetShowUnitsText(const bool bShowUnitsText);
+	UE_API void SetLabelBackgroundColor(FSlateColor InColor);
+	UE_API void SetUnitsText(const FText Units);
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText);
 
 protected:
 	const FAudioRadialSliderStyle* Style;
@@ -150,30 +152,30 @@ protected:
 
 	// Range for output 
 	FVector2D OutputRange = FVector2D(0.0f, 1.0f);
-	static const FVector2D NormalizedLinearSliderRange;
+	static UE_API const FVector2D NormalizedLinearSliderRange;
 
-	TSharedRef<SWidgetSwitcher> CreateLayoutWidgetSwitcher();
+	UE_API TSharedRef<SWidgetSwitcher> CreateLayoutWidgetSwitcher();
 };
 
 /*
 * An Audio Radial Slider widget with default conversion for volume (dB).
 */
-class AUDIOWIDGETS_API SAudioVolumeRadialSlider
+class SAudioVolumeRadialSlider
 	: public SAudioRadialSlider
 {
 public:
-	SAudioVolumeRadialSlider();
-	void Construct(const SAudioRadialSlider::FArguments& InArgs);
-	const float GetOutputValue(const float InSliderValue) override;
-	const float GetSliderValue(const float OutputValue) override;
-	const float GetOutputValueForText(const float InSliderValue) override;
-	const float GetSliderValueForText(const float OutputValue) override;
-	void SetUseLinearOutput(bool InUseLinearOutput);
-	void SetOutputRange(const FVector2D Range) override;
+	UE_API SAudioVolumeRadialSlider();
+	UE_API void Construct(const SAudioRadialSlider::FArguments& InArgs);
+	UE_API const float GetOutputValue(const float InSliderValue) override;
+	UE_API const float GetSliderValue(const float OutputValue) override;
+	UE_API const float GetOutputValueForText(const float InSliderValue) override;
+	UE_API const float GetSliderValueForText(const float OutputValue) override;
+	UE_API void SetUseLinearOutput(bool InUseLinearOutput);
+	UE_API void SetOutputRange(const FVector2D Range) override;
 
 	// Min/max possible values for output range, derived to avoid Audio::ConvertToLinear/dB functions returning NaN
-	static const float MinDbValue;
-	static const float MaxDbValue;
+	static UE_API const float MinDbValue;
+	static UE_API const float MaxDbValue;
 private:
 	// Use linear (converted from dB, not normalized) output value. Only applies to the output value reported by GetOutputValue(); the text displayed will still be in decibels. 
 	bool bUseLinearOutput = true;
@@ -185,12 +187,14 @@ private:
 /*
 * An Audio Radial Slider widget with default logarithmic conversion intended to be used for frequency (Hz).
 */
-class AUDIOWIDGETS_API SAudioFrequencyRadialSlider
+class SAudioFrequencyRadialSlider
 	: public SAudioRadialSlider
 {
 public:
-	SAudioFrequencyRadialSlider();
-	void Construct(const SAudioRadialSlider::FArguments& InArgs);
-	const float GetOutputValue(const float InSliderValue);
-	const float GetSliderValue(const float OutputValue);
+	UE_API SAudioFrequencyRadialSlider();
+	UE_API void Construct(const SAudioRadialSlider::FArguments& InArgs);
+	UE_API const float GetOutputValue(const float InSliderValue);
+	UE_API const float GetSliderValue(const float OutputValue);
 };
+
+#undef UE_API

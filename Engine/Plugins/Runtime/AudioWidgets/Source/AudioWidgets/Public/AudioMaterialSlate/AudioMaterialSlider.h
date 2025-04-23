@@ -7,6 +7,8 @@
 #include "Delegates/Delegate.h"
 #include "AudioMaterialSlider.generated.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioMaterialSlider;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSliderFloatValueChangedEvent, float, Value);
@@ -17,14 +19,14 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSliderFloatValueChangedEvent, flo
  *
  * * No Children
  */
-UCLASS()
-class AUDIOWIDGETS_API UAudioMaterialSlider : public UWidget
+UCLASS(MinimalAPI)
+class UAudioMaterialSlider : public UWidget
 {
 	GENERATED_BODY()
 
 public:
 
-	UAudioMaterialSlider(const FObjectInitializer& ObjectInitializer);
+	UE_API UAudioMaterialSlider(const FObjectInitializer& ObjectInitializer);
 
 	/** The slider's style */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style", meta = (DisplayName = "Style", ShowOnlyInnerProperties))
@@ -33,64 +35,64 @@ public:
 public:
 
 #if WITH_EDITOR
-	virtual const FText GetPaletteCategory() override;
+	UE_API virtual const FText GetPaletteCategory() override;
 #endif
 
 	// UWidget
-	virtual void SynchronizeProperties() override;
+	UE_API virtual void SynchronizeProperties() override;
 	// End of UWidget
 
 	// UVisual
-	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
+	UE_API virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 	// End of UVisual
 
 	/** Gets the current value of the slider.*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Slider")
-	float GetValue() const;
+	UE_API float GetValue() const;
 
 	/** Sets the current value of the slider. InValue is Clamped between 0.f - 1.f */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Slider")
-	void SetValue(float InValue);
+	UE_API void SetValue(float InValue);
 
 	/** Set the tune speed of the slider. InValue is Clamped between 0.f - 1.f */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Slider")
-	void SetTuneSpeed(const float InValue);
+	UE_API void SetTuneSpeed(const float InValue);
 
 	/** Get slider tune speed*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Slider")
-	float GetTuneSpeed() const;
+	UE_API float GetTuneSpeed() const;
 
 	/** Set the fine-tune speed of the slider. InValue is Clamped between 0.f - 1.f */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Slider")
-	void SetFineTuneSpeed(const float InValue);
+	UE_API void SetFineTuneSpeed(const float InValue);
 
 	/** Get slider fine-tune speed*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Slider")
-	float GetFineTuneSpeed() const;
+	UE_API float GetFineTuneSpeed() const;
 
 	/** Set the slider to be interactive or fixed */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Slider")
-	void SetLocked(bool bInLocked);
+	UE_API void SetLocked(bool bInLocked);
 
 	/** Get whether the slider is interactive or fixed.*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Slider")
-	bool GetIsLocked() const;
+	UE_API bool GetIsLocked() const;
 
 	/** Sets the slider to use steps when turning On Mouse move */
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Slider")
-	void SetMouseUsesStep(bool bInUsesStep);
+	UE_API void SetMouseUsesStep(bool bInUsesStep);
 
 	/** Get whether the slider uses steps when turning On Mouse move*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Slider")
-	bool GetMouseUsesStep() const;
+	UE_API bool GetMouseUsesStep() const;
 
 	/** Sets the amount to adjust the value when using steps*/
 	UFUNCTION(BlueprintCallable, Category = "Audio Widgets| Audio Material Slider")
-	void SetStepSize(float InValue);
+	UE_API void SetStepSize(float InValue);
 
 	/** Get Step Size*/
 	UFUNCTION(BlueprintPure, Category = "Audio Widgets| Audio Material Slider")
-	float GetStepSize() const;
+	UE_API float GetStepSize() const;
 
 public:
 
@@ -101,10 +103,10 @@ public:
 protected:
 
 	// UWidget
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	UE_API virtual TSharedRef<SWidget> RebuildWidget() override;
 	// End of UWidget
 
-	void HandleOnValueChanged(float InValue);
+	UE_API void HandleOnValueChanged(float InValue);
 
 private:
 
@@ -141,3 +143,5 @@ private:
 	/** Native Slate Widget */
 	TSharedPtr<SAudioMaterialSlider> Slider;
 };
+
+#undef UE_API

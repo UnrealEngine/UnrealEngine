@@ -6,9 +6,11 @@
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API WEBMMEDIA_API
+
 struct FWebMFrame;
 
-struct WEBMMEDIA_API FWebMAudioTrackInfo
+struct FWebMAudioTrackInfo
 {
 	const char* CodecName;
 	const uint8* CodecPrivateData;
@@ -18,7 +20,7 @@ struct WEBMMEDIA_API FWebMAudioTrackInfo
 	bool bIsValid;
 };
 
-struct WEBMMEDIA_API FWebMVideoTrackInfo
+struct FWebMVideoTrackInfo
 {
 	const char* CodecName;
 	bool bIsValid;
@@ -26,16 +28,16 @@ struct WEBMMEDIA_API FWebMVideoTrackInfo
 
 class FMkvFileReader;
 
-class WEBMMEDIA_API FWebMContainer
+class FWebMContainer
 {
 public:
-	FWebMContainer();
-	virtual ~FWebMContainer();
+	UE_API FWebMContainer();
+	UE_API virtual ~FWebMContainer();
 
-	bool Open(const FString& File);
-	void ReadFrames(FTimespan AmountOfTimeToRead, TArray<TSharedPtr<FWebMFrame>>& AudioFrames, TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
-	FWebMAudioTrackInfo GetCurrentAudioTrackInfo() const;
-	FWebMVideoTrackInfo GetCurrentVideoTrackInfo() const;
+	UE_API bool Open(const FString& File);
+	UE_API void ReadFrames(FTimespan AmountOfTimeToRead, TArray<TSharedPtr<FWebMFrame>>& AudioFrames, TArray<TSharedPtr<FWebMFrame>>& VideoFrames);
+	UE_API FWebMAudioTrackInfo GetCurrentAudioTrackInfo() const;
+	UE_API FWebMVideoTrackInfo GetCurrentVideoTrackInfo() const;
 
 private:
 	struct FMkvFileState;
@@ -48,3 +50,5 @@ private:
 
 	void SeekToNextValidBlock();
 };
+
+#undef UE_API

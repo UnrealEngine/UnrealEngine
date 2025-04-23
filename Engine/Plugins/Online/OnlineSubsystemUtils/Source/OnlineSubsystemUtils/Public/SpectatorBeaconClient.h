@@ -8,6 +8,8 @@
 
 #include "SpectatorBeaconClient.generated.h"
 
+#define UE_API ONLINESUBSYSTEMUTILS_API
+
 struct FPlayerReservation;
 
 class FOnlineSessionSearchResult;
@@ -80,18 +82,18 @@ DECLARE_DELEGATE(FOnReservationFull);
 /**
 * A beacon client used for making reservations with an existing game session
 */
-UCLASS(transient, notplaceable, config = Engine)
-class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconClient : public AOnlineBeaconClient
+UCLASS(MinimalAPI, transient, notplaceable, config = Engine)
+class ASpectatorBeaconClient : public AOnlineBeaconClient
 {
 	GENERATED_UCLASS_BODY()
 
 		//~ Begin UObject Interface
-		virtual void BeginDestroy() override;
+		UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface
 
 	//~ Begin AOnlineBeaconClient Interface
-	virtual void OnConnected() override;
-	virtual void OnFailure() override;
+	UE_API virtual void OnConnected() override;
+	UE_API virtual void OnFailure() override;
 	//~ End AOnlineBeaconClient Interface
 
 	/**
@@ -105,7 +107,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconClient : public AOnlineBeaconClie
 	*
 	* @return true if the request able to be sent, false if it failed to send
 	*/
-	virtual bool RequestReservation(const FString& ConnectInfoStr, const FString& InSessionId, const FUniqueNetIdRepl& RequestingSpectator, const FPlayerReservation& Reservation);
+	UE_API virtual bool RequestReservation(const FString& ConnectInfoStr, const FString& InSessionId, const FUniqueNetIdRepl& RequestingSpectator, const FPlayerReservation& Reservation);
 
 	/**
 	* Sends a request to the remote host to allow the specified members to reserve space
@@ -117,13 +119,13 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconClient : public AOnlineBeaconClie
 	*
 	* @return true if the request able to be sent, false if it failed to send
 	*/
-	virtual bool RequestReservation(const FOnlineSessionSearchResult& DesiredHost, const FUniqueNetIdRepl& RequestingSpectator, const FPlayerReservation& Reservation);
+	UE_API virtual bool RequestReservation(const FOnlineSessionSearchResult& DesiredHost, const FUniqueNetIdRepl& RequestingSpectator, const FPlayerReservation& Reservation);
 
 	/**
 	* Cancel an existing request to the remote host to revoke allocated space on the server.
 	* Note this request is async.
 	*/
-	virtual void CancelReservation();
+	UE_API virtual void CancelReservation();
 
 	/**
 	* Response from the host session after making a reservation request
@@ -131,7 +133,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconClient : public AOnlineBeaconClie
 	* @param ReservationResponse response from server
 	*/
 	UFUNCTION(client, reliable)
-		virtual void ClientReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
+		UE_API virtual void ClientReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
 
 	/**
 	* Response from the host session after making a cancellation request
@@ -139,7 +141,7 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconClient : public AOnlineBeaconClie
 	* @param ReservationResponse response from server
 	*/
 	UFUNCTION(client, reliable)
-		virtual void ClientCancelReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
+		UE_API virtual void ClientCancelReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
 
 	/**
 	* Response from the host session that the reservation count has changed
@@ -147,11 +149,11 @@ class ONLINESUBSYSTEMUTILS_API ASpectatorBeaconClient : public AOnlineBeaconClie
 	* @param NumRemainingReservations number of slots remaining until a full session
 	*/
 	UFUNCTION(client, reliable)
-		virtual void ClientSendReservationUpdates(int32 NumRemainingReservations);
+		UE_API virtual void ClientSendReservationUpdates(int32 NumRemainingReservations);
 
 	/** Response from the host session that the reservation is full */
 	UFUNCTION(client, reliable)
-		virtual void ClientSendReservationFull();
+		UE_API virtual void ClientSendReservationFull();
 
 	/**
 	* Delegate triggered when a response from the spectator beacon host has been received
@@ -213,20 +215,20 @@ protected:
 	FTimerHandle PendingReservationFullTimerHandle;
 
 	/** Clear out all the timer handles listed above */
-	void ClearTimers(bool bCallFailSafeIfNeeded);
+	UE_API void ClearTimers(bool bCallFailSafeIfNeeded);
 	/** Delegate triggered if the client doesn't hear from the server in time */
-	void OnCancelledFailsafe();
+	UE_API void OnCancelledFailsafe();
 	/** Delegate triggered when a cancel reservation request is complete */
-	void OnCancelledComplete();
+	UE_API void OnCancelledComplete();
 
 	/** Process a response to our RequestReservation request to the server */
-	void ProcessReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
+	UE_API void ProcessReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
 	/** Process a response to our CancelReservation request to the server */
-	void ProcessCancelReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
+	UE_API void ProcessCancelReservationResponse(ESpectatorReservationResult::Type ReservationResponse);
 	/** Process a response from the server with an update to the number of consumed reservations */
-	void ProcessReservationUpdate(int32 NumRemainingReservations);
+	UE_API void ProcessReservationUpdate(int32 NumRemainingReservations);
 	/** Process a response from the server that the reservation beacon is full */
-	void ProcessReservationFull();
+	UE_API void ProcessReservationFull();
 
 	/**
 	* Tell the server about the reservation request being made
@@ -235,7 +237,7 @@ protected:
 	* @param Reservation pending reservation request to make with server
 	*/
 	UFUNCTION(server, reliable, WithValidation)
-		virtual void ServerReservationRequest(const FString& SessionId, const FSpectatorReservation& Reservation);
+		UE_API virtual void ServerReservationRequest(const FString& SessionId, const FSpectatorReservation& Reservation);
 
 	/**
 	* Tell the server to cancel a pending or existing reservation
@@ -243,7 +245,7 @@ protected:
 	* @param Spectator id of the spectator for the reservation to cancel
 	*/
 	UFUNCTION(server, reliable, WithValidation)
-		virtual void ServerCancelReservationRequest(const FUniqueNetIdRepl& Spectator);
+		UE_API virtual void ServerCancelReservationRequest(const FUniqueNetIdRepl& Spectator);
 
 	/**
 	* Trigger the given delegate at a later time
@@ -253,5 +255,7 @@ protected:
 	*
 	* @return handle in the timer system for this entry
 	*/
-	FTimerHandle DelayResponse(FTimerDelegate& Delegate, float Delay);
+	UE_API FTimerHandle DelayResponse(FTimerDelegate& Delegate, float Delay);
 };
+
+#undef UE_API

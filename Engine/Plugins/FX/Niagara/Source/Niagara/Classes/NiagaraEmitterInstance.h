@@ -97,7 +97,7 @@ public:
 	[[nodiscard]] NIAGARA_API TObjectPtr<UObject> FindBinding(const FNiagaraVariable& InVariable) const;
 	[[nodiscard]] NIAGARA_API UNiagaraDataInterface* FindDataInterface(const FNiagaraVariable& InVariable) const;
 
-	[[nodiscard]] NIAGARA_API FNiagaraEmitterID GetEmitterID() const{ return FNiagaraEmitterID(EmitterIndex); }
+	[[nodiscard]] FNiagaraEmitterID GetEmitterID() const{ return FNiagaraEmitterID(EmitterIndex); }
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

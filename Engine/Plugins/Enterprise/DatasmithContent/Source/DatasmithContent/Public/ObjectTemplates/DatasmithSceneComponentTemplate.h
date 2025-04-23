@@ -7,8 +7,10 @@
 
 #include "DatasmithSceneComponentTemplate.generated.h"
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithSceneComponentTemplate : public UDatasmithObjectTemplate
+#define UE_API DATASMITHCONTENT_API
+
+UCLASS(MinimalAPI)
+class UDatasmithSceneComponentTemplate : public UDatasmithObjectTemplate
 {
 	GENERATED_BODY()
 
@@ -32,7 +34,9 @@ public:
 	UPROPERTY()
 	TSet<FName> Tags;
 
-	virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
-	virtual void Load( const UObject* Source ) override;
-	virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
+	UE_API virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
+	UE_API virtual void Load( const UObject* Source ) override;
+	UE_API virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
 };
+
+#undef UE_API

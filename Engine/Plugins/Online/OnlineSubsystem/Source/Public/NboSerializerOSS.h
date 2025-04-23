@@ -9,7 +9,7 @@
 /**
  * Serializes data in network byte order form into a buffer
  */
-class ONLINESUBSYSTEM_API FNboSerializeToBufferOSS : public FNboSerializeToBuffer
+class FNboSerializeToBufferOSS : public FNboSerializeToBuffer
 {
 public:
 	/** Default constructor zeros num bytes*/
@@ -133,7 +133,7 @@ public:
 /**
  * Class used to read data from a NBO data buffer
  */
-class ONLINESUBSYSTEM_API FNboSerializeFromBufferOSS : public FNboSerializeFromBuffer
+class FNboSerializeFromBufferOSS : public FNboSerializeFromBuffer
 {
 public:
 	/**

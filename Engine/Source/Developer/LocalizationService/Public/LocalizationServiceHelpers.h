@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API LOCALIZATIONSERVICE_API
+
 class FString;
 class ILocalizationServiceProvider;
 
@@ -31,15 +33,17 @@ namespace LocalizationServiceHelpers
 * Helper class that ensures FLocalizationService is properly initialized and shutdown by calling Init/Close in
 * its constructor/destructor respectively.
 */
-class LOCALIZATIONSERVICE_API FScopedLocalizationService
+class FScopedLocalizationService
 {
 public:
 	/** Constructor; Initializes localization service Provider */
-	FScopedLocalizationService();
+	UE_API FScopedLocalizationService();
 
 	/** Destructor; Closes localization service Provider */
-	~FScopedLocalizationService();
+	UE_API ~FScopedLocalizationService();
 
 	/** Get the provider we are using */
-	ILocalizationServiceProvider& GetProvider();
+	UE_API ILocalizationServiceProvider& GetProvider();
 };
+
+#undef UE_API

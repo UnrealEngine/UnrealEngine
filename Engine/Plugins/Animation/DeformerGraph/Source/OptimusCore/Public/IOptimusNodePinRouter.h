@@ -122,15 +122,15 @@ struct FOptimusRoutedConstNodePin
 };
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusNodePinRouter :
+UINTERFACE(MinimalAPI)
+class UOptimusNodePinRouter :
 	public UInterface
 {
 	GENERATED_BODY()
 };
 
 
-class OPTIMUSCORE_API IOptimusNodePinRouter
+class IOptimusNodePinRouter
 {
 	GENERATED_BODY()
 

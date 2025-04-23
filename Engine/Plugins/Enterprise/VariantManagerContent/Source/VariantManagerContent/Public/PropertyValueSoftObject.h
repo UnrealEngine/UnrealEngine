@@ -6,6 +6,8 @@
 
 #include "PropertyValueSoftObject.generated.h"
 
+#define UE_API VARIANTMANAGERCONTENT_API
+
 /**
  * Stores data from a USoftObjectProperty.
  * It will store it's recorded data as a raw UObject*, and use the usual UPropertyValue
@@ -14,23 +16,25 @@
  * We can't keep a FSoftObjectPtr ourselves, neither as a temp member nor as raw bytes, as it has
  * internal heap-allocated data members like FName and FString.
  */
-UCLASS(BlueprintType)
-class VARIANTMANAGERCONTENT_API UPropertyValueSoftObject : public UPropertyValue
+UCLASS(MinimalAPI, BlueprintType)
+class UPropertyValueSoftObject : public UPropertyValue
 {
 	GENERATED_UCLASS_BODY()
 
 public:
 	// UPropertyValue interface
-	virtual int32 GetValueSizeInBytes() const override;
-	virtual FFieldClass* GetPropertyClass() const override;
+	UE_API virtual int32 GetValueSizeInBytes() const override;
+	UE_API virtual FFieldClass* GetPropertyClass() const override;
 
-	virtual void ApplyDataToResolvedObject() override;
-	virtual TArray<uint8> GetDataFromResolvedObject() const;
+	UE_API virtual void ApplyDataToResolvedObject() override;
+	UE_API virtual TArray<uint8> GetDataFromResolvedObject() const;
 
-	virtual void ApplyViaFunctionSetter(UObject* TargetObject) override;
+	UE_API virtual void ApplyViaFunctionSetter(UObject* TargetObject) override;
 
-	virtual bool IsRecordedDataCurrent() override;
+	UE_API virtual bool IsRecordedDataCurrent() override;
 
-	virtual void SetRecordedData(const uint8* NewDataBytes, int32 NumBytes, int32 Offset = 0) override;
+	UE_API virtual void SetRecordedData(const uint8* NewDataBytes, int32 NumBytes, int32 Offset = 0) override;
 	//~ UPropertyValue interface
 };
+
+#undef UE_API

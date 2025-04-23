@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,8 +13,8 @@ class UOptimusComponentSourceBinding;
 struct FOptimusPinTraversalContext;
 
 
-UINTERFACE()
-class OPTIMUSCORE_API UOptimusComponentBindingProvider :
+UINTERFACE(MinimalAPI)
+class UOptimusComponentBindingProvider :
 	public UInterface
 {
 	GENERATED_BODY()

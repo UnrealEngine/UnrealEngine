@@ -13,7 +13,7 @@ namespace Metasound
 	class FOperatorPool;
 	class FConcurrentInstanceCounterManager;
 
-	class METASOUNDGENERATOR_API IMetasoundGeneratorModule : public IModuleInterface
+	class IMetasoundGeneratorModule : public IModuleInterface
 	{
 	public:
 		virtual TSharedPtr<FOperatorPool> GetOperatorPool() = 0;

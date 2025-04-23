@@ -13,19 +13,21 @@
 
 #include "DatasmithAdditionalData.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 /**
  * Base class for all additional data storable on datasmith assets.
  *
  * @usage:
  * Translator can push custom data on assets in order to exploit that data latter (@see UDatasmithCustomActionBase)
  */
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithAdditionalData : public UObject
+UCLASS(MinimalAPI)
+class UDatasmithAdditionalData : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	UDatasmithAdditionalData();
+	UE_API UDatasmithAdditionalData();
 
 };
 
@@ -104,3 +106,5 @@ namespace Datasmith
 		return Result.Num() ? Result[0] : nullptr;
 	}
 }
+
+#undef UE_API

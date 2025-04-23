@@ -6,6 +6,8 @@
 #include "DSP/RingModulation.h"
 #include "SourceEffectRingModulation.generated.h"
 
+#define UE_API SYNTHESIS_API
+
 class UAudioBus;
 
 UENUM(BlueprintType)
@@ -19,7 +21,7 @@ enum class ERingModulatorTypeSourceEffect : uint8
 };
 
 USTRUCT(BlueprintType)
-struct SYNTHESIS_API FSourceEffectRingModulationSettings
+struct FSourceEffectRingModulationSettings
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -48,17 +50,17 @@ struct SYNTHESIS_API FSourceEffectRingModulationSettings
 	TObjectPtr<UAudioBus> AudioBusModulator;
 };
 
-class SYNTHESIS_API FSourceEffectRingModulation : public FSoundEffectSource
+class FSourceEffectRingModulation : public FSoundEffectSource
 {
 public:
 	// Called on an audio effect at initialization on main thread before audio processing begins.
-	virtual void Init(const FSoundEffectSourceInitData& InitData) override;
+	UE_API virtual void Init(const FSoundEffectSourceInitData& InitData) override;
 	
 	// Called when an audio effect preset is changed
-	virtual void OnPresetChanged() override;
+	UE_API virtual void OnPresetChanged() override;
 
 	// Process the input block of audio. Called on audio thread.
-	virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
+	UE_API virtual void ProcessAudio(const FSoundEffectSourceInputData& InData, float* OutAudioBufferData) override;
 
 protected:
 	Audio::FRingModulation RingModulation;
@@ -66,8 +68,8 @@ protected:
 	int32 NumChannels = 0;
 };
 
-UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
-class SYNTHESIS_API USourceEffectRingModulationPreset : public USoundEffectSourcePreset
+UCLASS(MinimalAPI, ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
+class USourceEffectRingModulationPreset : public USoundEffectSourcePreset
 {
 	GENERATED_BODY()
 
@@ -77,8 +79,10 @@ public:
 	virtual FColor GetPresetColor() const override { return FColor(122.0f, 125.0f, 195.0f); }
 
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
-	void SetSettings(const FSourceEffectRingModulationSettings& InSettings);
+	UE_API void SetSettings(const FSourceEffectRingModulationSettings& InSettings);
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectRingModulationSettings Settings;
 };
+
+#undef UE_API

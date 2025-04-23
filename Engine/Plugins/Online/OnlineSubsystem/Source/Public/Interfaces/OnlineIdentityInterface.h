@@ -226,7 +226,7 @@ class IOnlineIdentity
 {
 
 protected:
-	ONLINESUBSYSTEM_API IOnlineIdentity() {};
+	IOnlineIdentity() {};
 
 public:
 
@@ -258,7 +258,7 @@ public:
 		NetworkConnectionUnavailable =	1 << 10,
 	};
 
-	ONLINESUBSYSTEM_API virtual ~IOnlineIdentity() {};
+	virtual ~IOnlineIdentity() {};
 
 	/**
 	 * Delegate called when a player logs in/out

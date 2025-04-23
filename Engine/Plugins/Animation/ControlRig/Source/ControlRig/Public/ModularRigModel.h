@@ -6,6 +6,8 @@
 #include "ControlRigOverride.h"
 #include "ModularRigModel.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UModularRigController;
 struct FModularRigModel;
 
@@ -47,7 +49,7 @@ enum class EModularRigNotification : uint8
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigModuleReference
+struct FRigModuleReference
 {
 	GENERATED_BODY()
 
@@ -128,16 +130,16 @@ public:
 		return *GetElementPrefix();
 	}
 
-	FString GetElementPrefix() const;
+	UE_API FString GetElementPrefix() const;
 
-	FRigHierarchyModulePath GetModulePath() const;
+	UE_API FRigHierarchyModulePath GetModulePath() const;
 
 	bool HasParentModule() const { return !ParentModuleName.IsNone() || !ParentPath_DEPRECATED.IsEmpty(); }
 
 	bool IsRootModule() const { return !HasParentModule(); }
 
-	const FRigModuleReference* GetParentModule() const;
-	const FRigModuleReference* GetRootModule() const;
+	UE_API const FRigModuleReference* GetParentModule() const;
+	UE_API const FRigModuleReference* GetRootModule() const;
 
 	friend bool operator==(const FRigModuleReference& A, const FRigModuleReference& B)
 	{
@@ -145,10 +147,10 @@ public:
 			A.Name == B.Name;
 	}
 
-	const FRigConnectorElement* FindPrimaryConnector(const URigHierarchy* InHierarchy) const;
-	TArray<const FRigConnectorElement*> FindConnectors(const URigHierarchy* InHierarchy) const;
+	UE_API const FRigConnectorElement* FindPrimaryConnector(const URigHierarchy* InHierarchy) const;
+	UE_API TArray<const FRigConnectorElement*> FindConnectors(const URigHierarchy* InHierarchy) const;
 
-	void PatchModelsOnLoad();
+	UE_API void PatchModelsOnLoad();
 
 private:
 	const FModularRigModel* Model = nullptr;
@@ -184,7 +186,7 @@ struct FModularRigSingleConnection
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FModularRigConnections
+struct FModularRigConnections
 {
 public:
 	
@@ -319,14 +321,14 @@ public:
 	}
 
 	/** Gets the connection map for a single module, where the connectors are identified without its namespace*/
-	FRigElementKeyRedirector::FKeyMap GetModuleConnectionMap(const FName& InModuleName) const;
+	UE_API FRigElementKeyRedirector::FKeyMap GetModuleConnectionMap(const FName& InModuleName) const;
 
-	void PatchOnLoad(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
+	UE_API void PatchOnLoad(const TMap<FRigHierarchyModulePath, FName>* InModulePathToModuleName = nullptr);
 };
 
 // A management struct containing all modules in the rig
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FModularRigModel
+struct FModularRigModel
 {
 public:
 
@@ -371,37 +373,37 @@ public:
 	UPROPERTY()
 	TMap<FRigHierarchyModulePath, FName> PreviousModulePaths;
 
-	void PatchModelsOnLoad();
+	UE_API void PatchModelsOnLoad();
 
-	UModularRigController* GetController(bool bCreateIfNeeded = true);
+	UE_API UModularRigController* GetController(bool bCreateIfNeeded = true);
 
 	UObject* GetOuter() const { return OuterClientHost.IsValid() ? OuterClientHost.Get() : nullptr; }
 
-	void SetOuterClientHost(UObject* InOuterClientHost);
+	UE_API void SetOuterClientHost(UObject* InOuterClientHost);
 
-	void UpdateCachedChildren();
+	UE_API void UpdateCachedChildren();
 
-	FRigModuleReference* FindModule(const FName& InModuleName);
-	const FRigModuleReference* FindModule(const FName& InModuleName) const;
-	const FRigModuleReference* FindModuleByPath(const FString& InModulePath) const;
+	UE_API FRigModuleReference* FindModule(const FName& InModuleName);
+	UE_API const FRigModuleReference* FindModule(const FName& InModuleName) const;
+	UE_API const FRigModuleReference* FindModuleByPath(const FString& InModulePath) const;
 
-	FRigModuleReference* GetParentModule(const FName& InModuleName);
-	const FRigModuleReference* GetParentModule(const FName& InModuleName) const;
+	UE_API FRigModuleReference* GetParentModule(const FName& InModuleName);
+	UE_API const FRigModuleReference* GetParentModule(const FName& InModuleName) const;
 
-	FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule);
-	const FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule) const;
+	UE_API FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule);
+	UE_API const FRigModuleReference* GetParentModule(const FRigModuleReference* InChildModule) const;
 
-	void ForEachModule(TFunction<bool(const FRigModuleReference*)> PerModule) const;
+	UE_API void ForEachModule(TFunction<bool(const FRigModuleReference*)> PerModule) const;
 
-	TArray<FName> SortModuleNames(const TArray<FName>& InModuleNames) const;
+	UE_API TArray<FName> SortModuleNames(const TArray<FName>& InModuleNames) const;
 
-	bool IsModuleParentedTo(const FName& InChildModuleName, const FName& InParentModuleName) const;
+	UE_API bool IsModuleParentedTo(const FName& InChildModuleName, const FName& InParentModuleName) const;
 	
-	bool IsModuleParentedTo(const FRigModuleReference* InChildModule, const FRigModuleReference* InParentModule) const;
+	UE_API bool IsModuleParentedTo(const FRigModuleReference* InChildModule, const FRigModuleReference* InParentModule) const;
 
-	TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FString& InModuleClassPath) const;
-	TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FAssetData& InModuleAsset) const;
-	TArray<const FRigModuleReference*> FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const;
+	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FString& InModuleClassPath) const;
+	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FAssetData& InModuleAsset) const;
+	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const;
 
 private:
 	TWeakObjectPtr<UObject> OuterClientHost;
@@ -414,3 +416,5 @@ private:
 	friend class UModularRigController;
 	friend struct FRigModuleReference;
 };
+
+#undef UE_API

@@ -5,23 +5,26 @@
 #include "CoreMinimal.h"
 #include "MetasoundFacade.h"
 
+#define UE_API METASOUNDSTANDARDNODES_API
+
 namespace Metasound
 {
 	/** FEnvelopeFollowerNode
 	 *
 	 *  Delays an audio buffer by a specified amount.
 	 */
-	class METASOUNDSTANDARDNODES_API FEnvelopeFollowerNode : public FNodeFacade
+	class FEnvelopeFollowerNode : public FNodeFacade
 	{
 	public:
 		/**
 		 * Constructor used by the Metasound Frontend.
 		 */
-		FEnvelopeFollowerNode(const FNodeInitData& InitData);
+		UE_API FEnvelopeFollowerNode(const FNodeInitData& InitData);
 
-		FEnvelopeFollowerNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
+		UE_API FEnvelopeFollowerNode(FNodeData InNodeData, TSharedRef<const FNodeClassMetadata> InClassMetadata);
 
-		static FNodeClassMetadata CreateNodeClassMetadata();
+		static UE_API FNodeClassMetadata CreateNodeClassMetadata();
 	};
 } // namespace Metasound
 
+#undef UE_API

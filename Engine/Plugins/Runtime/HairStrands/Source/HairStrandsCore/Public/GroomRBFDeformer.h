@@ -4,15 +4,19 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 class UGroomAsset;
 class UGroomBindingAsset;
 struct FTextureSource;
 
-struct HAIRSTRANDSCORE_API FGroomRBFDeformer
+struct FGroomRBFDeformer
 {
 	// Return a new GroomAsset with the RBF deformation from the BindingAsset baked into it
-	void GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset, const UGroomBindingAsset* BindingAsset, FTextureSource* MaskTextureSource, const float MaskScale, UGroomAsset* OutGroomAsset, const ITargetPlatform* TargetPlatform=nullptr);
+	UE_API void GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset, const UGroomBindingAsset* BindingAsset, FTextureSource* MaskTextureSource, const float MaskScale, UGroomAsset* OutGroomAsset, const ITargetPlatform* TargetPlatform=nullptr);
 
-	static uint32 GetEntryCount(uint32 InSampleCount);
-	static uint32 GetWeightCount(uint32 InSampleCount);
+	static UE_API uint32 GetEntryCount(uint32 InSampleCount);
+	static UE_API uint32 GetWeightCount(uint32 InSampleCount);
 };
+
+#undef UE_API

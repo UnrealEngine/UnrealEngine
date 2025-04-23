@@ -21,12 +21,12 @@ class UCsvActorCountMetric : public UWorldMetricInterface, public IWorldMetricsA
 	/** UWorldMetricInterface interface. */
 	[[nodiscard]] CSVMETRICS_API virtual SIZE_T GetAllocatedSize() const override;
 
-	[[nodiscard]] CSVMETRICS_API int32 NumActors() const
+	[[nodiscard]] int32 NumActors() const
 	{
 		return TotalActorCount;
 	}
 
-	[[nodiscard]] CSVMETRICS_API int32 NumActors(const FName& NativeClassName) const;
+	[[nodiscard]] int32 NumActors(const FName& NativeClassName) const;
 
 private:
 	/** Map of Actor class names to instance counts */

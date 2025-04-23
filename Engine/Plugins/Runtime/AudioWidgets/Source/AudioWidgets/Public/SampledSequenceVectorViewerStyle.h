@@ -12,7 +12,7 @@
  * Represents the appearance of a trigger threshold line
  */
 USTRUCT(BlueprintType)
-struct AUDIOWIDGETS_API FSampledSequenceVectorViewerStyle : public FSlateWidgetStyle
+struct FSampledSequenceVectorViewerStyle : public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
 

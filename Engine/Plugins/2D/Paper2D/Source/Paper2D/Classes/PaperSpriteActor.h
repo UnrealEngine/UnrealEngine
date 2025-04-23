@@ -5,6 +5,8 @@
 #include "GameFramework/Actor.h"
 #include "PaperSpriteActor.generated.h"
 
+#define UE_API PAPER2D_API
+
 class UPaperSpriteComponent;
 
 /**
@@ -13,8 +15,8 @@ class UPaperSpriteComponent;
  * This actor is created when you drag a sprite asset from the content browser into the level, and
  * it is just a thin wrapper around a UPaperSpriteComponent that actually references the asset.
  */
-UCLASS(ComponentWrapperClass, meta = (ChildCanTick))
-class PAPER2D_API APaperSpriteActor : public AActor
+UCLASS(MinimalAPI, ComponentWrapperClass, meta = (ChildCanTick))
+class APaperSpriteActor : public AActor
 {
 	GENERATED_UCLASS_BODY()
 
@@ -25,10 +27,12 @@ public:
 
 	// AActor interface
 #if WITH_EDITOR
-	virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
+	UE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
 #endif
 	// End of AActor interface
 
 	/** Returns RenderComponent subobject **/
 	FORCEINLINE class UPaperSpriteComponent* GetRenderComponent() const { return RenderComponent; }
 };
+
+#undef UE_API

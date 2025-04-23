@@ -4,7 +4,9 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonTextureTransform : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonTextureTransform : IGLTFJsonObject
 {
 	FGLTFJsonVector2 Offset;
 	FGLTFJsonVector2 Scale;
@@ -17,11 +19,13 @@ struct GLTFEXPORTER_API FGLTFJsonTextureTransform : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
-	bool IsNearlyEqual(const FGLTFJsonTextureTransform& Other, float Tolerance = KINDA_SMALL_NUMBER) const;
-	bool IsExactlyEqual(const FGLTFJsonTextureTransform& Other) const;
+	UE_API bool IsNearlyEqual(const FGLTFJsonTextureTransform& Other, float Tolerance = KINDA_SMALL_NUMBER) const;
+	UE_API bool IsExactlyEqual(const FGLTFJsonTextureTransform& Other) const;
 
-	bool IsNearlyDefault(float Tolerance = KINDA_SMALL_NUMBER) const;
-	bool IsExactlyDefault() const;
+	UE_API bool IsNearlyDefault(float Tolerance = KINDA_SMALL_NUMBER) const;
+	UE_API bool IsExactlyDefault() const;
 };
+
+#undef UE_API

@@ -7,14 +7,16 @@
 #include "RigHierarchyCache.h"
 #include "RigHierarchyPose.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigPoseElement
+struct FRigPoseElement
 {
 public:
 
 	GENERATED_BODY()
 
-	FRigPoseElement();
+	UE_API FRigPoseElement();
 
 	UPROPERTY()
 	FCachedRigElement Index;
@@ -36,7 +38,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct CONTROLRIG_API FRigPose
+struct FRigPose
 {
 public:
 
@@ -106,3 +108,5 @@ private:
 	mutable int32 CachedPoseHash;
 	mutable TMap<FRigElementKey, int32> KeyToIndex;
 };
+
+#undef UE_API

@@ -14,11 +14,13 @@
 #include "RigVMStringUtils.h"
 #include "RigVMGraphFunctionDefinition.generated.h"
 
+#define UE_API RIGVM_API
+
 class IRigVMGraphFunctionHost;
 struct FRigVMGraphFunctionData;
 
 USTRUCT()
-struct RIGVM_API FRigVMFunctionCompilationPropertyDescription
+struct FRigVMFunctionCompilationPropertyDescription
 {
 	GENERATED_BODY()
 
@@ -48,7 +50,7 @@ struct RIGVM_API FRigVMFunctionCompilationPropertyDescription
 		return Hash;
 	}
 
-	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationPropertyDescription& Data)
+	friend FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationPropertyDescription& Data)
 	{
 		Ar << Data.Name;
 		Ar << Data.CPPType;
@@ -57,8 +59,8 @@ struct RIGVM_API FRigVMFunctionCompilationPropertyDescription
 		return Ar;
 	}
 
-	FRigVMPropertyDescription ToPropertyDescription() const;
-	static TArray<FRigVMPropertyDescription> ToPropertyDescription(const TArray<FRigVMFunctionCompilationPropertyDescription>& InDescriptions);
+	UE_API FRigVMPropertyDescription ToPropertyDescription() const;
+	static UE_API TArray<FRigVMPropertyDescription> ToPropertyDescription(const TArray<FRigVMFunctionCompilationPropertyDescription>& InDescriptions);
 };
 
 USTRUCT()
@@ -83,7 +85,7 @@ struct FRigVMFunctionCompilationPropertyPath
 		return Hash;
 	}
 
-	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationPropertyPath& Data)
+	friend FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationPropertyPath& Data)
 	{
 		Ar << Data.PropertyIndex;
 		Ar << Data.HeadCPPType;
@@ -93,7 +95,7 @@ struct FRigVMFunctionCompilationPropertyPath
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMFunctionCompilationData
+struct FRigVMFunctionCompilationData
 {
 	GENERATED_BODY()
 
@@ -219,7 +221,7 @@ struct RIGVM_API FRigVMFunctionCompilationData
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMGraphFunctionArgument
+struct FRigVMGraphFunctionArgument
 {
 	GENERATED_BODY()
 	
@@ -260,13 +262,13 @@ struct RIGVM_API FRigVMGraphFunctionArgument
 	UPROPERTY()
 	TMap<FString, FText> PathToTooltip;
 
-	FRigVMExternalVariable GetExternalVariable() const;
+	UE_API FRigVMExternalVariable GetExternalVariable() const;
 
 	// validates and potentially loads the CPP Type Object
-	bool IsCPPTypeObjectValid() const;
+	UE_API bool IsCPPTypeObjectValid() const;
 
 	// returns true if this argument is an execute context
-	bool IsExecuteContext() const;
+	UE_API bool IsExecuteContext() const;
 
 	friend uint32 GetTypeHash(const FRigVMGraphFunctionArgument& Argument)
 	{
@@ -290,7 +292,7 @@ struct RIGVM_API FRigVMGraphFunctionArgument
 		return true;
 	}
 
-	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionArgument& Data)
+	friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionArgument& Data)
 	{
 		Ar << Data.Name;
 		Ar << Data.DisplayName;
@@ -306,7 +308,7 @@ struct RIGVM_API FRigVMGraphFunctionArgument
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMGraphFunctionIdentifier
+struct FRigVMGraphFunctionIdentifier
 {
 	GENERATED_BODY()
 
@@ -388,20 +390,20 @@ public:
 
 	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionIdentifier& Data);
 
-	bool IsVariant() const;
-	TArray<FRigVMVariantRef> GetVariants(bool bIncludeSelf = false) const;
-	TArray<FRigVMGraphFunctionIdentifier> GetVariantIdentifiers(bool bIncludeSelf = false) const;
-	bool IsVariantOf(const FRigVMGraphFunctionIdentifier& InOther) const;
+	UE_API bool IsVariant() const;
+	UE_API TArray<FRigVMVariantRef> GetVariants(bool bIncludeSelf = false) const;
+	UE_API TArray<FRigVMGraphFunctionIdentifier> GetVariantIdentifiers(bool bIncludeSelf = false) const;
+	UE_API bool IsVariantOf(const FRigVMGraphFunctionIdentifier& InOther) const;
 
 protected:
 	
-	static TFunction<TArray<FRigVMVariantRef>(const FGuid& InGuid)> GetVariantRefsByGuidFunc;
+	static UE_API TFunction<TArray<FRigVMVariantRef>(const FGuid& InGuid)> GetVariantRefsByGuidFunc;
 
 	friend class URigVMBuildData;
 };
 
 USTRUCT(BlueprintType)
-struct RIGVM_API FRigVMGraphFunctionHeader
+struct FRigVMGraphFunctionHeader
 {
 	GENERATED_BODY()
 
@@ -449,7 +451,7 @@ struct RIGVM_API FRigVMGraphFunctionHeader
 	UPROPERTY()
 	FRigVMNodeLayout Layout;
 
-	bool IsMutable() const;
+	UE_API bool IsMutable() const;
 
 	bool IsValid() const { return LibraryPointer.IsValid(); }
 
@@ -468,9 +470,9 @@ struct RIGVM_API FRigVMGraphFunctionHeader
 		return LibraryPointer == Other.LibraryPointer;
 	}
 
-	IRigVMGraphFunctionHost* GetFunctionHost(bool bLoadIfNecessary = true) const;
+	UE_API IRigVMGraphFunctionHost* GetFunctionHost(bool bLoadIfNecessary = true) const;
 
-	FRigVMGraphFunctionData* GetFunctionData(bool bLoadIfNecessary = true) const;
+	UE_API FRigVMGraphFunctionData* GetFunctionData(bool bLoadIfNecessary = true) const;
 
 	FText GetTooltip() const
 	{
@@ -483,17 +485,17 @@ struct RIGVM_API FRigVMGraphFunctionHeader
 
 	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionHeader& Data);
 
-	static FRigVMGraphFunctionHeader FindGraphFunctionHeader(const FSoftObjectPath& InFunctionObjectPath, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);
+	static UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeader(const FSoftObjectPath& InFunctionObjectPath, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);
 
-	static FRigVMGraphFunctionHeader FindGraphFunctionHeader(const FSoftObjectPath& InHostObjectPath, const FName& InFunctionName, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);
+	static UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeader(const FSoftObjectPath& InHostObjectPath, const FName& InFunctionName, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);
 
-	static FRigVMGraphFunctionHeader FindGraphFunctionHeader(const FRigVMGraphFunctionIdentifier& InIdentifier, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);
+	static UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeader(const FRigVMGraphFunctionIdentifier& InIdentifier, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);
 
 protected:
 
-	static FName GetFunctionNameFromObjectPath(const FString& InObjectPath, const FName& InOptionalFunctionName = NAME_None);
+	static UE_API FName GetFunctionNameFromObjectPath(const FString& InObjectPath, const FName& InOptionalFunctionName = NAME_None);
 	
-	static TFunction<FRigVMGraphFunctionHeader(const FSoftObjectPath&, const FName&, bool*)> FindFunctionHeaderFromPathFunc;
+	static UE_API TFunction<FRigVMGraphFunctionHeader(const FSoftObjectPath&, const FName&, bool*)> FindFunctionHeaderFromPathFunc;
 
 	friend class URigVMBuildData;
 	friend struct FRigVMGraphFunctionData;
@@ -550,3 +552,5 @@ struct FRigVMGraphFunctionData
 
 	friend class URigVMBuildData;
 };
+
+#undef UE_API

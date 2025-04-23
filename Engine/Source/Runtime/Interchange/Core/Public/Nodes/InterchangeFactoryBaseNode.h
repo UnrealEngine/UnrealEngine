@@ -393,7 +393,7 @@ public:
 	 *
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
-	INTERCHANGECORE_API virtual bool IsRuntimeImportAllowed() const
+	virtual bool IsRuntimeImportAllowed() const
 	{
 		return true;
 	}

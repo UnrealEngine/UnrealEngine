@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#define UE_API CONTROLRIG_API
+
 struct FChannelMapInfo;
 class UControlRig;
 class UMovieSceneControlRigParameterSection;
@@ -15,26 +17,27 @@ class UMovieSceneSection;
 class UMovieSceneControlRigParameterTrack;
 class UMovieSceneSequence;
 
-struct CONTROLRIG_API FControlRigSequencerHelpers
+struct FControlRigSequencerHelpers
 {
-	static TPair<const FChannelMapInfo*, int32> GetInfoAndNumFloatChannels(
+	static UE_API TPair<const FChannelMapInfo*, int32> GetInfoAndNumFloatChannels(
 		const UControlRig* InControlRig,
 		const FName& InControlName,
 		const UMovieSceneControlRigParameterSection* InSection);
 
-	static TArrayView<FMovieSceneFloatChannel*> GetFloatChannels(const UControlRig* InControlRig,
+	static UE_API TArrayView<FMovieSceneFloatChannel*> GetFloatChannels(const UControlRig* InControlRig,
 		const FName& InControlName, const UMovieSceneSection* InSection);
 
-	static TArrayView<FMovieSceneBoolChannel*> GetBoolChannels(const UControlRig* InControlRig,
+	static UE_API TArrayView<FMovieSceneBoolChannel*> GetBoolChannels(const UControlRig* InControlRig,
 		const FName& InControlName, const UMovieSceneSection* InSection);
 
-	static TArrayView<FMovieSceneByteChannel*> GetByteChannels(const UControlRig* InControlRig,
+	static UE_API TArrayView<FMovieSceneByteChannel*> GetByteChannels(const UControlRig* InControlRig,
 		const FName& InControlName, const UMovieSceneSection* InSection);
 
-	static TArrayView<FMovieSceneIntegerChannel*> GetIntegerChannels(const UControlRig* InControlRig,
+	static UE_API TArrayView<FMovieSceneIntegerChannel*> GetIntegerChannels(const UControlRig* InControlRig,
 		const FName& InControlName, const UMovieSceneSection* InSection);
 
-	static UMovieSceneControlRigParameterTrack*  FindControlRigTrack(UMovieSceneSequence* InSequencer, const UControlRig* InControlRig);
+	static UE_API UMovieSceneControlRigParameterTrack*  FindControlRigTrack(UMovieSceneSequence* InSequencer, const UControlRig* InControlRig);
 
 };
 
+#undef UE_API

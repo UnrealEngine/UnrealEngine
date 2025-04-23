@@ -4,13 +4,15 @@
 
 #include "Json/GLTFJsonCore.h"
 
-struct GLTFEXPORTER_API FGLTFJsonTransform
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonTransform
 {
 	FGLTFJsonVector3    Translation;
 	FGLTFJsonQuaternion Rotation;
 	FGLTFJsonVector3    Scale;
 
-	static const FGLTFJsonTransform Identity;
+	static UE_API const FGLTFJsonTransform Identity;
 
 	FGLTFJsonTransform()
 		: Translation(FGLTFJsonVector3::Zero)
@@ -33,7 +35,7 @@ struct GLTFEXPORTER_API FGLTFJsonTransform
 			|| Scale != Other.Scale;
 	}
 
-	void WriteValue(IGLTFJsonWriter& Writer) const;
+	UE_API void WriteValue(IGLTFJsonWriter& Writer) const;
 
 	bool IsNearlyEqual(const FGLTFJsonTransform& Other, float Tolerance = KINDA_SMALL_NUMBER) const
 	{
@@ -42,3 +44,5 @@ struct GLTFEXPORTER_API FGLTFJsonTransform
 			&& Scale.IsNearlyEqual(Other.Scale, Tolerance);
 	}
 };
+
+#undef UE_API

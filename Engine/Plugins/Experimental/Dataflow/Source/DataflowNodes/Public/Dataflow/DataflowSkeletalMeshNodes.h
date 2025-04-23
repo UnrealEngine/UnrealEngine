@@ -11,25 +11,27 @@
 
 #include "DataflowSkeletalMeshNodes.generated.h"
 
+#define UE_API DATAFLOWNODES_API
+
 DEFINE_LOG_CATEGORY_STATIC(LogDataflowSkeletalMeshNodes, Log, All);
 
 class USkeletalMesh;
 
 /** Debug draw skeleton object to debug skeletal meshes */
-struct DATAFLOWNODES_API FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
+struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 {
 	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton) :
 		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton)
 	{}
 	
 	/** Populate dataflow elements */
-	virtual void PopulateDataflowElements() override;
+	UE_API virtual void PopulateDataflowElements() override;
 
 	/** Debug draw dataflow element */
-	virtual void DrawDataflowElements(FPrimitiveDrawInterface* PDI) const override;
+	UE_API virtual void DrawDataflowElements(FPrimitiveDrawInterface* PDI) const override;
 
 	/** Compute the dataflow elements bounding box */
-	virtual FBox ComputeBoundingBox() const override;
+	UE_API virtual FBox ComputeBoundingBox() const override;
 
 private :
 	/** Skeletal mesh to use to populate/draw scene elements */
@@ -37,7 +39,7 @@ private :
 };
 
 USTRUCT()
-struct DATAFLOWNODES_API FGetSkeletalMeshDataflowNode: public FDataflowNode
+struct FGetSkeletalMeshDataflowNode: public FDataflowNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGetSkeletalMeshDataflowNode, "SkeletalMesh", "General", "Skeletal Mesh")
@@ -56,23 +58,23 @@ public:
 		RegisterOutputConnection(&SkeletalMesh);
 	}
 
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 private:
-	virtual bool SupportsAssetProperty(UObject* Asset) const override;
-	virtual void SetAssetProperty(UObject* Asset) override;
+	UE_API virtual bool SupportsAssetProperty(UObject* Asset) const override;
+	UE_API virtual void SetAssetProperty(UObject* Asset) override;
 	
 #if WITH_EDITOR
 	virtual bool CanDebugDraw() const override { return true; }
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context,
+	UE_API virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	UE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const override;
 #endif
 };
 
 USTRUCT()
-struct DATAFLOWNODES_API FGetSkeletonDataflowNode : public FDataflowNode
+struct FGetSkeletonDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGetSkeletonDataflowNode, "Skeleton", "General", "Skeletal Mesh")
@@ -91,16 +93,16 @@ public:
 		RegisterOutputConnection(&Skeleton);
 	}
 
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 private:
-	virtual bool SupportsAssetProperty(UObject* Asset) const override;
-	virtual void SetAssetProperty(UObject* Asset) override;
+	UE_API virtual bool SupportsAssetProperty(UObject* Asset) const override;
+	UE_API virtual void SetAssetProperty(UObject* Asset) override;
 
 #if WITH_EDITOR
 	virtual bool CanDebugDraw() const override { return true; }
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context,
+	UE_API virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	UE_API virtual void DebugDraw(UE::Dataflow::FContext& Context,
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const override;
 #endif
@@ -108,7 +110,7 @@ private:
 
 
 USTRUCT()
-struct DATAFLOWNODES_API FSkeletalMeshBoneDataflowNode : public FDataflowNode
+struct FSkeletalMeshBoneDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FSkeletalMeshBoneDataflowNode, "SkeletalMeshBone", "General", "Skeletal Mesh")
@@ -134,12 +136,12 @@ public:
 	}
 
 
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 
 USTRUCT()
-struct DATAFLOWNODES_API FSkeletalMeshReferenceTransformDataflowNode : public FDataflowNode
+struct FSkeletalMeshReferenceTransformDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FSkeletalMeshReferenceTransformDataflowNode, "SkeletalMeshReferenceTransform", "General", "Skeletal Mesh")
@@ -164,7 +166,7 @@ public:
 	}
 
 
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 namespace UE::Dataflow
@@ -172,3 +174,4 @@ namespace UE::Dataflow
 	void RegisterSkeletalMeshNodes();
 }
 
+#undef UE_API

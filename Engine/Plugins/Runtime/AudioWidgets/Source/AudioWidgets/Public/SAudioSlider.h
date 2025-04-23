@@ -9,6 +9,8 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class SAudioTextBox;
 class SImage;
 class SSlider;
@@ -19,7 +21,7 @@ class UCurveFloat;
  * Slate audio sliders that wrap SSlider and provides additional audio specific functionality.
  * This is a nativized version of the previous Audio Fader widget. 
  */
-class AUDIOWIDGETS_API SAudioSliderBase
+class SAudioSliderBase
 	: public SAudioInputWidget
 {
 public:
@@ -73,7 +75,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	SAudioSliderBase();
+	UE_API SAudioSliderBase();
 	virtual ~SAudioSliderBase() {};
 
 	// Holds a delegate that is executed when the slider's value changed.
@@ -87,33 +89,33 @@ public:
 	 *
 	 * @param InDeclaration A declaration from which to construct the widget.
 	 */
-	virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
-	virtual const float GetOutputValue(const float InSliderValue);
-	virtual const float GetSliderValue(const float OutputValue);
-	virtual const float GetOutputValueForText(const float InSliderValue);
-	virtual const float GetSliderValueForText(const float OutputValue);
+	UE_API virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
+	UE_API virtual const float GetOutputValue(const float InSliderValue);
+	UE_API virtual const float GetSliderValue(const float OutputValue);
+	UE_API virtual const float GetOutputValueForText(const float InSliderValue);
+	UE_API virtual const float GetSliderValueForText(const float OutputValue);
 	
 	/**
 	 * Set the slider's linear (0-1 normalized) value. 
 	 */
-	void SetSliderValue(float InSliderValue);
-	FVector2D ComputeDesiredSize(float) const;
-	void SetDesiredSizeOverride(const FVector2D DesiredSize);
+	UE_API void SetSliderValue(float InSliderValue);
+	UE_API FVector2D ComputeDesiredSize(float) const;
+	UE_API void SetDesiredSizeOverride(const FVector2D DesiredSize);
 
-	void SetOrientation(EOrientation InOrientation);
-	void SetSliderBackgroundColor(FSlateColor InSliderBackgroundColor);
-	void SetSliderBarColor(FSlateColor InSliderBarColor);
-	void SetSliderThumbColor(FSlateColor InSliderThumbColor);
-	void SetWidgetBackgroundColor(FSlateColor InWidgetBackgroundColor);
-	virtual void SetOutputRange(const FVector2D Range);
+	UE_API void SetOrientation(EOrientation InOrientation);
+	UE_API void SetSliderBackgroundColor(FSlateColor InSliderBackgroundColor);
+	UE_API void SetSliderBarColor(FSlateColor InSliderBarColor);
+	UE_API void SetSliderThumbColor(FSlateColor InSliderThumbColor);
+	UE_API void SetWidgetBackgroundColor(FSlateColor InWidgetBackgroundColor);
+	UE_API virtual void SetOutputRange(const FVector2D Range);
 
 	// Text label functions 
-	void SetLabelBackgroundColor(FSlateColor InColor);
-	void SetUnitsText(const FText Units);
-	void SetUnitsTextReadOnly(const bool bIsReadOnly);
-	void SetValueTextReadOnly(const bool bIsReadOnly);
-	void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
-	void SetShowUnitsText(const bool bShowUnitsText);
+	UE_API void SetLabelBackgroundColor(FSlateColor InColor);
+	UE_API void SetUnitsText(const FText Units);
+	UE_API void SetUnitsTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetValueTextReadOnly(const bool bIsReadOnly);
+	UE_API void SetShowLabelOnlyOnHover(const bool bShowLabelOnlyOnHover);
+	UE_API void SetShowUnitsText(const bool bShowUnitsText);
 
 protected:
 	const FAudioSliderStyle* Style;
@@ -140,32 +142,32 @@ protected:
 
 	// Range for output, currently only used for frequency sliders and sliders without curves
 	FVector2D OutputRange = FVector2D(0.0f, 1.0f);
-	static const FVector2D NormalizedLinearSliderRange;
+	static UE_API const FVector2D NormalizedLinearSliderRange;
 private:
 	FSlateBrush SliderBackgroundBrush;
 	FVector2D SliderBackgroundSize;
 	/** Switches between the vertical and horizontal views */
 	TSharedPtr<SWidgetSwitcher> LayoutWidgetSwitcher;
 
-	TSharedRef<SWidgetSwitcher> CreateWidgetLayout();
+	UE_API TSharedRef<SWidgetSwitcher> CreateWidgetLayout();
 };
 
 /* 
 *	An Audio Slider widget with customizable curves. 
 */
-class AUDIOWIDGETS_API SAudioSlider
+class SAudioSlider
 	: public SAudioSliderBase
 {
 public:
-	SAudioSlider();
+	UE_API SAudioSlider();
 	virtual ~SAudioSlider() {};
-	virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
-	void SetLinToOutputCurve(const TWeakObjectPtr<const UCurveFloat> LinToOutputCurve);
-	void SetOutputToLinCurve(const TWeakObjectPtr<const UCurveFloat> OutputToLinCurve);
-	const TWeakObjectPtr<const UCurveFloat> GetOutputToLinCurve();
-	const TWeakObjectPtr<const UCurveFloat> GetLinToOutputCurve();
-	const float GetOutputValue(const float InSliderValue);
-	const float GetSliderValue(const float OutputValue);
+	UE_API virtual void Construct(const SAudioSliderBase::FArguments& InDeclaration);
+	UE_API void SetLinToOutputCurve(const TWeakObjectPtr<const UCurveFloat> LinToOutputCurve);
+	UE_API void SetOutputToLinCurve(const TWeakObjectPtr<const UCurveFloat> OutputToLinCurve);
+	UE_API const TWeakObjectPtr<const UCurveFloat> GetOutputToLinCurve();
+	UE_API const TWeakObjectPtr<const UCurveFloat> GetLinToOutputCurve();
+	UE_API const float GetOutputValue(const float InSliderValue);
+	UE_API const float GetSliderValue(const float OutputValue);
 
 protected:
 	// Curves for mapping linear (0.0 - 1.0) to output (ex. dB for volume)  
@@ -176,19 +178,19 @@ protected:
 /*
 * An Audio Slider widget intended to be used for volume output, with output decibel range but no customizable curves.
 */
-class AUDIOWIDGETS_API SAudioVolumeSlider
+class SAudioVolumeSlider
 	: public SAudioSliderBase
 {
 public:
-	SAudioVolumeSlider();
-	void Construct(const SAudioSlider::FArguments& InDeclaration);
+	UE_API SAudioVolumeSlider();
+	UE_API void Construct(const SAudioSlider::FArguments& InDeclaration);
 
-	const float GetOutputValue(const float InSliderValue);
-	const float GetSliderValue(const float OutputValue);
-	const float GetOutputValueForText(const float InSliderValue) override;
-	const float GetSliderValueForText(const float OutputValue) override;
-	void SetUseLinearOutput(bool InUseLinearOutput);
-	void SetOutputRange(const FVector2D Range) override;
+	UE_API const float GetOutputValue(const float InSliderValue);
+	UE_API const float GetSliderValue(const float OutputValue);
+	UE_API const float GetOutputValueForText(const float InSliderValue) override;
+	UE_API const float GetSliderValueForText(const float OutputValue) override;
+	UE_API void SetUseLinearOutput(bool InUseLinearOutput);
+	UE_API void SetOutputRange(const FVector2D Range) override;
 
 private:
 	// Min/max possible values for output range, derived to avoid Audio::ConvertToLinear/dB functions returning NaN
@@ -205,12 +207,14 @@ private:
 /*
 * An Audio Slider widget intended to be used for frequency output, with output frequency range but no customizable curves. 
 */
-class AUDIOWIDGETS_API SAudioFrequencySlider
+class SAudioFrequencySlider
 	: public SAudioSliderBase
 {
 public:
-	SAudioFrequencySlider();
-	void Construct(const SAudioSlider::FArguments& InDeclaration);
-	const float GetOutputValue(const float InSliderValue);
-	const float GetSliderValue(const float OutputValue);
+	UE_API SAudioFrequencySlider();
+	UE_API void Construct(const SAudioSlider::FArguments& InDeclaration);
+	UE_API const float GetOutputValue(const float InSliderValue);
+	UE_API const float GetSliderValue(const float OutputValue);
 };
+
+#undef UE_API

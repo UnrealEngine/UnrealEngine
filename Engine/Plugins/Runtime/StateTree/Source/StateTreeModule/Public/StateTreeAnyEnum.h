@@ -8,7 +8,7 @@
  * Enum that can be any type in the UI. Helper class to deal with any enum in property binding.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeAnyEnum
+struct FStateTreeAnyEnum
 {
 	GENERATED_BODY()
 

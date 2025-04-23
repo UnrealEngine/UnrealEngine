@@ -115,7 +115,7 @@ public:
 	NIAGARA_API void RemoveRenderer(UNiagaraRendererProperties* Renderer, FGuid EmitterVersion);
 	NIAGARA_API void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, FGuid EmitterVersion);
 
-	NIAGARA_API FSimpleMulticastDelegate& OnRenderersChanged() { return OnRenderersChangedDelegate; }
+	FSimpleMulticastDelegate& OnRenderersChanged() { return OnRenderersChangedDelegate; }
 
 	NIAGARA_API FNiagaraStatelessSpawnInfo& AddSpawnInfo();
 
@@ -125,18 +125,18 @@ public:
 
 	NIAGARA_API FNiagaraStatelessSpawnInfo* FindSpawnInfoBySourceId(const FGuid& InSourceId);
 
-	NIAGARA_API int32 GetNumSpawnInfos() const { return SpawnInfos.Num(); }
+	int32 GetNumSpawnInfos() const { return SpawnInfos.Num(); }
 
 	NIAGARA_API FNiagaraStatelessSpawnInfo* GetSpawnInfoByIndex(int32 Index);
 
-	NIAGARA_API const TArray<TObjectPtr<UNiagaraStatelessModule>>& GetModules() const { return Modules; }
+	const TArray<TObjectPtr<UNiagaraStatelessModule>>& GetModules() const { return Modules; }
 
 	template<typename TType>
 	const TType* GetModule() const { return (TType*)GetModule(TType::StaticClass()); }
 	NIAGARA_API UNiagaraStatelessModule* GetModule(UClass* Class) const;
 
-	NIAGARA_API FNiagaraPlatformSet& GetPlatformSet() { return Platforms; }
-	NIAGARA_API FNiagaraEmitterScalabilityOverrides& GetScalabilityOverrides() { return ScalabilityOverrides; }
+	FNiagaraPlatformSet& GetPlatformSet() { return Platforms; }
+	FNiagaraEmitterScalabilityOverrides& GetScalabilityOverrides() { return ScalabilityOverrides; }
 
 	UNiagaraStatelessEmitter* CreateAsDuplicate(FName InDuplicateName, UNiagaraSystem& InDuplicateOwnerSystem) const;
 

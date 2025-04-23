@@ -4,7 +4,7 @@
 
 #include "VoiceInterfaceImpl.h"
 
-class ONLINESUBSYSTEMNULL_API FOnlineVoiceImplNull : public FOnlineVoiceImpl {
+class FOnlineVoiceImplNull : public FOnlineVoiceImpl {
 PACKAGE_SCOPE:
 	FOnlineVoiceImplNull() : FOnlineVoiceImpl()
 	{};

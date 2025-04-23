@@ -5,6 +5,8 @@
 
 #include "GeometryCacheCodecV1.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 class UGeometryCacheTrackStreamable;
 class ICodecDecoder;
 class ICodecEncoder;
@@ -17,22 +19,22 @@ struct FGeometryCacheCodecRenderStateV1 : FGeometryCacheCodecRenderStateBase
 	virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;
 };
 
-UCLASS(hidecategories = Object)
-class GEOMETRYCACHE_API UGeometryCacheCodecV1 : public UGeometryCacheCodecBase
+UCLASS(MinimalAPI, hidecategories = Object)
+class UGeometryCacheCodecV1 : public UGeometryCacheCodecBase
 {
 	GENERATED_UCLASS_BODY()
 
-	virtual ~UGeometryCacheCodecV1();
+	UE_API virtual ~UGeometryCacheCodecV1();
 
-	virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;
-	virtual bool DecodeBuffer(const uint8* Buffer, uint32 BufferSize, FGeometryCacheMeshData& OutMeshData) override;
-	virtual FGeometryCacheCodecRenderStateBase *CreateRenderState() override;
+	UE_API virtual bool DecodeSingleFrame(FGeometryCacheCodecDecodeArguments &Args) override;
+	UE_API virtual bool DecodeBuffer(const uint8* Buffer, uint32 BufferSize, FGeometryCacheMeshData& OutMeshData) override;
+	UE_API virtual FGeometryCacheCodecRenderStateBase *CreateRenderState() override;
 
 #if WITH_EDITORONLY_DATA
-	virtual void InitializeEncoder(float InVertexQuantizationPrecision, int32 InUVQuantizationBitRange);
-	virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo) override;
-	virtual void EndCoding() override;
-	virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args) override;	
+	UE_API virtual void InitializeEncoder(float InVertexQuantizationPrecision, int32 InUVQuantizationBitRange);
+	UE_API virtual void BeginCoding(TArray<FStreamedGeometryCacheChunk> &AppendChunksTo) override;
+	UE_API virtual void EndCoding() override;
+	UE_API virtual void CodeFrame(const FGeometryCacheCodecEncodeArguments& Args) override;	
 #endif
 
 private:
@@ -50,3 +52,5 @@ private:
 	int32 NextContextId;
 #endif
 };
+
+#undef UE_API

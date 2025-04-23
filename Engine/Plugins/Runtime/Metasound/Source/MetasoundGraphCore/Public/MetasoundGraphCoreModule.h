@@ -7,7 +7,7 @@
 
 namespace Metasound 
 {
-	class METASOUNDGRAPHCORE_API IMetasoundGraphCoreModule : public IModuleInterface
+	class IMetasoundGraphCoreModule : public IModuleInterface
 	{
 	};
 }

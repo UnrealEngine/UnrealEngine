@@ -7,24 +7,26 @@
 #include "Templates/SubclassOf.h"
 #include "StateTreeConsiderationBlueprintBase.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 
 /*
  * Base class for Blueprint based Considerations.
  */
-UCLASS(Abstract, Blueprintable)
-class STATETREEMODULE_API UStateTreeConsiderationBlueprintBase : public UStateTreeNodeBlueprintBase
+UCLASS(MinimalAPI, Abstract, Blueprintable)
+class UStateTreeConsiderationBlueprintBase : public UStateTreeNodeBlueprintBase
 {
 	GENERATED_BODY()
 
 public:
-	UStateTreeConsiderationBlueprintBase(const FObjectInitializer& ObjectInitializer);
+	UE_API UStateTreeConsiderationBlueprintBase(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION(BlueprintImplementableEvent, meta = (DisplayName = "GetScore"))
-	float ReceiveGetScore() const;
+	UE_API float ReceiveGetScore() const;
 
 protected:
-	virtual float GetScore(FStateTreeExecutionContext& Context) const;
+	UE_API virtual float GetScore(FStateTreeExecutionContext& Context) const;
 
 	friend struct FStateTreeBlueprintConsiderationWrapper;
 
@@ -35,25 +37,27 @@ protected:
  * Wrapper for Blueprint based Considerations.
  */
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeBlueprintConsiderationWrapper : public FStateTreeConsiderationBase
+struct FStateTreeBlueprintConsiderationWrapper : public FStateTreeConsiderationBase
 {
 	GENERATED_BODY()
 
 	//~ Begin FStateTreeNodeBase Interface
 	virtual const UStruct* GetInstanceDataType() const override { return ConsiderationClass; };
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
-	virtual FName GetIconName() const override;
-	virtual FColor GetIconColor() const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FName GetIconName() const override;
+	UE_API virtual FColor GetIconColor() const override;
 #endif //WITH_EDITOR
 	//~ End FStateTreeNodeBase Interface
 
 protected:
 	//~ Begin FStateTreeConsiderationBase Interface
-	virtual float GetScore(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual float GetScore(FStateTreeExecutionContext& Context) const override;
 	//~ End FStateTreeConsiderationBase Interface
 
 public:
 	UPROPERTY()
 	TSubclassOf<UStateTreeConsiderationBlueprintBase> ConsiderationClass = nullptr;
 };
+
+#undef UE_API

@@ -7,6 +7,8 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "TemplateSequenceSection.generated.h"
 
+#define UE_API TEMPLATESEQUENCE_API
+
 enum class EMovieSceneChannelProxyType : uint8;
 
 /**
@@ -47,32 +49,34 @@ struct FTemplateSectionPropertyScale
 /**
  * Defines the section for a template sequence track.
  */
-UCLASS()
-class TEMPLATESEQUENCE_API UTemplateSequenceSection 
+UCLASS(MinimalAPI)
+class UTemplateSequenceSection 
 	: public UMovieSceneSubSection
 {
 public:
 
 	GENERATED_BODY()
 
-	UTemplateSequenceSection(const FObjectInitializer& ObjInitializer);
+	UE_API UTemplateSequenceSection(const FObjectInitializer& ObjInitializer);
 
-	void AddPropertyScale(const FTemplateSectionPropertyScale& InPropertyScale);
-	void RemovePropertyScale(int32 InIndex);
+	UE_API void AddPropertyScale(const FTemplateSectionPropertyScale& InPropertyScale);
+	UE_API void RemovePropertyScale(int32 InIndex);
 
 	// UMovieSceneSection interface
-	virtual bool ShowCurveForChannel(const void *Channel) const override;
-	virtual void OnDilated(float DilationFactor, FFrameNumber Origin) override;
+	UE_API virtual bool ShowCurveForChannel(const void *Channel) const override;
+	UE_API virtual void OnDilated(float DilationFactor, FFrameNumber Origin) override;
 
 protected:
 
-	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
+	UE_API virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
 
-	virtual bool PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder) override;
-	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const UE::MovieScene::FEntityImportParams& Params, UE::MovieScene::FImportedEntity* OutImportedEntity) override;
+	UE_API virtual bool PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder) override;
+	UE_API virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const UE::MovieScene::FEntityImportParams& Params, UE::MovieScene::FImportedEntity* OutImportedEntity) override;
 
 public:
 
 	UPROPERTY()
 	TArray<FTemplateSectionPropertyScale> PropertyScales;
 };
+
+#undef UE_API

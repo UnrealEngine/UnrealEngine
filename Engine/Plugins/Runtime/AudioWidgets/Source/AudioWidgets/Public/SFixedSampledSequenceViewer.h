@@ -9,12 +9,14 @@
 #include "SampledSequenceDrawingUtils.h"
 #include "Widgets/SLeafWidget.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 namespace SampledSequenceViewerWidget
 {
 	typedef TRange<float> SampleRange;
 }
 
-class AUDIOWIDGETS_API SFixedSampledSequenceViewer : public SLeafWidget
+class SFixedSampledSequenceViewer : public SLeafWidget
 {
 public:
 
@@ -34,19 +36,19 @@ public:
 		
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TArrayView<const float> InSampleData, const uint8 InNumChannels, TSharedRef<IFixedSampledSequenceGridService> InGridService);
-	void UpdateView(TArrayView<const float> InSampleData, const uint8 InNumChannels);
+	UE_API void Construct(const FArguments& InArgs, TArrayView<const float> InSampleData, const uint8 InNumChannels, TSharedRef<IFixedSampledSequenceGridService> InGridService);
+	UE_API void UpdateView(TArrayView<const float> InSampleData, const uint8 InNumChannels);
 	
-	void OnStyleUpdated(const FSampledSequenceViewerStyle UpdatedStyle);
+	UE_API void OnStyleUpdated(const FSampledSequenceViewerStyle UpdatedStyle);
 
-	void UpdateGridMetrics();
+	UE_API void UpdateGridMetrics();
 
-	void SetHideGrid(const bool InHideGrid);
+	UE_API void SetHideGrid(const bool InHideGrid);
 
 private:
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	void DrawGridLines(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId) const;
 
@@ -85,3 +87,5 @@ private:
 		SequenceLine
 	} SequenceDrawMode;
 };
+
+#undef UE_API

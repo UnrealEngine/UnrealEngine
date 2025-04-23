@@ -10,6 +10,8 @@
 
 #include "OptimusDataInterfaceSkinnedMeshWrite.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class FRDGBuffer;
 class FRDGBufferUAV;
 class FSkeletalMeshObject;
@@ -21,8 +23,8 @@ class USkeletalMesh;
 #endif // WITH_EDITORONLY_DATA
 
 /** Compute Framework Data Interface for writing skinned mesh. */
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusSkinnedMeshWriteDataInterface :
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusSkinnedMeshWriteDataInterface :
 	public UOptimusComputeDataInterface,
 	public IOptimusOutputBufferWriter
 {
@@ -30,30 +32,30 @@ class OPTIMUSCORE_API UOptimusSkinnedMeshWriteDataInterface :
 
 public:
 	//~ Begin UOptimusComputeDataInterface Interface
-	FString GetDisplayName() const override;
-	FName GetCategory() const override;
-	TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
-	TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
+	UE_API FString GetDisplayName() const override;
+	UE_API FName GetCategory() const override;
+	UE_API TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
+	UE_API TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
 	//~ End UOptimusComputeDataInterface Interface
 	
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("SkinnedMeshWrite"); }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	TCHAR const* GetShaderVirtualPath() const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API TCHAR const* GetShaderVirtualPath() const override;
+	UE_API void GetShaderHash(FString& InOutKey) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	bool GetRequiresReadback() const override { return true; }
 	//~ End UComputeDataInterface Interface
 
 	//~ Begin IOptimusOutputBufferWriter Interface
-	EMeshDeformerOutputBuffer GetOutputBuffer(int32 InBoundOutputFunctionIndex) const override;
+	UE_API EMeshDeformerOutputBuffer GetOutputBuffer(int32 InBoundOutputFunctionIndex) const override;
 	//~ End IOptimusOutputBufferWriter Interface 
 private:
-	static TCHAR const* TemplateFilePath;
+	static UE_API TCHAR const* TemplateFilePath;
 };
 
 
@@ -137,3 +139,5 @@ private:
 	FRDGBuffer* ColorBuffer = nullptr;
 	FRDGBufferUAV* ColorBufferUAV = nullptr;
 };
+
+#undef UE_API

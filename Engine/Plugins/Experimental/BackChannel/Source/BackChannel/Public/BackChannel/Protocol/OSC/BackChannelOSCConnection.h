@@ -7,6 +7,8 @@
 #include "BackChannel/Utils/DispatchMap.h"
 #include "HAL/ThreadSafeBool.h"
 
+#define UE_API BACKCHANNEL_API
+
 class IBackChannelSocketConnection;
 class FBackChannelOSCPacket;
 
@@ -15,78 +17,78 @@ class FBackChannelOSCPacket;
  *	a background thread. Incoming messages are received on a background thread and queued until 
  *	DispatchMessages() is called. Outgoing messages are sent immediately
  */
-class BACKCHANNEL_API FBackChannelOSCConnection : FRunnable, public IBackChannelConnection
+class FBackChannelOSCConnection : FRunnable, public IBackChannelConnection
 {
 public:
 
-	FBackChannelOSCConnection(TSharedRef<IBackChannelSocketConnection> InConnection);
+	UE_API FBackChannelOSCConnection(TSharedRef<IBackChannelSocketConnection> InConnection);
 
-	~FBackChannelOSCConnection();
+	UE_API ~FBackChannelOSCConnection();
 
 	/**
 	 * IBackChannelConnection implementation
 	 */
 public:
-	FString GetProtocolName() const override;
+	UE_API FString GetProtocolName() const override;
 
-	TBackChannelSharedPtr<IBackChannelPacket> CreatePacket() override;
+	UE_API TBackChannelSharedPtr<IBackChannelPacket> CreatePacket() override;
 
-	int SendPacket(const TBackChannelSharedPtr<IBackChannelPacket>& Packet) override;
+	UE_API int SendPacket(const TBackChannelSharedPtr<IBackChannelPacket>& Packet) override;
 
 	/* Bind a delegate to a message address */
-	FDelegateHandle AddRouteDelegate(FStringView Path, FBackChannelRouteDelegate::FDelegate Delegate) override;
+	UE_API FDelegateHandle AddRouteDelegate(FStringView Path, FBackChannelRouteDelegate::FDelegate Delegate) override;
 
 	/* Remove a delegate handle */
-	void RemoveRouteDelegate(FStringView Path, FDelegateHandle& InHandle) override;
+	UE_API void RemoveRouteDelegate(FStringView Path, FDelegateHandle& InHandle) override;
 
 	/* Sets the send and receive buffer sizes*/
-	void SetBufferSizes(int32 DesiredSendSize, int32 DesiredReceiveSize) override;
+	UE_API void SetBufferSizes(int32 DesiredSendSize, int32 DesiredReceiveSize) override;
 
 public:
 
-	bool StartReceiveThread();
+	UE_API bool StartReceiveThread();
 
 	// Begin public FRunnable overrides
-	virtual void Stop() override;
+	UE_API virtual void Stop() override;
 	// end public FRunnable overrides
 	
 	/* Returns our connection state as determined by the underlying BackChannel connection */
-	bool IsConnected() const;
+	UE_API bool IsConnected() const;
 
 	/* Returns true if running in the background */
-	bool IsThreaded() const;
+	UE_API bool IsThreaded() const;
 
     /*
         Checks for and dispatches any incoming messages. MaxTime is how long to wait if no data is ready to be read.
         This function is thread-safe and be called from a backfround thread manually or by calling StartReceiveThread()
     */
-	void ReceiveAndDispatchMessages(const float MaxTime = 0);
+	UE_API void ReceiveAndDispatchMessages(const float MaxTime = 0);
 
 	/* Send the provided OSC packet */
-	bool SendPacket(FBackChannelOSCPacket& Packet);
+	UE_API bool SendPacket(FBackChannelOSCPacket& Packet);
 
 	/* Set options for the specified message path */
-	void SetMessageOptions(const TCHAR* Path, int32 MaxQueuedMessages);
+	UE_API void SetMessageOptions(const TCHAR* Path, int32 MaxQueuedMessages);
 
-	FString GetDescription();
+	UE_API FString GetDescription();
 
 protected:
 	// Begin protected FRunnable overrides
-	virtual uint32 Run() override;
+	UE_API virtual uint32 Run() override;
 	// End protected FRunnable overrides
 
-	bool SendPacketData(const void* Data, const int32 DataLen);
+	UE_API bool SendPacketData(const void* Data, const int32 DataLen);
 
-	int32 GetMessageLimitForPath(const TCHAR* Path);
+	UE_API int32 GetMessageLimitForPath(const TCHAR* Path);
 
-	int32 GetMessageCountForPath(const TCHAR* Path);
+	UE_API int32 GetMessageCountForPath(const TCHAR* Path);
 
-	void RemoveMessagesWithPath(const TCHAR* Path, const int32 Num = 0);
+	UE_API void RemoveMessagesWithPath(const TCHAR* Path, const int32 Num = 0);
 
-	void ReceiveMessages(const float MaxTime = 0);
+	UE_API void ReceiveMessages(const float MaxTime = 0);
 
 	/* Dispatch all queued messages */
-	void DispatchMessages();
+	UE_API void DispatchMessages();
 
 
 protected:
@@ -120,3 +122,5 @@ protected:
 	/* How much data do we expect to receive next time? This is for OSC over TCP where the size of a packet is sent, then the packet*/
 	int32				ExpectedSizeOfNextPacket = 4;
 };
+
+#undef UE_API

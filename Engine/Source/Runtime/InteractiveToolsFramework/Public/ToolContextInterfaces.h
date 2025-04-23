@@ -185,8 +185,8 @@ struct FToolContextSnappingConfiguration
 * Users of the Tools Framework can use  UToolsContextCursorAPI to
 * access to setting and retrieving cursor overrides for tool activities.
 */
-UCLASS()
-class INTERACTIVETOOLSFRAMEWORK_API UToolsContextCursorAPI : public UObject
+UCLASS(MinimalAPI)
+class UToolsContextCursorAPI : public UObject
 {
 	GENERATED_BODY()
 

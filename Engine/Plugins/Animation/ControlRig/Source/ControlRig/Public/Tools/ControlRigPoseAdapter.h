@@ -7,6 +7,8 @@
 #include "Rigs/RigHierarchyDefines.h"
 #include "BonePose.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 class URigHierarchy;
 class UNodeMappingContainer;
@@ -14,15 +16,15 @@ struct FBoneContainer;
 struct FBlendedCurve;
 struct FRigElementKeyAndIndex;
 
-class CONTROLRIG_API FControlRigPoseAdapter : public FRigHierarchyPoseAdapter
+class FControlRigPoseAdapter : public FRigHierarchyPoseAdapter
 {
 public:
 	FControlRigPoseAdapter() = default;
 
 	// --- FRigHierarchyPoseAdapter overrides start ---
-	virtual void PostLinked(URigHierarchy* InHierarchy) override;
-	virtual void PreUnlinked(URigHierarchy* InHierarchy) override;
-	virtual bool IsUpdateToDate(const URigHierarchy* InHierarchy) const override;
+	UE_API virtual void PostLinked(URigHierarchy* InHierarchy) override;
+	UE_API virtual void PreUnlinked(URigHierarchy* InHierarchy) override;
+	UE_API virtual bool IsUpdateToDate(const URigHierarchy* InHierarchy) const override;
 	// --- FRigHierarchyPoseAdapter overrides end ---
 
 	const TArray<int32>& GetBonesToResetToInitial() const
@@ -55,32 +57,32 @@ public:
 		return bTransferInLocalSpace;
 	}
 
-	void SetHierarchyCurvesLookup(const TArray<FRigBaseElement*>& InHierarchyCurves);
+	UE_API void SetHierarchyCurvesLookup(const TArray<FRigBaseElement*>& InHierarchyCurves);
 
 	const TArray<int32>& GetPoseCurveToHierarchyCurve() const
 	{
 		return PoseCurveToHierarchyCurve;
 	}
 
-	void SetPoseCurveToHierarchyCurve(const TArray<FRigBaseElement*> InHierarchyCurves, const FBlendedCurve& InCurve);
+	UE_API void SetPoseCurveToHierarchyCurve(const TArray<FRigBaseElement*> InHierarchyCurves, const FBlendedCurve& InCurve);
 
-	void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
+	UE_API void UpdateInputOutputMappingIfRequired(UControlRig* InControlRig
 		, URigHierarchy* InHierarchy
 		, const FBoneContainer& InRequiredBones
 		, const TWeakObjectPtr<UNodeMappingContainer>& InNodeMappingContainer
 		, bool bInTransferPoseInGlobalSpace
 		, bool bInResetInputPoseToInitial);
 
-	void ConvertToLocalPose();
-	void ConvertToGlobalPose();
-	const FTransform& GetLocalTransform(int32 InIndex);
-	const FTransform& GetGlobalTransform(int32 InIndex);
+	UE_API void ConvertToLocalPose();
+	UE_API void ConvertToGlobalPose();
+	UE_API const FTransform& GetLocalTransform(int32 InIndex);
+	UE_API const FTransform& GetGlobalTransform(int32 InIndex);
 
-	void UpdateDirtyStates(const TOptional<bool> InLocalIsPrimary = TOptional<bool>());
-	void ComputeDependentTransforms();
-	void MarkDependentsDirty();
+	UE_API void UpdateDirtyStates(const TOptional<bool> InLocalIsPrimary = TOptional<bool>());
+	UE_API void ComputeDependentTransforms();
+	UE_API void MarkDependentsDirty();
 
-	void UnlinkTransformStorage();
+	UE_API void UnlinkTransformStorage();
 
 protected:
 	struct FDependentTransform
@@ -129,3 +131,5 @@ protected:
 
 	friend struct FAnimNode_ControlRigBase;
 };
+
+#undef UE_API

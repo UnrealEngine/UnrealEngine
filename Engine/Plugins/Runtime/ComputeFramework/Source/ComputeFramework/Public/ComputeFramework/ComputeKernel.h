@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "ComputeKernel.generated.h"
 
+#define UE_API COMPUTEFRAMEWORK_API
+
 class UComputeKernelSource;
 
 /** Flags that convey kernel behavior to aid compilation/optimizations. */
@@ -28,8 +30,8 @@ enum class EComputeKernelFlags : uint32
 ENUM_CLASS_FLAGS(EComputeKernelFlags);
 
 /** Base class representing a kernel that will be run as a shader on the GPU. */
-UCLASS(hidecategories = (Object))
-class COMPUTEFRAMEWORK_API UComputeKernel : public UObject
+UCLASS(MinimalAPI, hidecategories = (Object))
+class UComputeKernel : public UObject
 {
 	GENERATED_BODY()
 
@@ -48,7 +50,9 @@ public:
 protected:
 #if WITH_EDITOR
 	//~ Begin UObject Interface.
-	void PostLoad() override;
+	UE_API void PostLoad() override;
 	//~ End UObject Interface.
 #endif
 };
+
+#undef UE_API

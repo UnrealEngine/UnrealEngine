@@ -11,12 +11,14 @@
 
 #include "OptimusDataInterfaceCopyKernel.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class UOptimusComponentSource;
 class UOptimusComponentSourceBinding;
 class FCopyKernelDataInterfaceParameters;
 
-UCLASS(Category = ComputeFramework)
-class OPTIMUSCORE_API UOptimusCopyKernelDataInterface :
+UCLASS(MinimalAPI, Category = ComputeFramework)
+class UOptimusCopyKernelDataInterface :
 	public UComputeDataInterface,
 	public IOptimusComputeKernelDataInterface
 {
@@ -27,21 +29,21 @@ public:
 	TCHAR const* GetClassName() const override { return TEXT("CopyKernelData"); }
 	bool IsExecutionInterface() const override { return true; }
 	bool CanSupportUnifiedDispatch() const override { return true; }
-	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	const TCHAR* GetShaderVirtualPath() const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UE_API void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	UE_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	UE_API const TCHAR* GetShaderVirtualPath() const override;
+	UE_API void GetShaderHash(FString& InOutKey) const override;
+	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
 	//~ Begin IOptimusComputeKernelDataInterface Interface
-	void SetExecutionDomain(const FString& InExecutionDomain) override;
-	void SetComponentBinding(const UOptimusComponentSourceBinding* InBinding) override;
-	const FString& GetExecutionDomain() const override;
-	const TCHAR* GetReadNumThreadsFunctionName() const override;
-	const TCHAR* GetReadNumThreadsPerInvocationFunctionName() const override;
-	const TCHAR* GetReadThreadIndexOffsetFunctionName() const override;
+	UE_API void SetExecutionDomain(const FString& InExecutionDomain) override;
+	UE_API void SetComponentBinding(const UOptimusComponentSourceBinding* InBinding) override;
+	UE_API const FString& GetExecutionDomain() const override;
+	UE_API const TCHAR* GetReadNumThreadsFunctionName() const override;
+	UE_API const TCHAR* GetReadNumThreadsPerInvocationFunctionName() const override;
+	UE_API const TCHAR* GetReadThreadIndexOffsetFunctionName() const override;
 	//~ End IOptimusComputeKernelDataInterface Interface
 	
 	UPROPERTY()
@@ -51,11 +53,11 @@ public:
 	FString NumThreadsExpression;
 	
 protected:	
-	static const TCHAR* TemplateFilePath;
+	static UE_API const TCHAR* TemplateFilePath;
 	
-	static const TCHAR* ReadNumThreadsFunctionName;
-	static const TCHAR* ReadNumThreadsPerInvocationFunctionName;
-	static const TCHAR* ReadThreadIndexOffsetFunctionName;
+	static UE_API const TCHAR* ReadNumThreadsFunctionName;
+	static UE_API const TCHAR* ReadNumThreadsPerInvocationFunctionName;
+	static UE_API const TCHAR* ReadThreadIndexOffsetFunctionName;
 };
 
 /** Compute Framework Data Provider for each copy kernel. */
@@ -98,3 +100,4 @@ private:
 };
 
 
+#undef UE_API

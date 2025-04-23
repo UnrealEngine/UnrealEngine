@@ -4,11 +4,13 @@
 
 #include "Delegates/Delegate.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 /**
  * Online subsystem delegates that are more external to the online subsystems themselves
  * This is NOT to replace the individual interfaces that have the Add/Clear/Trigger syntax
  */
-class ONLINESUBSYSTEM_API FOnlineSubsystemDelegates
+class FOnlineSubsystemDelegates
 {
 
 public:
@@ -19,5 +21,7 @@ public:
 	 * @param NewSubsystem the new instance created
 	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOnlineSubsystemCreated, class IOnlineSubsystem* /*NewSubsystem*/);
-	static FOnOnlineSubsystemCreated OnOnlineSubsystemCreated;
+	static UE_API FOnOnlineSubsystemCreated OnOnlineSubsystemCreated;
 };
+
+#undef UE_API

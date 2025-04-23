@@ -7,13 +7,15 @@
 
 #include "DatasmithPointLightComponentTemplate.generated.h"
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithPointLightComponentTemplate : public UDatasmithObjectTemplate
+#define UE_API DATASMITHCONTENT_API
+
+UCLASS(MinimalAPI)
+class UDatasmithPointLightComponentTemplate : public UDatasmithObjectTemplate
 {
 	GENERATED_BODY()
 
 public:
-	UDatasmithPointLightComponentTemplate();
+	UE_API UDatasmithPointLightComponentTemplate();
 
 	UPROPERTY()
 	ELightUnits IntensityUnits;
@@ -27,7 +29,9 @@ public:
 	UPROPERTY()
 	float AttenuationRadius;
 
-	virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
-	virtual void Load( const UObject* Source ) override;
-	virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
+	UE_API virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
+	UE_API virtual void Load( const UObject* Source ) override;
+	UE_API virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
 };
+
+#undef UE_API

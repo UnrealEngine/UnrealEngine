@@ -11,6 +11,8 @@
 
 #include "UObject/WeakObjectPtr.h"
 
+#define UE_API CONSTRAINTS_API
+
 class UWorld;
 class UTickableConstraint;
 class UTransformableHandle;
@@ -26,21 +28,21 @@ namespace UE::TransformConstraintUtil
  * note that PerHandleConstraints is reset when the constraint graph is updated, to keep it synchronized.
  */
 	
-struct CONSTRAINTS_API FConstraintsInteractionCache
+struct FConstraintsInteractionCache
 {
 public:
-	void Reset();
+	UE_API void Reset();
 
-	const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(const UObject* InObject, const FName& InAttachmentName);
-	bool HasAnyActiveConstraint(const UObject* InObject, const FName& InAttachmentName);
-	TOptional<FTransform> GetParentTransform(const UObject* InObject, const FName& InAttachmentName);
+	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(const UObject* InObject, const FName& InAttachmentName);
+	UE_API bool HasAnyActiveConstraint(const UObject* InObject, const FName& InAttachmentName);
+	UE_API TOptional<FTransform> GetParentTransform(const UObject* InObject, const FName& InAttachmentName);
 	
-	const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(const uint32 InHandleHash, UWorld* InWorld);
-	bool HasAnyActiveConstraint(const uint32 InHandleHash, UWorld* InWorld);
-	TOptional<FTransform> GetParentTransform(const uint32 InHandleHash, UWorld* InWorld);
+	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(const uint32 InHandleHash, UWorld* InWorld);
+	UE_API bool HasAnyActiveConstraint(const uint32 InHandleHash, UWorld* InWorld);
+	UE_API TOptional<FTransform> GetParentTransform(const uint32 InHandleHash, UWorld* InWorld);
 
-	void RegisterNotifications(UWorld* InWorld);
-	void UnregisterNotifications(UWorld* InWorld);
+	UE_API void RegisterNotifications(UWorld* InWorld);
+	UE_API void UnregisterNotifications(UWorld* InWorld);
 
 private:
 	
@@ -119,3 +121,5 @@ namespace UE::TransformConstraintUtil
 	CONSTRAINTS_API void UpdateTransformBasedOnConstraint(FTransform& InOutCurrentTransform, const USceneComponent* InSceneComponent);
 
 }
+
+#undef UE_API

@@ -5,11 +5,15 @@
 #include "Converters/GLTFConverter.h"
 #include "Converters/GLTFMeshAttributesArray.h"
 
+#define UE_API GLTFEXPORTER_API
+
 struct FMeshDescription;
 
-class GLTFEXPORTER_API FGLTFUVBoundsCalculator : public TGLTFConverter<FBox2f, const FMeshDescription*, FGLTFIndexArray, int32>
+class FGLTFUVBoundsCalculator : public TGLTFConverter<FBox2f, const FMeshDescription*, FGLTFIndexArray, int32>
 {
 protected:
 
-	virtual FBox2f Convert(const FMeshDescription* Description, FGLTFIndexArray SectionIndices, int32 TexCoord) override;
+	UE_API virtual FBox2f Convert(const FMeshDescription* Description, FGLTFIndexArray SectionIndices, int32 TexCoord) override;
 };
+
+#undef UE_API

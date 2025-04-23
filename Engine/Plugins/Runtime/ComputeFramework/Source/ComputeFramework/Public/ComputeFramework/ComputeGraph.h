@@ -67,8 +67,8 @@ struct FComputeGraphEdge
  * Multiple Compute Graph asset types can derive from this to specialize the graph creation process. 
  * For example the Animation Deformer system provides a UI for creating UComputeGraph assets.
  */
-UCLASS()
-class COMPUTEFRAMEWORK_API UComputeGraph : public UObject
+UCLASS(MinimalAPI)
+class UComputeGraph : public UObject
 {
 	GENERATED_BODY()
 
@@ -94,9 +94,9 @@ protected:
 	TArray<int32> DataInterfaceToBinding;
 
 public:
-	UComputeGraph();
-	UComputeGraph(const FObjectInitializer& ObjectInitializer);
-	UComputeGraph(FVTableHelper& Helper);
+	COMPUTEFRAMEWORK_API UComputeGraph();
+	COMPUTEFRAMEWORK_API UComputeGraph(const FObjectInitializer& ObjectInitializer);
+	COMPUTEFRAMEWORK_API UComputeGraph(FVTableHelper& Helper);
 
 	/** Called each time that a single kernel shader compilation is completed. */
 	virtual void OnKernelCompilationComplete(int32 InKernelIndex, FComputeKernelCompileResults const& InCompileResults) {}
@@ -105,65 +105,65 @@ public:
 	 * Returns true if graph is valid. 
 	 * A valid graph should be guaranteed to compile, assuming the underlying shader code is well formed. 
 	 */
-	bool ValidateGraph(FString* OutErrors = nullptr);
+	COMPUTEFRAMEWORK_API bool ValidateGraph(FString* OutErrors = nullptr);
 
 	/** 
 	 * Create UComputeDataProvider objects to match the current UComputeDataInterface objects and initialize them. 
 	 * We attempt to setup bindings from the InBindingObjects.
 	 * The caller is responsible for any data provider binding not handled by the default behavior.
 	 */
-	void CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InOutDataProviders) const;
+	COMPUTEFRAMEWORK_API void CreateDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InOutDataProviders) const;
 
 	/** Initialize the data providers. */
-	void InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InDataProviders) const;
+	COMPUTEFRAMEWORK_API void InitializeDataProviders(int32 InBindingIndex, TObjectPtr<UObject>& InBindingObject, TArray< TObjectPtr<UComputeDataProvider> >& InDataProviders) const;
 
 	/** Returns true if there is a valid DataProvider entry for each of our DataInterfaces. */
-	bool ValidateProviders(TArray< TObjectPtr<UComputeDataProvider> > const& DataProviders) const;
+	COMPUTEFRAMEWORK_API bool ValidateProviders(TArray< TObjectPtr<UComputeDataProvider> > const& DataProviders) const;
 
 	/** Get the render proxy which is a copy of all data required by the render thread. */
-	FComputeGraphRenderProxy const* GetRenderProxy() const;
+	COMPUTEFRAMEWORK_API FComputeGraphRenderProxy const* GetRenderProxy() const;
 
 	/**
 	 * Call after changing the graph to build the graph resources for rendering.
 	 * This will trigger any required shader compilation.
 	 */
-	void UpdateResources();
+	COMPUTEFRAMEWORK_API void UpdateResources();
 
 	/**
 	 * Shader compilations triggered by UpdateResources() are async,
 	 * This checks if all kernel resources are ready.
 	 */	
-	bool HasKernelResourcesPendingShaderCompilation() const;
+	COMPUTEFRAMEWORK_API bool HasKernelResourcesPendingShaderCompilation() const;
 
 protected:
 	//~ Begin UObject Interface.
-	void Serialize(FArchive& Ar) override;
-	void PostLoad() override;
-	void BeginDestroy() override;
+	COMPUTEFRAMEWORK_API void Serialize(FArchive& Ar) override;
+	COMPUTEFRAMEWORK_API void PostLoad() override;
+	COMPUTEFRAMEWORK_API void BeginDestroy() override;
 #if WITH_EDITOR
-	void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
-	void BeginCacheForCookedPlatformData(ITargetPlatform const* TargetPlatform) override;
-	bool IsCachedCookedPlatformDataLoaded(ITargetPlatform const* TargetPlatform) override;
-	void ClearCachedCookedPlatformData(ITargetPlatform const* TargetPlatform) override;
-	void ClearAllCachedCookedPlatformData() override;
+	COMPUTEFRAMEWORK_API void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
+	COMPUTEFRAMEWORK_API void BeginCacheForCookedPlatformData(ITargetPlatform const* TargetPlatform) override;
+	COMPUTEFRAMEWORK_API bool IsCachedCookedPlatformDataLoaded(ITargetPlatform const* TargetPlatform) override;
+	COMPUTEFRAMEWORK_API void ClearCachedCookedPlatformData(ITargetPlatform const* TargetPlatform) override;
+	COMPUTEFRAMEWORK_API void ClearAllCachedCookedPlatformData() override;
 #endif //WITH_EDITOR
 	//~ End UObject Interface.
 
 private:
 	/** Build the shader metadata which describes bindings for a kernel with its linked data interfaces.*/
-	FShaderParametersMetadata* BuildKernelShaderMetadata(int32 InKernelIndex, FShaderParametersMetadataAllocations& InOutAllocations) const;
+	COMPUTEFRAMEWORK_API FShaderParametersMetadata* BuildKernelShaderMetadata(int32 InKernelIndex, FShaderParametersMetadataAllocations& InOutAllocations) const;
 	/** Build the shader permutation vectors for all kernels in the graph. */
-	void BuildShaderPermutationVectors(TArray<FComputeKernelPermutationVector>& OutShaderPermutationVectors) const;
+	COMPUTEFRAMEWORK_API void BuildShaderPermutationVectors(TArray<FComputeKernelPermutationVector>& OutShaderPermutationVectors) const;
 	/** Create the render proxy. */
-	FComputeGraphRenderProxy* CreateRenderProxy() const;
+	COMPUTEFRAMEWORK_API FComputeGraphRenderProxy* CreateRenderProxy() const;
 	/** Release the render proxy. */
-	void ReleaseRenderProxy(FComputeGraphRenderProxy* InProxy) const;
+	COMPUTEFRAMEWORK_API void ReleaseRenderProxy(FComputeGraphRenderProxy* InProxy) const;
 	/** Returns input and output masks for the given data interface. */
-	void GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex, uint64& OutInputMask, uint64& OutOutputMask) const;
+	COMPUTEFRAMEWORK_API void GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex, uint64& OutInputMask, uint64& OutOutputMask) const;
 
 #if WITH_EDITOR
 	/** Build the HLSL source for a kernel with its linked data interfaces. */
-	FString BuildKernelSource(
+	COMPUTEFRAMEWORK_API FString BuildKernelSource(
 		int32 KernelIndex, 
 		UComputeKernelSource const& InKernelSource,
 		TMap<FString, FString> const& InAdditionalSources,
@@ -173,17 +173,17 @@ private:
 		FComputeKernelPermutationVector& OutPermutationVector) const;
 
 	/** Cache shader resources for all kernels in the graph. */
-	void CacheResourceShadersForRendering(uint32 CompilationFlags);
+	COMPUTEFRAMEWORK_API void CacheResourceShadersForRendering(uint32 CompilationFlags);
 
 	/** Cache shader resources for a specific compute kernel. This will trigger any required shader compilation. */
-	static void CacheShadersForResource(
+	static COMPUTEFRAMEWORK_API void CacheShadersForResource(
 		EShaderPlatform ShaderPlatform,
 		ITargetPlatform const* TargetPlatform,
 		uint32 CompilationFlags,
 		FComputeKernelResource* Kernel);
 
 	/** Callback to handle result of kernel shader compilations. */
-	void ShaderCompileCompletionCallback(FComputeKernelResource const* KernelResource);
+	COMPUTEFRAMEWORK_API void ShaderCompileCompletionCallback(FComputeKernelResource const* KernelResource);
 #endif
 
 private:

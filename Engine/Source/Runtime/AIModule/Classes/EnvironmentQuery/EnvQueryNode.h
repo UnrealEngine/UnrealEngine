@@ -29,7 +29,7 @@ class UEnvQueryNode : public UObject
 	 * Returns false by default, unless overridden.
 	 * If overridden, will return whether or not this Node is currently being processed asynchronously. 
 	 */
-	AIMODULE_API virtual FORCEINLINE bool IsCurrentlyRunningAsync() const { return false; }
+	virtual FORCEINLINE bool IsCurrentlyRunningAsync() const { return false; }
 
 #if WITH_EDITOR
 	AIMODULE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

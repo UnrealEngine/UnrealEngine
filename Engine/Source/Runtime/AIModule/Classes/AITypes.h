@@ -512,7 +512,7 @@ struct FAIMoveRequest
 	const FCustomMoveSharedPtr& GetUserData() const { return UserData; }
 	int32 GetUserFlags() const { return UserFlags; }
 
-	AIMODULE_API const bool ShouldStartFromPreviousPath() const { return bStartFromPreviousPath; }
+	const bool ShouldStartFromPreviousPath() const { return bStartFromPreviousPath; }
 	AIMODULE_API void SetGoalActor(const AActor* InGoalActor);
 	AIMODULE_API void SetGoalLocation(const FVector& InGoalLocation);
 

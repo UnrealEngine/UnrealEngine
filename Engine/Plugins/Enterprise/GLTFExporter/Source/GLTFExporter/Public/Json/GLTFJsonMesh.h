@@ -5,7 +5,9 @@
 #include "Json/GLTFJsonCore.h"
 #include "Json/GLTFJsonMaterialVariant.h"
 
-struct GLTFEXPORTER_API FGLTFJsonAttributes : IGLTFJsonObject
+#define UE_API GLTFEXPORTER_API
+
+struct FGLTFJsonAttributes : IGLTFJsonObject
 {
 	FGLTFJsonAccessor* Position;
 	FGLTFJsonAccessor* Color0;
@@ -24,12 +26,12 @@ struct GLTFEXPORTER_API FGLTFJsonAttributes : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
-	bool HasValue() const;
+	UE_API bool HasValue() const;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonPrimitive : IGLTFJsonObject
+struct FGLTFJsonPrimitive : IGLTFJsonObject
 {
 	FGLTFJsonAttributes Attributes;
 	FGLTFJsonAccessor* Indices;
@@ -45,20 +47,20 @@ struct GLTFEXPORTER_API FGLTFJsonPrimitive : IGLTFJsonObject
 	{
 	}
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
-	bool HasValue() const;
+	UE_API bool HasValue() const;
 };
 
-struct GLTFEXPORTER_API FGLTFJsonMesh : IGLTFJsonIndexedObject
+struct FGLTFJsonMesh : IGLTFJsonIndexedObject
 {
 	FString Name;
 
 	TArray<FGLTFJsonPrimitive> Primitives;
 
-	virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
+	UE_API virtual void WriteObject(IGLTFJsonWriter& Writer) const override;
 
-	bool HasValue() const;
+	UE_API bool HasValue() const;
 
 protected:
 
@@ -69,3 +71,5 @@ protected:
 	{
 	}
 };
+
+#undef UE_API

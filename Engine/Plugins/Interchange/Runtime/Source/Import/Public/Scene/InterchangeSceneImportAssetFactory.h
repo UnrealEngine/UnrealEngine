@@ -9,8 +9,10 @@
 
 #include "InterchangeSceneImportAssetFactory.generated.h"
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeSceneImportAssetFactory : public UInterchangeFactoryBase
+#define UE_API INTERCHANGEIMPORT_API
+
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeSceneImportAssetFactory : public UInterchangeFactoryBase
 {
 	GENERATED_BODY()
 public:
@@ -18,18 +20,19 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
-	virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
-	virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
-	virtual void FinalizeObject_GameThread(const FSetupObjectParams& Arguments) override;
-	virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
-	virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const override;
-	virtual void BackupSourceData(const UObject* Object) const override;
-	virtual void ReinstateSourceData(const UObject* Object) const override;
-	virtual void ClearBackupSourceData(const UObject* Object) const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
+	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
+	UE_API virtual void SetupObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual void FinalizeObject_GameThread(const FSetupObjectParams& Arguments) override;
+	UE_API virtual bool GetSourceFilenames(const UObject* Object, TArray<FString>& OutSourceFilenames) const override;
+	UE_API virtual bool SetSourceFilename(const UObject* Object, const FString& SourceFilename, int32 SourceIndex) const override;
+	UE_API virtual void BackupSourceData(const UObject* Object) const override;
+	UE_API virtual void ReinstateSourceData(const UObject* Object) const override;
+	UE_API virtual void ClearBackupSourceData(const UObject* Object) const override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
 };
 
 
+#undef UE_API

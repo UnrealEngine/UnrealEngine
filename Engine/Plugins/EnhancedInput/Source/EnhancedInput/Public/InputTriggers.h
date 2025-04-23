@@ -6,6 +6,8 @@
 
 #include "InputTriggers.generated.h"
 
+#define UE_API ENHANCEDINPUT_API
+
 class UEnhancedPlayerInput;
 class UInputAction;
 
@@ -107,8 +109,8 @@ ENUM_CLASS_FLAGS(ETriggerEventsSupported)
 Base class for building triggers.
 Transitions to Triggered state once the input meets or exceeds the actuation threshold.
 */
-UCLASS(Abstract, Blueprintable, EditInlineNew, CollapseCategories, Config = Input, defaultconfig, configdonotcheckdefaults)
-class ENHANCEDINPUT_API UInputTrigger : public UObject
+UCLASS(MinimalAPI, Abstract, Blueprintable, EditInlineNew, CollapseCategories, Config = Input, defaultconfig, configdonotcheckdefaults)
+class UInputTrigger : public UObject
 {
 	GENERATED_BODY()
 
@@ -120,7 +122,7 @@ protected:
 	virtual ETriggerType GetTriggerType_Implementation() const { return ETriggerType::Explicit; }
 
 	// Triggers on actuation.
-	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime);
+	UE_API virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime);
 
 public:
 	// Point at which this trigger fires
@@ -150,7 +152,7 @@ public:
 		If there are any explicit triggers at least one must be triggering to trigger the action.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Trigger")
-	ETriggerType GetTriggerType() const;
+	UE_API ETriggerType GetTriggerType() const;
 
 	/*
 	This function checks if the requisite conditions have been met for the trigger to fire.
@@ -159,7 +161,7 @@ public:
 			 Trigger State Triggered - All trigger conditions have been met to fire. Trigger is active.
 	*/
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Trigger")
-	ETriggerState UpdateState(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime);
+	UE_API ETriggerState UpdateState(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime);
 
 	/** Determines what kind of trigger events can happen from the behavior of this trigger. */
 	virtual ETriggerEventsSupported GetSupportedTriggerEvents() const { return ETriggerEventsSupported::Instant; }
@@ -167,7 +169,7 @@ public:
 	/**
 	 * Returns true if the the ETriggerEvent is can be triggered based off of the ETriggerEventsSupported.
 	 */
-	static bool IsSupportedTriggerEvent(const ETriggerEventsSupported SupportedEvents, const ETriggerEvent Event);
+	static UE_API bool IsSupportedTriggerEvent(const ETriggerEventsSupported SupportedEvents, const ETriggerEvent Event);
 
 	/** Returns true when all other triggers should be blocked, i.e. chords block when not triggered. */
 	virtual bool IsBlocking(const ETriggerState State) const { return false; }
@@ -183,7 +185,7 @@ This class transitions state to Ongoing once input is actuated, and will track O
 Inheriting classes should provide the logic for Triggered transitions.
 */
 UCLASS(Abstract, Config = Input)	// TODO: Parent CLASS_Config flag is passed down to all UInputTrigger descendants, but ClassConfigName is only inherited by immediate children causing UHT to complain about a missing config file for any triggers based on this.
-class ENHANCEDINPUT_API UInputTriggerTimedBase : public UInputTrigger
+class UInputTriggerTimedBase : public UInputTrigger
 {
 	GENERATED_BODY()
 
@@ -194,10 +196,10 @@ protected:
 	float HeldDuration = 0.0f;			 // TODO: Annoying given the action mapping is already tracking this.
 
 	// Transitions to Ongoing on actuation. Never triggers.
-	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
+	UE_API virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
 
 	// Calculates the new held duration given the current player input and delta time
-	float CalculateHeldDuration(const UEnhancedPlayerInput* const PlayerInput, const float DeltaTime) const;
+	UE_API float CalculateHeldDuration(const UEnhancedPlayerInput* const PlayerInput, const float DeltaTime) const;
 
 public:
 
@@ -447,20 +449,20 @@ public:
  * UInputTriggerChordAction
  * Applies a chord action that must be triggering for this trigger's action to trigger
 */
-UCLASS(NotBlueprintable, meta = (DisplayName = "Chorded Action", NotInputConfigurable = "true"))
-class ENHANCEDINPUT_API UInputTriggerChordAction : public UInputTrigger
+UCLASS(MinimalAPI, NotBlueprintable, meta = (DisplayName = "Chorded Action", NotInputConfigurable = "true"))
+class UInputTriggerChordAction : public UInputTrigger
 {
 	GENERATED_BODY()
 public:
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
 protected:
 	// Implicit, so action cannot fire unless this is firing.
 	virtual ETriggerType GetTriggerType_Implementation() const override { return ETriggerType::Implicit; }
 
-	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
+	UE_API virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
 	virtual bool IsBlocking(const ETriggerState State) const override { return State != ETriggerState::Triggered; }
 
 public:
@@ -524,18 +526,18 @@ struct FInputCancelAction
  * Actions must also be completed in the order specified by the combo actions array (starting at index 0).
  * Note: This will only trigger for one frame before resetting the combo trigger's progress 
  */
-UCLASS(NotBlueprintable, meta = (DisplayName = "Combo (Beta)", NotInputConfigurable = "true"))
-class ENHANCEDINPUT_API UInputTriggerCombo : public UInputTrigger
+UCLASS(MinimalAPI, NotBlueprintable, meta = (DisplayName = "Combo (Beta)", NotInputConfigurable = "true"))
+class UInputTriggerCombo : public UInputTrigger
 {
 	GENERATED_BODY()
 
-	UInputTriggerCombo();
+	UE_API UInputTriggerCombo();
 
 protected:
 	// Implicit, so action cannot fire unless this is firing.
 	virtual ETriggerType GetTriggerType_Implementation() const override { return ETriggerType::Implicit; }
 
-	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
+	UE_API virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
 
 	// Keeps track of what action we're currently at in the combo
 	UPROPERTY(BlueprintReadOnly, Category = "Trigger Settings")
@@ -548,7 +550,7 @@ protected:
 public:
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 	
 	/**
@@ -565,3 +567,5 @@ public:
 	/** Determines what kind of trigger events can happen from the behavior of this trigger. */
 	virtual ETriggerEventsSupported GetSupportedTriggerEvents() const override { return ETriggerEventsSupported::All; }
 };
+
+#undef UE_API

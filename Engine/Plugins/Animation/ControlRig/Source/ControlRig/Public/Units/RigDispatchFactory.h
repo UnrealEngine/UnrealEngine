@@ -7,9 +7,11 @@
 #include "RigUnitContext.h"
 #include "RigDispatchFactory.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /** Base class for all rig dispatch factories */
 USTRUCT(BlueprintType, meta=(Abstract, ExecuteContextType=FControlRigExecuteContext))
-struct CONTROLRIG_API FRigDispatchFactory : public FRigVMDispatchFactory
+struct FRigDispatchFactory : public FRigVMDispatchFactory
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct CONTROLRIG_API FRigDispatchFactory : public FRigVMDispatchFactory
 
 #if WITH_EDITOR
 
-	virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
+	UE_API virtual FString GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 
 #endif
 
@@ -37,3 +39,4 @@ struct CONTROLRIG_API FRigDispatchFactory : public FRigVMDispatchFactory
 	}
 };
 
+#undef UE_API

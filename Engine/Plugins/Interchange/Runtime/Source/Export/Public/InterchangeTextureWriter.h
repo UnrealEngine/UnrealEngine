@@ -10,8 +10,10 @@
 
 #include "InterchangeTextureWriter.generated.h"
 
-UCLASS(BlueprintType, Experimental)
-class INTERCHANGEEXPORT_API UInterchangeTextureWriter : public UInterchangeWriterBase
+#define UE_API INTERCHANGEEXPORT_API
+
+UCLASS(MinimalAPI, BlueprintType, Experimental)
+class UInterchangeTextureWriter : public UInterchangeWriterBase
 {
 	GENERATED_BODY()
 public:
@@ -21,7 +23,8 @@ public:
 	 * @param BaseNodeContainer - Contain nodes describing what to export
 	 * @return true if the writer can export the nodes, false otherwise.
 	 */
-	virtual bool Export(UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
+	UE_API virtual bool Export(UInterchangeBaseNodeContainer* BaseNodeContainer) const override;
 };
 
 
+#undef UE_API

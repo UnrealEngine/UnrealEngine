@@ -788,8 +788,8 @@ public:
 
 	FORCEINLINE void GetMaxInstanceCounts(int32& OutSystemInstanceMax, int32& OutFXTypeInstanceMax, bool bBudgetAdjusted)const;
 	
-	NIAGARA_API FNiagaraPlatformSet& GetScalabilityPlatformSet() { return Platforms; }
-	NIAGARA_API const FNiagaraPlatformSet& GetScalabilityPlatformSet() const { return Platforms; }
+	FNiagaraPlatformSet& GetScalabilityPlatformSet() { return Platforms; }
+	const FNiagaraPlatformSet& GetScalabilityPlatformSet() const { return Platforms; }
 
 	/** Returns true if this emitter's platform filter allows it on this platform and quality level. */
 	NIAGARA_API bool IsAllowedByScalability() const;
@@ -815,8 +815,8 @@ public:
 	const FGuid& GetAssetGuid() const {return AssetGuid;};
 #endif
 
-	NIAGARA_API FORCEINLINE void RegisterActiveInstance();
-	NIAGARA_API FORCEINLINE void UnregisterActiveInstance();
+	FORCEINLINE void RegisterActiveInstance();
+	FORCEINLINE void UnregisterActiveInstance();
 	FORCEINLINE int32& GetActiveInstancesCount() { return ActiveInstances; }
 
 #if WITH_EDITORONLY_DATA

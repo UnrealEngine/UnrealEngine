@@ -7,6 +7,8 @@
 
 #include "LegacyCameraShake.generated.h"
 
+#define UE_API ENGINECAMERAS_API
+
 class AActor;
 class UCameraShakeSourceComponent;
 
@@ -38,7 +40,7 @@ enum EInitialOscillatorOffset : int
 
 /** Defines oscillation of a single number. */
 USTRUCT(BlueprintType)
-struct ENGINECAMERAS_API FFOscillator
+struct FFOscillator
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -66,21 +68,21 @@ struct ENGINECAMERAS_API FFOscillator
 	{}
 
 	/** Advances the oscillation time and returns the current value. */
-	static float UpdateOffset(FFOscillator const& Osc, float& CurrentOffset, float DeltaTime);
+	static UE_API float UpdateOffset(FFOscillator const& Osc, float& CurrentOffset, float DeltaTime);
 
 	/** Advances the oscillation time and returns the current value. */
-	static float UpdateOffset(FFOscillator const& Osc, double& CurrentOffset, float DeltaTime);
+	static UE_API float UpdateOffset(FFOscillator const& Osc, double& CurrentOffset, float DeltaTime);
 
 	/** Returns the initial value of the oscillator. */
-	static float GetInitialOffset(FFOscillator const& Osc);
+	static UE_API float GetInitialOffset(FFOscillator const& Osc);
 
 	/** Returns the offset at the given time */
-	static float GetOffsetAtTime(FFOscillator const& Osc, float InitialOffset, float Time);
+	static UE_API float GetOffsetAtTime(FFOscillator const& Osc, float InitialOffset, float Time);
 };
 
 /** Defines FRotator oscillation. */
 USTRUCT(BlueprintType)
-struct ENGINECAMERAS_API FROscillator
+struct FROscillator
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -121,8 +123,8 @@ struct FVOscillator
 /**
  * Legacy camera shake which can do either oscillation or run camera anims.
  */
-UCLASS(Blueprintable, HideCategories = (CameraShakePattern))
-class ENGINECAMERAS_API ULegacyCameraShake : public UCameraShakeBase
+UCLASS(MinimalAPI, Blueprintable, HideCategories = (CameraShakePattern))
+class ULegacyCameraShake : public UCameraShakeBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -198,22 +200,22 @@ public:
 
 	/** Called when the shake starts playing */
 	UFUNCTION(BlueprintImplementableEvent, Category = CameraShake)
-	void ReceivePlayShake(float Scale);
+	UE_API void ReceivePlayShake(float Scale);
 
 	/** Called every tick to let the shake modify the point of view */
 	UFUNCTION(BlueprintImplementableEvent, Category = CameraShake)
-	void BlueprintUpdateCameraShake(float DeltaTime, float Alpha, const FMinimalViewInfo& POV, FMinimalViewInfo& ModifiedPOV);
+	UE_API void BlueprintUpdateCameraShake(float DeltaTime, float Alpha, const FMinimalViewInfo& POV, FMinimalViewInfo& ModifiedPOV);
 
 	/** Called to allow a shake to decide when it's finished playing. */
 	UFUNCTION(BlueprintNativeEvent, Category = CameraShake)
-	bool ReceiveIsFinished() const;
+	UE_API bool ReceiveIsFinished() const;
 
 	/**
 	 * Called when the shake is explicitly stopped.
 	 * @param bImmediatly		If true, shake stops right away regardless of blend out settings. If false, shake may blend out according to its settings.
 	 */
 	UFUNCTION(BlueprintImplementableEvent, Category = CameraShake)
-	void ReceiveStopShake(bool bImmediately);
+	UE_API void ReceiveStopShake(bool bImmediately);
 
 public:
 
@@ -222,28 +224,28 @@ public:
 	 * which some BP logic often uses directly to set oscillator/anim properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Camera Shakes")
-	static ULegacyCameraShake* StartLegacyCameraShake(APlayerCameraManager* PlayerCameraManager, TSubclassOf<ULegacyCameraShake> ShakeClass, float Scale = 1.f, ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal, FRotator UserPlaySpaceRot = FRotator::ZeroRotator);
+	static UE_API ULegacyCameraShake* StartLegacyCameraShake(APlayerCameraManager* PlayerCameraManager, TSubclassOf<ULegacyCameraShake> ShakeClass, float Scale = 1.f, ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal, FRotator UserPlaySpaceRot = FRotator::ZeroRotator);
 
 	/**
 	 * Backwards compatible method used by core BP redirectors. This is needed because the return value is specifically a legacy camera shake,
 	 * which some BP logic often uses directly to set oscillator/anim properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Camera Shakes")
-	static ULegacyCameraShake* StartLegacyCameraShakeFromSource(APlayerCameraManager* PlayerCameraManager, TSubclassOf<ULegacyCameraShake> ShakeClass, UCameraShakeSourceComponent* SourceComponent, float Scale = 1.f, ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal, FRotator UserPlaySpaceRot = FRotator::ZeroRotator);
+	static UE_API ULegacyCameraShake* StartLegacyCameraShakeFromSource(APlayerCameraManager* PlayerCameraManager, TSubclassOf<ULegacyCameraShake> ShakeClass, UCameraShakeSourceComponent* SourceComponent, float Scale = 1.f, ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal, FRotator UserPlaySpaceRot = FRotator::ZeroRotator);
 
 public:
 
 	/** Returns true if this camera shake will loop forever */
-	bool IsLooping() const;
+	UE_API bool IsLooping() const;
 
 private:
 
-	void DoStartShake(const FCameraShakePatternStartParams& Params);
-	void DoUpdateShake(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult);
-	void DoScrubShake(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult);
-	void DoStopShake(bool bImmediately);
-	bool DoGetIsFinished() const;
-	void DoTeardownShake();
+	UE_API void DoStartShake(const FCameraShakePatternStartParams& Params);
+	UE_API void DoUpdateShake(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult);
+	UE_API void DoScrubShake(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult);
+	UE_API void DoStopShake(bool bImmediately);
+	UE_API bool DoGetIsFinished() const;
+	UE_API void DoTeardownShake();
 
 protected:
 
@@ -289,29 +291,29 @@ private:
  * was left on the shake class itself... so this pattern delegates everything back
  * to the owner shake.
  */
-UCLASS(HideDropdown)
-class ENGINECAMERAS_API ULegacyCameraShakePattern : public UCameraShakePattern
+UCLASS(MinimalAPI, HideDropdown)
+class ULegacyCameraShakePattern : public UCameraShakePattern
 {
 	GENERATED_BODY()
 
 private:
 
 	// UCameraShakePattern interface
-	virtual void GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const override;
-	virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
-	virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
-	virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
-	virtual bool IsFinishedImpl() const override;
-	virtual void StopShakePatternImpl(const FCameraShakePatternStopParams& Params) override;
-	virtual void TeardownShakePatternImpl() override;
+	UE_API virtual void GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const override;
+	UE_API virtual void StartShakePatternImpl(const FCameraShakePatternStartParams& Params) override;
+	UE_API virtual void UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual void ScrubShakePatternImpl(const FCameraShakePatternScrubParams& Params, FCameraShakePatternUpdateResult& OutResult) override;
+	UE_API virtual bool IsFinishedImpl() const override;
+	UE_API virtual void StopShakePatternImpl(const FCameraShakePatternStopParams& Params) override;
+	UE_API virtual void TeardownShakePatternImpl() override;
 };
 
 /**
  * Blueprint function library for autocasting from a base camera shake to a legacy camera shake.
  * This prevents breaking Blueprints now that APlayerCameraManager::StartCameraShake returns the base class.
  */
-UCLASS()
-class ENGINECAMERAS_API ULegacyCameraShakeFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class ULegacyCameraShakeFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
@@ -322,3 +324,5 @@ public:
 		return CastChecked<ULegacyCameraShake>(CameraShake, ECastCheckedType::NullAllowed);
 	}
 };
+
+#undef UE_API

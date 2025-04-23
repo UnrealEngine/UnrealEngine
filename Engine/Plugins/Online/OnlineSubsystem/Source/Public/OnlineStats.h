@@ -5,6 +5,8 @@
 #include "OnlineSubsystemTypes.h"
 #include "OnlineKeyValuePair.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 // typedef FOnlineKeyValuePairs<FString, FVariantData> FStatsColumnArray;
 // Temporary class to assist in deprecation of changing the key from FName to FString. After the deprecation period, the class will be deleted and replaced by the line above.
 /** Representation of a single column and its data */ 
@@ -187,7 +189,7 @@ public:
 /**
  * An interface used to collect and manage online stats
  */
-class ONLINESUBSYSTEM_API FOnlineStats
+class FOnlineStats
 {
 public:
 
@@ -199,7 +201,7 @@ public:
 	 * @param StatName key name to search for
 	 * @return KeyValuePair if found, NULL otherwise
 	 */
-	class FVariantData* FindStatByName(const FString& StatName);
+	UE_API class FVariantData* FindStatByName(const FString& StatName);
 
 	/**
 	 * Sets a stat of type SDT_Float to the value specified. Does nothing
@@ -208,7 +210,7 @@ public:
 	 * @param StatName the stat to change the value of
 	 * @param Value the new value to assign to the stat
 	 */
-	virtual void SetFloatStat(const FString& StatName, float Value);
+	UE_API virtual void SetFloatStat(const FString& StatName, float Value);
 
 	/**
 	 * Sets a stat of type SDT_Int to the value specified. Does nothing
@@ -217,7 +219,7 @@ public:
 	 * @param StatName the stat to change the value of
 	 * @param Value the new value to assign to the stat
 	 */
-	virtual void SetIntStat(const FString& StatName, int32 Value);
+	UE_API virtual void SetIntStat(const FString& StatName, int32 Value);
 
 	/**
 	 * Increments a stat of type float by the value specified. Does nothing
@@ -226,7 +228,7 @@ public:
 	 * @param StatName the stat to increment
 	 * @param IncBy the value to increment by
 	 */
-	virtual void IncrementFloatStat(const FString& StatName, float IncBy = 1.0f);
+	UE_API virtual void IncrementFloatStat(const FString& StatName, float IncBy = 1.0f);
 
 	/**
 	 * Increments a stat of type int32 by the value specified. Does nothing
@@ -235,7 +237,7 @@ public:
 	 * @param StatName the stat to increment
 	 * @param IncBy the value to increment by
 	 */
-	virtual void IncrementIntStat(const FString& StatName, int32 IncBy = 1);
+	UE_API virtual void IncrementIntStat(const FString& StatName, int32 IncBy = 1);
 
 	/**
 	 * Decrements a stat of type float by the value specified. Does nothing
@@ -244,7 +246,7 @@ public:
 	 * @param StatName the stat to decrement
 	 * @param DecBy the value to decrement by
 	 */
-	virtual void DecrementFloatStat(const FString& StatName, float DecBy = 1.0f);
+	UE_API virtual void DecrementFloatStat(const FString& StatName, float DecBy = 1.0f);
 
 	/**
 	 * Decrements a stat of type int32 by the value specified. Does nothing
@@ -253,7 +255,7 @@ public:
 	 * @param StatName the stat to decrement
 	 * @param DecBy the value to decrement by
 	 */
-	virtual void DecrementIntStat(const FString& StatName, int32 DecBy = 1);
+	UE_API virtual void DecrementIntStat(const FString& StatName, int32 DecBy = 1);
 
 	UE_DEPRECATED(5.5, "Use the FString overload instead")
 	FVariantData* FindStatByName(const FName& StatName) { return FindStatByName(StatName.ToString()); }
@@ -282,7 +284,7 @@ public:
 /**
  *	Interface for storing/writing data to a leaderboard
  */
-class ONLINESUBSYSTEM_API FOnlineLeaderboardWrite : public FOnlineStats
+class FOnlineLeaderboardWrite : public FOnlineStats
 {
 public:
 
@@ -369,7 +371,7 @@ public:
 /**
  *	Interface for reading data from a leaderboard service
  */
-class ONLINESUBSYSTEM_API FOnlineLeaderboardRead
+class FOnlineLeaderboardRead
 {
 public:
 	/** Name of the leaderboard read */
@@ -407,7 +409,7 @@ public:
 		return NULL;
 	}
 
-	FString ToLogString() const;
+	UE_API FString ToLogString() const;
 };
 
 typedef TSharedRef<FOnlineLeaderboardRead, ESPMode::ThreadSafe> FOnlineLeaderboardReadRef;
@@ -422,7 +424,7 @@ class FOnlinePlayerScore
 /**
  * The interface for writing achievement stats to the server.
  */
-class ONLINESUBSYSTEM_API FOnlineAchievementsWrite : public FOnlineStats
+class FOnlineAchievementsWrite : public FOnlineStats
 {
 public:
 	/**
@@ -440,3 +442,5 @@ public:
 
 typedef TSharedRef<FOnlineAchievementsWrite, ESPMode::ThreadSafe> FOnlineAchievementsWriteRef;
 typedef TSharedPtr<FOnlineAchievementsWrite, ESPMode::ThreadSafe> FOnlineAchievementsWritePtr;
+
+#undef UE_API

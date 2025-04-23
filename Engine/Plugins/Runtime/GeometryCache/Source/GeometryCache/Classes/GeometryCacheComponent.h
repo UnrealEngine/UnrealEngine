@@ -6,6 +6,8 @@
 
 #include "GeometryCacheComponent.generated.h"
 
+#define UE_API GEOMETRYCACHE_API
+
 class UGeometryCache;
 struct FGeometryCacheMeshData;
 
@@ -31,8 +33,8 @@ struct FTrackRenderData
 };
 
 /** GeometryCacheComponent, encapsulates a GeometryCache asset instance and implements functionality for rendering/and playback of GeometryCaches */
-UCLASS(ClassGroup = (Rendering), hidecategories = (Object, LOD), meta = (BlueprintSpawnableComponent))
-class GEOMETRYCACHE_API UGeometryCacheComponent : public UMeshComponent
+UCLASS(MinimalAPI, ClassGroup = (Rendering), hidecategories = (Object, LOD), meta = (BlueprintSpawnableComponent))
+class UGeometryCacheComponent : public UMeshComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -40,38 +42,38 @@ class GEOMETRYCACHE_API UGeometryCacheComponent : public UMeshComponent
 	friend class FGeometryCacheSceneProxy;
 		
 	//~ Begin UObject Interface
-	virtual void BeginDestroy() override;
-	virtual void FinishDestroy() override;
-	virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	virtual void PreEditUndo() override;
-	virtual void PostEditUndo() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
 	//~ Begin UActorComponent Interface.
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 	//~ End UActorComponent Interface.
 
 	//~ Begin USceneComponent Interface.
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 	/** Update LocalBounds member from the local box of each section */
-	void UpdateLocalBounds();
+	UE_API void UpdateLocalBounds();
 	//~ Begin USceneComponent Interface.	
 
 	//~ Begin UPrimitiveComponent Interface.
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	UE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin UMeshComponent Interface.
-	virtual int32 GetNumMaterials() const override;
-	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
-	virtual int32 GetMaterialIndex(FName MaterialSlotName) const override;
-	virtual TArray<FName> GetMaterialSlotNames() const override;
-	virtual bool IsMaterialSlotNameValid(FName MaterialSlotName) const override;
+	UE_API virtual int32 GetNumMaterials() const override;
+	UE_API virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
+	UE_API virtual int32 GetMaterialIndex(FName MaterialSlotName) const override;
+	UE_API virtual TArray<FName> GetMaterialSlotNames() const override;
+	UE_API virtual bool IsMaterialSlotNameValid(FName MaterialSlotName) const override;
 	//~ End UMeshComponent Interface.
 
 	/**
@@ -79,101 +81,101 @@ class GEOMETRYCACHE_API UGeometryCacheComponent : public UMeshComponent
 	*
 	* @param ImportedGeometryCache
 	*/
-	void OnObjectReimported(UGeometryCache* ImportedGeometryCache);
+	UE_API void OnObjectReimported(UGeometryCache* ImportedGeometryCache);
 	
 public:
 	/** Start playback of GeometryCache */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void Play();
+	UE_API void Play();
 
 	/** Start playback of GeometryCache from the start */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void PlayFromStart();
+	UE_API void PlayFromStart();
 
 	/** Start playback of GeometryCache in reverse*/
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void PlayReversed();
+	UE_API void PlayReversed();
 	
 	/** Start playback of GeometryCache from the end and play in reverse */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void PlayReversedFromEnd();
+	UE_API void PlayReversedFromEnd();
 
 	/** Pause playback of GeometryCache */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void Pause();
+	UE_API void Pause();
 
 	/** Stop playback of GeometryCache */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void Stop();
+	UE_API void Stop();
 
 	/** Get whether this GeometryCache is playing or not. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	bool IsPlaying() const;
+	UE_API bool IsPlaying() const;
 
 	/** Get whether this GeometryCache is playing in reverse or not. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	bool IsPlayingReversed() const;
+	UE_API bool IsPlayingReversed() const;
 
 	/** Get whether this GeometryCache is looping or not. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	bool IsLooping() const;
+	UE_API bool IsLooping() const;
 
 	/** Set whether this GeometryCache is looping or not. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void SetLooping( const bool bNewLooping);
+	UE_API void SetLooping( const bool bNewLooping);
 
 	/** Get whether this GeometryCache is extrapolating frames. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	bool IsExtrapolatingFrames() const;
+	UE_API bool IsExtrapolatingFrames() const;
 
 	/** Set whether this GeometryCache is extrapolating frames. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void SetExtrapolateFrames(const bool bNewExtrapolating);
+	UE_API void SetExtrapolateFrames(const bool bNewExtrapolating);
 
 	/** Get current playback speed for GeometryCache. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	float GetPlaybackSpeed() const;
+	UE_API float GetPlaybackSpeed() const;
 
 	/** Set new playback speed for GeometryCache. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void SetPlaybackSpeed(const float NewPlaybackSpeed);
+	UE_API void SetPlaybackSpeed(const float NewPlaybackSpeed);
 
 	/** Get the motion vector scale. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	float GetMotionVectorScale() const;
+	UE_API float GetMotionVectorScale() const;
 
 	/** Set new motion vector scale. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void SetMotionVectorScale(const float NewMotionVectorScale);
+	UE_API void SetMotionVectorScale(const float NewMotionVectorScale);
 
 	/** Change the Geometry Cache used by this instance. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	bool SetGeometryCache( UGeometryCache* NewGeomCache );
+	UE_API bool SetGeometryCache( UGeometryCache* NewGeomCache );
 	
 	/** Getter for Geometry cache instance referred by the component
 		Note: This getter is not exposed to blueprints as you can use the readonly Uproperty for that
 	*/
-	UGeometryCache* GetGeometryCache() const;
+	UE_API UGeometryCache* GetGeometryCache() const;
 
 	/** Get current start time offset for GeometryCache. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	float GetStartTimeOffset() const;
+	UE_API float GetStartTimeOffset() const;
 
 	/** Set current start time offset for GeometryCache. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void SetStartTimeOffset(const float NewStartTimeOffset);
+	UE_API void SetStartTimeOffset(const float NewStartTimeOffset);
 
 	/** Get the current animation time for GeometryCache. Includes the influence of elapsed time and SetStartTimeOffset */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	float GetAnimationTime() const;
+	UE_API float GetAnimationTime() const;
 
 	/** Get the current elapsed time for GeometryCache. Doesn't include the influence of StartTimeOffset */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	float GetElapsedTime() const;
+	UE_API float GetElapsedTime() const;
 
 	/** Get the playback direction for GeometryCache. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	float GetPlaybackDirection() const;
+	UE_API float GetPlaybackDirection() const;
 
 	/** Geometry Cache instance referenced by the component */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = GeometryCache)
@@ -181,113 +183,113 @@ public:
 		
 	/** Get the duration of the playback */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	float GetDuration() const;
+	UE_API float GetDuration() const;
 
 	/** Get the number of frames */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	int32 GetNumberOfFrames() const;
+	UE_API int32 GetNumberOfFrames() const;
 
 	/** Get the number of tracks */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	int32 GetNumberOfTracks() const;
+	UE_API int32 GetNumberOfTracks() const;
 
 	/** Override wireframe color? */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void SetOverrideWireframeColor(bool bOverride);
+	UE_API void SetOverrideWireframeColor(bool bOverride);
 
 	/** Check whether we are overriding the wireframe color or not. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	bool GetOverrideWireframeColor() const;
+	UE_API bool GetOverrideWireframeColor() const;
 
 	/** Set the color, used when overriding the wireframe color is enabled. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void SetWireframeOverrideColor(const FLinearColor Color);
+	UE_API void SetWireframeOverrideColor(const FLinearColor Color);
 
 	/** Get the wireframe override color, used when overriding the wireframe color is enabled. */
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	FLinearColor GetWireframeOverrideColor() const;
+	UE_API FLinearColor GetWireframeOverrideColor() const;
 
 public:
 	/** Helper to get the frame of the ABC asset at time provided*/
-	int32 GetFrameAtTime(const float Time) const;
+	UE_API int32 GetFrameAtTime(const float Time) const;
 
 	/** Helper to get the time at this frame */
-	float GetTimeAtFrame(const int32 Frame) const;
+	UE_API float GetTimeAtFrame(const int32 Frame) const;
 
 	/** Helper to make the animation jump to this time*/
-	void SetCurrentTime(const float Time);
+	UE_API void SetCurrentTime(const float Time);
 
 public:
 	/** Functions to override the default TickComponent */
-	void SetManualTick(bool bInManualTick);
-	bool GetManualTick() const;
+	UE_API void SetManualTick(bool bInManualTick);
+	UE_API bool GetManualTick() const;
 
-	void ResetAnimationTime();
+	UE_API void ResetAnimationTime();
 
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
-	void TickAtThisTime(const float Time, bool bInIsRunning, bool bInBackwards, bool bInIsLooping);
+	UE_API void TickAtThisTime(const float Time, bool bInIsRunning, bool bInBackwards, bool bInIsLooping);
 
 #if WITH_EDITOR
 	// Animation Helpers for Transport Controls
-	void StepForward();
+	UE_API void StepForward();
 
-	void ForwardEnd();
+	UE_API void ForwardEnd();
 
-	void StepBackward();
+	UE_API void StepBackward();
 
-	void BackwardEnd();
+	UE_API void BackwardEnd();
 
-	void ToggleLooping();
+	UE_API void ToggleLooping();
 
-	TArray<FString> GetTrackNames() const;
+	UE_API TArray<FString> GetTrackNames() const;
 #endif
 
 protected:
 	/**
 	* Invalidate both the Matrix and Mesh sample indices
 	*/
-	void InvalidateTrackSampleIndices();
+	UE_API void InvalidateTrackSampleIndices();
 
 	/**
 	* ReleaseResources, clears and removes data stored/copied from GeometryCache instance	
 	*/
-	void ReleaseResources();
+	UE_API void ReleaseResources();
 
 	/**
 	* Updates the game thread state of a track section
 	*
 	* @param TrackIndex - Index of the track we want to update
 	*/
-	bool UpdateTrackSection(int32 TrackIndex, float Time);
+	UE_API bool UpdateTrackSection(int32 TrackIndex, float Time);
 
 	/**
 	* CreateTrackSection, Create/replace a track section.
 	*
 	* @param TrackIndex - Index of the track to create (corresponds to an index on the geometry cache)
 	*/
-	void CreateTrackSection(int32 TrackIndex);
+	UE_API void CreateTrackSection(int32 TrackIndex);
 
 	/**
 	* SetupTrackData
 	* Call CreateTrackSection for all tracks in the GeometryCache assigned to this object.
 	*/
-	void SetupTrackData();
+	UE_API void SetupTrackData();
 
 	/**
 	* ClearTrackData
 	* Clean up data that was required for playback of geometry cache tracks
 	*/
-	void ClearTrackData();
+	UE_API void ClearTrackData();
 
 	/**
 	 * Jumps animation to time specified.
 	 */
-	void JumpAnimationToTime(float Time, bool bInIsRunning, bool bInBackwards, bool bInIsLooping);
+	UE_API void JumpAnimationToTime(float Time, bool bInIsRunning, bool bInBackwards, bool bInIsLooping);
 
 	/**
 	 * Helper method to tick animation by one frame in PlayDirection
 	 */
-	void StepAnimationFrame(bool bInBackwards);
+	UE_API void StepAnimationFrame(bool bInBackwards);
 
 protected:
 	UPROPERTY(EditAnywhere, Interp, Category = GeometryCache)
@@ -340,3 +342,5 @@ protected:
 	UPROPERTY(EditAnywhere, Category = GeometryCache, meta = (EditCondition = "bOVerrideWireframeColor"))
 	FLinearColor WireframeOverrideColor;
 };
+
+#undef UE_API

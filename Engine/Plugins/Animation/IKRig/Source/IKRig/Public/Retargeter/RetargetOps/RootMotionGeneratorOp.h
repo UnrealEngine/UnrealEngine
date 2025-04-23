@@ -1,10 +1,12 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
 #include "Animation/BoneReference.h"
 
 #include "RootMotionGeneratorOp.generated.h"
+
+#define UE_API IKRIG_API
 
 #define LOCTEXT_NAMESPACE "URootMotionGeneratorOp"
 
@@ -25,7 +27,7 @@ enum class ERootMotionHeightSource : uint8
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Root Motion Settings"))
-struct IKRIG_API FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
+struct FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
@@ -74,17 +76,17 @@ struct IKRIG_API FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsB
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Update Children")
 	bool bPropagateToNonRetargetedChildren = true;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 	
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
 	/** FBoneReference needs a skeleton for the UI widget. */
 #if WITH_EDITOR
-	virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
 
 	// patch to load old bone names into new FBoneReference
-	void PostSerialize(const FArchive& Ar);
+	UE_API void PostSerialize(const FArchive& Ar);
 #if WITH_EDITORONLY_DATA
 	// Changed to FBoneReference to support bone selector UI
 	UPROPERTY(meta=(DeprecatedProperty))
@@ -107,42 +109,42 @@ struct TStructOpsTypeTraits<FIKRetargetRootMotionOpSettings> : public TStructOps
 
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Root Motion"))
-struct IKRIG_API FIKRetargetRootMotionOp : public FIKRetargetOpBase
+struct FIKRetargetRootMotionOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
 
-	virtual bool Initialize(
+	UE_API virtual bool Initialize(
 		const FIKRetargetProcessor& Processor,
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
 		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override;
 	
-	virtual void Run(
+	UE_API virtual void Run(
 		FIKRetargetProcessor& Processor,
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	virtual void PostInitialize(
+	UE_API virtual void PostInitialize(
 		const FIKRetargetProcessor& Processor,
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
 		FIKRigLogger& Log) override;
 	
-	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
+	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 	
-	virtual FIKRetargetOpSettingsBase* GetSettings() override;
+	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	virtual const UScriptStruct* GetSettingsType() const override;
+	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
-	virtual const UScriptStruct* GetType() const override;
+	UE_API virtual const UScriptStruct* GetType() const override;
 
 	UPROPERTY()
 	FIKRetargetRootMotionOpSettings Settings;
 
 #if WITH_EDITOR
-	virtual FText GetWarningMessage() const override;
+	UE_API virtual FText GetWarningMessage() const override;
 #endif
 
 private:
@@ -172,8 +174,8 @@ private:
 };
 
 /* The blueprint/python API for editing a Root Motion Op */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRetargetRootMotionController : public UIKRetargetOpControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRetargetRootMotionController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
@@ -181,42 +183,42 @@ public:
 	/* Get the current op settings as a struct.
 	 * @return FIKRetargetRootMotionOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FIKRetargetRootMotionOpSettings GetSettings();
+	UE_API FIKRetargetRootMotionOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * @param InSettings a FIKRetargetRootMotionOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSettings(FIKRetargetRootMotionOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetRootMotionOpSettings InSettings);
 
 	/* Set the root bone for the source.
 	 * @param InSourceRootBone the name of the root bone on the source skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetSourceRootBone(const FName InSourceRootBone);
+	UE_API void SetSourceRootBone(const FName InSourceRootBone);
 
 	/* Get the root bone for the source.
 	 * @return the name of the root bone on the source skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FName GetSourceRootBone();
+	UE_API FName GetSourceRootBone();
 
 	/* Set the root bone for the target.
 	 * @param InTargetRootBone the name of the root bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetTargetRootBone(const FName InTargetRootBone);
+	UE_API void SetTargetRootBone(const FName InTargetRootBone);
 
 	/* Get the root bone for the target.
 	 * @return the name of the root bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FName GetTargetRootBone();
+	UE_API FName GetTargetRootBone();
 
 	/* Set the pelvis bone for the target.
 	 * @param InTargetPelvisBone the name of the pelvis bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	void SetTargetPelvisBone(const FName InTargetPelvisBone);
+	UE_API void SetTargetPelvisBone(const FName InTargetPelvisBone);
 
 	/* Get the pelvis bone for the target.
 	 * @return the name of the pelvis bone on the target skeleton. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	FName GetTargetPelvisBone();
+	UE_API FName GetTargetPelvisBone();
 
 private:
 
@@ -228,14 +230,14 @@ private:
 //
 
 // NOTE: This type has been replaced with FIKRetargetCurveRemapOp.
-UCLASS()
-class IKRIG_API URootMotionGeneratorOp : public URetargetOpBase
+UCLASS(MinimalAPI)
+class URootMotionGeneratorOp : public URetargetOpBase
 {
 	GENERATED_BODY()
 
 public:
 	
-	virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override;
+	UE_API virtual void ConvertToInstancedStruct(FInstancedStruct& OutInstancedStruct) override;
 
 	UPROPERTY()
 	FName SourceRootBone;
@@ -258,3 +260,5 @@ public:
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

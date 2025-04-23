@@ -6,6 +6,8 @@
 #include "AnimNode_ControlRig_ExternalSource.h"
 #include "ControlRigLayerInstanceProxy.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 class UAnimSequencerInstance;
 
@@ -47,7 +49,7 @@ private:
 
 /** Proxy override for this UAnimInstance-derived class */
 USTRUCT()
-struct CONTROLRIG_API FControlRigLayerInstanceProxy : public FAnimInstanceProxy
+struct FControlRigLayerInstanceProxy : public FAnimInstanceProxy
 {
 	GENERATED_BODY()
 
@@ -65,43 +67,43 @@ public:
 	{
 	}
 
-	virtual ~FControlRigLayerInstanceProxy();
+	UE_API virtual ~FControlRigLayerInstanceProxy();
 
 	// FAnimInstanceProxy interface
-	virtual void Initialize(UAnimInstance* InAnimInstance) override;
-	virtual bool Evaluate(FPoseContext& Output) override;
-	virtual void CacheBones() override;
-	virtual void UpdateAnimationNode(const FAnimationUpdateContext& InContext) override;
-	virtual void PreEvaluateAnimation(UAnimInstance* InAnimInstance) override;
+	UE_API virtual void Initialize(UAnimInstance* InAnimInstance) override;
+	UE_API virtual bool Evaluate(FPoseContext& Output) override;
+	UE_API virtual void CacheBones() override;
+	UE_API virtual void UpdateAnimationNode(const FAnimationUpdateContext& InContext) override;
+	UE_API virtual void PreEvaluateAnimation(UAnimInstance* InAnimInstance) override;
 
 	/** Anim Instance Source info - created externally and used here */
-	void SetSourceAnimInstance(UAnimInstance* SourceAnimInstance, FAnimInstanceProxy* SourceAnimInputProxy);
+	UE_API void SetSourceAnimInstance(UAnimInstance* SourceAnimInstance, FAnimInstanceProxy* SourceAnimInputProxy);
 	UAnimInstance* GetSourceAnimInstance() const { return CurrentSourceAnimInstance; }
 
 	/** ControlRig related support */
-	void AddControlRigTrack(int32 ControlRigID, UControlRig* InControlRig);
-	void UpdateControlRigTrack(int32 ControlRigID, float Weight, const FControlRigIOSettings& InputSettings, bool bExecute);
-	void RemoveControlRigTrack(int32 ControlRigID);
-	bool HasControlRigTrack(int32 ControlRigID);
-	void ResetControlRigTracks();
+	UE_API void AddControlRigTrack(int32 ControlRigID, UControlRig* InControlRig);
+	UE_API void UpdateControlRigTrack(int32 ControlRigID, float Weight, const FControlRigIOSettings& InputSettings, bool bExecute);
+	UE_API void RemoveControlRigTrack(int32 ControlRigID);
+	UE_API bool HasControlRigTrack(int32 ControlRigID);
+	UE_API void ResetControlRigTracks();
 
 	/** Sequencer AnimInstance Interface */
-	void AddAnimation(int32 SequenceId, UAnimSequenceBase* InAnimSequence);
-	void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InPosition, float Weight, bool bFireNotifies);
-	void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InFromPosition, float InToPosition, float Weight, bool bFireNotifies);
-	void RemoveAnimation(int32 SequenceId);
+	UE_API void AddAnimation(int32 SequenceId, UAnimSequenceBase* InAnimSequence);
+	UE_API void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InPosition, float Weight, bool bFireNotifies);
+	UE_API void UpdateAnimTrack(UAnimSequenceBase* InAnimSequence, int32 SequenceId, float InFromPosition, float InToPosition, float Weight, bool bFireNotifies);
+	UE_API void RemoveAnimation(int32 SequenceId);
 
 	/** Reset all nodes in this instance */
-	virtual void ResetNodes();
+	UE_API virtual void ResetNodes();
 	/** Reset the pose in this instance*/
-	virtual void ResetPose();
+	UE_API virtual void ResetPose();
 	/** Construct and link the base part of the blend tree */
-	virtual void ConstructNodes();
+	UE_API virtual void ConstructNodes();
 
 	/** return first available control rig from the node it has */
-	UControlRig* GetFirstAvailableControlRig() const;
+	UE_API UControlRig* GetFirstAvailableControlRig() const;
 
-	virtual void AddReferencedObjects(UAnimInstance* InAnimInstance, FReferenceCollector& Collector) override;
+	UE_API virtual void AddReferencedObjects(UAnimInstance* InAnimInstance, FReferenceCollector& Collector) override;
 
 	// this doesn't work because this instance continuously change root
 	// this will invalidate the evaluation
@@ -111,10 +113,10 @@ public:
 	friend class UControlRigLayerInstance;
 protected:
 	/** Sort Control Rig node*/
-	void SortControlRigNodes();
+	UE_API void SortControlRigNodes();
 
 	/** Find ControlRig node of the */
-	FAnimNode_ControlRig_ExternalSource* FindControlRigNode(int32 ControlRigID) const;
+	UE_API FAnimNode_ControlRig_ExternalSource* FindControlRigNode(int32 ControlRigID) const;
 
 	/** Input pose anim node */
 	FAnimNode_ControlRigInputPose InputPose;
@@ -132,13 +134,15 @@ protected:
 	TObjectPtr<UAnimInstance> CurrentSourceAnimInstance;
 
 	/** getter for Sequencer AnimInstance. It will return null if it's using AnimBP */
-	UAnimSequencerInstance* GetSequencerAnimInstance();
+	UE_API UAnimSequencerInstance* GetSequencerAnimInstance();
 
-	static void InitializeCustomProxy(FAnimInstanceProxy* InputProxy, UAnimInstance* InAnimInstance);
-	static void GatherCustomProxyDebugData(FAnimInstanceProxy* InputProxy, FNodeDebugData& DebugData);
-	static void CacheBonesCustomProxy(FAnimInstanceProxy* InputProxy);
-	static void UpdateCustomProxy(FAnimInstanceProxy* InputProxy, const FAnimationUpdateContext& Context);
-	static void EvaluateCustomProxy(FAnimInstanceProxy* InputProxy, FPoseContext& Output);
+	static UE_API void InitializeCustomProxy(FAnimInstanceProxy* InputProxy, UAnimInstance* InAnimInstance);
+	static UE_API void GatherCustomProxyDebugData(FAnimInstanceProxy* InputProxy, FNodeDebugData& DebugData);
+	static UE_API void CacheBonesCustomProxy(FAnimInstanceProxy* InputProxy);
+	static UE_API void UpdateCustomProxy(FAnimInstanceProxy* InputProxy, const FAnimationUpdateContext& Context);
+	static UE_API void EvaluateCustomProxy(FAnimInstanceProxy* InputProxy, FPoseContext& Output);
 	/** reset internal Counters of given animinstance proxy */
-	static void ResetCounter(FAnimInstanceProxy* InAnimInstanceProxy);
+	static UE_API void ResetCounter(FAnimInstanceProxy* InAnimInstanceProxy);
 };
+
+#undef UE_API

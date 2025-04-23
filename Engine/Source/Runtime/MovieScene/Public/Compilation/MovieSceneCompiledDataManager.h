@@ -194,7 +194,7 @@ public:
 
 	MOVIESCENE_API UMovieSceneCompiledData* MakeCompiledData(UMovieSceneSequence* Sequence) const;
 
-	MOVIESCENE_API EMovieSceneServerClientMask GetNetworkMask() const { return NetworkMask; }
+	EMovieSceneServerClientMask GetNetworkMask() const { return NetworkMask; }
 
 	MOVIESCENE_API void SetEmulatedNetworkMask(EMovieSceneServerClientMask NewMask);
 

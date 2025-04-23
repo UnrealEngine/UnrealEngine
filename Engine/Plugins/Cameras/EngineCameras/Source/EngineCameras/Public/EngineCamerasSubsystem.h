@@ -5,6 +5,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "EngineCamerasSubsystem.generated.h"
 
+#define UE_API ENGINECAMERAS_API
+
 class UCameraAnimationSequence;
 struct FCameraAnimationHandle;
 struct FCameraAnimationParams;
@@ -12,15 +14,15 @@ struct FCameraAnimationParams;
 /**
  * World subsystem that holds global objects for handling camera animation sequences.
  */
-UCLASS()
-class ENGINECAMERAS_API UEngineCamerasSubsystem : public UWorldSubsystem
+UCLASS(MinimalAPI)
+class UEngineCamerasSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
 
 	/** Get the camera animation sequence subsystem for the given world */
-	static UEngineCamerasSubsystem* GetEngineCamerasSubsystem(const UWorld* InWorld);
+	static UE_API UEngineCamerasSubsystem* GetEngineCamerasSubsystem(const UWorld* InWorld);
 
 public:
 
@@ -31,7 +33,7 @@ public:
 	 * @param Params		The parameters for the new camera animation instance.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Camera Animation")
-	FCameraAnimationHandle PlayCameraAnimation(APlayerController* PlayerController, UCameraAnimationSequence* Sequence, FCameraAnimationParams Params);
+	UE_API FCameraAnimationHandle PlayCameraAnimation(APlayerController* PlayerController, UCameraAnimationSequence* Sequence, FCameraAnimationParams Params);
 
 	/**
 	 * Returns whether the given camera animation is playing.
@@ -40,7 +42,7 @@ public:
 	 * @return				Whether the corresponding camera animation is playing or not.
 	 */
 	UFUNCTION(BlueprintPure, Category="Camera Animation")
-	bool IsCameraAnimationActive(APlayerController* PlayerController, const FCameraAnimationHandle& Handle) const;
+	UE_API bool IsCameraAnimationActive(APlayerController* PlayerController, const FCameraAnimationHandle& Handle) const;
 
 	/** 
 	 * Stops the given camera animation instance.
@@ -49,7 +51,7 @@ public:
 	 * @param bImmediate	True to stop it right now and ignore blend out, false to let it blend out as indicated.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Camera Animation")
-	void StopCameraAnimation(APlayerController* PlayerController, const FCameraAnimationHandle& Handle, bool bImmediate = false);
+	UE_API void StopCameraAnimation(APlayerController* PlayerController, const FCameraAnimationHandle& Handle, bool bImmediate = false);
 	
 	/**
 	 * Stop playing all instances of the given camera animation sequence.
@@ -58,7 +60,7 @@ public:
 	 * @param bImmediate	True to stop it right now and ignore blend out, false to let it blend out as indicated.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Camera Animation")
-	void StopAllCameraAnimationsOf(APlayerController* PlayerController, UCameraAnimationSequence* Sequence, bool bImmediate = false);
+	UE_API void StopAllCameraAnimationsOf(APlayerController* PlayerController, UCameraAnimationSequence* Sequence, bool bImmediate = false);
 	
 	/**
 	 * Stop all camera animation instances.
@@ -66,5 +68,7 @@ public:
 	 * @param bImmediate	True to stop it right now and ignore blend out, false to let it blend out as indicated.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Camera Animation")
-	void StopAllCameraAnimations(APlayerController* PlayerController, bool bImmediate = false);
+	UE_API void StopAllCameraAnimations(APlayerController* PlayerController, bool bImmediate = false);
 };
+
+#undef UE_API

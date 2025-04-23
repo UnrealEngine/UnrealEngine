@@ -16,6 +16,8 @@
 #include "Rigs/RigHierarchyDefines.h"
 #include "MovieSceneControlRigSpaceChannel.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 class UControlRig;
 struct FMovieSceneControlRigSpaceChannel;
 
@@ -30,7 +32,7 @@ enum class EMovieSceneControlRigSpaceType : uint8
 };
 
 USTRUCT()
-struct CONTROLRIG_API FMovieSceneControlRigSpaceBaseKey
+struct FMovieSceneControlRigSpaceBaseKey
 {
 	GENERATED_BODY()
 	
@@ -44,7 +46,7 @@ struct CONTROLRIG_API FMovieSceneControlRigSpaceBaseKey
 		return A.SpaceType != B.SpaceType || (A.SpaceType == EMovieSceneControlRigSpaceType::ControlRig && A.ControlRigElement != B.ControlRigElement);
 	}
 
-	FName GetName() const;
+	UE_API FName GetName() const;
 
 	UPROPERTY(EditAnywhere, Category = "Key")
 	EMovieSceneControlRigSpaceType SpaceType = EMovieSceneControlRigSpaceType::Parent;
@@ -61,7 +63,7 @@ struct FSpaceRange
 
 /** A curve of spaces */
 USTRUCT()
-struct CONTROLRIG_API FMovieSceneControlRigSpaceChannel : public FMovieSceneChannel
+struct FMovieSceneControlRigSpaceChannel : public FMovieSceneChannel
 {
 	GENERATED_BODY()
 
@@ -95,33 +97,33 @@ struct CONTROLRIG_API FMovieSceneControlRigSpaceChannel : public FMovieSceneChan
 	* @param OutValue   A value to receive the result
 	* @return true if the channel was evaluated successfully, false otherwise
 	*/
-	bool Evaluate(FFrameTime InTime, FMovieSceneControlRigSpaceBaseKey& OutValue) const;
+	UE_API bool Evaluate(FFrameTime InTime, FMovieSceneControlRigSpaceBaseKey& OutValue) const;
 
 public:
 
 	// ~ FMovieSceneChannel Interface
-	virtual void GetKeys(const TRange<FFrameNumber>& WithinRange, TArray<FFrameNumber>* OutKeyTimes, TArray<FKeyHandle>* OutKeyHandles) override;
-	virtual void GetKeyTimes(TArrayView<const FKeyHandle> InHandles, TArrayView<FFrameNumber> OutKeyTimes) override;
-	virtual void SetKeyTimes(TArrayView<const FKeyHandle> InHandles, TArrayView<const FFrameNumber> InKeyTimes) override;
-	virtual void DuplicateKeys(TArrayView<const FKeyHandle> InHandles, TArrayView<FKeyHandle> OutNewHandles) override;
-	virtual void DeleteKeys(TArrayView<const FKeyHandle> InHandles) override;
-	virtual void DeleteKeysFrom(FFrameNumber InTime, bool bDeleteKeysBefore) override;
-	virtual void RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer) override;
-	virtual TRange<FFrameNumber> ComputeEffectiveRange() const override;
-	virtual int32 GetNumKeys() const override;
-	virtual void Reset() override;
-	virtual void Offset(FFrameNumber DeltaPosition) override;
-	virtual FKeyHandle GetHandle(int32 Index) override;
-	virtual int32 GetIndex(FKeyHandle Handle) override;
+	UE_API virtual void GetKeys(const TRange<FFrameNumber>& WithinRange, TArray<FFrameNumber>* OutKeyTimes, TArray<FKeyHandle>* OutKeyHandles) override;
+	UE_API virtual void GetKeyTimes(TArrayView<const FKeyHandle> InHandles, TArrayView<FFrameNumber> OutKeyTimes) override;
+	UE_API virtual void SetKeyTimes(TArrayView<const FKeyHandle> InHandles, TArrayView<const FFrameNumber> InKeyTimes) override;
+	UE_API virtual void DuplicateKeys(TArrayView<const FKeyHandle> InHandles, TArrayView<FKeyHandle> OutNewHandles) override;
+	UE_API virtual void DeleteKeys(TArrayView<const FKeyHandle> InHandles) override;
+	UE_API virtual void DeleteKeysFrom(FFrameNumber InTime, bool bDeleteKeysBefore) override;
+	UE_API virtual void RemapTimes(const UE::MovieScene::IRetimingInterface& Retimer) override;
+	UE_API virtual TRange<FFrameNumber> ComputeEffectiveRange() const override;
+	UE_API virtual int32 GetNumKeys() const override;
+	UE_API virtual void Reset() override;
+	UE_API virtual void Offset(FFrameNumber DeltaPosition) override;
+	UE_API virtual FKeyHandle GetHandle(int32 Index) override;
+	UE_API virtual int32 GetIndex(FKeyHandle Handle) override;
 
-	void GetUniqueSpaceList(TArray<FRigElementKey>* OutList);
+	UE_API void GetUniqueSpaceList(TArray<FRigElementKey>* OutList);
 	FMovieSceneControlRigSpaceChannelSpaceNoLongerUsedEvent& OnSpaceNoLongerUsed() { return SpaceNoLongerUsedEvent; }
 
-	TArray <FSpaceRange> FindSpaceIntervals();
+	UE_API TArray <FSpaceRange> FindSpaceIntervals();
 
 private:
 
-	void BroadcastSpaceNoLongerUsed(const TArray<FRigElementKey>& BeforeKeys, const TArray<FRigElementKey>& AfterKeys);
+	UE_API void BroadcastSpaceNoLongerUsed(const TArray<FRigElementKey>& BeforeKeys, const TArray<FRigElementKey>& AfterKeys);
 
 	/** Sorted array of key times */
 	UPROPERTY(meta = (KeyTimes))
@@ -164,3 +166,5 @@ namespace MovieSceneClipboard
 #endif
 
 //mz todoo TSharedPtr<FStructOnScope> GetKeyStruct(TMovieSceneChannelHandle<FMovieSceneControlRigSpaceChannel> Channel, FKeyHandle InHandle);
+
+#undef UE_API

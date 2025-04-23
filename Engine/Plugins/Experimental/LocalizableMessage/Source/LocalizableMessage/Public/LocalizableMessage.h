@@ -8,6 +8,8 @@
 
 #include "LocalizableMessage.generated.h"
 
+#define UE_API LOCALIZABLEMESSAGE_API
+
 namespace UE::LocalizableMessageTextInterop
 {
 	/**
@@ -25,17 +27,17 @@ namespace UE::LocalizableMessageTextInterop
 
 
 USTRUCT()
-struct LOCALIZABLEMESSAGE_API FLocalizableMessageParameterEntry
+struct FLocalizableMessageParameterEntry
 {
 	GENERATED_BODY()
 
 public:
 
-	FLocalizableMessageParameterEntry();
-	FLocalizableMessageParameterEntry(const FString& InKey, const FInstancedStruct& InValue);
-	~FLocalizableMessageParameterEntry();
+	UE_API FLocalizableMessageParameterEntry();
+	UE_API FLocalizableMessageParameterEntry(const FString& InKey, const FInstancedStruct& InValue);
+	UE_API ~FLocalizableMessageParameterEntry();
 
-	bool operator==(const FLocalizableMessageParameterEntry& Other) const;
+	UE_API bool operator==(const FLocalizableMessageParameterEntry& Other) const;
 	bool operator!=(const FLocalizableMessageParameterEntry& Other) const
 	{
 		return !(*this == Other);
@@ -49,13 +51,13 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct LOCALIZABLEMESSAGE_API FLocalizableMessage
+struct FLocalizableMessage
 {
 	GENERATED_BODY();
 
-	FLocalizableMessage();
-	~FLocalizableMessage();
-	bool operator==(const FLocalizableMessage& Other) const;
+	UE_API FLocalizableMessage();
+	UE_API ~FLocalizableMessage();
+	UE_API bool operator==(const FLocalizableMessage& Other) const;
 
 	void Reset()
 	{
@@ -83,3 +85,5 @@ struct LOCALIZABLEMESSAGE_API FLocalizableMessage
 	UPROPERTY()
 	TArray<FLocalizableMessageParameterEntry> Substitutions;
 };
+
+#undef UE_API

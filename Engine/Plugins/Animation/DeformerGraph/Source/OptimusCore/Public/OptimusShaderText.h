@@ -6,7 +6,7 @@
 #include "OptimusShaderText.generated.h"
 
 USTRUCT()
-struct OPTIMUSCORE_API FOptimusShaderText
+struct FOptimusShaderText
 {
 	GENERATED_BODY()
 

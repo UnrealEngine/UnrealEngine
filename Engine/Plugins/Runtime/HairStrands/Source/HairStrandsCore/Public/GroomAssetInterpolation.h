@@ -7,6 +7,8 @@
 #include "UObject/PerPlatformProperties.h"
 #include "GroomAssetInterpolation.generated.h"
 
+#define UE_API HAIRSTRANDSCORE_API
+
 UENUM()
 enum class EHairInterpolationQuality : uint8
 {
@@ -67,7 +69,7 @@ enum class EGroomLODMode : uint8
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairLODSettings
+struct FHairLODSettings
 {
 	GENERATED_BODY();
 
@@ -107,15 +109,15 @@ struct HAIRSTRANDSCORE_API FHairLODSettings
 	UPROPERTY(EditAnywhere, Category = "DecimationSettings", AdvancedDisplay, meta = (DisplayName = "RBF Interpolation", ToolTip = "Global interpolation"))
 	EGroomOverrideType GlobalInterpolation = EGroomOverrideType::Auto;
 
-	bool operator==(const FHairLODSettings& A) const;
+	UE_API bool operator==(const FHairLODSettings& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairDecimationSettings
+struct FHairDecimationSettings
 {
 	GENERATED_BODY()
 
-	FHairDecimationSettings();
+	UE_API FHairDecimationSettings();
 
 	/** Reduce the number of hair strands in a uniform manner (initial decimation) */
 	UPROPERTY(EditAnywhere, Category = "DecimationSettings", meta = (ToolTip = "Reduce the number of hair strands in a uniform manner", ClampMin = "0", UIMin = "0", UIMax = "1.0"))
@@ -125,15 +127,15 @@ struct HAIRSTRANDSCORE_API FHairDecimationSettings
 	UPROPERTY(EditAnywhere, Category = "DecimationSettings", meta = (ToolTip = "Reduce the number of verties for each hair strands in a uniform manner", ClampMin = "0", UIMin = "0", UIMax = "1.0"))
 	float VertexDecimation;
 
-	bool operator==(const FHairDecimationSettings& A) const;
+	UE_API bool operator==(const FHairDecimationSettings& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairInterpolationSettings
+struct FHairInterpolationSettings
 {
 	GENERATED_USTRUCT_BODY()
 
-	FHairInterpolationSettings();
+	UE_API FHairInterpolationSettings();
 
 	/** Flag to override the imported guides with generated guides. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "InterpolationSettings", meta = (ToolTip = "Type of guides:\n - Imported: use imported guides\n - Generated: generate guides from strands\n - Rigged: generated rigged guides from strands."))
@@ -171,15 +173,15 @@ struct HAIRSTRANDSCORE_API FHairInterpolationSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "InterpolationSettings")
 	bool bUseUniqueGuide;
 
-	bool operator==(const FHairInterpolationSettings& A) const;
+	UE_API bool operator==(const FHairInterpolationSettings& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairDeformationSettings
+struct FHairDeformationSettings
 {
 	GENERATED_USTRUCT_BODY()
 
-	FHairDeformationSettings();
+	UE_API FHairDeformationSettings();
 
 	UPROPERTY()
 	bool bEnableRigging_DEPRECATED;
@@ -190,15 +192,15 @@ struct HAIRSTRANDSCORE_API FHairDeformationSettings
 	UPROPERTY()
 	int32 NumPoints_DEPRECATED;
 
-	bool operator==(const FHairDeformationSettings& A) const;
+	UE_API bool operator==(const FHairDeformationSettings& A) const;
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupsInterpolation
+struct FHairGroupsInterpolation
 {
 	GENERATED_USTRUCT_BODY()
 
-	FHairGroupsInterpolation();
+	UE_API FHairGroupsInterpolation();
 
 	UPROPERTY(EditAnywhere, Category = "DecimationSettings", meta = (ToolTip = "Decimation settings"))
 	FHairDecimationSettings DecimationSettings;
@@ -210,13 +212,13 @@ struct HAIRSTRANDSCORE_API FHairGroupsInterpolation
 	UPROPERTY()
 	FHairDeformationSettings RiggingSettings;
 
-	bool operator==(const FHairGroupsInterpolation& A) const;
+	UE_API bool operator==(const FHairGroupsInterpolation& A) const;
 
-	void BuildDDCKey(FArchive& Ar);
+	UE_API void BuildDDCKey(FArchive& Ar);
 };
 
 USTRUCT(BlueprintType)
-struct HAIRSTRANDSCORE_API FHairGroupsLOD
+struct FHairGroupsLOD
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -227,8 +229,10 @@ struct HAIRSTRANDSCORE_API FHairGroupsLOD
 	UPROPERTY(EditAnywhere, Category = "DecimationSettings", meta = (ToolTip = "Reduce the number of hair strands in a uniform manner", ClampMin = "0", UIMin = "0", UIMax = "1.0"))
 	TArray<FHairLODSettings> LODs;
 
-	bool operator==(const FHairGroupsLOD& A) const;
+	UE_API bool operator==(const FHairGroupsLOD& A) const;
 
-	void BuildDDCKey(FArchive& Ar);
-	static FHairGroupsLOD GetDefault();
+	UE_API void BuildDDCKey(FArchive& Ar);
+	static UE_API FHairGroupsLOD GetDefault();
 };
+
+#undef UE_API

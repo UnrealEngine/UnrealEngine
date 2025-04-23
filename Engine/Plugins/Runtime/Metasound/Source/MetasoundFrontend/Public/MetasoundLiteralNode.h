@@ -11,6 +11,8 @@
 #include "MetasoundParamHelper.h"
 #include "MetasoundVertex.h"
 
+#define UE_API METASOUNDFRONTEND_API
+
 #define LOCTEXT_NAMESPACE "MetasoundLiteralNode"
 
 namespace Metasound
@@ -145,24 +147,24 @@ namespace Metasound
 	};
 
 	/** TLiteralNode represents a variable within a metasound graph. */
-	class METASOUNDFRONTEND_API FLiteralNode : public FNode
+	class FLiteralNode : public FNode
 	{
 	protected:
-		static FVertexInterface CreateVertexInterface(const FName& InDataTypeName, EVertexAccessType InAccessType);
+		static UE_API FVertexInterface CreateVertexInterface(const FName& InDataTypeName, EVertexAccessType InAccessType);
 
 	public:
 
-		static FNodeClassMetadata GetNodeMetadata(const FName& InDataTypeName, EVertexAccessType InAccessType);
+		static UE_API FNodeClassMetadata GetNodeMetadata(const FName& InDataTypeName, EVertexAccessType InAccessType);
 
-		FLiteralNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FName& InDataTypeName, EVertexAccessType InAccessType, FOperatorFactorySharedRef InFactory);
+		UE_API FLiteralNode(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FName& InDataTypeName, EVertexAccessType InAccessType, FOperatorFactorySharedRef InFactory);
 
-		virtual const FVertexInterface& GetVertexInterface() const override;
+		UE_API virtual const FVertexInterface& GetVertexInterface() const override;
 
-		virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
+		UE_API virtual bool SetVertexInterface(const FVertexInterface& InInterface) override;
 
-		virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
+		UE_API virtual bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const override;
 
-		virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
+		UE_API virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override;
 
 	private:
 		FVertexInterface Interface;
@@ -213,3 +215,4 @@ namespace Metasound
 } // namespace Metasound
 #undef LOCTEXT_NAMESPACE // MetasoundLiteralNode
 
+#undef UE_API

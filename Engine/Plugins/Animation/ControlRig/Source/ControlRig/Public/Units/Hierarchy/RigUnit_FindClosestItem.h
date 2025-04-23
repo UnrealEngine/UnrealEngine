@@ -5,8 +5,10 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_FindClosestItem.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 USTRUCT(meta = (DisplayName = "Find Closest Item", Category = "Hierarchy", Keywords = "Find,Closest,Item,Transform,Bone,Joint", NodeColor = "0.3 0.1 0.1"))
-struct CONTROLRIG_API FRigUnit_FindClosestItem : public FRigUnitMutable
+struct FRigUnit_FindClosestItem : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -16,7 +18,7 @@ struct CONTROLRIG_API FRigUnit_FindClosestItem : public FRigUnitMutable
 	}
 
 	RIGVM_METHOD()
-		virtual void Execute() override;
+		UE_API virtual void Execute() override;
 
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> Items;
@@ -32,3 +34,5 @@ struct CONTROLRIG_API FRigUnit_FindClosestItem : public FRigUnitMutable
 	TArray<FCachedRigElement> CachedItems;
 
 };
+
+#undef UE_API

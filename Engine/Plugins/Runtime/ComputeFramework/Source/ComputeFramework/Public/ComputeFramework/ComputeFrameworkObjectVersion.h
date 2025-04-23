@@ -1,9 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Misc/Guid.h"
 
-struct COMPUTEFRAMEWORK_API FComputeFrameworkObjectVersion
+#define UE_API COMPUTEFRAMEWORK_API
+
+struct FComputeFrameworkObjectVersion
 {
 	// Not instantiable.
 	FComputeFrameworkObjectVersion() = delete;
@@ -17,5 +19,7 @@ struct COMPUTEFRAMEWORK_API FComputeFrameworkObjectVersion
 	};
 
 	// The GUID for this custom version number
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 };
+
+#undef UE_API

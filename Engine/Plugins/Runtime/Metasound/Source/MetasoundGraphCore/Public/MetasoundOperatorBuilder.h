@@ -15,6 +15,8 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API METASOUNDGRAPHCORE_API
+
 namespace Metasound
 {
 	// Forward declare.
@@ -50,7 +52,7 @@ namespace Metasound
 	};
 
 	/** FOperatorBuilder builds an IOperator from an IGraph. */
-	class METASOUNDGRAPHCORE_API FOperatorBuilder : public IOperatorBuilder
+	class FOperatorBuilder : public IOperatorBuilder
 	{
 		public:
 
@@ -58,9 +60,9 @@ namespace Metasound
 			 *
 			 * @param InBuilderSettings  - Settings to configure builder options.
 			 */
-			FOperatorBuilder(const FOperatorBuilderSettings& InBuilderSettings);
+			UE_API FOperatorBuilder(const FOperatorBuilderSettings& InBuilderSettings);
 
-			virtual ~FOperatorBuilder();
+			UE_API virtual ~FOperatorBuilder();
 
 			/** Create an IOperator from an IGraph.
 			 *
@@ -70,7 +72,7 @@ namespace Metasound
 			 * @return A TUniquePtr to an IOperator. If the processes was unsuccessful, 
 			 *         the returned pointer will contain a nullptr and be invalid.
 			 */
-			virtual TUniquePtr<IOperator> BuildGraphOperator(const FBuildGraphOperatorParams& InParams, FBuildResults& OutResults) const override;
+			UE_API virtual TUniquePtr<IOperator> BuildGraphOperator(const FBuildGraphOperatorParams& InParams, FBuildResults& OutResults) const override;
 
 			/** Create an dynamic IOperator from an IGraph.
 			 *
@@ -80,7 +82,7 @@ namespace Metasound
 			 * @return A TUniquePtr to an IOperator. If the processes was unsuccessful, 
 			 *         the returned pointer will contain a nullptr and be invalid.
 			 */
-			TUniquePtr<IOperator> BuildDynamicGraphOperator(const FBuildDynamicGraphOperatorParams& InParams,  FBuildResults& OutResults);
+			UE_API TUniquePtr<IOperator> BuildDynamicGraphOperator(const FBuildDynamicGraphOperatorParams& InParams,  FBuildResults& OutResults);
 
 		private:
 
@@ -179,3 +181,4 @@ namespace Metasound
 	};
 }
 
+#undef UE_API

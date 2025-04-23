@@ -7,6 +7,8 @@
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
 
+#define UE_API ONLINESUBSYSTEM_API
+
 struct FOnlineError;
 
 DECLARE_DELEGATE(FNextTickDelegate);
@@ -19,7 +21,7 @@ namespace OSSConsoleVariables
 /**
  *	FOnlineSubsystemImpl - common functionality to share across online platforms, not intended for direct use
  */
-class ONLINESUBSYSTEM_API FOnlineSubsystemImpl 
+class FOnlineSubsystemImpl 
 	: public IOnlineSubsystem
 	, public FTSTickerObjectBase
 {
@@ -28,28 +30,28 @@ private:
 	/**
 	 * Exec function handling for Exec() call
 	 */
-	bool HandleFriendExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
-	bool HandleIdentityExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
-	bool HandleSessionExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
-	bool HandlePresenceExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
-	bool HandlePurchaseExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
-	bool HandleStoreExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	UE_API bool HandleFriendExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	UE_API bool HandleIdentityExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	UE_API bool HandleSessionExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	UE_API bool HandlePresenceExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	UE_API bool HandlePurchaseExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
+	UE_API bool HandleStoreExecCommands(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar);
 	
 	/** Delegate fired when exec cheat related to receipts completes */
-	void OnQueryReceiptsComplete(const FOnlineError& Result, FUniqueNetIdPtr UserId);
+	UE_API void OnQueryReceiptsComplete(const FOnlineError& Result, FUniqueNetIdPtr UserId);
 	
 	/** Dump purchase receipts for a given user id */
-	void DumpReceipts(const FUniqueNetId& UserId);
+	UE_API void DumpReceipts(const FUniqueNetId& UserId);
 	/** Finalize purchases known to the client, will wipe real money purchases without fulfillment */
-	void FinalizeReceipts(const FUniqueNetId& UserId);
+	UE_API void FinalizeReceipts(const FUniqueNetId& UserId);
 
 protected:
 
 	/** Hidden on purpose */
 	FOnlineSubsystemImpl() = delete;
 
-	FOnlineSubsystemImpl(FName InSubsystemName, FName InInstanceName);
-	FOnlineSubsystemImpl(FName InSubsystemName, FName InInstanceName, FTSTicker& Ticker);
+	UE_API FOnlineSubsystemImpl(FName InSubsystemName, FName InInstanceName);
+	UE_API FOnlineSubsystemImpl(FName InSubsystemName, FName InInstanceName, FTSTicker& Ticker);
 
 	/** Name of the subsystem @see OnlineSubsystemNames.h */
 	FName SubsystemName;
@@ -63,10 +65,10 @@ protected:
 	mutable class UNamedInterfaces* NamedInterfaces;
 
 	/** Load in any named interfaces specified by the ini configuration */
-	void InitNamedInterfaces();
+	UE_API void InitNamedInterfaces();
 
 	/** Delegate fired when named interfaces are cleaned up at exit */
-	void OnNamedInterfaceCleanup();
+	UE_API void OnNamedInterfaceCleanup();
 
 	/** Queue to hold callbacks scheduled for next tick using ExecuteNextTick */
 	TQueue<FNextTickDelegate, EQueueMode::Mpsc> NextTickQueue;
@@ -75,67 +77,67 @@ protected:
 	TArray<FNextTickDelegate> CurrentTickBuffer;
 
 	/** Start Ticker */
-	void StartTicker();
+	UE_API void StartTicker();
 
 	/** Stop Ticker */
-	void StopTicker();
+	UE_API void StopTicker();
 
 	/** Is the ticker started */
 	bool bTickerStarted;
 
 public:
 	
-	virtual ~FOnlineSubsystemImpl();
+	UE_API virtual ~FOnlineSubsystemImpl();
 
 	// IOnlineSubsystem
-	virtual IOnlineGroupsPtr GetGroupsInterface() const override;
-	virtual IOnlinePartyPtr GetPartyInterface() const override;
-	virtual IOnlineSharedCloudPtr GetSharedCloudInterface() const override;
-	virtual IOnlineUserCloudPtr GetUserCloudInterface() const override;
-	virtual IOnlineEntitlementsPtr GetEntitlementsInterface() const override;
-	virtual IOnlineLeaderboardsPtr GetLeaderboardsInterface() const override;
-	virtual IOnlineVoicePtr GetVoiceInterface() const override;
-	virtual IOnlineExternalUIPtr GetExternalUIInterface() const override;
-	virtual IOnlineTimePtr GetTimeInterface() const override;
-	virtual IOnlineIdentityPtr GetIdentityInterface() const override;
-	virtual IOnlineTitleFilePtr GetTitleFileInterface() const override;
-	virtual IOnlineStoreV2Ptr GetStoreV2Interface() const override;
-	virtual IOnlinePurchasePtr GetPurchaseInterface() const override;
-	virtual IOnlineEventsPtr GetEventsInterface() const override;
-	virtual IOnlineAchievementsPtr GetAchievementsInterface() const override;
-	virtual IOnlineSharingPtr GetSharingInterface() const override;
-	virtual IOnlineUserPtr GetUserInterface() const override;
-	virtual IOnlineMessagePtr GetMessageInterface() const override;
-	virtual IOnlinePresencePtr GetPresenceInterface() const override;
-	virtual IOnlineChatPtr GetChatInterface() const override;
-	virtual IOnlineStatsPtr GetStatsInterface() const override;
-	virtual IOnlineGameActivityPtr GetGameActivityInterface() const override;
-	virtual IOnlineGameItemStatsPtr GetGameItemStatsInterface() const override;
-	virtual IOnlineGameMatchesPtr GetGameMatchesInterface() const override;
-	virtual IOnlineTurnBasedPtr GetTurnBasedInterface() const override;
-	virtual IOnlineTournamentPtr GetTournamentInterface() const override;
-	virtual IOnlineContentAgeRestrictionPtr GetOnlineContentAgeRestrictionInterface() const override;
-	virtual void PreUnload() override;
-	virtual bool Shutdown() override;
-	virtual bool IsServer() const override;
+	UE_API virtual IOnlineGroupsPtr GetGroupsInterface() const override;
+	UE_API virtual IOnlinePartyPtr GetPartyInterface() const override;
+	UE_API virtual IOnlineSharedCloudPtr GetSharedCloudInterface() const override;
+	UE_API virtual IOnlineUserCloudPtr GetUserCloudInterface() const override;
+	UE_API virtual IOnlineEntitlementsPtr GetEntitlementsInterface() const override;
+	UE_API virtual IOnlineLeaderboardsPtr GetLeaderboardsInterface() const override;
+	UE_API virtual IOnlineVoicePtr GetVoiceInterface() const override;
+	UE_API virtual IOnlineExternalUIPtr GetExternalUIInterface() const override;
+	UE_API virtual IOnlineTimePtr GetTimeInterface() const override;
+	UE_API virtual IOnlineIdentityPtr GetIdentityInterface() const override;
+	UE_API virtual IOnlineTitleFilePtr GetTitleFileInterface() const override;
+	UE_API virtual IOnlineStoreV2Ptr GetStoreV2Interface() const override;
+	UE_API virtual IOnlinePurchasePtr GetPurchaseInterface() const override;
+	UE_API virtual IOnlineEventsPtr GetEventsInterface() const override;
+	UE_API virtual IOnlineAchievementsPtr GetAchievementsInterface() const override;
+	UE_API virtual IOnlineSharingPtr GetSharingInterface() const override;
+	UE_API virtual IOnlineUserPtr GetUserInterface() const override;
+	UE_API virtual IOnlineMessagePtr GetMessageInterface() const override;
+	UE_API virtual IOnlinePresencePtr GetPresenceInterface() const override;
+	UE_API virtual IOnlineChatPtr GetChatInterface() const override;
+	UE_API virtual IOnlineStatsPtr GetStatsInterface() const override;
+	UE_API virtual IOnlineGameActivityPtr GetGameActivityInterface() const override;
+	UE_API virtual IOnlineGameItemStatsPtr GetGameItemStatsInterface() const override;
+	UE_API virtual IOnlineGameMatchesPtr GetGameMatchesInterface() const override;
+	UE_API virtual IOnlineTurnBasedPtr GetTurnBasedInterface() const override;
+	UE_API virtual IOnlineTournamentPtr GetTournamentInterface() const override;
+	UE_API virtual IOnlineContentAgeRestrictionPtr GetOnlineContentAgeRestrictionInterface() const override;
+	UE_API virtual void PreUnload() override;
+	UE_API virtual bool Shutdown() override;
+	UE_API virtual bool IsServer() const override;
 	virtual bool IsDedicated() const override{ return bForceDedicated || IsRunningDedicatedServer(); }
 	virtual void SetForceDedicated(bool bForce) override { bForceDedicated = bForce; }
-	virtual class UObject* GetNamedInterface(FName InterfaceName) override;
-	virtual void SetNamedInterface(FName InterfaceName, class UObject* NewInterface) override;
-	virtual bool IsLocalPlayer(const FUniqueNetId& UniqueId) const override;
+	UE_API virtual class UObject* GetNamedInterface(FName InterfaceName) override;
+	UE_API virtual void SetNamedInterface(FName InterfaceName, class UObject* NewInterface) override;
+	UE_API virtual bool IsLocalPlayer(const FUniqueNetId& UniqueId) const override;
 	virtual void SetUsingMultiplayerFeatures(const FUniqueNetId& UniqueId, bool bUsingMP) override {};
 	virtual EOnlineEnvironment::Type GetOnlineEnvironment() const override { return EOnlineEnvironment::Unknown; }
 	virtual FString GetOnlineEnvironmentName() const override { return EOnlineEnvironment::ToString(GetOnlineEnvironment()); }
-	virtual IMessageSanitizerPtr GetMessageSanitizer(int32 LocalUserNum, FString& OutAuthTypeToExclude) const override;
-	virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
+	UE_API virtual IMessageSanitizerPtr GetMessageSanitizer(int32 LocalUserNum, FString& OutAuthTypeToExclude) const override;
+	UE_API virtual bool Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 	virtual FName GetSubsystemName() const override { return SubsystemName; }
 	virtual FName GetInstanceName() const override { return InstanceName; }
-	virtual bool IsEnabled() const override;
+	UE_API virtual bool IsEnabled() const override;
 	virtual void ReloadConfigs(const TSet<FString>& /*ConfigSections*/) override {};
-	virtual FText GetSocialPlatformName() const override;
+	UE_API virtual FText GetSocialPlatformName() const override;
 
 	// FTSTickerObjectBase
-	virtual bool Tick(float DeltaTime) override;
+	UE_API virtual bool Tick(float DeltaTime) override;
 
 	/**
 	 * Modify a response string so that it can be logged cleanly
@@ -144,12 +146,12 @@ public:
 	 * @param RedactFields - The fields we want to specifically omit (optional, only supports EJson::String), if nothing specified everything is redacted
 	 * @return the modified version of the response string
 	 */
-	static FString FilterResponseStr(const FString& ResponseStr, const TArray<FString>& RedactFields = TArray<FString>());
+	static UE_API FString FilterResponseStr(const FString& ResponseStr, const TArray<FString>& RedactFields = TArray<FString>());
 
 	/**
 	 * Queue a delegate to be executed on the next tick
 	 */
-	void ExecuteDelegateNextTick(const FNextTickDelegate& Callback);
+	UE_API void ExecuteDelegateNextTick(const FNextTickDelegate& Callback);
 
 	/**
 	 * Templated helper for calling ExecuteDelegateNextTick with a lambda function
@@ -163,8 +165,10 @@ public:
 	/**
 	* Delegate for config file changes.
 	*/
-	virtual void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
+	UE_API virtual void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
 
 	/** Name given to default OSS instances (disambiguates for PIE) */
-	static const FName DefaultInstanceName;
+	static UE_API const FName DefaultInstanceName;
 };
+
+#undef UE_API

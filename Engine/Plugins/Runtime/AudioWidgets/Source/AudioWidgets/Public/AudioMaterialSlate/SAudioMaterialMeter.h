@@ -10,6 +10,8 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 class UWidget;
 struct FMeterChannelInfo;
 
@@ -17,7 +19,7 @@ struct FMeterChannelInfo;
  * A simple slate that renders the meter in single material and modifies the material on value change.
  *
  */
-class AUDIOWIDGETS_API SAudioMaterialMeter : public SAudioMeterBase
+class SAudioMaterialMeter : public SAudioMeterBase
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioMaterialMeter)
@@ -42,24 +44,24 @@ public:
 	/**
 	* Construct the widget.
 	*/
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	//SWidget
-	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
+	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	//~SWidget
 
 	/**Set the Orientation attribute*/
-	void SetOrientation(EOrientation InOrientation);
+	UE_API void SetOrientation(EOrientation InOrientation);
 
 	/** Apply new material to be used to render the Meter.*/
-	TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> ApplyNewMaterial();
+	UE_API TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> ApplyNewMaterial();
 
 	/**Set the MeterChannelInfo attribute*/
-	void SetMeterChannelInfo(const TAttribute<TArray<FMeterChannelInfo>>& InMeterChannelInfo) override;
+	UE_API void SetMeterChannelInfo(const TAttribute<TArray<FMeterChannelInfo>>& InMeterChannelInfo) override;
 
 	/**Get the MeterChannelInfo attribute*/
-	TArray<FMeterChannelInfo> GetMeterChannelInfo() const override;
+	UE_API TArray<FMeterChannelInfo> GetMeterChannelInfo() const override;
 
 private:
 
@@ -84,3 +86,5 @@ private:
 	TAttribute<TArray<FMeterChannelInfo>> MeterChannelInfoAttribute;
 
 };
+
+#undef UE_API

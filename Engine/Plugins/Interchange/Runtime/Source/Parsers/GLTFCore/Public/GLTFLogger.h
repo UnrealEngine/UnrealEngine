@@ -24,7 +24,7 @@ namespace GLTF
 
 	using FLogMessage = TTuple<EMessageSeverity, FText>;
 
-	class GLTFCORE_API FBaseLogger
+	class FBaseLogger
 	{
 	public:
 		const TArray<FLogMessage>& GetLogMessages() const;

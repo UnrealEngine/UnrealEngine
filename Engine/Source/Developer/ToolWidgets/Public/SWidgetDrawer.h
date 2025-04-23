@@ -7,6 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
+#define UE_API TOOLWIDGETS_API
+
 DECLARE_DELEGATE_OneParam(FOnStatusBarDrawerTargetHeightChanged, float);
 
 class SWindow;
@@ -15,7 +17,7 @@ class SWidget;
 class SDrawerOverlay;
 class SHorizontalBox;
 
-struct TOOLWIDGETS_API FOpenDrawerData
+struct FOpenDrawerData
 {
 	FName DrawerId;
 	TSharedPtr<SDrawerOverlay> DrawerOverlay;
@@ -32,20 +34,20 @@ struct TOOLWIDGETS_API FOpenDrawerData
 	}
 };
 
-class TOOLWIDGETS_API SWidgetDrawer : public SCompoundWidget
+class SWidgetDrawer : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SWidgetDrawer)	
 	{}
 	SLATE_END_ARGS()
 public:
 	
-	~SWidgetDrawer();
+	UE_API ~SWidgetDrawer();
 
 	/**
 	 * @param InArgs
 	 * @param InStatusBarName Unique ID used to for writing to config file. Config file saves target drawer height. 
 	 */
-	void Construct(const FArguments& InArgs, FName InStatusBarName);
+	UE_API void Construct(const FArguments& InArgs, FName InStatusBarName);
 	
 	virtual bool SupportsKeyboardFocus() const { return false; }
 	
@@ -53,7 +55,7 @@ public:
 	/**
 	 * Registers a new drawer with this status bar. Registering will add a button to open and close the drawer
 	 */
-	void RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE);
+	UE_API void RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE);
 
 	/**
 	 * Unregisters drawer with the given DrawerId.
@@ -61,14 +63,14 @@ public:
 	 *
 	 * @param DrawerId name of the registered drawer to unregister 
 	 */
-	void UnregisterDrawer(FName DrawerId);
+	UE_API void UnregisterDrawer(FName DrawerId);
 
 	/**
 	 * Opens a drawer
 	 * 
 	 * @param DrawerId Name of the registered drawer to open 
 	 */
-	void OpenDrawer(const FName DrawerId);
+	UE_API void OpenDrawer(const FName DrawerId);
 
 	/**
 	 * Dismisses an open drawer with an animation.  The drawer contents are removed once the animation is complete
@@ -76,36 +78,36 @@ public:
 	 * @param NewlyFocusedWidget Optional widget to focus 
 	 * @return true if any open drawer was dismissed
 	 */
-	bool DismissDrawer(const TSharedPtr<SWidget>& NewlyFocusedWidget);
+	UE_API bool DismissDrawer(const TSharedPtr<SWidget>& NewlyFocusedWidget);
 
 	/**
 	 * Closes a drawer immediately with no closing animation. Needed for when UI is shutting down or to prevent conflicts where a drawer is open in two places at once. 
 	 * @param DrawerId The name of the drawer to close. If no name is specified all drawers are closed immediately
 	 */
-	void CloseDrawerImmediately(FName DrawerId = NAME_None);
+	UE_API void CloseDrawerImmediately(FName DrawerId = NAME_None);
 
 	/** Is a specific registered drawer currently open */
-	bool IsDrawerOpened(const FName DrawerId) const;
+	UE_API bool IsDrawerOpened(const FName DrawerId) const;
 
 	/** Is any drawer other than the one specified by DrawerId opened */
-	bool IsAnyOtherDrawerOpened(const FName DrawerId) const;
+	UE_API bool IsAnyOtherDrawerOpened(const FName DrawerId) const;
 
 	FName GetDrawerName() const { return DrawerName; }
-	FString GetSerializableName() const;
+	UE_API FString GetSerializableName() const;
 
 private:
 	
 	/** Called when global focus changes which is used to determine if we should close an opened content browser drawer */
-	void OnGlobalFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
+	UE_API void OnGlobalFocusChanging(const FFocusEvent& FocusEvent, const FWeakWidgetPath& OldFocusedWidgetPath, const TSharedPtr<SWidget>& OldFocusedWidget, const FWidgetPath& NewFocusedWidgetPath, const TSharedPtr<SWidget>& NewFocusedWidget);
 	/** Called when active tab changes which is used to determine if we should close an opened content browser drawer */
-	void OnActiveTabChanged(TSharedPtr<SDockTab> PreviouslyActive, TSharedPtr<SDockTab> NewlyActivated);
-	void OnDrawerHeightChanged(float TargetHeight);
+	UE_API void OnActiveTabChanged(TSharedPtr<SDockTab> PreviouslyActive, TSharedPtr<SDockTab> NewlyActivated);
+	UE_API void OnDrawerHeightChanged(float TargetHeight);
 
-	TSharedRef<SWidget> MakeStatusBarDrawerButton(const FWidgetDrawerConfig& Drawer);
+	UE_API TSharedRef<SWidget> MakeStatusBarDrawerButton(const FWidgetDrawerConfig& Drawer);
 
-	FReply OnDrawerButtonClicked(const FName DrawerId);
+	UE_API FReply OnDrawerButtonClicked(const FName DrawerId);
 	
-	void CloseDrawerImmediatelyInternal(const FOpenDrawerData& Data);
+	UE_API void CloseDrawerImmediatelyInternal(const FOpenDrawerData& Data);
 	
 private:
 
@@ -121,3 +123,4 @@ private:
 	FOpenDrawerData OpenedDrawer;
 };
 
+#undef UE_API

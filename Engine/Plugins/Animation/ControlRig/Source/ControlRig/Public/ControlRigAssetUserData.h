@@ -6,11 +6,13 @@
 #include "ControlRigGizmoLibrary.h"
 #include "ControlRigAssetUserData.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 /**
 * Namespaced user data which provides access to a linked shape library
 */
-UCLASS(BlueprintType)
-class CONTROLRIG_API UControlRigShapeLibraryLink : public UNameSpacedUserData
+UCLASS(MinimalAPI, BlueprintType)
+class UControlRigShapeLibraryLink : public UNameSpacedUserData
 {
 	GENERATED_BODY()
 
@@ -24,16 +26,16 @@ public:
 	TSoftObjectPtr<UControlRigShapeLibrary> GetShapeLibrary() const { return ShapeLibrary; }
 
 	UFUNCTION(BlueprintSetter)
-	void SetShapeLibrary(TSoftObjectPtr<UControlRigShapeLibrary> InShapeLibrary);
+	UE_API void SetShapeLibrary(TSoftObjectPtr<UControlRigShapeLibrary> InShapeLibrary);
 
-	virtual const FUserData* GetUserData(const FString& InPath, FString* OutErrorMessage = nullptr) const override;
-	virtual const TArray<const FUserData*>& GetUserDataArray(const FString& InParentPath = FString(), FString* OutErrorMessage = nullptr) const override;
+	UE_API virtual const FUserData* GetUserData(const FString& InPath, FString* OutErrorMessage = nullptr) const override;
+	UE_API virtual const TArray<const FUserData*>& GetUserDataArray(const FString& InParentPath = FString(), FString* OutErrorMessage = nullptr) const override;
 
-	virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	virtual bool IsPostLoadThreadSafe() const override { return false; }
-	virtual void PostLoad() override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 protected:
@@ -49,3 +51,5 @@ protected:
 	static inline constexpr TCHAR ShapeNamesPath[] = TEXT("ShapeNames");
 	static inline constexpr TCHAR ShapeLibraryNullFormat[] = TEXT("User data path '%s' could not be found (ShapeLibrary not provided)");
 };
+
+#undef UE_API

@@ -55,7 +55,7 @@
 #include "Containers/Map.h"
 #include "Templates/SharedPointer.h"
 
-class RIGVM_API FRigVMArchiveTrace
+class FRigVMArchiveTrace
 {
 public:
 
@@ -70,26 +70,26 @@ private:
 	int32 Counter;
 	FArchive* Archive;
 
-	static FRigVMArchiveTrace* AddRefTrace(FArchive* InArchive);
-	static void DecRefTrace(FRigVMArchiveTrace* InTrace);
+	static RIGVM_API FRigVMArchiveTrace* AddRefTrace(FArchive* InArchive);
+	static RIGVM_API void DecRefTrace(FRigVMArchiveTrace* InTrace);
 
-	static TMap<FArchive*, TSharedPtr<FRigVMArchiveTrace>> ActiveTraces;
-	static FCriticalSection AddRemoveTracesMutex;
+	static RIGVM_API TMap<FArchive*, TSharedPtr<FRigVMArchiveTrace>> ActiveTraces;
+	static RIGVM_API FCriticalSection AddRemoveTracesMutex;
 	
 	friend class FRigVMArchiveTraceBracket;
 };
 
-class RIGVM_API FRigVMArchiveTraceBracket
+class FRigVMArchiveTraceBracket
 {
 public:
 
-	FRigVMArchiveTraceBracket(FArchive& InArchive, const FString& InScope);
-	~FRigVMArchiveTraceBracket();
+	RIGVM_API FRigVMArchiveTraceBracket(FArchive& InArchive, const FString& InScope);
+	RIGVM_API ~FRigVMArchiveTraceBracket();
 
-	void AddEntry(FArchive& InArchive, const FString& InScope);
+	RIGVM_API void AddEntry(FArchive& InArchive, const FString& InScope);
 
-	static FString WhiteSpace(int32 InCount);
-	static FString ArchiveOffsetToString(int64 InOffset);
+	static RIGVM_API FString WhiteSpace(int32 InCount);
+	static RIGVM_API FString ArchiveOffsetToString(int64 InOffset);
 	
 private:
 

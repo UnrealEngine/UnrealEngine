@@ -8,8 +8,10 @@
 
 #include "DatasmithCineCameraActorTemplate.generated.h"
 
+#define UE_API DATASMITHCONTENT_API
+
 USTRUCT()
-struct DATASMITHCONTENT_API FDatasmithCameraLookatTrackingSettingsTemplate
+struct FDatasmithCameraLookatTrackingSettingsTemplate
 {
 	GENERATED_BODY()
 
@@ -24,15 +26,15 @@ public:
 	TSoftObjectPtr< AActor > ActorToTrack;
 
 public:
-	FDatasmithCameraLookatTrackingSettingsTemplate();
+	UE_API FDatasmithCameraLookatTrackingSettingsTemplate();
 
-	void Apply( FCameraLookatTrackingSettings* Destination, FDatasmithCameraLookatTrackingSettingsTemplate* PreviousTemplate );
-	void Load( const FCameraLookatTrackingSettings& Source );
-	bool Equals( const FDatasmithCameraLookatTrackingSettingsTemplate& Other ) const;
+	UE_API void Apply( FCameraLookatTrackingSettings* Destination, FDatasmithCameraLookatTrackingSettingsTemplate* PreviousTemplate );
+	UE_API void Load( const FCameraLookatTrackingSettings& Source );
+	UE_API bool Equals( const FDatasmithCameraLookatTrackingSettingsTemplate& Other ) const;
 };
 
-UCLASS()
-class DATASMITHCONTENT_API UDatasmithCineCameraActorTemplate : public UDatasmithObjectTemplate
+UCLASS(MinimalAPI)
+class UDatasmithCineCameraActorTemplate : public UDatasmithObjectTemplate
 {
 	GENERATED_BODY()
 
@@ -44,7 +46,9 @@ public:
 	UPROPERTY()
 	FDatasmithCameraLookatTrackingSettingsTemplate LookatTrackingSettings;
 
-	virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
-	virtual void Load( const UObject* Source ) override;
-	virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
+	UE_API virtual UObject* UpdateObject( UObject* Destination, bool bForce = false ) override;
+	UE_API virtual void Load( const UObject* Source ) override;
+	UE_API virtual bool Equals( const UDatasmithObjectTemplate* Other ) const override;
 };
+
+#undef UE_API

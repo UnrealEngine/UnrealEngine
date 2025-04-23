@@ -5,10 +5,12 @@
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeIntervalPropertyFunctions.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 struct FStateTreeExecutionContext;
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeMakeIntervalPropertyFunctionInstanceData
+struct FStateTreeMakeIntervalPropertyFunctionInstanceData
 {
 	GENERATED_BODY()
 
@@ -26,7 +28,7 @@ struct STATETREEMODULE_API FStateTreeMakeIntervalPropertyFunctionInstanceData
  * Make an Interval from two floats.
  */
 USTRUCT(DisplayName = "Make Interval")
-struct STATETREEMODULE_API FStateTreeMakeIntervalPropertyFunction : public FStateTreePropertyFunctionCommonBase
+struct FStateTreeMakeIntervalPropertyFunction : public FStateTreePropertyFunctionCommonBase
 {
 	GENERATED_BODY()
 
@@ -34,9 +36,11 @@ struct STATETREEMODULE_API FStateTreeMakeIntervalPropertyFunction : public FStat
 
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 
-	virtual void Execute(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual void Execute(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const;
 #endif
 };
+
+#undef UE_API

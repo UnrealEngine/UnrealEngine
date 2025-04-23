@@ -1278,7 +1278,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void SetSharedPropertyOverride(const FName& InPropertyName, const bool bIsOverriden) { }
 
 	/** Delegate that will be called whenever FixupSharedData is called, to inject some custom logic */
-	LANDSCAPE_API static FOnLandscapeProxyFixupSharedDataDelegate::RegistrationType& OnLandscapeProxyFixupSharedData() { return OnLandscapeProxyFixupSharedDataDelegate; }
+	static FOnLandscapeProxyFixupSharedDataDelegate::RegistrationType& OnLandscapeProxyFixupSharedData() { return OnLandscapeProxyFixupSharedDataDelegate; }
 #endif // WITH_EDITOR
 
 	// Get Landscape Material assigned to this Landscape
@@ -1297,10 +1297,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	LANDSCAPE_API int32 GetOutdatedGrassMapCount() const;
 	UE_DEPRECATED(5.6, "InSlowTask was unused, please use the parameterless function")
-	LANDSCAPE_API void BuildGrassMaps(struct FScopedSlowTask* InSlowTask) { BuildGrassMaps(); }
+	void BuildGrassMaps(struct FScopedSlowTask* InSlowTask) { BuildGrassMaps(); }
 	LANDSCAPE_API void BuildGrassMaps();
 	UE_DEPRECATED(5.6, "InSlowTask was unused, please use the parameterless function")
-	LANDSCAPE_API void BuildPhysicalMaterial(struct FScopedSlowTask* InSlowTask) { BuildPhysicalMaterial(); }
+	void BuildPhysicalMaterial(struct FScopedSlowTask* InSlowTask) { BuildPhysicalMaterial(); }
 	/**
 	 * Builds the physical materials on the components of this proxy
 	 * 

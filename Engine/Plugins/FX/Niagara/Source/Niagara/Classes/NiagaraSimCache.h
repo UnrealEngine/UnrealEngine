@@ -487,7 +487,7 @@ public:
 	NIAGARA_API const UObject* GetDataInterfaceStorageObject(const FNiagaraVariableBase& DataInterface) const;
 
 	/** Returns the debug data stored inside the cache, intended for internal use only. */
-	NIAGARA_API const UNiagaraSimCacheDebugData* GetDebugData() const { return DebugData; }
+	const UNiagaraSimCacheDebugData* GetDebugData() const { return DebugData; }
 
 #if WITH_EDITORONLY_DATA
 	/** Remove the debug data from the cache */

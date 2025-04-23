@@ -7,6 +7,8 @@
 #include "Dataflow/DataflowNodeParameters.h"
 #include "DataflowContextObject.generated.h"
 
+#define UE_API DATAFLOWENGINE_API
+
 struct FManagedArrayCollection;
 class UDataflow;
 namespace UE::Dataflow
@@ -20,8 +22,8 @@ namespace UE::Dataflow
  * Context object used for selection/rendering 
  */
 
-UCLASS()
-class DATAFLOWENGINE_API UDataflowContextObject : public UObject
+UCLASS(MinimalAPI)
+class UDataflowContextObject : public UObject
 {
 	GENERATED_BODY()
 public:
@@ -72,7 +74,7 @@ public:
 
 
 	//~ UObject interface
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
 
@@ -101,3 +103,4 @@ protected:
 
 };
 
+#undef UE_API

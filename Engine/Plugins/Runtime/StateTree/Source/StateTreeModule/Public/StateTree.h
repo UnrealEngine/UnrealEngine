@@ -10,10 +10,12 @@
 #include "UObject/ObjectKey.h"
 #include "StateTree.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 class UUserDefinedStruct;
 
 /** Custom serialization version for StateTree Asset */
-struct STATETREEMODULE_API FStateTreeCustomVersion
+struct FStateTreeCustomVersion
 {
 	enum Type
 	{
@@ -62,7 +64,7 @@ struct STATETREEMODULE_API FStateTreeCustomVersion
 	};
 
 	/** The GUID for this custom version number */
-	const static FGuid GUID;
+	UE_API const static FGuid GUID;
 
 private:
 	FStateTreeCustomVersion() {}
@@ -96,8 +98,8 @@ struct FStateTreeMemoryUsage
 /**
  * StateTree asset. Contains the StateTree definition in both editor and runtime (baked) formats.
  */
-UCLASS(BlueprintType)
-class STATETREEMODULE_API UStateTree : public UDataAsset
+UCLASS(MinimalAPI, BlueprintType)
+class UStateTree : public UDataAsset
 {
 	GENERATED_BODY()
 
@@ -109,7 +111,7 @@ public:
 	}
 
 	/** @return Shared instance data. */
-	TSharedPtr<FStateTreeInstanceData> GetSharedInstanceData() const;
+	UE_API TSharedPtr<FStateTreeInstanceData> GetSharedInstanceData() const;
 
 	/** @return Number of context data views required for StateTree execution (Tree params, context data, External data). */
 	int32 GetNumContextDataViews() const
@@ -130,7 +132,7 @@ public:
 	}
 
 	/** @return true if the other StateTree has compatible context data. */
-	bool HasCompatibleContextData(const UStateTree& Other) const;
+	UE_API bool HasCompatibleContextData(const UStateTree& Other) const;
 	
 	/** @return List of default parameters of the state tree. Default parameter values can be overridden at runtime by the execution context. */
 	const FInstancedPropertyBag& GetDefaultParameters() const
@@ -139,7 +141,7 @@ public:
 	}
 
 	/** @return true if the tree asset can be used at runtime. */
-	bool IsReadyToRun() const;
+	UE_API bool IsReadyToRun() const;
 
 	/** @return schema that was used to compile the StateTree. */
 	const UStateTreeSchema* GetSchema() const
@@ -148,40 +150,40 @@ public:
 	}
 
 	/** @return Pointer to a frame or null if frame not found */
-	const FCompactStateTreeFrame* GetFrameFromHandle(const FStateTreeStateHandle StateHandle) const;
+	UE_API const FCompactStateTreeFrame* GetFrameFromHandle(const FStateTreeStateHandle StateHandle) const;
 
 	/** @return Pointer to a state or null if state not found */ 
-	const FCompactStateTreeState* GetStateFromHandle(const FStateTreeStateHandle StateHandle) const;
+	UE_API const FCompactStateTreeState* GetStateFromHandle(const FStateTreeStateHandle StateHandle) const;
 
 	/** @return State handle matching a given Id; invalid handle if state not found. */
-	FStateTreeStateHandle GetStateHandleFromId(const FGuid Id) const;
+	UE_API FStateTreeStateHandle GetStateHandleFromId(const FGuid Id) const;
 
 	/** @return Id of the state matching a given state handle; invalid Id if state not found. */
-	FGuid GetStateIdFromHandle(const FStateTreeStateHandle Handle) const;
+	UE_API FGuid GetStateIdFromHandle(const FStateTreeStateHandle Handle) const;
 
 	/** @return Struct view of the node matching a given node index; invalid view if state not found. */
-	FConstStructView GetNode(const int32 NodeIndex) const;
+	UE_API FConstStructView GetNode(const int32 NodeIndex) const;
 
 	/** @return Struct views of all nodes */
 	const FInstancedStructContainer& GetNodes() const { return Nodes; }
 
 	/** @return Node index matching a given Id; invalid index if node not found. */
-	FStateTreeIndex16 GetNodeIndexFromId(const FGuid Id) const;
+	UE_API FStateTreeIndex16 GetNodeIndexFromId(const FGuid Id) const;
 
 	/** @return Id of the node matching a given node index; invalid Id if node not found. */
-	FGuid GetNodeIdFromIndex(const FStateTreeIndex16 NodeIndex) const;
+	UE_API FGuid GetNodeIdFromIndex(const FStateTreeIndex16 NodeIndex) const;
 
 	/** @return View of all states. */
 	TConstArrayView<FCompactStateTreeState> GetStates() const { return States; }
 
 	/** @return Pointer to the transition at a given index; null if not found. */ 
-	const FCompactStateTransition* GetTransitionFromIndex(const FStateTreeIndex16 TransitionIndex) const;
+	UE_API const FCompactStateTransition* GetTransitionFromIndex(const FStateTreeIndex16 TransitionIndex) const;
 	
 	/** @return Runtime transition index matching a given Id; invalid index if node not found. */
-	FStateTreeIndex16 GetTransitionIndexFromId(const FGuid Id) const;
+	UE_API FStateTreeIndex16 GetTransitionIndexFromId(const FGuid Id) const;
 
 	/** @return Id of the transition matching a given runtime transition index; invalid Id if transition not found. */
-	FGuid GetTransitionIdFromIndex(const FStateTreeIndex16 Index) const;
+	UE_API FGuid GetTransitionIdFromIndex(const FStateTreeIndex16 Index) const;
 
 	/** @return Property bindings */
 	const FStateTreePropertyBindings& GetPropertyBindings() const { return PropertyBindings; }
@@ -206,22 +208,22 @@ public:
 
 #if WITH_EDITOR
 	/** Resets the compiled data to empty. */
-	void ResetCompiled();
+	UE_API void ResetCompiled();
 
 	/** Calculates runtime memory usage for different sections of the tree. */
-	TArray<FStateTreeMemoryUsage> CalculateEstimatedMemoryUsage() const;
+	UE_API TArray<FStateTreeMemoryUsage> CalculateEstimatedMemoryUsage() const;
 
 	/** Called when the editor is preparing to start a pie session. */
-	void OnPreBeginPIE(const bool bIsSimulating);
+	UE_API void OnPreBeginPIE(const bool bIsSimulating);
 
 	/** Compile the state trees if the editor hash data as changed since the last compilation. */
-	void CompileIfChanged();
+	UE_API void CompileIfChanged();
 
 #endif
 
 #if WITH_EDITOR || WITH_STATETREE_DEBUG
 	/** @return the internal content of the state tree compiled asset. */
-	[[nodiscard]] FString DebugInternalLayoutAsString() const;
+	[[nodiscard]] UE_API FString DebugInternalLayoutAsString() const;
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -244,47 +246,47 @@ protected:
 	 * Resolves references between data in the StateTree.
 	 * @return true if all references to internal and external data are resolved properly, false otherwise.
 	 */
-	[[nodiscard]] bool Link();
+	[[nodiscard]] UE_API bool Link();
 
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
-	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
-	virtual void Serialize(FStructuredArchiveRecord Record) override;
+	UE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 	
 #if WITH_EDITOR
 	using FReplacementObjectMap = TMap<UObject*, UObject*>;
-	void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
-	void OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
-	virtual void PostInitProperties() override;
-	virtual void BeginDestroy() override;
-	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
-	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_API void OnObjectsReinstanced(const FReplacementObjectMap& ObjectMap);
+	UE_API void OnUserDefinedStructReinstanced(const UUserDefinedStruct& UserDefinedStruct);
+	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 protected:
-	virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;
+	UE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;
 public:
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	
 private:
 	/** Compile the state trees. */
-	void Compile();
+	UE_API void Compile();
 
 	/**
 	 * Reset the data generated by Link(), this in turn will cause IsReadyToRun() to return false.
 	 * Used during linking, or to invalidate the linked data when data version is old (requires recompile). 
 	 */
-	void ResetLinked();
+	UE_API void ResetLinked();
 
 	/** @return true if all the source instance data types match with the node's instance data types */
-	bool ValidateInstanceData();
+	UE_API bool ValidateInstanceData();
 
 	/** Set StateTree's flag that can't be set when compiled. */
-	void UpdateRuntimeFlags();
+	UE_API void UpdateRuntimeFlags();
 
-	bool PatchBindings();
+	UE_API bool PatchBindings();
 
 	// Data created during compilation, source data in EditorData.
 	
@@ -434,3 +436,5 @@ private:
 	friend struct FStateTreeCompiler;
 #endif
 };
+
+#undef UE_API

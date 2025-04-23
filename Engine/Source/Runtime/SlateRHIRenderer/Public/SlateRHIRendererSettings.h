@@ -13,6 +13,8 @@
 
 #include "SlateRHIRendererSettings.generated.h"
 
+#define UE_API SLATERHIRENDERER_API
+
 class USlateRHIPostBufferProcessor;
 class UTextureRenderTarget2D;
 
@@ -21,13 +23,13 @@ class UTextureRenderTarget2D;
  * Notably if enabled & blur by default. To be updated with additional effects & to be expandable in game code / settings.
  */
 USTRUCT(BlueprintType, meta=(HiddenByDefault, DisableSplitPin))
-struct SLATERHIRENDERER_API FSlatePostSettings
+struct FSlatePostSettings
 {
 	GENERATED_BODY()
 
 public:
 
-	FSlatePostSettings();
+	UE_API FSlatePostSettings();
 
 	friend class USlateRHIRendererSettings;
 	friend class USlateFXSubsytem;
@@ -66,8 +68,8 @@ private:
 /**
  * Settings used to control slate rendering
  */
-UCLASS(config = Game, defaultconfig)
-class SLATERHIRENDERER_API USlateRHIRendererSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config = Game, defaultconfig)
+class USlateRHIRendererSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -92,33 +94,33 @@ public:
 
 public:
 
-	USlateRHIRendererSettings();
-	~USlateRHIRendererSettings();
+	UE_API USlateRHIRendererSettings();
+	UE_API ~USlateRHIRendererSettings();
 
 	//~ Begin UObject Interface.
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface.
 
 public:
 
 	/** Get settings struct for a particular post buffer index */
 	UFUNCTION(BlueprintCallable, Category = "SlateFX")
-	FSlatePostSettings& GetMutableSlatePostSetting(ESlatePostRT InPostBufferBit);
+	UE_API FSlatePostSettings& GetMutableSlatePostSetting(ESlatePostRT InPostBufferBit);
 
 	/** Get settings struct for a particular post buffer index */
 	UFUNCTION(BlueprintCallable, Category = "SlateFX")
-	const FSlatePostSettings& GetSlatePostSetting(ESlatePostRT InPostBufferBit) const;
+	UE_API const FSlatePostSettings& GetSlatePostSetting(ESlatePostRT InPostBufferBit) const;
 
 public:
 
 	/** Try to get post RT asset, returns nullptr if not already loaded */
-	UTextureRenderTarget2D* TryGetPostBufferRT(ESlatePostRT InPostBufferBit) const;
+	UE_API UTextureRenderTarget2D* TryGetPostBufferRT(ESlatePostRT InPostBufferBit) const;
 
 	/** Get post RT asset, loading if not already loaded */
-	UTextureRenderTarget2D* LoadGetPostBufferRT(ESlatePostRT InPostBufferBit);
+	UE_API UTextureRenderTarget2D* LoadGetPostBufferRT(ESlatePostRT InPostBufferBit);
 
 	/** Get slate post settings map, non mutable */
-	const TMap<ESlatePostRT, FSlatePostSettings>& GetSlatePostSettings() const;
+	UE_API const TMap<ESlatePostRT, FSlatePostSettings>& GetSlatePostSettings() const;
 
 private:
 
@@ -134,3 +136,5 @@ private:
 	UPROPERTY(config, EditAnywhere, EditFixedSize, Category = "PostProcessing")
 	TMap<ESlatePostRT, FSlatePostSettings> SlatePostSettings;
 };
+
+#undef UE_API

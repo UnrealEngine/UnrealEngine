@@ -5,12 +5,14 @@
 #include "Units/RigUnit.h"
 #include "RigUnit_SetRelativeBoneTransform.generated.h"
 
+#define UE_API CONTROLRIG_API
+
 
 /**
  * SetRelativeBoneTransform is used to perform a change in the hierarchy by setting a single bone's transform.
  */
 USTRUCT(meta=(DisplayName="Set Relative Transform", Category="Hierarchy", DocumentationPolicy="Strict", Keywords = "SetRelativeBoneTransform", Deprecated = "4.25"))
-struct CONTROLRIG_API FRigUnit_SetRelativeBoneTransform : public FRigUnitMutable
+struct FRigUnit_SetRelativeBoneTransform : public FRigUnitMutable
 {
 	GENERATED_BODY()
 
@@ -22,7 +24,7 @@ struct CONTROLRIG_API FRigUnit_SetRelativeBoneTransform : public FRigUnitMutable
 	{}
 
 	RIGVM_METHOD()
-	virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
 	 * The name of the Bone to set the transform for.
@@ -65,5 +67,7 @@ struct CONTROLRIG_API FRigUnit_SetRelativeBoneTransform : public FRigUnitMutable
 	FCachedRigElement CachedSpaceIndex;
 
 	RIGVM_METHOD()
-	virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
 };
+
+#undef UE_API

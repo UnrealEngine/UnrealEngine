@@ -9,12 +9,14 @@
 
 #include "InterchangeLevelInstanceActorFactory.generated.h"
 
+#define UE_API INTERCHANGEIMPORT_API
+
 class AActor;
 class UInterchangeActorFactoryNode;
 class UInterchangeBaseNodeContainer;
 
-UCLASS(BlueprintType)
-class INTERCHANGEIMPORT_API UInterchangeLevelInstanceActorFactory : public UInterchangeActorFactory
+UCLASS(MinimalAPI, BlueprintType)
+class UInterchangeLevelInstanceActorFactory : public UInterchangeActorFactory
 {
 	GENERATED_BODY()
 public:
@@ -22,9 +24,9 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Interchange factory base interface begin
 
-	virtual UClass* GetFactoryClass() const override;
+	UE_API virtual UClass* GetFactoryClass() const override;
 
-	virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override;
+	UE_API virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override;
 
 	// Interchange factory base interface end
 	//////////////////////////////////////////////////////////////////////////
@@ -32,3 +34,4 @@ public:
 };
 
 
+#undef UE_API

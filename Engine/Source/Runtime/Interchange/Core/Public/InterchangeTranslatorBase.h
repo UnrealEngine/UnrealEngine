@@ -71,11 +71,11 @@ public:
 	 * Some translator are not thread safe and cannot translate two files in same time.
 	 * A non thread safe translator could use the InterchangeWorker program to run in a separate process and return true.
 	 */
-	INTERCHANGECORE_API virtual bool IsThreadSafe() const { return true; }
+	virtual bool IsThreadSafe() const { return true; }
 
 	/** Specifies the capabilities of a translator. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGECORE_API virtual EInterchangeTranslatorType GetTranslatorType() const { return EInterchangeTranslatorType::Assets; }
+	virtual EInterchangeTranslatorType GetTranslatorType() const { return EInterchangeTranslatorType::Assets; }
 
 	bool DoesSupportAssetType(EInterchangeTranslatorAssetType AssetType) const { return EnumHasAllFlags(GetSupportedAssetTypes(), AssetType); }
 
@@ -159,13 +159,13 @@ public:
 	 * Return this translator settings
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGECORE_API virtual UInterchangeTranslatorSettings* GetSettings() const { return nullptr; }
+	virtual UInterchangeTranslatorSettings* GetSettings() const { return nullptr; }
 
 	/**
 	 * Reimport will set the settings if they exist in UInterchangeAssetImportData
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Translator")
-	INTERCHANGECORE_API virtual void SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings) { }
+	virtual void SetSettings(const UInterchangeTranslatorSettings* InterchangeTranslatorSettings) { }
 
 	UPROPERTY()
 	TObjectPtr<UInterchangeResultsContainer> Results;

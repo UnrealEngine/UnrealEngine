@@ -64,7 +64,7 @@ struct FDistortionCalibrationResult
 struct UE_DEPRECATED(5.1, "This struct has been deprecated.") FDistortionHandlerPicker;
 
 USTRUCT(BlueprintType)
-struct CAMERACALIBRATIONCORE_API FDistortionHandlerPicker
+struct FDistortionHandlerPicker
 {
 	GENERATED_BODY()
 

@@ -12,6 +12,8 @@
 
 #include "OptimusNode_LoopTerminal.generated.h"
 
+#define UE_API OPTIMUSCORE_API
+
 class UOptimusNode_LoopTerminal;
 
 
@@ -46,8 +48,8 @@ struct FOptimusLoopTerminalInfo
 	FOptimusParameterBindingArray Bindings;	
 };
 
-UCLASS(Hidden)
-class OPTIMUSCORE_API UOptimusNode_LoopTerminal :
+UCLASS(MinimalAPI, Hidden)
+class UOptimusNode_LoopTerminal :
 	public UOptimusNode,
 	public IOptimusNodeAdderPinProvider,
 	public IOptimusUnnamedNodePinProvider,
@@ -58,46 +60,46 @@ class OPTIMUSCORE_API UOptimusNode_LoopTerminal :
 	GENERATED_BODY()
 	
 public:
-	UOptimusNode_LoopTerminal();
+	UE_API UOptimusNode_LoopTerminal();
 
 #if WITH_EDITOR
 	// UObject overrides
-	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	
 	// UOptimusNode overrides
 	FName GetNodeCategory() const override { return NAME_None; }
-	FText GetDisplayName() const override;
-	void ConstructNode() override;
-	bool ValidateConnection(const UOptimusNodePin& InThisNodesPin, const UOptimusNodePin& InOtherNodesPin, FString* OutReason) const override;
+	UE_API FText GetDisplayName() const override;
+	UE_API void ConstructNode() override;
+	UE_API bool ValidateConnection(const UOptimusNodePin& InThisNodesPin, const UOptimusNodePin& InOtherNodesPin, FString* OutReason) const override;
 
 	// IOptimusNodeAdderPinProvider
-	TArray<FAdderPinAction> GetAvailableAdderPinActions(const UOptimusNodePin* InSourcePin, EOptimusNodePinDirection InNewPinDirection, FString* OutReason) const override;
-	TArray<UOptimusNodePin*> TryAddPinFromPin(const FAdderPinAction& InSelectedAction, UOptimusNodePin* InSourcePin, FName InNameToUse) override;
-	bool RemoveAddedPins(TConstArrayView<UOptimusNodePin*> InAddedPinsToRemove) override;
+	UE_API TArray<FAdderPinAction> GetAvailableAdderPinActions(const UOptimusNodePin* InSourcePin, EOptimusNodePinDirection InNewPinDirection, FString* OutReason) const override;
+	UE_API TArray<UOptimusNodePin*> TryAddPinFromPin(const FAdderPinAction& InSelectedAction, UOptimusNodePin* InSourcePin, FName InNameToUse) override;
+	UE_API bool RemoveAddedPins(TConstArrayView<UOptimusNodePin*> InAddedPinsToRemove) override;
 
 	// IOptimusUnnamedNodePinProvider
-	bool IsPinNameHidden(UOptimusNodePin* InPin) const override;
-	FName GetNameForAdderPin(UOptimusNodePin* InPin) const override;
+	UE_API bool IsPinNameHidden(UOptimusNodePin* InPin) const override;
+	UE_API FName GetNameForAdderPin(UOptimusNodePin* InPin) const override;
 
 	// IOptimusPinMutabilityDefiner
-	EOptimusPinMutability GetOutputPinMutability(const UOptimusNodePin* InPin) const override;
+	UE_API EOptimusPinMutability GetOutputPinMutability(const UOptimusNodePin* InPin) const override;
 
 	// IOptimusNodePairProvider
-	void PairToCounterpartNode(const IOptimusNodePairProvider* NodePairProvider) override;
+	UE_API void PairToCounterpartNode(const IOptimusNodePairProvider* NodePairProvider) override;
 
 	// IOptimusParameterBindingProvider
-	FString GetBindingDeclaration(FName BindingName) const;
-	bool GetBindingSupportAtomicCheckBoxVisibility(FName BindingName) const;
-	bool GetBindingSupportReadCheckBoxVisibility(FName BindingName) const;
-	EOptimusDataTypeUsageFlags GetTypeUsageFlags(const FOptimusDataDomain& InDataDomain) const;
+	UE_API FString GetBindingDeclaration(FName BindingName) const;
+	UE_API bool GetBindingSupportAtomicCheckBoxVisibility(FName BindingName) const;
+	UE_API bool GetBindingSupportReadCheckBoxVisibility(FName BindingName) const;
+	UE_API EOptimusDataTypeUsageFlags GetTypeUsageFlags(const FOptimusDataDomain& InDataDomain) const;
 	
-	UOptimusNodePin* GetPinCounterpart(const UOptimusNodePin* InNodePin, EOptimusTerminalType InTerminalType, TOptional<EOptimusNodePinDirection> InDirection = {}) const;
-	UOptimusNode_LoopTerminal* GetOtherTerminal() const;
-	int32 GetLoopCount() const;
-	EOptimusTerminalType GetTerminalType() const;
+	UE_API UOptimusNodePin* GetPinCounterpart(const UOptimusNodePin* InNodePin, EOptimusTerminalType InTerminalType, TOptional<EOptimusNodePinDirection> InDirection = {}) const;
+	UE_API UOptimusNode_LoopTerminal* GetOtherTerminal() const;
+	UE_API int32 GetLoopCount() const;
+	UE_API EOptimusTerminalType GetTerminalType() const;
 
-	static int32 GetDataFunctionIndexFromPin(const UOptimusNodePin* InPin);
+	static UE_API int32 GetDataFunctionIndexFromPin(const UOptimusNodePin* InPin);
 
 protected:
 	friend class UOptimusNodeGraph;
@@ -121,32 +123,34 @@ protected:
 	
 private:
 #if WITH_EDITOR
-	void PropertyArrayPasted(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayItemAdded(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayItemRemoved(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayCleared(const FPropertyChangedEvent& InPropertyChangedEvent);
-	void PropertyArrayItemMoved(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayPasted(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayItemAdded(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayItemRemoved(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayCleared(const FPropertyChangedEvent& InPropertyChangedEvent);
+	UE_API void PropertyArrayItemMoved(const FPropertyChangedEvent& InPropertyChangedEvent);
 #endif
 
-	TArray<UOptimusNodePin*> AddPinPairs(const FOptimusParameterBinding& InBinding);
-	TArray<UOptimusNodePin*> AddPinPairsDirect(const FOptimusParameterBinding& InBinding);
-	TArray<UOptimusNodePin*> GetPairedPins(const FOptimusPinPairInfo& InPair) const;
-	static int32 GetPairIndex(const UOptimusNodePin* Pin);
-	void RemovePinPair(int32 InPairIndex);
-	void RemovePinPairDirect(int32 InPairIndex);
-	void ClearPinPairs();
-	void MovePinPair();
-	void UpdatePinPairs();
-	FOptimusLoopTerminalInfo* GetLoopInfo();
-	const FOptimusLoopTerminalInfo* GetLoopInfo() const;
+	UE_API TArray<UOptimusNodePin*> AddPinPairs(const FOptimusParameterBinding& InBinding);
+	UE_API TArray<UOptimusNodePin*> AddPinPairsDirect(const FOptimusParameterBinding& InBinding);
+	UE_API TArray<UOptimusNodePin*> GetPairedPins(const FOptimusPinPairInfo& InPair) const;
+	static UE_API int32 GetPairIndex(const UOptimusNodePin* Pin);
+	UE_API void RemovePinPair(int32 InPairIndex);
+	UE_API void RemovePinPairDirect(int32 InPairIndex);
+	UE_API void ClearPinPairs();
+	UE_API void MovePinPair();
+	UE_API void UpdatePinPairs();
+	UE_API FOptimusLoopTerminalInfo* GetLoopInfo();
+	UE_API const FOptimusLoopTerminalInfo* GetLoopInfo() const;
 	
-	void SanitizeBinding(FOptimusParameterBinding& InOutBinding, FName InOldName);
-	UOptimusNode_LoopTerminal* GetTerminalByType(EOptimusTerminalType InType);
-	const UOptimusNode_LoopTerminal* GetTerminalByType(EOptimusTerminalType InType) const;
+	UE_API void SanitizeBinding(FOptimusParameterBinding& InOutBinding, FName InOldName);
+	UE_API UOptimusNode_LoopTerminal* GetTerminalByType(EOptimusTerminalType InType);
+	UE_API const UOptimusNode_LoopTerminal* GetTerminalByType(EOptimusTerminalType InType) const;
 	
-	FName GetSanitizedBindingName(
+	UE_API FName GetSanitizedBindingName(
 		FName InNewName,
 		FName InOldName
 	);
 };
+
+#undef UE_API

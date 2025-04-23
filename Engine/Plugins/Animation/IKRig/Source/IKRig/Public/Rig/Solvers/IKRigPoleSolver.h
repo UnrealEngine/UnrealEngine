@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,8 +7,10 @@
 
 #include "IKRigPoleSolver.generated.h"
 
+#define UE_API IKRIG_API
+
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigPoleSolverSettings : public FIKRigSolverSettingsBase
+struct FIKRigPoleSolverSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()
 
@@ -27,7 +29,7 @@ struct IKRIG_API FIKRigPoleSolverSettings : public FIKRigSolverSettingsBase
 };
 
 USTRUCT(BlueprintType)
-struct IKRIG_API FIKRigPoleSolver : public FIKRigSolverBase
+struct FIKRigPoleSolver : public FIKRigSolverBase
 {
 	GENERATED_BODY()
 	
@@ -35,39 +37,39 @@ struct IKRIG_API FIKRigPoleSolver : public FIKRigSolverBase
 	FIKRigPoleSolverSettings Settings;
 
 	// runtime FIKRigSolverBase interface
-	virtual void Initialize(const FIKRigSkeleton& InIKRigSkeleton) override;
-	virtual void Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals) override;
-	virtual void GetRequiredBones(TSet<FName>& OutRequiredBones) const override;
-	virtual void GetRequiredGoals(TSet<FName>& OutRequiredGoals) const override;
+	UE_API virtual void Initialize(const FIKRigSkeleton& InIKRigSkeleton) override;
+	UE_API virtual void Solve(FIKRigSkeleton& InIKRigSkeleton, const FIKRigGoalContainer& InGoals) override;
+	UE_API virtual void GetRequiredBones(TSet<FName>& OutRequiredBones) const override;
+	UE_API virtual void GetRequiredGoals(TSet<FName>& OutRequiredGoals) const override;
 
 	// solver settings
-	virtual FIKRigSolverSettingsBase* GetSolverSettings() override;
-	virtual const UScriptStruct* GetSolverSettingsType() const override;
+	UE_API virtual FIKRigSolverSettingsBase* GetSolverSettings() override;
+	UE_API virtual const UScriptStruct* GetSolverSettingsType() const override;
 	
 	// goals
-	virtual void AddGoal(const UIKRigEffectorGoal& NewGoal) override;
-	virtual void OnGoalRenamed(const FName& InOldName, const FName& InNewName) override;
-	virtual void OnGoalRemoved(const FName& InName) override;
-	virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
+	UE_API virtual void AddGoal(const UIKRigEffectorGoal& NewGoal) override;
+	UE_API virtual void OnGoalRenamed(const FName& InOldName, const FName& InNewName) override;
+	UE_API virtual void OnGoalRemoved(const FName& InName) override;
+	UE_API virtual void OnGoalMovedToDifferentBone(const FName& InGoalName, const FName& InNewBoneName) override;
 	
 	// start bone can be set on this solver
 	virtual bool UsesStartBone() const override { return true; };
-	virtual void SetStartBone(const FName& InRootBoneName) override;
-	virtual FName GetStartBone() const override;
+	UE_API virtual void SetStartBone(const FName& InRootBoneName) override;
+	UE_API virtual FName GetStartBone() const override;
 	
 	// end bone can be set on this solver
 	virtual bool UsesEndBone() const override { return true; };
-	virtual void SetEndBone(const FName& InEndBoneName) override;
-	virtual FName GetEndBone() const override;
+	UE_API virtual void SetEndBone(const FName& InEndBoneName) override;
+	UE_API virtual FName GetEndBone() const override;
 
 #if WITH_EDITOR
 	// return custom controller for scripting this solver
-	virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer) override;
+	UE_API virtual UIKRigSolverControllerBase* GetSolverController(UObject* Outer) override;
 	
 	// UI
-	virtual FText GetNiceName() const override;
-	virtual bool GetWarningMessage(FText& OutWarningMessage) const override;
-	virtual bool IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const override;
+	UE_API virtual FText GetNiceName() const override;
+	UE_API virtual bool GetWarningMessage(FText& OutWarningMessage) const override;
+	UE_API virtual bool IsBoneAffectedBySolver(const FName& InBoneName, const FIKRigSkeleton& InIKRigSkeleton) const override;
 #endif
 
 private:
@@ -75,12 +77,12 @@ private:
 	TArray<int32> Chain;
 	TArray<int32> ChildrenToUpdate;
 
-	static void GatherChildren(const int32 BoneIndex, const FIKRigSkeleton& InSkeleton, TArray<int32>& OutChildren);
+	static UE_API void GatherChildren(const int32 BoneIndex, const FIKRigSkeleton& InSkeleton, TArray<int32>& OutChildren);
 };
 
 /* The blueprint/python API for modifying a Pole solver's settings in an IK Rig. */
-UCLASS(BlueprintType)
-class IKRIG_API UIKRigPoleSolverController : public UIKRigSolverControllerBase
+UCLASS(MinimalAPI, BlueprintType)
+class UIKRigPoleSolverController : public UIKRigSolverControllerBase
 {
 	GENERATED_BODY()
 	
@@ -89,12 +91,12 @@ public:
 	/* Get the current solver settings as a struct.
 	 * @return FIKRigPoleSolverSettings struct with the current settings used by the solver. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	FIKRigPoleSolverSettings GetSolverSettings();
+	UE_API FIKRigPoleSolverSettings GetSolverSettings();
 
 	/* Set the solver settings. Input is a custom struct type for this solver.
 	 * @param InSettings a FIKRigPoleSolverSettings struct containing all the settings to apply to this solver */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
-	void SetSolverSettings(FIKRigPoleSolverSettings InSettings);
+	UE_API void SetSolverSettings(FIKRigPoleSolverSettings InSettings);
 };
 
 //
@@ -102,8 +104,8 @@ public:
 //
 
 // NOTE: This type has been replaced with FPoleSolver.
-UCLASS()
-class IKRIG_API UIKRig_PoleSolverEffector : public UObject
+UCLASS(MinimalAPI)
+class UIKRig_PoleSolverEffector : public UObject
 {
 	GENERATED_BODY()
 
@@ -118,8 +120,8 @@ public:
 };
 
 // NOTE: This type has been replaced with FPoleSolver.
-UCLASS()
-class IKRIG_API UIKRig_PoleSolver : public UIKRigSolver
+UCLASS(MinimalAPI)
+class UIKRig_PoleSolver : public UIKRigSolver
 {
 	GENERATED_BODY()
 
@@ -160,3 +162,5 @@ public:
 //
 // END LEGACY TYPES
 //
+
+#undef UE_API

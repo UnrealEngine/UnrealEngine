@@ -7,8 +7,10 @@
 #include "StateTreeConsiderationBase.h"
 #include "StateTreeCommonConsiderations.generated.h"
 
+#define UE_API STATETREEMODULE_API
+
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeConstantConsiderationInstanceData
+struct FStateTreeConstantConsiderationInstanceData
 {
 	GENERATED_BODY()
 	
@@ -20,7 +22,7 @@ struct STATETREEMODULE_API FStateTreeConstantConsiderationInstanceData
  * Consideration using a constant as its score.
  */
 USTRUCT(DisplayName = "Constant")
-struct STATETREEMODULE_API FStateTreeConstantConsideration: public FStateTreeConsiderationCommonBase
+struct FStateTreeConstantConsideration: public FStateTreeConsiderationCommonBase
 {
 	GENERATED_BODY()
 
@@ -29,18 +31,18 @@ struct STATETREEMODULE_API FStateTreeConstantConsideration: public FStateTreeCon
 	//~ Begin FStateTreeNodeBase Interface
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	//~ End FStateTreeNodeBase Interface
 #endif
 
 protected:
 	//~ Begin FStateTreeConsiderationBase Interface
-	virtual float GetScore(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual float GetScore(FStateTreeExecutionContext& Context) const override;
 	//~ End FStateTreeConsiderationBase Interface
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeConsiderationResponseCurve
+struct FStateTreeConsiderationResponseCurve
 {
 	GENERATED_BODY()
 
@@ -68,7 +70,7 @@ struct STATETREEMODULE_API FStateTreeConsiderationResponseCurve
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeFloatInputConsiderationInstanceData
+struct FStateTreeFloatInputConsiderationInstanceData
 {
 	GENERATED_BODY()
 
@@ -83,7 +85,7 @@ struct STATETREEMODULE_API FStateTreeFloatInputConsiderationInstanceData
  * Consideration using a Float as input to the response curve.
  */
 USTRUCT(DisplayName = "Float Input")
-struct STATETREEMODULE_API FStateTreeFloatInputConsideration : public FStateTreeConsiderationCommonBase
+struct FStateTreeFloatInputConsideration : public FStateTreeConsiderationCommonBase
 {
 	GENERATED_BODY()
 
@@ -92,13 +94,13 @@ struct STATETREEMODULE_API FStateTreeFloatInputConsideration : public FStateTree
 	//~ Begin FStateTreeNodeBase Interface
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	//~ End FStateTreeNodeBase Interface
 #endif
 
 protected:
 	//~ Begin FStateTreeConsiderationBase Interface
-	virtual float GetScore(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual float GetScore(FStateTreeExecutionContext& Context) const override;
 	//~ End FStateTreeConsiderationBase Interface
 
 public:
@@ -107,7 +109,7 @@ public:
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeEnumValueScorePair
+struct FStateTreeEnumValueScorePair
 {
 	GENERATED_BODY()
 
@@ -134,7 +136,7 @@ struct STATETREEMODULE_API FStateTreeEnumValueScorePair
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeEnumValueScorePairs
+struct FStateTreeEnumValueScorePairs
 {
 	GENERATED_BODY()
 	
@@ -161,7 +163,7 @@ struct STATETREEMODULE_API FStateTreeEnumValueScorePairs
 };
 
 USTRUCT()
-struct STATETREEMODULE_API FStateTreeEnumInputConsiderationInstanceData
+struct FStateTreeEnumInputConsiderationInstanceData
 {
 	GENERATED_BODY()
 
@@ -170,7 +172,7 @@ struct STATETREEMODULE_API FStateTreeEnumInputConsiderationInstanceData
 };
 
 USTRUCT(DisplayName = "Enum Input")
-struct STATETREEMODULE_API FStateTreeEnumInputConsideration : public FStateTreeConsiderationCommonBase
+struct FStateTreeEnumInputConsideration : public FStateTreeConsiderationCommonBase
 {
 	GENERATED_BODY()
 
@@ -179,20 +181,22 @@ struct STATETREEMODULE_API FStateTreeEnumInputConsideration : public FStateTreeC
 	//~ Begin FStateTreeNodeBase Interface
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
 #if WITH_EDITORONLY_DATA
-	virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) override;
-	virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) override;
+	UE_API virtual EDataValidationResult Compile(FStateTreeDataView InstanceDataView, TArray<FText>& ValidationMessages) override;
+	UE_API virtual void OnBindingChanged(const FGuid& ID, FStateTreeDataView InstanceData, const FPropertyBindingPath& SourcePath, const FPropertyBindingPath& TargetPath, const IStateTreeBindingLookup& BindingLookup) override;
 #endif //WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	//~ End FStateTreeNodeBase Interface
 #endif //WITH_EDITOR
 
 protected:
 	//~ Begin FStateTreeConsiderationBase Interface
-	virtual float GetScore(FStateTreeExecutionContext& Context) const override;
+	UE_API virtual float GetScore(FStateTreeExecutionContext& Context) const override;
 	//~ End FStateTreeConsiderationBase Interface
 	
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FStateTreeEnumValueScorePairs EnumValueScorePairs;
 };
+
+#undef UE_API
