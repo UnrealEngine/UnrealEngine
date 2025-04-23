@@ -30,7 +30,7 @@ enum class EMetaHumanCharacterRigState : uint8
  * Configures single section of the wardrobe asset view.
  */
 USTRUCT()
-struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeAssetsSection
+struct METAHUMANCHARACTER_API FMetaHumanCharacterAssetsSection
 {
 	GENERATED_BODY()
 
@@ -41,16 +41,21 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeAssetsSection
 	/** Palette slot to target when the asset from this section is added. */
 	UPROPERTY(EditAnywhere, Category = "Section")
 	FName SlotName;
-	
+
 	/** Specifies the list of classes to look for in the given directory */
 	UPROPERTY(EditAnywhere, Category = "Section")
 	TArray<TSubclassOf<UObject>> ClassesToFilter;
 
-	bool operator==(const FMetaHumanCharacterWardrobeAssetsSection& Other) const
+	/** True if asset dropping is allowed in the pointed folder path */
+	UPROPERTY(EditAnywhere, Category = "Section")
+	bool bAllowAssetDropping = true;
+
+	bool operator==(const FMetaHumanCharacterAssetsSection& Other) const
 	{
-		return ContentDirectoryToMonitor.Path == Other.ContentDirectoryToMonitor.Path
-			&& SlotName == Other.SlotName
-			&& ClassesToFilter == Other.ClassesToFilter;
+		return 
+			ContentDirectoryToMonitor.Path == Other.ContentDirectoryToMonitor.Path && 
+			SlotName == Other.SlotName &&
+			ClassesToFilter == Other.ClassesToFilter;
 	}
 };
 
@@ -1290,7 +1295,7 @@ public:
 
 	/** Character defined wardrobe paths */
 	UPROPERTY(VisibleAnywhere, Category = "Wardrobe")
-	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
+	TArray<FMetaHumanCharacterAssetsSection> WardrobePaths;
 
 	/** Wardrobe individual assets per slot name */
 	UPROPERTY(VisibleAnywhere, Category = "Wardrobe")

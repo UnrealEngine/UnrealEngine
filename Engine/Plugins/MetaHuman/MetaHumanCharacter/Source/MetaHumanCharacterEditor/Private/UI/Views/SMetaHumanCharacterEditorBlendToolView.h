@@ -3,9 +3,10 @@
 #pragma once
 
 #include "SMetaHumanCharacterEditorToolView.h"
-#include "SAssetView.h"
 
+struct FMetaHumanCharacterAssetViewItem;
 class SMetaHumanCharacterEditorBlendToolPanel;
+class UMetaHumanCharacter;
 class UMetaHumanCharacterEditorMeshBlendTool;
 
 /** View for displaying the Blend Tool in the MetahHumanCharacter editor */
@@ -28,7 +29,7 @@ public:
 	void OnBlendToolItemDeleted(int32 InItemIndex);
 
 	/** Called when an item is double clicked in the presets of the blend tool panel. */
-	void OnBlendToolItemsActivated(TArrayView<const FContentBrowserItem> /*ActivatedItems*/, EAssetTypeActivationMethod::Type /*ActivationMethod*/);
+	void OnBlendToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 
 protected:
 	//~ Begin SMetaHumanCharacterEditorToolView interface
@@ -39,10 +40,12 @@ protected:
 	/** Creates the section widget for showing the Presets properties. */
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() = 0;
 
+	/** Called to override the item thumbnail brush. */
+	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const = 0;
+
 	/** Reference to the Blend Tool panel, used for handling preset blending. */
 	TSharedPtr<SMetaHumanCharacterEditorBlendToolPanel> BlendToolPanel;
 };
-
 
 class SMetaHumanCharacterEditorHeadBlendToolView
 	: public SMetaHumanCharacterEditorBlendToolView
@@ -59,6 +62,9 @@ public:
 protected:
 	/** Creates the section widget for showing the head blend properties. */
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() override;
+
+	/** Called to override the item thumbnail brush. */
+	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const override;
 };
 
 class SMetaHumanCharacterEditorBodyBlendToolView
@@ -76,4 +82,7 @@ public:
 protected:
 	/** Creates the section widget for showing the head blend properties. */
 	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() override;
+
+	/** Called to override the item thumbnail brush. */
+	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const override;
 };

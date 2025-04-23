@@ -2,14 +2,14 @@
 
 #include "MetaHumanCharacterEditorWardrobeTools.h"
 
+#include "Editor/EditorEngine.h"
+#include "InteractiveToolManager.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
-#include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCollection.h"
-#include "Editor/EditorEngine.h"
-#include "InteractiveToolManager.h"
 #include "SceneManagement.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
@@ -78,7 +78,7 @@ void UMetaHumanCharacterEditorWardrobeTool::Setup()
 
 	SetToolDisplayName(LOCTEXT("WardrobeToolName", "Wardrobe"));
 
-	Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
 	// Wardrobe selection
@@ -102,6 +102,7 @@ void UMetaHumanCharacterEditorWardrobeTool::Setup()
 
 void UMetaHumanCharacterEditorWardrobeTool::Shutdown(EToolShutdownType InShutdownType)
 {
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	if (Character)
 	{
 		Character->OnWardrobePathsChanged.Remove(WardrobePathChangedCharacter);

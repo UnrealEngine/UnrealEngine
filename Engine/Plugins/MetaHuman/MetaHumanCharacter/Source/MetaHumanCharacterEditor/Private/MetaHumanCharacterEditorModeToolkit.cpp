@@ -17,30 +17,32 @@
 #include "SPrimaryButton.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
+#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
-#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
+#include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorBodyModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorCostumeToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorBodyModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorHeadMaterialsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorMakeupToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
-#include "UI/Views/SMetaHumanCharacterEditorHeadMaterialsToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorWardrobeToolView.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -339,6 +341,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorSkinToolView, SkinTool);
 	}
+	else if (UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorWardrobeToolView, WardrobeTool);
+	}
 	else if (UMetaHumanCharacterEditorCostumeTool* CostumeTool = Cast<UMetaHumanCharacterEditorCostumeTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorCostumeToolView, CostumeTool);
@@ -500,17 +506,12 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMaterialsTools, MaterialsCommands));
 
-	const TArray<TSharedPtr<FUICommandInfo>> WardrobeCommands =
+	const TArray<TSharedPtr<FUICommandInfo>> HairAndClothingCommands =
 	{
-		Commands.BeginWardrobeTool
+		Commands.BeginWardrobeSelectionTool,
+		Commands.BeginCostumeDetailsTool,
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadWardrobeTools, WardrobeCommands));
-
-	const TArray<TSharedPtr<FUICommandInfo>> CostumeCommands =
-	{
-		Commands.BeginCostumeTool
-	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadCostumeTools, CostumeCommands));
+	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHairAndClothingTools, HairAndClothingCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> PipelineCommands =
 	{
@@ -604,8 +605,6 @@ void FMetaHumanCharacterEditorModeToolkit::HandleAutoActivatingTools()
 	const TArray<FName> AutoActivatingToolNames =
 	{
 		FMetaHumanCharacterEditorToolCommands::Get().LoadPresetsTools->GetCommandName(),
-		FMetaHumanCharacterEditorToolCommands::Get().LoadWardrobeTools->GetCommandName(),
-		FMetaHumanCharacterEditorToolCommands::Get().LoadCostumeTools->GetCommandName(),
 		FMetaHumanCharacterEditorToolCommands::Get().LoadPipelineTools->GetCommandName(),
 	};
 

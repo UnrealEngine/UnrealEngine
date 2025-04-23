@@ -77,15 +77,45 @@ const FSlateBrush* SMetaHumanCharacterEditorArrowButton::GetArrowButtonImage() c
 void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 {
 	bRoundedBorders = InArgs._RoundedBorders;
+	HierarchyLevel = InArgs._HierarchyLevel;
+	IconBrushAttribute = InArgs._IconBrush;
 
-	const FLinearColor BorderBackgroundColor = FLinearColor(.03f, .03f, .03f, 1.f);
+	const FLinearColor TopLevelBorderLabelColor = FLinearColor(.03f, .03f, .03f, 1.f);
+	const FLinearColor MidLevelBorderLabelColor = FLinearColor(.015f, .015f, .015f, 1.f);
+	const FLinearColor LowLevelBorderLabelColor = FLinearColor(.005f, .005f, .005f, 1.f);
+
+	const FLinearColor TopLevelBorderBackgroundColor = FLinearColor(.02f, .02f, .02f, 1.f);
+	const FLinearColor MidLevelBorderBackgroundColor = FLinearColor(.005f, .005f, .005f, 1.f);
+	const FLinearColor LowLevelBorderBackgroundColor = FLinearColor(.0f, .0f, .0f, 1.f);
+	
+	FLinearColor BorderLabelColor;
+	FLinearColor BorderBackgroundColor;
+	switch (HierarchyLevel)
+	{
+	case EMetaHumanCharacterEditorPanelHierarchyLevel::Top:
+		BorderLabelColor = TopLevelBorderLabelColor;
+		BorderBackgroundColor = TopLevelBorderBackgroundColor;
+		break;
+	case EMetaHumanCharacterEditorPanelHierarchyLevel::Middle:
+		BorderLabelColor = MidLevelBorderLabelColor;
+		BorderBackgroundColor = MidLevelBorderBackgroundColor;
+		break;
+	case EMetaHumanCharacterEditorPanelHierarchyLevel::Low:
+		BorderLabelColor = LowLevelBorderLabelColor;
+		BorderBackgroundColor = LowLevelBorderBackgroundColor;
+		break;
+	default:
+		BorderLabelColor = TopLevelBorderLabelColor;
+		BorderBackgroundColor = TopLevelBorderBackgroundColor;
+		break;
+	}
 
 	ChildSlot
 		.Padding(InArgs._Padding)
 		[
 			SNew(SBorder)
 			.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
-			.BorderBackgroundColor(FLinearColor(.02f, .02f, .02f, 1.f))
+			.BorderBackgroundColor(BorderBackgroundColor)
 			.Visibility(InArgs._Visibility)
 			[
 				SNew(SVerticalBox)
@@ -108,7 +138,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 							[
 								SNew(SBorder)
 								.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
-								.BorderBackgroundColor(BorderBackgroundColor)
+								.BorderBackgroundColor(BorderLabelColor)
 							]
 
 							+ SVerticalBox::Slot()
@@ -116,7 +146,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 							[
 								SNew(SBorder)
 								.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.WhiteBrush"))
-								.BorderBackgroundColor(BorderBackgroundColor)
+								.BorderBackgroundColor(BorderLabelColor)
 								.Visibility(this, &SMetaHumanCharacterEditorToolPanel::GetContentSlotVisibility)
 							]
 						]
@@ -128,7 +158,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 							[
 								SNew(SBorder)
 								.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
-								.BorderBackgroundColor(BorderBackgroundColor)
+								.BorderBackgroundColor(BorderLabelColor)
 								.Padding(2.f, 0.f)
 								.VAlign(VAlign_Center)
 								[
@@ -140,6 +170,17 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 									[
 										SAssignNew(ArrowButton, SMetaHumanCharacterEditorArrowButton)
 									]
+
+									+ SHorizontalBox::Slot()
+									.Padding(2.f, 0.f)
+									.AutoWidth()
+									[
+										SNew(SImage)
+										.Image(IconBrushAttribute)
+										.DesiredSizeOverride(FVector2D(20.f, 20.f))
+										.Visibility(IconBrushAttribute.IsSet() ? EVisibility::Visible : EVisibility::Collapsed)
+									]
+
 									+ SHorizontalBox::Slot()
 									.Padding(4.f, 0.f)
 									.VAlign(VAlign_Center)
@@ -147,8 +188,10 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 									.AutoWidth()
 									[
 										SNew(STextBlock)
+										.Clipping(EWidgetClipping::ClipToBoundsAlways)
 										.Text(InArgs._Label)
 										.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
+										.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
 									]
 									+ SHorizontalBox::Slot()
 									.HAlign(HAlign_Right)

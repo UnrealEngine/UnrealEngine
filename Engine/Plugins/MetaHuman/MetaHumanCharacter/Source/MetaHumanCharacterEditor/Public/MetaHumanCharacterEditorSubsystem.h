@@ -390,6 +390,9 @@ public:
 	*/
 	void ResetTextureSynthesis();
 
+	/** Updates thumbnail assets for the given character. */
+	void SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter);
+
 private:
 	/**
 	 * Initializes the editing state for a Character without registering it.
@@ -444,8 +447,6 @@ private:
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
 		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures);
 
-	/** Updates thumbnail assets for the given character. */
-	void SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter);
 public:
 	//
 	// Character and Actor Initialization

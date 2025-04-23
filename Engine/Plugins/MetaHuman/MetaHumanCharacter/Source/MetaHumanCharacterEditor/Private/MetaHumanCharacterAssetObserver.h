@@ -84,6 +84,14 @@ public:
 		const TSet<TSubclassOf<UObject>>& InClassesToFilter,
 		TArray<FAssetData>& OutAssets);
 
+	/**
+	 * Queries wardrobe assets on the given directory, filering by principal item classes.
+	 */
+	bool GetWardrobeAssets(
+		const FName& InDir,
+		const TSet<TSubclassOf<UObject>>& InClassesToFilter,
+		TArray<FAssetData>& OutAssets);
+
 private:
 	FMetaHumanCharacterAssetObserver() = default;
 

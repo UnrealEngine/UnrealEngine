@@ -37,6 +37,15 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.DefaultBrush"), new FSlateRoundedBoxBrush(FLinearColor(.04f, .04f, .04f, 1.f), 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.SelectedBrush"), new FSlateRoundedBoxBrush(SelectionColor, 4.f));
 	Set(TEXT("MetaHumanCharacterEditorTools.Rounded.WhiteBrush"), new FSlateRoundedBoxBrush(FLinearColor::White, 4.f));
+	Set(TEXT("MetaHumanCharacterEditorTools.DropShadow"), new EDITOR_IMAGE_BRUSH("Starship/ContentBrowser/drop-shadow", Icon16));
+
+	//Icons
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentDirty"), new EDITOR_IMAGE_BRUSH("ContentBrowser/ContentDirty", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentChecked"), new IMAGE_BRUSH("UI/Icons/ContentChecked_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentSupported"), new IMAGE_BRUSH("UI/Icons/ContentSupported_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ContentActive"), new IMAGE_BRUSH("UI/Icons/ContentActive_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ThumbnailAreaBackground"), new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadedLayer"), new IMAGE_BRUSH("UI/Icons/LoadedLayer", Icon16));
 
 	// Tile View
 	Set("MetaHumanCharacterEditorTools.TableViewRow", FTableRowStyle()
@@ -52,6 +61,21 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 		.SetInactiveBrush(IMAGE_BRUSH(TEXT("UI/Common/TileView_Selector"), Icon512, SelectionColor))
 		.SetInactiveHoveredBrush(IMAGE_BRUSH(TEXT("UI/Common/TileView_Selector"), Icon512, SelectionColor))
 		.SetActiveHoveredBrush(FSlateNoResource()));
+
+	// Asset View
+	Set("MetaHumanCharacterEditorTools.AssetView", FTableRowStyle()
+		.SetEvenRowBackgroundBrush(FSlateNoResource())
+		.SetEvenRowBackgroundHoveredBrush(FSlateNoResource())
+		.SetOddRowBackgroundBrush(FSlateNoResource())
+		.SetOddRowBackgroundHoveredBrush(FSlateNoResource())
+		.SetSelectorFocusedBrush(FSlateNoResource())
+		.SetActiveBrush(FSlateNoResource())
+		.SetActiveHoveredBrush(FSlateNoResource())
+		.SetInactiveBrush(FSlateNoResource())
+		.SetInactiveHoveredBrush(FSlateNoResource())
+		.SetTextColor(FStyleColors::AccentWhite)
+		.SetSelectedTextColor(FStyleColors::AccentWhite)
+	);
 
 	// Tools
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadClickTools"), new IMAGE_BRUSH_SVG("UI/Icons/ClickToolsCategory_16", Icon16));
@@ -97,9 +121,9 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginEyesTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginMakeupTool"), new IMAGE_BRUSH_SVG("UI/Icons/FaceToolsCategory_16", Icon16));
 
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadWardrobeTools"), new IMAGE_BRUSH_SVG("UI/Icons/WardrobeToolsCategory", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadCostumeTools"), new IMAGE_BRUSH_SVG("UI/Icons/CostumeToolsCategory", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadHairAndClothingTools"), new IMAGE_BRUSH("UI/Icons/HairAndClothingToolsCategory", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginWardrobeSelectionTool"), new IMAGE_BRUSH_SVG("UI/Icons/WardrobeToolsCategory", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginCostumeDetailsTool"), new IMAGE_BRUSH_SVG("UI/Icons/CostumeToolsCategory", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools"), new IMAGE_BRUSH_SVG("UI/Icons/PipelineToolsCategory", Icon16));
 

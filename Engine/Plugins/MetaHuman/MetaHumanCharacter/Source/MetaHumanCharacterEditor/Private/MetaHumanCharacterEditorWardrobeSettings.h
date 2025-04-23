@@ -21,7 +21,7 @@ class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterEditorWardrobeSettings : p
 public:
 	/** List of predefined sections to display assets from */
 	UPROPERTY(Config, EditAnywhere, Category = "Wardrobe")
-	TArray<FMetaHumanCharacterWardrobeAssetsSection> Sections;
+	TArray<FMetaHumanCharacterAssetsSection> Sections;
 
 	/** Mapping between slot name (e.g. Hair, Beard) and the display name for the category */
 	UPROPERTY(Config, EditAnywhere, Category = "Wardrobe")

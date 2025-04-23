@@ -102,6 +102,9 @@ class UMetaHumanCharacterEditorWardrobeTool : public USingleTargetWithSelectionT
 	GENERATED_BODY()
 
 public:
+	/** Get the Wardrobe Tool properties. */
+	UMetaHumanCharacterEditorWardrobeToolProperties* GetWardrobeToolProperties() const { return PropertyObject; }
+
 	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
@@ -115,13 +118,11 @@ public:
 	void UnprepareAssets();
 
 protected:
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacter> Character;
+	void OnWardrobePathsChanged();
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorWardrobeToolProperties> PropertyObject;
 
-	void OnWardrobePathsChanged();
 	FDelegateHandle WardrobePathChangedUserSettings;
 	FDelegateHandle WardrobePathChangedCharacter;
 };

@@ -1,36 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorModule.h"
+
+#include "Framework/Notifications/NotificationManager.h"
+#include "ILauncherPlatform.h"
+#include "Interfaces/IPluginManager.h"
+#include "LauncherPlatformModule.h"
+#include "Logging/StructuredLog.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterAssetObserver.h"
-#include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
-#include "Tools/MetaHumanCharacterEditorCostumeTools.h"
-#include "Tools/MetaHumanCharacterEditorSkinTool.h"
-#include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "SMetaHumanCharacterEditorPreviewSettingsView.h"
+#include "SMetaHumanPreviewSceneDetailCustomization.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
-#include "Tools/MetaHumanCharacterEditorSubTools.h"
+#include "Tools/MetaHumanCharacterEditorCostumeTools.h"
+#include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
-#include "Tools/Customizations/MetaHumanCharacterEditorWardrobeToolCustomization.h"
+#include "Tools/MetaHumanCharacterEditorSkinTool.h"
+#include "Tools/MetaHumanCharacterEditorSubTools.h"
+#include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorPipelineToolPropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
-#include "Modules/ModuleManager.h"
-#include "PropertyEditorModule.h"
-#include "ThumbnailRendering/ThumbnailManager.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "ILauncherPlatform.h"
-#include "LauncherPlatformModule.h"
-#include "Logging/StructuredLog.h"
-#include "Misc/Paths.h"
-#include "Interfaces/IPluginManager.h"
-#include "SMetaHumanCharacterEditorPreviewSettingsView.h"
-#include "SMetaHumanPreviewSceneDetailCustomization.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanCharacterEditor)
 
@@ -105,9 +105,6 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 void FMetaHumanCharacterEditorModule::StartupModule()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorWardrobeToolProperties::StaticClass()->GetFName(),
-											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorWardrobeToolDetailCustomization::MakeInstance));
 
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportTemplatePropertiesCustomization::MakeInstance));

@@ -7,6 +7,14 @@
 struct FSlateBrush;
 class SButton;
 
+/** Enum used to represent the tool panel hierarchy level. */
+enum class EMetaHumanCharacterEditorPanelHierarchyLevel : uint8
+{
+	Top,
+	Middle,
+	Low
+};
+
 /** Button which allows to show an expanded/collapsed state. */
 class SMetaHumanCharacterEditorArrowButton : public SCompoundWidget
 {
@@ -43,6 +51,7 @@ public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorToolPanel)
 		: _Content()
 		, _HeaderContent()
+		, _HierarchyLevel(EMetaHumanCharacterEditorPanelHierarchyLevel::Top)
 		, _RoundedBorders(true)
 		, _Padding(FMargin(0.f))
 		{}
@@ -50,11 +59,17 @@ public:
 		/** The panel's top level text label. */
 		SLATE_ATTRIBUTE(FText, Label)
 
+		/** The panel's top level icon. */
+		SLATE_ATTRIBUTE(const FSlateBrush*, IconBrush)
+
 		/** The panel's main slot, used for displaying content. */
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 		
 		/** The panel's additional header slot, used for displaying content in top right of header. */
 		SLATE_NAMED_SLOT(FArguments, HeaderContent)
+
+		/** The hierarchy level of this panel. */
+		SLATE_ARGUMENT(EMetaHumanCharacterEditorPanelHierarchyLevel, HierarchyLevel)
 
 		/** Whether the panel should have rounded borders. */
 		SLATE_ARGUMENT(bool, RoundedBorders)
@@ -94,6 +109,12 @@ private:
 
 	/** Reference to the Arrow Button of the panel. */
 	TSharedPtr<SMetaHumanCharacterEditorArrowButton> ArrowButton;
+
+	/** The hierarchy level of this panel. */
+	EMetaHumanCharacterEditorPanelHierarchyLevel HierarchyLevel = EMetaHumanCharacterEditorPanelHierarchyLevel::Top;
+
+	/** The slate brush to draw for the ImageAttribute that we can invalidate. */
+	TAttribute<const FSlateBrush*> IconBrushAttribute;
 
 	/** True if the panel should has rounded borders. */
 	bool bRoundedBorders = true;

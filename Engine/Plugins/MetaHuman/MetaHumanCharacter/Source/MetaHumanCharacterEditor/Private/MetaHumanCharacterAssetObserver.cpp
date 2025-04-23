@@ -2,13 +2,12 @@
 
 #include "MetaHumanCharacterAssetObserver.h"
 
-#include "MetaHumanWardrobeItem.h"
-
 #include "Algo/Transform.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/AssetData.h"
+#include "MetaHumanWardrobeItem.h"
 #include "Misc/PackageName.h"
 
 namespace UE::MetaHuman::Private
@@ -25,13 +24,25 @@ namespace UE::MetaHuman::Private
 		return nullptr;
 	}
 
-	FARCompiledFilter GetAssetFilter(FName InPackagePath)
+	FARCompiledFilter GetAssetFilter(FName InPackagePath, const TSet<TSubclassOf<UObject>>& InClassesToFilter)
 	{
 		FARCompiledFilter Filter;
 		Filter.PackagePaths.Add(InPackagePath);
-		Filter.ClassPaths.Add(FTopLevelAssetPath(UMetaHumanWardrobeItem::StaticClass()));
+		for (const TSubclassOf<UObject>& Class : InClassesToFilter)
+		{
+			Filter.ClassPaths.Add(FTopLevelAssetPath(Class));
+		}
 
 		return Filter;
+	}
+
+	TArray<FAssetData> GetAssetsInDirectory(const FName& InDirectory, const TSet<TSubclassOf<UObject>>& InClassesToFilter)
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		TArray<FAssetData> Assets;
+		AssetRegistry.GetAssets(GetAssetFilter(InDirectory, InClassesToFilter), Assets);
+
+		return Assets;
 	}
 
 	TArray<FAssetData> GetWardrobeItemsInDirectory(const FName& InDirectory, const TSet<TSubclassOf<UObject>>& InClassesToFilter)
@@ -41,7 +52,7 @@ namespace UE::MetaHuman::Private
 
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 		TArray<FAssetData> Assets;
-		AssetRegistry.GetAssets(GetAssetFilter(InDirectory), Assets);
+		AssetRegistry.GetAssets(GetAssetFilter(InDirectory, { UMetaHumanWardrobeItem::StaticClass() }), Assets);
 
 		for (int32 AssetIndex = Assets.Num() - 1; AssetIndex >= 0; AssetIndex--)
 		{
@@ -184,6 +195,21 @@ bool FMetaHumanCharacterAssetObserver::UnsubscribeFromObserver(const FName& InDi
 }
 
 bool FMetaHumanCharacterAssetObserver::GetAssets(
+	const FName& InDir,
+	const TSet<TSubclassOf<UObject>>& InClassesToFilter,
+	TArray<FAssetData>& OutAssets)
+{
+	if (const FObserverData* FoundData = ObserverData.Find(InDir))
+	{
+		OutAssets = UE::MetaHuman::Private::GetAssetsInDirectory(InDir, InClassesToFilter);
+
+		return true;
+	}
+
+	return false;
+}
+
+bool FMetaHumanCharacterAssetObserver::GetWardrobeAssets(
 	const FName& InDir,
 	const TSet<TSubclassOf<UObject>>& InClassesToFilter,
 	TArray<FAssetData>& OutAssets)

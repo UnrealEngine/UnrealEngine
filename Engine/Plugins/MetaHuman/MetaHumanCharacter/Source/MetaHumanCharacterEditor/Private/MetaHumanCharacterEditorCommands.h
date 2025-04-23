@@ -101,13 +101,16 @@ public:
 	TSharedPtr<FUICommandInfo> BeginEyesTool;
 	TSharedPtr<FUICommandInfo> BeginMakeupTool;
 
-	// Wardrobe tools
-	TSharedPtr<FUICommandInfo> LoadWardrobeTools;
-	TSharedPtr<FUICommandInfo> BeginWardrobeTool;
-
-	// Costume tools
-	TSharedPtr<FUICommandInfo> LoadCostumeTools;
-	TSharedPtr<FUICommandInfo> BeginCostumeTool;
+	// Hair & Clothing tools
+	TSharedPtr<FUICommandInfo> LoadHairAndClothingTools;
+	TSharedPtr<FUICommandInfo> BeginWardrobeSelectionTool;
+	TSharedPtr<FUICommandInfo> BeginCostumeDetailsTool;
+	TSharedPtr<FUICommandInfo> PrepareAccessory;
+	TSharedPtr<FUICommandInfo> UnprepareAccessory;
+	TSharedPtr<FUICommandInfo> WearAcceessory;
+	TSharedPtr<FUICommandInfo> RemoveAccessory;
+	TSharedPtr<FUICommandInfo> PrepareAllDirty;
+	TSharedPtr<FUICommandInfo> AccessoryProperties;
 
 	// Pipeline tools
 	TSharedPtr<FUICommandInfo> LoadPipelineTools;

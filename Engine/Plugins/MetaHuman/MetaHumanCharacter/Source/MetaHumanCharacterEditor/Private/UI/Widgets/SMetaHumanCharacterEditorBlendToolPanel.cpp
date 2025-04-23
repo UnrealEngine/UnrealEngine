@@ -3,11 +3,13 @@
 #include "SMetaHumanCharacterEditorBlendToolPanel.h"
 
 #include "AssetThumbnail.h"
-#include "DragAndDrop/AssetDragDropOp.h"
+#include "AssetToolsModule.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorStyle.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterAssetObserver.h"
+#include "Slate/DeferredCleanupSlateBrush.h"
 #include "Styling/SlateBrush.h"
-#include "UI/Widgets/SMetaHumanCharacterEditorPresetsView.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -30,7 +32,7 @@ void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& In
 	SelectedBrush = FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.Rounded.SelectedBrush");
 
 	ThumbnailPool = MakeShared<FAssetThumbnailPool>(128);
-	AssetThumbnail = MakeShared<FAssetThumbnail>(nullptr, 256.f, 256.f, ThumbnailPool);
+	AssetThumbnail = MakeShared<FAssetThumbnail>(nullptr, 112.f, 112.f, ThumbnailPool);
 
 	FAssetThumbnailConfig ThumbnailConfig;
 	ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::AssetName;
@@ -47,7 +49,7 @@ void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& In
 				.AutoHeight()
 				[
 					SNew(SBox)
-					.HeightOverride(90.f)
+					.HeightOverride(100.f)
 					.WidthOverride(100.f)
 					[
 						SNew(SOverlay)
@@ -55,7 +57,10 @@ void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& In
 						// Thumbnail main section
 						+SOverlay::Slot()
 						[
-							AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig)
+							SAssignNew(ThumbnailContainerBox, SBox)
+							[
+								AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig)
+							]
 						]
 							
 						// Thumbnail overlay section
@@ -93,6 +98,8 @@ void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& In
 				[
 					SNew(STextBlock)
 					.Text(this, &SMetaHumanCharacterEditorBlendToolThumbnail::GetThumbnailNameAsText)
+					.Font(FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
+					.OverflowPolicy(ETextOverflowPolicy::MultilineEllipsis)
 				]
 			]
 		];
@@ -127,23 +134,86 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDrop(const FGeometry& MyGe
 {
 	bIsDragging = false;
 
-    TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-	if (!AssetDragDropOperation.IsValid() || !AssetThumbnail.IsValid())
+    TSharedPtr<FMetaHumanCharacterAssetViewItemDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FMetaHumanCharacterAssetViewItemDragDropOp>();
+	if (!AssetDragDropOperation.IsValid() || !AssetThumbnail.IsValid() || !ThumbnailContainerBox.IsValid())
 	{
 		return FReply::Handled();
 	}
 
-	const TArray<FAssetData>& AssetsData = AssetDragDropOperation->GetAssets();
-	if (!AssetsData.IsEmpty())
+	const TSharedPtr<FMetaHumanCharacterAssetViewItem>& AssetItem = AssetDragDropOperation->AssetItem;
+	if (!AssetItem.IsValid())
 	{
-		const FAssetData& DroppedAssetData = AssetsData[0];
-		AssetThumbnail->SetAsset(DroppedAssetData);
+		return FReply::Handled();
+	}
+
+	const FAssetData& DroppedAssetData = AssetItem->AssetData;
+	AssetThumbnail->SetAsset(DroppedAssetData);
+	if (AssetItem->ThumbnailImageOverride.IsValid())
+	{
+		ThumbnailContainerBox->SetContent(GenerateThumbnailWidget(AssetItem));
+	}
+	else
+	{
 		AssetThumbnail->SetRealTime(true);
 		AssetThumbnail->RefreshThumbnail();
+
+		ThumbnailContainerBox->SetContent(AssetThumbnail->MakeThumbnailWidget());
 	}
 
 	OnItemDroppedDelegate.ExecuteIfBound(MyGeometry, DragDropEvent, ItemIndex);
 	return FReply::Handled();
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolThumbnail::GenerateThumbnailWidget(TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem)
+{
+	TSharedPtr<SWidget> ThumbnailWidget =
+		SNew(SImage)
+		.Image(FAppStyle::GetDefaultBrush());
+
+	if (!AssetItem.IsValid() || !AssetItem->ThumbnailImageOverride.IsValid())
+	{
+		return ThumbnailWidget.ToSharedRef();
+	}
+
+	const UObject* AssetItemObject = AssetItem->AssetData.GetAsset();
+
+	if (IsValid(AssetItemObject))
+	{
+		const FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+		const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetItemObject->GetClass()).Pin();
+		FLinearColor AssetColor = FLinearColor::White;
+		if (AssetTypeActions.IsValid())
+		{
+			AssetColor = AssetTypeActions->GetTypeColor();
+		}
+
+		ThumbnailWidget =
+			SNew(SOverlay)
+			
+			// Thumbnail image section
+			+ SOverlay::Slot()
+			[
+				SNew(SImage)
+				.Image(AssetItem->ThumbnailImageOverride->GetSlateBrush())
+			]
+
+			// Color strip section
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Bottom)
+			[
+				SNew(SBox)
+				.HeightOverride(2.f)
+				.Padding(1.8f, 0.f)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(AssetColor)
+				]
+			];
+	}
+
+	return ThumbnailWidget.ToSharedRef();
 }
 
 const FSlateBrush* SMetaHumanCharacterEditorBlendToolThumbnail::GetBorderBrush() const
@@ -173,6 +243,8 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDeleteButtonClicked()
 	{
 		AssetThumbnail->SetAsset(nullptr);
 		AssetThumbnail->RefreshThumbnail();
+
+		ThumbnailContainerBox->SetContent(AssetThumbnail->MakeThumbnailWidget());
 	}
 	OnItemDeletedDelegate.ExecuteIfBound(ItemIndex);
 	return FReply::Handled();
@@ -180,7 +252,14 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDeleteButtonClicked()
 
 void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs, UMetaHumanCharacter* InCharacter)
 {
-	OnItemsActivatedDelegate = InArgs._OnItemsActivated;
+	OnItemActivatedDelegate = InArgs._OnItemActivated;
+	OnOverrideItemThumbnailDelegate = InArgs._OnOverrideItemThumbnail;
+
+	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
+	if (!MetaHumanEditorSettings->GetOnPresetsDirectoriesChanged().IsBoundToObject(this))
+	{
+		MetaHumanEditorSettings->GetOnPresetsDirectoriesChanged().BindSP(this, &SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged);
+	}
 
 	const auto CreateBlendToolThumbnail = [this, InArgs](int32 InItemIndex)
 		{ 
@@ -227,7 +306,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 					[
 						SNew(SBox)
 						.WidthOverride(100.f)
-						.HeightOverride(120.f)
+						.HeightOverride(130.f)
 						[
 							CreateBlendToolThumbnail(0)
 						]
@@ -240,7 +319,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 					[
 						SNew(SBox)
 						.WidthOverride(100.f)
-						.HeightOverride(120.f)
+						.HeightOverride(130.f)
 						[
 							CreateBlendToolThumbnail(1)
 						]
@@ -253,7 +332,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 					[
 						SNew(SBox)
 						.WidthOverride(100.f)
-						.HeightOverride(120.f)
+						.HeightOverride(130.f)
 						[
 							CreateBlendToolThumbnail(2)
 						]
@@ -265,10 +344,17 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SMetaHumanCharacterEditorPresetsView)
-				.AdditionalPresetPaths({ TEXT("/Game") })
-				.OnItemsActivated(OnItemsActivatedDelegate)
-				.ExcludedObjects({InCharacter})
+				SAssignNew(AssetViewsPanel, SMetaHumanCharacterEditorAssetViewsPanel)
+				.AllowDragging(true)
+				.AllowSlots(false)
+				.AllowMultiSelection(false)
+				.AllowSlotMultiSelection(false)
+				.AssetViewSections(this, &SMetaHumanCharacterEditorBlendToolPanel::GetAssetViewsSections)
+				.ExcludedObjects({ InCharacter })
+				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
+				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorBlendToolPanel::OnPopulateAssetViewsItems)
+				.OnItemActivated(OnItemActivatedDelegate)
+				.OnOverrideThumbnail(OnOverrideItemThumbnailDelegate)
 			]
 		];
 }
@@ -291,6 +377,85 @@ TArray<FAssetData> SMetaHumanCharacterEditorBlendToolPanel::GetBlendableItems() 
 	}
 
 	return ItemsData;
+}
+
+
+TArray<FMetaHumanCharacterAssetsSection> SMetaHumanCharacterEditorBlendToolPanel::GetAssetViewsSections() const
+{
+	TArray<FMetaHumanCharacterAssetsSection> Sections;
+
+	// Append user sections from project settings
+	TArray<TSubclassOf<UObject>> ClassesToFiler = { UMetaHumanCharacter::StaticClass() };
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	for (const FDirectoryPath& Path : Settings->PresetsDirectories)
+	{
+		FMetaHumanCharacterAssetsSection Section;
+		Section.ClassesToFilter = ClassesToFiler;
+		Section.ContentDirectoryToMonitor = Path;
+		Section.SlotName = NAME_None;
+		Section.bAllowAssetDropping = false;
+		Sections.AddUnique(Section);
+	}
+
+	FMetaHumanCharacterAssetsSection ProjectContentSection;
+	ProjectContentSection.ClassesToFilter = ClassesToFiler;
+	ProjectContentSection.ContentDirectoryToMonitor = FDirectoryPath(TEXT("/Game"));
+	ProjectContentSection.SlotName = NAME_None;
+	ProjectContentSection.bAllowAssetDropping = false;
+	Sections.AddUnique(ProjectContentSection);
+
+	// Filter valid section settings
+	return Sections.FilterByPredicate([](const FMetaHumanCharacterAssetsSection& Section)
+		{
+			FString LongPackageName;
+
+			// Check if we provided the long package name
+			if (!FPackageName::TryConvertLongPackageNameToFilename(
+				Section.ContentDirectoryToMonitor.Path,
+				LongPackageName))
+			{
+				return false;
+			}
+
+			if (Section.ClassesToFilter.IsEmpty())
+			{
+				return false;
+			}
+
+			return true;
+		});
+}
+
+TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel::OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges)
+{
+	TArray<FMetaHumanCharacterAssetViewItem> Items;
+
+	TArray<FAssetData> FoundAssets;
+	FMetaHumanCharacterAssetObserver::Get().GetAssets(
+		FName(InSection.ContentDirectoryToMonitor.Path),
+		TSet(InSection.ClassesToFilter),
+		FoundAssets);
+
+	// Sort assets by name
+	FoundAssets.Sort([](const FAssetData& AssetA, const FAssetData& AssetB)
+		{
+			return AssetA.AssetName.Compare(AssetB.AssetName) < 0;
+		});
+
+	for (const FAssetData& Asset : FoundAssets)
+	{
+		Items.Add(FMetaHumanCharacterAssetViewItem(Asset, InSection.SlotName, FMetaHumanPaletteItemKey(), nullptr));
+	}
+
+	return Items;
+}
+
+void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged()
+{
+	if (AssetViewsPanel.IsValid())
+	{
+		AssetViewsPanel->RequestRefresh();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

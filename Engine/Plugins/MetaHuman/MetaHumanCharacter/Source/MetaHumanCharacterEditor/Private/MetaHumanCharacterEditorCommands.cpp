@@ -2,15 +2,17 @@
 
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorStyle.h"
+#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
+#include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
+#include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -81,8 +83,8 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(CancelOrCompleteActiveTool, "Cancel", "Cancel the active tool or clear current selection", EUserInterfaceActionType::Button, FInputChord{ EKeys::Escape });
 
 	// These get linked to various tool buttons.
-	UI_COMMAND(LoadPresetsTools, "Presets", "Presets Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginPresetsTool, "Edit Presets", "Edit Presets", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(LoadPresetsTools, "Library", "Presets Library Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginPresetsTool, "Edit Library", "Edit Presets Library", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(PresetProperties, "Presets Properties", "Edit Preset Properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
@@ -116,11 +118,15 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginHeadMaterialsTeethTool, "Teeth", "Teeth Materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginHeadMaterialsEyelashesTool, "Eyelashes", "Eyelashes Materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
-	UI_COMMAND(LoadWardrobeTools, "Wardrobe", "Wardrobe Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginWardrobeTool, "Edit Wardrobe", "Wardrobe Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
-
-	UI_COMMAND(LoadCostumeTools, "Costume", "Costume Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
-	UI_COMMAND(BeginCostumeTool, "Edit Costume", "Costume Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(LoadHairAndClothingTools, "Hair & Clothing", "Hair & Clothing Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginWardrobeSelectionTool, "Selection", "Wardrobe Selection Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginCostumeDetailsTool, "Details", "Costume Details Tools", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(PrepareAccessory, "Prepare", "Prepare the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(UnprepareAccessory, "Unprepare", "Unprepare the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(WearAcceessory, "Wear", "Wear the selected accessories", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(RemoveAccessory, "Remove", "Remove the selected accessries", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(PrepareAllDirty, "Prepare All Dirty", "Prepare all accessries dirty", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(AccessoryProperties, "Accessory Properties", "Open accessory properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadPipelineTools, "Assembly", "Assembly Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginPipelineTool, "Edit Assembly", "Assembly Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
@@ -141,6 +147,8 @@ void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInt
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorSkinTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorEyesTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorMakeupTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorWardrobeTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorCostumeTool>());
 }
 
 #undef LOCTEXT_NAMESPACE

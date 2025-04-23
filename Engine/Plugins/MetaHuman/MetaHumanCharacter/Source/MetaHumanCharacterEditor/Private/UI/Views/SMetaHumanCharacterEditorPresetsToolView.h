@@ -5,9 +5,12 @@
 #include "Misc/NotifyHook.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 
+struct FMetaHumanCharacterAssetsSection;
+struct FMetaHumanCharacterAssetViewItem;
+struct FMetaHumanObserverChanges;
 struct FSlateBrush;
 class FUICommandList;
-class SMetaHumanCharacterEditorPresetsView;
+class SMetaHumanCharacterEditorAssetViewsPanel;
 class SWindow;
 class UMetaHumanCharacterEditorPresetsTool;
 
@@ -70,11 +73,20 @@ private:
 	/** Applies the preset properties values. */
 	void ApplyPreset();
 
+	/** Gets the sections array for the wardrobe asset views panel. */
+	TArray<FMetaHumanCharacterAssetsSection> GetAssetViewsSections() const;
+
+	/** Called when to populate asset views with items. */
+	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
+
+	/** Called when the Project Settings selected directory paths have been changed. */
+	void OnPresetsDirectoriesChanged();
+
 	/** Reference to this view command list. */
 	TSharedPtr<FUICommandList> CommandList;
 
-	/** Reference to this view Presets View. */
-	TSharedPtr<SMetaHumanCharacterEditorPresetsView> PresetsView;
+	/** Reference to this Asset Views panel. */
+	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel;
 
 	/** Reference to the window which displays the Presets properties. */
 	TSharedPtr<SWindow> PresetsPropertiesWindow;

@@ -2,13 +2,17 @@
 
 #pragma once
 
-#include "SAssetView.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorAssetViewsPanel.h"
 #include "Widgets/SCompoundWidget.h"
 
 struct FAssetData;
 class FAssetThumbnail;
 class FAssetThumbnailPool;
+struct FMetaHumanCharacterAssetsSection;
+struct FMetaHumanCharacterAssetViewItem;
+struct FMetaHumanObserverChanges;
 struct FSlateBrush;
+class SBox;
 class UMetaHumanCharacter;
 
 DECLARE_DELEGATE_ThreeParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&, int32);
@@ -43,6 +47,9 @@ protected:
 	//~ End SWidget interface
 
 private:
+	/** Generates the thumbnail widget for this item. */
+	TSharedRef<SWidget> GenerateThumbnailWidget(TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem);
+
 	/** Called when the delete button is clicked. */
 	FReply OnDeleteButtonClicked();
 
@@ -76,6 +83,9 @@ private:
 	/** Reference to the asset thumbnail displayed by this widget. */
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;
 
+	/** Reference to the thumbnail container box widget. */
+	TSharedPtr<SBox> ThumbnailContainerBox;
+
 	/** Index of the thumbnail within the thumbnail panel */
 	int32 ItemIndex;
 };
@@ -94,7 +104,10 @@ public:
 		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
 
 		/** Called when an items is double-clicked */
-		SLATE_EVENT(FOnContentBrowserItemsActivated, OnItemsActivated)
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemActivated)
+
+		/** Called to override the item thumbnail brush. */
+		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnOverrideItemThumbnail)
 
 	SLATE_END_ARGS()
 
@@ -105,9 +118,24 @@ public:
 	TArray<FAssetData> GetBlendableItems() const;
 
 	/** The delegate to execute when an item is double clicked in this widget. */
-	FOnContentBrowserItemsActivated OnItemsActivatedDelegate;
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemActivatedDelegate;
+
+	/** The delegate to execute to override the item thumbnail brush. */
+	FMetaHumanCharacterEditorAssetViewItemDelegate OnOverrideItemThumbnailDelegate;
 
 private:
+	/** Gets the sections array for the wardrobe asset views panel. */
+	TArray<FMetaHumanCharacterAssetsSection> GetAssetViewsSections() const;
+
+	/** Called when to populate asset views with items. */
+	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
+
+	/** Called when the Project Settings selected directory paths have been changed. */
+	void OnPresetsDirectoriesChanged();
+
 	/** The array of available thumbnails in this panel. */
 	TArray<TSharedPtr<SMetaHumanCharacterEditorBlendToolThumbnail>> BlendToolThumbnails;
+
+	/** Reference to this Asset Views panel. */
+	TSharedPtr<SMetaHumanCharacterEditorAssetViewsPanel> AssetViewsPanel;
 };

@@ -5,18 +5,18 @@
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorModeToolkit.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
+#include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
-#include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "ToolTargetManager.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
@@ -79,6 +79,8 @@ void UMetaHumanCharacterEditorMode::SetCharacter(TNotNull<UMetaHumanCharacter*> 
 
 	// call the function to set an initial warning message
 	OnRiggingStateChanged();
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	Subsystem->SaveCharacterThumbnails(Character);
 }
 
 void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
@@ -313,12 +315,12 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	// Wardrobe Tools
 	UMetaHumanCharacterEditorWardrobeToolBuilder* WardrobeToolBuilder = NewObject<UMetaHumanCharacterEditorWardrobeToolBuilder>(this);
 	WardrobeToolBuilder->ToolType = EMetaHumanCharacterWardrobeEditingTool::Wardrobe;
-	RegisterToolHelper(ToolCommands.BeginWardrobeTool, WardrobeToolBuilder);
+	RegisterToolHelper(ToolCommands.BeginWardrobeSelectionTool, WardrobeToolBuilder);
 
 	// Costume Tools
 	UMetaHumanCharacterEditorCostumeToolBuilder* CostumeToolBuilder = NewObject<UMetaHumanCharacterEditorCostumeToolBuilder>(this);
 	CostumeToolBuilder->ToolType = EMetaHumanCharacterCostumeEditingTool::Costume;
-	RegisterToolHelper(ToolCommands.BeginCostumeTool, CostumeToolBuilder);
+	RegisterToolHelper(ToolCommands.BeginCostumeDetailsTool, CostumeToolBuilder);
 
 	// Pipeline Tools
 	UMetaHumanCharacterEditorPipelineToolBuilder* PipelineToolBuilder = NewObject<UMetaHumanCharacterEditorPipelineToolBuilder>(this);

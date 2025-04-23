@@ -2,17 +2,22 @@
 
 #include "SMetaHumanCharacterEditorBlendToolView.h"
 
+#include "AssetThumbnail.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "Engine/Texture2D.h"
+#include "ImageCoreUtils.h"
+#include "ImageUtils.h"
+#include "MetaHumanCharacter.h"
+#include "Slate/DeferredCleanupSlateBrush.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorBlendToolPanel.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
-#include "Widgets/Input/SSpinBox.h"
-#include "DragAndDrop/AssetDragDropOp.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "MetaHumanCharacter.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
@@ -74,34 +79,18 @@ void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted(int32 InItem
 	}
 }
 
-void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated(TArrayView<const FContentBrowserItem> ActivatedItems, EAssetTypeActivationMethod::Type ActivationMethod)
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
-	if (ActivationMethod != EAssetTypeActivationMethod::Type::DoubleClicked)
-	{
-		return;
-	}
-
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
-	if (BlendTool)
+	if (BlendTool && Item.IsValid())
 	{
-		for (const FContentBrowserItem& BrowserItem : ActivatedItems)
+		const FAssetData AssetData = Item->AssetData;
+		if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetData.GetAsset()))
 		{
-			FString ItemFilename;
-			if (BrowserItem.GetItemPhysicalPath(ItemFilename) && FPaths::FileExists(ItemFilename))
-			{
-				const FNameBuilder ItemInternalPath(BrowserItem.GetInternalPath());
-				const FStringView AssetPath(ItemInternalPath);
-				const FAssetData AssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(AssetPath));
-
-				if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(AssetData.GetAsset()))
-				{
-					BlendTool->BlendToMetaHumanCharacterPreset(Character);
-				}
-			}
+			BlendTool->BlendToMetaHumanCharacterPreset(Character);
 		}
 	}
 }
-
 
 void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
@@ -135,7 +124,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
-				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)
+				.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
+				.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush, Character)
 			]
 
 			// Blend symmetrically check box section
@@ -169,6 +159,31 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 	return BlendToolSectionWidget;
 }
 
+void SMetaHumanCharacterEditorHeadBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const
+{
+	if (!Item.IsValid() || !Character)
+	{
+		return;
+	}
+
+	const FObjectThumbnail* ThumbnailObject = Character->GetFaceThumbnail();
+	if (ThumbnailObject)
+	{
+		UTexture2D* Texture = UTexture2D::CreateTransient(
+			ThumbnailObject->GetImageWidth(),
+			ThumbnailObject->GetImageHeight(),
+			FImageCoreUtils::GetPixelFormatForRawImageFormat(ThumbnailObject->GetImage().Format),
+			NAME_None,
+			ThumbnailObject->GetUncompressedImageData());
+
+		if (Texture)
+		{
+			Texture->UpdateResource();
+			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
+		}
+	}
+}
+
 void SMetaHumanCharacterEditorBodyBlendToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool)
 {
 	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
@@ -199,7 +214,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 				SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character)
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
-				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)
+				.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
+				.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush, Character)
 			]
 
 			// Blend type
@@ -213,6 +229,31 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 		];
 
 	return BlendToolSectionWidget;
+}
+
+void SMetaHumanCharacterEditorBodyBlendToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, UMetaHumanCharacter* Character) const
+{
+	if (!Item.IsValid() || !Character)
+	{
+		return;
+	}
+
+	const FObjectThumbnail* ThumbnailObject = Character->GetBodyThumbnail();
+	if (ThumbnailObject)
+	{
+		UTexture2D* Texture = UTexture2D::CreateTransient(
+			ThumbnailObject->GetImageWidth(),
+			ThumbnailObject->GetImageHeight(),
+			FImageCoreUtils::GetPixelFormatForRawImageFormat(ThumbnailObject->GetImage().Format),
+			NAME_None,
+			ThumbnailObject->GetUncompressedImageData());
+
+		if (Texture)
+		{
+			Texture->UpdateResource();
+			Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -111,7 +111,7 @@ public:
 
 	/** User defined wardrobe paths */
 	UPROPERTY(config, EditAnywhere, Category = "Wardrobe", meta=(DisplayName="New Wardrobe Default Asset Paths"))
-	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
+	TArray<FMetaHumanCharacterAssetsSection> WardrobePaths;
 
 	UPROPERTY(config, EditAnywhere, Category = "RenderingQuality", EditFixedSize, NoClear)
 	TMap<EMetaHumanCharacterRenderingQuality, FPostProcessSettings> DefaultRenderingQualities;
