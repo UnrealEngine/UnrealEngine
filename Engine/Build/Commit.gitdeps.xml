@@ -74493,6 +74493,7 @@
     <File Name="Engine/Plugins/Experimental/PCGBiomeSample/Content/__ExternalObjects__/Maps/BiomeSampleLevel/8/U7/CAWXHOHRQ5JDDHDLLXIC39.uasset" Hash="eea97272540419728e41736863013c1e0710184b" />
     <File Name="Engine/Plugins/Experimental/PCGBiomeSample/Content/__ExternalObjects__/Maps/BiomeSampleLevel/A/A6/V4VW1L4IINY00TDPN61OBP.uasset" Hash="33dc84a17ab7fb68b0f0731e1e634b25be462c44" />
     <File Name="Engine/Plugins/Experimental/PCGBiomeSample/Resources/Icon128.png" Hash="68e6be547893c9661eddff887291eb8f0628b10c" />
+    <File Name="Engine/Plugins/Experimental/PCGInterops/PCGInstancedActorsInterop/Resources/Icon128.png" Hash="a3a3f28abc7fd0773746adfdb802ff085f10c472" />
     <File Name="Engine/Plugins/Experimental/PCGInterops/PCGNiagaraInterop/Resources/Icon128.png" Hash="a5a644819ec1a81b90f1da90892838f6af21bd91" />
     <File Name="Engine/Plugins/Experimental/PCGInterops/PCGWaterInterop/Resources/Icon128.png" Hash="b7836752200e7732791026ede86e937b8ed38096" />
     <File Name="Engine/Plugins/Experimental/PanoramicCapture/Content/360stereo_test.jpg" Hash="66236f3305cf7b920cfd590d7bb44ed8caaf8d8c" />
