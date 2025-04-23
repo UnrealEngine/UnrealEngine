@@ -6,6 +6,8 @@
 #include "Text3DTypes.h"
 #include "Text3DDefaultTransformExtension.generated.h"
 
+class UCurveFloat;
+
 /** Extension that handles transform data for Text3D */
 UCLASS(MinimalAPI, EditInlineNew)
 class UText3DDefaultTransformExtension : public UText3DTransformExtensionBase
@@ -38,19 +40,19 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
-	TEXT3D_API void SetLocationRange(float Range);
-
-	float GetLocationRange() const
-	{
-		return LocationRange;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
 	TEXT3D_API void SetLocationDistance(const FVector& Distance);
 
 	FVector GetLocationDistance() const
 	{
 		return LocationDistance;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
+	TEXT3D_API void SetLocationEaseCurve(UCurveFloat* InEaseCurve);
+
+	UCurveFloat* GetLocationEaseCurve() const
+	{
+		return LocationEaseCurve;
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
@@ -78,14 +80,6 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
-	TEXT3D_API void SetRotationRange(float Range);
-
-	float GetRotationRange() const
-	{
-		return RotationRange;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
 	TEXT3D_API void SetRotationBegin(const FRotator& Value);
 
 	FRotator GetRotationBegin() const
@@ -99,6 +93,14 @@ public:
 	FRotator GetRotationEnd() const
 	{
 		return RotationEnd;
+	}
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
+	TEXT3D_API void SetRotationEaseCurve(UCurveFloat* InEaseCurve);
+
+	UCurveFloat* GetRotationEaseCurve() const
+	{
+		return RotationEaseCurve;
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
@@ -126,14 +128,6 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
-	TEXT3D_API void SetScaleRange(float Range);
-
-	float GetScaleRange() const
-	{
-		return ScaleRange;
-	}
-
-	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
 	TEXT3D_API void SetScaleBegin(const FVector& Value);
 
 	FVector GetScaleBegin() const
@@ -149,6 +143,15 @@ public:
 		return ScaleEnd;
 	}
 
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Transform")
+	TEXT3D_API void SetScaleEaseCurve(UCurveFloat* InEaseCurve);
+
+	UCurveFloat* GetScaleEaseCurve() const
+	{
+		return ScaleEaseCurve;
+	}
+
+
 protected:
 	UText3DDefaultTransformExtension();
 
@@ -163,40 +166,38 @@ protected:
 	//~ End UText3DTransformExtensionBase
 
 	void OnTransformOptionsChanged();
-	float GetEffectValue(int32 Index, int32 Total, EText3DCharacterEffectOrder Order, float Progress, float Range);
-	void GetLineParameters(float Range, EText3DCharacterEffectOrder Order, int32 Total, float & EffectOut, float & StripOut);
-	int32 GetEffectPosition(int32 Index, int32 Total, EText3DCharacterEffectOrder Order);
+
+	int32 GetEffectPosition(int32 Index, int32 Total, EText3DCharacterEffectOrder Order) const;
+	float CalculateEffect(int32 InIndex, int32 InTotal, EText3DCharacterEffectOrder InOrder, float InProgress, const UCurveFloat* InEaseCurve) const;
 
 	// Location
 
 	UPROPERTY(EditAnywhere, Getter="GetLocationEnabled", Setter="SetLocationEnabled", Category = "Transform")
 	bool bLocationEnabled = false;
 
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100, Units=Percent))
 	float LocationProgress = 0.f;
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))
 	EText3DCharacterEffectOrder LocationOrder = EText3DCharacterEffectOrder::Normal;
 
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100))
-	float LocationRange = 50.f;
-
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))
 	FVector LocationDistance = FVector(100.f, 0.f, 0.f);
+
+	/** Provide a 0-1 ease curve, leaving this unset will result in linear ease */
+	UPROPERTY(EditAnywhere, Setter, Getter, Category = "Transform", meta = (EditCondition = "bLocationEnabled", EditConditionHides))
+	TObjectPtr<UCurveFloat> LocationEaseCurve;
 
 	// Rotate
 
 	UPROPERTY(EditAnywhere, Getter="GetRotationEnabled", Setter="SetRotationEnabled", Category = "Transform")
 	bool bRotationEnabled = false;
 
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100, Units=Percent))
 	float RotationProgress = 0.0f;
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides))
 	EText3DCharacterEffectOrder RotationOrder = EText3DCharacterEffectOrder::Normal;
-
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100))
-	float RotationRange = 50.f;
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides))
 	FRotator RotationBegin = FRotator(-90.f, 0.f, 0.f);
@@ -204,23 +205,28 @@ protected:
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides))
 	FRotator RotationEnd = FRotator(0.f, 0.f, 0.f);
 
+	/** Provide a 0-1 ease curve, leaving this unset will result in linear ease */
+	UPROPERTY(EditAnywhere, Setter, Getter, Category = "Transform", meta = (EditCondition = "bRotationEnabled", EditConditionHides))
+	TObjectPtr<UCurveFloat> RotationEaseCurve;
+
 	// Scale
 
 	UPROPERTY(EditAnywhere, Getter="GetScaleEnabled", Setter="SetScaleEnabled", Category = "Transform")
 	bool bScaleEnabled = false;
 
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100, Units=Percent))
 	float ScaleProgress = 0.f;
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides))
 	EText3DCharacterEffectOrder ScaleOrder = EText3DCharacterEffectOrder::Normal;
-
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides, ClampMin = 0, ClampMax = 100))
-	float ScaleRange = 50.f;
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides, ClampMin = 0))
 	FVector ScaleBegin = FVector(1.f, 0.f, 0.f);
 
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides, ClampMin = 0))
 	FVector ScaleEnd = FVector::OneVector;
+
+	/** Provide a 0-1 ease curve, leaving this unset will result in linear ease */
+	UPROPERTY(EditAnywhere, Setter, Getter, Category = "Transform", meta = (EditCondition = "bScaleEnabled", EditConditionHides))
+	TObjectPtr<UCurveFloat> ScaleEaseCurve;
 };

@@ -142,11 +142,11 @@ protected:
 	float Outline = 0.5f;
 
 	/** Pivot alignment of each character */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, DisplayName="Character Pivot Alignment Horizontal", Getter, Setter, Category = "Geometry", meta = (AllowPrivateAccess = "true"))
 	EText3DHorizontalTextAlignment PivotHAlignment = EText3DHorizontalTextAlignment::Left;
 	
 	/** Pivot alignment of each character */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (AllowPrivateAccess = "true", ValidEnumValues="Bottom"))
+	UPROPERTY(Getter, Setter, meta=(ValidEnumValues="Bottom"))
 	EText3DVerticalTextAlignment PivotVAlignment = EText3DVerticalTextAlignment::Bottom;
 
 private:

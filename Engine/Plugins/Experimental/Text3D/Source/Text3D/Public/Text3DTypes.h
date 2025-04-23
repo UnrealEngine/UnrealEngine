@@ -99,10 +99,10 @@ enum class EText3DMaxWidthHandling : uint8
 UENUM()
 enum class EText3DCharacterEffectOrder : uint8
 {
-	Normal			UMETA(DisplayName = "Normal"),
+	Normal			UMETA(DisplayName = "Left To Right"),
 	FromCenter		UMETA(DisplayName = "From Center"),
 	ToCenter		UMETA(DisplayName = "To Center"),
-	Opposite		UMETA(DisplayName = "Opposite"),
+	Opposite		UMETA(DisplayName = "Right To Left"),
 };
 
 struct FText3DWordStatistics

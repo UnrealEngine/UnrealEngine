@@ -124,21 +124,17 @@ void UAvaText3DComponent::Serialize(FArchive& InArchive)
 					TransformExtension->SetLocationEnabled(CharacterTransform->GetLocationEnabled());
 					TransformExtension->SetLocationProgress(CharacterTransform->GetLocationProgress());
 					TransformExtension->SetLocationOrder(CharacterTransform->GetLocationOrder());
-					TransformExtension->SetLocationRange(CharacterTransform->GetLocationRange());
-					TransformExtension->SetLocationDistance(CharacterTransform->GetLocationDistance());
 					TransformExtension->SetLocationDistance(CharacterTransform->GetLocationDistance());
 
 					TransformExtension->SetRotationEnabled(CharacterTransform->GetRotationEnabled());
 					TransformExtension->SetRotationProgress(CharacterTransform->GetRotationProgress());
 					TransformExtension->SetRotationOrder(CharacterTransform->GetRotationOrder());
-					TransformExtension->SetRotationRange(CharacterTransform->GetRotationRange());
 					TransformExtension->SetRotationBegin(CharacterTransform->GetRotationBegin());
 					TransformExtension->SetRotationEnd(CharacterTransform->GetRotationEnd());
 
 					TransformExtension->SetScaleEnabled(CharacterTransform->GetScaleEnabled());
 					TransformExtension->SetScaleProgress(CharacterTransform->GetScaleProgress());
 					TransformExtension->SetScaleOrder(CharacterTransform->GetScaleOrder());
-					TransformExtension->SetScaleRange(CharacterTransform->GetScaleRange());
 					TransformExtension->SetScaleBegin(CharacterTransform->GetScaleBegin());
 					TransformExtension->SetScaleEnd(CharacterTransform->GetScaleEnd());
 

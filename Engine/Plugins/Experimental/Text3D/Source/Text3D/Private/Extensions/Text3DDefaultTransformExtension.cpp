@@ -2,6 +2,8 @@
 
 #include "Extensions/Text3DDefaultTransformExtension.h"
 
+#include "Curves/CurveFloat.h"
+
 void UText3DDefaultTransformExtension::SetLocationEnabled(bool bEnabled)
 {
 	if (bLocationEnabled != bEnabled)
@@ -30,16 +32,6 @@ void UText3DDefaultTransformExtension::SetLocationOrder(EText3DCharacterEffectOr
 	}
 }
 
-void UText3DDefaultTransformExtension::SetLocationRange(float Range)
-{
-	Range = FMath::Clamp(Range, 0.0f, 100.0f);
-	if (!FMath::IsNearlyEqual(LocationRange, Range))
-	{
-		LocationRange = Range;
-		OnTransformOptionsChanged();
-	}
-}
-
 void UText3DDefaultTransformExtension::SetLocationDistance(const FVector& Distance)
 {
 	if (!(LocationDistance - Distance).IsNearlyZero())
@@ -47,6 +39,17 @@ void UText3DDefaultTransformExtension::SetLocationDistance(const FVector& Distan
 		LocationDistance = Distance;
 		OnTransformOptionsChanged();
 	}
+}
+
+void UText3DDefaultTransformExtension::SetLocationEaseCurve(UCurveFloat* InEaseCurve)
+{
+	if (LocationEaseCurve == InEaseCurve)
+	{
+		return;
+	}
+
+	LocationEaseCurve = InEaseCurve;
+	OnTransformOptionsChanged();
 }
 
 void UText3DDefaultTransformExtension::SetScaleEnabled(bool bEnabled)
@@ -77,16 +80,6 @@ void UText3DDefaultTransformExtension::SetScaleOrder(EText3DCharacterEffectOrder
 	}
 }
 
-void UText3DDefaultTransformExtension::SetScaleRange(float Range)
-{
-	Range = FMath::Clamp(Range, 0.0f, 100.0f);
-	if (!FMath::IsNearlyEqual(ScaleRange, Range))
-	{
-		ScaleRange = Range;
-		OnTransformOptionsChanged();
-	}
-}
-
 void UText3DDefaultTransformExtension::SetScaleBegin(const FVector& Value)
 {
 	if (!(ScaleBegin - Value).IsNearlyZero())
@@ -103,6 +96,17 @@ void UText3DDefaultTransformExtension::SetScaleEnd(const FVector& Value)
 		ScaleEnd = Value;
 		OnTransformOptionsChanged();
 	}
+}
+
+void UText3DDefaultTransformExtension::SetScaleEaseCurve(UCurveFloat* InEaseCurve)
+{
+	if (ScaleEaseCurve == InEaseCurve)
+	{
+		return;
+	}
+
+	ScaleEaseCurve = InEaseCurve;
+	OnTransformOptionsChanged();
 }
 
 void UText3DDefaultTransformExtension::SetRotationEnabled(bool bEnabled)
@@ -133,16 +137,6 @@ void UText3DDefaultTransformExtension::SetRotationOrder(EText3DCharacterEffectOr
 	}
 }
 
-void UText3DDefaultTransformExtension::SetRotationRange(float Range)
-{
-	Range = FMath::Clamp(Range, 0.0f, 100.0f);
-	if (!FMath::IsNearlyEqual(RotationRange, Range))
-	{
-		RotationRange = Range;
-		OnTransformOptionsChanged();
-	}
-}
-
 void UText3DDefaultTransformExtension::SetRotationBegin(const FRotator& Value)
 {
 	if (!(RotationBegin - Value).IsNearlyZero())
@@ -161,6 +155,17 @@ void UText3DDefaultTransformExtension::SetRotationEnd(const FRotator& Value)
 	}
 }
 
+void UText3DDefaultTransformExtension::SetRotationEaseCurve(UCurveFloat* InEaseCurve)
+{
+	if (RotationEaseCurve == InEaseCurve)
+	{
+		return;
+	}
+
+	RotationEaseCurve = InEaseCurve;
+	OnTransformOptionsChanged();
+}
+
 UText3DDefaultTransformExtension::UText3DDefaultTransformExtension()
 {
 	OnTransformOptionsChanged();
@@ -176,21 +181,21 @@ void UText3DDefaultTransformExtension::PostEditChangeProperty(FPropertyChangedEv
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, bLocationEnabled),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, LocationProgress),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, LocationOrder),
-		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, LocationRange),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, LocationDistance),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, LocationEaseCurve),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, bRotationEnabled),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, RotationProgress),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, RotationOrder),
-		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, RotationRange),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, RotationBegin),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, RotationEnd),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, RotationEnd),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, RotationEaseCurve),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, bScaleEnabled),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, ScaleProgress),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, ScaleOrder),
-		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, ScaleRange),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, ScaleBegin),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, ScaleEnd),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultTransformExtension, ScaleEaseCurve),
 	};
 
 	if (PropertyNames.Contains(InEvent.GetMemberPropertyName()))
@@ -209,56 +214,32 @@ void UText3DDefaultTransformExtension::OnTransformOptionsChanged()
 
 void UText3DDefaultTransformExtension::ApplyTransform(uint32 InGlyphIndex, uint32 InGlyphCount, FTransform& InGlyphTransform)
 {
+	InGlyphIndex += 1;
+	InGlyphCount += 1;
+
 	if (bLocationEnabled)
 	{
-		float Effect = GetEffectValue(InGlyphIndex, InGlyphCount, LocationOrder, LocationProgress, LocationRange);
-		FVector Location = LocationDistance * Effect;
+		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, LocationOrder, LocationProgress, LocationEaseCurve);
+		const FVector Location = LocationDistance * Effect;
 		InGlyphTransform.AddToTranslation(Location);
 	}
 
 	if (bScaleEnabled)
 	{
-		float Effect = GetEffectValue(InGlyphIndex, InGlyphCount, ScaleOrder, ScaleProgress, ScaleRange);
-		FVector Scale = ScaleBegin + ((ScaleEnd - ScaleBegin) * Effect);
+		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, ScaleOrder, ScaleProgress, ScaleEaseCurve);
+		const FVector Scale = ScaleBegin + ((ScaleEnd - ScaleBegin) * Effect);
 		InGlyphTransform.MultiplyScale3D(Scale);
 	}
 
 	if (bRotationEnabled)
 	{
-		float Effect = GetEffectValue(InGlyphIndex, InGlyphCount, RotationOrder, RotationProgress, RotationRange);
-		FRotator Rotator = RotationBegin + (RotationEnd - RotationBegin) * Effect;
+		const float Effect = CalculateEffect(InGlyphIndex, InGlyphCount, RotationOrder, RotationProgress, RotationEaseCurve);
+		const FRotator Rotator = RotationBegin + (RotationEnd - RotationBegin) * Effect;
 		InGlyphTransform.ConcatenateRotation(Rotator.Quaternion());
 	}
 }
 
-float UText3DDefaultTransformExtension::GetEffectValue(int32 Index, int32 Total, EText3DCharacterEffectOrder Order, float Progress, float Range)
-{
-	float Effect = 0.0f, Strip = 1.0f;
-	GetLineParameters(Range * 0.01f, Order, Total, Effect, Strip);
-
-	int32 Position = GetEffectPosition(Index, Total, Order);
-	return FMath::Clamp((Progress * 0.01f - Effect * Position) / Strip, 0.0f, 1.0f);
-}
-
-void UText3DDefaultTransformExtension::GetLineParameters(float Range, EText3DCharacterEffectOrder Order, int32 Total, float & EffectOut, float & StripOut)
-{
-	float Segment = 1.0f / Total;
-	EffectOut = (1.0f - Range) / Total;
-	StripOut = FMath::Max(Range, Segment);
-
-	if (Order == EText3DCharacterEffectOrder::FromCenter || Order == EText3DCharacterEffectOrder::ToCenter)
-	{
-		int32 Center = Total / 2.0f - 0.5f;
-		EffectOut *= (float)Total / (Center + 1.0f);
-	}
-
-	if (FMath::IsNearlyZero(EffectOut))
-	{
-		EffectOut = 0.01f;
-	}
-}
-
-int32 UText3DDefaultTransformExtension::GetEffectPosition(int32 Index, int32 Total, EText3DCharacterEffectOrder Order)
+int32 UText3DDefaultTransformExtension::GetEffectPosition(int32 Index, int32 Total, EText3DCharacterEffectOrder Order) const
 {
 	int32 Center = 0.5f * Total - 0.5f;
 	switch (Order)
@@ -291,4 +272,26 @@ int32 UText3DDefaultTransformExtension::GetEffectPosition(int32 Index, int32 Tot
 	}
 
 	return Index;
+}
+
+float UText3DDefaultTransformExtension::CalculateEffect(int32 InIndex, int32 InTotal, EText3DCharacterEffectOrder InOrder, float InProgress, const UCurveFloat* InEaseCurve) const
+{
+	const int32 Position = GetEffectPosition(InIndex, InTotal, InOrder);
+	const float NormalizedProgress = FMath::Clamp(InProgress * 0.01f, 0.0f, 1.0f);
+	const float StaggerAmount = 1.0f / FMath::Max(1, InTotal);
+	const float CharacterStart = Position * StaggerAmount;
+	const float CharacterProgress = FMath::Clamp((NormalizedProgress - CharacterStart) / (1.0f - CharacterStart), 0.0f, 1.0f);
+	float CharacterEased = CharacterProgress;
+
+	if (InEaseCurve)
+	{
+		float StartTime = 0.0f;
+		float EndTime = 0.0f;
+		InEaseCurve->FloatCurve.GetTimeRange(StartTime, EndTime);
+
+		const float NormalizedTime = FMath::GetMappedRangeValueClamped(FVector2D(0.f, 1.f), FVector2D(StartTime, EndTime), CharacterProgress);
+		CharacterEased = InEaseCurve->FloatCurve.Eval(NormalizedTime);
+	}
+
+	return CharacterEased;
 }
