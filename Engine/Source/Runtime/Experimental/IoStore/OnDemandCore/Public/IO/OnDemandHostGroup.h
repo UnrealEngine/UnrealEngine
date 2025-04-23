@@ -46,6 +46,8 @@ public:
 	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(TConstArrayView<FAnsiString> Urls);
 	/** Create a new host group with the specified URLs. */
 	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(TConstArrayView<FString> Urls);
+	/** Default host group name. */
+	UE_API static FName DefaultName;
 
 	/** Returns whether two endpoint instance are the same or not. */
 	friend inline bool operator==(const FOnDemandHostGroup& Lhs, const FOnDemandHostGroup& Rhs)

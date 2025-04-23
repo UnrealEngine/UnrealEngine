@@ -33,7 +33,8 @@ enum class EIoErrorCode
 	PendingFork,
 	PendingEncryptionKey,
 	Disabled,
-	NotInstalled
+	NotInstalled,
+	PendingHostGroup
 };
 
 /** Get I/O error code description. */

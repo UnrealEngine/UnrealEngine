@@ -45,7 +45,8 @@ enum class EOnDemandContainerFlags : uint8
 	InstallOnDemand			= (1 << 3),
 	Encrypted				= (1 << 4),
 	WithSoftReferences		= (1 << 5),
-	Last = WithSoftReferences
+	PendingHostGroup		= (1 << 6),
+	Last = PendingHostGroup
 };
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 
@@ -91,8 +92,7 @@ struct FOnDemandContainer
 
 	FAES::FAESKey							EncryptionKey;
 	FSharedContainerHeader					Header;
-	FOnDemandHostGroup						HostGroup;
-	FIASHostGroup							IasHostGroup;
+	FIASHostGroup							HostGroup;
 	FString									EncryptionKeyGuid;
 	FString									Name;
 	FString									MountId;
@@ -107,6 +107,7 @@ struct FOnDemandContainer
 	TArray<FOnDemandChunkEntryReferences>	ChunkEntryReferences;
 	FIoContainerId							ContainerId;
 	uint32									BlockSize = 0;
+	FName									HostGroupName = FOnDemandHostGroup::DefaultName;
 	EOnDemandContainerFlags 				Flags = EOnDemandContainerFlags::None;
 };
 
@@ -249,7 +250,7 @@ TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 
 const FIASHostGroup& FOnDemandChunkInfo::HostGroup() const
 {
-	return SharedContainer->IasHostGroup;
+	return SharedContainer->HostGroup;
 }
 
 FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, const FIoChunkId& ChunkId)
@@ -357,7 +358,6 @@ private:
 											FStringView MountId,
 											FStringView TocPath,
 											FOnDemandToc& Toc,
-											FOnDemandHostGroup HostGroup,
 											const TArray<FString>& ExistingContainers,
 											TArray<FSharedOnDemandContainer>& Out);
 

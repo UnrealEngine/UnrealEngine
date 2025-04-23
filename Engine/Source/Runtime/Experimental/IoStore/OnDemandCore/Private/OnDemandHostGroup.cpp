@@ -170,4 +170,6 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FStri
 	return FOnDemandHostGroup(MoveTemp(Impl));
 }
 
+FName FOnDemandHostGroup::DefaultName = FName("Default");
+
 } //namespace UE::IoStore

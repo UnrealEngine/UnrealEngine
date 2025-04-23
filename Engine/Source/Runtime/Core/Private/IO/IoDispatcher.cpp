@@ -57,7 +57,8 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("Pending Fork"),
 	TEXT("Pending Encryption Key"),
 	TEXT("Disabled"),
-	TEXT("Not Installed")
+	TEXT("Not Installed"),
+	TEXT("Pending Host Group")
 };
 
 const TCHAR* const* GetIoErrorText_ErrorCodeText = GetIoErrorText_ErrorCodeTextArray;

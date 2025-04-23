@@ -148,6 +148,8 @@ struct FOnDemandMountArgs
 	FString TocRelativeUrl;
 	/** Serialize the TOC from the specified file path. */
 	FString FilePath;
+	/** Name of a new or existing host group. */
+	FName HostGroupName = FOnDemandHostGroup::DefaultName;
 	/** List of URLs from where to download the chunks. */
 	FOnDemandHostGroup HostGroup;
 	/** Mount options. */
