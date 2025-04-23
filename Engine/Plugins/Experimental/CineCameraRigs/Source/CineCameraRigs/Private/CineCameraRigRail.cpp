@@ -56,6 +56,7 @@ ACineCameraRigRail::ACineCameraRigRail(const FObjectInitializer& ObjectInitializ
 	}
 
 	bLockOrientationToRail = true;
+	SetActorHiddenInGame(true);
 
 #if WITH_EDITORONLY_DATA
 	if (PreviewMesh_Mount)
