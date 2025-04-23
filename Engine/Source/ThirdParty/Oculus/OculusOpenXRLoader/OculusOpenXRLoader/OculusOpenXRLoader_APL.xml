@@ -15,7 +15,7 @@
 		<setBoolOr result="bPackageForMetaQuest" arg1="$B(bPackageForMetaQuest)" arg2="$B(bPackageForOculusQuest)"/>
 		<setBoolOr result="bPackageForMetaQuest" arg1="$B(bPackageForMetaQuest)" arg2="$B(bPackageForOculusQuest2)"/>
 
-		<setBoolIsEqual result="bXR" arg1="$S(CookFlavor)" arg2="_XR"/>
+		<setBoolIsEqual result="bXR" arg1="$S(CookFlavor)" arg2="_OpenXR"/>
 		<setBoolOr result="bPackageForMetaQuest" arg1="$B(bPackageForMetaQuest)" arg2="$B(bXR)"/>
 		<setBoolFromProperty result="bShowLaunchImage" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bShowLaunchImage" default="false"/>
 
