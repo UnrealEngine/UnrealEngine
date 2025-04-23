@@ -64,7 +64,15 @@ TOptional<FLiveLinkOpenTrackIOData> ParseCborBlob(TArrayView<uint8> InBytes)
 	}
 	
 	FMemoryReaderView Reader(InBytes);
-	FCborStructDeserializerBackend Deserializer(Reader);
+
+	// Notes about the Cbor struct deserializer backend:
+	// 
+	// * Does not support deserializing doubles into floats, hence it is safer to use structs with doubles instead.
+	// * Does not support deserializing floating point to integer types (the data will be ignored).
+	// * Set bInIsLWCCompatibilityMode to true to allow deserializing floats into doubles.
+	// * See FCborStructDeserializerBackend::ReadProperty for more details.
+	FCborStructDeserializerBackend Deserializer(Reader, ECborEndianness::StandardCompliant, true /* bInIsLWCCompatibilityMode */);
+
 	UScriptStruct* InType = TBaseStructure<FLiveLinkOpenTrackIOData>::Get();
 
 	FLiveLinkOpenTrackIOData Data;
